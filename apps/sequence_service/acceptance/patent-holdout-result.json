@@ -1,0 +1,27 @@
+{
+  "chains": 9,
+  "exact_domain_order_chains": 7,
+  "chain_accuracy": 0.7777777777777778,
+  "molecules": 4,
+  "exact_domain_order_molecules": 3,
+  "molecule_accuracy": 0.75,
+  "mismatches": [
+    {
+      "id": "faricimab",
+      "chain": "ANG2-HC",
+      "expected": "VH CL H CH2 CH3",
+      "predicted": "VH X CL X CH2 CH3"
+    },
+    {
+      "id": "faricimab",
+      "chain": "ANG2-LC",
+      "expected": "VL CH1",
+      "predicted": "VL X CH1 X"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1",
+    "hmm_sha256": "aa4239af68f503e3872da593cfcadc3b998f7a07df34deaa5f7643ff220a2a79",
+    "profile_map_sha256": "4ceeee916e23c1803cb51e02c3ac62b81a267614e6788170312de4d8ac5ddf91"
+  }
+}

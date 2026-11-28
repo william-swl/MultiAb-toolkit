@@ -1,0 +1,37 @@
+{
+  "chains": 9,
+  "exact_domain_order_chains": 8,
+  "chain_accuracy": 0.8888888888888888,
+  "molecules": 4,
+  "exact_domain_order_molecules": 3,
+  "molecule_accuracy": 0.75,
+  "mismatches": [
+    {
+      "id": "faricimab",
+      "chain": "ANG2-LC",
+      "expected": "VL CH1",
+      "predicted": "VL X CH1 X"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1",
+    "hmm_sha256": "e8d443204fabb71c9d16a59a9b7c07da665f54599da9a0206bd089e03d7097d5",
+    "profile_map_sha256": "4e08d7be1d58979b431d19b6a9799c765015b61dbe346913e784186925c061fe",
+    "annotation_truth_sha256": "dc3c35df126d8d0d6717c0e2981f7347be02df722ab738433481394ec592873c"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 7,
+      "skipped_domain_order": 0,
+      "exact": 5,
+      "mean_absolute_start_error": 0.14285714285714285,
+      "mean_absolute_end_error": 0.14285714285714285
+    },
+    "fab_pairs": {
+      "molecules": 1,
+      "expected": 2,
+      "candidates": 2,
+      "matched": 2
+    }
+  }
+}

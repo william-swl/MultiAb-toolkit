@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "multiab-web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--workspace", "@multiab/web", "--", "--port", "5173", "--strictPort"], "port": 5173 },
+    { "name": "multiab-sequence-mock", "runtimeExecutable": "./.venv/bin/python", "runtimeArgs": ["-m", "apps.sequence_service.mock_acceptance", "--serve", "8001"], "port": 8001, "url": "http://127.0.0.1:8001" }
+  ]
+}

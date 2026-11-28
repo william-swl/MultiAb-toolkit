@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renders a stable compact light SVG and a distinct dark theme 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="428" height="100" viewBox="0 0 428 100" role="img" aria-label="AbML domain schematic" font-family="system-ui, sans-serif">
+<title>AbML domain schematic</title>
+<desc>Solid lines are chain backbones; dashed lines are domain interactions. S–S denotes an annotated disulfide count. Labels identify domains independently of color.</desc>
+<rect width="428" height="100" fill="#fcfcfb"/>
+<g data-node="c0d0"><title>Chain 1, VHH · ID 5 · specificity a · ANTI: Target A</title>
+<rect x="24" y="24" width="72" height="34" rx="12" fill="#f0efec" stroke="#2a78d6" stroke-width="2"/>
+<text x="60" y="41" text-anchor="middle" font-size="12" font-weight="700" fill="#0b0b0b">VHH</text>
+<text x="60" y="53" text-anchor="middle" font-size="9" fill="#52514e">.a</text>
+</g>
+<rect x="120" y="24" width="284" height="44" rx="6" fill="#f0efec" stroke="#d8d8d0"/>
+<text x="132" y="41" font-size="12" fill="#0b0b0b">1.1 VHH</text>
+<text x="132" y="57" font-size="12" fill="#52514e">ANTI: Target A</text>
+</svg>"
+`;

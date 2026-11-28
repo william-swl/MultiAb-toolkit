@@ -9,7 +9,8 @@
     "dev": "npm run dev --workspace @multiab/web",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces",
-    "build": "npm run build --workspace @multiab/web"
+    "build": "tsc -p packages/core/tsconfig.build.json && npm run build --workspace @multiab/web",
+    "multiab": "node bin/multiab.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3",

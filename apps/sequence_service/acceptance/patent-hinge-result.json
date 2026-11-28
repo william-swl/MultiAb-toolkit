@@ -1,0 +1,39 @@
+{
+  "chains": 7,
+  "exact_domain_order_chains": 3,
+  "chain_accuracy": 0.42857142857142855,
+  "molecules": 3,
+  "exact_domain_order_molecules": 0,
+  "molecule_accuracy": 0.0,
+  "mismatches": [
+    {
+      "id": "trastuzumab",
+      "chain": "HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 H CH2 CH3 X"
+    },
+    {
+      "id": "pertuzumab",
+      "chain": "HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 H CH2 CH3 X"
+    },
+    {
+      "id": "emicizumab",
+      "chain": "Q499-z121",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 H CH2 CH3 X"
+    },
+    {
+      "id": "emicizumab",
+      "chain": "J327-z119",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 H CH2 CH3 X"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28",
+    "hmm_sha256": "aa4239af68f503e3872da593cfcadc3b998f7a07df34deaa5f7643ff220a2a79",
+    "profile_map_sha256": "4ceeee916e23c1803cb51e02c3ac62b81a267614e6788170312de4d8ac5ddf91"
+  }
+}

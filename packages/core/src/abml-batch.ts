@@ -1,0 +1,110 @@
+import { parseAbml } from './abml-parser.js';
+import { validateAbml } from './abml-validation.js';
+import { serializeAbml } from './abml-serializer.js';
+import { summarizeAbml } from './abml-summary.js';
+import { renderAbmlSvg } from './abml-svg.js';
+import type { DiagramRenderOptions } from './abml-svg.js';
+
+export interface BatchTable { headers: string[]; rows: string[][] }
+export interface BatchMapping { id: number; abml: number }
+export interface BatchInput { index: number; id: string; source: string; original: string }
+export interface BatchResult extends BatchInput {
+  status: 'pass' | 'warning' | 'error';
+  messages: string[];
+  normalized?: string;
+  svg?: string;
+  summary?: ReturnType<typeof summarizeAbml>;
+}
+
+export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable {
+  input = input.replace(/^﻿/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  let closed = false;
+  function nextField() {
+    row.push(field);
+    field = '';
+    closed = false;
+  }
+  function nextRow() {
+    nextField();
+    if (row.length > 1 || row[0]?.trim()) rows.push(row);
+    row = [];
+  }
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+    if (quoted) {
+      if (char === '"' && input[i + 1] === '"') { field += '"'; i++; }
+      else if (char === '"') { quoted = false; closed = true; }
+      else field += char;
+    } else if (char === separator) nextField();
+    else if (char === '\n' || char === '\r') {
+      nextRow();
+      if (char === '\r' && input[i + 1] === '\n') i++;
+    } else if (char === '"' && !field && !closed) quoted = true;
+    else if (closed || char === '"') throw new Error(`Unexpected character in tabular record ${rows.length + 1}.`);
+    else field += char;
+  }
+  if (quoted) throw new Error(`Unclosed quoted field in tabular record ${rows.length + 1}.`);
+  nextRow();
+  const [headers, ...data] = rows;
+  if (!headers?.length || !data.length) throw new Error('Include a header and at least one data row.');
+  return { headers: headers.map((header) => header.trim()), rows: data };
+}
+
+export function inferBatchMapping({ headers }: BatchTable): BatchMapping {
+  const names = headers.map((header) => header.toLowerCase().replace(/[\s_-]+/g, ''));
+  return { id: names.findIndex((name) => ['id', 'name', 'moleculeid', 'sampleid', '编号', '名称'].includes(name)), abml: names.findIndex((name) => ['abml', 'abmlstring', 'structure', '构型'].includes(name)) };
+}
+
+export function batchInputs(table: BatchTable, mapping: BatchMapping): BatchInput[] {
+  if ([mapping.id, mapping.abml].some((index) => !Number.isInteger(index) || index < 0 || index >= table.headers.length) || mapping.id === mapping.abml) {
+    throw new Error('Choose distinct ID and AbML columns.');
+  }
+  return table.rows.map((row, index) => {
+    const source = row[mapping.abml] ?? '';
+    return { index, id: row[mapping.id]?.trim() || `Row ${index + 1}`, source, original: source };
+  });
+}
+
+export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions): BatchResult {
+  try {
+    if (!input.source.trim()) return { ...input, status: 'error', messages: ['AbML is empty.'] };
+    const { molecule, diagnostics } = parseAbml(input.source);
+    const issues = [...diagnostics, ...validateAbml(molecule)];
+    const messages = issues.map(({ code, message }) => `${code}: ${message}`);
+    if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages };
+    return { ...input, status: messages.length ? 'warning' : 'pass', messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
+  } catch (error) {
+    return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };
+  }
+}
+
+function csv(value: unknown): string {
+  let text = String(value ?? '');
+  if (/^[\t\r\n]|^\s*[=+@-]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+export function batchSummaryFields(summary?: BatchResult['summary']) {
+  return [
+    ['Domain parts', summary?.domainPartCount],
+    ['Resolved binding sites', summary?.bindingSites.length],
+    ['Unresolved variable domains', summary?.unresolvedVariableDomains.length],
+    ['Specificity valency', summary && Object.entries(summary.specificityValency).sort(([left], [right]) => left.localeCompare(right, 'en')).map(([label, count]) => `${label}=${count}`).join(', ')],
+    ['Binding targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],
+    ['Conflicting disulfide pairs', summary?.conflictingDisulfidePairs],
+    ['Modified domain parts', summary?.modifiedDomains.length],
+  ] as const;
+}
+
+export function batchResultsCsv(rows: readonly BatchResult[]): string {
+  const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Payload sites', 'Diagnostics'];
+  headers.push(...batchSummaryFields().map(([name]) => name), 'Nonspecific ADC');
+  return '﻿' + [headers.join(','), ...rows.map((row) => {
+    const summary = row.summary;
+    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency, summary?.disulfideCount, summary?.payloadSites, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value), summary && (summary.nonspecificAdc ? 'Yes' : 'No')].map(csv).join(',');
+  })].join('\r\n') + '\r\n';
+}

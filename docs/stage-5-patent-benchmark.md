@@ -1,0 +1,158 @@
+# 阶段 5 公开专利真值评估
+
+边界与铰链规则更新后，4 个公开专利分子的回归为 **8/9 条链（88.9%）**、**3/4 个分子（75%）**。这批样本在修改前的独立评估为 **7/9 条链（77.8%）**、**3/4 个分子（75%）**。阶段 5 完整验收仍待完成。[当前回归](#边界与铰链回归) · [修改前的独立结果](#独立公开专利样本)
+
+在用于诊断和复跑的原样本上，启用 CH3 末端规则后的严格域顺序匹配为 **7/7 条链（100%）**、**3/3 个分子（100%）**。四条重链保留暂定铰链 `H`，原末端 `X` 的 1–2 个残基已暂定并入 CH3。
+
+[真值 CSV](../apps/sequence_service/acceptance/patent-truth.csv) · [初始基线 JSON](../apps/sequence_service/acceptance/patent-baseline.json) · [铰链复跑 JSON](../apps/sequence_service/acceptance/patent-hinge-result.json) · [CH3 末端复跑 JSON](../apps/sequence_service/acceptance/patent-ch3-tail-result.json) · [模型构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py)
+
+## 独立全链评估 v2
+
+扫描前冻结 **33 个分子、74 条不同成熟链**，对应 GSRS 登记的 115 条物理链。与前三组真值的分子 ID 和全链序列均无完全重叠。登记记录提供链、拷贝数和可核对的链间连接；26 个分子有 WHO 来源，22 个分子的 52 条链有边界标注。本队列以常规 IgG 为主，未排除序列家族或建模参考之间的相似性，不代表所有治疗性抗体构型。
+
+[全链 CSV](../apps/sequence_service/acceptance/independent-full-chain-v2.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v2-annotations.json) · [冻结清单与复跑命令](../apps/sequence_service/acceptance/independent-full-chain-v2-manifest.json) · [首次结果及全部差异](../apps/sequence_service/acceptance/independent-full-chain-v2-result.json)
+
+| 指标 | 首次结果 | 计分范围 |
+| --- | --- | --- |
+| 严格域顺序 | **59/74 条链（79.7%）；22/33 个分子（66.7%）** | 含 `X`；分子需每条链均匹配 |
+| 常规 IgG | 37/38 条链；18/19 个分子 | 其他格式为 22/36 条链、4/14 个分子 |
+| 精确边界 | 88/124 | 191 个标注区间中，67 个因域顺序不符未进入边界比较；已比区间的平均起点、终点绝对误差分别为 0.17、0.19 个残基 |
+| Fab / Fc / 公共轻链 | 22/33、1/7、2/2 | 公共轻链阳性仅来自一个分子；Fc 仅评异二聚体 |
+| EU 坐标、选定变化 | 各 30/30 | 11 个分子。标注非穷尽，65 个变化输出中的其余 35 个未单独判定 |
+| 拆分域 | 13 条公开阴性链均无预测 | 未核验公开阳性；合成阳性另由回归测试覆盖 |
+
+主要缺口是复杂格式的域分段和链间配对。部分短铰链、CrossFab 接合处和 TCR 链多报 `X`，部分 VHH 被识别为 VH。Tebentafusp 的 `VA/CA/VB/CB` 按预期顺序出现，但两条链均因额外 `X` 未达到严格匹配。未评估 γδ TCR 或 TCR 配对。本次保留首次结果，未用这批样本调整识别规则；若后续据此调整，复跑应标为回归。
+
+## 首组冻结全链真值集（v1）
+
+新集包含卡普赛珠单抗、林沃塞妥单抗和莫妥珠单抗的 8 条不同成熟链。产品专论与专利核对串联 VHH 和三丙氨酸接头。GSRS 登记的完整亚基与 WHO、FDA 或 EMA 资料核对两种双抗的域和链关系。林沃塞妥单抗的两份相同轻链合并为一个序列记录，物理拷贝数另列。真值与标注先于扫描冻结，分子 ID 和全链序列均与已有两个回归集无重叠。来源定位和 SHA-256 见清单。[真值 CSV](../apps/sequence_service/acceptance/independent-full-chain-v1.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v1-annotations.json) · [冻结清单](../apps/sequence_service/acceptance/independent-full-chain-v1-manifest.json)
+
+| 指标 | 首次独立评估 | 同集回归复跑 |
+| --- | ---: | ---: |
+| 完整域顺序，链 | 5/8 | 6/8 |
+| 完整域顺序，分子 | 1/3 | 2/3 |
+| 域边界，两端均精确 | 8/8，跳过 9 | 11/11，跳过 6 |
+| Fc 配对关系 | 0/2 | 1/2 |
+| 公共轻链关系 | 0/2 | 2/2 |
+| Fab 配对关系 | 0/2 | 0/2 |
+
+首次评估暴露了短多丙氨酸接头、常规 VH 与 VHH 的竞争，以及近似 EU 参考压制 KIH 证据的问题。规则调整后的复跑保留同一组真值和模型摘要。林沃塞妥单抗的两处铰链仍为 `X`，其非 KIH Fc 关系未识别。莫妥珠单抗的 Fc KIH 候选与标注吻合，但两个常规 Fab 臂各有多条互补候选，当前规则没有输出 Fab 边。卡普赛珠单抗的串联 VHH 未触发拆分域。公开拆分域阳性、TCR 和 EU 位点还缺独立数据。[首次结果](../apps/sequence_service/acceptance/independent-full-chain-v1-result.json) · [回归复跑结果](../apps/sequence_service/acceptance/independent-full-chain-v1-rerun.json)
+
+广覆盖库在原扩展库上增加 λ2 和 TCR 恒定域模型，以及由三条结构实证 VHH 构建的模型。将 P01848、P01850、P01851、P0CF51、P03986、B7Z8K6 和 P0DOY2 的 UniProt JSON，以及 1MEL、3K1K、4KRL 的 RCSB FASTA 按 accession 或 PDB 标识保存到 `$broad_refs`。VHH 参考使用 `alpaca_H` 作比对引导，训练序列仅来自表列实体及固定切片。脚本校验完整参考摘要。[构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py) · [RCSB 1MEL](https://www.rcsb.org/structure/1MEL) · [RCSB 3K1K](https://www.rcsb.org/structure/3K1K) · [RCSB 4KRL](https://www.rcsb.org/structure/4KRL)
+
+```bash
+python3 apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hmm" "$uniprot_refs" "$workdir/broad" --extended-refs "$extended_refs" --broad-refs "$broad_refs"
+```
+
+```bash
+MULTIAB_HMM_DATABASE="$workdir/broad/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/broad/profiles.json" MULTIAB_EU_REFERENCE="$workdir/broad/eu-references.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/independent-full-chain-v1.csv --annotations apps/sequence_service/acceptance/independent-full-chain-v1-annotations.json --details
+```
+
+
+本轮用同一组真值复测。林沃塞妥单抗两条重链的铰链均恢复，严格域顺序为 **8/8 条链、3/3 个分子**，已标注的 **17/17 个边界**两端完全匹配。Fc 为 **1/2**，公共轻链为 **2/2**，Fab 为 **0/2**。林沃塞妥单抗的 Fc 和莫妥珠单抗的两个 Fab 仍待解析。[铰链修复后的回归结果](../apps/sequence_service/acceptance/independent-full-chain-v1-hinge-regression.json)
+
+## 边界与铰链回归
+
+原先的两个专利集合均作为当前版本的回归集。初始 3 个分子保持 **7/7 条链、3/3 个分子**。原独立集提高到 **8/9 条链、3/4 个分子**，原模型和扩展模型的成绩相同。分别以每批 64 条和 1 条复跑，两种模型各自的结果逐字节一致。[原模型回归 JSON](../apps/sequence_service/acceptance/patent-junction-regression.json) · [扩展模型回归 JSON](../apps/sequence_service/acceptance/patent-extended-regression.json)
+
+法瑞西单抗 ANG2 重链现为 `VH CL H CH2 CH3`。`CL` 的包络支持将起点从 131 移到 130，237–247 位的间隔与 IgG1 铰链参考后段匹配。ANG2 轻链仍为 `VL X CH1 X`。`VL` 的包络支持延长至 109 位，110 位仍缺少域归属证据。209–213 位命中 IgG1 铰链前缀，保留 `X` 并报告铰链片段候选。七个分子的 AbML 均通过严格校验，16 条链的 `ASEQ` 重组均恢复完整输入序列。
+
+补充真值由下节的专利构型及序列区间导出。贝林妥欧单抗 **5/7 个区间**两端均正确，起点与终点的平均绝对误差各为 **1/7 个残基**。法瑞西单抗两组 Fab 候选均与专利配对一致。这里的边界样本来自一个分子，配对评分也只覆盖一个分子。[边界与 Fab 配对真值 JSON](../apps/sequence_service/acceptance/patent-holdout-annotations.json)
+
+Thera-SAbDab 可用于按分子格式和审批状态筛选候选，并核对可变域身份。该来源提供的是可变域序列。完整恒定区、接头、链关系及边界仍需借助公开全链资料单独标注。本页新冻结集使用监管与登记记录提供的完整链。[Thera-SAbDab 说明](https://opig.stats.ox.ac.uk/webapps/sabdab-sabpred/therasabdab/about) · [来源论文](https://doi.org/10.1093/nar/gkz827)
+
+按下文构建原模型后复跑。扩展模型将环境变量指向 `$workdir/extended` 的对应文件。
+
+```bash
+MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/patent-holdout-truth.csv --annotations apps/sequence_service/acceptance/patent-holdout-annotations.json --details
+```
+
+## 独立公开专利样本
+
+本次使用与原样本不同的 4 个分子和 9 条唯一全长链。真值域顺序在扫描前冻结，并复用原回归的识别代码、HMM 库、域映射和严格计分规则。这里的独立性指样本未用于前一轮诊断与规则调整。分子级匹配要求其所有唯一链的完整域顺序相同，预测中的 `X` 也参与计分。[独立真值 CSV](../apps/sequence_service/acceptance/patent-holdout-truth.csv) · [独立结果 JSON](../apps/sequence_service/acceptance/patent-holdout-result.json)
+
+| 分子 | 链匹配 | 分子匹配 | 专利与序列定位 |
+| --- | ---: | ---: | --- |
+| 纳武利尤单抗（nivolumab） | 2/2 | 1/1 | SEQ ID NO 2（重链，440 aa）、3（轻链，214 aa）。[US20170209574A1](https://patents.google.com/patent/US20170209574A1/en) |
+| 帕博利珠单抗（pembrolizumab） | 2/2 | 1/1 | SEQ ID NO 12（重链，447 aa）、14（轻链，218 aa）。[US20220054472A1](https://patents.google.com/patent/US20220054472A1/en) |
+| 法瑞西单抗（faricimab） | 2/4 | 0/1 | `[0086]`–`[0089]`，SEQ ID NO 1–4（463、453、213、214 aa）。ANG2 臂的 CH1/CL 互换由另一公开文本 `[0125]`–`[0130]` 核对。[WO2025128706A1](https://patents.google.com/patent/WO2025128706A1/en) · [EP3749359A1](https://patents.google.com/patent/EP3749359A1/en) |
+| 贝林妥欧单抗（blinatumomab） | 1/1 | 1/1 | 物理页 20–22 的 SEQ ID NO 1（498 aa）；四个可变域由 SEQ ID NO 5、3、7、9 依序核对。[US20220204620A1 PDF](https://patentimages.storage.googleapis.com/01/93/c2/4c0380bf14714c/US20220204620A1.pdf) |
+| **合计** | **7/9（77.8%）** | **3/4（75%）** | |
+
+两条不匹配链的预测坐标为一基闭区间。
+
+| 法瑞西单抗链 | 真值 | 预测 | 预测 `X` 区间 |
+| --- | --- | --- | --- |
+| ANG2-HC | `VH CL H CH2 CH3` | `VH X CL X CH2 CH3` | `VH` 与 `CL` 之间的 130，以及 `CL` 与 `CH2` 之间的 237–247 |
+| ANG2-LC | `VL CH1` | `VL X CH1 X` | `VL` 与 `CH1` 之间的 109–110，以及链末端的 209–213 |
+
+两条链都识别出了互换后的恒定域。该次独立评估使用的铰链规则只检查 `CH1` 与 `CH2` 之间的间隔，ANG2 重链的 `CL` 与 `CH2` 之间因此未分配 `H`。四个分子的输出均通过严格 AbML 校验，按 `ASEQ` 逐链重组可恢复全部输入残基，预测区间连续覆盖全链。
+
+域顺序匹配允许边界偏移。贝林妥欧单抗第三个可变域的专利参考区间为 256–374，预测为 257–374，前面的接头因此多含一个残基。本次比例也只描述这四个分子，配对、拷贝数和抗原特异性均未计分。
+
+按下文重建模型后，在项目根目录复跑。以每批 64 条和每批 1 条执行时，输出 JSON 逐字节一致。结果 JSON 记录了真值 CSV、HMM 库及域映射的 SHA-256。识别代码与计分脚本的 SHA-256 在扫描前后均一致。
+
+```bash
+MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/patent-holdout-truth.csv --details
+```
+
+## 原样本与真值依据
+
+| 已上市分子 | 专利序列定位 | 唯一链数 | 分子中的实际链组成 |
+| --- | --- | ---: | --- |
+| 曲妥珠单抗（trastuzumab） | [US20230241242A1](https://patents.google.com/patent/US20230241242A1/en) `[0391]`，SEQ ID NO 1（轻链，214 aa）、2（重链，450 aa） | 2 | 同一重链两条、同一轻链两条 |
+| 帕妥珠单抗（pertuzumab） | [US20230241242A1](https://patents.google.com/patent/US20230241242A1/en) `[0392]`，SEQ ID NO 3（轻链，214 aa）、4（重链，449 aa） | 2 | 同一重链两条、同一轻链两条 |
+| 艾美赛珠单抗（emicizumab） | [US20210189006A1 PDF](https://patentimages.storage.googleapis.com/6f/be/a2/b3581bae7a62b7/US20210189006A1.pdf)，物理页 15–18，SEQ ID NO 10（Q499-z121，448 aa）、11（J327-z119，444 aa）、12（L404-k，214 aa） | 3 | 两种重链各一条、同一公共轻链两条 |
+
+CSV 按分子记录不同的链序列，另记实际拷贝数。域顺序标签在扫描前按公开构型赋值。常规 IgG 和 IgG 样式双抗的全长重链标为 `VH CH1 H CH2 CH3`，轻链标为 `VL CL`。曲妥珠单抗和帕妥珠单抗的产品说明书第 11 节提供分子身份，帕妥珠单抗的 IgG1 亚类另有文献支持。艾美赛珠单抗的共同轻链与两种重链由 `[0017]` 核对，IgG4 双抗身份见 `[0070]`。 [Herceptin](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=492dbdb2-077e-4064-bff3-372d6af0a7a2) · [Perjeta](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=17f85d17-ab71-4f5b-9fe3-0b8c822f69ff) · [帕妥珠单抗亚类](https://pmc.ncbi.nlm.nih.gov/articles/PMC12454936/) · [EP3449940A1 PDF](https://patentimages.storage.googleapis.com/59/5d/05/a9e11ac6087716/EP3449940A1.pdf)
+
+艾美赛珠单抗的序列来自 ST.25 清单。提取时将 PDFKit 读成 `Gin` 的 `Gln` 统一转为 `Q`，并核对 SEQ ID NO 10–15 的残基数与专利声明长度一致。可变区 SEQ ID NO 13、14、15 分别与对应全长链 10、11、12 的前 123、119、107 个残基逐一一致。曲妥珠单抗和帕妥珠单抗序列按专利 HTML 转录，仅去除排版换行。 [US20210189006A1 PDF](https://patentimages.storage.googleapis.com/6f/be/a2/b3581bae7a62b7/US20210189006A1.pdf) · [US20230241242A1](https://patents.google.com/patent/US20230241242A1/en)
+
+## 计分与差异
+
+严格比较注释输出的完整域类型顺序。所有 `X` 保留参与比较，包括链末端短片段。一个分子的每条唯一链必须全部匹配，分子才记为匹配。下表中的位置为预测输出的一基闭区间。
+
+| 分子 | 链匹配 | 分子匹配 | 暂定 `H` | CH3 暂定末端延伸 |
+| --- | ---: | ---: | --- | --- |
+| 曲妥珠单抗 | 2/2 | 1/1 | HC 219–234 | HC 449–450 |
+| 帕妥珠单抗 | 2/2 | 1/1 | HC 218–233 | HC 448–449 |
+| 艾美赛珠单抗 | 3/3 | 1/1 | Q499-z121 222–234，J327-z119 218–230 | Q499-z121 448，J327-z119 444 |
+
+四条重链的真值均为 `VH CH1 H CH2 CH3`。初始基线输出 `VH CH1 X CH2 CH3 X`，铰链复跑输出 `VH CH1 H CH2 CH3 X`，本次输出 `VH CH1 H CH2 CH3`。本次逐链核对了 `ASEQ` 重组后的完整序列及坐标连续性，三个分子的 AbML 通过严格校验。三条艾美赛珠单抗链的预测可变区终点与专利可变区长度一致。当前真值只提供域顺序和这三个独立可变区参考，未对其他域的边界计分。分子级指标也不衡量配对、拷贝数和抗原特异性。样本只覆盖两例常规 IgG 和一例 IgG 样式双抗，三例的比例仅用于描述本次样本。
+
+## 独立模型与复跑
+
+如已安装 HMMER，可用[下载与构建脚本](../apps/sequence_service/acceptance/fetch_reference_profiles.py)在本地重建扩展参考库。脚本下载固定的公开模型和记录，校验参考摘要，不提交待分析的序列。最后一个参数必须是尚不存在的目录。
+
+```bash
+python3 -I apps/sequence_service/acceptance/fetch_reference_profiles.py --coverage broad ./broad-models
+```
+
+可变区使用 ANARCI `2026.2.13.2` wheel 中 `anarci/dat/HMMs/ALL.hmm` 的 `human_H`、`human_K`、`human_L`。wheel SHA-256 为 `8f88d49857abc2c5427c6cc903ebdac7b35e6636635eaa9d60bd8f0d4e7d14b7`。只提取了模型成员。 [ANARCI wheel](https://files.pythonhosted.org/packages/1e/50/1345543216a281cab84030a73ee4918b87e7249679926392d8fa44cb9420/anarci-2026.2.13.2-py3-none-any.whl) · [ANARCI 论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC4708101/)
+
+常量域用人 IgG1、IgG4 和 κ 轻链的 UniProt 公共参考，各片段单独构建 HMM。构建脚本固定输入序列摘要及参考区间。专利链未用于建模或调整阈值。药物的恒定区与这些人参考本身高度相似，样本也没有覆盖 λ 恒定区、CH4、铰链模型或 TCR。 [P01857 JSON](https://rest.uniprot.org/uniprotkb/P01857.json) · [P01861 JSON](https://rest.uniprot.org/uniprotkb/P01861.json) · [P01834 JSON](https://rest.uniprot.org/uniprotkb/P01834.json)
+
+将 wheel 中的 `ALL.hmm` 和三个 UniProt JSON 下载到本地，设置 `anarci_hmm` 为模型文件路径，`uniprot_dir` 为三个 JSON 所在目录。以下命令在项目根目录运行，使用 HMMER 3.4。
+
+```bash
+workdir=$(mktemp -d)
+python3 -I apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hmm" "$uniprot_dir" "$workdir/models"
+```
+
+```bash
+MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/patent-truth.csv --details
+```
+
+初始基线曾通过重建数据库并改用每批 1 条复现。铰链与 CH3 末端两次复跑均验证了每批 64 条和每批 1 条的输出逐字节一致。三份结果的真值、HMM 数据库和域映射 SHA-256 均一致。由于本样本用于定位并修正铰链和末端差异，100% 是已知样本的回归结果。
+
+当前规则检查高置信度的 `CH1` 或 `CL` 与 `CH2` 之间的间隔。IgG1 和 IgG4 参考允许上游截短，保留原参考的核心基序和 `CH2` 侧端点，总长度至少 10 个残基。未截短时允许两处替换，截短时允许一处。IgG2 和 IgG3 目前要求与整段参考一致。命中输出暂定 `H`、`LENGTH` 和 `ASEQ`。[P01857](https://www.uniprot.org/uniprotkb/P01857/entry) · [P01861](https://www.uniprot.org/uniprotkb/P01861/entry)
+
+可选扩展库增加人 IgG2/IgG3 的 CH1–CH3、λ1 CL、IgM 的 CH1–CH4 和 ANARCI 人源 TCR 的 VA/VB/VG/VD。IgG2/IgG3 的 Fc 区间按原 IgG1 模块端点对齐，IgM 使用 UniProt 的域区间。系统用四条恒定区参考本身做了扫描自检。新增参考在独立临床样本上的准确率仍待测量。[P01859](https://rest.uniprot.org/uniprotkb/P01859.json) · [P01860](https://rest.uniprot.org/uniprotkb/P01860.json) · [P0CG04](https://rest.uniprot.org/uniprotkb/P0CG04.json) · [P01871](https://rest.uniprot.org/uniprotkb/P01871.json)
+
+将四个新增 JSON 保存到 `extended_dir`。两次构建均使用上文固定版本的 ANARCI 和 HMMER。
+
+```bash
+python3 -I apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hmm" "$uniprot_dir" "$workdir/extended" --extended-refs "$extended_dir"
+```
+
+CH3 末端延伸只检查最后一个高置信度 CH3 命中，要求 `SLSLS` 锚点完整落在命中内，且锚点至链末端匹配 `SLSLS[PL](GK?)?`。IgG1/IgG4 分泌型参考的末端为 `GK`，规则也接受无 `K` 或无 `GK` 的形式。这里的 CH3 表示 AbML 的 Fc 末端模块，包含识别出的短分泌型尾段。其他末端仍输出 `X`。延伸段写入同一个 `ASEQ`，另用 `terminal_extension` 报告暂定区间，HMM 的 E-value 和覆盖率仍描述原命中。 [P01857-1](https://www.uniprot.org/uniprotkb/P01857/entry#sequences) · [P01861-1](https://www.uniprot.org/uniprotkb/P01861/entry#sequences) · [IMGT 人 IgG 恒定区位置表](https://www.imgt.org/IMGTeducation/Tutorials/IGandBcells/_UK/IGproperties/Tableau3.html)

@@ -1,0 +1,78 @@
+{
+  "frozen_before_scoring": true,
+  "files": {
+    "independent-full-chain-v1.csv": "ccaf652f3f3b983ac690e3850b6aa46ed0be354837471d6eca004ebfbc13adef",
+    "independent-full-chain-v1-annotations.json": "98c937c4d700392b2bb3c3bb7fdc3974b90c943cc1e6240b1390b3fdefd4b42c"
+  },
+  "excluded_prior_sets": {
+    "patent-truth.csv": "7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28",
+    "patent-holdout-truth.csv": "48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1"
+  },
+  "sources": {
+    "caplacizumab": {
+      "physical_chain_copies": {
+        "A": 1
+      },
+      "records": [
+        {
+          "url": "https://pdf.hres.ca/dpd_pm/00065675.PDF",
+          "locator": "PDF page 15, structure and linker",
+          "sha256": "d173bde1c09419065e53fd0acf3cd91d9307e30e25b96776e317e1a8f53c781e"
+        },
+        {
+          "url": "https://patents.google.com/patent/US20210023187A1/en",
+          "locator": "Table 1, SEQ ID NO 41, therapeutic segment only",
+          "sha256": "889bf8312d5aced595d9fe8db8c97c14e0b0564009c2ed94ab3f61657c2a3845"
+        }
+      ]
+    },
+    "linvoseltamab": {
+      "physical_chain_copies": {
+        "BCMA-HC": 1,
+        "CD3-HC": 1,
+        "common-LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/api/v1/substances(M3CPC50MZS)?view=full",
+          "locator": "protein.subunits and interchain disulfideLinks",
+          "sha256": "3bc5bb3e9aaf875a523736ecf41dd4616bcdf49a9f4a266a626fbcb93bb7a09e"
+        },
+        {
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl88.pdf",
+          "locator": "PDF pp. 86–87, domain boundaries; CHS included in CH3",
+          "sha256": "605b8b1769069050cb5efe41a64f68d16f2146b89567d8f28a16ca16c05e8000"
+        },
+        {
+          "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2025/761400Orig1s000ChemR.pdf",
+          "locator": "PDF pp. 78–79, chain architecture",
+          "sha256": "702a5be75855358a26e650b0a4b8a712697715ce1139b59e57ce01ec7479ff8e"
+        }
+      ]
+    },
+    "mosunetuzumab": {
+      "physical_chain_copies": {
+        "CD20-HC": 1,
+        "CD3-HC": 1,
+        "CD3-LC": 1,
+        "CD20-LC": 1
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/api/v1/substances(LDJ89SS0YG)?view=full",
+          "locator": "protein.subunits, interchain disulfideLinks and registry systematic name",
+          "sha256": "888111a1288c0f85b02600deacbda6d1d5b7f7e127df80bcbec3e0a6df9f43f8"
+        },
+        {
+          "url": "https://www.ema.europa.eu/en/documents/variation-report/lunsumio-h-c-005680-x-0015-epar-assessment-report-variation_en.pdf",
+          "locator": "Quality aspects, Fc pairing",
+          "sha256": "edabc69292d2c26e00bc747507b7eab3b5a1e148d3ef238663d83cc2218f0668"
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "No independently labelled split-domain-positive chain.",
+    "EU numbering and TCR coverage are not scored by this set."
+  ]
+}

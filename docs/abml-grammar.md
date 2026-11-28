@@ -40,6 +40,12 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - 序列段位于构型末尾。`ASEQ(n)` 和 `DSEQ(n)` 分别关联域 `n` 的氨基酸与 DNA 文本。拆分域的 `ASEQ` 对应其各部分拼接后的完整域。
 - 兼容模式接受 `CH5` 域和 `CLASS` 注释并提示扩展语法。严格模式只接受 V1.3。
 
+## 核心库用法
+
+`parseAbml(text)` 返回可继续检查的分子模型和语法诊断；出错时模型可能不完整。再调用 `validateAbml(molecule)` 检查编号、伙伴与修饰等语义。两类诊断的位置都是相对于原文的 UTF-16 半开区间，可直接传给 `text.slice(start, end)`。应先检查两类诊断，再导出有效结构。
+
+`serializeAbml(molecule)` 规范化文本、保留显式编号；传入 `{ numbering: 'sequential' }` 则按链顺序重编，并同步映射伙伴和序列引用。重新编号遇到语义错误时会拒绝导出，避免悬空引用被误配。
+
 ## 规范示例的勘误
 
 V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测试夹具应使用 `VL'1(1)-L(2)-X(3)-L(4)-VL'2(1)-CL(5)`。同页的 `[ADC]` 示例将配对 `CL` 的第二个重链恒定域写成 `CH(11:9)`；按 V1.3 域表使用 `CH1(11:9)`。两处原文都应有独立的校验用例。

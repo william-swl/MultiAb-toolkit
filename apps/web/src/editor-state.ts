@@ -1,0 +1,81 @@
+import { ABML_LIBRARY, parseAbml, validateAbml } from '@multiab/core';
+import type { DiagramLayout } from '@multiab/core';
+
+export interface Offset { readonly x: number; readonly y: number }
+export type Pins = Readonly<Record<string, Offset>>;
+export interface EditorSnapshot { readonly text: string; readonly validText: string; readonly pins: Pins }
+export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
+export const INITIAL = ABML_LIBRARY.find(({ id }) => id === 'igg-base')?.abml ?? 'VHH.a';
+export const STORAGE_KEY = 'multiab.editor.v1';
+
+export function assess(input: string) {
+  if (!input.trim()) return { molecule: { chains: [], adc: false, sequences: [] }, diagnostics: [] };
+  const result = parseAbml(input);
+  return { ...result, diagnostics: [...result.diagnostics, ...validateAbml(result.molecule)] };
+}
+
+export function loadHistory(): History {
+  const fallback = { text: INITIAL, validText: INITIAL, pins: {} };
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return { past: [], present: fallback, future: [] };
+    const data: unknown = JSON.parse(stored);
+    if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') return { past: [], present: fallback, future: [] };
+    const valid = 'validText' in data && typeof data.validText === 'string' && !assess(data.validText).diagnostics.some(({ severity }) => severity === 'error') ? data.validText : INITIAL;
+    const positions: Record<string, Offset> = {};
+    if ('pins' in data && typeof data.pins === 'object' && data.pins) for (const [key, offset] of Object.entries(data.pins)) {
+      if (/^c\d+d\d+$/.test(key) && offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)) positions[key] = { x: offset.x, y: offset.y };
+    }
+    return { past: [], present: { text: data.text, validText: valid, pins: positions }, future: [] };
+  } catch {
+    return { past: [], present: fallback, future: [] };
+  }
+}
+
+export function record(history: History, present: EditorSnapshot, merge = false): History {
+  if (history.present.text === present.text && history.present.pins === present.pins) return history;
+  if (merge && history.past.length && !history.future.length) return { ...history, present };
+  return { past: [...history.past.slice(-79), history.present], present, future: [] };
+}
+
+export function travel(history: History, direction: 'undo' | 'redo'): History {
+  if (direction === 'undo') {
+    const previous = history.past.at(-1);
+    return previous ? { past: history.past.slice(0, -1), present: previous, future: [history.present, ...history.future] } : history;
+  }
+  const [next, ...future] = history.future;
+  return next ? { past: [...history.past, history.present], present: next, future } : history;
+}
+
+export function relaxPins(layout: DiagramLayout, pins: Pins): Pins {
+  const pinnedLayout = pinLayout(layout, pins);
+  const occupied = pinnedLayout.nodes.filter((node) => pins[node.key] !== undefined);
+  const result = { ...pins };
+  for (const node of pinnedLayout.nodes) {
+    if (pins[node.key] !== undefined) continue;
+    const original = node.y;
+    let y = original;
+    for (;;) {
+      const blockers = occupied.filter(({ x, y: top, width, height }) =>
+        node.x < x + width + 5 && x < node.x + node.width + 5 && y < top + height + 5 && top < y + node.height + 5);
+      if (!blockers.length) break;
+      y = blockers.reduce((max, item) => Math.max(max, item.y + item.height + 8), y);
+    }
+    if (y !== original) result[node.key] = { x: 0, y: y - original };
+    occupied.push({ ...node, y });
+  }
+  return result;
+}
+
+export function pinLayout(layout: DiagramLayout, pins: Pins): DiagramLayout {
+  const nodes = layout.nodes.map((node) => {
+    const pin = pins[node.key];
+    return pin ? { ...node, x: Math.max(6, node.x + pin.x), y: Math.max(6, node.y + pin.y) } : node;
+  });
+  const right = nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), 0);
+  const height = nodes.reduce((max, node) => Math.max(max, node.y + node.height + 32), layout.height);
+  const leftLabel = layout.labels[0]?.x ?? Infinity;
+  const shift = Math.max(0, right - leftLabel);
+  const labels = shift ? layout.labels.map((label) => ({ ...label, x: label.x + shift })) : layout.labels;
+  return { ...layout, nodes, labels, width: Math.max(right, layout.width + shift), height };
+}

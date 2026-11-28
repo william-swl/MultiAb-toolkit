@@ -1,0 +1,14 @@
+{
+  "chains": 7,
+  "exact_domain_order_chains": 7,
+  "chain_accuracy": 1.0,
+  "molecules": 3,
+  "exact_domain_order_molecules": 3,
+  "molecule_accuracy": 1.0,
+  "mismatches": [],
+  "provenance": {
+    "truth_sha256": "7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28",
+    "hmm_sha256": "aa4239af68f503e3872da593cfcadc3b998f7a07df34deaa5f7643ff220a2a79",
+    "profile_map_sha256": "4ceeee916e23c1803cb51e02c3ac62b81a267614e6788170312de4d8ac5ddf91"
+  }
+}
