@@ -72,8 +72,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Fit');
   await button('Dark theme');
   await until(() => evaluate("document.querySelector('.app').dataset.theme === 'dark'"), 'dark theme');
+  const previousDocument = await evaluate('performance.timeOrigin');
   await request('Page.reload');
-  await until(() => evaluate("document.querySelector('.app')?.dataset.theme === 'dark'"), 'persisted dark theme');
+  await until(() => evaluate(`performance.timeOrigin !== ${previousDocument} && document.querySelector('.app')?.dataset.theme === 'dark'`), 'persisted dark theme after reload');
   await button('Light theme');
 
   await click(selector('YTE on all Fc domains'));
