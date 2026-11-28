@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ABML_PRESETS, autoPairAbml, copyAbmlChain, deleteAbmlDomain, hasAbmlPreset, parseAbml, serializeAbml, setAbmlPair, setAbmlPreset, validateAbml } from '@multiab/core';
+import { ABML_PRESETS, autoPairAbml, clearAbmlSplit, copyAbmlChain, deleteAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit, parseAbml, serializeAbml, setAbmlPair, setAbmlPreset, updateAbmlDomainGroup, validateAbml } from '@multiab/core';
 
 function preset(id: string) {
   const entry = ABML_PRESETS.find((item) => item.id === id);
@@ -69,4 +69,43 @@ test('autopair does not guess among multiple candidates', () => {
 test('deleting the final domain clears ADC and its sequence', () => {
   const { molecule } = parseAbml('VHH(1)|[ADC]\nASEQ(1)=ACDE;');
   expect(serializeAbml(deleteAbmlDomain(molecule, { chain: 0, index: 0 }))).toBe('');
+});
+
+test('mutually exclusive presets replace each other', () => {
+  const check = (from: string, to: string, text: string, expected: RegExp) => {
+    const result = setAbmlPreset(setAbmlPreset(first(text), preset(from), true), preset(to), true);
+    const output = serializeAbml({ chains: [{ domains: [result], span: { start: 0, end: 0 } }], adc: false, sequences: [] });
+    expect(output).toMatch(expected);
+    expect(validateAbml(parseAbml(output).molecule).filter(({ severity }) => severity === 'error')).toEqual([]);
+    expect(hasAbmlPreset(result, preset(from))).toBe(false);
+    expect(hasAbmlPreset(result, preset(to))).toBe(true);
+  };
+  check('KIH-knob', 'KIH-hole', 'CH3(1)', /^CH3@\(1\)\[NOTE:KIH-hole; @MultiAb:flag\]$/);
+  check('charge-positive', 'charge-negative', 'CH3(1)', /^CH3_\(1\)/);
+  check('LALA', 'LALAPG', 'CH2(1)', /^CH2\*\(1\)\[MOD:NOFCGR,NOTE:LALAPG; @MultiAb:flag\]$/);
+  check('N297A', 'N297G', 'CH2(1)', /^CH2!\(1\)\[NOTE:N297G; @MultiAb:flag\]$/);
+});
+
+test('removing a preset never edits hand-written notes with the same words', () => {
+  const rf = preset('RF');
+  const domain = first('CH3*(1)[NOTE:my text; RF]');
+  expect(hasAbmlPreset(domain, rf)).toBe(false);
+  expect(setAbmlPreset(domain, rf, false)).toBe(domain);
+  const added = setAbmlPreset(domain, rf, true);
+  expect(hasAbmlPreset(added, rf)).toBe(true);
+  expect(serializeAbml({ chains: [{ domains: [setAbmlPreset(added, rf, false)], span: { start: 0, end: 0 } }], adc: false, sequences: [] })).toBe('CH3*(1)[NOTE:my text; RF]');
+});
+
+test('split fragments share type and specificity edits and a lone fragment can be cleared', () => {
+  const { molecule } = parseAbml("VL'1.a(1)-X(2)-VL'2.a(1)");
+  const retyped = updateAbmlDomainGroup(molecule, { chain: 0, index: 0 }, (domain) => ({ ...domain, type: 'VH', specificity: 'b' }));
+  expect(serializeAbml(retyped)).toBe("VH'1.b(1)-X(2)-VH'2.b(1)");
+  expect(validateAbml(retyped).filter(({ severity }) => severity === 'error')).toEqual([]);
+  const single = updateAbmlDomainGroup(molecule, { chain: 0, index: 1 }, (domain) => ({ ...domain, type: 'L' }));
+  expect(serializeAbml(single)).toBe("VL'1.a(1)-L(2)-VL'2.a(1)");
+  expect(isIsolatedAbmlSplit(molecule, { chain: 0, index: 0 })).toBe(false);
+  expect(clearAbmlSplit(molecule, { chain: 0, index: 0 })).toBe(molecule);
+  const lone = deleteAbmlDomain(molecule, { chain: 0, index: 2 });
+  expect(isIsolatedAbmlSplit(lone, { chain: 0, index: 0 })).toBe(true);
+  expect(serializeAbml(clearAbmlSplit(lone, { chain: 0, index: 0 }))).toBe('VL.a(1)-X(2)');
 });

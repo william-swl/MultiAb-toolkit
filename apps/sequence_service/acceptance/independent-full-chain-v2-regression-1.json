@@ -1,0 +1,122 @@
+{
+  "chains": 74,
+  "exact_domain_order_chains": 64,
+  "chain_accuracy": 0.8648648648648649,
+  "molecules": 33,
+  "exact_domain_order_molecules": 27,
+  "molecule_accuracy": 0.8181818181818182,
+  "mismatches": [
+    {
+      "id": "elranatamab",
+      "chain": "CD3-HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 X CH2 CH3"
+    },
+    {
+      "id": "elranatamab",
+      "chain": "BCMA-HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 X CH2 CH3"
+    },
+    {
+      "id": "glofitamab",
+      "chain": "tandem-HC",
+      "expected": "VH CH1 H L VL L CH1 H CH2 CH3",
+      "predicted": "VH CH1 L VL X CH1 H CH2 CH3"
+    },
+    {
+      "id": "ozoralizumab",
+      "chain": "tandem-VHH",
+      "expected": "VHH L VHH L VHH",
+      "predicted": "VH L VHH L VH"
+    },
+    {
+      "id": "tarlatamab",
+      "chain": "single-chain",
+      "expected": "VH L VL L VH L VL L H CH2 CH3 L H CH2 CH3",
+      "predicted": "VH L VL L VH L VL L H CH2 CH3 L CH2 CH3"
+    },
+    {
+      "id": "tebentafusp",
+      "chain": "scFv-TCR-beta",
+      "expected": "VL L VH L VB CB",
+      "predicted": "VL L VH L VB X CB X"
+    },
+    {
+      "id": "tebentafusp",
+      "chain": "TCR-alpha",
+      "expected": "VA CA",
+      "predicted": "VA X CA"
+    },
+    {
+      "id": "zanidatamab",
+      "chain": "scFv-Fc",
+      "expected": "VL L VH L H CH2 CH3",
+      "predicted": "X VL L VH X CH2 CH3"
+    },
+    {
+      "id": "zanidatamab",
+      "chain": "Fab-HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "X VH CH1 H CH2 CH3"
+    },
+    {
+      "id": "zanidatamab",
+      "chain": "Fab-LC",
+      "expected": "VL CL",
+      "predicted": "X VL CL"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "a31331fcdffa47a68147753a0f89d52df8f24040e933a86fe70a99685db8c5f3",
+    "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+    "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+    "annotation_truth_sha256": "b57e132b9c5f70393a02bad7100c8e3f7269729e277ab2d18fdd94bc6b8b17cc"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 129,
+      "skipped_domain_order": 62,
+      "exact": 90,
+      "mean_absolute_start_error": 0.17829457364341086,
+      "mean_absolute_end_error": 0.20155038759689922
+    },
+    "fab_pairs": {
+      "molecules": 27,
+      "expected": 33,
+      "candidates": 23,
+      "matched": 23
+    },
+    "fc_pairs": {
+      "molecules": 7,
+      "expected": 7,
+      "candidates": 1,
+      "matched": 1
+    },
+    "common_light_pairs": {
+      "molecules": 7,
+      "expected": 2,
+      "candidates": 2,
+      "matched": 2
+    },
+    "eu_positions": {
+      "molecules": 11,
+      "expected": 30,
+      "candidates": 30,
+      "matched": 30
+    },
+    "eu_changes": {
+      "molecules": 11,
+      "expected": 30,
+      "candidates": 65,
+      "matched": 30
+    },
+    "split_groups": {
+      "molecules": 7,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    }
+  }
+}

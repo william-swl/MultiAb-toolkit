@@ -23,7 +23,11 @@ function loadFont() {
   return fontData;
 }
 
-const usesUnicode = (text: string) => /[^\u0000-\u007f]/u.test(text);
+// Standard PDF fonts cover Latin-1 and common punctuation. Map the two diagram symbols they lack.
+const clean = (text: string) => text.replaceAll('\u2032', "'").replaceAll('\u2212', '-');
+const usesUnicode = (text: string) => /[^\u0000-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026]/u.test(clean(text));
+// The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
+const diagramKey = (svg: string) => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
 const margin = 34;
 const width = 527;
 const bottom = 808;
@@ -41,7 +45,8 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
       doc.addFont(FONT_FILE, FONT, 'normal');
     }
   };
-  function text(value: string, x: number, y: number, size: number, maxWidth = width) {
+  function text(raw: string, x: number, y: number, size: number, maxWidth = width) {
+    const value = clean(raw);
     doc.setFont(usesUnicode(value) ? FONT : 'helvetica', 'normal');
     doc.setFontSize(size);
     const lineHeight = size * 1.2;
@@ -54,18 +59,20 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     return text(caption, margin, y + 2, 10) + 10;
   }
   async function diagram(svg: string, x: number, y: number, w: number, h: number) {
-    let element = diagrams.get(svg);
+    const key = diagramKey(svg);
+    let element = diagrams.get(key);
     if (!element) {
       element = parser.parseFromString(svg, 'image/svg+xml').documentElement as unknown as SVGElement;
       element.setAttribute('font-family', 'helvetica');
       for (const node of element.querySelectorAll('text')) {
-        if (usesUnicode(node.textContent ?? '')) {
-          await prepare(node.textContent ?? '');
+        node.textContent = clean(node.textContent ?? '');
+        if (usesUnicode(node.textContent)) {
+          await prepare(node.textContent);
           node.setAttribute('font-family', FONT);
           node.setAttribute('font-weight', 'normal');
         }
       }
-      if (diagrams.size < 128) diagrams.set(svg, element);
+      if (diagrams.size < 128) diagrams.set(key, element);
     }
     const intrinsicWidth = Number(element.getAttribute('width'));
     const intrinsicHeight = Number(element.getAttribute('height'));
@@ -115,7 +122,7 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     }
     const source = ['Original AbML', row.original, ...(row.source === row.original ? [] : ['', 'Edited AbML', row.source])];
     const extra = row.summary ? batchSummaryFields(row.summary).map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
-    const content = [...(extra ? [extra, ''] : []), ...row.messages, ...(row.messages.length ? [''] : []), ...source].join('\n');
+    const content = clean([...(extra ? [extra, ''] : []), ...row.messages, ...(row.messages.length ? [''] : []), ...source].join('\n'));
     await prepare(content);
     doc.setFont(usesUnicode(content) ? FONT : 'courier', 'normal');
     doc.setFontSize(8);

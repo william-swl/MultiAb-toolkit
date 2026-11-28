@@ -136,6 +136,18 @@ class SequenceAnnotationTests(unittest.TestCase):
         extra, = read_chains('>d\nFGHI', 'fasta')
         self.assertEqual(annotate([*chains, extra], [heavy, heavy, light, light])[0]['common_light_pair_candidates'], [])
 
+    def test_common_light_and_fab_evidence_for_one_arm_are_written_once(self):
+        chains = read_chains('>a\nACDEESKYGPPCPPCPAFGHIKL\n>b\nFGDEWWWWWWWWWWWWWFGHIKL\n>c\nACDE', 'fasta')
+        heavy = [Hit('VH', 0, 2, 50, 1e-20, 'VH', 1), Hit('CH1', 2, 4, 50, 1e-20, 'CH1', 1),
+                 Hit('CH2', 17, 20, 50, 1e-20, 'CH2', 1), Hit('CH3', 20, 23, 50, 1e-20, 'CH3', 1)]
+        light = [Hit('VL', 0, 2, 50, 1e-20, 'VL', 1), Hit('CL', 2, 4, 50, 1e-20, 'CL', 1)]
+        result, = annotate(chains, [heavy, heavy, light])
+        self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'CH1', 'H', 'CH2', 'CH3'])
+        self.assertEqual([d['type'] for d in result['chains'][1]['domains']], ['VH', 'CH1', 'X', 'CH2', 'CH3'])
+        self.assertEqual(result['fab_pair_candidates'][0]['heavy'], 'a')
+        self.assertEqual(result['abml'].splitlines()[0],
+                         'VH.a(1:11)-CH1(2:12)-H(3)[LENGTH:13]-CH2(4)-CH3(5)|VH.b(6:11)-CH1(7:12)-X(8)[LENGTH:13]-CH2(9)-CH3(10)|VL(11:1,6)-CL(12:2,7)')
+
     def test_scfv_pairs_disjoint_linker_blocks_and_leaves_competition_unresolved(self):
         chain = read_chains('>tandem\nACDEGGGSFGHIGGGSKLMNGGGSPQRS', 'fasta')
         for kinds, expected in (
@@ -214,6 +226,47 @@ class SequenceAnnotationTests(unittest.TestCase):
                 if expected == 'H':
                     self.assertEqual(domains[1]['confidence'], 'tentative')
                     self.assertIn(f'heavy: tentative IgG hinge at residues 5–{end}.', molecule['pending'])
+
+    def test_fd_terminal_hinge_fragment_requires_a_reference_prefix(self):
+        for tail, expected in (('EPKSCDKTH', 'H'), ('EPKSCDKTHTCAA', 'H'), ('EPKSCDK', 'H'), ('EPKSC', 'X'),
+                               ('EPKSCDKTHTCAAAAA', 'X'), ('AAAAAAAAA', 'X')):
+            with self.subTest(tail=tail):
+                chain = read_chains(f'>fd\nACDEFGHI{tail}', 'fasta')
+                hits = [Hit('VH', 0, 4, 50, 1e-20, 'variable', 0.95), Hit('CH1', 4, 8, 50, 1e-20, 'constant', 0.95)]
+                result, = annotate(chain, [hits])
+                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'CH1', expected])
+                if expected == 'H':
+                    light = read_chains('>light\nACDEFGHI', 'fasta')[0]
+                    both, = annotate([*chain, light], [hits, [Hit('VL', 0, 4, 50, 1e-20, 'v', 0.95), Hit('CL', 4, 8, 50, 1e-20, 'c', 0.95)]])
+                    self.assertEqual(len(both['fab_pair_candidates']), 1)
+
+    def test_hinge_boundaries_for_vhh_extra_residue_and_linker_prefix(self):
+        igg1 = 'EPKSCDKTHTCPPCPA'
+        for left, gap, expected in (
+            ('VHH', igg1, ['VHH', 'H', 'CH2']),
+            ('CH1', 'A' + igg1, ['CH1', 'H', 'CH2']),
+            ('CH1', 'AA' + igg1, ['CH1', 'X', 'CH2']),
+            ('VL', 'GGGG' + igg1[5:], ['VL', 'L', 'H', 'CH2']),
+            ('VL', 'AAAA' + igg1[5:], ['VL', 'X', 'CH2']),
+        ):
+            with self.subTest(left=left, gap=gap):
+                chain = read_chains(f'>heavy\nACDE{gap}HIKL', 'fasta')
+                end = 4 + len(gap)
+                hits = [Hit(left, 0, 4, 36, 1e-12, 'left', 1), Hit('CH2', end, end + 4, 36, 1e-12, 'right', 1)]
+                result, = annotate(chain, [hits])
+                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], expected)
+                self.assertTrue(result['abml'].replace('\n', '').count('ASEQ') == len(expected))
+
+    def test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain(self):
+        for start, envelope, joins in ((1, (0, 5), True), (2, (0, 6), True), (1, (1, 5), False), (3, (0, 7), False)):
+            with self.subTest(start=start, envelope=envelope):
+                chain = read_chains('>light\nAACDEFGHI', 'fasta')
+                hit = Hit('VL', start, start + 4, 50, 1e-20, 'variable', 0.95, envelope)
+                result, = annotate(chain, [[hit]])
+                first = result['chains'][0]['domains'][0]
+                self.assertEqual((first['type'], first['start']) == ('VL', 1), joins)
+                if not joins:
+                    self.assertEqual(first['type'], 'X')
 
     def test_ch3_terminal_extension_requires_a_supported_anchored_tail(self):
         for aligned, tail, kind, evalue, expected in (

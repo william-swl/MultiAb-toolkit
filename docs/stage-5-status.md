@@ -12,7 +12,7 @@
 python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 ```
 
-浏览器 **Batch → Import existing sequences** 接受多链 FASTA（一文件一分子）或 UTF-8 CSV (`ID,Chain,Sequence`)。点击 **Send for annotation** 才会将文件内容发送到配置的服务。复核返回的待确认项后，点击 **Use annotation results** 将 AbML 加入批量预览。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
+浏览器 **Batch → Import existing sequences** 接受多链 FASTA（一文件一分子）或 UTF-8 CSV (`ID,Chain,Sequence`)。点击 **Send for annotation** 才会将文件内容发送到配置的服务。复核返回的待确认项后，点击 **Use annotation results** 将 AbML 加入批量预览。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。链首最多 2 个残基若被高置信度可变域的包络覆盖，则并入该域。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
 
 常规臂和 CH1/CL 互换臂在各有一条互补链时返回 `fab_pair_candidates`。`fc_pair_candidates` 要求两条链各有一个高置信度的末端 CH2–CH3，并且 EU 映射在所有近似亚类参考下都支持唯一的一对互补 KIH 或 cFAE 签名。`common_light_pair_candidates` 接受恰有两条不同 VH 序列的常规 IgG 重链和一条高置信度 VL–CL 链的输入。高置信度且无竞争的 Fab、Fc、公共轻链和链内 scFv 关系写成双向 AbML 引用，并在浏览器保留待确认提示。复核时按实际物理拷贝数解释，与构型一致的互补结构域序列用于分配特异性字母。
 

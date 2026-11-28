@@ -10,7 +10,7 @@ npm ci
 npm run dev
 ```
 
-日常验证使用 `npm test`、`npm run typecheck` 和 `npm run build`。核心包单独用无 DOM 类型环境检查。Vite 的静态站产物在 `apps/web/dist/`。
+日常验证使用 `npm test`、`npm run typecheck` 和 `npm run build`。序列服务支持 Python 3.9 及以上，`ruff.toml` 按 3.9 检查；Code Engine 同时检查 Python，序列测试在提交和 CI 关卡运行。`apps.sequence_service.test_api` 需要已安装服务依赖的环境，缺少 FastAPI 时会自动跳过，CI 在服务环境中单独运行它。核心包单独用无 DOM 类型环境检查。Vite 的静态站产物在 `apps/web/dist/`。
 
 ## Code Engine 安装
 

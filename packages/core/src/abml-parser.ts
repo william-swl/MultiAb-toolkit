@@ -25,7 +25,8 @@ class Parser {
         chars.push(char);
         this.offsets.push(i);
       }
-      if (char === '[') inBrackets = true;
+      // Whitespace is preserved only inside a bracket that is eventually closed.
+      if (char === '[' && !inBrackets && input.indexOf(']', i + 1) >= 0) inBrackets = true;
       if (char === ']') inBrackets = false;
     }
     this.text = chars.join('');
@@ -90,6 +91,7 @@ class Parser {
   private comments(): AbmlComment[] {
     const result: AbmlComment[] = [];
     this.need('[');
+    if (this.text.indexOf(']', this.pos) < 0) this.fail('unclosed-comment', 'Comment group is missing a closing ]', this.pos - 1);
     do {
       this.match(/\s*/y);
       const start = this.pos;
@@ -107,7 +109,7 @@ class Parser {
 
   private domain(): AbmlDomain {
     const start = this.pos;
-    const token = this.match(/[a-z][a-z0-9]*?(?=ASEQ\(|DSEQ\(|[^a-z0-9]|$)/iy)?.toUpperCase();
+    const token = this.match(/[a-z][a-z0-9]*?(?=(?:ASEQ|DSEQ)\(\d+\)=|[^a-z0-9]|$)/iy)?.toUpperCase();
     if (!token || !domainTypes.has(token)) this.fail('unknown-domain', 'Unknown or missing domain type', start);
     if (token === 'CH5') this.extension(token, start);
 
@@ -124,7 +126,7 @@ class Parser {
         split = this.integer(1);
       } else if (this.take('.')) {
         if (specificity !== undefined) this.fail('duplicate-specificity', 'Only one specificity token is allowed');
-        specificity = this.match(/[a-z]+?(?=ASEQ\(|DSEQ\(|[^a-z]|$)/iy)?.toLowerCase();
+        specificity = this.match(/[a-z]+?(?=(?:ASEQ|DSEQ)\(\d+\)=|[^a-z]|$)/iy)?.toLowerCase();
         if (!specificity) this.fail('invalid-specificity', 'Expected one or more specificity letters');
       } else break;
     }
@@ -158,7 +160,7 @@ class Parser {
     const id = this.integer(1);
     this.need(')');
     this.need('=');
-    const value = this.match(/[a-z]+?(?=ASEQ\(|DSEQ\(|[^a-z]|$)/iy)?.toUpperCase();
+    const value = this.match(/[a-z]+?(?=(?:ASEQ|DSEQ)\(\d+\)=|[^a-z]|$)/iy)?.toUpperCase();
     if (!value) this.fail('invalid-sequence', 'Expected one or more sequence letters');
     this.need(';');
     return { kind, id, value, span: this.span(start) };

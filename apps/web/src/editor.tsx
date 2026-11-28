@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_LIBRARY, ABML_MODIFIERS, ABML_PRESETS,
-  NEW_SPAN, autoPairAbml, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, hasAbmlPreset,
+  NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
   layoutAbml, newAbmlComment, numberAbmlForEditing, renderAbmlSvg, serializeAbml,
-  setAbmlPair, setAbmlPreset, summarizeAbml, updateAbmlDomains,
+  setAbmlPair, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlPreset, AbmlSequenceKind, DiagramNode } from '@multiab/core';
 import { assess, loadHistory, pinLayout, record, relaxPins, STORAGE_KEY, travel } from './editor-state';
@@ -90,19 +90,23 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     setHistory((prior) => record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {} }, merge));
   }
 
-  function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true) {
-    if (!canEdit) return;
+  function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true): boolean {
+    if (!canEdit) return false;
     try {
       const value = serializeAbml(change(current.molecule));
       const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
-      if (issue) { setNotice(issue.message); return; }
+      if (issue) { setNotice(issue.message); return false; }
       commitText(value, retainPins);
       setNotice('');
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the diagram.'); }
+      return true;
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the diagram.'); return false; }
   }
 
-  function editSelected(update: (domain: AbmlDomain) => AbmlDomain) {
-    if (active) edit((molecule) => updateAbmlDomains(molecule, (domain, address) => address.chain === active.chain && address.index === active.index ? update(domain) : domain));
+  function editSelected(update: (domain: AbmlDomain) => AbmlDomain, wholeSplit = false) {
+    if (!active) return;
+    edit((molecule) => wholeSplit
+      ? updateAbmlDomainGroup(molecule, active, update)
+      : updateAbmlDomains(molecule, (domain, address) => address.chain === active.chain && address.index === active.index ? update(domain) : domain));
   }
 
   function insert(position: 'before' | 'after' | 'chain' | 'split') {
@@ -132,13 +136,13 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     edit((molecule) => updateAbmlDomains(molecule, (domain, { chain, index }) => keys.has(`c${chain}d${index}`) ? setAbmlPreset(domain, preset, enabled) : domain));
   }
 
-  function setSequence(kind: AbmlSequenceKind, value: string) {
-    if (!active) return;
+  function setSequence(kind: AbmlSequenceKind, value: string): boolean {
+    if (!active) return false;
     const residues = value.replace(/\s/g, '').toUpperCase();
     const currentValue = current.molecule.sequences.find((item) => item.id === active.domain.id && item.kind === kind)?.value ?? '';
-    if (currentValue === residues) return;
-    if (!/^[A-Z]*$/.test(residues)) { setNotice('Sequence records accept letters only.'); return; }
-    edit((raw) => {
+    if (currentValue === residues) return true;
+    if (!/^[A-Z]*$/.test(residues)) { setNotice('Sequence records accept letters only.'); return false; }
+    return edit((raw) => {
       const molecule = numberAbmlForEditing(raw);
       const id = molecule.chains[active.chain]?.domains[active.index]?.id;
       if (id === undefined) return molecule;
@@ -281,18 +285,18 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
       <aside className="inspector" aria-label="Structure inspector">
         <div className="section-head"><h2>Inspector</h2><span className="version">{chosen ? `Chain ${(active?.chain ?? 0) + 1}` : 'No selection'}</span></div>
         {active && chosen && <fieldset disabled={!canEdit} className="tool-section"><legend>Domain {active.index + 1}</legend>
-          <label className="field">Type<select value={chosen.type} onChange={(event) => editSelected((domain) => ({ ...domain, type: event.target.value as AbmlDomainType }))}>{[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5'] : [])].map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label className="field">Type<select value={chosen.type} onChange={(event) => editSelected((domain) => ({ ...domain, type: event.target.value as AbmlDomainType }), true)}>{[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5'] : [])].map((item) => <option key={item}>{item}</option>)}</select></label>
           <label className="field">Specificity<input aria-label="Specificity" value={chosen.specificity ?? ''} onChange={(event) => {
             const value = event.target.value.trim().toLowerCase();
             if (!/^[a-z]*$/.test(value)) { setNotice('Specificity must contain letters only.'); return; }
-            editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain);
+            editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true);
           }}/></label>
           <div className="domain-grid">{ABML_MODIFIERS.map((flag) => <button key={flag} aria-label={`Modifier ${flag}`} aria-pressed={chosen.modifiers.includes(flag)} onClick={() => editSelected((domain) => ({ ...domain, modifiers: domain.modifiers.includes(flag) ? domain.modifiers.filter((item) => item !== flag) : [...domain.modifiers, flag] }))}>{flag}</button>)}</div>
-          <div className="toolbar"><button onClick={() => insert('split')} disabled={chosen.split !== undefined}>Insert within domain</button><button disabled={!pins[active.key]} onClick={() => unpin(active.key)}>Release pin</button><button onClick={() => { edit((molecule) => deleteAbmlDomain(molecule, active), false); setSelected(undefined); }}>Delete</button></div>
+          <div className="toolbar"><button onClick={() => insert('split')} disabled={chosen.split !== undefined}>Insert within domain</button>{chosen.split !== undefined && <button disabled={!isIsolatedAbmlSplit(current.molecule, active)} onClick={() => edit((molecule) => clearAbmlSplit(molecule, active))}>Clear split</button>}<button disabled={!pins[active.key]} onClick={() => unpin(active.key)}>Release pin</button><button onClick={() => { edit((molecule) => deleteAbmlDomain(molecule, active), false); setSelected(undefined); }}>Delete</button></div>
           <label className="field">Partner<select value={partner} onChange={(event) => setPartner(event.target.value)}><option value="">Select a domain</option>{frame.nodes.filter((node) => node.key !== active.key).map((node) => <option key={node.key} value={node.key}>{addressLabel(node)}</option>)}</select></label>
           <label className="field">Disulfide count<input type="number" min="0" step="1" value={bonds} onChange={(event) => setBonds(event.target.value)}/></label>
           <div className="toolbar"><button disabled={!partner} onClick={() => pair()}>Set pair</button><button disabled={!partner} onClick={() => pair(true)}>Remove pair</button><button onClick={() => edit((molecule) => copyAbmlChain(numberAbmlForEditing(molecule), active.chain))}>Copy chain</button></div>
-          {(['ASEQ', 'DSEQ'] as const).map((kind) => <label className="field" key={kind}>{kind}<textarea aria-label={`Domain ${kind}`} key={`${active.key}:${text}`} rows={2} defaultValue={current.molecule.sequences.find(({ kind: k, id }) => k === kind && id === chosen.id)?.value ?? ''} onBlur={(event) => setSequence(kind, event.target.value)}/></label>)}
+          {(['ASEQ', 'DSEQ'] as const).map((kind) => <label className="field" key={kind}>{kind}<SequenceField kind={kind} value={current.molecule.sequences.find(({ kind: k, id }) => k === kind && id === chosen.id)?.value ?? ''} onCommit={(value) => setSequence(kind, value)}/></label>)}
           <h3>Annotations</h3>
           {chosen.commentGroups.map((group, gi) => group.map((comment, ci) => <div className="annotation" key={`${gi}.${ci}`}><span><b>{comment.key}</b> {comment.value}</span><button aria-label={`Remove ${comment.key} annotation`} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}>×</button></div>))}
           <div className="toolbar"><select aria-label="Annotation key" value={commentKey} onChange={(event) => setCommentKey(event.target.value as AbmlComment['key'])}>{ABML_COMMENT_KEYS.map((key) => <option key={key}>{key}</option>)}</select><input aria-label="Annotation value" value={commentValue} onChange={(event) => setCommentValue(event.target.value)}/><button disabled={!commentValue.trim()} onClick={() => {
@@ -310,3 +314,12 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
 }
 
 function addressLabel(node: DiagramNode) { return `${node.chain + 1}.${node.index + 1} ${node.domain.type}${node.domain.id === undefined ? '' : ` (${node.domain.id})`}`; }
+
+function SequenceField({ kind, value, onCommit }: { kind: AbmlSequenceKind; value: string; onCommit: (value: string) => boolean }) {
+  const [draft, setDraft] = useState(value);
+  const latest = useRef(value);
+  useEffect(() => { latest.current = value; setDraft(value); }, [value]);
+  return <textarea aria-label={`Domain ${kind}`} rows={2} value={draft} onChange={(event) => { latest.current = event.target.value; setDraft(event.target.value); }} onBlur={() => {
+    if (!onCommit(latest.current)) { latest.current = value; setDraft(value); }
+  }}/>;
+}

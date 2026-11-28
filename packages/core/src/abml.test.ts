@@ -92,3 +92,36 @@ describe('AbML structure', () => {
     expect(issueCodes(input)).toContain(code);
   });
 });
+
+describe('parser recovery and syntax boundaries', () => {
+  test('an unclosed comment bracket does not discard later chains', () => {
+    const { molecule, diagnostics } = parseAbml('VH[NOTE:abc | VL(1) - CL(2)');
+    expect(diagnostics.map(({ code }) => code)).toContain('unclosed-comment');
+    expect(molecule.chains.map(({ domains }) => domains.map(({ type }) => type))).toEqual([['VL', 'CL']]);
+    expect(parseAbml('VH[NOTE:abc] | VL(1) - CL(2)').molecule.chains).toHaveLength(2);
+  });
+
+  test('specificity may end in letters that spell a sequence keyword', () => {
+    const { molecule, diagnostics } = parseAbml('VL.baseq(1)\nASEQ(1)=ACDE;');
+    expect(diagnostics).toEqual([]);
+    expect(molecule.chains[0]?.domains[0]?.specificity).toBe('baseq');
+    expect(molecule.sequences[0]?.value).toBe('ACDE');
+  });
+
+  test('comment groups keep NOTE last and reject unrepresentable values', () => {
+    const { molecule } = parseAbml('CH2(1)[MOD:NOFCGR]');
+    const domain = molecule.chains[0]?.domains[0];
+    if (!domain) throw new Error('Expected a domain');
+    const note = { key: 'NOTE' as const, value: 'first', span: { start: 0, end: 0 } };
+    const mod = domain.commentGroups[0]?.[0];
+    if (!mod) throw new Error('Expected MOD');
+    const reordered = { ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups: [[note, mod]] }] }] };
+    const text = serializeAbml(reordered);
+    expect(text).toBe('CH2(1)[MOD:NOFCGR,NOTE:first]');
+    expect(parseAbml(text).molecule.chains[0]?.domains[0]?.commentGroups[0]?.map(({ key }) => key)).toEqual(['MOD', 'NOTE']);
+    const invalid = (comments: typeof note[]) => validateAbml({ ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups: [comments] }] }] }).map(({ code }) => code);
+    expect(invalid([note, { ...note, value: 'second' }])).toContain('multiple-notes');
+    expect(invalid([{ ...mod, value: 'A,B' }])).toContain('reserved-comment-character');
+    expect(invalid([{ ...note, value: 'a]b' }])).toContain('reserved-comment-character');
+  });
+});

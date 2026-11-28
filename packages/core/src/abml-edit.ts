@@ -30,6 +30,29 @@ export function deleteAbmlDomain(molecule: AbmlMolecule, address: DomainAddress)
   });
 }
 
+/** Applies an update to a domain and every fragment that shares its split ID. */
+export function updateAbmlDomainGroup(molecule: AbmlMolecule, address: DomainAddress, update: (domain: AbmlDomain) => AbmlDomain): AbmlMolecule {
+  const target = molecule.chains[address.chain]?.domains[address.index];
+  const shared = target?.split !== undefined && target.id !== undefined;
+  return updateAbmlDomains(molecule, (domain, at) => {
+    const same = at.chain === address.chain && (at.index === address.index || (shared && domain.id === target?.id && domain.split !== undefined));
+    return same ? update(domain) : domain;
+  });
+}
+
+/** True when a split fragment is the only one left with its ID. */
+export function isIsolatedAbmlSplit(molecule: AbmlMolecule, address: DomainAddress): boolean {
+  const target = molecule.chains[address.chain]?.domains[address.index];
+  if (target?.split === undefined || target.id === undefined) return false;
+  return molecule.chains.flatMap(({ domains }) => domains).filter(({ id, split }) => id === target.id && split !== undefined).length === 1;
+}
+
+/** Turns a lone split fragment back into an ordinary domain. */
+export function clearAbmlSplit(molecule: AbmlMolecule, address: DomainAddress): AbmlMolecule {
+  if (!isIsolatedAbmlSplit(molecule, address)) return molecule;
+  return updateAbmlDomains(molecule, (domain, at) => at.chain === address.chain && at.index === address.index ? (({ split: _, ...rest }) => rest)(domain) : domain);
+}
+
 export function setAbmlPair(molecule: AbmlMolecule, a: number, b: number, disulfides: number | null): AbmlMolecule {
   if (a === b) return molecule;
   const firstRef = new Set<number>();
