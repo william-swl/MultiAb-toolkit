@@ -40,6 +40,42 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, original);
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 14"), 'IgG canvas');
 
+  await evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(source)});
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  })()`);
+  await request('Input.insertText', { text: ' ' });
+  await request('Input.insertText', { text: ' ' });
+  await until(async () => (await text()) === `${original}  `, 'grouped typing');
+  const shortcut = (key) => evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, ctrlKey: true, bubbles: true, cancelable: true }))`);
+  await shortcut('z');
+  assert.equal(await text(), original);
+  await shortcut('y');
+  assert.equal(await text(), `${original}  `);
+  await shortcut('z');
+
+  const wheel = await evaluate(`(() => {
+    const viewport = document.querySelector('.viewport');
+    const { left, top, width, height } = viewport.getBoundingClientRect();
+    return { x: Math.round(left + width / 3), y: Math.round(top + height / 3), deltaX: 0, deltaY: -120, type: 'mouseWheel' };
+  })()`);
+  const graphPoint = () => evaluate(`(() => {
+    const { left, top, width, height } = document.querySelector('.viewport .diagram').getBoundingClientRect();
+    return { x: (${wheel.x} - left) / width, y: (${wheel.y} - top) / height };
+  })()`);
+  const beforeZoom = await graphPoint();
+  await request('Input.dispatchMouseEvent', wheel);
+  await until(() => evaluate(`parseInt(document.querySelector('[aria-label="Zoom level"]').textContent, 10) > 100`), 'wheel zoom');
+  const afterZoom = await graphPoint();
+  assert.ok(Math.abs(beforeZoom.x - afterZoom.x) < 0.005 && Math.abs(beforeZoom.y - afterZoom.y) < 0.005);
+  await button('Fit');
+  await button('Dark theme');
+  await until(() => evaluate("document.querySelector('.app').dataset.theme === 'dark'"), 'dark theme');
+  await request('Page.reload');
+  await until(() => evaluate("document.querySelector('.app')?.dataset.theme === 'dark'"), 'persisted dark theme');
+  await button('Light theme');
+
   await click(selector('YTE on all Fc domains'));
   await click(selector('LALAPG on all Fc domains'));
   await button('VH8');
@@ -90,5 +126,5 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
-  console.log('Browser acceptance passed: AbML/diagram sync, undo/redo, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
+  console.log('Browser acceptance passed: AbML/diagram sync, grouped undo/redo, wheel zoom, theme persistence, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
 });

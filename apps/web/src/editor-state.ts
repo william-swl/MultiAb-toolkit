@@ -32,8 +32,9 @@ export function loadHistory(): History {
   }
 }
 
-export function record(history: History, present: EditorSnapshot): History {
+export function record(history: History, present: EditorSnapshot, merge = false): History {
   if (history.present.text === present.text && history.present.pins === present.pins) return history;
+  if (merge && history.past.length && !history.future.length) return { ...history, present };
   return { past: [...history.past.slice(-79), history.present], present, future: [] };
 }
 

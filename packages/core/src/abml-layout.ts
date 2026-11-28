@@ -1,4 +1,5 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { visibleAbmlComments } from './abml-presets.js';
 
 export interface DiagramBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'tcr' | 'fusion' | 'other';
@@ -37,8 +38,8 @@ function roleOf(domains: readonly AbmlDomain[]): ChainRole {
   const values = new Set(domains.map(({ type }) => type));
   if (values.has('CH2') && (values.has('CH3') || values.has('CH4'))) return 'fc';
   if (values.has('VH') && values.has('VL')) return 'scfv';
-  if (values.has('VH') && values.has('CH1')) return 'fab';
-  if (values.has('VL') && values.has('CL')) return 'light';
+  if (values.has('VH') && (values.has('CH1') || values.has('CL'))) return 'fab';
+  if (values.has('VL') && (values.has('CL') || values.has('CH1'))) return 'light';
   if (values.has('VHH')) return 'vhh';
   if ([...values].some((type) => tcr.has(type))) return 'tcr';
   if (values.has('X')) return 'fusion';
@@ -101,21 +102,32 @@ export function layoutAbml(molecule: AbmlMolecule): DiagramLayout {
       if (id !== undefined && !nodeIds.has(id)) nodeIds.set(id, { key: keyOf(i, j), chain: i });
     });
   }
+  const pairEndpoints = new Map<number, Map<number, string>>();
+  for (const { domains, i } of chains) {
+    domains.forEach(({ id, partners }, j) => {
+      if (id === undefined) return;
+      let endpoints = pairEndpoints.get(id);
+      if (!endpoints) pairEndpoints.set(id, endpoints = new Map());
+      for (const partner of partners) if (!endpoints.has(partner)) endpoints.set(partner, keyOf(i, j));
+    });
+  }
   const links = chains.map(() => new Map<number, number>());
   const edges: DiagramEdge[] = [];
   const interactions = new Map<string, DiagramEdge>();
   for (const { domains, i } of chains) {
-    domains.forEach(({ partners, disulfides }, j) => {
+    domains.forEach(({ id: source, partners, disulfides }, j) => {
       const from = keyOf(i, j);
       if (j) edges.push({ from: keyOf(i, j - 1), to: from, kind: 'backbone', disulfides: 0 });
       for (const [index, id] of partners.entries()) {
         const target = nodeIds.get(id);
-        if (!target || target.key === from) continue;
-        const ends = [from, target.key].sort();
+        if (!target || id === source) continue;
+        const start = source === undefined ? from : pairEndpoints.get(source)?.get(id) ?? from;
+        const end = source === undefined ? target.key : pairEndpoints.get(id)?.get(source) ?? target.key;
+        const ends = [start, end].sort();
         const key = ends.join(':');
         const count = disulfides[index] ?? 0;
         const prior = interactions.get(key);
-        if (!prior || count > prior.disulfides) interactions.set(key, { from, to: target.key, kind: 'interaction', disulfides: count });
+        if (!prior || count > prior.disulfides) interactions.set(key, { from: start, to: end, kind: 'interaction', disulfides: count });
         if (i !== target.chain) {
           const left = links[i];
           const right = links[target.chain];
@@ -171,7 +183,7 @@ export function layoutAbml(molecule: AbmlMolecule): DiagramLayout {
   const labels: DiagramLabel[] = [];
   let labelY = PAD;
   for (const node of placed) {
-    const comments = node.domain.commentGroups.flat().filter(({ key }) => key !== 'LENGTH');
+    const comments = visibleAbmlComments(node.domain).filter(({ key }) => key !== 'LENGTH');
     if (!comments.length) continue;
     const name = `${node.chain + 1}.${node.index + 1} ${node.domain.type}`;
     const lines = [name, ...comments.flatMap(({ key, value }) => wrap(`${key}: ${value.trim()}`))];

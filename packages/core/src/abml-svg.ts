@@ -1,7 +1,7 @@
 import type { AbmlMolecule } from './abml-model.js';
 import { layoutAbml } from './abml-layout.js';
 import type { DiagramLayout, DiagramNode } from './abml-layout.js';
-import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
+import { ABML_PRESETS, hasAbmlPreset, visibleAbmlComments } from './abml-presets.js';
 
 export interface DiagramRenderOptions {
   readonly theme?: 'light' | 'dark';
@@ -58,12 +58,13 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       svg.push(`<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="10" fill="${theme.text}" stroke="${theme.surface}" stroke-width="3" paint-order="stroke">${text}</text>`);
     }
   }
+  const fcChains = [...new Set(layout.nodes.filter(({ role }) => role === 'fc').map(({ chain }) => chain))];
   for (const node of layout.nodes) {
     const { x, y, width: w, height: h, domain } = node;
     const { type, split, specificity, modifiers } = domain;
     const [cx, cy] = center(node);
     const outline = tcr.has(type) ? theme.tcr : type === 'VL' || type === 'CL' ? theme.light : ['L', 'H', 'X', 'C', 'J'].includes(type) ? theme.muted : theme.heavy;
-    const details = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`, ...domain.commentGroups.flat().map(({ key, value }) => `${key}: ${value}`)].filter(Boolean).join(' · ');
+    const details = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`, ...visibleAbmlComments(domain).map(({ key, value }) => `${key}: ${value}`)].filter(Boolean).join(' · ');
     const dash = split === undefined ? '' : ' stroke-dasharray="6 3"';
     const stroke = `fill="${theme.fill}" stroke="${outline}" stroke-width="${options.selected === node.key ? 4 : 2}"${dash}`;
     svg.push(`<g data-node="${node.key}"><title>${xml(details)}</title>`);
@@ -75,17 +76,19 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       svg.push(`<path d="M${cx},${y} L${x + w},${cy} ${cx},${y + h} ${x},${cy} Z" ${stroke}/>`);
     } else if (modifiers.includes('>') || modifiers.includes('@')) {
       const joint = modifiers.includes('>') ? x + w : x + w - 10;
-      svg.push(`<path d="M${x + 4},${y} H${x + w - 5} V${cy - 6} H${joint} V${cy + 6} H${x + w - 5} V${y + h} H${x + 4} Q${x},${y + h} ${x},${y + h - 4} V${y + 4} Q${x},${y} ${x + 4},${y} Z" ${stroke}/>`);
+      const mirror = layout.scaffold === 'fc-dimer' && node.chain === fcChains[1]
+        ? ` transform="translate(${2 * cx} 0) scale(-1 1)"` : '';
+      svg.push(`<path${mirror} d="M${x + 4},${y} H${x + w - 5} V${cy - 6} H${joint} V${cy + 6} H${x + w - 5} V${y + h} H${x + 4} Q${x},${y + h} ${x},${y + h - 4} V${y + 4} Q${x},${y} ${x + 4},${y} Z" ${stroke}/>`);
     } else {
       const radius = type === 'VH' || type === 'VL' || type === 'VHH' ? 12 : type === 'X' ? 3 : 6;
       svg.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}" ${stroke}/>`);
     }
     if (labels && type !== 'L') {
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
-      const preset = ABML_PRESETS.find((item) => item.domain === type && item.term && hasAbmlPreset(domain, item));
-      const detail = `${specificity === undefined ? (preset?.name ?? '') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`}${modifiers.includes('+') ? ' +' : modifiers.includes('_') ? ' −' : ''}`;
+      const presets = ABML_PRESETS.filter((item) => item.domain === type && item.term && hasAbmlPreset(domain, item)).map(({ name }) => name);
+      const detail = `${specificity === undefined ? presets.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`}${modifiers.includes('+') ? ' +' : modifiers.includes('_') ? ' −' : ''}`;
       svg.push(`<text x="${cx}" y="${cy + (detail ? 0 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${theme.text}">${xml(short)}</text>`);
-      if (detail) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9" fill="${theme.muted}">${xml(detail)}</text>`);
+      if (detail) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${theme.muted}">${xml(detail)}</text>`);
     }
     if (modifiers.includes('^')) svg.push(`<circle cx="${x + w - 7}" cy="${y + 7}" r="4" fill="${outline}"><title>Specific conjugation site</title></circle>`);
     if (glycan && type === 'CH2' && !modifiers.includes('!')) {

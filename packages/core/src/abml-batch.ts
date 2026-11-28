@@ -88,10 +88,23 @@ function csv(value: unknown): string {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
+export function batchSummaryFields(summary?: BatchResult['summary']) {
+  return [
+    ['Domain parts', summary?.domainPartCount],
+    ['Resolved binding sites', summary?.bindingSites.length],
+    ['Unresolved variable domains', summary?.unresolvedVariableDomains.length],
+    ['Specificity valency', summary && Object.entries(summary.specificityValency).sort(([left], [right]) => left.localeCompare(right, 'en')).map(([label, count]) => `${label}=${count}`).join(', ')],
+    ['Binding targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],
+    ['Conflicting disulfide pairs', summary?.conflictingDisulfidePairs],
+    ['Modified domain parts', summary?.modifiedDomains.length],
+  ] as const;
+}
+
 export function batchResultsCsv(rows: readonly BatchResult[]): string {
   const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Payload sites', 'Diagnostics'];
+  headers.push(...batchSummaryFields().map(([name]) => name), 'Nonspecific ADC');
   return '﻿' + [headers.join(','), ...rows.map((row) => {
     const summary = row.summary;
-    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency, summary?.disulfideCount, summary?.payloadSites, row.messages.join('\n')].map(csv).join(',');
+    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency, summary?.disulfideCount, summary?.payloadSites, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value), summary && (summary.nonspecificAdc ? 'Yes' : 'No')].map(csv).join(',');
   })].join('\r\n') + '\r\n';
 }

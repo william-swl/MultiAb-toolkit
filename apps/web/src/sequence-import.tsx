@@ -1,7 +1,20 @@
 import { useState } from 'react';
 import type { BatchTable } from '@multiab/core';
 
+const MAX_SEQUENCE_CHARACTERS = 500_000;
+
 interface SequenceMolecule { id: string; abml: string; pending: string[]; specificity_note: string }
+
+function errorDetail(body: unknown): string {
+  if (!body || typeof body !== 'object' || !('detail' in body)) return '';
+  if (typeof body.detail === 'string') return body.detail;
+  if (!Array.isArray(body.detail)) return '';
+  return body.detail.flatMap((issue: unknown) => {
+    if (!issue || typeof issue !== 'object' || !('msg' in issue) || typeof issue.msg !== 'string') return [];
+    const field = 'loc' in issue && Array.isArray(issue.loc) ? issue.loc.slice(1).join('.') : '';
+    return [field ? `${field}: ${issue.msg}` : issue.msg];
+  }).join(' ');
+}
 
 function isMolecule(value: unknown): value is SequenceMolecule {
   return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string' &&
@@ -21,15 +34,21 @@ export function SequenceImport({ onImport, disabled }: { onImport: (value: Batch
     setMessage('');
     setResult(undefined);
     try {
-      if (source.size > 1_500_000) throw new Error('Choose a sequence file smaller than 1.5 MB.');
+      const limitMessage = 'Choose a sequence file with at most 500,000 characters.';
+      if (source.size > MAX_SEQUENCE_CHARACTERS * 4 + 3) throw new Error(limitMessage);
+      const text = await source.text();
+      let characters = 0;
+      for (const character of text) {
+        if (++characters > MAX_SEQUENCE_CHARACTERS) throw new Error(limitMessage);
+      }
       const url = new URL(endpoint);
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
       if ((!local && url.protocol !== 'https:') || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
-      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(75_000), body: JSON.stringify({ text: await source.text(), format: /\.csv$/i.test(source.name) ? 'csv' : 'fasta', id: source.name.replace(/\.[^.]*$/, '').slice(0, 200) || 'Molecule 1' }) });
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(75_000), body: JSON.stringify({ text, format: /\.csv$/i.test(source.name) ? 'csv' : 'fasta', id: source.name.replace(/\.[^.]*$/, '').slice(0, 200) || 'Molecule 1' }) });
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
-        const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? `: ${body.detail}` : '';
-        throw new Error(`Sequence service returned ${response.status}${detail}`);
+        const detail = errorDetail(body);
+        throw new Error(`Sequence service returned ${response.status}${detail ? `: ${detail}` : ''}`);
       }
       const body: unknown = await response.json();
       if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules) || !body.molecules.length || !body.molecules.every(isMolecule)) throw new Error('The service returned no usable molecules.');

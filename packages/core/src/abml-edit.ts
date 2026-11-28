@@ -21,9 +21,10 @@ export function numberAbmlForEditing(molecule: AbmlMolecule): AbmlMolecule {
 export function deleteAbmlDomain(molecule: AbmlMolecule, address: DomainAddress): AbmlMolecule {
   const id = molecule.chains[address.chain]?.domains[address.index]?.id;
   const chains = molecule.chains.map((chain, c) => ({ ...chain, domains: chain.domains.filter((_, index) => c !== address.chain || index !== address.index) })).filter(({ domains }) => domains.length > 0);
-  if (id === undefined || chains.some(({ domains }) => domains.some((domain) => domain.id === id))) return { ...molecule, chains };
-  const result = { ...molecule, chains, sequences: molecule.sequences.filter((sequence) => sequence.id !== id) };
-  return updateAbmlDomains(result, (domain) => {
+  const result = { ...molecule, chains, adc: molecule.adc && chains.length > 0 };
+  if (id === undefined || chains.some(({ domains }) => domains.some((domain) => domain.id === id))) return result;
+  const withoutSequence = { ...result, sequences: molecule.sequences.filter((sequence) => sequence.id !== id) };
+  return updateAbmlDomains(withoutSequence, (domain) => {
     const kept = domain.partners.map((partner, i) => ({ partner, bond: domain.disulfides[i] ?? 0 })).filter(({ partner }) => partner !== id);
     return { ...domain, partners: kept.map(({ partner }) => partner), disulfides: domain.disulfides.length ? kept.map(({ bond }) => bond) : [] };
   });

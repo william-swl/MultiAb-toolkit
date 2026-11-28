@@ -44,7 +44,7 @@ h3 { font-size: 13px; margin: 6px 0; }
 .canvas-column { display: flex; flex-direction: column; }
 .canvas-bar { padding: 6px 13px; border-block: 1px solid var(--line); min-height: 42px; gap: 9px; }
 .canvas-bar label { display: flex; align-items: center; gap: 3px; font-size: 12px; }
-.viewport { position: relative; min-height: 380px; height: min(70vh, 780px); overflow: hidden; display: grid; place-items: center; touch-action: none; user-select: none; cursor: grab; background-color: var(--paper); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; }
+.viewport { position: relative; min-height: 380px; height: min(70vh, 780px); overflow: hidden; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; touch-action: none; user-select: none; cursor: grab; background-color: var(--paper); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; }
 .viewport:active { cursor: grabbing; }
 .diagram { display: block; max-width: none; }
 .diagram svg { display: block; width: 100%; height: auto; }

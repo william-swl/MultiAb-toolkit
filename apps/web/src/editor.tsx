@@ -13,24 +13,26 @@ import { exportDiagram } from './export';
 
 interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number }
 const ZERO = { x: 0, y: 0 };
-const THEMES = ['light', 'dark'] as const;
+const TYPING_INTERVAL = 750;
+const clampZoom = (value: number) => Math.max(.15, Math.min(5, value));
 const FORMATS = ['svg', 'png', 'pdf'] as const;
 const PANELS = ['Labels', 'Comments', 'Glycans'] as const;
 
 interface EditorProps {
   batch?: { id: string; snapshot: EditorSnapshot; onSave: (snapshot: EditorSnapshot) => void; onCancel: () => void };
   onBatch?: () => void;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
 }
 
-export function Editor({ batch, onBatch }: EditorProps) {
+export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
   const [history, setHistory] = useState(() => batch ? { past: [], present: batch.snapshot, future: [] } : loadHistory());
   const { text, validText, pins } = history.present;
   const [selected, setSelected] = useState<string>();
   const [type, setType] = useState<AbmlDomainType>('VHH');
-  const [theme, setTheme] = useState<(typeof THEMES)[number]>('light');
   const [display, setDisplay] = useState({ Labels: true, Comments: true, Glycans: true });
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Offset>(ZERO);
+  const [{ zoom, pan }, setView] = useState({ zoom: 1, pan: ZERO });
+  const lastTyping = useRef<number | undefined>(undefined);
   const [dragging, setDragging] = useState<{ key: string; offset: Offset }>();
   const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
@@ -48,6 +50,26 @@ export function Editor({ batch, onBatch }: EditorProps) {
     }
   }, [batch, history.present]);
 
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    function wheel(event: WheelEvent) {
+      if (!viewport || !event.deltaY || drag.current || !viewport.querySelector('svg')) return;
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const cursor = { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 };
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1);
+      setView((prior) => {
+        const nextZoom = clampZoom(prior.zoom * Math.exp(-pixels * .002));
+        if (nextZoom === prior.zoom) return prior;
+        const scale = nextZoom / prior.zoom;
+        return { zoom: nextZoom, pan: { x: cursor.x + (prior.pan.x - cursor.x) * scale, y: cursor.y + (prior.pan.y - cursor.y) * scale } };
+      });
+    }
+    viewport.addEventListener('wheel', wheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', wheel);
+  }, []);
+
   const current = useMemo(() => assess(text), [text]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
@@ -59,10 +81,13 @@ export function Editor({ batch, onBatch }: EditorProps) {
   const svg = renderAbmlSvg(displayModel, options);
   const canEdit = !hasErrors;
 
-  function commitText(value: string, retainPins = false) {
+  function commitText(value: string, retainPins = false, typing = false) {
+    const now = performance.now();
+    const merge = typing && lastTyping.current !== undefined && now - lastTyping.current <= TYPING_INTERVAL;
+    lastTyping.current = typing ? now : undefined;
     const result = assess(value);
     const valid = !result.diagnostics.some(({ severity }) => severity === 'error');
-    setHistory((prior) => record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {} }));
+    setHistory((prior) => record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {} }, merge));
   }
 
   function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true) {
@@ -137,6 +162,7 @@ export function Editor({ batch, onBatch }: EditorProps) {
   }
 
   function undo(direction: 'undo' | 'redo') {
+    lastTyping.current = undefined;
     setHistory((value) => travel(value, direction));
     setSelected(undefined);
     setPartner('');
@@ -145,11 +171,19 @@ export function Editor({ batch, onBatch }: EditorProps) {
   function fit() {
     const target = viewportRef.current;
     if (!target) return;
-    setPan(ZERO);
-    setZoom(Math.max(0.15, Math.min(1, (target.clientWidth - 32) / frame.width, (target.clientHeight - 32) / frame.height)));
+    setView({ pan: ZERO, zoom: clampZoom(Math.min(1, (target.clientWidth - 32) / frame.width, (target.clientHeight - 32) / frame.height)) });
+  }
+
+  function setPan(pan: Offset) {
+    setView((prior) => ({ ...prior, pan }));
+  }
+
+  function zoomBy(factor: number) {
+    setView((prior) => ({ ...prior, zoom: clampZoom(prior.zoom * factor) }));
   }
 
   function updatePins(next: typeof pins) {
+    lastTyping.current = undefined;
     setHistory((prior) => record(prior, { ...prior.present, pins: next }));
   }
 
@@ -204,25 +238,35 @@ export function Editor({ batch, onBatch }: EditorProps) {
   const chosen = active?.domain;
 
   return <div className="app" data-theme={theme} onKeyDown={(event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) { event.preventDefault(); undo(event.shiftKey ? 'redo' : 'undo'); }
+    if ((!event.metaKey && !event.ctrlKey) || event.altKey) return;
+    const target = event.target;
+    if (target !== sourceRef.current && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    const key = event.key.toLowerCase();
+    if (key === 'z' || (event.ctrlKey && key === 'y')) {
+      event.preventDefault();
+      undo(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+    }
   }}>
     <header className="topbar">
       <div className="brand"><span className="brand-mark" aria-hidden="true">Y</span><div><h1>MultiAb Toolkit</h1><p>Antibody structure editor</p></div></div>
-      <div className="toolbar">{batch ? <><span>{batch.id}</span><button onClick={batch.onCancel}>Cancel row edit</button><button onClick={() => batch.onSave(history.present)}>Save row</button></> : <button onClick={onBatch}>Batch</button>}<span className="version">AbML 1.3</span><button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? 'Dark theme' : 'Light theme'}</button>{FORMATS.map((format) => <button key={format} onClick={() => void download(format)} disabled={!displayModel.chains.length} aria-label={`Export ${format.toUpperCase()}`}>{format.toUpperCase()}</button>)}</div>
+      <div className="toolbar">{batch ? <><span>{batch.id}</span><button onClick={batch.onCancel}>Cancel row edit</button><button onClick={() => batch.onSave(history.present)}>Save row</button></> : <button onClick={onBatch}>Batch</button>}<span className="version">AbML 1.3</span><button onClick={onToggleTheme}>{theme === 'light' ? 'Dark theme' : 'Light theme'}</button>{FORMATS.map((format) => <button key={format} onClick={() => void download(format)} disabled={!displayModel.chains.length} aria-label={`Export ${format.toUpperCase()}`}>{format.toUpperCase()}</button>)}</div>
     </header>
     <main className="workspace">
       <section className="editor-column" aria-label="AbML and domain tools">
         <div className="section-head"><h2>AbML</h2><div className="toolbar"><button onClick={() => undo('undo')} disabled={!history.past.length}>Undo</button><button onClick={() => undo('redo')} disabled={!history.future.length}>Redo</button></div></div>
-        <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors} onChange={(event) => commitText(event.target.value, true)}/>
+        <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors} onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
+          const inputType = (event.nativeEvent as InputEvent).inputType;
+          commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
+        }}/>
         <div className="toolbar pad"><button disabled={!canEdit || !displayModel.chains.length} onClick={() => {
           try { commitText(serializeAbml(current.molecule, { numbering: 'sequential' }), true); } catch (error) { setNotice(String(error)); }
-        }}>Tidy</button><button onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('AbML copied.')).catch(() => setNotice('Clipboard unavailable.'))}>Copy</button><button disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => autoPairAbml(numberAbmlForEditing(molecule)))}>Auto-pair</button></div>
+        }}>Tidy</button><button onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('AbML copied.')).catch(() => setNotice('Clipboard unavailable.'))}>Copy</button><button disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => autoPairAbml(numberAbmlForEditing(molecule)))}>Auto-pair</button><button aria-pressed={displayModel.adc} disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => ({ ...molecule, adc: !molecule.adc }))}>ADC</button></div>
         <details open className="tool-section"><summary>Domain palette</summary><div className="domain-grid">{ABML_DOMAIN_TYPES.map((item) => <button key={item} aria-pressed={item === type} onClick={() => setType(item)}>{item}</button>)}</div><div className="toolbar"><button disabled={!canEdit} onClick={() => insert('chain')}>New chain</button><button disabled={!canEdit || !active} onClick={() => insert('before')}>Insert before</button><button disabled={!canEdit || !active} onClick={() => insert('after')}>Insert after</button></div></details>
         <details className="tool-section"><summary>Structure library <span>{ABML_LIBRARY.length}</span></summary><input aria-label="Search library" placeholder="Find a structure…" value={query} onChange={(event) => setQuery(event.target.value)}/><div className="library">{expressionMatches.map(({ title, abml, id }) => <button key={id} onClick={() => { commitText(abml); setSelected(undefined); setPan(ZERO); setNotice(`Loaded ${title}.`); }}>{title}</button>)}</div></details>
-        <details className="tool-section"><summary>Help</summary><p>Use <code>-</code> between domains and <code>|</code> between chains. Select a domain on the diagram or in the chain list to edit it. Drag a domain to pin it, or select it and choose Release pin.</p><p>When text is invalid, the diagram shows the last valid version. Select a diagnostic to find it in the source.</p></details>
+        <details className="tool-section"><summary>Help</summary><p>Use <code>-</code> between domains and <code>|</code> between chains. Select a domain on the diagram or in the chain list to edit it. Scroll over the diagram to zoom. Drag a domain to pin it, or select it and choose Release pin.</p><p>When text is invalid, the diagram shows the last valid version. Select a diagnostic to find it in the source.</p></details>
       </section>
       <section className="canvas-column" aria-label="Structure diagram">
-        <div className="section-head"><h2>Structure</h2><div className="toolbar"><button onClick={() => setZoom((value) => Math.max(.15, value / 1.25))} aria-label="Zoom out">−</button><output aria-label="Zoom level">{Math.round(zoom * 100)}%</output><button onClick={() => setZoom((value) => Math.min(5, value * 1.25))} aria-label="Zoom in">+</button><button onClick={fit}>Fit</button></div></div>
+        <div className="section-head"><h2>Structure</h2><div className="toolbar"><button onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">−</button><output aria-label="Zoom level">{Math.round(zoom * 100)}%</output><button onClick={() => zoomBy(1.25)} aria-label="Zoom in">+</button><button onClick={fit}>Fit</button></div></div>
         <div className="canvas-bar toolbar">{PANELS.map((item) => <label key={item}><input type="checkbox" checked={display[item]} onChange={(event) => setDisplay({ ...display, [item]: event.target.checked })}/>{item}</label>)}<button onClick={() => updatePins(relaxPins(automatic, pins))} disabled={!Object.keys(pins).length}>Relax</button><button onClick={() => { updatePins({}); fit(); }}>Re-layout</button><button disabled={!Object.keys(pins).length} onClick={() => updatePins({})}>Release pins</button></div>
         <div className="viewport" ref={viewportRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={() => { drag.current = undefined; setDragging(undefined); }} onDoubleClick={(event) => {
           const target = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]') : null;

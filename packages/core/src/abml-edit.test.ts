@@ -65,3 +65,8 @@ test('autopair does not guess among multiple candidates', () => {
   expect(serializeAbml(autoPairAbml(parseAbml(input).molecule))).toBe(input);
   expect(serializeAbml(autoPairAbml(parseAbml('VH.a(1)|VL.a(2)').molecule))).toBe('VH.a(1:2)|VL.a(2:1)');
 });
+
+test('deleting the final domain clears ADC and its sequence', () => {
+  const { molecule } = parseAbml('VHH(1)|[ADC]\nASEQ(1)=ACDE;');
+  expect(serializeAbml(deleteAbmlDomain(molecule, { chain: 0, index: 0 }))).toBe('');
+});

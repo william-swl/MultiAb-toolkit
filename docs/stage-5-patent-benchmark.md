@@ -6,7 +6,24 @@
 
 [真值 CSV](../apps/sequence_service/acceptance/patent-truth.csv) · [初始基线 JSON](../apps/sequence_service/acceptance/patent-baseline.json) · [铰链复跑 JSON](../apps/sequence_service/acceptance/patent-hinge-result.json) · [CH3 末端复跑 JSON](../apps/sequence_service/acceptance/patent-ch3-tail-result.json) · [模型构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py)
 
-## 新冻结全链真值集
+## 独立全链评估 v2
+
+扫描前冻结 **33 个分子、74 条不同成熟链**，对应 GSRS 登记的 115 条物理链。与前三组真值的分子 ID 和全链序列均无完全重叠。登记记录提供链、拷贝数和可核对的链间连接；26 个分子有 WHO 来源，22 个分子的 52 条链有边界标注。本队列以常规 IgG 为主，未排除序列家族或建模参考之间的相似性，不代表所有治疗性抗体构型。
+
+[全链 CSV](../apps/sequence_service/acceptance/independent-full-chain-v2.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v2-annotations.json) · [冻结清单与复跑命令](../apps/sequence_service/acceptance/independent-full-chain-v2-manifest.json) · [首次结果及全部差异](../apps/sequence_service/acceptance/independent-full-chain-v2-result.json)
+
+| 指标 | 首次结果 | 计分范围 |
+| --- | --- | --- |
+| 严格域顺序 | **59/74 条链（79.7%）；22/33 个分子（66.7%）** | 含 `X`；分子需每条链均匹配 |
+| 常规 IgG | 37/38 条链；18/19 个分子 | 其他格式为 22/36 条链、4/14 个分子 |
+| 精确边界 | 88/124 | 191 个标注区间中，67 个因域顺序不符未进入边界比较；已比区间的平均起点、终点绝对误差分别为 0.17、0.19 个残基 |
+| Fab / Fc / 公共轻链 | 22/33、1/7、2/2 | 公共轻链阳性仅来自一个分子；Fc 仅评异二聚体 |
+| EU 坐标、选定变化 | 各 30/30 | 11 个分子。标注非穷尽，65 个变化输出中的其余 35 个未单独判定 |
+| 拆分域 | 13 条公开阴性链均无预测 | 未核验公开阳性；合成阳性另由回归测试覆盖 |
+
+主要缺口是复杂格式的域分段和链间配对。部分短铰链、CrossFab 接合处和 TCR 链多报 `X`，部分 VHH 被识别为 VH。Tebentafusp 的 `VA/CA/VB/CB` 按预期顺序出现，但两条链均因额外 `X` 未达到严格匹配。未评估 γδ TCR 或 TCR 配对。本次保留首次结果，未用这批样本调整识别规则；若后续据此调整，复跑应标为回归。
+
+## 首组冻结全链真值集（v1）
 
 新集包含卡普赛珠单抗、林沃塞妥单抗和莫妥珠单抗的 8 条不同成熟链。产品专论与专利核对串联 VHH 和三丙氨酸接头。GSRS 登记的完整亚基与 WHO、FDA 或 EMA 资料核对两种双抗的域和链关系。林沃塞妥单抗的两份相同轻链合并为一个序列记录，物理拷贝数另列。真值与标注先于扫描冻结，分子 ID 和全链序列均与已有两个回归集无重叠。来源定位和 SHA-256 见清单。[真值 CSV](../apps/sequence_service/acceptance/independent-full-chain-v1.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v1-annotations.json) · [冻结清单](../apps/sequence_service/acceptance/independent-full-chain-v1-manifest.json)
 
@@ -30,6 +47,9 @@ python3 apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hm
 ```bash
 MULTIAB_HMM_DATABASE="$workdir/broad/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/broad/profiles.json" MULTIAB_EU_REFERENCE="$workdir/broad/eu-references.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/independent-full-chain-v1.csv --annotations apps/sequence_service/acceptance/independent-full-chain-v1-annotations.json --details
 ```
+
+
+本轮用同一组真值复测。林沃塞妥单抗两条重链的铰链均恢复，严格域顺序为 **8/8 条链、3/3 个分子**，已标注的 **17/17 个边界**两端完全匹配。Fc 为 **1/2**，公共轻链为 **2/2**，Fab 为 **0/2**。林沃塞妥单抗的 Fc 和莫妥珠单抗的两个 Fab 仍待解析。[铰链修复后的回归结果](../apps/sequence_service/acceptance/independent-full-chain-v1-hinge-regression.json)
 
 ## 边界与铰链回归
 
@@ -101,6 +121,12 @@ CSV 按分子记录不同的链序列，另记实际拷贝数。域顺序标签�
 四条重链的真值均为 `VH CH1 H CH2 CH3`。初始基线输出 `VH CH1 X CH2 CH3 X`，铰链复跑输出 `VH CH1 H CH2 CH3 X`，本次输出 `VH CH1 H CH2 CH3`。本次逐链核对了 `ASEQ` 重组后的完整序列及坐标连续性，三个分子的 AbML 通过严格校验。三条艾美赛珠单抗链的预测可变区终点与专利可变区长度一致。当前真值只提供域顺序和这三个独立可变区参考，未对其他域的边界计分。分子级指标也不衡量配对、拷贝数和抗原特异性。样本只覆盖两例常规 IgG 和一例 IgG 样式双抗，三例的比例仅用于描述本次样本。
 
 ## 独立模型与复跑
+
+如已安装 HMMER，可用[下载与构建脚本](../apps/sequence_service/acceptance/fetch_reference_profiles.py)在本地重建扩展参考库。脚本下载固定的公开模型和记录，校验参考摘要，不提交待分析的序列。最后一个参数必须是尚不存在的目录。
+
+```bash
+python3 -I apps/sequence_service/acceptance/fetch_reference_profiles.py --coverage broad ./broad-models
+```
 
 可变区使用 ANARCI `2026.2.13.2` wheel 中 `anarci/dat/HMMs/ALL.hmm` 的 `human_H`、`human_K`、`human_L`。wheel SHA-256 为 `8f88d49857abc2c5427c6cc903ebdac7b35e6636635eaa9d60bd8f0d4e7d14b7`。只提取了模型成员。 [ANARCI wheel](https://files.pythonhosted.org/packages/1e/50/1345543216a281cab84030a73ee4918b87e7249679926392d8fa44cb9420/anarci-2026.2.13.2-py3-none-any.whl) · [ANARCI 论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC4708101/)
 

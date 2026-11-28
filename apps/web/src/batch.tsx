@@ -3,14 +3,14 @@ import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
 import type { BatchReply, BatchRequest } from './batch-worker';
-import { diagramPng, downloadBlob, printHtml } from './export';
+import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
 import { SequenceImport } from './sequence-import';
 
 const PAGE_SIZE = 20;
 const STATUS = { pass: 'Passed', warning: 'Warning', error: 'Error' };
 
-export function Batch({ onBack }: { onBack: () => void }) {
+export function Batch({ onBack, theme, onToggleTheme }: { onBack: () => void; theme: 'light' | 'dark'; onToggleTheme: () => void }) {
   const worker = useRef<Worker | null>(null);
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
@@ -33,8 +33,7 @@ export function Batch({ onBack }: { onBack: () => void }) {
         case 'rows': setRows((prior) => [...prior, ...data.rows]); break;
         case 'edited': setRows((prior) => prior.map((row) => row.index === data.row.index ? data.row : row)); break;
         case 'exported':
-          if (data.format === 'pdf') printHtml(data.content);
-          else downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), 'multiab-results.csv');
+          downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), 'multiab-results.csv');
           break;
         case 'error': setError(data.message); setBusy(''); break;
         case 'done':
@@ -70,6 +69,17 @@ export function Batch({ onBack }: { onBack: () => void }) {
     run('Reading', { kind: 'read', file, separator: /\.tsv$|\.tab$/i.test(file.name) || file.type === 'text/tab-separated-values' ? '\t' : ',' });
   }
 
+  async function downloadPdf() {
+    setBusy('Preparing PDF');
+    setError('');
+    try {
+      const { batchPdf } = await import('./batch-pdf');
+      const pdf = await batchPdf(rows, (count) => setProgress(`${count} / ${rows.length}`));
+      downloadBlob(pdf, 'multiab-batch.pdf');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not export PDF.'); }
+    finally { setBusy(''); setProgress(''); }
+  }
+
   async function archive(format: 'svg' | 'png') {
     setBusy('Archiving');
     setError('');
@@ -86,7 +96,7 @@ export function Batch({ onBack }: { onBack: () => void }) {
     finally { setBusy(''); setProgress(''); }
   }
 
-  if (editing) return <Editor key={editing.index} batch={{
+  if (editing) return <Editor key={editing.index} theme={theme} onToggleTheme={onToggleTheme} batch={{
     id: editing.id,
     snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {} },
     onCancel: () => setEditing(undefined),
@@ -106,7 +116,7 @@ export function Batch({ onBack }: { onBack: () => void }) {
     </header>
     <main className="batch-main">
       <div className="batch-controls">
-        <label>CSV or TSV<input type="file" accept=".csv,.tsv,.tab,text/csv,text/tab-separated-values" disabled={!!busy} onChange={(event) => {
+        <label>CSV, TSV or XLSX<input type="file" accept=".csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!!busy} onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           if (file) load(file);
           event.currentTarget.value = '';
@@ -129,7 +139,7 @@ export function Batch({ onBack }: { onBack: () => void }) {
       <div className="section-head">
         <p role="status">{busy || (complete ? 'Rendered' : filename ? 'Imported' : '')}{table ? ` ${rows.length} / ${table.rows.length} rows` : ''}{progress ? ` (${progress})` : ''}{filename ? ` · ${filename}` : ''}</p>
         {complete && <div className="toolbar" aria-label="Batch exports">
-          <button disabled={!!busy} onClick={() => run('Preparing PDF', { kind: 'export', format: 'pdf' })}>Print batch PDF</button>
+          <button disabled={!!busy} onClick={() => void downloadPdf()}>Download batch PDF</button>
           <button disabled={!!busy} onClick={() => run('Preparing CSV', { kind: 'export', format: 'csv' })}>Results CSV</button>
           {(['svg', 'png'] as const).map((format) => <button key={format} disabled={!!busy || !rows.some(({ svg }) => svg)} onClick={() => void archive(format)}>{format.toUpperCase()} ZIP</button>)}
         </div>}

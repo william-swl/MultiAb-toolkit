@@ -7,7 +7,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from .recognize import KINDS, MAX_CHAINS, ProfileScanner, annotate, normalize_chain
+from .recognize import fc_chain_names, KINDS, MAX_CHAINS, ProfileScanner, annotate, normalize_chain
 
 
 def read_truth(source):
@@ -75,7 +75,7 @@ def score_annotations(labels, chains, expected, predicted):
     if not isinstance(labels, dict) or not labels or not labels.keys() <= by_id.keys():
         raise ValueError('Annotation truth must map known molecule IDs to annotations.')
     for identifier, label in labels.items():
-        if not isinstance(label, dict) or not label or not label.keys() <= relationship_fields | {'boundaries'}:
+        if not isinstance(label, dict) or not label or not label.keys() <= relationship_fields | {'boundaries', 'eu_positions', 'eu_changes'}:
             raise ValueError(f'{identifier}: unknown annotation truth field.')
         molecule = by_id[identifier]
         domains = {chain['name']: chain['domains'] for chain in molecule['chains']}
@@ -120,13 +120,41 @@ def score_annotations(labels, chains, expected, predicted):
             if len(truth_pairs) != len(pairs):
                 raise ValueError(f'{identifier}: duplicate {field} truth.')
             if field == 'fc_pairs':
-                candidates = {tuple(sorted((pair['knob'], pair['hole']))) for pair in molecule.get('fc_pair_candidates', [])}
+                candidates = {tuple(sorted(fc_chain_names(pair))) for pair in molecule.get('fc_pair_candidates', [])}
             elif field == 'common_light_pairs':
                 candidates = {(heavy, pair['light']) for pair in molecule.get('common_light_pair_candidates', [])
                               for heavy in pair['heavy']}
             else:
                 candidates = {(pair['heavy'], pair['light']) for pair in molecule.get('fab_pair_candidates', [])}
             count_matches(field, truth_pairs, candidates)
+        if 'eu_positions' in label:
+            positions = label['eu_positions']
+            if not isinstance(positions, dict) or not positions or not positions.keys() <= domains.keys():
+                raise ValueError(f'{identifier}: eu_positions must map known chains to coordinate pairs.')
+            truth, observed = set(), set()
+            for name, sites in positions.items():
+                if not isinstance(sites, list) or any(
+                    not isinstance(site, list) or len(site) != 2 or any(type(value) is not int for value in site)
+                    or not 1 <= site[0] <= lengths[identifier, name] or not 1 <= site[1] <= 1000 for site in sites
+                ) or len({site[0] for site in sites}) != len(sites):
+                    raise ValueError(f'{identifier} / {name}: invalid EU coordinates.')
+                truth.update((name, chain_position, eu) for chain_position, eu in sites)
+                queried = {site[0] for site in sites}
+                observed.update((name, site['chain_position'], site['eu']) for region in domains[name]
+                                for site in region.get('eu', {}).get('residues', []) if site['chain_position'] in queried)
+            count_matches('eu_positions', truth, observed)
+        if 'eu_changes' in label:
+            changes = label['eu_changes']
+            if not isinstance(changes, dict) or not changes or not changes.keys() <= domains.keys():
+                raise ValueError(f'{identifier}: eu_changes must map known chains to lists of changes.')
+            truth, observed = set(), set()
+            for name, sites in changes.items():
+                if not isinstance(sites, list) or any(not isinstance(site, str) or not site for site in sites) or len(set(sites)) != len(sites):
+                    raise ValueError(f'{identifier} / {name}: invalid EU changes.')
+                truth.update((name, site) for site in sites)
+                observed.update((name, change['name']) for region in domains[name] for field in ('substitutions', 'deletions')
+                                for change in region.get('eu', {}).get(field, []))
+            count_matches('eu_changes', truth, observed)
         if 'split_groups' in label:
             splits = label['split_groups']
             if not isinstance(splits, dict) or not splits or not splits.keys() <= domains.keys():
@@ -185,7 +213,7 @@ def main():
     parser.add_argument('truth_csv', type=Path, help='UTF-8 CSV with ID,Chain,Sequence,Domains (space-separated type tokens)')
     parser.add_argument('--batch-size', type=int, default=64, help='Chains per HMMER scan (default: 64)')
     parser.add_argument('--details', action='store_true', help='Include IDs and domain-type differences for mismatched chains')
-    parser.add_argument('--annotations', type=Path, help='Optional JSON truth for domain boundaries, pairings and split groups')
+    parser.add_argument('--annotations', type=Path, help='Optional JSON truth for domain boundaries, pairings, split groups and EU annotations')
     args = parser.parse_args()
     try:
         with args.truth_csv.open(encoding='utf-8-sig', newline='') as source:

@@ -12,7 +12,7 @@
 
 ## 确定性渲染与工作台
 
-- 从 `layoutAbml` 和 `renderAbmlSvg` 调用纯 TypeScript 布局与渲染，或浏览器打开编辑器。
+- 从 `layoutAbml` 和 `renderAbmlSvg` 调用纯 TypeScript 布局与渲染，或浏览器打开编辑器。编辑器支持悬停画布时用滚轮或触控板缩放、连续输入分组撤销、`Ctrl+Y` 重做、主题记忆及 ADC 切换。
 - `npm test -- packages/core/src/abml-render.test.ts` 验证 56 个构型、几何、SVG 快照和重复渲染；浏览器验收见 [阶段 3](stage-3-acceptance.md)。
 
 ## AbML 文本往返与诊断
@@ -26,9 +26,9 @@
 
 ## 批量预览及导出
 
-- 入口：工作台 **Batch**、`packages/core/src/abml-batch.ts`、`bin/multiab.mjs`。Web Worker 负责导入和渲染；CLI 共用核心和打印布局。
+- 入口：工作台 **Batch**、`packages/core/src/abml-batch.ts`、`bin/multiab.mjs`。Web Worker 导入 CSV、TSV 或 XLSX 并渲染。Web 直接下载矢量 PDF，CLI 用 Chromium 生成报告。
 - `npm test -- packages/core/src/abml-batch.test.ts` 检查表格语法、诊断保留、输出编码和报告锚点。浏览器、CLI、PDF 和千行压测详见 [阶段 4](stage-4-acceptance.md)。
 
 ## 序列注释（合成数据联调通过）
 
-- 入口为 **Batch → Import existing sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并返回 EU 替换、Fc 与公共轻链配对候选、拆分域和待复核项。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。
+- 入口为 **Batch → Import existing sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。

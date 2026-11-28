@@ -24,4 +24,19 @@ describe('batch import and reports', () => {
     expect(report).toContain('<section id="row-2" class="detail"><h1>&lt;one&gt;</h1>');
     expect(report).toContain('Original AbML\nBROKEN');
   });
+
+  it('exports additional summary values and leaves the failed-row fields empty', () => {
+    const result = rows('ID,AbML\nOne,"VHH.a(1)[ANTI:<target>,MOD:test]|[ADC]"\nTwo,BROKEN\n');
+    expect(result[0]?.status).toBe('warning');
+    const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
+    const value = (name: string, index = 0) => data[index]?.[headers.indexOf(name)];
+    expect(value('Domain parts')).toBe('1');
+    expect(value('Resolved binding sites')).toBe('1');
+    expect(value('Specificity valency')).toBe('a=1');
+    expect(value('Binding targets')).toBe('<target>');
+    expect(value('Modified domain parts')).toBe('1');
+    expect(value('Nonspecific ADC')).toBe('Yes');
+    expect(value('Nonspecific ADC', 1)).toBe('');
+    expect(batchReportHtml(result)).toContain('Binding targets &lt;target&gt;');
+  });
 });

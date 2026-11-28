@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { withChromium } from './chromium.mjs';
@@ -37,6 +37,10 @@ try {
     } });
     const [input] = positionals;
     if (command !== 'render' || positionals.length !== 1 || !input || !values.output) throw new Error(usage);
+    const existing = await lstat(values.output).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (existing) throw new Error(`Output already exists: ${values.output}`);
     if (!existsSync(coreUrl)) throw new Error('Build the workspace first with npm run build.');
     const { batchInputs, batchReportHtml, inferBatchMapping, readBatchTable, renderBatchRow } = await import(coreUrl.href);
     const table = readBatchTable(await readFile(input, 'utf8'), /\.(tsv|tab)$/i.test(input) ? '\t' : ',');

@@ -1,4 +1,4 @@
-import type { AbmlDomain, AbmlDomainType, AbmlModifier } from './abml-model.js';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier } from './abml-model.js';
 import { newAbmlComment } from './abml-edit.js';
 
 export interface AbmlPreset {
@@ -15,6 +15,7 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'LS', name: 'LS', domain: 'CH3', flag: '*', term: 'ENHANCEFCRN', scope: 'fc' },
   { id: 'LALA', name: 'LALA', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'LALAPG', name: 'LALAPG', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
+  { id: 'S228P', name: 'S228P', domain: 'H', flag: '*', term: 'STABILIZATION', scope: 'selected' },
   { id: 'RF', name: 'RF', domain: 'CH3', flag: '*', term: 'NOPROTEINA', scope: 'selected' },
   { id: 'KIH-knob', name: 'KIH knob', domain: 'CH3', flag: '>', scope: 'selected' },
   { id: 'KIH-hole', name: 'KIH hole', domain: 'CH3', flag: '@', scope: 'selected' },
@@ -25,6 +26,14 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
 ];
 
 const tag = '@MultiAb:';
+
+export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
+  return domain.commentGroups.flat().flatMap((comment) => {
+    if (comment.key !== 'NOTE') return [comment];
+    const value = comment.value.replace(/(?:^|;\s*)@MultiAb:(?:flag|preset)\s*$/u, '').trim();
+    return value ? [{ ...comment, value }] : [];
+  });
+}
 
 export function hasAbmlPreset(domain: AbmlDomain, preset: AbmlPreset): boolean {
   return domain.commentGroups.some((group) => group.some(({ key, value }) => key === 'NOTE' && value.split(';').map((part) => part.trim()).includes(preset.id)));

@@ -34,7 +34,12 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
   }
 
   const interactionSets = new Map<number, Set<number>>();
-  for (const [id, entry] of ids) interactionSets.set(id, new Set(entry.parts.flatMap((part) => part.partners)));
+  for (const [id, entry] of ids) {
+    const first = entry.parts[0];
+    if (first && entry.splits.size === 1) report('isolated-split', `Split domain ${id} has only one fragment`, first.span, 'warning');
+    interactionSets.set(id, new Set(entry.parts.flatMap((part) => part.partners)));
+  }
+  const bonds = new Map<string, number>();
   for (const { domains } of molecule.chains) {
     for (const domain of domains) {
       const { id, modifiers, partners, disulfides, span, type } = domain;
@@ -48,11 +53,18 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         report('disulfide-count', 'The number of disulfide values must match the partner list', span);
       }
       if (new Set(partners).size !== partners.length) report('duplicate-partner', 'Partner IDs must be unique', span);
-      for (const partner of new Set(partners)) {
+      for (const [index, partner] of partners.entries()) {
         const reverse = interactionSets.get(partner);
         if (!reverse) report('dangling-partner', `Partner ${partner} does not exist`, span);
         else if (partner === id) report('self-partner', `Domain ${id} cannot pair with itself`, span);
         else if (id !== undefined && !reverse.has(id)) report('one-way-pair', `Partner ${partner} does not refer back to ${id}`, span, 'warning');
+        const count = disulfides[index];
+        if (id !== undefined && id !== partner && count !== undefined) {
+          const pair = `${Math.min(id, partner)}:${Math.max(id, partner)}`;
+          const prior = bonds.get(pair);
+          if (prior === undefined) bonds.set(pair, count);
+          else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');
+        }
       }
       for (const comment of domain.commentGroups.flat()) {
         const value = comment.value.trim().toUpperCase();

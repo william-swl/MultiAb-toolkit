@@ -1,3 +1,4 @@
+import { batchSummaryFields } from './abml-batch.js';
 import type { BatchResult } from './abml-batch.js';
 
 const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -15,7 +16,8 @@ export function batchReportHtml(rows: readonly BatchResult[]): string {
     const summary = row.summary;
     const metrics = summary ? [['Chains', summary.chainCount], ['Domains', summary.domainCount], ['Valency', summary.valency ?? 'Unresolved'], ['Disulfides', summary.disulfideCount], ['Payload sites', summary.payloadSites], ['ADC', summary.nonspecificAdc ? 'Yes' : 'No']] : [];
     const source = row.source === row.original ? `Original AbML\n${row.original}` : `Original AbML\n${row.original}\n\nEdited AbML\n${row.source}`;
-    const text = [row.messages.length ? row.messages.join('\n') : '', source].filter(Boolean).join('\n\n');
+    const extra = summary ? batchSummaryFields(summary).map(([name, value]) => `${name} ${value === '' ? '—' : value}`).join(' · ') : '';
+    const text = [extra, row.messages.length ? row.messages.join('\n') : '', source].filter(Boolean).join('\n\n');
     return `<section id="${destination(row)}" class="detail"><h1>${escapeHtml(row.id)}</h1><p>Row ${row.index + 1} · ${row.status}</p>${row.svg ? `<div class="diagram">${row.svg}</div>` : ''}${metrics.length ? `<table><thead><tr>${metrics.map(([name]) => `<th>${name}</th>`).join('')}</tr></thead><tbody><tr>${metrics.map(([, value]) => `<td>${value}</td>`).join('')}</tr></tbody></table>` : ''}<div class="copy"><pre>${escapeHtml(text)}</pre></div></section>`;
   });
   const issues = rows.filter(({ status }) => status !== 'pass');

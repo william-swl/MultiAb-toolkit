@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint, verifySequenceHttp } from './verify-sequence-http.mjs';
 
@@ -16,17 +15,23 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(() => evaluate(`(() => { const button = ${expr}; if (!button) return false; button.click(); return true; })()`), label);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
   };
-  const upload = (contents, name) => until(() => evaluate(`(() => {
+  const upload = (contents, name, binary = false) => until(() => evaluate(`(() => {
     const input = document.querySelector('.batch-main > .batch-controls input[type=file]');
     if (!input || input.disabled) return false;
     const transfer = new DataTransfer();
-    transfer.items.add(new File([${JSON.stringify(contents)}], ${JSON.stringify(name)}));
+    transfer.items.add(new File([${binary ? `Uint8Array.from(atob(${JSON.stringify(contents)}), c => c.charCodeAt(0))` : JSON.stringify(contents)}], ${JSON.stringify(name)}));
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   })()`), `upload ${name}`);
   const status = () => evaluate("document.querySelector('.batch-main [role=status]')?.textContent");
-  const download = (name) => until(() => readFile(join(directory, name)), name);
+  const download = async (name) => {
+    try { return await until(() => readFile(join(directory, name)), name); }
+    catch (error) {
+      const state = await evaluate(`({error: document.querySelector('[role=alert]')?.textContent, status: document.querySelector('[role=status]')?.textContent})`);
+      throw new Error(`${name}: ${JSON.stringify(state)}`, { cause: error });
+    }
+  };
 
   await click('Batch');
   await upload(csv, 'mixed.csv');
@@ -39,13 +44,34 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'VHH.c(1)');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await click('Save row');
+  const rowButton = async (label) => {
+    const { x, y } = await evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((item) => item.offsetWidth && item.textContent === ${JSON.stringify(label)});
+      const rect = button.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await request('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  await click('VHH1');
+  const setSequence = (value) => evaluate(`(() => {
+    const field = document.querySelector('div:not([hidden]) > .app [aria-label="Domain ASEQ"]');
+    field.focus();
+    field.value = ${JSON.stringify(value)};
+  })()`);
+  await setSequence('ACDE');
+  await rowButton('SVG');
+  assert.match((await download('multiab.svg')).toString(), /ASEQ\(1\)=ACDE;/);
+  await setSequence('FGHI');
+  await rowButton('Save row');
   await click('中文样本甲');
-  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)');
+  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)\nASEQ(1)=FGHI;');
   await click('Cancel row edit');
   await click('Results CSV');
   const results = (await download('multiab-results.csv')).toString();
+  assert.match(results, /Resolved binding sites.*Binding targets.*Nonspecific ADC/);
   assert.match(results, /中文样本甲.*VHH\.c\(1\)/);
+  assert.match(results, /ASEQ\(1\)=FGHI;/);
   assert.match(results, /错误样本","error/);
   await click('SVG ZIP');
   await download('multiab-svg.zip');
@@ -57,22 +83,37 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 
-  await evaluate(`(() => {
-    const append = document.body.append.bind(document.body);
-    document.body.append = (...nodes) => {
-      const frame = nodes.find(node => node instanceof HTMLIFrameElement);
-      if (frame) window.batchPrintUrl = frame.src;
-      else append(...nodes);
-    };
-  })()`);
-  await click('Print batch PDF');
-  const printUrl = await until(() => evaluate('window.batchPrintUrl'), 'batch print markup');
-  const markup = await evaluate(`fetch(${JSON.stringify(printUrl)}).then(response => response.text())`);
-  assert.match(markup, /href="#row-1"/);
-  assert.match(markup, /Original AbML\nVHH\.a\(1\)\n\nEdited AbML\nVHH\.c\(1\)/);
-  assert.match(markup, /<section id="row-2"[^>]*><h1>错误样本/);
-  const htmlFile = join(directory, 'batch.html');
-  await writeFile(htmlFile, markup);
+  await click('Download batch PDF');
+  const pdf = await download('multiab-batch.pdf');
+  const pdfText = pdf.toString('latin1');
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 5);
+  assert.equal([...pdfText.matchAll(/\/Subtype \/Link\b/g)].length, 4);
+  assert.match(pdfText, /\/ToUnicode/);
+  if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
+  await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
+
+  const workbook = join(directory, 'workbook');
+  await mkdir(join(workbook, 'xl', 'worksheets'), { recursive: true });
+  await mkdir(join(workbook, 'xl', '_rels'));
+  await mkdir(join(workbook, '_rels'));
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const relationships = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const sheet = `<worksheet xmlns="${main}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ID</t></is></c><c r="B1" t="inlineStr"><is><t>AbML</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>工作簿样本</t></is></c><c r="B2" t="inlineStr"><is><t>VHH.a(1)</t></is></c></row></sheetData></worksheet>`;
+  await Promise.all([
+    writeFile(join(workbook, '[Content_Types].xml'), '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
+    writeFile(join(workbook, '_rels', '.rels'), `<Relationships xmlns="${relationships}"><Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+    writeFile(join(workbook, 'xl', 'workbook.xml'), `<workbook xmlns="${main}" xmlns:r="${office}"><sheets><sheet name="Batch" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+    writeFile(join(workbook, 'xl', '_rels', 'workbook.xml.rels'), `<Relationships xmlns="${relationships}"><Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+    writeFile(join(workbook, 'xl', 'worksheets', 'sheet1.xml'), sheet),
+  ]);
+  const xlsx = join(directory, 'sample.xlsx');
+  execFileSync('zip', ['-q', '-r', xlsx, '.'], { cwd: workbook });
+  await upload((await readFile(xlsx)).toString('base64'), 'sample.xlsx', true);
+  await click('Render rows');
+  await click('工作簿样本');
+  await click('Cancel row edit');
 
   await upload('Name\tAbML\nTSV sample\tVHH.a(1)\n', 'sample.tsv');
   await click('Render rows');
@@ -103,6 +144,14 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   if (process.env.MULTIAB_BATCH_SCREENSHOT) {
     const shot = await request('Page.captureScreenshot', { format: 'png' });
     await writeFile(process.env.MULTIAB_BATCH_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+  }
+
+  if (process.env.MULTIAB_TEST_LARGE_PDF === '1') {
+    const startedPdf = performance.now();
+    await click('Download batch PDF');
+    const scalePdf = await until(() => readFile(join(directory, 'multiab-batch.pdf')), '1,000-row PDF', 60000);
+    assert.equal([...scalePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1043);
+    console.log(`1,000-row PDF downloaded in ${Math.round(performance.now() - startedPdf)} ms (${scalePdf.length} bytes).`);
   }
 
   const endpoint = process.env.MULTIAB_SEQUENCE_TEST_URL ? loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL) : null;
@@ -149,15 +198,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click(fixture.id);
   assert.match(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), /ASEQ\(1\)=ACDE/);
 
-  await request('Page.navigate', { url: pathToFileURL(htmlFile).href });
-  await until(() => evaluate("document.querySelectorAll('section').length === 5"), 'batch report');
-  await evaluate('document.fonts.ready.then(() => true)');
-  const printed = await request('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
-  const pdf = Buffer.from(printed.data, 'base64');
-  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
-  assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 5);
-  assert.match(pdf.toString('latin1'), /\/Dest \/row-1\b/);
-  if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   if (endpoint) console.log('Sequence acceptance passed: real FastAPI/HMMER, CSV/FASTA, 422 responses, CORS, and browser-to-editor import. Synthetic reference data only.');
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);
 });

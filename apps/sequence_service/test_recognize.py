@@ -79,6 +79,8 @@ class SequenceAnnotationTests(unittest.TestCase):
         weak_competitor = [Hit('VL', 0, 4, 30, 1e-5, 'weak-variable', 0.95), scans[1][1]]
         result, = annotate([*chains, competing], [*scans, weak_competitor])
         self.assertEqual([pair['light'] for pair in result['fab_pair_candidates']], ['d'])
+        self.assertEqual(result['abml'].splitlines()[0],
+                         'VH.a(1)-CH1(2)|VL.b(3)-CL(4)|VH.c(5:7)-CL(6:8)|VL.c(7:5)-CH1(8:6)|VL.b(9)-CL(10)')
         self.assertIn('Remaining chain pairing is not inferred from the profile hits.', result['pending'])
 
     def test_fc_uses_unique_complementary_unambiguous_presets(self):
@@ -96,6 +98,24 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(infer_fc_pairs([knob, fc('b', None, 'alternate')]), [])
         self.assertEqual(len(infer_fc_pairs([knob, fc('b', 'KIH-hole', 'alternate')])), 1)
         self.assertEqual(infer_fc_pairs([knob, fc('b', 'RF')]), [])
+        left, right = fc('left', 'cFAE-F405L'), fc('right', 'cFAE-K409R')
+        self.assertEqual(infer_fc_pairs([left, right]), [
+            dict(chains=['left', 'right'], confidence='tentative', evidence='complementary_cfae_eu_signatures'),
+        ])
+        self.assertEqual(infer_fc_pairs([left, right, fc('extra', 'cFAE-K409R')]), [])
+
+    def test_reference_supported_ch2_extension_resolves_engineered_hinge(self):
+        seq = 'ACDEESKYGPPCPPCPAPPVFGHI'
+        chains = read_chains(f'>heavy\n{seq}', 'fasta')
+        ch1 = Hit('CH1', 0, 4, 100, 1e-20, 'P01861_CH1', 1)
+        ch2 = Hit('CH2', 20, 24, 100, 1e-20, 'P01861_CH2', .95, model_span=(4, 8))
+        alternate = Hit('CH2', 16, 24, 96, 1e-20, 'P01859_CH2', 1, model_span=(0, 8))
+        for hits, expected in (([ch1, ch2, alternate], 'H'), ([ch1, ch2], 'X')):
+            with self.subTest(expected=expected):
+                result, = annotate(chains, [hits])
+                regions = result['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in regions], ['CH1', expected, 'CH2'])
+                self.assertEqual(regions[1]['end'], 16 if expected == 'H' else 20)
 
     def test_common_light_requires_two_distinct_heavy_arms_and_one_light(self):
         chains = read_chains('>a\nACDEFGHI\n>b\nFGDEFGHI\n>c\nACDE', 'fasta')
@@ -107,12 +127,25 @@ class SequenceAnnotationTests(unittest.TestCase):
             dict(heavy=['a', 'b'], light='c', confidence='tentative',
                  evidence='two_distinct_igg_arms_single_conventional_light'),
         ])
+        self.assertEqual(predicted[0]['abml'].splitlines()[0],
+                         'VH.a(1:9)-CH1(2:10)-CH2(3)-CH3(4)|VH.b(5:9)-CH1(6:10)-CH2(7)-CH3(8)|VL(9:1,5)-CL(10:2,6)')
         labels = {chains[0].molecule: {'common_light_pairs': [['b', 'c'], ['a', 'c']]}}
         self.assertEqual(score_annotations(labels, chains, {}, predicted)['common_light_pairs']['matched'], 2)
         same_vh = read_chains('>a\nACDEFGHI\n>b\nACKLFGHI\n>c\nACDE', 'fasta')
         self.assertEqual(annotate(same_vh, [heavy, heavy, light])[0]['common_light_pair_candidates'], [])
         extra, = read_chains('>d\nFGHI', 'fasta')
         self.assertEqual(annotate([*chains, extra], [heavy, heavy, light, light])[0]['common_light_pair_candidates'], [])
+
+    def test_scfv_pairs_disjoint_linker_blocks_and_leaves_competition_unresolved(self):
+        chain = read_chains('>tandem\nACDEGGGSFGHIGGGSKLMNGGGSPQRS', 'fasta')
+        for kinds, expected in (
+            (('VL', 'VH', 'VH', 'VL'), 'VL.a(1:3)-L(2)[LENGTH:4]-VH.a(3:1)-L(4)[LENGTH:4]-VH.b(5:7)-L(6)[LENGTH:4]-VL.b(7:5)'),
+            (('VL', 'VH', 'VL', 'VH'), 'VL.a(1)-L(2)[LENGTH:4]-VH.b(3)-L(4)[LENGTH:4]-VL.c(5)-L(6)[LENGTH:4]-VH.d(7)'),
+        ):
+            hits = [Hit(kind, start, start + 4, 50, 1e-20, kind, 1)
+                    for start, kind in zip(range(0, 32, 8), kinds)]
+            result, = annotate(chain, [hits])
+            self.assertEqual(result['abml'].splitlines()[0], expected)
 
     def test_split_parts_share_id_and_preserve_intervening_sequence(self):
         left, middle, right = 'ACDE' * 10, 'FGLM' * 15, 'TVWY' * 15

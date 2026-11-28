@@ -43,3 +43,23 @@ test('detects overlap and boxes outside the viewBox', () => {
   if (!first || !second) throw new Error('Expected two nodes');
   expect(checkDiagramGeometry({ ...layout, nodes: [first, { ...second, x: first.x, y: first.y }, { ...second, key: 'out', x: -99 }] })).toEqual(['overlap:c0d0:c0d1', 'out-of-bounds:out']);
 });
+
+test('CrossMab light chains and inward-facing KIH marks retain the Fc scaffold', () => {
+  const { molecule } = parseAbml('VH-CL-H-CH2-CH3>|VH-CH1-H-CH2-CH3@|VL-CH1|VL-CL');
+  const layout = layoutAbml(molecule);
+  expect(layout.scaffold).toBe('fc-dimer');
+  const svg = renderAbmlSvg(molecule, { layout });
+  expect(svg.match(/scale\(-1 1\)/g)).toHaveLength(1);
+  expect(svg).toMatch(/data-node="c1d4"[^]*?<path transform="translate\(/);
+});
+
+test('split fragments share one interaction and public labels hide preset metadata', () => {
+  const { molecule } = parseAbml("VL'1(1)-X(2)-VL'2(1:4)|VH(4:1){1}|CH2*[MOD:ENHANCEFCRN, NOTE:YTE; @MultiAb:flag][MOD:NOFCGR, NOTE:LALAPG; @MultiAb:preset]");
+  const layout = layoutAbml(molecule);
+  expect(layout.edges.filter(({ kind }) => kind === 'interaction')).toEqual([
+    { from: 'c1d0', to: 'c0d2', kind: 'interaction', disulfides: 1 },
+  ]);
+  const svg = renderAbmlSvg(molecule, { layout });
+  expect(svg).toContain('YTE / LALAPG');
+  expect(svg).not.toContain('@MultiAb:');
+});

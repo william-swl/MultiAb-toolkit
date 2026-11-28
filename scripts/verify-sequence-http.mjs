@@ -19,6 +19,10 @@ export async function verifySequenceHttp(endpoint, origin, { text, response: exp
     return fetchLocal({ method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   }
 
+  const readiness = await fetch(new URL('/healthz', endpoint), { signal: AbortSignal.timeout(15_000) });
+  assert.equal(readiness.status, 200);
+  assert.deepEqual(await readiness.json(), { status: 'ready' });
+
   const allowed = await preflight(origin);
   assert.equal(allowed.status, 200);
   assert.equal(allowed.headers.get('access-control-allow-origin'), origin);

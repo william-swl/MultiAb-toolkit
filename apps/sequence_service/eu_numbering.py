@@ -57,10 +57,10 @@ def read_eu_references(path, database, profile_types):
     return references
 
 
-def alignment_positions(reference, query):
-    """For each query residue, find its reference index across all optimal alignments."""
+def alignment_evidence(reference, query):
+    """Find invariant residue mappings and deletions across optimal alignments."""
     if reference == query:
-        return list(range(len(query)))
+        return list(range(len(query))), []
     n, m = len(reference), len(query)
     gap = -4
     scores = [[gap * j for j in range(m + 1)]]
@@ -73,6 +73,7 @@ def alignment_positions(reference, query):
         scores.append(row)
 
     positions = [set() for _ in query]
+    matches = set()
     seen = {(n, m)}
     stack = [(n, m)]
     while stack:
@@ -81,6 +82,7 @@ def alignment_positions(reference, query):
         predecessors = []
         if i and j and score == scores[i - 1][j - 1] + (3 if reference[i - 1] == query[j - 1] else -2):
             positions[j - 1].add(i - 1)
+            matches.add(i - 1)
             predecessors.append((i - 1, j - 1))
         if j and score == scores[i][j - 1] + gap:
             positions[j - 1].add(None)
@@ -91,7 +93,14 @@ def alignment_positions(reference, query):
             if predecessor not in seen:
                 seen.add(predecessor)
                 stack.append(predecessor)
-    return [next(iter(options)) if len(options) == 1 else None for options in positions]
+    mapping = [next(iter(options)) if len(options) == 1 else None for options in positions]
+    anchored = [index for index in mapping if index is not None]
+    deletions = [index for index in range(anchored[0] + 1, anchored[-1]) if index not in matches] if anchored else []
+    return mapping, deletions
+
+
+def alignment_positions(reference, query):
+    return alignment_evidence(reference, query)[0]
 
 
 def annotate_eu(sequence, hit, raw_hits, references, previous=None):
@@ -125,19 +134,22 @@ def annotate_eu(sequence, hit, raw_hits, references, previous=None):
         return None
     annotation['alternate_reference'] = alternate.profile if alternate else None
     if hit.kind == 'CH3':
-        role = kih_role(annotation)
-        if role and all(kih_role(map_eu(sequence[candidate.start:candidate.end], candidate, references)) == role
+        role = fc_role(annotation)
+        if role and all(fc_role(map_eu(sequence[candidate.start:candidate.end], candidate, references)) == role
                         for candidate in candidates):
             annotation['pairing_role'] = role
     return annotation
 
 
-def kih_role(annotation):
+def fc_role(annotation):
     if not annotation:
         return None
     changes = {substitution['name'] for substitution in annotation['substitutions']}
-    return next((name for name, _, _, signature in PRESET_RULES['CH3']
-                 if name.startswith('KIH-') and changes.issuperset(signature)), None)
+    roles = [name for name, _, _, signature in PRESET_RULES['CH3']
+             if name.startswith('KIH-') and changes.issuperset(signature)]
+    if annotation['reference'] == 'P01857':
+        roles.extend(f'cFAE-{change}' for change in ('F405L', 'K409R') if change in changes)
+    return roles[0] if len(roles) == 1 else None
 
 
 def map_eu(query, hit, references):
@@ -146,7 +158,7 @@ def map_eu(query, hit, references):
     if not (0 <= first < last <= len(reference)) or abs(len(query) - (last - first)) > 16:
         return None
     segment = reference[first:last]
-    mapping = alignment_positions(segment, query)
+    mapping, deletion_indices = alignment_evidence(segment, query)
     identical = sum(index is not None and segment[index] == residue for index, residue in zip(mapping, query))
     if identical / max(len(segment), len(query)) < 0.75:
         return None
@@ -165,7 +177,9 @@ def map_eu(query, hit, references):
             substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
                                       name=f'{expected}{position}{observed}'))
     return dict(reference=accession, profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
-                substitutions=substitutions, presets=[])
+                substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
+                                                             name=f'{segment[i]}{positions[i]}del') for i in deletion_indices],
+                presets=[])
 
 
 HINGE_POSITIONS = {
@@ -182,23 +196,25 @@ def annotate_hinge_eu(query, start, accession, reference):
     # Hinge recognition already verified an equal-length or reference suffix match.
     residues = []
     substitutions = []
-    for i, (position, expected, observed) in enumerate(zip(positions[-len(query):], reference[-len(query):], query), start):
+    for i, (position, expected, observed) in enumerate(zip(positions[:len(reference)][-len(query):], reference[-len(query):], query), start):
         residues.append(dict(chain_position=i, eu=position))
         if expected != observed and observed in AMINO_ACIDS:
             substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
                                       name=f'{expected}{position}{observed}'))
-    return dict(reference=accession, residues=residues, unnumbered=0, substitutions=substitutions, presets=[])
+    return dict(reference=accession, residues=residues, unnumbered=0, substitutions=substitutions, deletions=[], presets=[])
 
 
 def preset_comments(kind, eu):
-    # Keep changes relative to the selected reference visible, but withhold
-    # named presets if another subclass is almost equally plausible.
-    if eu['alternate_reference']:
-        return '', ''
+    # Ambiguous subclass references permit only a consensus KIH preset.
     observed = {substitution['name'] for substitution in eu['substitutions']}
     flags = ''
     groups = []
-    for identifier, flag, term, signature in PRESET_RULES.get(kind, ()):
+    rules = (('S228P', '*', 'STABILIZATION', ('S228P',)),) if kind == 'H' and eu['reference'] == 'P01861' else PRESET_RULES.get(kind, ())
+    for identifier, flag, term, signature in rules:
+        if identifier.startswith('KIH-') and eu.get('pairing_role') != identifier:
+            continue
+        if eu.get('alternate_reference') and not identifier.startswith('KIH-'):
+            continue
         if not observed.issuperset(signature) or (identifier == 'LALA' and 'LALAPG' in eu['presets']):
             continue
         ownership = 'preset' if flag in flags else 'flag'

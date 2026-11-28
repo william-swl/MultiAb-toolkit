@@ -308,13 +308,21 @@ def infer_fc_pairs(chains):
             continue
         eu = fc[-1].get('eu', {})
         role = eu.get('pairing_role')
-        if role in {'KIH-knob', 'KIH-hole'}:
+        if role in {'KIH-knob', 'KIH-hole', 'cFAE-F405L', 'cFAE-K409R'}:
             signatures.setdefault(role, []).append(chain['name'])
     knobs = signatures.get('KIH-knob', [])
     holes = signatures.get('KIH-hole', [])
     if len(knobs) == len(holes) == 1:
         return [dict(knob=knobs[0], hole=holes[0], confidence='tentative', evidence='complementary_kih_eu_signatures')]
+    left = signatures.get('cFAE-F405L', [])
+    right = signatures.get('cFAE-K409R', [])
+    if len(left) == len(right) == 1:
+        return [dict(chains=[left[0], right[0]], confidence='tentative', evidence='complementary_cfae_eu_signatures')]
     return []
+
+
+def fc_chain_names(pair):
+    return pair['chains'] if 'chains' in pair else (pair['knob'], pair['hole'])
 
 
 def infer_common_light_pairs(chains, sequences):
@@ -337,6 +345,68 @@ def infer_common_light_pairs(chains, sequences):
     return []
 
 
+def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending):
+    modules = {chain['name']: {d['type']: d['id'] for d in chain['domains']} for chain in chains}
+    partners = {}
+    variable_pairs = []
+
+    def link(left, right):
+        partners.setdefault(left, []).append(right)
+        partners.setdefault(right, []).append(left)
+
+    def fab(heavy_name, light_name):
+        heavy, light = modules[heavy_name], modules[light_name]
+        variable_pairs.append((heavy['VH'], light['VL']))
+        link(heavy['VH'], light['VL'])
+        heavy_constant, light_constant = ('CH1', 'CL') if 'CH1' in heavy else ('CL', 'CH1')
+        link(heavy[heavy_constant], light[light_constant])
+
+    for pair in fab_pairs:
+        fab(pair['heavy'], pair['light'])
+    for pair in common_light_pairs:
+        for heavy in pair['heavy']:
+            fab(heavy, pair['light'])
+    for pair in fc_pairs:
+        left, right = fc_chain_names(pair)
+        link(modules[left]['CH3'], modules[right]['CH3'])
+    for chain in chains:
+        # Only pair complete, high-confidence VH/VL modules in disjoint
+        # variable–linker–variable blocks, including tandem scFvs.
+        domains = chain['domains']
+        candidates = []
+        for left, linker, right in zip(domains, domains[1:], domains[2:]):
+            if (linker['type'] == 'L' and {left['type'], right['type']} == {'VH', 'VL'}
+                    and all(d['confidence'] == 'high' and 'split' not in d for d in (left, right))):
+                vh, vl = (left, right) if left['type'] == 'VH' else (right, left)
+                candidates.append((vh['id'], vl['id']))
+        for vh, vl in candidates:
+            if sum(vh in pair or vl in pair for pair in candidates) == 1:
+                variable_pairs.append((vh, vl))
+                link(vh, vl)
+                pending.append(f'{chain["name"]}: tentative intrachain VH/VL pairing for domains {vh} and {vl}.')
+    return partners, variable_pairs
+
+
+def specificity_labels(variable_sequences, variable_pairs, partners):
+    groups = {domain_id: (kind, seq) for domain_id, (kind, seq) in variable_sequences.items()}
+    shared = set()
+    for vh, vl in variable_pairs:
+        key = ('VH/VL', variable_sequences[vh][1], variable_sequences[vl][1])
+        groups[vh] = groups[vl] = key
+        if len(partners[vl]) > 1:
+            shared.add(vl)
+    labels = {}
+    by_group = {}
+    for domain_id, key in groups.items():
+        if domain_id in shared:
+            continue
+        if key not in by_group and len(by_group) < 26:
+            by_group[key] = chr(ord('a') + len(by_group))
+        if key in by_group:
+            labels[domain_id] = '.' + by_group[key]
+    return labels
+
+
 def annotate(chains, scan_results, eu_references=None):
     eu_references = eu_references or {}
     if len(chains) != len(scan_results):
@@ -348,7 +418,7 @@ def annotate(chains, scan_results, eu_references=None):
     for molecule, items in grouped.items():
         pending = ['Stoichiometry is not inferred; each input record represents one chain.']
         next_id = 1
-        specificity = {}
+        variable_sequences = {}
         constructs, records, annotated = [], [], []
         for chain, raw_hits in items:
             hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
@@ -367,11 +437,30 @@ def annotate(chains, scan_results, eu_references=None):
             bounds = junction_bounds(hits)
             length = len(chain.sequence)
             for hit, (start, end) in zip([*hits, None], [*bounds, (length, length)]):
+                original_start = start
+                engineered_hinge = None
+                if (previous and hit and previous.profile == 'P01861_CH1' and previous.high_confidence
+                        and hit.profile == 'P01861_CH2' and hit.high_confidence and hit.model_span
+                        and 1 <= hit.model_span[0] <= 6):
+                    # A high-confidence alternate CH2 can cover the omitted lower hinge/CH2 transition.
+                    accession, reference, core_start = IGHG_HINGES[1]
+                    truncated = reference[:-1]
+                    hinge_end = position + len(truncated)
+                    observed = chain.sequence[position:hinge_end]
+                    if hinge_end < start and HINGE_CORE.match(observed, core_start) and sum(
+                        residue != expected for residue, expected in zip(observed, truncated)
+                    ) <= 1:
+                        if any(candidate.kind == 'CH2' and candidate.high_confidence and candidate.start == hinge_end
+                               and candidate.model_span and candidate.model_span[0] == 0
+                               and hit.score - candidate.score <= 6 and abs(candidate.end - end) <= 1 for candidate in raw_hits):
+                            start = hinge_end
+                            engineered_hinge = accession, truncated
                 if start > position:
                     seq = chain.sequence[position:start]
-                    kind, hinge_reference = gap_kind(seq, previous, hit)
+                    kind, hinge_reference = ('H', engineered_hinge) if engineered_hinge else gap_kind(seq, previous, hit)
                     region = dict(type=kind, id=next_id, start=position + 1, end=start,
                                   confidence='unassigned' if kind == 'X' else 'tentative')
+                    flags, comments = '', ''
                     if kind == 'X':
                         candidates = [candidate for candidate in raw_hits if (
                             min(candidate.end, start) - max(candidate.start, position)
@@ -395,7 +484,8 @@ def annotate(chains, scan_results, eu_references=None):
                             eu = annotate_hinge_eu(seq, position + 1, accession, reference)
                             if eu:
                                 region['eu'] = eu
-                    tokens.append(f'{kind}({next_id})[LENGTH:{len(seq)}]')
+                                flags, comments = preset_comments(kind, eu)
+                    tokens.append((kind + flags, next_id, f'[LENGTH:{len(seq)}]' + comments))
                     domains.append(region)
                     records.append(f'ASEQ({next_id})={seq};')
                     next_id += 1
@@ -410,13 +500,8 @@ def annotate(chains, scan_results, eu_references=None):
                     if split_index == 1:
                         split_id = next_id
                     domain_id = split_id if split_index else next_id
-                    label = ''
                     if hit.kind in VARIABLE:
-                        key = (hit.kind, split_sequence if split_index else seq)
-                        if key not in specificity and len(specificity) < 26:
-                            specificity[key] = chr(ord('a') + len(specificity))
-                        if key in specificity:
-                            label = '.' + specificity[key]
+                        variable_sequences[domain_id] = (hit.kind, split_sequence if split_index else seq)
                     domain = dict(type=hit.kind, id=domain_id, start=start + 1, end=end,
                                   confidence='high' if hit.high_confidence else 'tentative', profile=hit.profile,
                                   evalue=hit.evalue, score=hit.score, coverage=hit.coverage)
@@ -433,11 +518,12 @@ def annotate(chains, scan_results, eu_references=None):
                         domain['split'] = split_index
                         split_suffix = f"'{split_index}"
                         comments += f'[LENGTH:{len(seq)}]'
-                    tokens.append(f'{hit.kind}{flags}{split_suffix}{label}({domain_id}){comments}')
+                    tokens.append((f'{hit.kind}{flags}{split_suffix}', domain_id, comments))
                     if (start, end) != (hit.start, hit.end) and not terminal_extension:
                         domain['junction_adjustment'] = dict(alignment_start=hit.start + 1, alignment_end=hit.end,
                                                              confidence='tentative')
-                        pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from HMM envelope.')
+                        evidence = 'alternate CH2 profile' if original_start != start else 'HMM envelope'
+                        pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')
                     if terminal_extension:
                         domain['terminal_extension'] = terminal_extension
                     domains.append(domain)
@@ -451,7 +537,10 @@ def annotate(chains, scan_results, eu_references=None):
                 if eu and eu['substitutions']:
                     names = ', '.join(substitution['name'] for substitution in eu['substitutions'])
                     pending.append(f'{chain.name}: {domain["type"]} EU substitutions relative to {eu["reference"]}: {names}.')
-            constructs.append('-'.join(tokens))
+                if eu and eu.get('deletions'):
+                    names = ', '.join(deletion['name'] for deletion in eu['deletions'])
+                    pending.append(f'{chain.name}: {domain["type"]} EU deletions relative to {eu["reference"]}: {names}.')
+            constructs.append(tokens)
             annotated.append(dict(name=chain.name, domains=domains))
         pairs = infer_fab_pairs(annotated)
         for pair in pairs:
@@ -459,14 +548,19 @@ def annotate(chains, scan_results, eu_references=None):
         fc_pairs = infer_fc_pairs(annotated)
         common_light_pairs = infer_common_light_pairs(annotated, {chain.name: chain.sequence for chain, _ in items})
         for pair in fc_pairs:
-            pending.append(f'Tentative Fc pairing: {pair["knob"]} / {pair["hole"]}.')
+            pending.append(f'Tentative Fc pairing: {" / ".join(fc_chain_names(pair))}.')
         for pair in common_light_pairs:
             arms = ', '.join(pair['heavy'])
             pending.append(f'Tentative common light chain: {pair["light"]} for {arms}.')
         if len(items) > 1 and len(pairs) * 2 != len(items) and not common_light_pairs:
             pending.append('Remaining chain pairing is not inferred from the profile hits.')
-        response.append(dict(id=molecule, abml='|'.join(constructs) + '\n' + '\n'.join(records), chains=annotated, pending=pending,
+        partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending)
+        labels = specificity_labels(variable_sequences, variable_pairs, partners)
+        references = {domain_id: f'{domain_id}:' + ','.join(map(str, paired)) for domain_id, paired in partners.items()}
+        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}({references.get(domain_id, domain_id)}){comments}'
+                                for prefix, domain_id, comments in tokens) for tokens in constructs)
+        response.append(dict(id=molecule, abml=abml + '\n' + '\n'.join(records), chains=annotated, pending=pending,
                              fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
                              common_light_pair_candidates=common_light_pairs,
-                             specificity_note='Labels group exact variable-domain sequence matches, not confirmed antigen specificities.'))
+                             specificity_note='Labels group matching variable sequences or paired arms. A shared light chain has no arm label. Antigen specificity is unconfirmed.'))
     return response

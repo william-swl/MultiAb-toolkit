@@ -80,6 +80,8 @@ describe('AbML structure', () => {
     ['VH-CH(11:9)|[ADC]', 'unknown-domain'],
     ['J(81:8,80){2}', 'disulfide-count'],
     ['H(4:5)|H(5)', 'one-way-pair'],
+    ["VH'1(1)", 'isolated-split'],
+    ['H(4:5){1}|H(5:4){2}', 'conflicting-disulfides'],
     ['H(4:5)', 'dangling-partner'],
     ['VH>!', 'invalid-glycan-modifier'],
     ['CH3>@', 'conflicting-modifiers'],

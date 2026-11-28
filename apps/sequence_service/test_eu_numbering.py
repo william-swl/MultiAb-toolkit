@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from .eu_numbering import PRESET_RULES, alignment_positions, eu_positions, read_eu_references
+from .eu_numbering import PRESET_RULES, alignment_evidence, alignment_positions, eu_positions, read_eu_references
 from .recognize import Chain, Hit, annotate
 
 
@@ -21,6 +21,11 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(alignment_positions('ACDE', 'ACFDE'), [0, 1, None, 2, 3])
         self.assertEqual(alignment_positions('ACDE', 'ACE'), [0, 1, 3])
         self.assertEqual(alignment_positions('CAAD', 'CAD'), [0, None, 3])
+
+    def test_eu_deletions_require_internal_unambiguous_alignment(self):
+        self.assertEqual(alignment_evidence('ACDEF', 'ACEF'), ([0, 1, 3, 4], [2]))
+        self.assertEqual(alignment_evidence('ACDDEF', 'ACDEF'), ([0, 1, None, 4, 5], []))
+        self.assertEqual(alignment_evidence('ACDEF', 'CDEF'), ([1, 2, 3, 4], []))
 
     def test_numbering_starts_at_hmm_slice_and_ignores_nondiagnostic_residues(self):
         reference = 'ACDEFGHIKLMNPQRSTVWY' * 5
@@ -62,7 +67,7 @@ class EuNumberingTests(unittest.TestCase):
                     partial, = annotate([Chain('m', 'test', ''.join(query))], [[hit]], refs)
                     self.assertNotIn(identifier, partial['chains'][0]['domains'][0]['eu']['presets'])
 
-    def test_exact_subclass_match_avoids_native_difference_call_and_ambiguity_blocks_preset(self):
+    def test_ambiguous_subclass_allows_only_consensus_kih_preset(self):
         positions = eu_positions('P01857', 'CH3', 104)
         reference = list(('ACDEFGHIKLMNPQRSTVWY' * 6)[:104])
         for position, residue in [(366, 'T'), (435, 'H'), (436, 'Y')]:
@@ -82,7 +87,8 @@ class EuNumberingTests(unittest.TestCase):
         result, = annotate([Chain('m', 'test', ''.join(other))], [[hit, competing]], sources)
         eu = result['chains'][0]['domains'][0]['eu']
         self.assertEqual(eu['alternate_reference'], competing.profile)
-        self.assertEqual(eu['presets'], [])
+        self.assertEqual(eu['presets'], ['KIH-knob'])
+        self.assertIn('CH3>(1)', result['abml'])
         self.assertIn('EU reference ambiguous', ' '.join(result['pending']))
 
     def test_igg4_hinge_substitution_uses_eu_numbering(self):
@@ -95,6 +101,8 @@ class EuNumberingTests(unittest.TestCase):
         hinge = result['chains'][0]['domains'][1]
         self.assertEqual(hinge['type'], 'H')
         self.assertEqual([item['name'] for item in hinge['eu']['substitutions']], ['S228P'])
+        self.assertEqual(hinge['eu']['presets'], ['S228P'])
+        self.assertIn('[MOD:STABILIZATION, NOTE:S228P;', result['abml'])
         self.assertEqual(hinge['eu']['substitutions'][0]['chain_position'], 14)
 
     def test_reference_file_must_match_hmm_and_profile_types(self):
