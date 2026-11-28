@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "tools": {
+    "code-engine": "0.9.0",
+    "ast-grep": "0.51.3",
+    "extends:preset:test-integrity": "88e6bec1f8eb"
+  },
+  "entries": {},
+  "shared_rules": {
+    "preset:test-integrity": [
+      "banned:describe.only",
+      "banned:describe.skip",
+      "banned:it.only",
+      "banned:it.skip",
+      "banned:test.only",
+      "banned:test.skip"
+    ]
+  }
+}

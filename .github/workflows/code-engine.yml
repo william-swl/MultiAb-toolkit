@@ -1,0 +1,52 @@
+name: Code Engine
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Code Engine check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Download fixed Code Engine source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=$(cut -d ' ' -f 3 .engine/source.sha256)
+          gh release download code-engine-0.9.0 --repo "$GITHUB_REPOSITORY" \
+            --pattern "$asset" --dir "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && sha256sum --check "$GITHUB_WORKSPACE/.engine/source.sha256")
+      - name: Install Code Engine
+        run: |
+          asset=$(cut -d ' ' -f 3 .engine/source.sha256)
+          engine_venv="$RUNNER_TEMP/multiab-engine-venv"
+          python -m venv "$engine_venv"
+          "$engine_venv/bin/python" -m pip install --constraint .engine/constraints.txt "$RUNNER_TEMP/$asset"
+          printf '%s\n' "$engine_venv/bin" >> "$GITHUB_PATH"
+      - name: Install Node dependencies
+        run: |
+          npm install --global npm@11.18.0
+          npm ci
+      - run: code-engine doctor
+      - run: code-engine check --gate ci
+      - name: Guard PR baseline
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: code-engine guard --base "refs/remotes/origin/$BASE_REF"

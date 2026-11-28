@@ -1,0 +1,39 @@
+paths = ["."]
+exclude = ["reference/", "node_modules/", "dist/", "coverage/", ".venv/"]
+languages = ["js"]
+extends = ["preset:test-integrity"]
+
+[rules]
+comment_ban = false
+no_suppression = true
+docstrings = "allow"
+
+[[boundary]]
+lang = "js"
+source = "packages/core"
+forbidden = ["apps/web", "react", "react-dom"]
+why = "AbML 核心需要在浏览器、Worker 与 Node 中共用。"
+instead = "在核心包定义运行时无关的接口，在调用方实现 UI 和浏览器适配。"
+bad = 'import { createElement } from "react";'
+good = 'export const domainLabel = "VL";'
+
+[[command]]
+name = "build"
+run = "npm run build"
+gates = ["ci"]
+timeout = 120
+
+[[command]]
+name = "typecheck"
+run = "npm run typecheck"
+gates = ["hook", "commit", "ci"]
+timeout = 60
+files = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs"]
+
+[[command]]
+name = "test"
+run = "npm test"
+gates = ["hook", "commit", "ci"]
+timeout = 60
+files = ["packages/core/**", "apps/web/**", "package.json", "package-lock.json", "tsconfig.base.json"]
+verify = true
