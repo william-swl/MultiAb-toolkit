@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withBrowser } from './local-browser.mjs';
+
+await withBrowser(async ({ request, evaluate, until, directory, base }) => {
+  const insert = (selector, value, blur = false) => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    if (!field) throw new Error('Missing editor field');
+    field.focus();
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    if (${blur}) field.blur();
+  })()`);
+  const click = async (selector) => {
+    const key = JSON.stringify(selector);
+    await until(() => evaluate(`(() => { const button = document.querySelector(${key}); return !!button && !button.disabled; })()`), selector);
+    await evaluate(`document.querySelector(${key}).click()`);
+    await evaluate('new Promise((resolve) => requestAnimationFrame(() => resolve(true)))');
+  };
+  const text = () => evaluate("document.querySelector('[aria-label=\"AbML source\"]').value");
+  const source = '[aria-label="AbML source"]';
+  const selector = (name) => `[aria-label=${JSON.stringify(name)}]`;
+  await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
+  await request('Page.navigate', { url: base.href });
+  await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(source)}))`), 'editor mount');
+  const original = await text();
+  assert.match(original, /CH3/);
+
+  await insert(source, 'VHH.a(1)');
+  await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single domain canvas');
+  await insert(source, 'VHH.a(1)-BROKEN');
+  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('last valid')"), 'validation fallback');
+  assert.equal(await evaluate("document.querySelectorAll('svg [data-node]').length"), 1);
+  const button = (name) => evaluate(`(() => { const match = [...document.querySelectorAll('button')].find((item) => item.textContent === ${JSON.stringify(name)} && !item.disabled); if (!match) throw new Error('Missing button ' + ${JSON.stringify(name)}); match.click(); })()`);
+  await button('Undo');
+  assert.equal(await text(), 'VHH.a(1)');
+  await button('Redo');
+  assert.match(await text(), /BROKEN/);
+  await insert(source, original);
+  await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 14"), 'IgG canvas');
+
+  await click(selector('YTE on all Fc domains'));
+  await click(selector('LALAPG on all Fc domains'));
+  await button('VH8');
+  await insert(selector('Specificity'), 'b', true);
+  await button('VL13');
+  await insert(selector('Specificity'), 'b', true);
+  await button('CH35');
+  await click(selector('KIH knob on selected domain'));
+  await click(selector('RF on selected domain'));
+  await button('CH312');
+  await click(selector('KIH hole on selected domain'));
+  assert.match(await text(), /VH\.b\(8:13\)/);
+  assert.match(await text(), /VL\.b\(13:8\)/);
+  assert.match(await text(), /CH3>\*\(5:12\).*NOPROTEINA/);
+  assert.match(await text(), /CH3@\(12:5\)/);
+  assert.equal((await text()).match(/LALAPG/g)?.length, 2);
+  await click(selector('YTE on all Fc domains'));
+  assert.doesNotMatch(await text(), /YTE|ENHANCEFCRN/);
+  assert.equal((await text()).match(/LALAPG/g)?.length, 2);
+  await click(selector('YTE on all Fc domains'));
+
+  await button('CH312');
+  await insert(selector('Annotation value'), 'Unrelated retained text');
+  await button('Add');
+  await insert(selector('Annotation value'), 'Remove just this text');
+  await button('Add');
+  const removeIndex = "[aria-label='Remove NOTE annotation']";
+  await evaluate(`(() => { const annotations = [...document.querySelectorAll('.annotation')]; annotations.find((a) => a.textContent.includes('Remove just this text')).querySelector(${JSON.stringify(removeIndex)}).click(); })()`);
+  assert.match(await text(), /Unrelated retained text/);
+  assert.doesNotMatch(await text(), /Remove just this text/);
+
+  await click(selector('Export SVG'));
+  const svg = await until(() => readFile(join(directory, 'multiab.svg'), 'utf8'), 'SVG download');
+  assert.match(svg, /<metadata>.*YTE/);
+  await click(selector('Export PNG'));
+  const png = await until(() => readFile(join(directory, 'multiab.png')), 'PNG download');
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+
+  const printUrl = await evaluate(`(() => { const append = document.body.append.bind(document.body); let output; document.body.append = (...nodes) => { const frame = nodes.find((node) => node instanceof HTMLIFrameElement); if (frame) output = frame.src; else append(...nodes); }; document.querySelector('[aria-label="Export PDF"]').click(); document.body.append = append; return output; })()`);
+  const printMarkup = await evaluate(`fetch(${JSON.stringify(printUrl)}).then(response => response.text())`);
+  assert.match(printMarkup, /<svg/);
+  await request('Page.navigate', { url: 'about:blank' });
+  await until(() => evaluate("location.href === 'about:blank'"), 'print document');
+  const { frameTree } = await request('Page.getFrameTree');
+  await request('Page.setDocumentContent', { frameId: frameTree.frame.id, html: printMarkup });
+  const result = await request('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
+  const pdf = Buffer.from(result.data, 'base64');
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
+  if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
+  console.log('Browser acceptance passed: AbML/diagram sync, undo/redo, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
+});

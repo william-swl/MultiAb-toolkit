@@ -1,0 +1,37 @@
+import { ABML_MODIFIERS } from './abml-model.js';
+import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { validateAbml } from './abml-validation.js';
+
+export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential' } = {}): string {
+  const sequential = options.numbering === 'sequential';
+  const ids = new Map<number, number>();
+  const domainIds = new Map<AbmlDomain, number>();
+  if (sequential) {
+    const errors = validateAbml(molecule).filter((diagnostic) => diagnostic.severity === 'error');
+    if (errors.length > 0) throw new Error(`Cannot renumber invalid AbML: ${errors[0]?.message}`);
+    let next = 1;
+    for (const { domains } of molecule.chains) {
+      for (const domain of domains) {
+        const id = domain.id === undefined ? next++ : (ids.get(domain.id) ?? next++);
+        if (domain.id !== undefined) ids.set(domain.id, id);
+        domainIds.set(domain, id);
+      }
+    }
+  }
+
+  const remap = (id: number) => ids.get(id) ?? id;
+  const chains = molecule.chains.map(({ domains }) => domains.map((domain) => {
+    const id = domainIds.get(domain) ?? domain.id;
+    const modifiers = ABML_MODIFIERS.filter((modifier) => domain.modifiers.includes(modifier)).join('');
+    const split = domain.split === undefined ? '' : `'${domain.split}`;
+    const specificity = domain.specificity === undefined ? '' : `.${domain.specificity}`;
+    const partners = domain.partners.length === 0 ? '' : `:${domain.partners.map(remap).join(',')}`;
+    const reference = id === undefined ? '' : `(${id}${partners})`;
+    const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
+    const comments = domain.commentGroups.map((group) => `[${group.map(({ key, value }) => `${key}:${value}`).join(',')}]`).join('');
+    return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
+  }).join('-'));
+  if (molecule.adc) chains.push('[ADC]');
+  const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${remap(id)})=${value};`);
+  return [chains.join('|'), ...sequences].join('\n');
+}

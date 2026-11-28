@@ -1,0 +1,9 @@
+import { withChromium } from '../bin/chromium.mjs';
+
+export async function withBrowser(run) {
+  const chrome = process.env.CHROMIUM_BIN;
+  if (!chrome) throw new Error('Set CHROMIUM_BIN to a local Chromium or Google Chrome executable.');
+  const base = new URL(process.env.MULTIAB_TEST_URL ?? 'http://localhost:5173');
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) throw new Error('Browser acceptance requires a local development origin.');
+  await withChromium(chrome, (browser) => run({ ...browser, base }));
+}
