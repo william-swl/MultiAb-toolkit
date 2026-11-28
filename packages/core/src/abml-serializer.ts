@@ -28,7 +28,8 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
     const partners = domain.partners.length === 0 ? '' : `:${domain.partners.map(remap).join(',')}`;
     const reference = id === undefined ? '' : `(${id}${partners})`;
     const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
-    const comments = domain.commentGroups.map((group) => `[${group.map(({ key, value }) => `${key}:${value}`).join(',')}]`).join('');
+    // NOTE consumes everything up to ], so it must be the last entry of its group.
+    const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => `${key}:${value}`).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
   if (molecule.adc) chains.push('[ADC]');

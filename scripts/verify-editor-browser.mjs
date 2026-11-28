@@ -108,6 +108,39 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await text(), /Unrelated retained text/);
   assert.doesNotMatch(await text(), /Remove just this text/);
 
+  const beforeSequenceEdits = await text();
+  const leaveField = async () => {
+    const { x, y } = await evaluate(`(() => {
+      const rect = [...document.querySelectorAll('button')].find((item) => item.textContent === 'Fit').getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await request('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  await button('CH312');
+  await insert(selector('Domain ASEQ'), '12*');
+  await leaveField();
+  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('letters only')"), 'invalid sequence notice');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), '');
+  assert.doesNotMatch(await text(), /12\*/);
+  await insert(selector('Domain ASEQ'), 'acde');
+  await leaveField();
+  assert.match(await text(), /ASEQ\(12\)=ACDE;/);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), 'ACDE');
+
+  await button('VH8');
+  await button('Insert within domain');
+  assert.match(await text(), /VH'1.*VH'2/s);
+  await evaluate(`(() => {
+    const field = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.value === 'VHH') && item.value === 'VH');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'VL');
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const splitText = await text();
+  assert.match(splitText, /VL'1.*VL'2/s);
+  assert.doesNotMatch(splitText, /VH'[12]/);
+  await insert(source, beforeSequenceEdits);
+
   await click(selector('Export SVG'));
   const svg = await until(() => readFile(join(directory, 'multiab.svg'), 'utf8'), 'SVG download');
   assert.match(svg, /<metadata>.*YTE/);
@@ -127,5 +160,5 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
-  console.log('Browser acceptance passed: AbML/diagram sync, grouped undo/redo, wheel zoom, theme persistence, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
+  console.log('Browser acceptance passed: AbML/diagram sync, grouped undo/redo, wheel zoom, theme persistence, sequence input rollback, split-group edits, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
 });

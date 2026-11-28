@@ -109,10 +109,10 @@ export function Batch({ onBack, theme, onToggleTheme }: { onBack: () => void; th
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const validMapping = mapping.id >= 0 && mapping.abml >= 0 && mapping.id !== mapping.abml;
-  return <div className="app">
+  return <div className="app" data-theme={theme}>
     <header className="topbar">
       <div className="brand"><span className="brand-mark" aria-hidden="true">Y</span><div><h1>MultiAb Toolkit</h1><p>Batch structures</p></div></div>
-      <button onClick={onBack}>Back to editor</button>
+      <div className="toolbar"><button onClick={onToggleTheme}>{theme === 'light' ? 'Dark theme' : 'Light theme'}</button><button onClick={onBack}>Back to editor</button></div>
     </header>
     <main className="batch-main">
       <div className="batch-controls">

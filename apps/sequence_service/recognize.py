@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references
 
@@ -245,13 +246,18 @@ def junction_bounds(hits):
         if left.end <= left_end <= right_start <= right.start:
             ends[index] = left_end
             starts[index + 1] = right_start
+    first = hits[0] if hits else None
+    if (first and first.kind in VARIABLE and first.high_confidence and 1 <= first.start <= 2
+            and first.envelope and first.envelope[0] == 0):
+        # Envelope-supported N-terminal residues belong to the variable domain.
+        starts[0] = 0
     return list(zip(starts, ends))
 
 
 def gap_kind(sequence, left, right):
     if left is None or right is None:
         return 'X', None
-    if left.kind in {'CH1', 'CL'} and right.kind == 'CH2' and left.high_confidence and right.high_confidence:
+    if left.kind in {'CH1', 'CL', 'VHH'} and right.kind == 'CH2' and left.high_confidence and right.high_confidence:
         for accession, reference, core_start in IGHG_HINGES:
             if sequence == reference:
                 return 'H', (accession, reference)
@@ -270,6 +276,46 @@ def gap_kind(sequence, left, right):
     return 'X', None
 
 
+def hinge_prefix_match(sequence):
+    """Match a clipped C-terminal Fd hinge fragment against IgG1/IgG4 hinge starts."""
+    if not 7 <= len(sequence) <= 16:
+        return None
+    for accession, reference, core_start in IGHG_HINGES:
+        if core_start is None or sequence[:5] != reference[:5] or len(sequence) > len(reference):
+            continue
+        difference = sum(residue != expected for residue, expected in zip(sequence, reference))
+        if difference <= (1 if len(sequence) < 12 else 2):
+            return accession, reference
+    return None
+
+
+def gap_parts(sequence, left, right):
+    """Split a gap into (kind, hinge reference, length) regions; usually it is one region."""
+    kind, reference = gap_kind(sequence, left, right)
+    if kind != 'X' or left is None or not left.high_confidence:
+        return [(kind, reference, len(sequence))]
+    if right is None and left.kind == 'CH1':
+        found = hinge_prefix_match(sequence)
+        if found:
+            return [('H', found, len(sequence))]
+    if right is not None and right.kind == 'CH2' and right.high_confidence and left.kind in {'CH1', 'CL'}:
+        # One extra upstream residue can belong to the IgG1 hinge boundary.
+        accession, reference_sequence, core_start = IGHG_HINGES[0]
+        if len(sequence) == len(reference_sequence) + 1 and sum(
+            residue != expected for residue, expected in zip(sequence[1:], reference_sequence)
+        ) <= 1 and HINGE_CORE.match(sequence, core_start + 1):
+            return [('H', (accession, reference_sequence), len(sequence))]
+    if right is not None and right.kind == 'CH2' and right.high_confidence and (left.kind in VARIABLE | {'CH2', 'CH3'}):
+        # A Gly/Ser linker can run straight into the hinge. Keep both regions.
+        constant_one = SimpleNamespace(kind='CH1', high_confidence=True)
+        for size in range(len(sequence) - 4, 9, -1):
+            prefix, suffix = sequence[:len(sequence) - size], sequence[len(sequence) - size:]
+            found, hinge = gap_kind(suffix, constant_one, right)
+            if found == 'H' and sum(prefix.count(c) for c in 'GS') / len(prefix) >= 0.65:
+                return [('L', None, len(prefix)), ('H', hinge, size)]
+    return [(kind, reference, len(sequence))]
+
+
 def has_ch3_tail(sequence, hit):
     if hit.kind != 'CH3' or not 1 <= len(sequence) - hit.end <= 3:
         return False
@@ -285,7 +331,7 @@ def infer_fab_pairs(chains):
         domains = [region for region in chain['domains'] if region['type'] != 'X']
         modules = tuple(region['type'] for region in domains)
         arm = modules[:2]
-        if ((arm in arm_shapes and modules[2:] in ((), ('H', 'CH2', 'CH3')))
+        if ((arm in arm_shapes and modules[2:] in ((), ('H',), ('H', 'CH2', 'CH3')))
                 or (len(modules) == 2 and arm in arm_shapes.values())):
             arms.setdefault(arm, []).append((chain['name'], all(region['confidence'] == 'high' for region in domains[:2])))
     pairs = []
@@ -349,12 +395,16 @@ def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending):
     modules = {chain['name']: {d['type']: d['id'] for d in chain['domains']} for chain in chains}
     partners = {}
     variable_pairs = []
+    arms = set()
 
     def link(left, right):
         partners.setdefault(left, []).append(right)
         partners.setdefault(right, []).append(left)
 
     def fab(heavy_name, light_name):
+        if (heavy_name, light_name) in arms:
+            return
+        arms.add((heavy_name, light_name))
         heavy, light = modules[heavy_name], modules[light_name]
         variable_pairs.append((heavy['VH'], light['VL']))
         link(heavy['VH'], light['VL'])
@@ -455,32 +505,34 @@ def annotate(chains, scan_results, eu_references=None):
                                and hit.score - candidate.score <= 6 and abs(candidate.end - end) <= 1 for candidate in raw_hits):
                             start = hinge_end
                             engineered_hinge = accession, truncated
-                if start > position:
-                    seq = chain.sequence[position:start]
-                    kind, hinge_reference = ('H', engineered_hinge) if engineered_hinge else gap_kind(seq, previous, hit)
-                    region = dict(type=kind, id=next_id, start=position + 1, end=start,
+                gap = chain.sequence[position:start]
+                parts = [('H', engineered_hinge, len(gap))] if engineered_hinge else gap_parts(gap, previous, hit)
+                for kind, hinge_reference, part_length in (parts if start > position else []):
+                    stop = position + part_length
+                    seq = chain.sequence[position:stop]
+                    region = dict(type=kind, id=next_id, start=position + 1, end=stop,
                                   confidence='unassigned' if kind == 'X' else 'tentative')
                     flags, comments = '', ''
                     if kind == 'X':
                         candidates = [candidate for candidate in raw_hits if (
-                            min(candidate.end, start) - max(candidate.start, position)
+                            min(candidate.end, stop) - max(candidate.start, position)
                             >= max(5, (candidate.end - candidate.start + 1) // 2)
                         )]
                         closest = max(candidates, key=lambda candidate: (candidate.score, candidate.profile), default=None)
                         if closest:
                             region['candidate'] = dict(type=closest.kind, profile=closest.profile,
                                                        evalue=closest.evalue, coverage=closest.coverage)
-                        pending.append(f'{chain.name}: unassigned residues {position + 1}–{start}.')
+                        pending.append(f'{chain.name}: unassigned residues {position + 1}–{stop}.')
                         if hit is None and len(hits) >= 2 and hits[-2].kind == 'VL' and previous.kind == 'CH1':
                             if previous.high_confidence and len(seq) >= 5 and 'C' in seq and any(
                                 reference.startswith(seq) for _, reference, core in IGHG_HINGES if core is not None
                             ):
                                 region['candidate'] = dict(type='H', evidence='igg_hinge_prefix')
-                                pending.append(f'{chain.name}: possible IgG hinge fragment at residues {position + 1}–{start}.')
+                                pending.append(f'{chain.name}: possible IgG hinge fragment at residues {position + 1}–{stop}.')
                     elif kind == 'H':
-                        pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{start}.')
+                        pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{stop}.')
                         accession, reference = hinge_reference
-                        if hit.profile == f'{accession}_CH2' and hit.profile in eu_references:
+                        if hit is not None and hit.profile == f'{accession}_CH2' and hit.profile in eu_references:
                             eu = annotate_hinge_eu(seq, position + 1, accession, reference)
                             if eu:
                                 region['eu'] = eu
@@ -489,6 +541,7 @@ def annotate(chains, scan_results, eu_references=None):
                     domains.append(region)
                     records.append(f'ASEQ({next_id})={seq};')
                     next_id += 1
+                    position = stop
                 if hit:
                     terminal_extension = None
                     if hit is hits[-1] and hit.high_confidence and has_ch3_tail(chain.sequence, hit):

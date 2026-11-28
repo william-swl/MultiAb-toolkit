@@ -66,6 +66,14 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
           else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');
         }
       }
+      for (const group of domain.commentGroups) {
+        const notes = group.filter(({ key }) => key === 'NOTE').length;
+        if (notes > 1) report('multiple-notes', 'A comment group can contain only one NOTE', group[0]?.span ?? span);
+        for (const comment of group) {
+          const reserved = comment.key === 'NOTE' ? /]/ : /[,\]]/;
+          if (reserved.test(comment.value)) report('reserved-comment-character', `${comment.key} cannot contain ${comment.key === 'NOTE' ? ']' : ', or ]'}`, comment.span);
+        }
+      }
       for (const comment of domain.commentGroups.flat()) {
         const value = comment.value.trim().toUpperCase();
         if (comment.key === 'MOD' && !modTerms.has(value)) report('unknown-mod-term', `Unknown MOD value: ${value}`, comment.span, 'warning');

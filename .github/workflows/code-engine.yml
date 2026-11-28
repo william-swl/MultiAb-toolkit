@@ -49,6 +49,9 @@ jobs:
           sudo apt-get install --yes hmmer
           python -m venv "$RUNNER_TEMP/multiab-sequence"
           "$RUNNER_TEMP/multiab-sequence/bin/python" -m pip install -r apps/sequence_service/requirements.txt
+      - name: Run sequence service contract tests
+        run: |
+          "$RUNNER_TEMP/multiab-sequence/bin/python" -m unittest apps.sequence_service.test_api -v
       - run: code-engine doctor
       - run: code-engine check --gate ci
       - name: Run browser and sequence HTTP acceptance

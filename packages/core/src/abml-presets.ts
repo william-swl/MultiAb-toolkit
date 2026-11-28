@@ -26,6 +26,12 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
 ];
 
 const tag = '@MultiAb:';
+const exclusive = [['KIH-knob', 'KIH-hole'], ['charge-positive', 'charge-negative'], ['LALA', 'LALAPG'], ['N297A', 'N297G']];
+
+function managedParts(value: string): string[] | undefined {
+  const parts = value.split(';').map((part) => part.trim());
+  return parts.includes(`${tag}flag`) || parts.includes(`${tag}preset`) ? parts : undefined;
+}
 
 export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
   return domain.commentGroups.flat().flatMap((comment) => {
@@ -36,12 +42,14 @@ export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
 }
 
 export function hasAbmlPreset(domain: AbmlDomain, preset: AbmlPreset): boolean {
-  return domain.commentGroups.some((group) => group.some(({ key, value }) => key === 'NOTE' && value.split(';').map((part) => part.trim()).includes(preset.id)));
+  return domain.commentGroups.some((group) => group.some(({ key, value }) => key === 'NOTE' && managedParts(value)?.includes(preset.id)));
 }
 
 export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: boolean): AbmlDomain {
   if (domain.type !== preset.domain || hasAbmlPreset(domain, preset) === enabled) return domain;
   if (enabled) {
+    const rivals = exclusive.find((ids) => ids.includes(preset.id))?.filter((id) => id !== preset.id) ?? [];
+    for (const rival of ABML_PRESETS.filter(({ id }) => rivals.includes(id))) domain = setAbmlPreset(domain, rival, false);
     const ownsFlag = !domain.modifiers.includes(preset.flag);
     const group = [
       ...(preset.term ? [newAbmlComment('MOD', preset.term)] : []),
@@ -51,15 +59,14 @@ export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: b
   }
   let ownsFlag = false;
   const commentGroups = domain.commentGroups.flatMap((group) => {
-    const mark = group.find(({ key, value }) => key === 'NOTE' && value.split(';').map((part) => part.trim()).includes(preset.id));
+    const mark = group.find(({ key, value }) => key === 'NOTE' && managedParts(value)?.includes(preset.id));
     if (!mark) return [group];
-    const values = mark.value.split(';').map((part) => part.trim());
-    const managed = values.includes(`${tag}flag`) || values.includes(`${tag}preset`);
+    const values = managedParts(mark.value) ?? [];
     if (values.includes(`${tag}flag`)) ownsFlag = true;
     const residual = values.filter((value) => value !== preset.id && !value.startsWith(tag));
     const left = group.flatMap((item) => {
       if (item === mark) return residual.length ? [{ ...item, value: residual.join('; ') }] : [];
-      if (managed && item.key === 'MOD' && item.value === preset.term) return [];
+      if (item.key === 'MOD' && item.value === preset.term) return [];
       return [item];
     });
     return left.length ? [left] : [];

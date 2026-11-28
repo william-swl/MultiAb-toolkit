@@ -45,8 +45,11 @@ try {
     const { batchInputs, batchReportHtml, inferBatchMapping, readBatchTable, renderBatchRow } = await import(coreUrl.href);
     const table = readBatchTable(await readFile(input, 'utf8'), /\.(tsv|tab)$/i.test(input) ? '\t' : ',');
     const mapping = inferBatchMapping(table);
-    if (values['id-column'] !== undefined) mapping.id = table.headers.indexOf(values['id-column']);
-    if (values['abml-column'] !== undefined) mapping.abml = table.headers.indexOf(values['abml-column']);
+    for (const [option, field] of [['id-column', 'id'], ['abml-column', 'abml']]) {
+      if (values[option] === undefined) continue;
+      mapping[field] = table.headers.indexOf(values[option]);
+      if (mapping[field] < 0) throw new Error(`Column not found for --${option}: ${values[option]}. Available columns: ${table.headers.join(', ')}`);
+    }
     const results = batchInputs(table, mapping).map((row) => renderBatchRow(row));
     await printPdf(batchReportHtml(results), values.output);
     console.log(`Wrote ${values.output}: ${results.length} rows, ${results.filter(({ status }) => status === 'error').length} errors, ${results.filter(({ status }) => status === 'warning').length} warnings.`);

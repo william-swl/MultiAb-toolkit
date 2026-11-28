@@ -34,6 +34,19 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   };
 
   await click('Batch');
+  await click('Dark theme');
+  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app').dataset.theme"), 'dark');
+  await click('Light theme');
+
+  await upload('ID,AbML\r\nEnglish one,"VH.a(1:2){1}-CH1(3:4){1}|VL.a(2:1){1}-CL(4:3){1}"\r\n', 'english.csv');
+  await until(() => evaluate("document.querySelectorAll('.batch-main select').length === 2"), 'English mapping');
+  await click('Render rows');
+  await click('Download batch PDF');
+  const englishPdf = await download('multiab-batch.pdf');
+  assert.equal(englishPdf.subarray(0, 5).toString(), '%PDF-');
+  assert.deepEqual(await evaluate("performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => name.includes('NotoSansSC'))"), []);
+  assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
+  await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
   await upload(csv, 'mixed.csv');
   await until(() => evaluate("document.querySelectorAll('.batch-main select').length === 2"), 'batch mapping');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.batch-main select')].map(select => select.value)"), ['0', '1']);
@@ -57,7 +70,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const setSequence = (value) => evaluate(`(() => {
     const field = document.querySelector('div:not([hidden]) > .app [aria-label="Domain ASEQ"]');
     field.focus();
-    field.value = ${JSON.stringify(value)};
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await setSequence('ACDE');
   await rowButton('SVG');
