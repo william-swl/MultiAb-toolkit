@@ -71,6 +71,7 @@ export async function withChromium(chrome, run) {
     socket?.close();
     child.kill();
     await stopped;
-    await rm(directory, { recursive: true, force: true });
+    // Chromium helpers can still finish profile writes after the main process closes.
+    await rm(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
   }
 }
