@@ -1,0 +1,68 @@
+{
+  "chains": 8,
+  "exact_domain_order_chains": 5,
+  "chain_accuracy": 0.625,
+  "molecules": 3,
+  "exact_domain_order_molecules": 1,
+  "molecule_accuracy": 0.3333333333333333,
+  "mismatches": [
+    {
+      "id": "caplacizumab",
+      "chain": "A",
+      "expected": "VHH L VHH",
+      "predicted": "VHH X VHH"
+    },
+    {
+      "id": "linvoseltamab",
+      "chain": "BCMA-HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VHH CH1 X CH2 CH3"
+    },
+    {
+      "id": "linvoseltamab",
+      "chain": "CD3-HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VHH CH1 X CH2 CH3"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "ccaf652f3f3b983ac690e3850b6aa46ed0be354837471d6eca004ebfbc13adef",
+    "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+    "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+    "annotation_truth_sha256": "98c937c4d700392b2bb3c3bb7fdc3974b90c943cc1e6240b1390b3fdefd4b42c"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 8,
+      "skipped_domain_order": 9,
+      "exact": 8,
+      "mean_absolute_start_error": 0.0,
+      "mean_absolute_end_error": 0.0
+    },
+    "split_groups": {
+      "molecules": 1,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    },
+    "fc_pairs": {
+      "molecules": 2,
+      "expected": 2,
+      "candidates": 0,
+      "matched": 0
+    },
+    "common_light_pairs": {
+      "molecules": 2,
+      "expected": 2,
+      "candidates": 0,
+      "matched": 0
+    },
+    "fab_pairs": {
+      "molecules": 1,
+      "expected": 2,
+      "candidates": 0,
+      "matched": 0
+    }
+  }
+}

@@ -1,0 +1,287 @@
+import io
+import random
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from .benchmark import read_truth, scan_in_batches, score, score_annotations
+from .recognize import Hit, ProfileScanner, annotate, infer_fc_pairs, read_chains
+
+
+class SequenceAnnotationTests(unittest.TestCase):
+    def test_grouped_input_and_invalid_sequences(self):
+        fasta = read_chains('>heavy\nACDE\n>light\nFGHI', 'fasta', '中文')
+        csv = read_chains('ID,Chain,Sequence\n中文,heavy,ACDE\n中文,light,FGHI', 'csv')
+        self.assertEqual(fasta, csv)
+        for invalid in ('ACDE', '>one\nAC1', '>one\nACß', '>one\nAC\n>one\nDE'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                read_chains(invalid, 'fasta')
+
+    def test_geometry_confidence_and_exact_scoring(self):
+        chains = read_chains('>chain1\nACDEGGGSHIKL\n>chain2\nACDE', 'fasta', 'm1')
+        hit = Hit('VH', 0, 4, 36, 1e-12, 'test-variable', 0.95)
+        near = Hit('VHH', 0, 4, 33, 1e-9, 'test-alternative', 0.80)
+        constant = Hit('CH1', 8, 12, 28, 1e-4, 'test-constant', 0.65)
+        result = annotate(chains, [[near, constant, hit], [hit]])
+        molecule = result[0]
+        self.assertEqual(molecule['abml'], 'VH.a(1)-L(2)[LENGTH:4]-CH1(3)|VH.a(4)\nASEQ(1)=ACDE;\nASEQ(2)=GGGS;\nASEQ(3)=HIKL;\nASEQ(4)=ACDE;')
+        self.assertIn('Overlapping possible VHH', ' '.join(molecule['pending']))
+        self.assertIn('not inferred', ' '.join(molecule['pending']))
+        self.assertEqual(molecule['chains'][0]['domains'][2]['confidence'], 'tentative')
+        self.assertEqual(score({('m1', 'chain1'): 'VH L CH1', ('m1', 'chain2'): 'VL'}, result)['molecule_accuracy'], 0)
+        self.assertEqual(score({('m1', 'chain1'): 'VH L CH1', ('m1', 'chain2'): 'VH'}, result)['chain_accuracy'], 1)
+
+    def test_short_variable_constant_junction_uses_high_confidence_envelopes(self):
+        chain = read_chains('>junction\nACDESSTGHIK', 'fasta')
+        for left_end, right_start, evalue, expected in (
+            (5, 5, 1e-20, ['VL', 'CH1']),
+            (5, 6, 1e-20, ['VL', 'X', 'CH1']),
+            (6, 4, 1e-20, ['VL', 'X', 'CH1']),
+            (5, 5, 1e-5, ['VL', 'X', 'CH1']),
+        ):
+            with self.subTest(left_end=left_end, right_start=right_start, evalue=evalue):
+                left = Hit('VL', 0, 4, 50, evalue, 'left', 0.95, (0, left_end))
+                right = Hit('CH1', 6, 11, 50, 1e-20, 'right', 0.95, (right_start, 11))
+                result, = annotate(chain, [[left, right]])
+                domains = result['chains'][0]['domains']
+                self.assertEqual([domain['type'] for domain in domains], expected)
+                if evalue == 1e-20 and left_end <= right_start:
+                    self.assertEqual(domains[0]['end'], 5)
+                    self.assertEqual(domains[0]['junction_adjustment']['alignment_end'], 4)
+                    self.assertTrue(all(a['end'] + 1 == b['start'] for a, b in zip(domains, domains[1:])))
+                    self.assertEqual(domains[-1]['start'], right_start + 1)
+
+    def test_crossed_light_chain_terminal_hinge_prefix_remains_unassigned(self):
+        for tail, expected in (('EPKSC', True), ('AAAAA', False), ('EPKS', False)):
+            with self.subTest(tail=tail):
+                chain = read_chains(f'>light\nACDEFGHI{tail}', 'fasta')
+                hits = [Hit('VL', 0, 4, 50, 1e-20, 'variable', 0.95),
+                        Hit('CH1', 4, 8, 50, 1e-20, 'constant', 0.95)]
+                result, = annotate(chain, [hits])
+                region = result['chains'][0]['domains'][-1]
+                self.assertEqual(region['type'], 'X')
+                self.assertEqual(region.get('candidate'), dict(type='H', evidence='igg_hinge_prefix') if expected else None)
+                self.assertIn(f'ASEQ(3)={tail};', result['abml'])
+
+    def test_fab_pair_candidates_require_unique_complementary_chains(self):
+        chains = read_chains('>a\nACDEFGHI\n>b\nACDEFGHI\n>c\nACDEFGHI\n>d\nACDEFGHI', 'fasta')
+        scans = [[Hit(variable, 0, 4, 50, 1e-20, 'variable', 0.95),
+                  Hit(constant, 4, 8, 50, 1e-20, 'constant', 0.95)]
+                 for variable, constant in (('VH', 'CH1'), ('VL', 'CL'), ('VH', 'CL'), ('VL', 'CH1'))]
+        result, = annotate(chains, scans)
+        self.assertEqual(result['fab_pair_candidates'], [
+            dict(heavy='a', light='b', confidence='tentative', evidence='conventional_fab_modules'),
+            dict(heavy='c', light='d', confidence='tentative', evidence='crossed_fab_modules'),
+        ])
+        competing, = read_chains('>extra\nACDEFGHI', 'fasta')
+        weak_competitor = [Hit('VL', 0, 4, 30, 1e-5, 'weak-variable', 0.95), scans[1][1]]
+        result, = annotate([*chains, competing], [*scans, weak_competitor])
+        self.assertEqual([pair['light'] for pair in result['fab_pair_candidates']], ['d'])
+        self.assertIn('Remaining chain pairing is not inferred from the profile hits.', result['pending'])
+
+    def test_fc_uses_unique_complementary_unambiguous_presets(self):
+        def fc(name, role, alternate=None):
+            ch2 = dict(type='CH2', confidence='high')
+            eu = dict(alternate_reference=alternate, pairing_role=role)
+            ch3 = dict(type='CH3', confidence='high', eu=eu)
+            return dict(name=name, domains=[ch2, ch3])
+
+        knob, hole = fc('a', 'KIH-knob'), fc('b', 'KIH-hole')
+        self.assertEqual(infer_fc_pairs([knob, hole]), [
+            dict(knob='a', hole='b', confidence='tentative', evidence='complementary_kih_eu_signatures'),
+        ])
+        self.assertEqual(infer_fc_pairs([knob, hole, fc('c', 'KIH-hole')]), [])
+        self.assertEqual(infer_fc_pairs([knob, fc('b', None, 'alternate')]), [])
+        self.assertEqual(len(infer_fc_pairs([knob, fc('b', 'KIH-hole', 'alternate')])), 1)
+        self.assertEqual(infer_fc_pairs([knob, fc('b', 'RF')]), [])
+
+    def test_common_light_requires_two_distinct_heavy_arms_and_one_light(self):
+        chains = read_chains('>a\nACDEFGHI\n>b\nFGDEFGHI\n>c\nACDE', 'fasta')
+        heavy = [Hit(kind, start, start + 2, 50, 1e-20, kind, 1)
+                 for start, kind in zip(range(0, 8, 2), ('VH', 'CH1', 'CH2', 'CH3'))]
+        light = [Hit('VL', 0, 2, 50, 1e-20, 'VL', 1), Hit('CL', 2, 4, 50, 1e-20, 'CL', 1)]
+        predicted = annotate(chains, [heavy, heavy, light])
+        self.assertEqual(predicted[0]['common_light_pair_candidates'], [
+            dict(heavy=['a', 'b'], light='c', confidence='tentative',
+                 evidence='two_distinct_igg_arms_single_conventional_light'),
+        ])
+        labels = {chains[0].molecule: {'common_light_pairs': [['b', 'c'], ['a', 'c']]}}
+        self.assertEqual(score_annotations(labels, chains, {}, predicted)['common_light_pairs']['matched'], 2)
+        same_vh = read_chains('>a\nACDEFGHI\n>b\nACKLFGHI\n>c\nACDE', 'fasta')
+        self.assertEqual(annotate(same_vh, [heavy, heavy, light])[0]['common_light_pair_candidates'], [])
+        extra, = read_chains('>d\nFGHI', 'fasta')
+        self.assertEqual(annotate([*chains, extra], [heavy, heavy, light, light])[0]['common_light_pair_candidates'], [])
+
+    def test_split_parts_share_id_and_preserve_intervening_sequence(self):
+        left, middle, right = 'ACDE' * 10, 'FGLM' * 15, 'TVWY' * 15
+        chains = read_chains(f'>a\n{left}{middle}{right}', 'fasta')
+        first = Hit('VL', 0, 40, 55, 1e-12, 'variable', 0.4, model_span=(0, 40))
+        insertion = Hit('VH', 40, 100, 90, 1e-20, 'insertion', 1)
+        last = Hit('VL', 100, 160, 80, 1e-15, 'variable', 0.6, model_span=(40, 100))
+        predicted = annotate(chains, [[last, insertion, first]])
+        molecule = predicted[0]
+        self.assertEqual(molecule['abml'], f"VL'1.a(1)[LENGTH:40]-VH.b(2)-VL'2.a(1)[LENGTH:60]\n"
+                                          f'ASEQ(1)={left}{right};\nASEQ(2)={middle};')
+        labels = {chains[0].molecule: {'split_groups': {'a': [[[1, 40], [101, 160]]]}}}
+        self.assertEqual(score_annotations(labels, chains, {}, predicted)['split_groups']['matched'], 1)
+        for invalid_last in (Hit('VL', 100, 160, 80, 1e-4, 'variable', 0.6, model_span=(40, 100)),
+                             Hit('VL', 100, 160, 80, 1e-15, 'variable', 1, model_span=(0, 100)),
+                             Hit('VL', 100, 160, 80, 1e-15, 'variable', 0.6, model_span=(30, 90))):
+            invalid, = annotate(chains, [[first, insertion, invalid_last]])
+            self.assertNotIn("'1", invalid['abml'])
+
+    def test_boundary_and_pair_metrics_use_only_explicit_truth(self):
+        chains = read_chains('>heavy\nACDEFGHI\n>light\nACDEFGHI', 'fasta', 'm1')
+        scans = [[Hit(variable, 0, 4, 50, 1e-20, 'variable', 0.95),
+                  Hit(constant, 4, 8, 50, 1e-20, 'constant', 0.95)]
+                 for variable, constant in (('VH', 'CH1'), ('VL', 'CL'))]
+        predicted = annotate(chains, scans)
+        expected = {('m1', 'heavy'): 'VH CH1', ('m1', 'light'): 'VL X CL'}
+        labels = {'m1': {'boundaries': {'heavy': [[1, 3], None], 'light': [[1, 3], None, [5, 8]]},
+                         'fab_pairs': [['heavy', 'light']]}}
+        result = score_annotations(labels, chains, expected, predicted)
+        self.assertEqual(result['boundaries'], dict(scored=1, skipped_domain_order=2, exact=0,
+                                                    mean_absolute_start_error=0, mean_absolute_end_error=1))
+        self.assertEqual(result['fab_pairs'], dict(molecules=1, expected=1, candidates=1, matched=1))
+        labels['m1']['boundaries']['heavy'][0] = [0, 4]
+        with self.assertRaisesRegex(ValueError, 'invalid boundary'):
+            score_annotations(labels, chains, expected, predicted)
+
+    def test_igg_hinge_requires_a_reference_like_gap_before_ch2(self):
+        igg1 = 'EPKSCDKTHTCPPCPA'
+        igg4 = 'ESKYGPPCPSCPA'
+        for gap, left, right, expected in (
+            (igg1, 'CH1', 'CH2', 'H'),
+            (igg4, 'CH1', 'CH2', 'H'),
+            ('ESKYGPPCPPCPA', 'CH1', 'CH2', 'H'),
+            ('AAAAAAA' + igg4[7:], 'CH1', 'CH2', 'X'),
+            (igg4.replace('CP', 'AP'), 'CH1', 'CH2', 'X'),
+            (igg4, 'VH', 'CH2', 'X'),
+            (igg1[5:], 'CL', 'CH2', 'H'),
+            ('AAAAAA' + igg1[-5:], 'CL', 'CH2', 'X'),
+            (igg1[-6:], 'CL', 'CH2', 'X'),
+            (igg4, 'CH1', 'CH3', 'X'),
+            ('A' + igg4, 'CH1', 'CH2', 'X'),
+            ('GGGS', 'CH1', 'CH2', 'L'),
+        ):
+            with self.subTest(gap=gap, left=left, right=right):
+                chain = read_chains(f'>heavy\nACDE{gap}HIKLY', 'fasta')
+                end = 4 + len(gap)
+                hits = [Hit(left, 0, 4, 36, 1e-12, 'left', 1),
+                        Hit(right, end, end + 4, 36, 1e-12, 'right', 1)]
+                molecule, = annotate(chain, [hits])
+                domains = molecule['chains'][0]['domains']
+                self.assertEqual([domain['type'] for domain in domains], [left, expected, right, 'X'])
+                self.assertEqual((domains[1]['start'], domains[1]['end']), (5, end))
+                self.assertIn(f'{expected}(2)[LENGTH:{len(gap)}]', molecule['abml'])
+                self.assertIn(f'ASEQ(2)={gap};', molecule['abml'])
+                self.assertIn(f'heavy: unassigned residues {end + 5}–{end + 5}.', molecule['pending'])
+                if expected == 'H':
+                    self.assertEqual(domains[1]['confidence'], 'tentative')
+                    self.assertIn(f'heavy: tentative IgG hinge at residues 5–{end}.', molecule['pending'])
+
+    def test_ch3_terminal_extension_requires_a_supported_anchored_tail(self):
+        for aligned, tail, kind, evalue, expected in (
+            ('ACDESLSLSP', 'GK', 'CH3', 1e-30, True),
+            ('ACDESLSLSL', 'G', 'CH3', 1e-30, True),
+            ('ACDESLSLS', 'P', 'CH3', 1e-30, True),
+            ('ACDESLSLS', 'LGK', 'CH3', 1e-30, True),
+            ('ACDESLSLSP', '', 'CH3', 1e-30, False),
+            ('ACDESLSLSP', 'K', 'CH3', 1e-30, False),
+            ('ACDESLSLSP', 'GKHHHHHH', 'CH3', 1e-30, False),
+            ('ACDESLSLSP', 'GP', 'CH3', 1e-30, False),
+            ('ACDESLSL', 'SP', 'CH3', 1e-30, False),
+            ('ACDEAAAAAP', 'GK', 'CH3', 1e-30, False),
+            ('ACDESLSLSP', 'GK', 'CH2', 1e-30, False),
+            ('ACDESLSLSP', 'GK', 'CH3', 1e-5, False),
+        ):
+            with self.subTest(aligned=aligned, tail=tail, kind=kind, evalue=evalue):
+                sequence = aligned + tail
+                chain = read_chains(f'>heavy\n{sequence}', 'fasta')
+                hit = Hit(kind, 0, len(aligned), 50, evalue, 'test-profile', 0.95)
+                molecule, = annotate(chain, [[hit]])
+                domains = molecule['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in domains], [kind, 'X'] if tail and not expected else [kind])
+                self.assertEqual(domains[0]['end'], len(sequence) if expected else len(aligned))
+                self.assertEqual(domains[0]['coverage'], hit.coverage)
+                if expected:
+                    extension = dict(start=len(aligned) + 1, end=len(sequence), confidence='tentative')
+                    self.assertEqual(domains[0]['terminal_extension'], extension)
+                    self.assertIn(f'ASEQ(1)={sequence};', molecule['abml'])
+                    self.assertTrue(any('tentative CH3 terminal extension' in note for note in molecule['pending']))
+                else:
+                    self.assertNotIn('terminal_extension', domains[0])
+                    self.assertIn(f'ASEQ(1)={aligned};', molecule['abml'])
+
+    def test_offline_truth_can_exceed_request_limit(self):
+        source = ' ID, Chain, Sequence, Domains\n' + ''.join(f'组,{index},acde,{"VH" if index == 61 else "X"}\n' for index in range(130))
+        chains, truth = read_truth(io.StringIO(source))
+        scans = []
+
+        class EmptyScanner:
+            def scan(self, batch):
+                scans.append(len(batch))
+                return [[] for _ in batch]
+
+        result = score(truth, scan_in_batches(EmptyScanner(), chains, 64), details=True)
+        self.assertEqual(scans, [64, 64, 2])
+        self.assertEqual(result['exact_domain_order_chains'], 129)
+        self.assertEqual(result['exact_domain_order_molecules'], 0)
+        self.assertEqual(result['mismatches'], [{'id': '组', 'chain': '61', 'expected': 'VH', 'predicted': 'X'}])
+        self.assertNotIn('ACDE', str(result))
+
+    def test_invalid_truth_is_not_silently_scored(self):
+        for records, message in (
+            ('m1,a,ACDE,X\nm1,a,ACDE,X\n', 'duplicate'),
+            ('m1,a,ACDE,UNKNOWN\n', 'domain types'),
+            ('m1,a,ACDE\n', 'number of columns'),
+            ('', 'no chains'),
+        ):
+            with self.subTest(records=records), self.assertRaisesRegex(ValueError, message):
+                read_truth(io.StringIO('ID,Chain,Sequence,Domains\n' + records))
+
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ('hmmbuild', 'hmmpress', 'hmmscan')), 'HMMER tools not installed')
+    def test_local_hmmer_adapter_with_nonbiological_fixture(self):
+        seq = 'ACDEFGHIKLMNPQRSTVWY' * 3
+        with tempfile.TemporaryDirectory() as folder:
+            alignment = Path(folder) / 'toy.fasta'
+            database = Path(folder) / 'toy.hmm'
+            alignment.write_text(f'>toy\n{seq}\n>toy2\n{seq}\n', encoding='ascii')
+            subprocess.run(['hmmbuild', '-n', 'test-profile', str(database), str(alignment)], check=True, capture_output=True, timeout=15)
+            subprocess.run(['hmmpress', str(database)], check=True, capture_output=True, timeout=15)
+            chains = read_chains(f'>toy\n{seq}', 'fasta')
+            hits = ProfileScanner(database, {'test-profile': 'VL'}).scan(chains)
+            self.assertTrue(hits[0])
+            self.assertEqual(hits[0][0].kind, 'VL')
+            self.assertEqual((hits[0][0].start, hits[0][0].end), (0, len(seq)))
+
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ('hmmbuild', 'hmmpress', 'hmmscan')), 'HMMER tools not installed')
+    def test_local_hmmer_recovers_split_flanks_with_overlapping_alignments(self):
+        rng = random.Random(23)
+        alphabet = 'ACDEFGHIKLMNPQRSTVWY'
+        outer, insert = (''.join(rng.choices(alphabet, k=112)) for _ in range(2))
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            blocks = []
+            for name, seq in [('outer', outer), ('insertion', insert)]:
+                fasta, model = directory / f'{name}.fa', directory / f'{name}.hmm'
+                fasta.write_text(f'>{name}\n{seq}\n')
+                subprocess.run(['hmmbuild', str(model), str(fasta)], check=True, capture_output=True, timeout=15)
+                blocks.append(model.read_bytes())
+            database = directory / 'combined.hmm'
+            database.write_bytes(b''.join(blocks))
+            subprocess.run(['hmmpress', str(database)], check=True, capture_output=True, timeout=15)
+            scanner = ProfileScanner(database, {'outer': 'VL', 'insertion': 'VH'})
+            chains = read_chains(f'>split\n{outer[:56]}{insert}{outer[56:]}\n>tandem\n{outer}{insert}{outer}', 'fasta')
+            result, = scan_in_batches(scanner, chains, 1)
+            split, tandem = [chain['domains'] for chain in result['chains']]
+            self.assertEqual([(d['type'], d.get('split'), d['start'], d['end']) for d in split],
+                             [('VL', 1, 1, 56), ('VH', None, 57, 168), ('VL', 2, 169, 224)])
+            self.assertEqual([(d['type'], d.get('split')) for d in tandem], [('VL', None), ('VH', None), ('VL', None)])
+            self.assertIn(f'ASEQ(1)={outer};', result['abml'])
+
+
+if __name__ == '__main__':
+    unittest.main()

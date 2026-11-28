@@ -1,0 +1,210 @@
+"""Reference-relative EU annotation of existing human IgG constant domains."""
+
+import hashlib
+import json
+import re
+
+# Module boundaries follow the HMM library, so IgG4 CH3 begins one position
+# earlier than the CH3 module used for the other subclasses.
+EU_MODULES = {
+    'P01857': (232, 342),
+    'P01859': (231, 342),
+    'P01860': (232, 342),
+    'P01861': (232, 341),
+}
+AMINO_ACIDS = frozenset('ACDEFGHIKLMNPQRSTVWY')
+
+# IDs and display metadata correspond to the editor's ABML_PRESETS.
+PRESET_RULES = {
+    'CH2': (
+        ('YTE', '*', 'ENHANCEFCRN', ('M252Y', 'S254T', 'T256E')),
+        ('LALAPG', '*', 'NOFCGR', ('L234A', 'L235A', 'P329G')),
+        ('LALA', '*', 'NOFCGR', ('L234A', 'L235A')),
+        ('N297A', '!', None, ('N297A',)),
+        ('N297G', '!', None, ('N297G',)),
+    ),
+    'CH3': (
+        ('LS', '*', 'ENHANCEFCRN', ('M428L', 'N434S')),
+        ('RF', '*', 'NOPROTEINA', ('H435R', 'Y436F')),
+        ('KIH-knob', '>', None, ('T366W',)),
+        ('KIH-hole', '@', None, ('T366S', 'L368A', 'Y407V')),
+    ),
+}
+
+
+def eu_positions(accession, kind, length):
+    ch2, ch3 = EU_MODULES[accession]
+    first = {'CH1': 118, 'CH2': ch2, 'CH3': ch3}[kind]
+    positions = range(first, first + length)
+    if accession == 'P01859' and kind == 'CH2':
+        # IGHG2 lacks the residue corresponding to IgG1 E233.
+        return [position + (position >= 233) for position in positions]
+    return list(positions)
+
+
+def read_eu_references(path, database, profile_types):
+    bundle = json.loads(path.read_bytes())
+    if not isinstance(bundle, dict) or bundle.get('hmm_sha256') != hashlib.sha256(database.read_bytes()).hexdigest():
+        raise ValueError('EU reference file does not match this HMM database.')
+    references = bundle.get('references')
+    if not isinstance(references, dict) or not references:
+        raise ValueError('EU reference file requires a non-empty reference map.')
+    for name, sequence in references.items():
+        accession, _, kind = name.partition('_')
+        if (accession not in EU_MODULES or kind not in {'CH1', 'CH2', 'CH3'} or profile_types.get(name) != kind
+                or not isinstance(sequence, str) or not re.fullmatch('[ACDEFGHIKLMNPQRSTVWY]{90,120}', sequence)):
+            raise ValueError(f'Invalid EU reference profile: {name}.')
+    return references
+
+
+def alignment_positions(reference, query):
+    """For each query residue, find its reference index across all optimal alignments."""
+    if reference == query:
+        return list(range(len(query)))
+    n, m = len(reference), len(query)
+    gap = -4
+    scores = [[gap * j for j in range(m + 1)]]
+    for i, ref_residue in enumerate(reference, 1):
+        previous = scores[-1]
+        row = [gap * i]
+        for j, query_residue in enumerate(query, 1):
+            diagonal = previous[j - 1] + (3 if ref_residue == query_residue else -2)
+            row.append(max(diagonal, previous[j] + gap, row[-1] + gap))
+        scores.append(row)
+
+    positions = [set() for _ in query]
+    seen = {(n, m)}
+    stack = [(n, m)]
+    while stack:
+        i, j = stack.pop()
+        score = scores[i][j]
+        predecessors = []
+        if i and j and score == scores[i - 1][j - 1] + (3 if reference[i - 1] == query[j - 1] else -2):
+            positions[j - 1].add(i - 1)
+            predecessors.append((i - 1, j - 1))
+        if j and score == scores[i][j - 1] + gap:
+            positions[j - 1].add(None)
+            predecessors.append((i, j - 1))
+        if i and score == scores[i - 1][j] + gap:
+            predecessors.append((i - 1, j))
+        for predecessor in predecessors:
+            if predecessor not in seen:
+                seen.add(predecessor)
+                stack.append(predecessor)
+    return [next(iter(options)) if len(options) == 1 else None for options in positions]
+
+
+def annotate_eu(sequence, hit, raw_hits, references, previous=None):
+    if not hit.high_confidence or hit.model_span is None:
+        return None
+    candidates = [candidate for candidate in raw_hits if candidate.kind == hit.kind
+                  and candidate.profile != hit.profile and candidate.profile in references
+                  and candidate.high_confidence and candidate.model_span is not None
+                  and hit.score - candidate.score <= 6
+                  and 5 * (min(hit.end, candidate.end) - max(hit.start, candidate.start)) >= 4 * (hit.end - hit.start)]
+    query = sequence[hit.start:hit.end]
+    exact = [candidate for candidate in [hit, *candidates]
+             if (candidate.start, candidate.end) == (hit.start, hit.end)
+             and query == references[candidate.profile][slice(*candidate.model_span)]]
+    if len(exact) == 1:
+        hit, = exact
+        candidates = []
+    elif (hit.kind == 'CH3' and previous and previous.kind == 'CH2' and previous.high_confidence
+          and previous.profile in references and 0 <= hit.start - previous.end <= 3):
+        # An adjacent CH2 can break a near tie, but does not prove that both
+        # domains use the same subclass. Keep the alternate visible.
+        preferred = next((candidate for candidate in candidates
+                          if (candidate.start, candidate.end) == (hit.start, hit.end)
+                          and candidate.profile.partition('_')[0] == previous.profile.partition('_')[0]), None)
+        if preferred:
+            candidates = [hit, *(candidate for candidate in candidates if candidate is not preferred)]
+            hit = preferred
+    alternate = max(candidates, key=lambda candidate: (candidate.score, candidate.profile), default=None)
+    annotation = map_eu(query, hit, references)
+    if annotation is None:
+        return None
+    annotation['alternate_reference'] = alternate.profile if alternate else None
+    if hit.kind == 'CH3':
+        role = kih_role(annotation)
+        if role and all(kih_role(map_eu(sequence[candidate.start:candidate.end], candidate, references)) == role
+                        for candidate in candidates):
+            annotation['pairing_role'] = role
+    return annotation
+
+
+def kih_role(annotation):
+    if not annotation:
+        return None
+    changes = {substitution['name'] for substitution in annotation['substitutions']}
+    return next((name for name, _, _, signature in PRESET_RULES['CH3']
+                 if name.startswith('KIH-') and changes.issuperset(signature)), None)
+
+
+def map_eu(query, hit, references):
+    reference = references[hit.profile]
+    first, last = hit.model_span
+    if not (0 <= first < last <= len(reference)) or abs(len(query) - (last - first)) > 16:
+        return None
+    segment = reference[first:last]
+    mapping = alignment_positions(segment, query)
+    identical = sum(index is not None and segment[index] == residue for index, residue in zip(mapping, query))
+    if identical / max(len(segment), len(query)) < 0.75:
+        return None
+
+    accession = hit.profile.partition('_')[0]
+    positions = eu_positions(accession, hit.kind, len(reference))[first:last]
+    residues = []
+    substitutions = []
+    for i, (index, observed) in enumerate(zip(mapping, query), hit.start + 1):
+        if index is None:
+            continue
+        position = positions[index]
+        residues.append(dict(chain_position=i, eu=position))
+        expected = segment[index]
+        if observed != expected and observed in AMINO_ACIDS:
+            substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
+                                      name=f'{expected}{position}{observed}'))
+    return dict(reference=accession, profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
+                substitutions=substitutions, presets=[])
+
+
+HINGE_POSITIONS = {
+    'P01857': tuple(range(216, 232)),
+    'P01859': (216, 217, 218, 219, 220, 222, 224, 226, 227, 228, 229, 230),
+    'P01861': (216, 217, 218, 219, 220, 224, 225, 226, 227, 228, 229, 230, 231),
+}
+
+
+def annotate_hinge_eu(query, start, accession, reference):
+    positions = HINGE_POSITIONS.get(accession)
+    if positions is None:
+        return None
+    # Hinge recognition already verified an equal-length or reference suffix match.
+    residues = []
+    substitutions = []
+    for i, (position, expected, observed) in enumerate(zip(positions[-len(query):], reference[-len(query):], query), start):
+        residues.append(dict(chain_position=i, eu=position))
+        if expected != observed and observed in AMINO_ACIDS:
+            substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
+                                      name=f'{expected}{position}{observed}'))
+    return dict(reference=accession, residues=residues, unnumbered=0, substitutions=substitutions, presets=[])
+
+
+def preset_comments(kind, eu):
+    # Keep changes relative to the selected reference visible, but withhold
+    # named presets if another subclass is almost equally plausible.
+    if eu['alternate_reference']:
+        return '', ''
+    observed = {substitution['name'] for substitution in eu['substitutions']}
+    flags = ''
+    groups = []
+    for identifier, flag, term, signature in PRESET_RULES.get(kind, ()):
+        if not observed.issuperset(signature) or (identifier == 'LALA' and 'LALAPG' in eu['presets']):
+            continue
+        ownership = 'preset' if flag in flags else 'flag'
+        if ownership == 'flag':
+            flags += flag
+        eu['presets'].append(identifier)
+        mod = f'MOD:{term}, ' if term else ''
+        groups.append(f'[{mod}NOTE:{identifier}; @MultiAb:{ownership}]')
+    return ''.join(flag for flag in '>@!*' if flag in flags), ''.join(groups)

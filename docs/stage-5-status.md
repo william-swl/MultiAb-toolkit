@@ -1,0 +1,60 @@
+# 阶段 5：序列注释服务状态
+
+**阶段 5 完整验收仍待完成。** 新全链真值集冻结了 3 个分子的 8 条不同成熟链。首次独立评估完整匹配 **5/8 条链、1/3 个分子**。针对差异修正后，同一冻结集的回归成绩为 **6/8 条链、2/3 个分子**。原专利诊断集和原专利回归集分别保持 **7/7** 和 **8/9** 条链。[公开真值评估](stage-5-patent-benchmark.md#新冻结全链真值集)
+
+## 使用已配置的服务
+
+服务使用 `apps/sequence_service/requirements.txt` 中的 FastAPI 和 Uvicorn，并要求本机有 HMMER 和预先用 `hmmpress` 处理的域模型库。`MULTIAB_HMM_DATABASE` 指向模型库，`MULTIAB_HMM_PROFILES` 指向 HMM 名称到 AbML 域类型的 JSON 对照表。仓库不打包模型权重、私有序列或公开参考数据副本。可用 `MULTIAB_HMMSCAN` 指定可执行程序，`MULTIAB_WEB_ORIGINS` 限制浏览器来源。
+
+从项目根目录运行（假定环境已安装要求中的依赖）：
+
+```bash
+python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
+```
+
+浏览器 **Batch → Import existing sequences** 接受多链 FASTA（一文件一分子）或 UTF-8 CSV (`ID,Chain,Sequence`)。点击 **Send for annotation** 才会将文件内容发送到配置的服务。复核返回的待确认项后，点击 **Use annotation results** 将 AbML 加入批量预览。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
+
+常规臂和 CH1/CL 互换臂在各有一条互补链时返回 `fab_pair_candidates`。`fc_pair_candidates` 要求两条链各有一个高置信度的末端 CH2–CH3，并且 EU 映射在所有近似亚类参考下都支持唯一的一对 KIH 角色。`common_light_pair_candidates` 接受恰有两条不同 VH 序列的常规 IgG 重链和一条高置信度 VL–CL 链的输入。浏览器在待确认项展示候选。候选关系需要复核，物理拷贝数仍需外部证据。可变域字母用于区分完全相同的域序列分组。
+
+拆分域候选要求同一可变域模型的两段命中覆盖互补位置，中间有高置信度的其他域。部分命中跨入插入域时，服务可对相邻区间重新扫描。两部分以 `'1` 和 `'2` 共用显式 ID，并用各自的 `LENGTH` 和原链坐标记录物理长度。该 ID 的唯一 `ASEQ` 按片段顺序拼接，用各段 `LENGTH` 切分即可按链顺序还原完整序列。当前每条链最多输出一组无竞争的拆分候选。
+
+## EU 编号与替换注释
+
+使用[参考构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py)重建模型后，将 `MULTIAB_EU_REFERENCE` 设为同目录下 `eu-references.json` 的路径。程序会校验该文件与 HMM 数据库的 SHA-256 对应关系。未设置时，服务继续提供原有域注释。原模型覆盖 IgG1/IgG4，扩展模型同时支持 IgG2/IgG3。
+
+```bash
+MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" MULTIAB_EU_REFERENCE="$workdir/models/eu-references.json" python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
+```
+
+API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。目前只报告可定位的氨基酸替换。IgG3 长铰链、其他同种异型、插入编号和缺失事件仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
+
+替换以 `reference` 指定的 UniProt 亚类参考为准。近似参考并列时返回 `alternate_reference`，替换仍供复核，自动预设暂缓。已有明确位点规则覆盖 YTE、LS、LALA、LALAPG、RF、KIH-knob、KIH-hole、N297A 和 N297G。签名完整匹配时，AbML 输出对应符号、适用的 `MOD` 与编辑器可识别的 `NOTE`。同一域命中 LALAPG 时省去其子集 LALA 的重复标记。浏览器的注释备注也显示相对参考的替换。通用电荷预设仍由用户选择。
+
+已在现有专利样本上核对纳武利尤单抗、帕博利珠单抗的 `S228P`，以及法瑞西单抗双重链的 LALAPG 和各自的 KIH 预设。启用编号后，域顺序回归维持 **7/7** 和 **8/9**。七个分子的序列保留与严格 AbML 往返通过。这个样本范围只支持针对上述已知位点的检查。[纳武利尤单抗文献](https://pubmed.ncbi.nlm.nih.gov/38925680/) · [帕博利珠单抗结构文献](https://pubmed.ncbi.nlm.nih.gov/26595420/) · [VEGF/ANG-2 双抗专利](https://patents.google.com/patent/EP2992012B1/en)
+
+```bash
+python3 -m unittest apps.sequence_service.test_eu_numbering apps.sequence_service.test_recognize -v
+```
+
+## Mock 验收
+
+`python3 -m apps.sequence_service.mock_acceptance` 用 HMMER 创建临时合成模型，再用 `ID,Chain,Sequence,Domains` CSV 运行真实扫描及计分。夹具包括一条双链记录和一条未识别记录；结果为链级 **3/3**、分子级 **2/2**。模型由夹具序列本身构建，计分仅用于检查流程和预期结果，不代表真实准确率。可用 `--output <新目录>` 保留 CSV、模型、映射和响应 JSON。
+
+浏览器验收可在现有命令加 `MULTIAB_SEQUENCE_MOCK=1`，使用合成 CSV 和预先生成的 HMMER 响应，不连接 FastAPI。
+
+### 真实 HTTP 联调（仍使用合成数据）
+
+使用项目预览配置启动 `multiab-web` 和 `multiab-sequence-mock`。后者在 `127.0.0.1:8001` 启动真实 FastAPI，以临时合成 HMM 库为输入，退出时清理临时文件。普通终端也可用 `.venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001` 启动。已安装服务依赖并设置 `CHROMIUM_BIN` 后，在项目根目录运行：
+
+```bash
+PYTHON_BIN=.venv/bin/python MULTIAB_SEQUENCE_TEST_URL=http://127.0.0.1:8001/v1/annotate node scripts/verify-batch-browser.mjs
+```
+
+验收通过：FastAPI 0.115.14、Uvicorn 0.34.3；实际 CSV 与 FASTA 请求均返回预期结果；非法序列和非法格式均返回 422；允许的浏览器来源可通过 CORS 预检，其他来源被拒；Chromium 上传 CSV，经真实 HTTP 返回后，将中文 ID 的双链和未识别记录都打开到行编辑器。1000 行批量渲染和五页 PDF 回归也通过。
+
+## 已验证及缺口
+
+- `python3 -m unittest apps.sequence_service.test_recognize -v`：输入校验、同序列分组、重叠提示、区间和置信字段、真值计分，以及真实 HMMER 对合成测试夹具的本地扫描均通过。
+- `--extended-refs` 增加 IgG2、IgG3、λ1、IgM CH4 与人源 TCR 可变域。`--broad-refs` 增加 λ2、人源 TCR `CA/CB/CG/CD` 和三条公开结构参考构建的 VHH 模型。[模型构建与复跑](stage-5-patent-benchmark.md#新冻结全链真值集)
+- `python3 -m apps.sequence_service.benchmark <truth.csv>` 接受 `ID,Chain,Sequence,Domains` 格式的本地真值。默认每批扫描 64 条链，并在合并后按分子计分。`--details` 输出差异。`--annotations <truth.json>` 按分子 ID 索引，`boundaries` 按链名提供与 `Domains` 对齐的一基闭区间，`null` 表示未标注。`fab_pairs` 和 `common_light_pairs` 使用 `[重链, 轻链]`，`fc_pairs` 使用无序的两条重链，`split_groups` 按链列出每组的两个一基闭区间。边界只比较域顺序匹配的链。结果记录真值和模型的 SHA-256。
+- 首次冻结集已用于排查和回归。最终独立验收仍需另一批冻结全链样本，覆盖公开拆分域阳性、非 KIH Fc、TCR、EU 位点与替换真值。当前拆分域阳性证据来自真实 HMMER 扫描的合成测试。

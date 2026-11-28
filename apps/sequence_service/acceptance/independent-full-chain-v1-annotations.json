@@ -1,0 +1,146 @@
+{
+  "caplacizumab": {
+    "boundaries": {
+      "A": [
+        [
+          1,
+          128
+        ],
+        [
+          129,
+          131
+        ],
+        [
+          132,
+          259
+        ]
+      ]
+    },
+    "split_groups": {
+      "A": []
+    }
+  },
+  "linvoseltamab": {
+    "boundaries": {
+      "BCMA-HC": [
+        [
+          1,
+          125
+        ],
+        [
+          126,
+          223
+        ],
+        null,
+        null,
+        [
+          345,
+          451
+        ]
+      ],
+      "CD3-HC": [
+        [
+          1,
+          124
+        ],
+        [
+          125,
+          222
+        ],
+        null,
+        null,
+        [
+          344,
+          450
+        ]
+      ],
+      "common-LC": [
+        [
+          1,
+          108
+        ],
+        [
+          109,
+          215
+        ]
+      ]
+    },
+    "fc_pairs": [
+      [
+        "BCMA-HC",
+        "CD3-HC"
+      ]
+    ],
+    "common_light_pairs": [
+      [
+        "BCMA-HC",
+        "common-LC"
+      ],
+      [
+        "CD3-HC",
+        "common-LC"
+      ]
+    ]
+  },
+  "mosunetuzumab": {
+    "boundaries": {
+      "CD20-HC": [
+        [
+          1,
+          122
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "CD3-HC": [
+        [
+          1,
+          119
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "CD3-LC": [
+        [
+          1,
+          112
+        ],
+        [
+          113,
+          219
+        ]
+      ],
+      "CD20-LC": [
+        [
+          1,
+          106
+        ],
+        [
+          107,
+          213
+        ]
+      ]
+    },
+    "fab_pairs": [
+      [
+        "CD20-HC",
+        "CD20-LC"
+      ],
+      [
+        "CD3-HC",
+        "CD3-LC"
+      ]
+    ],
+    "fc_pairs": [
+      [
+        "CD20-HC",
+        "CD3-HC"
+      ]
+    ],
+    "common_light_pairs": []
+  }
+}

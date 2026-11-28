@@ -1,0 +1,10 @@
+{
+  "faricimab": {
+    "fab_pairs": [["VEGF-HC", "VEGF-LC"], ["ANG2-HC", "ANG2-LC"]]
+  },
+  "blinatumomab": {
+    "boundaries": {
+      "tandem-scFv": [[1, 111], [112, 126], [127, 250], [251, 255], [256, 374], [375, 392], [393, 498]]
+    }
+  }
+}

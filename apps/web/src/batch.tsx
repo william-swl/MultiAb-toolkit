@@ -5,6 +5,7 @@ import type { EditorSnapshot } from './editor-state';
 import type { BatchReply, BatchRequest } from './batch-worker';
 import { diagramPng, downloadBlob, printHtml } from './export';
 import { storeZip } from './zip';
+import { SequenceImport } from './sequence-import';
 
 const PAGE_SIZE = 20;
 const STATUS = { pass: 'Passed', warning: 'Warning', error: 'Error' };
@@ -118,6 +119,13 @@ export function Batch({ onBack }: { onBack: () => void }) {
           <button disabled={!validMapping || !!busy || complete} onClick={() => { resetRows(); run('Rendering', { kind: 'render', table, mapping }); }}>Render rows</button>
         </>}
       </div>
+      <SequenceImport disabled={!!busy} onImport={(nextTable, nextFilename) => {
+        resetRows();
+        setError('');
+        setTable(nextTable);
+        setMapping({ id: 0, abml: 1 });
+        setFilename(nextFilename);
+      }} />
       <div className="section-head">
         <p role="status">{busy || (complete ? 'Rendered' : filename ? 'Imported' : '')}{table ? ` ${rows.length} / ${table.rows.length} rows` : ''}{progress ? ` (${progress})` : ''}{filename ? ` · ${filename}` : ''}</p>
         {complete && <div className="toolbar" aria-label="Batch exports">

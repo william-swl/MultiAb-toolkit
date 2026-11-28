@@ -1,0 +1,57 @@
+import { useState } from 'react';
+import type { BatchTable } from '@multiab/core';
+
+interface SequenceMolecule { id: string; abml: string; pending: string[]; specificity_note: string }
+
+function isMolecule(value: unknown): value is SequenceMolecule {
+  return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string' &&
+    'abml' in value && typeof value.abml === 'string' && 'pending' in value && Array.isArray(value.pending) &&
+    value.pending.every((item) => typeof item === 'string') && 'specificity_note' in value && typeof value.specificity_note === 'string';
+}
+
+export function SequenceImport({ onImport, disabled }: { onImport: (value: BatchTable, filename: string) => void; disabled: boolean }) {
+  const [endpoint, setEndpoint] = useState('http://localhost:8000/v1/annotate');
+  const [file, setFile] = useState<File>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [result, setResult] = useState<{ filename: string; molecules: SequenceMolecule[] }>();
+
+  async function submit(source: File) {
+    setBusy(true);
+    setMessage('');
+    setResult(undefined);
+    try {
+      if (source.size > 1_500_000) throw new Error('Choose a sequence file smaller than 1.5 MB.');
+      const url = new URL(endpoint);
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      if ((!local && url.protocol !== 'https:') || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
+      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(75_000), body: JSON.stringify({ text: await source.text(), format: /\.csv$/i.test(source.name) ? 'csv' : 'fasta', id: source.name.replace(/\.[^.]*$/, '').slice(0, 200) || 'Molecule 1' }) });
+      if (!response.ok) {
+        const body: unknown = await response.json().catch(() => null);
+        const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? `: ${body.detail}` : '';
+        throw new Error(`Sequence service returned ${response.status}${detail}`);
+      }
+      const body: unknown = await response.json();
+      if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules) || !body.molecules.length || !body.molecules.every(isMolecule)) throw new Error('The service returned no usable molecules.');
+      setResult({ filename: source.name, molecules: body.molecules });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Sequence annotation failed.');
+    } finally { setBusy(false); }
+  }
+
+  return <details className="sequence-import"><summary>Import existing sequences</summary>
+    <p>Annotate FASTA chains for one molecule, or a CSV with ID, Chain and Sequence columns. Only click Send for annotation if you trust the configured service.</p>
+    <form className="batch-controls" onSubmit={(event) => { event.preventDefault(); if (file && !disabled) void submit(file); }}>
+      <label>Service URL<input type="url" required value={endpoint} disabled={busy} onChange={(event) => setEndpoint(event.currentTarget.value)} /></label>
+      <label>Sequence file<input type="file" accept=".fa,.faa,.fasta,.csv" disabled={busy} onChange={(event) => setFile(event.currentTarget.files?.[0])} /></label>
+      <button disabled={!file || busy || disabled}>{busy ? 'Annotating…' : 'Send for annotation'}</button>
+    </form>
+    {message && <p role="alert">{message}</p>}
+    {result && <>
+      <details><summary>Annotation notes ({result.molecules.length} molecules)</summary><ul>{result.molecules.map((item, index) => <li key={index}>{item.id}: {[...item.pending, item.specificity_note].join(' ')}</li>)}</ul></details>
+      <button disabled={disabled} onClick={() => {
+        onImport({ headers: ['ID', 'AbML'], rows: result.molecules.map(({ id, abml }) => [id, abml]) }, result.filename);
+      }}>Use annotation results</button>
+    </>}
+  </details>;
+}

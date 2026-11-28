@@ -21,6 +21,7 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'charge-positive', name: 'Positive charge', domain: 'CH3', flag: '+', scope: 'selected' },
   { id: 'charge-negative', name: 'Negative charge', domain: 'CH3', flag: '_', scope: 'selected' },
   { id: 'N297A', name: 'N297A', domain: 'CH2', flag: '!', scope: 'fc' },
+  { id: 'N297G', name: 'N297G', domain: 'CH2', flag: '!', scope: 'fc' },
 ];
 
 const tag = '@MultiAb:';

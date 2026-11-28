@@ -28,3 +28,7 @@
 
 - 入口：工作台 **Batch**、`packages/core/src/abml-batch.ts`、`bin/multiab.mjs`。Web Worker 负责导入和渲染；CLI 共用核心和打印布局。
 - `npm test -- packages/core/src/abml-batch.test.ts` 检查表格语法、诊断保留、输出编码和报告锚点。浏览器、CLI、PDF 和千行压测详见 [阶段 4](stage-4-acceptance.md)。
+
+## 序列注释（合成数据联调通过）
+
+- 入口为 **Batch → Import existing sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并返回 EU 替换、Fc 与公共轻链配对候选、拆分域和待复核项。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。

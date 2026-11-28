@@ -1,0 +1,472 @@
+"""Conservative annotation of existing immunoglobulin/TCR chains using local profiles."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import re
+import subprocess
+import tempfile
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references
+
+MAX_INPUT = 500_000
+MAX_CHAINS = 128
+MAX_RESIDUES = 2500
+KINDS = frozenset('VH VL VHH VA VB VG VD CH1 CH2 CH3 CH4 CL CA CB CG CD H L X'.split())
+VARIABLE = frozenset('VH VL VHH VA VB VG VD'.split())
+# UniProt intervals between the CH1 and CH2 profiles include the lower hinge.
+IGHG_HINGES = (
+    ('P01857', 'EPKSCDKTHTCPPCPA', 10),
+    ('P01861', 'ESKYGPPCPSCPA', 7),
+    ('P01859', 'ERKCCVECPPCP', None),
+    ('P01860', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPA', None),
+)
+HINGE_CORE = re.compile('CP[PS]CP')
+# IgG1/IgG4 Fc end in SLSLS followed by P or L and the secreted-chain GK tail.
+# Recognize the clipped forms too, provided the shared anchor is in the CH3 hit.
+CH3_TAIL_ANCHOR = 'SLSLS'
+CH3_TAIL = re.compile(CH3_TAIL_ANCHOR + r'[PL](?:GK?)?\Z')
+
+
+@dataclass(frozen=True)
+class Chain:
+    molecule: str
+    name: str
+    sequence: str
+
+
+@dataclass(frozen=True)
+class Hit:
+    kind: str
+    start: int  # zero-based, inclusive
+    end: int  # zero-based, exclusive
+    score: float
+    evalue: float
+    profile: str
+    coverage: float
+    envelope: tuple[int, int] | None = None
+    model_span: tuple[int, int] | None = None
+    split_only: bool = False
+
+    @property
+    def high_confidence(self):
+        return self.evalue <= 1e-8 and self.coverage >= 0.8
+
+
+def normalize_chain(molecule, name, text):
+    molecule, name = molecule.strip(), name.strip()
+    if not molecule or not name or len(molecule) > 200 or len(name) > 200:
+        raise ValueError('IDs and chain names must contain 1–200 characters.')
+    sequence = ''.join(text.split())
+    if not sequence.isascii() or len(sequence) > MAX_RESIDUES or not re.fullmatch('[ACDEFGHIKLMNPQRSTVWYBXZJUO]+', sequence.upper()):
+        raise ValueError(f'Invalid amino-acid sequence for {molecule} / {name}.')
+    return Chain(molecule, name, sequence.upper())
+
+
+def read_chains(text, form, molecule_id='Molecule 1'):
+    if len(text) > MAX_INPUT:
+        raise ValueError('Input exceeds the sequence request limit.')
+    records = []
+    if form == 'csv':
+        try:
+            reader = csv.DictReader(io.StringIO(text.lstrip('﻿')), strict=True)
+            columns = {key.strip().lower(): key for key in reader.fieldnames or []}
+            if not {'id', 'chain', 'sequence'} <= columns.keys():
+                raise ValueError('CSV requires ID, Chain and Sequence columns.')
+            for row in reader:
+                records.append(tuple(row.get(columns[key]) or '' for key in ('id', 'chain', 'sequence')))
+        except csv.Error as error:
+            raise ValueError(f'Invalid CSV: {error}') from error
+    elif form == 'fasta':
+        name = None
+        parts = []
+        for raw in text.lstrip('﻿').splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith('>'):
+                if name is not None:
+                    records.append((molecule_id, name, ''.join(parts)))
+                name, parts = line[1:].strip(), []
+            elif name is None:
+                raise ValueError('Start each FASTA record with a > header.')
+            else:
+                parts.append(line)
+        if name is not None:
+            records.append((molecule_id, name, ''.join(parts)))
+    else:
+        raise ValueError('Expected fasta or csv.')
+    if not 0 < len(records) <= MAX_CHAINS:
+        raise ValueError(f'Provide 1–{MAX_CHAINS} chains per request.')
+    chains = []
+    seen = set()
+    for record in records:
+        chain = normalize_chain(*record)
+        key = (chain.molecule, chain.name)
+        if key in seen:
+            raise ValueError('Each molecule needs distinct chain names.')
+        seen.add(key)
+        chains.append(chain)
+    return chains
+
+
+class ProfileScanner:
+    def __init__(self, database, profiles, executable='hmmscan', eu_reference_path=None):
+        self.database = Path(database).resolve()
+        self.profiles = profiles
+        self.executable = executable
+        if not self.database.is_file() or not isinstance(profiles, dict) or not profiles or not set(profiles.values()) <= KINDS:
+            raise ValueError('Configure a local HMM database and a profile-to-domain JSON map.')
+        self.eu_references = read_eu_references(Path(eu_reference_path), self.database, profiles) if eu_reference_path else {}
+        self.eu_reference_path = Path(eu_reference_path) if eu_reference_path else None
+
+    @classmethod
+    def from_environment(cls):
+        database = os.environ.get('MULTIAB_HMM_DATABASE')
+        mapping = os.environ.get('MULTIAB_HMM_PROFILES')
+        if not database or not mapping:
+            raise ValueError('Set MULTIAB_HMM_DATABASE and MULTIAB_HMM_PROFILES.')
+        return cls(database, json.loads(Path(mapping).read_text(encoding='utf8')),
+                   os.environ.get('MULTIAB_HMMSCAN', 'hmmscan'), os.environ.get('MULTIAB_EU_REFERENCE'))
+
+    def scan(self, chains):
+        result = self._scan(chains)
+        flanks, locations = [], []
+        for index, (chain, hits) in enumerate(zip(chains, result)):
+            whole, _ = select_hits(hits, len(chain.sequence))
+            partials = [hit for hit in hits if hit.kind in VARIABLE and 0.25 <= hit.coverage < 0.8 and hit.evalue <= 1e-5]
+            anchors = [hit for hit in whole if hit.high_confidence]
+            for start, end in zip([0, *(hit.end for hit in anchors)],
+                                  [*(hit.start for hit in anchors), len(chain.sequence)]):
+                if (end - start >= 20 and any(min(end, hit.end) - max(start, hit.start) >= 20
+                                               and (hit.start < start or hit.end > end) for hit in partials)):
+                    flanks.append(replace(chain, sequence=chain.sequence[start:end]))
+                    locations.append((index, start))
+        if flanks:
+            for (index, offset), hits in zip(locations, self._scan(flanks)):
+                result[index].extend(replace(hit, start=hit.start + offset, end=hit.end + offset,
+                                             envelope=None, split_only=True) for hit in hits
+                                     if hit.kind in VARIABLE and hit.coverage < 0.8)
+        return result
+
+    def _scan(self, chains):
+        result = [[] for _ in chains]
+        with tempfile.TemporaryDirectory(prefix='multiab-hmm-') as folder:
+            query = Path(folder) / 'chains.fasta'
+            table = Path(folder) / 'hits.tsv'
+            query.write_text(''.join(f'>chain{index}\n{chain.sequence}\n' for index, chain in enumerate(chains)), encoding='ascii')
+            subprocess.run([self.executable, '--cpu', '1', '--domtblout', str(table), str(self.database), str(query)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=60)
+            with table.open(encoding='utf8') as lines:
+                for line in lines:
+                    if line.startswith('#') or not line.strip():
+                        continue
+                    parts = line.split(maxsplit=22)
+                    profile = parts[0]
+                    kind = self.profiles.get(profile)
+                    if not kind:
+                        continue
+                    index = int(parts[3][5:])
+                    evalue, score = float(parts[12]), float(parts[13])
+                    covered = (int(parts[16]) - int(parts[15]) + 1) / int(parts[2])
+                    if (evalue <= 1e-3 and covered >= 0.55
+                            or kind in VARIABLE and evalue <= 1e-5 and covered >= 0.25):
+                        result[index].append(Hit(kind, int(parts[17]) - 1, int(parts[18]), score, evalue, profile,
+                                                 covered, (int(parts[19]) - 1, int(parts[20])),
+                                                 (int(parts[15]) - 1, int(parts[16]))))
+        return result
+
+
+def select_hits(hits, length):
+    selected = []
+    uncertain = []
+    for hit in sorted(hits, key=lambda value: (-value.score, value.start, value.end, value.profile)):
+        if hit.split_only or hit.coverage < 0.55 or not 0 <= hit.start < hit.end <= length:
+            continue
+        if hit.kind == 'VHH' and any(other.kind in {'CH1', 'CL'} and other.high_confidence
+                                      and 0 <= other.start - hit.end <= 2 for other in hits):
+            # In a Fab-like chain, prefer equally supported conventional VH evidence.
+            if any(other.kind == 'VH' and other.high_confidence and other.score >= hit.score - 6
+                   and (other.start, other.end) == (hit.start, hit.end) for other in hits):
+                continue
+        overlapping = [other for other in selected if hit.start < other.end and other.start < hit.end]
+        if not overlapping:
+            selected.append(hit)
+        elif any(other.kind != hit.kind and other.score - hit.score <= 6 for other in overlapping):
+            uncertain.append(f'Overlapping possible {hit.kind} assignment at residues {hit.start + 1}–{hit.end}.')
+    return sorted(selected, key=lambda hit: hit.start), uncertain
+
+
+def select_split_parts(raw_hits, selected, length):
+    # An intact intervening domain distinguishes an insertion from an ordinary
+    # short unaligned loop. Both flanks must align to consecutive model regions.
+    partials = [hit for hit in raw_hits if hit.kind in VARIABLE and hit.model_span
+                and 0.25 <= hit.coverage < 0.8 and hit.evalue <= 1e-5
+                and 0 <= hit.start < hit.end <= length and hit.end - hit.start >= 20
+                and not any(hit != whole and hit.start < whole.end and whole.start < hit.end for whole in selected)]
+    candidates = {}
+    for left in partials:
+        if left.model_span[0] > 7:
+            continue
+        for right in partials:
+            if (left.profile != right.profile or left.end >= right.start
+                    or not 0 <= right.model_span[0] - left.model_span[1] <= 7
+                    or (right.model_span[1] - right.model_span[0]) / right.coverage - right.model_span[1] > 7
+                    or left.coverage + right.coverage < 0.85):
+                continue
+            between = [hit for hit in selected if hit.start < right.start and left.end < hit.end]
+            if (not between or any(not hit.high_confidence or hit.kind == left.kind for hit in between)
+                    or between[0].start - left.end > 40 or right.start - between[-1].end > 40):
+                continue
+            key = (left.kind, left.start, left.end, right.start, right.end)
+            if key not in candidates or left.score + right.score > sum(hit.score for hit in candidates[key]):
+                candidates[key] = (left, right)
+    if len(candidates) != 1:
+        return None
+    return next(iter(candidates.values()))
+
+
+def junction_bounds(hits):
+    starts = [hit.start for hit in hits]
+    ends = [hit.end for hit in hits]
+    for index, (left, right) in enumerate(zip(hits, hits[1:])):
+        if not (left.kind in {'VH', 'VL'} and right.kind in {'CH1', 'CL'}
+                and left.high_confidence and right.high_confidence
+                and 1 <= right.start - left.end <= 2):
+            continue
+        # Extend only where one envelope covers the residue. A disagreement or
+        # a residue outside both envelopes remains unassigned.
+        left_end = min(left.envelope[1], right.start) if left.envelope else left.end
+        right_start = max(right.envelope[0], left.end) if right.envelope else right.start
+        if left.end <= left_end <= right_start <= right.start:
+            ends[index] = left_end
+            starts[index + 1] = right_start
+    return list(zip(starts, ends))
+
+
+def gap_kind(sequence, left, right):
+    if left is None or right is None:
+        return 'X', None
+    if left.kind in {'CH1', 'CL'} and right.kind == 'CH2' and left.high_confidence and right.high_confidence:
+        for accession, reference, core_start in IGHG_HINGES:
+            if sequence == reference:
+                return 'H', (accession, reference)
+            if core_start is None:
+                continue
+            trim = len(reference) - len(sequence)
+            if 0 <= trim <= core_start and len(sequence) >= 10 and HINGE_CORE.match(sequence, core_start - trim):
+                difference = sum(residue != expected for residue, expected in zip(sequence, reference[trim:]))
+                if difference <= (1 if trim else 2):
+                    return 'H', (accession, reference)
+    if (left.kind == right.kind == 'VHH' and left.high_confidence and right.high_confidence
+            and 3 <= len(sequence) <= 8 and not set(sequence) - {'A'}):
+        return 'L', None
+    if 4 <= len(sequence) <= 100 and sum(sequence.count(c) for c in 'GS') / len(sequence) >= 0.65:
+        return 'L', None
+    return 'X', None
+
+
+def has_ch3_tail(sequence, hit):
+    if hit.kind != 'CH3' or not 1 <= len(sequence) - hit.end <= 3:
+        return False
+    tail = CH3_TAIL.search(sequence, hit.start)
+    return tail is not None and tail.start() + len(CH3_TAIL_ANCHOR) <= hit.end
+
+
+def infer_fab_pairs(chains):
+    # Consider only distinct chains with a single Fab variable/constant module pair.
+    arm_shapes = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
+    arms = {}
+    for chain in chains:
+        domains = [region for region in chain['domains'] if region['type'] != 'X']
+        modules = tuple(region['type'] for region in domains)
+        arm = modules[:2]
+        if ((arm in arm_shapes and modules[2:] in ((), ('H', 'CH2', 'CH3')))
+                or (len(modules) == 2 and arm in arm_shapes.values())):
+            arms.setdefault(arm, []).append((chain['name'], all(region['confidence'] == 'high' for region in domains[:2])))
+    pairs = []
+    for heavy_shape, light_shape in arm_shapes.items():
+        heavy = arms.get(heavy_shape, [])
+        light = arms.get(light_shape, [])
+        if len(heavy) == len(light) == 1 and heavy[0][1] and light[0][1]:
+            pairs.append(dict(heavy=heavy[0][0], light=light[0][0], confidence='tentative',
+                              evidence='crossed_fab_modules' if heavy_shape[1] == 'CL' else 'conventional_fab_modules'))
+    return pairs
+
+
+def infer_fc_pairs(chains):
+    signatures = {}
+    for chain in chains:
+        domains = [region for region in chain['domains'] if region['type'] != 'X']
+        fc = [region for region in domains if region['type'] in {'CH2', 'CH3'}]
+        if (len(fc) != 2 or domains[-2:] != fc or [region['type'] for region in fc] != ['CH2', 'CH3']
+                or any(region['confidence'] != 'high' for region in fc)):
+            continue
+        eu = fc[-1].get('eu', {})
+        role = eu.get('pairing_role')
+        if role in {'KIH-knob', 'KIH-hole'}:
+            signatures.setdefault(role, []).append(chain['name'])
+    knobs = signatures.get('KIH-knob', [])
+    holes = signatures.get('KIH-hole', [])
+    if len(knobs) == len(holes) == 1:
+        return [dict(knob=knobs[0], hole=holes[0], confidence='tentative', evidence='complementary_kih_eu_signatures')]
+    return []
+
+
+def infer_common_light_pairs(chains, sequences):
+    if len(chains) != 3:
+        return []
+    heavy, light = [], []
+    for chain in chains:
+        domains = [region for region in chain['domains'] if region['type'] != 'X']
+        shape = tuple(region['type'] for region in domains)
+        if any(region['confidence'] != 'high' for region in domains if region['type'] != 'H'):
+            return []
+        if shape in (('VH', 'CH1', 'CH2', 'CH3'), ('VH', 'CH1', 'H', 'CH2', 'CH3')):
+            vh = domains[0]
+            heavy.append((chain['name'], sequences[chain['name']][vh['start'] - 1:vh['end']]))
+        elif shape == ('VL', 'CL'):
+            light.append(chain['name'])
+    if len(heavy) == 2 and len(light) == 1 and heavy[0][1] != heavy[1][1]:
+        return [dict(heavy=[name for name, _ in heavy], light=light[0], confidence='tentative',
+                     evidence='two_distinct_igg_arms_single_conventional_light')]
+    return []
+
+
+def annotate(chains, scan_results, eu_references=None):
+    eu_references = eu_references or {}
+    if len(chains) != len(scan_results):
+        raise ValueError('Expected one profile result per chain.')
+    grouped = {}
+    for chain, hits in zip(chains, scan_results):
+        grouped.setdefault(chain.molecule, []).append((chain, hits))
+    response = []
+    for molecule, items in grouped.items():
+        pending = ['Stoichiometry is not inferred; each input record represents one chain.']
+        next_id = 1
+        specificity = {}
+        constructs, records, annotated = [], [], []
+        for chain, raw_hits in items:
+            hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
+            pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
+            split = select_split_parts(raw_hits, hits, len(chain.sequence))
+            split_id = None
+            split_sequence = ''
+            if split:
+                hits = sorted(set(hits).union(split), key=lambda hit: hit.start)
+                split_sequence = ''.join(chain.sequence[part.start:part.end] for part in split)
+                pending.append(f'{chain.name}: tentative split {split[0].kind} at '
+                               f'{split[0].start + 1}–{split[0].end} and {split[1].start + 1}–{split[1].end}.')
+            domains, tokens = [], []
+            position = 0
+            previous = None
+            bounds = junction_bounds(hits)
+            length = len(chain.sequence)
+            for hit, (start, end) in zip([*hits, None], [*bounds, (length, length)]):
+                if start > position:
+                    seq = chain.sequence[position:start]
+                    kind, hinge_reference = gap_kind(seq, previous, hit)
+                    region = dict(type=kind, id=next_id, start=position + 1, end=start,
+                                  confidence='unassigned' if kind == 'X' else 'tentative')
+                    if kind == 'X':
+                        candidates = [candidate for candidate in raw_hits if (
+                            min(candidate.end, start) - max(candidate.start, position)
+                            >= max(5, (candidate.end - candidate.start + 1) // 2)
+                        )]
+                        closest = max(candidates, key=lambda candidate: (candidate.score, candidate.profile), default=None)
+                        if closest:
+                            region['candidate'] = dict(type=closest.kind, profile=closest.profile,
+                                                       evalue=closest.evalue, coverage=closest.coverage)
+                        pending.append(f'{chain.name}: unassigned residues {position + 1}–{start}.')
+                        if hit is None and len(hits) >= 2 and hits[-2].kind == 'VL' and previous.kind == 'CH1':
+                            if previous.high_confidence and len(seq) >= 5 and 'C' in seq and any(
+                                reference.startswith(seq) for _, reference, core in IGHG_HINGES if core is not None
+                            ):
+                                region['candidate'] = dict(type='H', evidence='igg_hinge_prefix')
+                                pending.append(f'{chain.name}: possible IgG hinge fragment at residues {position + 1}–{start}.')
+                    elif kind == 'H':
+                        pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{start}.')
+                        accession, reference = hinge_reference
+                        if hit.profile == f'{accession}_CH2' and hit.profile in eu_references:
+                            eu = annotate_hinge_eu(seq, position + 1, accession, reference)
+                            if eu:
+                                region['eu'] = eu
+                    tokens.append(f'{kind}({next_id})[LENGTH:{len(seq)}]')
+                    domains.append(region)
+                    records.append(f'ASEQ({next_id})={seq};')
+                    next_id += 1
+                if hit:
+                    terminal_extension = None
+                    if hit is hits[-1] and hit.high_confidence and has_ch3_tail(chain.sequence, hit):
+                        end = length
+                        terminal_extension = dict(start=hit.end + 1, end=end, confidence='tentative')
+                        pending.append(f'{chain.name}: tentative CH3 terminal extension at residues {hit.end + 1}–{end}.')
+                    seq = chain.sequence[start:end]
+                    split_index = split.index(hit) + 1 if split and hit in split else None
+                    if split_index == 1:
+                        split_id = next_id
+                    domain_id = split_id if split_index else next_id
+                    label = ''
+                    if hit.kind in VARIABLE:
+                        key = (hit.kind, split_sequence if split_index else seq)
+                        if key not in specificity and len(specificity) < 26:
+                            specificity[key] = chr(ord('a') + len(specificity))
+                        if key in specificity:
+                            label = '.' + specificity[key]
+                    domain = dict(type=hit.kind, id=domain_id, start=start + 1, end=end,
+                                  confidence='high' if hit.high_confidence else 'tentative', profile=hit.profile,
+                                  evalue=hit.evalue, score=hit.score, coverage=hit.coverage)
+                    flags, comments = '', ''
+                    if hit.profile in eu_references:
+                        eu = annotate_eu(chain.sequence, hit, raw_hits, eu_references, previous)
+                        if eu:
+                            domain['eu'] = eu
+                            flags, comments = preset_comments(hit.kind, eu)
+                            if eu['alternate_reference']:
+                                pending.append(f'{chain.name}: {hit.kind} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).')
+                    split_suffix = ''
+                    if split_index:
+                        domain['split'] = split_index
+                        split_suffix = f"'{split_index}"
+                        comments += f'[LENGTH:{len(seq)}]'
+                    tokens.append(f'{hit.kind}{flags}{split_suffix}{label}({domain_id}){comments}')
+                    if (start, end) != (hit.start, hit.end) and not terminal_extension:
+                        domain['junction_adjustment'] = dict(alignment_start=hit.start + 1, alignment_end=hit.end,
+                                                             confidence='tentative')
+                        pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from HMM envelope.')
+                    if terminal_extension:
+                        domain['terminal_extension'] = terminal_extension
+                    domains.append(domain)
+                    if split_index != 2:
+                        records.append(f'ASEQ({domain_id})={split_sequence if split_index else seq};')
+                        next_id += 1
+                    position = end
+                previous = hit
+            for domain in domains:
+                eu = domain.get('eu')
+                if eu and eu['substitutions']:
+                    names = ', '.join(substitution['name'] for substitution in eu['substitutions'])
+                    pending.append(f'{chain.name}: {domain["type"]} EU substitutions relative to {eu["reference"]}: {names}.')
+            constructs.append('-'.join(tokens))
+            annotated.append(dict(name=chain.name, domains=domains))
+        pairs = infer_fab_pairs(annotated)
+        for pair in pairs:
+            pending.append(f'Tentative Fab pairing: {pair["heavy"]} / {pair["light"]}.')
+        fc_pairs = infer_fc_pairs(annotated)
+        common_light_pairs = infer_common_light_pairs(annotated, {chain.name: chain.sequence for chain, _ in items})
+        for pair in fc_pairs:
+            pending.append(f'Tentative Fc pairing: {pair["knob"]} / {pair["hole"]}.')
+        for pair in common_light_pairs:
+            arms = ', '.join(pair['heavy'])
+            pending.append(f'Tentative common light chain: {pair["light"]} for {arms}.')
+        if len(items) > 1 and len(pairs) * 2 != len(items) and not common_light_pairs:
+            pending.append('Remaining chain pairing is not inferred from the profile hits.')
+        response.append(dict(id=molecule, abml='|'.join(constructs) + '\n' + '\n'.join(records), chains=annotated, pending=pending,
+                             fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
+                             common_light_pair_candidates=common_light_pairs,
+                             specificity_note='Labels group exact variable-domain sequence matches, not confirmed antigen specificities.'))
+    return response
