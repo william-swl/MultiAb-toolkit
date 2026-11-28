@@ -29,7 +29,7 @@ export async function withChromium(chrome, run) {
       if (startupError) throw startupError;
       if (child.exitCode !== null) throw new Error(`Chromium exited with status ${child.exitCode}.`);
       return readFile(join(directory, 'DevToolsActivePort'), 'utf8');
-    }, 'Chromium debug port');
+    }, 'Chromium debug port', 30000);
     const [port] = portFile.trim().split('\n');
     const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
     const target = targets.find(({ type }) => type === 'page');
