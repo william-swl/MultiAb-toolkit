@@ -46,7 +46,7 @@ jobs:
       - name: Install sequence service and HMMER
         run: |
           sudo apt-get update
-          sudo apt-get install --yes hmmer
+          sudo apt-get install --yes hmmer poppler-utils
           python -m venv "$RUNNER_TEMP/multiab-sequence"
           "$RUNNER_TEMP/multiab-sequence/bin/python" -m pip install -r apps/sequence_service/requirements.txt
       - run: code-engine doctor
@@ -66,6 +66,7 @@ jobs:
         env:
           PYTHON_BIN: ${{ runner.temp }}/multiab-sequence/bin/python
           MULTIAB_TEST_URL: http://127.0.0.1:5173
+          MULTIAB_TEST_PDF: ${{ runner.temp }}/multiab-batch.pdf
           MULTIAB_SEQUENCE_TEST_URL: http://127.0.0.1:8001/v1/annotate
         run: |
           export CHROMIUM_BIN=$(command -v google-chrome)
@@ -78,6 +79,7 @@ jobs:
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8001/healthz
           node scripts/verify-editor-browser.mjs
           node scripts/verify-batch-browser.mjs
+          python3 scripts/verify-batch-pdf.py "$MULTIAB_TEST_PDF"
       - name: Guard PR baseline
         if: github.event_name == 'pull_request'
         env:

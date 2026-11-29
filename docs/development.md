@@ -62,4 +62,4 @@ git archive --format=tar.gz --prefix=code-engine/ bdfb04d237c0595032580862e64e8e
 
 发布固定归档后，在测试 PR 中验证 `test.only` 被 CI 拦截、恢复后通过，并验证无理由的基线增长被 `guard` 拒绝。确认这些结果后，将 `Code Engine check` 设为必需检查。缺少 release 归档时，CI 在下载步骤报错。
 
-AbML 语料门禁在 CI 中从 abYdraw 固定提交 `481661e1bd49f1c64b24f52ac34942698339cd91` 获取论文补充材料 2，并在测试前校验 SHA-256。语料保留上游来源。本地可设置 `ABML_CORPUS` 指向核验后的副本，运行 `npx --no-install vitest run --config vitest.corpus.config.mts`。浏览器 PDF 的页数和链接在 Chromium 验收中检查，文本提取在 macOS 用 PDFKit 验证。
+AbML 语料门禁在 CI 中从 abYdraw 固定提交 `481661e1bd49f1c64b24f52ac34942698339cd91` 获取论文补充材料 2，并在测试前校验 SHA-256。语料保留上游来源。本地可设置 `ABML_CORPUS` 指向核验后的副本，运行 `npx --no-install vitest run --config vitest.corpus.config.mts`。浏览器 PDF 的页数和链接在 Chromium 验收中检查，文本提取在 CI 用 Poppler、本地 macOS 用 PDFKit 验证。
