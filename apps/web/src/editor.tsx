@@ -1,54 +1,107 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
+import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_LIBRARY, ABML_MODIFIERS, ABML_PRESETS,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS, ABML_PRESETS,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
   layoutAbml, newAbmlComment, numberAbmlForEditing, renderAbmlSvg, serializeAbml,
   setAbmlPair, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlPreset, AbmlSequenceKind, DiagramNode } from '@multiab/core';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, DiagramNode } from '@multiab/core';
 import { assess, loadHistory, pinLayout, record, relaxPins, STORAGE_KEY, travel } from './editor-state';
 import type { EditorSnapshot, Offset } from './editor-state';
-import { exportDiagram } from './export';
+import { diagramPng, exportDiagram } from './export';
+import { LibraryPanel } from './library-panel';
+import { DOMAIN_NAMES, DomainChip, Icon, IconButton, Panel, TopBar, domainFamily } from './ui';
 
 interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number }
 const ZERO = { x: 0, y: 0 };
 const TYPING_INTERVAL = 750;
+const PANEL_KEY = 'multiab.panels.v1';
 const clampZoom = (value: number) => Math.max(.15, Math.min(5, value));
 const FORMATS = ['svg', 'png', 'pdf'] as const;
-const PANELS = ['Labels', 'Comments', 'Glycans'] as const;
+const LAYERS = ['Labels', 'Comments', 'Glycans'] as const;
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = MAC ? '⌘' : 'Ctrl';
+
+const PALETTE: readonly { name: string; types: readonly AbmlDomainType[] }[] = [
+  { name: 'Heavy', types: ['VH', 'CH1', 'H', 'CH2', 'CH3', 'CH4', 'CHS'] },
+  { name: 'Light', types: ['VL', 'CL'] },
+  { name: 'Single domain', types: ['VHH'] },
+  { name: 'TCR', types: ['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD'] },
+  { name: 'Other', types: ['L', 'X', 'C', 'J'] },
+];
+
+const MODIFIER_NAMES: Record<AbmlModifier, string> = {
+  '^': 'Specific conjugation site', '>': 'Knob', '@': 'Hole', '+': 'Positive charge pair', '_': 'Negative charge pair',
+  '!': 'Glycosylation removed (CH2 only)', '*': 'Other engineered change',
+};
+
+const ROLE_NAMES: Record<ChainRole, string> = {
+  fc: 'Fc chain', light: 'Light chain', fab: 'Fab fragment', scfv: 'scFv', vhh: 'Single-domain chain', tcr: 'TCR chain', fusion: 'Fusion chain', other: 'Chain',
+};
+
+const SHORTCUTS: readonly [string, string][] = [
+  [`${MOD} Z`, 'Undo'], [MAC ? '⌘ ⇧ Z' : 'Ctrl Y', 'Redo'], ['Delete', 'Delete the selected domain'],
+  ['← →', 'Previous or next domain in the chain'], ['↑ ↓', 'Same position in the previous or next chain'], ['Esc', 'Clear the selection'],
+  ['F', 'Fit the diagram'], ['+ −', 'Zoom in or out'], ['0', 'Zoom to 100%'], ['Shift-click a type', 'Insert before the selection'],
+];
+
+type InsertMode = 'after' | 'before' | 'chain';
 
 interface EditorProps {
   batch?: { id: string; snapshot: EditorSnapshot; onSave: (snapshot: EditorSnapshot) => void; onCancel: () => void };
-  onBatch?: () => void;
+  onMode?: (mode: 'editor' | 'batch') => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
 }
 
-export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
+function loadPanels() {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(PANEL_KEY) ?? '{}');
+    if (value && typeof value === 'object') return { source: !('source' in value) || value.source !== false, inspector: !('inspector' in value) || value.inspector !== false };
+  } catch { /* Storage can be unavailable or hold an old value. */ }
+  return { source: true, inspector: true };
+}
+
+function editable(target: EventTarget | null) {
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+    || (target instanceof HTMLElement && target.isContentEditable);
+}
+
+export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [history, setHistory] = useState(() => batch ? { past: [], present: batch.snapshot, future: [] } : loadHistory());
   const { text, validText, pins } = history.present;
   const [selected, setSelected] = useState<string>();
-  const [type, setType] = useState<AbmlDomainType>('VHH');
+  const [insertMode, setInsertMode] = useState<InsertMode>('after');
   const [display, setDisplay] = useState({ Labels: true, Comments: true, Glycans: true });
   const [{ zoom, pan }, setView] = useState({ zoom: 1, pan: ZERO });
+  const [panels, setPanels] = useState(loadPanels);
+  const [tab, setTab] = useState<'source' | 'library'>('source');
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const lastTyping = useRef<number | undefined>(undefined);
+  const pendingFit = useRef(true);
   const [dragging, setDragging] = useState<{ key: string; offset: Offset }>();
-  const [query, setQuery] = useState('');
   const [notice, setNotice] = useState('');
   const [partner, setPartner] = useState('');
   const [bonds, setBonds] = useState('0');
   const [commentKey, setCommentKey] = useState<AbmlComment['key']>('NOTE');
   const [commentValue, setCommentValue] = useState('');
   const drag = useRef<Drag | undefined>(undefined);
+  const rootRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const keyHandler = useRef<(event: KeyboardEvent) => void>(() => undefined);
 
   useEffect(() => {
     if (!batch) {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(history.present)); } catch { /* Storage can be unavailable. */ }
     }
   }, [batch, history.present]);
+
+  useEffect(() => {
+    try { localStorage.setItem(PANEL_KEY, JSON.stringify(panels)); } catch { /* Storage can be unavailable. */ }
+  }, [panels]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -70,6 +123,13 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     return () => viewport.removeEventListener('wheel', wheel);
   }, []);
 
+  useEffect(() => {
+    // One listener per editor. A hidden editor (the main one while a batch row is open) ignores keys.
+    const listener = (event: KeyboardEvent) => { if (!rootRef.current?.closest('[hidden]')) keyHandler.current(event); };
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
+
   const current = useMemo(() => assess(text), [text]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
@@ -80,6 +140,13 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
   const options = { theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame, ...(selected === undefined ? {} : { selected }) };
   const svg = renderAbmlSvg(displayModel, options);
   const canEdit = !hasErrors;
+  const effectiveInsert: InsertMode = active ? insertMode : 'chain';
+
+  useEffect(() => {
+    if (!pendingFit.current || !frame.nodes.length) return;
+    pendingFit.current = false;
+    fit();
+  });
 
   function commitText(value: string, retainPins = false, typing = false) {
     const now = performance.now();
@@ -88,6 +155,13 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     const result = assess(value);
     const valid = !result.diagnostics.some(({ severity }) => severity === 'error');
     setHistory((prior) => record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {} }, merge));
+  }
+
+  function loadText(value: string, label: string) {
+    commitText(value);
+    setSelected(undefined);
+    pendingFit.current = true;
+    setNotice(`Loaded ${label}.`);
   }
 
   function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true): boolean {
@@ -109,27 +183,42 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
       : updateAbmlDomains(molecule, (domain, address) => address.chain === active.chain && address.index === active.index ? update(domain) : domain));
   }
 
-  function insert(position: 'before' | 'after' | 'chain' | 'split') {
-    if (position === 'chain') {
-      edit((molecule) => ({ ...molecule, chains: [...molecule.chains, { domains: [createAbmlDomain(type)], span: NEW_SPAN }] }), false);
+  function insertType(type: AbmlDomainType, mode: InsertMode) {
+    if (mode === 'chain' || !active) {
+      const chain = current.molecule.chains.length;
+      if (edit((molecule) => ({ ...molecule, chains: [...molecule.chains, { domains: [createAbmlDomain(type)], span: NEW_SPAN }] }), false)) setSelected(`c${chain}d0`);
       return;
     }
+    const { chain, index } = active;
+    const done = edit((molecule) => ({ ...molecule, chains: molecule.chains.map((entry, ci) => ci !== chain ? entry : {
+      ...entry, domains: entry.domains.flatMap((domain, i) => i !== index ? [domain] : mode === 'before' ? [createAbmlDomain(type), domain] : [domain, createAbmlDomain(type)]),
+    }) }), false);
+    if (done) setSelected(`c${chain}d${mode === 'before' ? index : index + 1}`);
+  }
+
+  function splitSelected() {
     if (!active) return;
     edit((raw) => {
-      const molecule = position === 'split' ? numberAbmlForEditing(raw) : raw;
+      const molecule = numberAbmlForEditing(raw);
       return { ...molecule, chains: molecule.chains.map((chain, ci) => ci !== active.chain ? chain : {
-        ...chain, domains: chain.domains.flatMap((domain, index) => index !== active.index ? [domain] :
-          position === 'split' && domain.split === undefined
-            ? [{ ...domain, split: 1 }, createAbmlDomain('X'), { ...domain, split: 2, partners: [], disulfides: [], commentGroups: [], modifiers: [] }]
-            : position === 'before' ? [createAbmlDomain(type), domain] : [domain, createAbmlDomain(type)]),
+        ...chain, domains: chain.domains.flatMap((domain, index) => index !== active.index || domain.split !== undefined ? [domain] :
+          [{ ...domain, split: 1 }, createAbmlDomain('X'), { ...domain, split: 2, partners: [], disulfides: [], commentGroups: [], modifiers: [] }]),
       }) };
     }, false);
-    if (position === 'before') setSelected(`c${active.chain}d${active.index + 1}`);
+  }
+
+  function deleteSelected() {
+    if (!active) return;
+    if (edit((molecule) => deleteAbmlDomain(molecule, active), false)) setSelected(undefined);
+  }
+
+  function presetTargets(preset: AbmlPreset, scope: 'all' | 'selected') {
+    return frame.nodes.filter((node) => node.domain.type === preset.domain && (scope === 'selected' ? node.key === active?.key : node.role === 'fc'));
   }
 
   function applyPreset(preset: AbmlPreset, scope: 'all' | 'selected') {
     if (scope === 'selected' && active?.domain.type !== preset.domain) return;
-    const targets = frame.nodes.filter((node) => node.domain.type === preset.domain && (scope === 'selected' ? node.key === active?.key : node.role === 'fc'));
+    const targets = presetTargets(preset, scope);
     if (!targets.length) { setNotice('No matching Fc domain. Select the target domain first.'); return; }
     const keys = new Set(targets.map(({ key }) => key));
     const enabled = !targets.every(({ domain }) => hasAbmlPreset(domain, preset));
@@ -165,21 +254,25 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     });
   }
 
+  function select(key: string | undefined) {
+    setSelected(key);
+    setPartner('');
+  }
+
   function undo(direction: 'undo' | 'redo') {
     lastTyping.current = undefined;
     setHistory((value) => travel(value, direction));
-    setSelected(undefined);
-    setPartner('');
+    select(undefined);
   }
 
   function fit() {
     const target = viewportRef.current;
     if (!target) return;
-    setView({ pan: ZERO, zoom: clampZoom(Math.min(1, (target.clientWidth - 32) / frame.width, (target.clientHeight - 32) / frame.height)) });
+    setView({ pan: ZERO, zoom: clampZoom(Math.min(1, (target.clientWidth - 48) / frame.width, (target.clientHeight - 48) / frame.height)) });
   }
 
-  function setPan(pan: Offset) {
-    setView((prior) => ({ ...prior, pan }));
+  function setPan(next: Offset) {
+    setView((prior) => ({ ...prior, pan: next }));
   }
 
   function zoomBy(factor: number) {
@@ -191,11 +284,53 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     setHistory((prior) => record(prior, { ...prior.present, pins: next }));
   }
 
+  function move(direction: 'left' | 'right' | 'up' | 'down') {
+    const nodes = frame.nodes;
+    if (!nodes.length) return;
+    if (!active) { select(nodes[0]?.key); return; }
+    if (direction === 'left' || direction === 'right') {
+      const chain = nodes.filter((node) => node.chain === active.chain);
+      const next = chain[chain.findIndex(({ key }) => key === active.key) + (direction === 'left' ? -1 : 1)];
+      if (next) select(next.key);
+      return;
+    }
+    const chains = [...new Set(nodes.map(({ chain }) => chain))];
+    const target = chains[chains.indexOf(active.chain) + (direction === 'up' ? -1 : 1)];
+    if (target === undefined) return;
+    const row = nodes.filter((node) => node.chain === target);
+    select((row[Math.min(active.index, row.length - 1)] ?? row[0])?.key);
+  }
+
+  keyHandler.current = (event) => {
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+      if (event.target !== sourceRef.current && editable(event.target)) return;
+      if (key === 'z' || (event.ctrlKey && key === 'y')) {
+        event.preventDefault();
+        undo(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+      }
+      return;
+    }
+    if (event.altKey || editable(event.target)) return;
+    if (key === 'escape') { if (helpOpen) setHelpOpen(false); else select(undefined); return; }
+    if (key === '?') { setHelpOpen((open) => !open); return; }
+    if ((key === 'delete' || key === 'backspace') && active && canEdit) { event.preventDefault(); deleteSelected(); return; }
+    const arrows: Record<string, 'left' | 'right' | 'up' | 'down'> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down' };
+    const direction = arrows[key];
+    if (direction && (active || event.target === viewportRef.current)) { event.preventDefault(); move(direction); return; }
+    if (event.target instanceof HTMLButtonElement && (key === ' ' || key === 'enter')) return;
+    if (key === 'f') fit();
+    else if (key === '+' || key === '=') zoomBy(1.25);
+    else if (key === '-' || key === '_') zoomBy(1 / 1.25);
+    else if (key === '0') setView((prior) => ({ ...prior, zoom: 1 }));
+  };
+
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
+    event.currentTarget.focus({ preventScroll: true });
     const target = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]') : null;
     const key = target?.dataset.node;
-    if (key) { setSelected(key); setPartner(''); }
+    if (key) select(key);
     if (event.detail && event.detail > 1) return;
     const displayedSvg = event.currentTarget.querySelector('svg');
     const scale = displayedSvg ? displayedSvg.getBoundingClientRect().width / Number(displayedSvg.getAttribute('width')) : zoom;
@@ -215,7 +350,10 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
 
   function onPointerEnd(event: PointerEvent<HTMLDivElement>) {
     const data = drag.current;
-    if (data?.key && dragging && Math.hypot(event.clientX - data.start.x, event.clientY - data.start.y) > 3) updatePins({ ...pins, [dragging.key]: dragging.offset });
+    const moved = data ? Math.hypot(event.clientX - data.start.x, event.clientY - data.start.y) > 3 : false;
+    if (data?.key && dragging && moved) updatePins({ ...pins, [dragging.key]: dragging.offset });
+    // A click on empty canvas clears the selection.
+    if (data && !data.key && !moved && !(event.target instanceof Element && event.target.closest('[data-node]'))) select(undefined);
     drag.current = undefined;
     setDragging(undefined);
   }
@@ -227,99 +365,276 @@ export function Editor({ batch, onBatch, theme, onToggleTheme }: EditorProps) {
     updatePins(next);
   }
 
+  function exportSvg(metadata: boolean) {
+    const { selected: _, ...withoutSelection } = options;
+    return renderAbmlSvg(displayModel, { ...withoutSelection, ...(metadata ? { metadata: validText } : {}) });
+  }
+
   async function download(format: (typeof FORMATS)[number]) {
     try {
       if (!displayModel.chains.length) return;
-      const { selected: _, ...withoutSelection } = options;
-      await exportDiagram(renderAbmlSvg(displayModel, { ...withoutSelection, ...(format === 'svg' ? { metadata: validText } : {}) }), format);
+      await exportDiagram(exportSvg(format === 'svg'), format);
       setNotice(format === 'pdf' ? 'Choose Save as PDF in the print dialog.' : `${format.toUpperCase()} export started.`);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Export failed.'); }
   }
 
-  const presets = ABML_PRESETS.filter((preset) => preset.domain === active?.domain.type || preset.scope === 'fc');
-  const expressionMatches = ABML_LIBRARY.filter(({ title, id }) => `${title} ${id}`.toLowerCase().includes(query.toLowerCase()));
+  async function copyImage() {
+    try {
+      const png = await diagramPng(exportSvg(false));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      setNotice('Diagram image copied. Paste it into slides or documents.');
+    } catch { setNotice('This browser blocked image copying. Use PNG export instead.'); }
+  }
+
+  async function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDropping(false);
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    if (file.size > 2_000_000) { setNotice('Drop an AbML text or exported SVG under 2 MB.'); return; }
+    const content = await file.text();
+    if (/\.svg$/i.test(file.name) || content.trimStart().startsWith('<')) {
+      const metadata = new DOMParser().parseFromString(content, 'image/svg+xml').querySelector('metadata')?.textContent?.trim();
+      if (!metadata) { setNotice('This SVG has no embedded AbML. Export SVG from MultiAb to keep the structure.'); return; }
+      loadText(metadata, file.name);
+    } else loadText(content.trim(), file.name);
+  }
+
+  // With a selection, list only the presets for its domain type; otherwise the molecule-wide Fc presets.
+  const presets = ABML_PRESETS.filter((preset) => active ? preset.domain === active.domain.type : preset.scope === 'fc');
   const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
   const chosen = active?.domain;
+  const errors = current.diagnostics.filter(({ severity }) => severity === 'error').length;
+  const warnings = current.diagnostics.length - errors;
+  const chainRoles = new Map(frame.nodes.map(({ chain, role }) => [chain, role]));
+  const status = hasErrors ? 'Showing the last valid structure. Fix the highlighted AbML to update it.' : notice || `${summary.chainCount} chains, ${summary.domainCount} domains`;
+  const insertHint = !canEdit ? 'Fix the AbML errors to edit the diagram.'
+    : effectiveInsert === 'chain' ? 'Click a domain type to start a new chain.'
+      : `Click a type to insert it ${effectiveInsert} ${chosen?.type ?? 'the selection'}. Shift-click inserts before.`;
 
-  return <div className="app" data-theme={theme} onKeyDown={(event) => {
-    if ((!event.metaKey && !event.ctrlKey) || event.altKey) return;
-    const target = event.target;
-    if (target !== sourceRef.current && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
-    const key = event.key.toLowerCase();
-    if (key === 'z' || (event.ctrlKey && key === 'y')) {
-      event.preventDefault();
-      undo(key === 'y' || event.shiftKey ? 'redo' : 'undo');
-    }
-  }}>
-    <header className="topbar">
-      <div className="brand"><span className="brand-mark" aria-hidden="true">Y</span><div><h1>MultiAb Toolkit</h1><p>Antibody structure editor</p></div></div>
-      <div className="toolbar">{batch ? <><span>{batch.id}</span><button onClick={batch.onCancel}>Cancel row edit</button><button onClick={() => batch.onSave(history.present)}>Save row</button></> : <button onClick={onBatch}>Batch</button>}<span className="version">AbML 1.3</span><button onClick={onToggleTheme}>{theme === 'light' ? 'Dark theme' : 'Light theme'}</button>{FORMATS.map((format) => <button key={format} onClick={() => void download(format)} disabled={!displayModel.chains.length} aria-label={`Export ${format.toUpperCase()}`}>{format.toUpperCase()}</button>)}</div>
-    </header>
-    <main className="workspace">
-      <section className="editor-column" aria-label="AbML and domain tools">
-        <div className="section-head"><h2>AbML</h2><div className="toolbar"><button onClick={() => undo('undo')} disabled={!history.past.length}>Undo</button><button onClick={() => undo('redo')} disabled={!history.future.length}>Redo</button></div></div>
-        <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors} onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
-          const inputType = (event.nativeEvent as InputEvent).inputType;
-          commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
-        }}/>
-        <div className="toolbar pad"><button disabled={!canEdit || !displayModel.chains.length} onClick={() => {
-          try { commitText(serializeAbml(current.molecule, { numbering: 'sequential' }), true); } catch (error) { setNotice(String(error)); }
-        }}>Tidy</button><button onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('AbML copied.')).catch(() => setNotice('Clipboard unavailable.'))}>Copy</button><button disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => autoPairAbml(numberAbmlForEditing(molecule)))}>Auto-pair</button><button aria-pressed={displayModel.adc} disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => ({ ...molecule, adc: !molecule.adc }))}>ADC</button></div>
-        <details open className="tool-section"><summary>Domain palette</summary><div className="domain-grid">{ABML_DOMAIN_TYPES.map((item) => <button key={item} aria-pressed={item === type} onClick={() => setType(item)}>{item}</button>)}</div><div className="toolbar"><button disabled={!canEdit} onClick={() => insert('chain')}>New chain</button><button disabled={!canEdit || !active} onClick={() => insert('before')}>Insert before</button><button disabled={!canEdit || !active} onClick={() => insert('after')}>Insert after</button></div></details>
-        <details className="tool-section"><summary>Structure library <span>{ABML_LIBRARY.length}</span></summary><input aria-label="Search library" placeholder="Find a structure…" value={query} onChange={(event) => setQuery(event.target.value)}/><div className="library">{expressionMatches.map(({ title, abml, id }) => <button key={id} onClick={() => { commitText(abml); setSelected(undefined); setPan(ZERO); setNotice(`Loaded ${title}.`); }}>{title}</button>)}</div></details>
-        <details className="tool-section"><summary>Help</summary><p>Use <code>-</code> between domains and <code>|</code> between chains. Select a domain on the diagram or in the chain list to edit it. Scroll over the diagram to zoom. Drag a domain to pin it, or select it and choose Release pin.</p><p>When text is invalid, the diagram shows the last valid version. Select a diagnostic to find it in the source.</p></details>
-      </section>
-      <section className="canvas-column" aria-label="Structure diagram">
-        <div className="section-head"><h2>Structure</h2><div className="toolbar"><button onClick={() => zoomBy(1 / 1.25)} aria-label="Zoom out">−</button><output aria-label="Zoom level">{Math.round(zoom * 100)}%</output><button onClick={() => zoomBy(1.25)} aria-label="Zoom in">+</button><button onClick={fit}>Fit</button></div></div>
-        <div className="canvas-bar toolbar">{PANELS.map((item) => <label key={item}><input type="checkbox" checked={display[item]} onChange={(event) => setDisplay({ ...display, [item]: event.target.checked })}/>{item}</label>)}<button onClick={() => updatePins(relaxPins(automatic, pins))} disabled={!Object.keys(pins).length}>Relax</button><button onClick={() => { updatePins({}); fit(); }}>Re-layout</button><button disabled={!Object.keys(pins).length} onClick={() => updatePins({})}>Release pins</button></div>
-        <div className="viewport" ref={viewportRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={() => { drag.current = undefined; setDragging(undefined); }} onDoubleClick={(event) => {
-          const target = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]') : null;
-          const key = target?.dataset.node ?? selected;
-          if (key) unpin(key);
-        }}>
-          {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={{ __html: svg }}/> : <p className="empty">Choose a domain and add a chain, or paste an AbML expression.</p>}
+  const presetPanel = presets.length > 0 && <Panel title={active ? `Presets for ${active.domain.type}` : 'Fc presets'} className="presets">
+    <ul className="preset-list">{presets.map((preset) => {
+      const onSelected = !!chosen && hasAbmlPreset(chosen, preset);
+      const allTargets = presetTargets(preset, 'all');
+      const onAll = allTargets.length > 0 && allTargets.every(({ domain }) => hasAbmlPreset(domain, preset));
+      return <li key={preset.id} className="preset">
+        <span><b>{preset.name}</b><small>{preset.term ? `${preset.domain}, ${preset.term}` : preset.domain}</small></span>
+        <div className="row">
+          {chosen?.type === preset.domain && <button type="button" className="toggle" aria-pressed={onSelected} aria-label={`${preset.name} on selected domain`} disabled={!canEdit} onClick={() => applyPreset(preset, 'selected')}>This domain</button>}
+          {preset.scope === 'fc' && <button type="button" className="toggle" aria-pressed={onAll} aria-label={`${preset.name} on all Fc domains`} disabled={!canEdit} onClick={() => applyPreset(preset, 'all')}>All Fc</button>}
         </div>
-        <div className="status-bar" role="status">{hasErrors ? 'Showing the last valid structure' : notice || `${summary.chainCount} chains · ${summary.domainCount} domains`}</div>
-        <div className="legend"><span><i className="heavy"/> Heavy-chain domain</span><span><i className="light"/> Light-chain domain</span><span><i className="tcr"/> TCR domain</span><span><i className="interaction"/> Interaction</span></div>
+      </li>;
+    })}</ul>
+  </Panel>;
+
+  return <div className="app editor-app" data-theme={theme} ref={rootRef}
+    data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'}>
+    <TopBar mode="editor" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode}
+      context={batch && <p className="row-context">Editing row <strong>{batch.id}</strong></p>}>
+      <div className="row" role="group" aria-label="History">
+        <IconButton icon="undo" label="Undo" disabled={!history.past.length} onClick={() => undo('undo')}/>
+        <IconButton icon="redo" label="Redo" disabled={!history.future.length} onClick={() => undo('redo')}/>
+      </div>
+      <div className="export-group" role="group" aria-label="Export diagram">
+        <span>Export</span>
+        {FORMATS.map((format) => <button type="button" key={format} onClick={() => void download(format)} disabled={!displayModel.chains.length} aria-label={`Export ${format.toUpperCase()}`}>{format.toUpperCase()}</button>)}
+        <IconButton icon="image" label="Copy diagram image" disabled={!displayModel.chains.length} onClick={() => void copyImage()}/>
+      </div>
+      {batch && <div className="row">
+        <button type="button" onClick={batch.onCancel}>Cancel row edit</button>
+        <button type="button" className="primary" onClick={() => batch.onSave(history.present)}>Save row</button>
+      </div>}
+    </TopBar>
+    <main className="workspace">
+      {panels.source && <section className="side source-panel" aria-label="AbML source and library">
+        <div className="tabs" role="tablist" aria-label="Source panel">
+          <button type="button" role="tab" aria-selected={tab === 'source'} onClick={() => setTab('source')}>AbML</button>
+          <button type="button" role="tab" aria-selected={tab === 'library'} onClick={() => setTab('library')}>Library</button>
+        </div>
+        <div className="side-body source-body" hidden={tab !== 'source'}>
+          <div className="source-head">
+            <span className={`source-state ${errors ? 'is-error' : warnings ? 'is-warning' : 'is-ok'}`}>
+              <Icon name={errors ? 'error' : warnings ? 'warning' : 'check'}/>
+              {errors ? `${errors} error${errors > 1 ? 's' : ''}` : warnings ? `${warnings} warning${warnings > 1 ? 's' : ''}` : 'Valid AbML'}
+            </span>
+            <div className="row">
+              <button type="button" disabled={!canEdit || !displayModel.chains.length} title="Renumber domain IDs from 1" onClick={() => {
+                try { commitText(serializeAbml(current.molecule, { numbering: 'sequential' }), true); } catch (error) { setNotice(String(error)); }
+              }}>Tidy</button>
+              <IconButton icon="copy" label="Copy AbML" onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice('AbML copied.')).catch(() => setNotice('Clipboard unavailable.'))}/>
+            </div>
+          </div>
+          <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors}
+            placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL" onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
+              const inputType = (event.nativeEvent as InputEvent).inputType;
+              commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
+            }}/>
+          {current.diagnostics.length > 0 ? <ul className="diagnostics" aria-label="AbML diagnostics">{current.diagnostics.map(({ severity, message, span, code }, index) => <li key={`${code}-${index}`}>
+            <button type="button" data-severity={severity} onClick={() => { sourceRef.current?.focus(); sourceRef.current?.setSelectionRange(span.start, span.end); }}>
+              <Icon name={severity === 'error' ? 'error' : 'warning'}/><span>{message}</span><small>char {span.start + 1}</small>
+            </button></li>)}</ul>
+            : <p className="hint">Separate domains with <code>-</code> and chains with <code>|</code>. Drop an exported SVG or an AbML text file on the canvas to open it.</p>}
+        </div>
+        <div className="side-body" hidden={tab !== 'library'}>
+          <LibraryPanel theme={theme} onPick={(abml, title) => loadText(abml, title)}/>
+        </div>
+      </section>}
+
+      <section className="canvas" aria-label="Structure diagram">
+        <div className="canvas-toolbar">
+          <div className="row">
+            <IconButton icon="panelLeft" label={panels.source ? 'Hide source panel' : 'Show source panel'} aria-pressed={panels.source} onClick={() => setPanels((value) => ({ ...value, source: !value.source }))}/>
+            <div className="zoom" role="group" aria-label="Zoom">
+              <IconButton icon="minus" label="Zoom out" onClick={() => zoomBy(1 / 1.25)}/>
+              <output aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
+              <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)}/>
+            </div>
+            <button type="button" onClick={fit} title="Fit the diagram (F)">Fit</button>
+          </div>
+          <div className="row" role="group" aria-label="Diagram layers">
+            {LAYERS.map((item) => <button type="button" key={item} className="toggle" aria-pressed={display[item]} onClick={() => setDisplay({ ...display, [item]: !display[item] })}>{item}</button>)}
+          </div>
+          <div className="row">
+            <div className="row" role="group" aria-label="Pinned domains">
+              <button type="button" onClick={() => updatePins(relaxPins(automatic, pins))} disabled={!Object.keys(pins).length} title="Move unpinned domains out of the way">Relax</button>
+              <button type="button" onClick={() => { updatePins({}); pendingFit.current = true; }} title="Discard pins and lay the diagram out again">Re-layout</button>
+              <button type="button" disabled={!Object.keys(pins).length} onClick={() => updatePins({})}>Release pins</button>
+            </div>
+            <IconButton icon="panelRight" label={panels.inspector ? 'Hide inspector' : 'Show inspector'} aria-pressed={panels.inspector} onClick={() => setPanels((value) => ({ ...value, inspector: !value.inspector }))}/>
+          </div>
+        </div>
+        <div className="viewport" ref={viewportRef} tabIndex={0} aria-label="Diagram canvas. Arrow keys move between domains." data-dropping={dropping || undefined}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}
+          onPointerCancel={() => { drag.current = undefined; setDragging(undefined); }}
+          onDoubleClick={(event: ReactMouseEvent<HTMLDivElement>) => {
+            const target = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]') : null;
+            const key = target?.dataset.node ?? selected;
+            if (key) unpin(key);
+          }}
+          onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true); } }}
+          onDragLeave={() => setDropping(false)} onDrop={(event) => void onDrop(event)}>
+          {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={{ __html: svg }}/>
+            : <div className="empty"><h2>Start a structure</h2><p>Pick a domain type below to begin a chain, or start from one of 56 formats in the library.</p>
+              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setPanels((value) => ({ ...value, source: true })); setTab('library'); }}>Open the library</button></div>}
+          {dropping && <div className="drop-hint">Drop to open this AbML</div>}
+        </div>
+        <div className="dock" aria-label="Add domains">
+          <div className="dock-head">
+            <div className="segmented small" role="group" aria-label="Insert position">
+              {(['after', 'before', 'chain'] as const).map((mode) => <button type="button" key={mode} aria-pressed={effectiveInsert === mode} disabled={mode !== 'chain' && !active}
+                onClick={() => setInsertMode(mode)}>{mode === 'chain' ? 'New chain' : `Insert ${mode}`}</button>)}
+            </div>
+            <p className="hint">{insertHint}</p>
+          </div>
+          <div className="palette">{PALETTE.map(({ name, types }) => <div key={name} className="palette-group" role="group" aria-label={`${name} domains`}>
+            <span>{name}</span>
+            <div className="row">{types.map((type) => <DomainChip key={type} domain={type} disabled={!canEdit}
+              onClick={(event) => insertType(type, event.shiftKey && active ? 'before' : effectiveInsert)}/>)}</div>
+          </div>)}</div>
+        </div>
+        <footer className="status-bar">
+          <p role="status" data-tone={hasErrors ? 'error' : undefined}>{status}</p>
+          <IconButton icon="help" label="Keyboard shortcuts" aria-expanded={helpOpen} onClick={() => setHelpOpen((open) => !open)}/>
+          {helpOpen && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts">
+            <header><h3>Keyboard shortcuts</h3><IconButton icon="close" label="Close shortcuts" onClick={() => setHelpOpen(false)}/></header>
+            <dl>{SHORTCUTS.map(([keys, action]) => <div key={action}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
+          </div>}
+        </footer>
       </section>
-      <aside className="inspector" aria-label="Structure inspector">
-        <div className="section-head"><h2>Inspector</h2><span className="version">{chosen ? `Chain ${(active?.chain ?? 0) + 1}` : 'No selection'}</span></div>
-        {active && chosen && <fieldset disabled={!canEdit} className="tool-section"><legend>Domain {active.index + 1}</legend>
-          <label className="field">Type<select value={chosen.type} onChange={(event) => editSelected((domain) => ({ ...domain, type: event.target.value as AbmlDomainType }), true)}>{[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5'] : [])].map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label className="field">Specificity<input aria-label="Specificity" value={chosen.specificity ?? ''} onChange={(event) => {
-            const value = event.target.value.trim().toLowerCase();
-            if (!/^[a-z]*$/.test(value)) { setNotice('Specificity must contain letters only.'); return; }
-            editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true);
-          }}/></label>
-          <div className="domain-grid">{ABML_MODIFIERS.map((flag) => <button key={flag} aria-label={`Modifier ${flag}`} aria-pressed={chosen.modifiers.includes(flag)} onClick={() => editSelected((domain) => ({ ...domain, modifiers: domain.modifiers.includes(flag) ? domain.modifiers.filter((item) => item !== flag) : [...domain.modifiers, flag] }))}>{flag}</button>)}</div>
-          <div className="toolbar"><button onClick={() => insert('split')} disabled={chosen.split !== undefined}>Insert within domain</button>{chosen.split !== undefined && <button disabled={!isIsolatedAbmlSplit(current.molecule, active)} onClick={() => edit((molecule) => clearAbmlSplit(molecule, active))}>Clear split</button>}<button disabled={!pins[active.key]} onClick={() => unpin(active.key)}>Release pin</button><button onClick={() => { edit((molecule) => deleteAbmlDomain(molecule, active), false); setSelected(undefined); }}>Delete</button></div>
-          <label className="field">Partner<select value={partner} onChange={(event) => setPartner(event.target.value)}><option value="">Select a domain</option>{frame.nodes.filter((node) => node.key !== active.key).map((node) => <option key={node.key} value={node.key}>{addressLabel(node)}</option>)}</select></label>
-          <label className="field">Disulfide count<input type="number" min="0" step="1" value={bonds} onChange={(event) => setBonds(event.target.value)}/></label>
-          <div className="toolbar"><button disabled={!partner} onClick={() => pair()}>Set pair</button><button disabled={!partner} onClick={() => pair(true)}>Remove pair</button><button onClick={() => edit((molecule) => copyAbmlChain(numberAbmlForEditing(molecule), active.chain))}>Copy chain</button></div>
-          {(['ASEQ', 'DSEQ'] as const).map((kind) => <label className="field" key={kind}>{kind}<SequenceField kind={kind} value={current.molecule.sequences.find(({ kind: k, id }) => k === kind && id === chosen.id)?.value ?? ''} onCommit={(value) => setSequence(kind, value)}/></label>)}
-          <h3>Annotations</h3>
-          {chosen.commentGroups.map((group, gi) => group.map((comment, ci) => <div className="annotation" key={`${gi}.${ci}`}><span><b>{comment.key}</b> {comment.value}</span><button aria-label={`Remove ${comment.key} annotation`} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}>×</button></div>))}
-          <div className="toolbar"><select aria-label="Annotation key" value={commentKey} onChange={(event) => setCommentKey(event.target.value as AbmlComment['key'])}>{ABML_COMMENT_KEYS.map((key) => <option key={key}>{key}</option>)}</select><input aria-label="Annotation value" value={commentValue} onChange={(event) => setCommentValue(event.target.value)}/><button disabled={!commentValue.trim()} onClick={() => {
-            if (commentValue.includes(']') || (commentKey !== 'NOTE' && commentValue.includes(','))) { setNotice('This annotation contains a reserved separator.'); return; }
-            editSelected((domain) => ({ ...domain, commentGroups: [...domain.commentGroups, [newAbmlComment(commentKey, commentValue)]] })); setCommentValue('');
-          }}>Add</button></div>
-        </fieldset>}
-        <details open className="tool-section"><summary>Fc presets</summary><div className="preset-list">{presets.map((preset) => <div key={preset.id} className="preset"><span>{preset.name}</span><button aria-label={`${preset.name} on selected domain`} disabled={!canEdit || chosen?.type !== preset.domain} onClick={() => applyPreset(preset, 'selected')}>{chosen && hasAbmlPreset(chosen, preset) ? 'Remove' : 'Selected'}</button>{preset.scope === 'fc' && <button aria-label={`${preset.name} on all Fc domains`} disabled={!canEdit} onClick={() => applyPreset(preset, 'all')}>All Fc</button>}</div>)}</div></details>
-        <details open className="tool-section"><summary>Summary</summary><dl><dt>Chains</dt><dd>{summary.chainCount}</dd><dt>Domains</dt><dd>{summary.domainCount}</dd><dt>Valency</dt><dd>{summary.valency ?? 'Unresolved'}</dd><dt>Disulfides</dt><dd>{summary.disulfideCount}</dd><dt>Conjugation sites</dt><dd>{summary.payloadSites}{summary.nonspecificAdc ? ' + non-specific ADC' : ''}</dd></dl></details>
-        <details className="tool-section"><summary>Chains</summary><div className="chain-list">{displayModel.chains.map((_, chain) => <div key={chain}><h3>Chain {chain + 1}</h3><div className="toolbar">{frame.nodes.filter((node) => node.chain === chain).map((node) => <button key={node.key} aria-pressed={selected === node.key} onClick={() => { setSelected(node.key); setPartner(''); }}>{node.domain.type}{node.domain.id ?? ''}</button>)}</div></div>)}</div></details>
-        <details open className="tool-section"><summary>Diagnostics <span>{current.diagnostics.length}</span></summary>{current.diagnostics.length ? <ul className="diagnostics">{current.diagnostics.map(({ severity, message, span, code }, index) => <li key={`${code}-${index}`}><button data-severity={severity} onClick={() => { sourceRef.current?.focus(); sourceRef.current?.setSelectionRange(span.start, span.end); }}><b>{severity}</b> {message} <small>{span.start + 1}</small></button></li>)}</ul> : <p>No AbML issues.</p>}</details>
-      </aside>
+
+      {panels.inspector && <aside className="side inspector" aria-label="Structure inspector">
+        <Panel title="Chains" actions={<span className="count">{displayModel.chains.length}</span>} className="outline">
+          {displayModel.chains.length ? <ol className="chain-list">{displayModel.chains.map((_, chain) => <li key={chain}>
+            <span className="chain-name">{chain + 1}. {ROLE_NAMES[chainRoles.get(chain) ?? 'other']}</span>
+            <div className="row wrap">{frame.nodes.filter((node) => node.chain === chain).map((node) => <DomainChip key={node.key} domain={node.domain.type} domainId={node.domain.id} split={node.domain.split}
+              aria-pressed={selected === node.key} onClick={() => select(node.key)}/>)}</div>
+          </li>)}</ol> : <p className="hint">No chains yet.</p>}
+        </Panel>
+
+        {active && chosen ? <div className="selection">
+          <header className="selection-head">
+            <span className="domain-chip static" data-family={domainFamily(chosen.type)} aria-hidden="true">{chosen.type}</span>
+            <div><h2>{DOMAIN_NAMES[chosen.type] ?? chosen.type}</h2><p>Chain {active.chain + 1}, position {active.index + 1}{chosen.id === undefined ? '' : `, ID ${chosen.id}`}{chosen.split === undefined ? '' : `, part ${chosen.split}`}</p></div>
+            <IconButton icon="close" label="Clear selection" onClick={() => select(undefined)}/>
+          </header>
+          <fieldset disabled={!canEdit}>
+          <Panel title="Domain">
+            <label className="field">Type<select value={chosen.type} onChange={(event) => editSelected((domain) => ({ ...domain, type: event.target.value as AbmlDomainType }), true)}>
+              {[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5'] : [])].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+            <label className="field">Specificity<input aria-label="Specificity" placeholder="a, b…" value={chosen.specificity ?? ''} onChange={(event) => {
+              const value = event.target.value.trim().toLowerCase();
+              if (!/^[a-z]*$/.test(value)) { setNotice('Specificity must contain letters only.'); return; }
+              editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true);
+            }}/></label>
+            <div className="field"><span>Modifiers</span><div className="modifiers" role="group" aria-label="Modifiers">{ABML_MODIFIERS.map((flag) => <button type="button" key={flag} className="toggle" aria-label={`Modifier ${flag}`} title={MODIFIER_NAMES[flag]}
+              aria-pressed={chosen.modifiers.includes(flag)} onClick={() => editSelected((domain) => ({ ...domain, modifiers: domain.modifiers.includes(flag) ? domain.modifiers.filter((item) => item !== flag) : [...domain.modifiers, flag] }))}>{flag}</button>)}</div></div>
+          </Panel>
+          {presetPanel}
+          <Panel title="Pairing">
+            <label className="field">Partner<select value={partner} onChange={(event) => setPartner(event.target.value)}><option value="">Choose a domain</option>
+              {frame.nodes.filter((node) => node.key !== active.key).map((node) => <option key={node.key} value={node.key}>{addressLabel(node)}</option>)}</select></label>
+            <label className="field">Disulfides<input type="number" min="0" step="1" value={bonds} onChange={(event) => setBonds(event.target.value)}/></label>
+            <div className="row end"><button type="button" disabled={!partner} onClick={() => pair(true)}>Remove pair</button><button type="button" className="primary" disabled={!partner} onClick={() => pair()}>Set pair</button></div>
+          </Panel>
+          <Panel title="Sequence">
+            {(['ASEQ', 'DSEQ'] as const).map((kind) => <label className="field stacked" key={kind}>{kind === 'ASEQ' ? 'Amino acids (ASEQ)' : 'DNA (DSEQ)'}
+              <SequenceField kind={kind} value={current.molecule.sequences.find(({ kind: k, id }) => k === kind && id === chosen.id)?.value ?? ''} onCommit={(value) => setSequence(kind, value)}/></label>)}
+          </Panel>
+          <Panel title="Annotations">
+            {chosen.commentGroups.length > 0 && <ul className="annotations">{chosen.commentGroups.map((group, gi) => group.map((comment, ci) => <li className="annotation" key={`${gi}.${ci}`}>
+              <span><b>{comment.key}</b> {comment.value}</span>
+              <IconButton icon="close" label={`Remove ${comment.key} annotation`} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}/>
+            </li>))}</ul>}
+            <form className="annotation-form" onSubmit={(event) => {
+              event.preventDefault();
+              if (!commentValue.trim()) return;
+              if (commentValue.includes(']') || (commentKey !== 'NOTE' && commentValue.includes(','))) { setNotice('This annotation contains a reserved separator.'); return; }
+              editSelected((domain) => ({ ...domain, commentGroups: [...domain.commentGroups, [newAbmlComment(commentKey, commentValue)]] })); setCommentValue('');
+            }}>
+              <select aria-label="Annotation key" value={commentKey} onChange={(event) => setCommentKey(event.target.value as AbmlComment['key'])}>{ABML_COMMENT_KEYS.map((key) => <option key={key}>{key}</option>)}</select>
+              <input aria-label="Annotation value" placeholder="Value" value={commentValue} onChange={(event) => setCommentValue(event.target.value)}/>
+              <button type="submit" disabled={!commentValue.trim()}>Add</button>
+            </form>
+          </Panel>
+          <Panel title="Structure">
+            <div className="row wrap">
+              <button type="button" onClick={splitSelected} disabled={chosen.split !== undefined} title="Split this domain around an inserted X">Insert within domain</button>
+              {chosen.split !== undefined && <button type="button" disabled={!isIsolatedAbmlSplit(current.molecule, active)} onClick={() => edit((molecule) => clearAbmlSplit(molecule, active))}>Clear split</button>}
+              <button type="button" onClick={() => edit((molecule) => copyAbmlChain(numberAbmlForEditing(molecule), active.chain))}>Copy chain</button>
+              <button type="button" disabled={!pins[active.key]} onClick={() => unpin(active.key)}>Release pin</button>
+              <button type="button" className="danger" onClick={deleteSelected} title="Delete the domain (Delete key)"><Icon name="trash"/>Delete</button>
+            </div>
+          </Panel>
+          </fieldset>
+        </div> : <Panel title="Summary">
+          <dl className="summary">
+            <div><dt>Chains</dt><dd>{summary.chainCount}</dd></div>
+            <div><dt>Domains</dt><dd>{summary.domainCount}</dd></div>
+            <div><dt>Binding sites</dt><dd>{summary.bindingSites.length}</dd></div>
+            <div><dt>Valency</dt><dd>{summary.valency ?? 'Unresolved'}</dd></div>
+            <div><dt>Disulfides</dt><dd>{summary.disulfideCount}</dd></div>
+            <div><dt>Conjugation sites</dt><dd>{summary.payloadSites}</dd></div>
+          </dl>
+          <div className="row wrap">
+            <button type="button" disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => autoPairAbml(numberAbmlForEditing(molecule)))} title="Pair complementary domains automatically">Auto-pair</button>
+            <button type="button" className="toggle" aria-pressed={displayModel.adc} disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => ({ ...molecule, adc: !molecule.adc }))} title="Mark the molecule as a non-specific ADC">ADC</button>
+          </div>
+          <p className="hint">Select a domain on the diagram or in the chain list to edit it.</p>
+        </Panel>}
+        {!active && presetPanel}
+
+      </aside>}
     </main>
   </div>;
 }
 
-function addressLabel(node: DiagramNode) { return `${node.chain + 1}.${node.index + 1} ${node.domain.type}${node.domain.id === undefined ? '' : ` (${node.domain.id})`}`; }
+function addressLabel(node: DiagramNode) { return `Chain ${node.chain + 1}, ${node.domain.type}${node.domain.id === undefined ? '' : ` (${node.domain.id})`}`; }
 
 function SequenceField({ kind, value, onCommit }: { kind: AbmlSequenceKind; value: string; onCommit: (value: string) => boolean }) {
   const [draft, setDraft] = useState(value);
   const latest = useRef(value);
   useEffect(() => { latest.current = value; setDraft(value); }, [value]);
-  return <textarea aria-label={`Domain ${kind}`} rows={2} value={draft} onChange={(event) => { latest.current = event.target.value; setDraft(event.target.value); }} onBlur={() => {
+  return <textarea aria-label={`Domain ${kind}`} rows={2} spellCheck={false} value={draft} onChange={(event) => { latest.current = event.target.value; setDraft(event.target.value); }} onBlur={() => {
     if (!onCommit(latest.current)) { latest.current = value; setDraft(value); }
   }}/>;
 }

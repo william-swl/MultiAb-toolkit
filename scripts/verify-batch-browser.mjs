@@ -11,12 +11,12 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   const click = async (label) => {
-    const expr = `Array.from(document.querySelectorAll('button')).find(button => button.offsetWidth && !button.disabled && button.textContent.trim() === ${JSON.stringify(label)})`;
+    const expr = `Array.from(document.querySelectorAll('button')).find(button => button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
     await until(() => evaluate(`(() => { const button = ${expr}; if (!button) return false; button.click(); return true; })()`), label);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
   };
   const upload = (contents, name, binary = false) => until(() => evaluate(`(() => {
-    const input = document.querySelector('.batch-main > .batch-controls input[type=file]');
+    const input = document.querySelector('.batch-main input[aria-label="Table file"]');
     if (!input || input.disabled) return false;
     const transfer = new DataTransfer();
     transfer.items.add(new File([${binary ? `Uint8Array.from(atob(${JSON.stringify(contents)}), c => c.charCodeAt(0))` : JSON.stringify(contents)}], ${JSON.stringify(name)}));
@@ -39,7 +39,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Light theme');
 
   await upload('ID,AbML\r\nEnglish one,"VH.a(1:2){1}-CH1(3:4){1}|VL.a(2:1){1}-CL(4:3){1}"\r\n', 'english.csv');
-  await until(() => evaluate("document.querySelectorAll('.batch-main select').length === 2"), 'English mapping');
+  await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'English mapping');
   await click('Render rows');
   await click('Download batch PDF');
   const englishPdf = await download('multiab-batch.pdf');
@@ -48,7 +48,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
   await upload(csv, 'mixed.csv');
-  await until(() => evaluate("document.querySelectorAll('.batch-main select').length === 2"), 'batch mapping');
+  await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'batch mapping');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.batch-main select')].map(select => select.value)"), ['0', '1']);
   await click('Render rows');
   await click('中文样本甲');

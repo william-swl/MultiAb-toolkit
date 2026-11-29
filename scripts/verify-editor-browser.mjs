@@ -32,7 +32,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, 'VHH.a(1)-BROKEN');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('last valid')"), 'validation fallback');
   assert.equal(await evaluate("document.querySelectorAll('svg [data-node]').length"), 1);
-  const button = (name) => evaluate(`(() => { const match = [...document.querySelectorAll('button')].find((item) => item.textContent === ${JSON.stringify(name)} && !item.disabled); if (!match) throw new Error('Missing button ' + ${JSON.stringify(name)}); match.click(); })()`);
+  const button = (name) => evaluate(`(() => { const match = [...document.querySelectorAll('button')].find((item) => (item.textContent === ${JSON.stringify(name)} || item.getAttribute('aria-label') === ${JSON.stringify(name)}) && !item.disabled); if (!match) throw new Error('Missing button ' + ${JSON.stringify(name)}); match.click(); })()`);
   await button('Undo');
   assert.equal(await text(), 'VHH.a(1)');
   await button('Redo');
@@ -64,9 +64,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const { left, top, width, height } = document.querySelector('.viewport .diagram').getBoundingClientRect();
     return { x: (${wheel.x} - left) / width, y: (${wheel.y} - top) / height };
   })()`);
+  const zoomLevel = () => evaluate(`parseInt(document.querySelector('[aria-label="Zoom level"]').textContent, 10)`);
+  const zoomBefore = await zoomLevel();
   const beforeZoom = await graphPoint();
   await request('Input.dispatchMouseEvent', wheel);
-  await until(() => evaluate(`parseInt(document.querySelector('[aria-label="Zoom level"]').textContent, 10) > 100`), 'wheel zoom');
+  await until(async () => (await zoomLevel()) > zoomBefore, 'wheel zoom');
   const afterZoom = await graphPoint();
   assert.ok(Math.abs(beforeZoom.x - afterZoom.x) < 0.005 && Math.abs(beforeZoom.y - afterZoom.y) < 0.005);
   await button('Fit');
@@ -93,6 +95,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await text(), /CH3>\*\(5:12\).*NOPROTEINA/);
   assert.match(await text(), /CH3@\(12:5\)/);
   assert.equal((await text()).match(/LALAPG/g)?.length, 2);
+  await button('Clear selection');
   await click(selector('YTE on all Fc domains'));
   assert.doesNotMatch(await text(), /YTE|ENHANCEFCRN/);
   assert.equal((await text()).match(/LALAPG/g)?.length, 2);
@@ -141,6 +144,46 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(splitText, /VH'[12]/);
   await insert(source, beforeSequenceEdits);
 
+  const beforeDock = await text();
+  const dock = (type, shiftKey = false) => evaluate(`(() => {
+    const chip = [...document.querySelectorAll('.dock .domain-chip')].find((item) => item.textContent === ${JSON.stringify(type)});
+    chip.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${shiftKey} }));
+  })()`);
+  const key = (name) => evaluate(`(() => {
+    const viewport = document.querySelector('.viewport');
+    viewport.focus();
+    viewport.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }));
+  })()`);
+  const selectedChip = () => evaluate("document.querySelector('.chain-list .domain-chip[aria-pressed=\"true\"]')?.textContent ?? null");
+  await insert(source, 'VH(1)');
+  await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single VH');
+  await button('VH1');
+  await dock('CH1');
+  await until(async () => (await text()) === 'VH(1)-CH1', 'dock inserts after the selection');
+  assert.equal(await selectedChip(), 'CH1');
+  await dock('VL', true);
+  await until(async () => (await text()) === 'VH(1)-VL-CH1', 'shift-click inserts before');
+  assert.equal(await selectedChip(), 'VL');
+  await key('ArrowLeft');
+  assert.equal(await selectedChip(), 'VH1');
+  await key('Delete');
+  await until(async () => (await text()) === 'VL-CH1', 'Delete removes the selected domain');
+  assert.equal(await selectedChip(), null);
+  await key('ArrowRight');
+  assert.equal(await selectedChip(), 'VL');
+  await key('Escape');
+  assert.equal(await selectedChip(), null);
+  assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
+  await dock('VHH');
+  await until(async () => (await text()) === 'VL-CH1|VHH', 'no selection starts a new chain');
+  await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'Library').click()");
+  await until(() => evaluate("document.querySelectorAll('.library-card').length === 56"), 'library thumbnails');
+  await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
+  await until(async () => (await text()).startsWith('VH.a(1:6)-CH1(2:7){1}'), 'library loads a structure');
+  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
+  await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'AbML').click()");
+  await insert(source, beforeDock);
+
   await click(selector('Export SVG'));
   const svg = await until(() => readFile(join(directory, 'multiab.svg'), 'utf8'), 'SVG download');
   assert.match(svg, /<metadata>.*YTE/);
@@ -160,5 +203,5 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
-  console.log('Browser acceptance passed: AbML/diagram sync, grouped undo/redo, wheel zoom, theme persistence, sequence input rollback, split-group edits, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
+  console.log('Browser acceptance passed: AbML/diagram sync, grouped undo/redo, wheel zoom, theme persistence, domain dock and keyboard editing, library, sequence input rollback, split-group edits, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
 });
