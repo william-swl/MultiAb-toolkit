@@ -58,19 +58,20 @@ export function SequenceImport({ onImport, disabled }: { onImport: (value: Batch
     } finally { setBusy(false); }
   }
 
-  return <details className="sequence-import"><summary>Import existing sequences</summary>
-    <p>Annotate FASTA chains for one molecule, or a CSV with ID, Chain and Sequence columns. Only click Send for annotation if you trust the configured service.</p>
-    <form className="batch-controls" onSubmit={(event) => { event.preventDefault(); if (file && !disabled) void submit(file); }}>
-      <label>Service URL<input type="url" required value={endpoint} disabled={busy} onChange={(event) => setEndpoint(event.currentTarget.value)} /></label>
-      <label>Sequence file<input type="file" accept=".fa,.faa,.fasta,.csv" disabled={busy} onChange={(event) => setFile(event.currentTarget.files?.[0])} /></label>
-      <button disabled={!file || busy || disabled}>{busy ? 'Annotating…' : 'Send for annotation'}</button>
+  return <details className="batch-step sequence-import">
+    <summary><h2>Or start from sequences</h2><span className="hint">FASTA or ID, Chain, Sequence CSV</span></summary>
+    <p className="hint">Sends the file to the annotation service at the address below. Use only a service you trust; local addresses stay on this computer.</p>
+    <form onSubmit={(event) => { event.preventDefault(); if (file && !disabled) void submit(file); }}>
+      <label className="field stacked">Service URL<input type="url" required value={endpoint} disabled={busy} onChange={(event) => setEndpoint(event.currentTarget.value)} /></label>
+      <label className="field stacked">Sequence file<input type="file" accept=".fa,.faa,.fasta,.csv" disabled={busy} onChange={(event) => setFile(event.currentTarget.files?.[0])} /></label>
+      <button type="submit" disabled={!file || busy || disabled}>{busy ? 'Annotating…' : 'Send for annotation'}</button>
     </form>
-    {message && <p role="alert">{message}</p>}
-    {result && <>
-      <details><summary>Annotation notes ({result.molecules.length} molecules)</summary><ul>{result.molecules.map((item, index) => <li key={index}>{item.id}: {[...item.pending, item.specificity_note].join(' ')}</li>)}</ul></details>
-      <button disabled={disabled} onClick={() => {
+    {message && <p className="alert" role="alert">{message}</p>}
+    {result && <div className="annotation-result">
+      <details><summary>Review notes for {result.molecules.length} molecule{result.molecules.length === 1 ? '' : 's'}</summary><ul>{result.molecules.map((item, index) => <li key={index}><b>{item.id}</b> {[...item.pending, item.specificity_note].join(' ')}</li>)}</ul></details>
+      <button type="button" className="primary" disabled={disabled} onClick={() => {
         onImport({ headers: ['ID', 'AbML'], rows: result.molecules.map(({ id, abml }) => [id, abml]) }, result.filename);
       }}>Use annotation results</button>
-    </>}
+    </div>}
   </details>;
 }

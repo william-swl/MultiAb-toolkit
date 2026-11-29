@@ -12,7 +12,7 @@
 
 ## 确定性渲染与工作台
 
-- 从 `layoutAbml` 和 `renderAbmlSvg` 调用纯 TypeScript 布局与渲染，或浏览器打开编辑器。编辑器支持悬停画布时用滚轮或触控板缩放、连续输入分组撤销、`Ctrl+Y` 重做、主题记忆及 ADC 切换。
+- 从 `layoutAbml` 和 `renderAbmlSvg` 调用纯 TypeScript 布局与渲染，或浏览器打开编辑器。编辑器支持悬停画布时用滚轮或触控板缩放、连续输入分组撤销、`Ctrl+Y` 重做、主题记忆及 ADC 切换。画布下方的分组结构域栏可直接插入，键盘可移动选择和删除，构型库带缩略图，SVG 或 AbML 文件可拖入画布，图片可复制到剪贴板。浏览器验收见 `scripts/verify-editor-browser.mjs`。
 - `npm test -- packages/core/src/abml-render.test.ts` 验证 56 个构型、几何、SVG 快照和重复渲染；浏览器验收见 [阶段 3](stage-3-acceptance.md)。
 
 ## AbML 文本往返与诊断

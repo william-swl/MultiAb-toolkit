@@ -1,0 +1,101 @@
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { AbmlDomainType } from '@multiab/core';
+
+const PATHS = {
+  undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  copy: 'M9 9h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5',
+  image: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16l5-5 4 4 2.5-2.5 5.5 5.5M15.5 9.5h.01',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  close: 'M6 6l12 12M18 6 6 18',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.5M12 17h.01',
+  panelLeft: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 4v16',
+  panelRight: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4v16',
+  check: 'm5 12.5 4.5 4.5L19 7.5',
+  warning: 'M12 3.5 2.5 20h19L12 3.5zM12 10v4.5M12 17.5h.01',
+  error: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15 9l-6 6M9 9l6 6',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d={PATHS[name]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+}
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
+
+/** Icon-only button. The label is the accessible name and the tooltip. */
+export function IconButton({ icon, label, ...props }: ButtonProps & { icon: IconName; label: string }) {
+  return <button type="button" className="icon-button" aria-label={label} title={label} {...props}><Icon name={icon}/></button>;
+}
+
+const TCR = new Set(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
+const LIGHT = new Set(['VL', 'CL']);
+const OTHER = new Set(['L', 'H', 'X', 'C', 'J']);
+
+/** Matches the outline colour each domain type gets in the rendered diagram. */
+export function domainFamily(type: string): 'heavy' | 'light' | 'tcr' | 'other' {
+  if (TCR.has(type)) return 'tcr';
+  if (LIGHT.has(type)) return 'light';
+  return OTHER.has(type) ? 'other' : 'heavy';
+}
+
+export const DOMAIN_NAMES: Record<string, string> = {
+  VH: 'Heavy-chain variable', CH1: 'Heavy-chain constant 1', H: 'Hinge', CH2: 'Heavy-chain constant 2', CH3: 'Heavy-chain constant 3',
+  CH4: 'Heavy-chain constant 4', CHS: 'Secretory tail', VL: 'Light-chain variable', CL: 'Light-chain constant', VHH: 'Single-domain variable',
+  VA: 'TCR α variable', CA: 'TCR α constant', VB: 'TCR β variable', CB: 'TCR β constant', VG: 'TCR γ variable', CG: 'TCR γ constant',
+  VD: 'TCR δ variable', CD: 'TCR δ constant', L: 'Linker', X: 'Other or unassigned', C: 'Chemical linker', J: 'J chain', CH5: 'Heavy-chain constant 5',
+};
+
+export function DomainChip({ domain, domainId, split, ...props }: Omit<ButtonProps, 'type' | 'id'> & { domain: AbmlDomainType | string; domainId?: number | undefined; split?: number | undefined }) {
+  return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split} title={DOMAIN_NAMES[domain] ?? domain} {...props}>
+    {domain}{domainId !== undefined && <small>{domainId}</small>}
+  </button>;
+}
+
+export function Panel({ title, actions, children, className = '' }: { title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+  return <section className={`panel-section ${className}`}>
+    <header className="panel-section-head"><h3>{title}</h3>{actions && <div className="row">{actions}</div>}</header>
+    {children}
+  </section>;
+}
+
+export interface TopBarProps {
+  mode: 'editor' | 'batch';
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+  onMode?: ((mode: 'editor' | 'batch') => void) | undefined;
+  children?: ReactNode;
+  context?: ReactNode;
+}
+
+export function TopBar({ mode, theme, onToggleTheme, onMode, children, context }: TopBarProps) {
+  return <header className="topbar">
+    <div className="brand">
+      <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 18v10" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
+        <path d="M16 18 8 6" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
+        <path d="M16 18l8-12" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
+        <path d="M6.5 13 3 7.5M25.5 13 29 7.5" stroke="var(--light)" strokeWidth="3.2" strokeLinecap="round"/>
+      </svg>
+      <div><h1>MultiAb</h1><p>AbML 1.3</p></div>
+    </div>
+    {context ?? (onMode && <nav className="segmented" aria-label="Workspace">
+      <button type="button" aria-pressed={mode === 'editor'} onClick={() => onMode('editor')}>Editor</button>
+      <button type="button" aria-pressed={mode === 'batch'} onClick={() => onMode('batch')}>Batch</button>
+    </nav>)}
+    <div className="topbar-actions">
+      {children}
+      <IconButton icon={theme === 'light' ? 'moon' : 'sun'} label={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={onToggleTheme}/>
+    </div>
+  </header>;
+}

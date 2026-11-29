@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Batch } from './batch';
 import { Editor } from './editor';
-import './workbench.css';
-import './batch.css';
+import './styles.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing application root');
@@ -22,9 +21,16 @@ function App() {
   }
   const [view, setView] = useState<'editor' | 'batch'>('editor');
   const [hasBatch, setHasBatch] = useState(false);
+  function onMode(next: 'editor' | 'batch') {
+    if (next === 'batch') setHasBatch(true);
+    setView(next);
+  }
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
   return <>
-    <div hidden={view !== 'editor'}><Editor theme={theme} onToggleTheme={onToggleTheme} onBatch={() => { setHasBatch(true); setView('batch'); }} /></div>
-    {hasBatch && <div hidden={view !== 'batch'}><Batch theme={theme} onToggleTheme={onToggleTheme} onBack={() => setView('editor')} /></div>}
+    <div hidden={view !== 'editor'}><Editor theme={theme} onToggleTheme={onToggleTheme} onMode={onMode} /></div>
+    {hasBatch && <div hidden={view !== 'batch'}><Batch theme={theme} onToggleTheme={onToggleTheme} onMode={onMode} /></div>}
   </>;
 }
 
