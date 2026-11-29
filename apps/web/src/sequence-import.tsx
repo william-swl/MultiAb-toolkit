@@ -63,7 +63,7 @@ export function SequenceImport({ onImport, disabled }: { onImport: (value: Batch
     <p className="hint">Sends the file to the annotation service at the address below. Use only a service you trust; local addresses stay on this computer.</p>
     <form onSubmit={(event) => { event.preventDefault(); if (file && !disabled) void submit(file); }}>
       <label className="field stacked">Service URL<input type="url" required value={endpoint} disabled={busy} onChange={(event) => setEndpoint(event.currentTarget.value)} /></label>
-      <label className="field stacked">Sequence file<input type="file" accept=".fa,.faa,.fasta,.csv" disabled={busy} onChange={(event) => setFile(event.currentTarget.files?.[0])} /></label>
+      <label className="field stacked">Sequence file<input type="file" accept=".fa,.faa,.fasta,.csv" disabled={busy} onChange={(event) => { setFile(event.currentTarget.files?.[0]); setResult(undefined); setMessage(''); }} /></label>
       <button type="submit" disabled={!file || busy || disabled}>{busy ? 'Annotating…' : 'Send for annotation'}</button>
     </form>
     {message && <p className="alert" role="alert">{message}</p>}

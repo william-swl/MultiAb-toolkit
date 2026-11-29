@@ -25,6 +25,20 @@
 
 **回归复跑（非独立）：** 随后依据这批差异新增了 Fd 末端铰链、Gly/Ser 接头加铰链拆分、VHH 后铰链、IgG1 铰链前多一个残基和链首包络支持的残基规则。同一真值复跑后，严格域顺序为 **64/74 条链、27/33 个分子**，精确边界 **90/129**，Fab 配对 **23/33**。这批样本已用于调整规则，不能再作为独立证据。仍未解决的有 IgG2 样铰链变体、TCR 恒定区起点、CrossFab 单残基接合、串联 VHH 被识别为 VH、2+1 链的 Fab 配对和非 KIH 的 Fc 配对。更多新规则需要另一批冻结的样本来评估。[回归结果](../apps/sequence_service/acceptance/independent-full-chain-v2-regression-1.json)
 
+### 本轮识别规则回归
+
+两轮复跑沿用冻结的真值、标注和参考库，摘要与上一轮一致。第一轮补充参考支持的铰链、短接合处和串联 VHH 识别，第二轮在满足串联 Fab 构型及 CH1 起点证据时保留双丝氨酸接头。
+
+| v2 指标 | 上次回归 | 第一轮 | 第二轮 |
+| --- | ---: | ---: | ---: |
+| 严格域顺序匹配链 | 64/74 | 68/74 | 69/74 |
+| 严格域顺序匹配分子 | 27/33 | 30/33 | 31/33 |
+| 两端均精确的已比较边界 | 90/129 | 109/159 | 116/169 |
+
+第二轮有 22 个已标注区间因域顺序不符而未比较。Fab、Fc、公共轻链分别命中 23/33、1/7、2/2。EU 坐标和选定变化各命中 30/30，另有 40 个变化未单独判定。已标注的公开拆分域阴性样本中仍未产生候选。v1 保持 8/8 条链、3/3 个分子和 17/17 个精确边界。[v2 第二轮结果](../apps/sequence_service/acceptance/independent-full-chain-v2-audit-regression.json) · [v1 第二轮结果](../apps/sequence_service/acceptance/independent-full-chain-v1-audit-regression.json)
+
+尚有 Tebentafusp 的两条链和 Zanidatamab 的三条链存在未归属残基。复杂 Fab、非 KIH Fc 配对及公开拆分域阳性证据仍有缺口。两轮结果属于同一冻结集上的回归。新队列尚未冻结或计分。
+
 ## 首组冻结全链真值集（v1）
 
 新集包含卡普赛珠单抗、林沃塞妥单抗和莫妥珠单抗的 8 条不同成熟链。产品专论与专利核对串联 VHH 和三丙氨酸接头。GSRS 登记的完整亚基与 WHO、FDA 或 EMA 资料核对两种双抗的域和链关系。林沃塞妥单抗的两份相同轻链合并为一个序列记录，物理拷贝数另列。真值与标注先于扫描冻结，分子 ID 和全链序列均与已有两个回归集无重叠。来源定位和 SHA-256 见清单。[真值 CSV](../apps/sequence_service/acceptance/independent-full-chain-v1.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v1-annotations.json) · [冻结清单](../apps/sequence_service/acceptance/independent-full-chain-v1-manifest.json)
@@ -127,7 +141,7 @@ CSV 按分子记录不同的链序列，另记实际拷贝数。域顺序标签�
 如已安装 HMMER，可用[下载与构建脚本](../apps/sequence_service/acceptance/fetch_reference_profiles.py)在本地重建扩展参考库。脚本下载固定的公开模型和记录，校验参考摘要，不提交待分析的序列。最后一个参数必须是尚不存在的目录。
 
 ```bash
-python3 -I apps/sequence_service/acceptance/fetch_reference_profiles.py --coverage broad ./broad-models
+python3 -m apps.sequence_service.acceptance.fetch_reference_profiles --coverage broad ./broad-models
 ```
 
 可变区使用 ANARCI `2026.2.13.2` wheel 中 `anarci/dat/HMMs/ALL.hmm` 的 `human_H`、`human_K`、`human_L`。wheel SHA-256 为 `8f88d49857abc2c5427c6cc903ebdac7b35e6636635eaa9d60bd8f0d4e7d14b7`。只提取了模型成员。 [ANARCI wheel](https://files.pythonhosted.org/packages/1e/50/1345543216a281cab84030a73ee4918b87e7249679926392d8fa44cb9420/anarci-2026.2.13.2-py3-none-any.whl) · [ANARCI 论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC4708101/)

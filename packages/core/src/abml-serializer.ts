@@ -1,14 +1,14 @@
 import { ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { validateAbml } from './abml-validation.js';
+import { validateAbml, validateAbmlSyntax } from './abml-validation.js';
 
 export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential' } = {}): string {
   const sequential = options.numbering === 'sequential';
   const ids = new Map<number, number>();
   const domainIds = new Map<AbmlDomain, number>();
+  const error = (sequential ? validateAbml(molecule) : validateAbmlSyntax(molecule)).find(({ severity }) => severity === 'error');
+  if (error) throw new Error(`Cannot ${sequential ? 'renumber' : 'serialize'} invalid AbML: ${error.message}`);
   if (sequential) {
-    const errors = validateAbml(molecule).filter((diagnostic) => diagnostic.severity === 'error');
-    if (errors.length > 0) throw new Error(`Cannot renumber invalid AbML: ${errors[0]?.message}`);
     let next = 1;
     for (const { domains } of molecule.chains) {
       for (const domain of domains) {

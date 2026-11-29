@@ -24,6 +24,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(source)}))`), 'editor mount');
+  assert.equal(await evaluate("document.querySelectorAll('.library-card').length"), 0);
+  assert.equal(await evaluate(`(() => {
+    const active = document.querySelector('[role=tab][aria-selected=true]');
+    return document.getElementById(active.getAttribute('aria-controls')).getAttribute('aria-labelledby') === active.id;
+  })()`), true);
   const original = await text();
   assert.match(original, /CH3/);
 
@@ -171,22 +176,41 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await selectedChip(), null);
   await key('ArrowRight');
   assert.equal(await selectedChip(), 'VL');
+  await evaluate(`(() => {
+    const toolbar = document.querySelector('[aria-label="Zoom in"]');
+    toolbar.focus();
+    toolbar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+  })()`);
+  assert.equal(await text(), 'VL-CH1');
   await key('Escape');
   assert.equal(await selectedChip(), null);
+  await click(selector('Keyboard shortcuts'));
+  assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), 'Close shortcuts');
+  await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), 'Keyboard shortcuts');
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
   await dock('VHH');
   await until(async () => (await text()) === 'VL-CH1|VHH', 'no selection starts a new chain');
-  await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'Library').click()");
+  await evaluate(`(() => {
+    const tab = document.querySelector('[role=tab][aria-selected=true]');
+    tab.focus();
+    tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  })()`);
+  assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
   await until(() => evaluate("document.querySelectorAll('.library-card').length === 56"), 'library thumbnails');
+  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 56);
   await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
   await until(async () => (await text()).startsWith('VH.a(1:6)-CH1(2:7){1}'), 'library loads a structure');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
   await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'AbML').click()");
   await insert(source, beforeDock);
 
+  await click(selector('Dark theme'));
+  assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#1a1a19"/);
   await click(selector('Export SVG'));
   const svg = await until(() => readFile(join(directory, 'multiab.svg'), 'utf8'), 'SVG download');
   assert.match(svg, /<metadata>.*YTE/);
+  assert.match(svg, /fill="#fcfcfb"/);
   await click(selector('Export PNG'));
   const png = await until(() => readFile(join(directory, 'multiab.png')), 'PNG download');
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');

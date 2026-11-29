@@ -63,3 +63,12 @@ test('split fragments share one interaction and public labels hide preset metada
   expect(svg).toContain('YTE / LALAPG');
   expect(svg).not.toContain('@MultiAb:');
 });
+
+
+test('puts the hinge preset in the annotation panel without extending the glyph', () => {
+  const { molecule } = parseAbml('CH1-H*[MOD:STABILIZATION,NOTE:S228P; @MultiAb:flag]-CH2');
+  const svg = renderAbmlSvg(molecule);
+  expect(svg.match(/<g data-node="c0d1">[\s\S]*?<\/g>/)?.[0]).not.toContain('>S228P</text>');
+  expect(svg).toContain('>NOTE: S228P</text>');
+  expect(checkDiagramGeometry(layoutAbml(molecule))).toEqual([]);
+});

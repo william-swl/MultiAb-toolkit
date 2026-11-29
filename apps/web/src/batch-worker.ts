@@ -1,4 +1,4 @@
-import { batchInputs, batchResultsCsv, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
+import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
 import type { BatchInput, BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { pinLayout } from './editor-state';
 import type { Pins } from './editor-state';
@@ -23,16 +23,11 @@ let rendered: BatchResult[] = [];
 self.addEventListener('message', async ({ data }: MessageEvent<BatchRequest>) => {
   try {
     if (data.kind === 'read') {
+      if (data.file.size > MAX_BATCH_BYTES) throw new Error('Choose a table file no larger than 10 MB.');
       let table: BatchTable;
       if (/\.xlsx$/i.test(data.file.name)) {
         const { readSheet } = await import('read-excel-file/web-worker');
-        const [headers, ...rows] = await readSheet(data.file, 1);
-        if (!headers) throw new Error('The first workbook sheet has no rows.');
-        const cellText = (value: unknown) => value == null ? '' : value instanceof Date ? value.toISOString() : String(value);
-        table = {
-          headers: headers.map((value) => cellText(value).trim()),
-          rows: rows.filter((row) => row.some((value) => value != null)).map((row) => row.map(cellText)),
-        };
+        table = batchTableFromSheet(await readSheet(data.file, 1));
       } else {
         table = readBatchTable(await data.file.text(), data.separator);
       }

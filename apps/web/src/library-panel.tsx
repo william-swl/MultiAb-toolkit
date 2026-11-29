@@ -15,7 +15,7 @@ function thumbnail(abml: string, theme: 'light' | 'dark') {
   return url;
 }
 
-export function LibraryPanel({ theme, onPick }: { theme: 'light' | 'dark'; onPick: (abml: string, title: string) => void }) {
+export function LibraryPanel({ theme, active, onPick }: { active: boolean; theme: 'light' | 'dark'; onPick: (abml: string, title: string) => void }) {
   const [query, setQuery] = useState('');
   const groups = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -35,8 +35,8 @@ export function LibraryPanel({ theme, onPick }: { theme: 'light' | 'dark'; onPic
       <h3>{group}</h3>
       <div className="library-grid">{entries.map(({ id, title, abml }) => {
         const name = title.includes(' · ') ? title.slice(title.indexOf(' · ') + 3) : title;
-        return <button type="button" key={id} className="library-card" title={title} onClick={() => onPick(abml, title)}>
-          <img src={thumbnail(abml, theme)} alt="" loading="lazy"/>
+        return <button type="button" key={id} className="library-card" title={title} aria-label={title.startsWith(group) ? title : `${group} · ${title}`} onClick={() => onPick(abml, title)}>
+          {active && <img src={thumbnail(abml, theme)} alt="" loading="lazy"/>}
           <span>{name}</span>
         </button>;
       })}</div>

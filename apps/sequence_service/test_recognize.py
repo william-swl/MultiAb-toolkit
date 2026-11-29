@@ -19,6 +19,13 @@ class SequenceAnnotationTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 read_chains(invalid, 'fasta')
 
+    def test_csv_rejects_duplicate_headers_and_wrong_row_width(self):
+        for text in ('ID,id,Chain,Sequence\nm,m,h,ACDE', 'ID,Chain,Sequence\nm,h,ACDE,extra',
+                     'ID,Chain,Sequence,Notes\nm,h,ACDE'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                read_chains(text, 'csv')
+        self.assertEqual(read_chains('ID,Chain,Sequence,Notes\nm,h,ACDE,', 'csv')[0].sequence, 'ACDE')
+
     def test_geometry_confidence_and_exact_scoring(self):
         chains = read_chains('>chain1\nACDEGGGSHIKL\n>chain2\nACDE', 'fasta', 'm1')
         hit = Hit('VH', 0, 4, 36, 1e-12, 'test-variable', 0.95)
@@ -110,12 +117,19 @@ class SequenceAnnotationTests(unittest.TestCase):
         ch1 = Hit('CH1', 0, 4, 100, 1e-20, 'P01861_CH1', 1)
         ch2 = Hit('CH2', 20, 24, 100, 1e-20, 'P01861_CH2', .95, model_span=(4, 8))
         alternate = Hit('CH2', 16, 24, 96, 1e-20, 'P01859_CH2', 1, model_span=(0, 8))
+        references = {ch2.profile: 'ACDEFGHI'}
         for hits, expected in (([ch1, ch2, alternate], 'H'), ([ch1, ch2], 'X')):
             with self.subTest(expected=expected):
-                result, = annotate(chains, [hits])
+                result, = annotate(chains, [hits], references)
                 regions = result['chains'][0]['domains']
                 self.assertEqual([d['type'] for d in regions], ['CH1', expected, 'CH2'])
                 self.assertEqual(regions[1]['end'], 16 if expected == 'H' else 20)
+                if expected == 'H':
+                    self.assertEqual(regions[1]['eu']['residues'][0], dict(chain_position=5, eu=216))
+                    self.assertEqual(regions[1]['eu']['residues'][-1], dict(chain_position=16, eu=230))
+                eu = regions[2]['eu']
+                self.assertEqual(eu['residues'][0]['chain_position'], 21)
+                self.assertEqual(eu['unnumbered'], 4 if expected == 'H' else 0)
 
     def test_common_light_requires_two_distinct_heavy_arms_and_one_light(self):
         chains = read_chains('>a\nACDEFGHI\n>b\nFGDEFGHI\n>c\nACDE', 'fasta')
@@ -247,6 +261,8 @@ class SequenceAnnotationTests(unittest.TestCase):
             ('CH1', 'A' + igg1, ['CH1', 'H', 'CH2']),
             ('CH1', 'AA' + igg1, ['CH1', 'X', 'CH2']),
             ('VL', 'GGGG' + igg1[5:], ['VL', 'L', 'H', 'CH2']),
+            ('CH3', 'GGGS' * 6 + igg1[5:], ['CH3', 'L', 'H', 'CH2']),
+            ('CH3', 'GGGS' * 6 + 'AAAACPPCPA', ['CH3', 'L', 'CH2']),
             ('VL', 'AAAA' + igg1[5:], ['VL', 'X', 'CH2']),
         ):
             with self.subTest(left=left, gap=gap):
@@ -256,6 +272,48 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(chain, [hits])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], expected)
                 self.assertTrue(result['abml'].replace('\n', '').count('ASEQ') == len(expected))
+
+    def test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start(self):
+        chains = read_chains('>tandem\nACDEFGHIEPKSCDGGGSVWKLSSNPQR', 'fasta')
+        upstream = [Hit('VH', 0, 4, 50, 1e-20, 'vh', 0.95),
+                    Hit('CH1', 4, 8, 50, 1e-20, 'P01857_CH1', 0.95),
+                    Hit('VL', 18, 22, 50, 1e-20, 'vl', 0.95, (18, 23))]
+        for model_start, expected, start in ((0, 'L', 23), (1, 'X', 24)):
+            with self.subTest(model_start=model_start):
+                constant = Hit('CH1', 24, 28, 50, 1e-20, 'P01857_CH1', 0.95, (24, 28), (model_start, 10))
+                result, = annotate(chains, [[*upstream, constant]])
+                domains = result['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in domains], ['VH', 'CH1', 'H', 'L', 'VL', expected, 'CH1'])
+                self.assertEqual((domains[-2]['start'], domains[-2]['end']), (start, 24))
+
+    def test_tandem_vhh_requires_matching_boundaries_and_supported_linkers(self):
+        first = Hit('VHH', 0, 4, 50, 1e-20, 'vhh', 0.95)
+        second = Hit('VH', 8, 12, 50, 1e-20, 'vh', 0.95)
+        for linker, alternative_start, alternative_score, expected in (
+            ('GGGS', 8, 48, ['VHH', 'L', 'VHH']),
+            ('GGGS', 9, 48, ['VHH', 'L', 'VH']),
+            ('GGGS', 8, 42, ['VHH', 'L', 'VH']),
+            ('DDDD', 8, 48, ['VHH', 'X', 'VH']),
+        ):
+            with self.subTest(linker=linker, alternative_start=alternative_start, alternative_score=alternative_score):
+                chains = read_chains(f'>tandem\nACDE{linker}HIKL', 'fasta')
+                alternative = Hit('VHH', alternative_start, 12, alternative_score, 1e-20, 'vhh', 0.95)
+                result, = annotate(chains, [[first, second, alternative]])
+                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], expected)
+
+    def test_mutated_igg2_hinge_requires_matching_constant_profiles(self):
+        for gap, profile, expected in (
+            ('ERKCAAECPPCA', 'P01859_CH2', 'H'),
+            ('ERKCAAECPPCA', 'P01857_CH2', 'X'),
+            ('ERKCAAEAPPCA', 'P01859_CH2', 'X'),
+        ):
+            with self.subTest(gap=gap, profile=profile):
+                end = 4 + len(gap)
+                chains = read_chains(f'>heavy\nACDE{gap}HIKL', 'fasta')
+                hits = [Hit('CH1', 0, 4, 50, 1e-20, 'P01859_CH1', 0.95),
+                        Hit('CH2', end, end + 4, 50, 1e-20, profile, 0.95)]
+                result, = annotate(chains, [hits])
+                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['CH1', expected, 'CH2'])
 
     def test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain(self):
         for start, envelope, joins in ((1, (0, 5), True), (2, (0, 6), True), (1, (1, 5), False), (3, (0, 7), False)):

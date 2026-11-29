@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_
 MAX_INPUT = 500_000
 MAX_CHAINS = 128
 MAX_RESIDUES = 2500
+SCAN_SECONDS = 60
 KINDS = frozenset('VH VL VHH VA VB VG VD CH1 CH2 CH3 CH4 CL CA CB CG CD H L X'.split())
 VARIABLE = frozenset('VH VL VHH VA VB VG VD'.split())
 # UniProt intervals between the CH1 and CH2 profiles include the lower hinge.
@@ -76,10 +78,15 @@ def read_chains(text, form, molecule_id='Molecule 1'):
     if form == 'csv':
         try:
             reader = csv.DictReader(io.StringIO(text.lstrip('﻿')), strict=True)
-            columns = {key.strip().lower(): key for key in reader.fieldnames or []}
+            headers = reader.fieldnames or []
+            columns = {key.strip().lower(): key for key in headers}
+            if len(columns) != len(headers) or '' in columns:
+                raise ValueError('CSV column names must be nonempty and unique.')
             if not {'id', 'chain', 'sequence'} <= columns.keys():
                 raise ValueError('CSV requires ID, Chain and Sequence columns.')
             for row in reader:
+                if None in row or any(value is None for value in row.values()):
+                    raise ValueError(f'CSV row ending at line {reader.line_num} does not match the header width.')
                 records.append(tuple(row.get(columns[key]) or '' for key in ('id', 'chain', 'sequence')))
         except csv.Error as error:
             raise ValueError(f'Invalid CSV: {error}') from error
@@ -136,7 +143,8 @@ class ProfileScanner:
                    os.environ.get('MULTIAB_HMMSCAN', 'hmmscan'), os.environ.get('MULTIAB_EU_REFERENCE'))
 
     def scan(self, chains):
-        result = self._scan(chains)
+        deadline = time.monotonic() + SCAN_SECONDS
+        result = self._scan(chains, deadline)
         flanks, locations = [], []
         for index, (chain, hits) in enumerate(zip(chains, result)):
             whole, _ = select_hits(hits, len(chain.sequence))
@@ -149,19 +157,22 @@ class ProfileScanner:
                     flanks.append(replace(chain, sequence=chain.sequence[start:end]))
                     locations.append((index, start))
         if flanks:
-            for (index, offset), hits in zip(locations, self._scan(flanks)):
+            for (index, offset), hits in zip(locations, self._scan(flanks, deadline)):
                 result[index].extend(replace(hit, start=hit.start + offset, end=hit.end + offset,
                                              envelope=None, split_only=True) for hit in hits
                                      if hit.kind in VARIABLE and hit.coverage < 0.8)
         return result
 
-    def _scan(self, chains):
+    def _scan(self, chains, deadline):
         result = [[] for _ in chains]
         with tempfile.TemporaryDirectory(prefix='multiab-hmm-') as folder:
             query = Path(folder) / 'chains.fasta'
             table = Path(folder) / 'hits.tsv'
             query.write_text(''.join(f'>chain{index}\n{chain.sequence}\n' for index, chain in enumerate(chains)), encoding='ascii')
-            subprocess.run([self.executable, '--cpu', '1', '--domtblout', str(table), str(self.database), str(query)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=60)
+            timeout = deadline - time.monotonic()
+            if timeout <= 0:
+                raise subprocess.TimeoutExpired(self.executable, SCAN_SECONDS)
+            subprocess.run([self.executable, '--cpu', '1', '--domtblout', str(table), str(self.database), str(query)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=timeout)
             with table.open(encoding='utf8') as lines:
                 for line in lines:
                     if line.startswith('#') or not line.strip():
@@ -202,6 +213,24 @@ def select_hits(hits, length):
     return sorted(selected, key=lambda hit: hit.start), uncertain
 
 
+def tandem_vhh(hits, raw_hits, sequence):
+    """Use same-boundary VHH evidence only within a compatible tandem chain."""
+    if len(hits) < 2 or not any(hit.kind == 'VHH' for hit in hits):
+        return hits
+    if any(hit.kind not in {'VH', 'VHH'} or not hit.high_confidence for hit in hits):
+        return hits
+    for left, right in zip(hits, hits[1:]):
+        gap = sequence[left.end:right.start]
+        if not (4 <= len(gap) <= 30 and set(gap) <= {'G', 'S'} or 3 <= len(gap) <= 8 and set(gap) == {'A'}):
+            return hits
+    alternatives = {(hit.start, hit.end): hit for hit in sorted(raw_hits, key=lambda hit: hit.score)
+                    if hit.kind == 'VHH' and hit.high_confidence and not hit.split_only}
+    matches = [alternatives.get((hit.start, hit.end)) for hit in hits]
+    if all(candidate is not None and candidate.score >= hit.score - 6 for hit, candidate in zip(hits, matches)):
+        return matches
+    return hits
+
+
 def select_split_parts(raw_hits, selected, length):
     # An intact intervening domain distinguishes an insertion from an ordinary
     # short unaligned loop. Both flanks must align to consecutive model regions.
@@ -231,11 +260,14 @@ def select_split_parts(raw_hits, selected, length):
     return next(iter(candidates.values()))
 
 
-def junction_bounds(hits):
+def junction_bounds(hits, short_fab_linker):
     starts = [hit.start for hit in hits]
     ends = [hit.end for hit in hits]
     for index, (left, right) in enumerate(zip(hits, hits[1:])):
-        if not (left.kind in {'VH', 'VL'} and right.kind in {'CH1', 'CL'}
+        if short_fab_linker and index == 2:
+            continue
+        if not ((left.kind in {'VH', 'VL'} and right.kind in {'CH1', 'CL'}
+                 or (left.kind, right.kind) in {('VA', 'CA'), ('VB', 'CB'), ('VG', 'CG'), ('VD', 'CD')})
                 and left.high_confidence and right.high_confidence
                 and 1 <= right.start - left.end <= 2):
             continue
@@ -260,14 +292,14 @@ def gap_kind(sequence, left, right):
     if left.kind in {'CH1', 'CL', 'VHH'} and right.kind == 'CH2' and left.high_confidence and right.high_confidence:
         for accession, reference, core_start in IGHG_HINGES:
             if sequence == reference:
-                return 'H', (accession, reference)
+                return 'H', (accession, reference, 0, 0)
             if core_start is None:
                 continue
             trim = len(reference) - len(sequence)
             if 0 <= trim <= core_start and len(sequence) >= 10 and HINGE_CORE.match(sequence, core_start - trim):
                 difference = sum(residue != expected for residue, expected in zip(sequence, reference[trim:]))
                 if difference <= (1 if trim else 2):
-                    return 'H', (accession, reference)
+                    return 'H', (accession, reference, trim, 0)
     if (left.kind == right.kind == 'VHH' and left.high_confidence and right.high_confidence
             and 3 <= len(sequence) <= 8 and not set(sequence) - {'A'}):
         return 'L', None
@@ -285,35 +317,65 @@ def hinge_prefix_match(sequence):
             continue
         difference = sum(residue != expected for residue, expected in zip(sequence, reference))
         if difference <= (1 if len(sequence) < 12 else 2):
-            return accession, reference
+            return accession, reference, 0, 0
     return None
 
 
 def gap_parts(sequence, left, right):
     """Split a gap into (kind, hinge reference, length) regions; usually it is one region."""
     kind, reference = gap_kind(sequence, left, right)
-    if kind != 'X' or left is None or not left.high_confidence:
+    if kind == 'H' or left is None or not left.high_confidence:
         return [(kind, reference, len(sequence))]
     if right is None and left.kind == 'CH1':
         found = hinge_prefix_match(sequence)
         if found:
             return [('H', found, len(sequence))]
+    if (right and right.high_confidence and left.profile == 'P01859_CH1' and right.profile == 'P01859_CH2'):
+        accession, ref, _ = IGHG_HINGES[2]
+        if len(sequence) == len(ref) and sequence.startswith('ERKC') and sequence[7] == sequence[10] == 'C':
+            if sum(residue != expected for residue, expected in zip(sequence, ref)) <= 3:
+                return [('H', (accession, ref, 0, 0), len(sequence))]
+    if right and right.high_confidence and left.profile == 'P01857_CH1' and right.kind == 'VL':
+        accession, ref, _ = IGHG_HINGES[0]
+        tether = sequence[6:]
+        if sequence.startswith(ref[:6]) and 4 <= len(tether) <= 30 and set(tether) <= {'G', 'S'}:
+            return [('H', (accession, ref, 0, 0), 6), ('L', None, len(tether))]
     if right is not None and right.kind == 'CH2' and right.high_confidence and left.kind in {'CH1', 'CL'}:
         # One extra upstream residue can belong to the IgG1 hinge boundary.
         accession, reference_sequence, core_start = IGHG_HINGES[0]
         if len(sequence) == len(reference_sequence) + 1 and sum(
             residue != expected for residue, expected in zip(sequence[1:], reference_sequence)
         ) <= 1 and HINGE_CORE.match(sequence, core_start + 1):
-            return [('H', (accession, reference_sequence), len(sequence))]
+            return [('H', (accession, reference_sequence, 0, 1), len(sequence))]
     if right is not None and right.kind == 'CH2' and right.high_confidence and (left.kind in VARIABLE | {'CH2', 'CH3'}):
         # A Gly/Ser linker can run straight into the hinge. Keep both regions.
         constant_one = SimpleNamespace(kind='CH1', high_confidence=True)
-        for size in range(len(sequence) - 4, 9, -1):
+        for size in range(min(len(sequence) - 4, max(len(ref) for _, ref, _ in IGHG_HINGES)), 9, -1):
             prefix, suffix = sequence[:len(sequence) - size], sequence[len(sequence) - size:]
             found, hinge = gap_kind(suffix, constant_one, right)
             if found == 'H' and sum(prefix.count(c) for c in 'GS') / len(prefix) >= 0.65:
                 return [('L', None, len(prefix)), ('H', hinge, size)]
+        _, ref, _ = IGHG_HINGES[0]
+        if right.profile == 'P01857_CH2' and len(sequence) == len(ref) + 2 and sequence.startswith('AA'):
+            found, hinge = gap_kind(sequence[2:], constant_one, right)
+            if found == 'H':
+                return [('L', None, 2), ('H', hinge, len(ref))]
     return [(kind, reference, len(sequence))]
+
+
+def has_short_fab_linker(sequence, hits):
+    """Recognize a short linker before a complete CH1 in a tethered tandem Fab."""
+    if len(hits) < 4 or tuple(hit.kind for hit in hits[:4]) != ('VH', 'CH1', 'VL', 'CH1'):
+        return False
+    if not all(hit.high_confidence for hit in hits[:4]):
+        return False
+    first_constant, light, second_constant = hits[1:4]
+    if (sequence[light.end:second_constant.start] != 'SS'
+            or not second_constant.model_span or second_constant.model_span[0] != 0
+            or not second_constant.envelope or second_constant.envelope[0] != second_constant.start):
+        return False
+    tether = sequence[first_constant.end:light.start]
+    return [kind for kind, _, _ in gap_parts(tether, first_constant, light)] == ['H', 'L']
 
 
 def has_ch3_tail(sequence, hit):
@@ -474,6 +536,11 @@ def annotate(chains, scan_results, eu_references=None):
             hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
             pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
             split = select_split_parts(raw_hits, hits, len(chain.sequence))
+            if not split:
+                revised = tandem_vhh(hits, raw_hits, chain.sequence)
+                if revised != hits:
+                    pending.append(f'{chain.name}: tandem VHH assignments supported by matching profiles and linkers.')
+                    hits = revised
             split_id = None
             split_sequence = ''
             if split:
@@ -484,9 +551,10 @@ def annotate(chains, scan_results, eu_references=None):
             domains, tokens = [], []
             position = 0
             previous = None
-            bounds = junction_bounds(hits)
+            short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
+            bounds = junction_bounds(hits, short_fab_linker)
             length = len(chain.sequence)
-            for hit, (start, end) in zip([*hits, None], [*bounds, (length, length)]):
+            for index, (hit, (start, end)) in enumerate(zip([*hits, None], [*bounds, (length, length)])):
                 original_start = start
                 engineered_hinge = None
                 if (previous and hit and previous.profile == 'P01861_CH1' and previous.high_confidence
@@ -504,9 +572,11 @@ def annotate(chains, scan_results, eu_references=None):
                                and candidate.model_span and candidate.model_span[0] == 0
                                and hit.score - candidate.score <= 6 and abs(candidate.end - end) <= 1 for candidate in raw_hits):
                             start = hinge_end
-                            engineered_hinge = accession, truncated
+                            engineered_hinge = accession, reference, 0, 0
                 gap = chain.sequence[position:start]
                 parts = [('H', engineered_hinge, len(gap))] if engineered_hinge else gap_parts(gap, previous, hit)
+                if short_fab_linker and index == 3:
+                    parts = [('L', None, len(gap))]
                 for kind, hinge_reference, part_length in (parts if start > position else []):
                     stop = position + part_length
                     seq = chain.sequence[position:stop]
@@ -531,9 +601,9 @@ def annotate(chains, scan_results, eu_references=None):
                                 pending.append(f'{chain.name}: possible IgG hinge fragment at residues {position + 1}–{stop}.')
                     elif kind == 'H':
                         pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{stop}.')
-                        accession, reference = hinge_reference
+                        accession, reference, reference_offset, query_offset = hinge_reference
                         if hit is not None and hit.profile == f'{accession}_CH2' and hit.profile in eu_references:
-                            eu = annotate_hinge_eu(seq, position + 1, accession, reference)
+                            eu = annotate_hinge_eu(seq, position + 1, accession, reference, reference_offset, query_offset)
                             if eu:
                                 region['eu'] = eu
                                 flags, comments = preset_comments(kind, eu)
@@ -562,6 +632,7 @@ def annotate(chains, scan_results, eu_references=None):
                     if hit.profile in eu_references:
                         eu = annotate_eu(chain.sequence, hit, raw_hits, eu_references, previous)
                         if eu:
+                            eu['unnumbered'] += (hit.start - start) + (end - hit.end)
                             domain['eu'] = eu
                             flags, comments = preset_comments(hit.kind, eu)
                             if eu['alternate_reference']:

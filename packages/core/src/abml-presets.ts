@@ -25,24 +25,34 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'N297G', name: 'N297G', domain: 'CH2', flag: '!', scope: 'fc' },
 ];
 
-const tag = '@MultiAb:';
+const flagMarker = '@MultiAb:flag';
+const presetMarker = '@MultiAb:preset';
 const exclusive = [['KIH-knob', 'KIH-hole'], ['charge-positive', 'charge-negative'], ['LALA', 'LALAPG'], ['N297A', 'N297G']];
 
-function managedParts(value: string): string[] | undefined {
-  const parts = value.split(';').map((part) => part.trim());
-  return parts.includes(`${tag}flag`) || parts.includes(`${tag}preset`) ? parts : undefined;
+function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
+  if (comment.key !== 'NOTE') return undefined;
+  const parts = comment.value.split(';');
+  const tokens = parts.map((part) => part.trim());
+  const markerIndex = tokens.findIndex((token) => token === flagMarker || token === presetMarker);
+  if (markerIndex < 0 || tokens.slice(markerIndex + 1).some((token) => token === flagMarker || token === presetMarker)) return undefined;
+  // A managed note identifies exactly one preset; ambiguous or unknown notes are manual text.
+  const matches = ABML_PRESETS.filter(({ id }) => tokens.includes(id));
+  const preset = matches[0];
+  if (matches.length !== 1 || !preset || preset.domain !== domain) return undefined;
+  return { parts, markerIndex, presetIndex: tokens.indexOf(preset.id), preset, ownsFlag: tokens[markerIndex] === flagMarker };
 }
 
 export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
-  return domain.commentGroups.flat().flatMap((comment) => {
-    if (comment.key !== 'NOTE') return [comment];
-    const value = comment.value.replace(/(?:^|;\s*)@MultiAb:(?:flag|preset)\s*$/u, '').trim();
-    return value ? [{ ...comment, value }] : [];
+  return domain.commentGroups.flat().map((comment) => {
+    const managed = parsePresetNote(comment, domain.type);
+    if (!managed) return comment;
+    const value = managed.parts.filter((_, index) => index !== managed.markerIndex).join(';').trim();
+    return { ...comment, value };
   });
 }
 
 export function hasAbmlPreset(domain: AbmlDomain, preset: AbmlPreset): boolean {
-  return domain.commentGroups.some((group) => group.some(({ key, value }) => key === 'NOTE' && managedParts(value)?.includes(preset.id)));
+  return domain.commentGroups.some((group) => group.some((comment) => parsePresetNote(comment, domain.type)?.preset.id === preset.id));
 }
 
 export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: boolean): AbmlDomain {
@@ -53,31 +63,36 @@ export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: b
     const ownsFlag = !domain.modifiers.includes(preset.flag);
     const group = [
       ...(preset.term ? [newAbmlComment('MOD', preset.term)] : []),
-      newAbmlComment('NOTE', `${preset.id}; ${tag}${ownsFlag ? 'flag' : 'preset'}`),
+      newAbmlComment('NOTE', `${preset.id}; ${ownsFlag ? flagMarker : presetMarker}`),
     ];
     return { ...domain, modifiers: ownsFlag ? [...domain.modifiers, preset.flag] : domain.modifiers, commentGroups: [...domain.commentGroups, group] };
   }
   let ownsFlag = false;
   const commentGroups = domain.commentGroups.flatMap((group) => {
-    const mark = group.find(({ key, value }) => key === 'NOTE' && managedParts(value)?.includes(preset.id));
-    if (!mark) return [group];
-    const values = managedParts(mark.value) ?? [];
-    if (values.includes(`${tag}flag`)) ownsFlag = true;
-    const residual = values.filter((value) => value !== preset.id && !value.startsWith(tag));
-    const left = group.flatMap((item) => {
-      if (item === mark) return residual.length ? [{ ...item, value: residual.join('; ') }] : [];
-      if (item.key === 'MOD' && item.value === preset.term) return [];
-      return [item];
-    });
-    return left.length ? [left] : [];
+    for (const mark of group) {
+      const managed = parsePresetNote(mark, domain.type);
+      if (managed?.preset.id !== preset.id) continue;
+      ownsFlag ||= managed.ownsFlag;
+      const residual = managed.parts.filter((_, index) => index !== managed.presetIndex && index !== managed.markerIndex).join(';').trim();
+      const mod = group.find((item) => item.key === 'MOD' && item.value === preset.term);
+      const left = group.flatMap((item) => {
+        if (item === mark) return residual ? [{ ...item, value: residual }] : [];
+        return item === mod ? [] : [item];
+      });
+      return left.length ? [left] : [];
+    }
+    return [group];
   });
   if (!ownsFlag) return { ...domain, commentGroups };
-  const remaining = ABML_PRESETS.filter(({ flag, id }) => flag === preset.flag && id !== preset.id);
-  const nextCombined = { ...domain, commentGroups };
-  const another = remaining.find((candidate) => hasAbmlPreset(nextCombined, candidate));
-  if (another) {
-    const transferred = commentGroups.map((group) => group.map((item) => item.key === 'NOTE' && item.value.startsWith(`${another.id}; ${tag}preset`) ? { ...item, value: item.value.replace(`${tag}preset`, `${tag}flag`) } : item));
-    return { ...domain, commentGroups: transferred };
-  }
-  return { ...domain, modifiers: domain.modifiers.filter((flag) => flag !== preset.flag), commentGroups };
+  let retained = false;
+  const transferred = commentGroups.map((group) => group.map((item) => {
+    if (retained) return item;
+    const managed = parsePresetNote(item, domain.type);
+    if (!managed || managed.preset.flag !== preset.flag) return item;
+    retained = true;
+    if (managed.ownsFlag) return item;
+    const parts = managed.parts.map((part, index) => index === managed.markerIndex ? part.replace(presetMarker, flagMarker) : part);
+    return { ...item, value: parts.join(';') };
+  }));
+  return { ...domain, modifiers: retained ? domain.modifiers : domain.modifiers.filter((flag) => flag !== preset.flag), commentGroups: transferred };
 }

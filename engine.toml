@@ -40,7 +40,7 @@ verify = true
 
 [[command]]
 name = "sequence-test"
-run = "python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering apps.sequence_service.test_api"
+run = "sh scripts/test-sequence-service.sh"
 gates = ["commit", "ci"]
 timeout = 60
-files = ["apps/sequence_service/**", "engine.toml"]
+files = ["apps/sequence_service/**", "scripts/test-sequence-service.sh", "engine.toml"]

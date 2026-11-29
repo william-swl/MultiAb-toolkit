@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
 
 const PATHS = {
@@ -31,7 +31,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   </svg>;
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> };
 
 /** Icon-only button. The label is the accessible name and the tooltip. */
 export function IconButton({ icon, label, ...props }: ButtonProps & { icon: IconName; label: string }) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent } from 'react';
 import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS, ABML_PRESETS,
@@ -7,7 +7,7 @@ import {
   setAbmlPair, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, DiagramNode } from '@multiab/core';
-import { assess, loadHistory, pinLayout, record, relaxPins, STORAGE_KEY, travel } from './editor-state';
+import { assess, loadHistory, pinLayout, record, relaxPins, sameSnapshot, STORAGE_KEY, travel } from './editor-state';
 import type { EditorSnapshot, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
 import { LibraryPanel } from './library-panel';
@@ -76,6 +76,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [display, setDisplay] = useState({ Labels: true, Comments: true, Glycans: true });
   const [{ zoom, pan }, setView] = useState({ zoom: 1, pan: ZERO });
   const [panels, setPanels] = useState(loadPanels);
+  const panelId = useId();
+  const [libraryOpened, setLibraryOpened] = useState(false);
   const [tab, setTab] = useState<'source' | 'library'>('source');
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -89,6 +91,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [commentValue, setCommentValue] = useState('');
   const drag = useRef<Drag | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
+  const helpButton = useRef<HTMLButtonElement>(null);
+  const helpClose = useRef<HTMLButtonElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const keyHandler = useRef<(event: KeyboardEvent) => void>(() => undefined);
@@ -137,8 +141,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const automatic = useMemo(() => layoutAbml(displayModel), [displayModel]);
   const frame = useMemo(() => pinLayout(automatic, dragging ? { ...pins, [dragging.key]: dragging.offset } : pins), [automatic, dragging, pins]);
   const active = frame.nodes.find(({ key }) => key === selected);
-  const options = { theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame, ...(selected === undefined ? {} : { selected }) };
-  const svg = renderAbmlSvg(displayModel, options);
+  const options = useMemo(() => ({ theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame, ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, selected]);
+  const svg = useMemo(() => renderAbmlSvg(displayModel, options), [displayModel, options]);
   const canEdit = !hasErrors;
   const effectiveInsert: InsertMode = active ? insertMode : 'chain';
 
@@ -301,6 +305,20 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     select((row[Math.min(active.index, row.length - 1)] ?? row[0])?.key);
   }
 
+  function openTab(next: 'source' | 'library') {
+    if (next === 'library') setLibraryOpened(true);
+    setTab(next);
+  }
+
+  function closeHelp() {
+    setHelpOpen(false);
+    helpButton.current?.focus();
+  }
+
+  useEffect(() => {
+    if (helpOpen) helpClose.current?.focus();
+  }, [helpOpen]);
+
   keyHandler.current = (event) => {
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
@@ -312,12 +330,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
       return;
     }
     if (event.altKey || editable(event.target)) return;
-    if (key === 'escape') { if (helpOpen) setHelpOpen(false); else select(undefined); return; }
-    if (key === '?') { setHelpOpen((open) => !open); return; }
-    if ((key === 'delete' || key === 'backspace') && active && canEdit) { event.preventDefault(); deleteSelected(); return; }
+    if (key === 'escape') { if (helpOpen) closeHelp(); else select(undefined); return; }
+    if (key === '?') { if (helpOpen) closeHelp(); else setHelpOpen(true); return; }
+    const inDiagram = event.target instanceof Element && event.target.closest('.viewport, .chain-list');
+    if ((key === 'delete' || (key === 'backspace' && inDiagram)) && active && canEdit) { event.preventDefault(); deleteSelected(); return; }
     const arrows: Record<string, 'left' | 'right' | 'up' | 'down'> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down' };
     const direction = arrows[key];
-    if (direction && (active || event.target === viewportRef.current)) { event.preventDefault(); move(direction); return; }
+    if (direction && (inDiagram || (active && !(event.target instanceof Element && event.target.closest('button'))))) { event.preventDefault(); move(direction); return; }
     if (event.target instanceof HTMLButtonElement && (key === ' ' || key === 'enter')) return;
     if (key === 'f') fit();
     else if (key === '+' || key === '=') zoomBy(1.25);
@@ -367,7 +386,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
 
   function exportSvg(metadata: boolean) {
     const { selected: _, ...withoutSelection } = options;
-    return renderAbmlSvg(displayModel, { ...withoutSelection, ...(metadata ? { metadata: validText } : {}) });
+    return renderAbmlSvg(displayModel, { ...withoutSelection, theme: 'light', ...(metadata ? { metadata: validText } : {}) });
   }
 
   async function download(format: (typeof FORMATS)[number]) {
@@ -390,9 +409,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     event.preventDefault();
     setDropping(false);
     const file = event.dataTransfer.files[0];
+    const entry = [...event.dataTransfer.items].find(({ kind }) => kind === 'file')?.webkitGetAsEntry?.();
+    if (entry?.isDirectory) { setNotice('Drop an AbML text or SVG file.'); return; }
     if (!file) return;
     if (file.size > 2_000_000) { setNotice('Drop an AbML text or exported SVG under 2 MB.'); return; }
-    const content = await file.text();
+    let content: string;
+    try { content = await file.text(); } catch { setNotice(`Could not read ${file.name}.`); return; }
     if (/\.svg$/i.test(file.name) || content.trimStart().startsWith('<')) {
       const metadata = new DOMParser().parseFromString(content, 'image/svg+xml').querySelector('metadata')?.textContent?.trim();
       if (!metadata) { setNotice('This SVG has no embedded AbML. Export SVG from MultiAb to keep the structure.'); return; }
@@ -405,7 +427,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
   const chosen = active?.domain;
   const errors = current.diagnostics.filter(({ severity }) => severity === 'error').length;
-  const warnings = current.diagnostics.length - errors;
+  const warnings = current.diagnostics.filter(({ severity }) => severity === 'warning').length;
   const chainRoles = new Map(frame.nodes.map(({ chain, role }) => [chain, role]));
   const status = hasErrors ? 'Showing the last valid structure. Fix the highlighted AbML to update it.' : notice || `${summary.chainCount} chains, ${summary.domainCount} domains`;
   const insertHint = !canEdit ? 'Fix the AbML errors to edit the diagram.'
@@ -441,17 +463,26 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
         <IconButton icon="image" label="Copy diagram image" disabled={!displayModel.chains.length} onClick={() => void copyImage()}/>
       </div>
       {batch && <div className="row">
-        <button type="button" onClick={batch.onCancel}>Cancel row edit</button>
+        <button type="button" onClick={() => { if (sameSnapshot(batch.snapshot, history.present) || window.confirm('Discard changes to this row?')) batch.onCancel(); }}>Cancel row edit</button>
         <button type="button" className="primary" onClick={() => batch.onSave(history.present)}>Save row</button>
       </div>}
     </TopBar>
     <main className="workspace">
       {panels.source && <section className="side source-panel" aria-label="AbML source and library">
-        <div className="tabs" role="tablist" aria-label="Source panel">
-          <button type="button" role="tab" aria-selected={tab === 'source'} onClick={() => setTab('source')}>AbML</button>
-          <button type="button" role="tab" aria-selected={tab === 'library'} onClick={() => setTab('library')}>Library</button>
+        <div className="tabs" role="tablist" aria-label="Source panel" onKeyDown={(event) => {
+          const next = event.key === 'Home' ? 'source' : event.key === 'End' ? 'library'
+            : ['ArrowLeft', 'ArrowRight'].includes(event.key) ? (tab === 'source' ? 'library' : 'source') : undefined;
+          if (!next) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openTab(next);
+          event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
+        }}>
+          {(['source', 'library'] as const).map((name) => <button type="button" key={name} role="tab" data-tab={name}
+            id={`${panelId}-${name}-tab`} aria-controls={`${panelId}-${name}-panel`} aria-selected={tab === name}
+            tabIndex={tab === name ? 0 : -1} onClick={() => openTab(name)}>{name === 'source' ? 'AbML' : 'Library'}</button>)}
         </div>
-        <div className="side-body source-body" hidden={tab !== 'source'}>
+        <div className="side-body source-body" role="tabpanel" id={`${panelId}-source-panel`} aria-labelledby={`${panelId}-source-tab`} hidden={tab !== 'source'}>
           <div className="source-head">
             <span className={`source-state ${errors ? 'is-error' : warnings ? 'is-warning' : 'is-ok'}`}>
               <Icon name={errors ? 'error' : warnings ? 'warning' : 'check'}/>
@@ -475,8 +506,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
             </button></li>)}</ul>
             : <p className="hint">Separate domains with <code>-</code> and chains with <code>|</code>. Drop an exported SVG or an AbML text file on the canvas to open it.</p>}
         </div>
-        <div className="side-body" hidden={tab !== 'library'}>
-          <LibraryPanel theme={theme} onPick={(abml, title) => loadText(abml, title)}/>
+        <div className="side-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
+          {libraryOpened && <LibraryPanel theme={theme} active={tab === 'library'} onPick={(abml, title) => loadText(abml, title)}/>}
         </div>
       </section>}
 
@@ -497,7 +528,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
           <div className="row">
             <div className="row" role="group" aria-label="Pinned domains">
               <button type="button" onClick={() => updatePins(relaxPins(automatic, pins))} disabled={!Object.keys(pins).length} title="Move unpinned domains out of the way">Relax</button>
-              <button type="button" onClick={() => { updatePins({}); pendingFit.current = true; }} title="Discard pins and lay the diagram out again">Re-layout</button>
+              <button type="button" onClick={() => { updatePins({}); pendingFit.current = true; if (!Object.keys(pins).length) fit(); }} title="Discard pins and lay the diagram out again">Re-layout</button>
               <button type="button" disabled={!Object.keys(pins).length} onClick={() => updatePins({})}>Release pins</button>
             </div>
             <IconButton icon="panelRight" label={panels.inspector ? 'Hide inspector' : 'Show inspector'} aria-pressed={panels.inspector} onClick={() => setPanels((value) => ({ ...value, inspector: !value.inspector }))}/>
@@ -512,10 +543,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
             if (key) unpin(key);
           }}
           onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true); } }}
-          onDragLeave={() => setDropping(false)} onDrop={(event) => void onDrop(event)}>
+          onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }} onDrop={(event) => void onDrop(event)}>
           {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={{ __html: svg }}/>
             : <div className="empty"><h2>Start a structure</h2><p>Pick a domain type below to begin a chain, or start from one of 56 formats in the library.</p>
-              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setPanels((value) => ({ ...value, source: true })); setTab('library'); }}>Open the library</button></div>}
+              <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setPanels((value) => ({ ...value, source: true })); openTab('library'); }}>Open the library</button></div>}
           {dropping && <div className="drop-hint">Drop to open this AbML</div>}
         </div>
         <div className="dock" aria-label="Add domains">
@@ -534,9 +565,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
         </div>
         <footer className="status-bar">
           <p role="status" data-tone={hasErrors ? 'error' : undefined}>{status}</p>
-          <IconButton icon="help" label="Keyboard shortcuts" aria-expanded={helpOpen} onClick={() => setHelpOpen((open) => !open)}/>
-          {helpOpen && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts">
-            <header><h3>Keyboard shortcuts</h3><IconButton icon="close" label="Close shortcuts" onClick={() => setHelpOpen(false)}/></header>
+          <IconButton ref={helpButton} icon="help" label="Keyboard shortcuts" aria-expanded={helpOpen} aria-controls={helpOpen ? `${panelId}-shortcuts` : undefined} onClick={() => helpOpen ? closeHelp() : setHelpOpen(true)}/>
+          {helpOpen && <div className="shortcuts" id={`${panelId}-shortcuts`} role="dialog" aria-label="Keyboard shortcuts">
+            <header><h3>Keyboard shortcuts</h3><IconButton ref={helpClose} icon="close" label="Close shortcuts" onClick={closeHelp}/></header>
             <dl>{SHORTCUTS.map(([keys, action]) => <div key={action}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
           </div>}
         </footer>
@@ -611,10 +642,11 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
             <div><dt>Chains</dt><dd>{summary.chainCount}</dd></div>
             <div><dt>Domains</dt><dd>{summary.domainCount}</dd></div>
             <div><dt>Binding sites</dt><dd>{summary.bindingSites.length}</dd></div>
-            <div><dt>Valency</dt><dd>{summary.valency ?? 'Unresolved'}</dd></div>
+            <div><dt>{summary.inferredBindingSiteCount ? 'Inferred valency' : 'Valency'}</dt><dd>{summary.valency ?? 'Unresolved'}</dd></div>
             <div><dt>Disulfides</dt><dd>{summary.disulfideCount}</dd></div>
             <div><dt>Conjugation sites</dt><dd>{summary.payloadSites}</dd></div>
           </dl>
+          {summary.inferredBindingSiteCount > 0 && <p className="hint">{summary.inferredBindingSiteCount} sites inferred from shared light chains. Review physical chain copy counts.</p>}
           <div className="row wrap">
             <button type="button" disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => autoPairAbml(numberAbmlForEditing(molecule)))} title="Pair complementary domains automatically">Auto-pair</button>
             <button type="button" className="toggle" aria-pressed={displayModel.adc} disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => ({ ...molecule, adc: !molecule.adc }))} title="Mark the molecule as a non-specific ADC">ADC</button>

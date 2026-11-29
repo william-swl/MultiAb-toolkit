@@ -12,6 +12,9 @@
     "build": "tsc -p packages/core/tsconfig.build.json && npm run build --workspace @multiab/web",
     "multiab": "node bin/multiab.mjs"
   },
+  "dependencies": {
+    "read-excel-file": "9.3.20"
+  },
   "devDependencies": {
     "typescript": "5.9.3",
     "vitest": "4.1.12"

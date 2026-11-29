@@ -19,7 +19,7 @@ const dark = { surface: '#1a1a19', text: '#f0efec', muted: '#c3c2b7', frame: '#4
 const tcr = new Set(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
 
 function xml(value: string): string {
-  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '�')
+  return value.toWellFormed().replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '�')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 }
 
@@ -67,7 +67,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const details = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`, ...visibleAbmlComments(domain).map(({ key, value }) => `${key}: ${value}`)].filter(Boolean).join(' · ');
     const dash = split === undefined ? '' : ' stroke-dasharray="6 3"';
     const stroke = `fill="${theme.fill}" stroke="${outline}" stroke-width="${options.selected === node.key ? 4 : 2}"${dash}`;
-    svg.push(`<g data-node="${node.key}"><title>${xml(details)}</title>`);
+    svg.push(`<g data-node="${xml(node.key)}"><title>${xml(details)}</title>`);
     if (type === 'L') {
       svg.push(`<path d="M${cx},${y} q-14,${h / 4} 0,${h / 2} t0,${h / 2}" fill="none" stroke="${outline}" stroke-width="2"/>`);
     } else if (type === 'H') {
@@ -87,8 +87,9 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
       const presets = ABML_PRESETS.filter((item) => item.domain === type && item.term && hasAbmlPreset(domain, item)).map(({ name }) => name);
       const detail = `${specificity === undefined ? presets.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`}${modifiers.includes('+') ? ' +' : modifiers.includes('_') ? ' −' : ''}`;
-      svg.push(`<text x="${cx}" y="${cy + (detail ? 0 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${theme.text}">${xml(short)}</text>`);
-      if (detail) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${theme.muted}">${xml(detail)}</text>`);
+      const inlineDetail = type === 'H' ? '' : detail;
+      svg.push(`<text x="${cx}" y="${cy + (inlineDetail ? 0 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${theme.text}">${xml(short)}</text>`);
+      if (inlineDetail) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${theme.muted}">${xml(detail)}</text>`);
     }
     if (modifiers.includes('^')) svg.push(`<circle cx="${x + w - 7}" cy="${y + 7}" r="4" fill="${outline}"><title>Specific conjugation site</title></circle>`);
     if (glycan && type === 'CH2' && !modifiers.includes('!')) {

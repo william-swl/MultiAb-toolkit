@@ -32,8 +32,18 @@ export function loadHistory(): History {
   }
 }
 
+export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
+  if (left.text !== right.text || left.validText !== right.validText) return false;
+  if (left.pins === right.pins) return true;
+  const entries = Object.entries(left.pins);
+  return entries.length === Object.keys(right.pins).length && entries.every(([key, offset]) => {
+    const other = right.pins[key];
+    return other?.x === offset.x && other.y === offset.y;
+  });
+}
+
 export function record(history: History, present: EditorSnapshot, merge = false): History {
-  if (history.present.text === present.text && history.present.pins === present.pins) return history;
+  if (sameSnapshot(history.present, present)) return history;
   if (merge && history.past.length && !history.future.length) return { ...history, present };
   return { past: [...history.past.slice(-79), history.present], present, future: [] };
 }

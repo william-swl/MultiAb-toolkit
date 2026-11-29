@@ -123,5 +123,15 @@ describe('parser recovery and syntax boundaries', () => {
     expect(invalid([note, { ...note, value: 'second' }])).toContain('multiple-notes');
     expect(invalid([{ ...mod, value: 'A,B' }])).toContain('reserved-comment-character');
     expect(invalid([{ ...note, value: 'a]b' }])).toContain('reserved-comment-character');
+    for (const numbering of ['preserve', 'sequential'] as const) {
+      const broken = [
+        { ...molecule, chains: [], adc: true },
+        { ...molecule, sequences: [{ kind: 'ASEQ' as const, id: 1, value: '', span: domain.span }] },
+        ...[[[]], [[note, note]], [[{ ...mod, value: 'A,B' }]]].map((commentGroups) => ({
+          ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups }] }],
+        })),
+      ];
+      for (const input of broken) expect(() => serializeAbml(input, { numbering })).toThrow(/invalid AbML/);
+    }
   });
 });

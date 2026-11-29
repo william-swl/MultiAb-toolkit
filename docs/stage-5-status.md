@@ -1,10 +1,10 @@
 # 阶段 5：序列注释服务状态
 
-**阶段 5 完整验收仍待完成。** 新全链真值集冻结了 3 个分子的 8 条不同成熟链。首次独立评估完整匹配 **5/8 条链、1/3 个分子**。针对差异修正后，同一冻结集的回归成绩为 **6/8 条链、2/3 个分子**。原专利诊断集和原专利回归集分别保持 **7/7** 和 **8/9** 条链。[公开真值评估](stage-5-patent-benchmark.md#首组冻结全链真值集v1)
+**阶段 5 完整验收仍待完成。** 两轮识别规则修订后，既有 v2 冻结集严格域顺序匹配 **69/74 条链、31/33 个分子**，v1 保持 **8/8 条链、3/3 个分子**。两套数据均已用于规则回归。新冻结队列、复杂链间配对和公开拆分域阳性的验收仍待完成。[本轮识别规则回归](stage-5-patent-benchmark.md#本轮识别规则回归)
 
 ## 使用已配置的服务
 
-服务使用 `apps/sequence_service/requirements.txt` 中的 FastAPI 和 Uvicorn，并要求本机有 HMMER 和预先用 `hmmpress` 处理的域模型库。`MULTIAB_HMM_DATABASE` 指向模型库，`MULTIAB_HMM_PROFILES` 指向 HMM 名称到 AbML 域类型的 JSON 对照表。仓库不打包模型权重、私有序列或公开参考数据副本。可用 `MULTIAB_HMMSCAN` 指定可执行程序，`MULTIAB_WEB_ORIGINS` 限制浏览器来源。`GET /healthz` 检查执行文件和已压制索引文件，失败返回 503。扫描失败的日志记录操作和异常类型。
+服务使用 `apps/sequence_service/requirements.txt` 中的 FastAPI 和 Uvicorn，并要求本机有 HMMER 和预先用 `hmmpress` 处理的域模型库。`MULTIAB_HMM_DATABASE` 指向模型库，`MULTIAB_HMM_PROFILES` 指向 HMM 名称到 AbML 域类型的 JSON 对照表。仓库不打包模型权重、私有序列或公开参考数据副本。可用 `MULTIAB_HMMSCAN` 指定可执行程序，`MULTIAB_WEB_ORIGINS` 限制浏览器来源。`GET /healthz` 检查执行文件和已压制索引文件，失败返回 503。扫描失败的日志记录操作和异常类型。注释请求体最多 2,004,096 字节，每进程最多并行两次扫描。服务繁忙时返回 503 和 `Retry-After`，单次请求的初扫和补扫共用 60 秒预算。
 
 从项目根目录运行（假定环境已安装要求中的依赖）：
 
@@ -12,7 +12,7 @@
 python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 ```
 
-浏览器 **Batch → Import existing sequences** 接受多链 FASTA（一文件一分子）或 UTF-8 CSV (`ID,Chain,Sequence`)。点击 **Send for annotation** 才会将文件内容发送到配置的服务。复核返回的待确认项后，点击 **Use annotation results** 将 AbML 加入批量预览。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。链首最多 2 个残基若被高置信度可变域的包络覆盖，则并入该域。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
+浏览器 **Batch → Or start from sequences** 接受多链 FASTA（一文件一分子）或 UTF-8 CSV (`ID,Chain,Sequence`)。点击 **Send for annotation** 才会将文件内容发送到配置的服务。复核返回的待确认项后，点击 **Use annotation results** 将 AbML 加入批量预览。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。链首最多 2 个残基若被高置信度可变域的包络覆盖，则并入该域。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
 
 常规臂和 CH1/CL 互换臂在各有一条互补链时返回 `fab_pair_candidates`。`fc_pair_candidates` 要求两条链各有一个高置信度的末端 CH2–CH3，并且 EU 映射在所有近似亚类参考下都支持唯一的一对互补 KIH 或 cFAE 签名。`common_light_pair_candidates` 接受恰有两条不同 VH 序列的常规 IgG 重链和一条高置信度 VL–CL 链的输入。高置信度且无竞争的 Fab、Fc、公共轻链和链内 scFv 关系写成双向 AbML 引用，并在浏览器保留待确认提示。复核时按实际物理拷贝数解释，与构型一致的互补结构域序列用于分配特异性字母。
 

@@ -189,19 +189,20 @@ HINGE_POSITIONS = {
 }
 
 
-def annotate_hinge_eu(query, start, accession, reference):
+def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):
     positions = HINGE_POSITIONS.get(accession)
     if positions is None:
         return None
-    # Hinge recognition already verified an equal-length or reference suffix match.
+    # Use the offsets established when the hinge was recognized.
     residues = []
     substitutions = []
-    for i, (position, expected, observed) in enumerate(zip(positions[:len(reference)][-len(query):], reference[-len(query):], query), start):
+    aligned = zip(positions[reference_offset:], reference[reference_offset:], query[query_offset:])
+    for i, (position, expected, observed) in enumerate(aligned, start + query_offset):
         residues.append(dict(chain_position=i, eu=position))
         if expected != observed and observed in AMINO_ACIDS:
             substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
                                       name=f'{expected}{position}{observed}'))
-    return dict(reference=accession, residues=residues, unnumbered=0, substitutions=substitutions, deletions=[], presets=[])
+    return dict(reference=accession, residues=residues, unnumbered=len(query) - len(residues), substitutions=substitutions, deletions=[], presets=[])
 
 
 def preset_comments(kind, eu):

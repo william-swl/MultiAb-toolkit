@@ -105,6 +105,28 @@ class EuNumberingTests(unittest.TestCase):
         self.assertIn('[MOD:STABILIZATION, NOTE:S228P;', result['abml'])
         self.assertEqual(hinge['eu']['substitutions'][0]['chain_position'], 14)
 
+    def test_numbering_uses_supported_hinge_offset(self):
+        hinge = 'EPKSCDKTHTCPPCPA'
+        constant = ('ACDEFGHIKLMNPQRSTVWY' * 6)[:110]
+        model = 'P01857_CH2'
+        for query, chain_start, eu_start, unnumbered in (
+            ('A' + hinge, 6, 216, 1),
+            (hinge[2:], 5, 218, 0),
+        ):
+            with self.subTest(query=query):
+                boundary = 4 + len(query)
+                sequence = 'ACDE' + query + constant
+                hits = [Hit('CH1', 0, 4, 50, 1e-20, 'left', 1),
+                        Hit('CH2', boundary, len(sequence), 50, 1e-20, model, 1, model_span=(0, 110))]
+                result, = annotate([Chain('m', 'test', sequence)], [hits], {model: constant})
+                region = result['chains'][0]['domains'][1]
+                self.assertEqual(region['type'], 'H')
+                eu = region['eu']
+                self.assertEqual(eu['residues'][0], dict(chain_position=chain_start, eu=eu_start))
+                self.assertEqual(eu['residues'][-1], dict(chain_position=boundary, eu=231))
+                self.assertEqual(eu['unnumbered'], unnumbered)
+                self.assertEqual(eu['substitutions'], [])
+
     def test_reference_file_must_match_hmm_and_profile_types(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / 'mock.hmm'

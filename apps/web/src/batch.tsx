@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
+import { MAX_BATCH_BYTES } from '@multiab/core';
 import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
@@ -34,9 +35,23 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   const [editing, setEditing] = useState<BatchResult>();
   const [complete, setComplete] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [workerFailed, setWorkerFailed] = useState(false);
 
   useEffect(() => {
-    const instance = new Worker(new URL('./batch-worker.ts', import.meta.url), { type: 'module' });
+    function onFailure() {
+      worker.current?.terminate();
+      worker.current = null;
+      setWorkerFailed(true);
+      setError('The batch worker stopped. Reload the page to try again.');
+      setBusy('');
+    }
+    let instance: Worker;
+    try {
+      instance = new Worker(new URL('./batch-worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      onFailure();
+      return;
+    }
     worker.current = instance;
     instance.onmessage = ({ data }: MessageEvent<BatchReply>) => {
       switch (data.kind) {
@@ -52,7 +67,8 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
           break;
       }
     };
-    instance.onerror = () => { setError('The batch worker stopped. Reload and try again.'); setBusy(''); };
+    instance.onerror = onFailure;
+    instance.onmessageerror = onFailure;
     return () => { instance.terminate(); worker.current = null; };
   }, []);
 
@@ -60,10 +76,23 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     if (busy === 'Rendered') { setComplete(true); setBusy(''); }
   }, [busy]);
 
+  useEffect(() => {
+    if (!table && !busy && !editing && !rows.length) return;
+    const confirmUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', confirmUnload);
+    return () => window.removeEventListener('beforeunload', confirmUnload);
+  }, [table, busy, editing, rows.length]);
+
   function run(task: string, request: BatchRequest) {
-    setBusy(task);
-    setError('');
-    worker.current?.postMessage(request);
+    const instance = worker.current;
+    if (!instance) return;
+    try {
+      instance.postMessage(request);
+      setBusy(task);
+      setError('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not start batch processing.');
+    }
   }
 
   function resetRows() {
@@ -75,6 +104,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   }
 
   function load(file: File) {
+    if (file.size > MAX_BATCH_BYTES) { setError('Choose a table file no larger than 10 MB.'); return; }
     setFilename(file.name);
     setTable(undefined);
     resetRows();
@@ -85,7 +115,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     event.preventDefault();
     setDropping(false);
     const file = event.dataTransfer.files[0];
-    if (!file || busy) return;
+    if (!file || busy || workerFailed) return;
     if (!/\.(csv|tsv|tab|xlsx)$/i.test(file.name)) { setError('Drop a CSV, TSV or XLSX file.'); return; }
     load(file);
   }
@@ -117,23 +147,29 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     finally { setBusy(''); setProgress(''); }
   }
 
+  const counts = { all: rows.length, pass: 0, warning: 0, error: 0 };
+  for (const row of rows) counts[row.status]++;
+  const visible = filter === 'all' ? rows : rows.filter(({ status }) => status === filter);
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const activePage = Math.min(page, pageCount - 1);
+  useEffect(() => {
+    if (page !== activePage) setPage(activePage);
+  }, [page, activePage]);
+
   if (editing) return <Editor key={editing.index} theme={theme} onToggleTheme={onToggleTheme} batch={{
     id: editing.id,
     snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {} },
     onCancel: () => setEditing(undefined),
     onSave: (snapshot) => {
+      if (!worker.current) { setEditing(undefined); return; }
       setDrafts((prior) => ({ ...prior, [editing.index]: snapshot }));
       setEditing(undefined);
       run('Saving row', { kind: 'edit', row: { index: editing.index, id: editing.id, original: editing.original, source: snapshot.text }, pins: snapshot.pins });
     },
   }} />;
 
-  const counts = { all: rows.length, pass: 0, warning: 0, error: 0 };
-  for (const row of rows) counts[row.status]++;
-  const visible = filter === 'all' ? rows : rows.filter(({ status }) => status === filter);
-  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const validMapping = mapping.id >= 0 && mapping.abml >= 0 && mapping.id !== mapping.abml;
-  const state = busy || (complete ? 'Rendered' : filename ? 'Imported' : 'No table loaded');
+  const state = (workerFailed && 'Worker unavailable') || busy || (complete ? 'Rendered' : filename ? 'Imported' : 'No table loaded');
   const step = complete ? 3 : table ? 2 : 1;
 
   return <div className="app batch-app" data-theme={theme}>
@@ -142,16 +178,16 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
       <section className="batch-setup" aria-label="Batch setup">
         <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
           <h2><span className="step-number">1</span>Load a table</h2>
-          <label className="dropzone" data-dropping={dropping || undefined} data-disabled={busy ? true : undefined}
+          <label className="dropzone" data-dropping={dropping || undefined} data-disabled={busy || workerFailed ? true : undefined}
             onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true); } }}
-            onDragLeave={() => setDropping(false)} onDrop={onDrop}>
-            <input type="file" aria-label="Table file" accept={TABLE_TYPES} disabled={!!busy} onChange={(event) => {
+            onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }} onDrop={onDrop}>
+            <input type="file" aria-label="Table file" accept={TABLE_TYPES} disabled={!!busy || workerFailed} onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               if (file) load(file);
               event.currentTarget.value = '';
             }} />
             <Icon name="upload" size={22}/>
-            {filename ? <span><strong>{filename}</strong>{table ? `${table.rows.length} rows, ${table.headers.length} columns` : 'Reading…'}</span>
+            {filename ? <span><strong>{filename}</strong>{table ? `${table.rows.length} rows, ${table.headers.length} columns` : busy ? 'Reading…' : 'Table unavailable'}</span>
               : <span><strong>Drop a CSV, TSV or XLSX file</strong>or click to choose one. Data stays in this browser.</span>}
           </label>
         </div>
@@ -159,14 +195,14 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
           <h2><span className="step-number">2</span>Choose columns</h2>
           <div className="mapping">
             {(['id', 'abml'] as const).map((field) => <label key={field} className="field stacked">{field === 'id' ? 'ID column' : 'AbML column'}
-              <select disabled={!!busy || !table} value={mapping[field]} onChange={(event) => {
+              <select disabled={!!busy || workerFailed || !table} value={mapping[field]} onChange={(event) => {
                 setMapping({ ...mapping, [field]: Number(event.target.value) });
                 resetRows();
               }}><option value={-1}>Choose a column</option>{table?.headers.map((header, index) => <option key={index} value={index}>{header || `Column ${index + 1}`}</option>)}</select></label>)}
           </div>
-          <button type="button" className="primary" disabled={!table || !validMapping || !!busy || complete} onClick={() => { if (table) { resetRows(); run('Rendering', { kind: 'render', table, mapping }); } }}>Render rows</button>
+          <button type="button" className="primary" disabled={!table || !validMapping || !!busy || workerFailed || complete} onClick={() => { if (table) { resetRows(); run('Rendering', { kind: 'render', table, mapping }); } }}>Render rows</button>
         </div>
-        <SequenceImport disabled={!!busy} onImport={(nextTable, nextFilename) => {
+        <SequenceImport disabled={!!busy || workerFailed} onImport={(nextTable, nextFilename) => {
           resetRows();
           setError('');
           setTable(nextTable);
@@ -183,7 +219,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
           </div>
           {complete && <div className="row wrap" role="group" aria-label="Batch exports">
             <button type="button" className="primary" disabled={!!busy} onClick={() => void downloadPdf()}>Download batch PDF</button>
-            <button type="button" disabled={!!busy} onClick={() => run('Preparing CSV', { kind: 'export', format: 'csv' })}>Results CSV</button>
+            <button type="button" disabled={!!busy || workerFailed} onClick={() => run('Preparing CSV', { kind: 'export', format: 'csv' })}>Results CSV</button>
             {(['svg', 'png'] as const).map((format) => <button type="button" key={format} disabled={!!busy || !rows.some(({ svg }) => svg)} onClick={() => void archive(format)}>{format.toUpperCase()} ZIP</button>)}
           </div>}
         </header>
@@ -195,18 +231,18 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
           </div>
           <div className="batch-table"><table>
             <thead><tr><th scope="col">Row</th><th scope="col">ID</th><th scope="col">Structure</th><th scope="col">Status</th><th scope="col">Diagnostics</th></tr></thead>
-            <tbody>{visible.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row) => <tr key={row.index}>
+            <tbody>{visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map((row) => <tr key={row.index}>
               <td className="numeric">{row.index + 1}</td>
-              <th scope="row"><button type="button" className="link" disabled={!complete || !!busy} title="Open this row in the editor" onClick={() => setEditing(row)}>{row.id}</button></th>
+              <th scope="row"><button type="button" className="link" disabled={!complete || !!busy || workerFailed} title="Open this row in the editor" onClick={() => setEditing(row)}>{row.id}</button></th>
               <td className="batch-thumb">{row.svg ? <img alt="Structure thumbnail" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`} /> : <span className="hint">No diagram</span>}</td>
               <td className={`batch-${row.status}`}><span className="status-pill"><Icon name={STATUS[row.status].icon}/>{STATUS[row.status].label}</span></td>
               <td className="diagnostic-text">{row.messages.join('; ') || '—'}</td>
             </tr>)}</tbody>
           </table></div>
           <nav className="row batch-pages" aria-label="Batch pages">
-            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
-            <span>Page {page + 1} of {pageCount}</span>
-            <button type="button" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>Next</button>
+            <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous</button>
+            <span>Page {activePage + 1} of {pageCount}</span>
+            <button type="button" disabled={activePage + 1 >= pageCount} onClick={() => setPage(activePage + 1)}>Next</button>
           </nav>
         </> : <div className="results-empty">
           <p>{table ? 'Choose the ID and AbML columns, then render the rows.' : 'Rendered rows appear here with a thumbnail and any diagnostics. Click an ID to open that row in the editor.'}</p>

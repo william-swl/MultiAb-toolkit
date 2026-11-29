@@ -1,15 +1,14 @@
+import asyncio
 import logging
 import unittest
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-HAS_FASTAPI = find_spec('fastapi') is not None
-if HAS_FASTAPI:
-    from fastapi import HTTPException
+from fastapi import HTTPException
+from pydantic import ValidationError
 
-    from . import api
+from . import api
 
 
 class FakeScanner:
@@ -22,7 +21,6 @@ class FakeScanner:
         return [[] for _ in chains]
 
 
-@unittest.skipUnless(HAS_FASTAPI, 'FastAPI is not installed')
 class ServiceContractTests(unittest.TestCase):
     def test_ready_requires_executable_and_nonempty_pressed_indexes(self):
         with TemporaryDirectory() as folder:
@@ -71,6 +69,47 @@ class ServiceContractTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 api.run_annotation(request)
         self.assertEqual(caught.exception.status_code, 422)
+
+    def test_annotation_limits_queued_scans_and_unknown_fields(self):
+        with self.assertRaises(ValidationError):
+            api.AnnotationRequest(text='>heavy\nACDE', format='fasta', extra='unknown')
+        request = api.AnnotationRequest(text='>heavy\nACDE', format='fasta')
+        with mock.patch.object(api, 'scan_slots') as slots:
+            slots.acquire.return_value = False
+            with self.assertRaises(HTTPException) as caught:
+                api.run_annotation(request)
+            self.assertEqual(caught.exception.status_code, 503)
+            self.assertEqual(caught.exception.headers, {'Retry-After': '2'})
+            slots.release.assert_not_called()
+
+    def test_request_limit_counts_streamed_bytes_before_calling_the_app(self):
+        async def run(parts):
+            stream = iter(parts)
+            scope = {'type': 'http', 'method': 'POST', 'path': '/v1/annotate'}
+            forwarded = []
+            sent = []
+
+            async def receive():
+                return next(stream)
+
+            async def send(message):
+                sent.append(message)
+
+            async def downstream(scope, receive, send):
+                forwarded.append(await receive())
+
+            await api.AnnotationBodyLimit(downstream)(scope, receive, send)
+            return forwarded, sent
+
+        part = {'type': 'http.request', 'body': b'abc', 'more_body': True}
+        end = {'type': 'http.request', 'body': b'de', 'more_body': False}
+        with mock.patch.object(api, 'MAX_BODY_BYTES', 5):
+            forwarded, sent = asyncio.run(run([part, end]))
+            self.assertEqual(forwarded, [{'type': 'http.request', 'body': b'abcde', 'more_body': False}])
+            self.assertEqual(sent, [])
+            forwarded, sent = asyncio.run(run([part, part]))
+            self.assertEqual(forwarded, [])
+            self.assertEqual(sent[0]['status'], 413)
 
     def test_cors_allows_only_configured_local_origins_and_read_methods(self):
         options = next(layer.kwargs for layer in api.app.user_middleware if layer.cls.__name__ == 'CORSMiddleware')

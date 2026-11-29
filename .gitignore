@@ -4,6 +4,7 @@ dist/
 coverage/
 *.tsbuildinfo
 .venv/
+.ruff_cache/
 __pycache__/
 *.py[cod]
 .env

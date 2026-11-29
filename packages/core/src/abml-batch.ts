@@ -5,6 +5,9 @@ import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
 import type { DiagramRenderOptions } from './abml-svg.js';
 
+export const MAX_BATCH_BYTES = 10_000_000;
+export const MAX_BATCH_ROWS = 5_000;
+
 export interface BatchTable { headers: string[]; rows: string[][] }
 export interface BatchMapping { id: number; abml: number }
 export interface BatchInput { index: number; id: string; source: string; original: string }
@@ -14,6 +17,21 @@ export interface BatchResult extends BatchInput {
   normalized?: string;
   svg?: string;
   summary?: ReturnType<typeof summarizeAbml>;
+}
+
+export function checkBatchTable(table: BatchTable): BatchTable {
+  if (!table.headers.length || !table.rows.length) throw new Error('Include a header and at least one data row.');
+  if (table.rows.length > MAX_BATCH_ROWS) throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} data rows.`);
+  return table;
+}
+
+export function batchTableFromSheet(sheet: readonly (readonly unknown[])[]): BatchTable {
+  const [headers = [], ...rows] = sheet;
+  const cellText = (value: unknown) => value == null ? '' : value instanceof Date ? value.toISOString() : String(value);
+  return checkBatchTable({
+    headers: headers.map((value) => cellText(value).trim()),
+    rows: rows.filter((row) => row.some((value) => value != null)).map((row) => row.map(cellText)),
+  });
 }
 
 export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable {
@@ -30,7 +48,10 @@ export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable
   }
   function nextRow() {
     nextField();
-    if (row.length > 1 || row[0]?.trim()) rows.push(row);
+    if (row.length > 1 || row[0]?.trim()) {
+      if (rows.length > MAX_BATCH_ROWS) throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} data rows.`);
+      rows.push(row);
+    }
     row = [];
   }
   for (let i = 0; i < input.length; i++) {
@@ -49,9 +70,8 @@ export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable
   }
   if (quoted) throw new Error(`Unclosed quoted field in tabular record ${rows.length + 1}.`);
   nextRow();
-  const [headers, ...data] = rows;
-  if (!headers?.length || !data.length) throw new Error('Include a header and at least one data row.');
-  return { headers: headers.map((header) => header.trim()), rows: data };
+  const [headers = [], ...data] = rows;
+  return checkBatchTable({ headers: headers.map((header) => header.trim()), rows: data });
 }
 
 export function inferBatchMapping({ headers }: BatchTable): BatchMapping {
@@ -60,6 +80,7 @@ export function inferBatchMapping({ headers }: BatchTable): BatchMapping {
 }
 
 export function batchInputs(table: BatchTable, mapping: BatchMapping): BatchInput[] {
+  checkBatchTable(table);
   if ([mapping.id, mapping.abml].some((index) => !Number.isInteger(index) || index < 0 || index >= table.headers.length) || mapping.id === mapping.abml) {
     throw new Error('Choose distinct ID and AbML columns.');
   }
@@ -76,7 +97,8 @@ export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages };
-    return { ...input, status: messages.length ? 'warning' : 'pass', messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
+    const status = issues.some(({ severity }) => severity === 'warning') ? 'warning' : 'pass';
+    return { ...input, status, messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
   } catch (error) {
     return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };
   }
@@ -92,6 +114,9 @@ export function batchSummaryFields(summary?: BatchResult['summary']) {
   return [
     ['Domain parts', summary?.domainPartCount],
     ['Resolved binding sites', summary?.bindingSites.length],
+    ['Inferred binding sites', summary?.inferredBindingSiteCount],
+    ['Common-light copy review', summary && summary.commonLightReviews.map(({ lightDomain, heavyDomains }) =>
+      `VL ${lightDomain.id} referenced by VH ${heavyDomains.map(({ id }) => id).join(', ')}; confirm physical copies`).join(' | ')],
     ['Unresolved variable domains', summary?.unresolvedVariableDomains.length],
     ['Specificity valency', summary && Object.entries(summary.specificityValency).sort(([left], [right]) => left.localeCompare(right, 'en')).map(([label, count]) => `${label}=${count}`).join(', ')],
     ['Binding targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],

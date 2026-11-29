@@ -1,4 +1,10 @@
+import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDiagnostic, AbmlDomain, AbmlMolecule, AbmlSpan } from './abml-model.js';
+
+const domainTypes = new Set<string>([...ABML_DOMAIN_TYPES, 'CH5']);
+const commentKeys = new Set<string>([...ABML_COMMENT_KEYS, 'CLASS']);
+const modifiersAllowed = new Set<string>(ABML_MODIFIERS);
+const integer = (value: number, min: number) => Number.isSafeInteger(value) && value >= min;
 
 const modTerms = new Set([
   'ENHANCEFCRN', 'ENHANCEADCC', 'STRANDEXCHANGE', 'DISULPHIDE', 'DISULFIDE',
@@ -9,8 +15,47 @@ const modTerms = new Set([
 const extraTypes = new Set(['ZIPPER', 'FUSION', 'OTHER']);
 const chemicalTypes = new Set(['OPDM', 'SPDP', 'SMCC', 'OTHER']);
 
-export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
+// Preserve mode also supports syntax examples that reference domains outside the snippet.
+export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
   const diagnostics: AbmlDiagnostic[] = [];
+  const report = (code: string, message: string, span: AbmlSpan) => {
+    diagnostics.push({ code, message, span, severity: 'error' });
+  };
+  if (molecule.adc && !molecule.chains.length) report('invalid-adc', '[ADC] must follow a nonempty molecule', { start: 0, end: 0 });
+  for (const entry of molecule.chains) {
+    if (!entry.domains.length) report('empty-chain', 'A chain must contain a domain', entry.span);
+    for (const domain of entry.domains) {
+      const { id, split, type, span, modifiers, partners, disulfides } = domain;
+      if (!domainTypes.has(type)) report('unknown-domain', `Unknown domain type: ${type}`, span);
+      if (split !== undefined && !integer(split, 1)) report('invalid-split', 'Split index must be a positive safe integer', span);
+      if (id !== undefined && !integer(id, 1)) report('invalid-id', 'Domain ID must be a positive safe integer', span);
+      if (domain.specificity !== undefined && !/^[a-z]+$/i.test(domain.specificity)) report('invalid-specificity', 'Specificity must contain letters only', span);
+      if (modifiers.some((flag) => !modifiersAllowed.has(flag))) report('invalid-modifier', 'Unknown modification symbol', span);
+      if (id === undefined && partners.length) report('unnumbered-partner', 'Domains with partners require an explicit ID', span);
+      if (partners.some((partner) => !integer(partner, 1))) report('invalid-partner', 'Partner IDs must be positive safe integers', span);
+      if (disulfides.some((count) => !integer(count, 0))) report('invalid-disulfide', 'Disulfide counts must be nonnegative safe integers', span);
+      for (const group of domain.commentGroups) {
+        if (!group.length) report('empty-comment-group', 'A comment group must contain an entry', span);
+        const notes = group.filter(({ key }) => key === 'NOTE').length;
+        if (notes > 1) report('multiple-notes', 'A comment group can contain only one NOTE', group[0]?.span ?? span);
+        for (const comment of group) {
+          if (!commentKeys.has(comment.key)) report('unknown-comment-key', `Unknown comment keyword: ${comment.key}`, comment.span);
+          const reserved = comment.key === 'NOTE' ? /]/ : /[,\]]/;
+          if (reserved.test(comment.value)) report('reserved-comment-character', `${comment.key} cannot contain ${comment.key === 'NOTE' ? ']' : ', or ]'}`, comment.span);
+        }
+      }
+    }
+  }
+  for (const sequence of molecule.sequences) {
+    if (sequence.kind !== 'ASEQ' && sequence.kind !== 'DSEQ') report('invalid-sequence-kind', 'Expected ASEQ or DSEQ', sequence.span);
+    if (!/^[a-z]+$/i.test(sequence.value)) report('invalid-sequence', 'Sequence must contain letters only', sequence.span);
+    if (!integer(sequence.id, 1)) report('invalid-sequence-id', 'Sequence ID must be a positive safe integer', sequence.span);
+  }
+  return diagnostics;
+}
+
+export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
+  const diagnostics = validateAbmlSyntax(molecule);
   const report = (code: string, message: string, span: AbmlSpan, severity: AbmlDiagnostic['severity'] = 'error') => {
     diagnostics.push({ code, message, span, severity });
   };
@@ -64,14 +109,6 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
           const prior = bonds.get(pair);
           if (prior === undefined) bonds.set(pair, count);
           else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');
-        }
-      }
-      for (const group of domain.commentGroups) {
-        const notes = group.filter(({ key }) => key === 'NOTE').length;
-        if (notes > 1) report('multiple-notes', 'A comment group can contain only one NOTE', group[0]?.span ?? span);
-        for (const comment of group) {
-          const reserved = comment.key === 'NOTE' ? /]/ : /[,\]]/;
-          if (reserved.test(comment.value)) report('reserved-comment-character', `${comment.key} cannot contain ${comment.key === 'NOTE' ? ']' : ', or ]'}`, comment.span);
         }
       }
       for (const comment of domain.commentGroups.flat()) {

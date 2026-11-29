@@ -26,13 +26,17 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`), `upload ${name}`);
   const status = () => evaluate("document.querySelector('.batch-main [role=status]')?.textContent");
   const download = async (name) => {
-    try { return await until(() => readFile(join(directory, name)), name); }
+    try { return await until(async () => { const bytes = await readFile(join(directory, name)); return bytes.length ? bytes : false; }, name); }
     catch (error) {
       const state = await evaluate(`({error: document.querySelector('[role=alert]')?.textContent, status: document.querySelector('[role=status]')?.textContent})`);
       throw new Error(`${name}: ${JSON.stringify(state)}`, { cause: error });
     }
   };
 
+  await until(() => evaluate("location.href !== 'about:blank' && !!document.querySelector('.editor-app')"), 'editor ready');
+  await evaluate(`window.Worker = class extends Worker {
+    constructor(...args) { super(...args); window.testBatchWorker = this; }
+  }; true`);
   await click('Batch');
   await click('Dark theme');
   assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app').dataset.theme"), 'dark');
@@ -102,7 +106,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const pdfText = pdf.toString('latin1');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 5);
-  assert.equal([...pdfText.matchAll(/\/Subtype \/Link\b/g)].length, 4);
+  const pageTree = pdfText.match(/\/Type \/Pages\s+\/Kids \[([^\]]+)\]/);
+  assert.ok(pageTree, 'Missing PDF page tree');
+  const pageIds = [...pageTree[1].matchAll(/(\d+) 0 R/g)].map((match) => match[1]);
+  const destinations = [...pdfText.matchAll(/\/Subtype \/Link\b[^\r\n]*\/Dest \[(\d+) 0 R/g)].map((match) => match[1]);
+  assert.deepEqual(destinations, [...pageIds.slice(1, 4), pageIds[2]]);
   assert.match(pdfText, /\/ToUnicode/);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
@@ -168,6 +176,21 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     console.log(`1,000-row PDF downloaded in ${Math.round(performance.now() - startedPdf)} ms (${scalePdf.length} bytes).`);
   }
 
+  await upload('ID,AbML\n' + Array.from({ length: 21 }, (_, i) => `Invalid ${i + 1},BROKEN`).join('\n'), 'filtered.csv');
+  await click('Render rows');
+  await until(() => evaluate("[...document.querySelectorAll('.filters button')].some(button => button.textContent === 'Error21' && !document.querySelector('.batch-main input[aria-label=\"Table file\"]').disabled)"), 'error filter ready');
+  await click('Error21');
+  await click('Next');
+  await click('Invalid 21');
+  await evaluate(`(() => {
+    const source = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(source, 'VHH.a');
+    source.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await click('Save row');
+  await until(() => evaluate("document.querySelector('.batch-pages span')?.textContent === 'Page 1 of 1'"), 'clamped error page');
+  assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 20);
+
   const endpoint = process.env.MULTIAB_SEQUENCE_TEST_URL ? loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL) : null;
   const useHmmFixture = endpoint !== null || process.env.MULTIAB_SEQUENCE_MOCK === '1';
   let fixture = {
@@ -211,6 +234,15 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   }
   await click(fixture.id);
   assert.match(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), /ASEQ\(1\)=ACDE/);
+
+  await click('Cancel row edit');
+  await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");
+  await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('worker stopped')"), 'worker failure shown');
+  assert.equal(await evaluate(`(() => {
+    const batch = document.querySelector('.batch-main');
+    return batch.querySelector('[aria-label="Table file"]').disabled &&
+      [...batch.querySelectorAll('button')].filter((button) => ['Render rows', 'Results CSV', ${JSON.stringify(fixture.id)}].includes(button.textContent)).every((button) => button.disabled);
+  })()`), true);
 
   if (endpoint) console.log('Sequence acceptance passed: real FastAPI/HMMER, CSV/FASTA, 422 responses, CORS, and browser-to-editor import. Synthetic reference data only.');
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);

@@ -19,6 +19,31 @@ describe('AbML summary', () => {
     expect(summarizeAbml(molecule)).toMatchObject({ valency: null, specificityValency: { c: 1 }, unresolvedVariableDomains: [{ type: 'VH' }, { type: 'VH' }, { type: 'VL' }] });
   });
 
+  test('counts reciprocal common-light arms as inferred sites without adding physical copies', () => {
+    const { molecule } = parseAbml('VL(3:2,1)-CL|VH.a(1:3)[ANTI:A]-CH1|VH.b(2:3)[ANTI:B]-CH1|VHH.c');
+    const summary = summarizeAbml(molecule);
+    expect(summary).toMatchObject({ chainCount: 4, domainCount: 7, valency: 3, inferredBindingSiteCount: 2, specificityValency: { a: 1, b: 1, c: 1 }, unresolvedVariableDomains: [] });
+    expect(summary.commonLightReviews).toMatchObject([{ lightDomain: { id: 3 }, heavyDomains: [{ id: 1 }, { id: 2 }] }]);
+    expect(summary.bindingSites.map(({ domains, inference, targets }) => [domains.map(({ id }) => id), inference, targets])).toEqual([
+      [[1, 3], 'common-light', ['A']], [[2, 3], 'common-light', ['B']], [[undefined], null, []],
+    ]);
+  });
+
+  test.each([
+    'VH.a(1:3)|VH.b(2)|VL(3:1,2)',
+    'VH.a(1:3)|VH.b(2:3,4)|VL(3:1,2)|VL(4:2)',
+    'VH.a(1:3)-VL(3:1,2)|VH.b(2:3)',
+    'VA.a(1:3)|VA.b(2:3)|VB(3:1,2)',
+  ])('leaves ambiguous or non-common-light fan-outs unresolved: %s', (source) => {
+    const { molecule } = parseAbml(source);
+    expect(summarizeAbml(molecule)).toMatchObject({ bindingSites: [], valency: null, inferredBindingSiteCount: 0, commonLightReviews: [] });
+  });
+
+  test('does not count a competing heavy arm alongside two qualifying common-light arms', () => {
+    const { molecule } = parseAbml('VH.a(1:4)|VH.b(2:4)|VH.c(3:4,5)|VL(4:1,2,3)|VL(5:3)');
+    expect(summarizeAbml(molecule)).toMatchObject({ valency: null, inferredBindingSiteCount: 2, specificityValency: { a: 1, b: 1 }, unresolvedVariableDomains: [{ id: 3 }, { id: 5 }] });
+  });
+
   test('counts a split coalesced domain once but reports its parts', () => {
     const { molecule } = parseAbml("VHH^'1.a(1)-X-VHH^'2.a(1)");
     expect(summarizeAbml(molecule)).toMatchObject({ domainCount: 2, domainPartCount: 3, valency: 1, payloadSites: 1 });

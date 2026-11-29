@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchInputs, batchReportHtml, batchResultsCsv, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
+import { MAX_BATCH_ROWS, batchInputs, batchTableFromSheet, batchReportHtml, batchResultsCsv, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
 
 const rows = (source: string) => {
   const table = readBatchTable(source, ',');
@@ -15,6 +15,14 @@ describe('batch import and reports', () => {
     expect(() => batchInputs(table, { id: 1, abml: 1 })).toThrow(/distinct/);
   });
 
+  it('shares worksheet normalization and bounds batch rows', () => {
+    expect(batchTableFromSheet([[' ID ', 'AbML', null], [null, null], [12, 'VHH', new Date(0)]])).toEqual({
+      headers: ['ID', 'AbML', ''], rows: [['12', 'VHH', '1970-01-01T00:00:00.000Z']],
+    });
+    expect(() => readBatchTable(`ID,AbML\n${'1,VHH\n'.repeat(MAX_BATCH_ROWS + 1)}`, ',')).toThrow(/at most 5000/);
+    expect(() => batchTableFromSheet([['ID', 'AbML'], ...Array.from({ length: MAX_BATCH_ROWS + 1 }, () => ['1', 'VHH'])])).toThrow(/at most 5000/);
+  });
+
   it('keeps duplicate IDs, failed and blank records, and guards spreadsheet and HTML contexts', () => {
     const result = rows('ID,AbML\n<one>,VHH.a(1)\n<one>,BROKEN\n=SUM(1),\n');
     expect(result.map(({ status }) => status)).toEqual(['pass', 'error', 'error']);
@@ -23,6 +31,29 @@ describe('batch import and reports', () => {
     expect(report).toContain('href="#row-2"');
     expect(report).toContain('<section id="row-2" class="detail"><h1>&lt;one&gt;</h1>');
     expect(report).toContain('Original AbML\nBROKEN');
+    expect(report).toContain('<img alt="Structure diagram" src="data:image/svg+xml;charset=utf-8,%3Csvg');
+    expect(report).not.toContain('<svg');
+    expect(report).toContain('Content-Security-Policy');
+  });
+
+  it('keeps informational diagnostics without promoting them to warnings', () => {
+    const result = rows('ID,AbML\nInfo,CH5[CLASS:IgG]\nWarning,CH5[MOD:test]\nError,CH5(1:2)');
+    expect(result.map(({ status }) => status)).toEqual(['pass', 'warning', 'error']);
+    expect(result[0]?.messages).toEqual([expect.stringMatching(/^extension: CH5/), expect.stringMatching(/^extension: CLASS/)]);
+    expect(result[0]?.svg).toContain('<svg');
+    expect(result[1]?.messages).toContain('unknown-mod-term: Unknown MOD value: TEST');
+    expect(result[2]?.summary).toBeUndefined();
+  });
+
+  it('exports inferred common-light sites with a separate copy review', () => {
+    const result = rows('ID,AbML\nShared,"VH.a(1:3)|VH.b(2:3)|VL(3:1,2)"');
+    const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
+    const value = (name: string) => data[0]?.[headers.indexOf(name)];
+    expect(value('Chains')).toBe('3');
+    expect(value('Valency')).toBe('2');
+    expect(value('Inferred binding sites')).toBe('2');
+    expect(value('Common-light copy review')).toBe('VL 3 referenced by VH 1, 2; confirm physical copies');
+    expect(batchReportHtml(result)).toContain('Common-light copy review VL 3 referenced by VH 1, 2; confirm physical copies');
   });
 
   it('exports additional summary values and leaves the failed-row fields empty', () => {

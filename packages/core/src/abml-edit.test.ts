@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ABML_PRESETS, autoPairAbml, clearAbmlSplit, copyAbmlChain, deleteAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit, parseAbml, serializeAbml, setAbmlPair, setAbmlPreset, updateAbmlDomainGroup, validateAbml } from '@multiab/core';
+import { ABML_PRESETS, autoPairAbml, clearAbmlSplit, copyAbmlChain, deleteAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit, parseAbml, serializeAbml, setAbmlPair, setAbmlPreset, updateAbmlDomainGroup, validateAbml, visibleAbmlComments } from '@multiab/core';
 
 function preset(id: string) {
   const entry = ABML_PRESETS.find((item) => item.id === id);
@@ -37,6 +37,30 @@ test('removing a preset preserves a preexisting manual flag and earlier MOD', ()
   const yte = preset('YTE');
   const modified = setAbmlPreset(original, yte, true);
   expect(render(setAbmlPreset(first(render(modified)), yte, false))).toBe(render(original));
+});
+
+test('preset ownership transfers between edited notes by exact marker token', () => {
+  const yte = preset('YTE');
+  const lala = preset('LALAPG');
+  const input = first('CH2*[MOD:ENHANCEFCRN,NOTE:before; YTE; @MultiAb:flag; @MultiAb:custom; after][MOD:NOFCGR,NOTE:LALAPG; @MultiAb:preset label;  @MultiAb:preset ; more]');
+  const notes = (domain: ReturnType<typeof first>) => visibleAbmlComments(domain).filter(({ key }) => key === 'NOTE').map(({ value }) => value);
+  expect(notes(input)).toEqual(['before; YTE; @MultiAb:custom; after', 'LALAPG; @MultiAb:preset label; more']);
+  const withoutYte = setAbmlPreset(input, yte, false);
+  expect(render(withoutYte)).toBe('CH2*[NOTE:before; @MultiAb:custom; after][MOD:NOFCGR,NOTE:LALAPG; @MultiAb:preset label;  @MultiAb:flag ; more]');
+  expect(render(setAbmlPreset(first(render(withoutYte)), lala, false))).toBe('CH2[NOTE:before; @MultiAb:custom; after][NOTE:@MultiAb:preset label; more]');
+});
+
+test.each(['manual; @MultiAb:flag', 'N297A; @MultiAb:flag; N297G', 'N297A; @MultiAb:flag; @MultiAb:preset', 'N297A; @MultiAb:flag suffix'])('preserves unrecognized or ambiguous marker-like notes: %s', (note) => {
+  const domain = first(`CH2![NOTE:${note}]`);
+  expect(visibleAbmlComments(domain)).toEqual(domain.commentGroups.flat());
+  expect(hasAbmlPreset(domain, preset('N297A'))).toBe(false);
+  expect(setAbmlPreset(domain, preset('N297A'), false)).toBe(domain);
+});
+
+test('preset removal keeps an extra matching MOD annotation in the managed group', () => {
+  const yte = preset('YTE');
+  const input = first('CH2*[MOD:ENHANCEFCRN,MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:flag]');
+  expect(render(setAbmlPreset(input, yte, false))).toBe('CH2[MOD:ENHANCEFCRN]');
 });
 
 test('pairs, adjusts and removes reciprocal edges without losing other bonds', () => {
