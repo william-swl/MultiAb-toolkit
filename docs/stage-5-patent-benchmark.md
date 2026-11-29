@@ -1,10 +1,67 @@
-# 阶段 5 公开专利真值评估
+# 阶段 5 公开全链真值评估
+
+最新 v4 独立结果为 **58/61 条链、29/32 个分子**。本轮代码在 v3 上的严格域顺序回归为 **76/79 条链、34/37 个分子**。
 
 边界与铰链规则更新后，4 个公开专利分子的回归为 **8/9 条链（88.9%）**、**3/4 个分子（75%）**。这批样本在修改前的独立评估为 **7/9 条链（77.8%）**、**3/4 个分子（75%）**。阶段 5 完整验收仍待完成。[当前回归](#边界与铰链回归) · [修改前的独立结果](#独立公开专利样本)
 
 在用于诊断和复跑的原样本上，启用 CH3 末端规则后的严格域顺序匹配为 **7/7 条链（100%）**、**3/3 个分子（100%）**。四条重链保留暂定铰链 `H`，原末端 `X` 的 1–2 个残基已暂定并入 CH3。
 
 [真值 CSV](../apps/sequence_service/acceptance/patent-truth.csv) · [初始基线 JSON](../apps/sequence_service/acceptance/patent-baseline.json) · [铰链复跑 JSON](../apps/sequence_service/acceptance/patent-hinge-result.json) · [CH3 末端复跑 JSON](../apps/sequence_service/acceptance/patent-ch3-tail-result.json) · [模型构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py)
+
+## 独立全链评估 v4
+
+首次扫描前冻结 32 个分子、61 条不同成熟链和 121 条物理链。包含 29 个常规 IgG、2 个受体–Fc 同二聚体及 1 个串联 scFv。清单记录逐例公开来源、链拷贝数、排除理由、真值和模型摘要，以及未提交识别代码的文件摘要。分子 ID 和完整链与已有真值精确去重，序列家族相似性仍可能存在。
+
+| 指标 | 首次结果 | 计分范围 |
+| --- | --- | --- |
+| 严格域顺序 | **58/61 条链（95.1%），29/32 个分子（90.6%）** | 包含 `X`，分子须每条链均匹配 |
+| 常规 IgG | 57/58 条链，28/29 个分子 | Ramucirumab 轻链多报 `X` |
+| 其他构型 | 1/3 条链，1/3 个分子 | Solitomab 完全匹配。Aflibercept 与 Etanercept 各漏报一段 `H` |
+| 精确边界 | 17/17 | 原有 19 个来源标注，两条受体–Fc 链的区间因域顺序不符而跳过 |
+| Fab | 29/29 | 29 个候选均匹配 |
+| Fc、公共轻链、拆分域 | 均无误报 | 各项只有本队列范围内的阴性。拆分域覆盖 61 条阴性链 |
+
+本队列侧重常规 IgG，无新公开拆分域阳性、异链 Fc 阳性、公共轻链阳性或 EU 位点真值。受体段整体以 `X` 计分，同分子相同 Fc 链的物理配对和链内 scFv 的配对超出链级配对计分范围。Abatacept 登记序列含信号肽，Zenocutuzumab 登记轻链与 v3 完全相同，两者未纳入。HMMER 3.4 以每批 64 和 7 条重跑，报告逐字节一致，输入、模型和扫描代码的摘要均吻合冻结清单。
+
+[全链 CSV](../apps/sequence_service/acceptance/independent-full-chain-v4.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v4-annotations.json) · [冻结清单与逐例来源](../apps/sequence_service/acceptance/independent-full-chain-v4-manifest.json) · [首次结果](../apps/sequence_service/acceptance/independent-full-chain-v4-result.json)
+
+## 识别器回归与边界诊断
+
+| 冻结集 | 严格域顺序（链） | 严格域顺序（分子） | 精确边界 |
+| --- | --- | --- | --- |
+| v1 | 8/8 | 3/3 | 17/17 |
+| v2 | 70/74 | 31/33 | 120/175 |
+| v3 | 76/79 | 34/37 | 102/172 |
+
+v3 的 Fab 命中 32/40，Fc 2/4，公共轻链 2/2。三个指标均无额外候选。v3 剩余严格域顺序差异在 Brenetafusp α 链、Cibisatamab 交叉轻链、Imvotamab 融合 J 链。两条公开 Fc 漏报是 Petosemtamab 和 Xaluritamig。EU 诊断显示候选参考存在亚类歧义，且 CH3 变化未得到现行互补 KIH 或 cFAE 签名支持。Petosemtamab 的两条公共轻链关系由公共轻链字段命中，在 Fab 指标中仍计为漏报。[v3 回归 JSON](../apps/sequence_service/acceptance/independent-full-chain-v3-recognizer-regression.json)
+
+`--diagnostics` 按域实例 ID 报告参考投影。在 v2 和 v3 的已匹配链中，投影通常与 HMM 的坐标一致。有 4 个投影可比的 IgG1 H–CH2 边界已与独立标注吻合，再按同一模型参考投影反而晚一位。IgG2 与 IgG4 的可比 CH2–CH3 位点也有不同偏移。IMGT 区分 CH2 外显子长度和 CH3 末端 CHS 的归属。本轮保留原有 EU 坐标口径，未应用统一边界偏移。[IMGT IGHG 编号与外显子说明](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
+
+## 独立全链评估 v3
+
+首次扫描前冻结 **37 个分子、79 条不同成熟链**，对应 161 条物理链。GSRS 提供登记序列，WHO INN 资料补充域边界和装配证据。分子 ID 和完整链序列均与既有真值文件无完全重叠。队列含 26 个常规 IgG 和 11 个其他构型，允许与既有样本或参考模型有序列家族相似性。物理拷贝数另记，配对按不同序列行之间的关系计分。冻结时未设数值通过阈值。
+
+[全链 CSV](../apps/sequence_service/acceptance/independent-full-chain-v3.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v3-annotations.json) · [冻结清单与逐例来源](../apps/sequence_service/acceptance/independent-full-chain-v3-manifest.json) · [首次结果与域顺序差异](../apps/sequence_service/acceptance/independent-full-chain-v3-result.json)
+
+| 指标 | 首次结果 | 计分范围 |
+| --- | --- | --- |
+| 严格域顺序 | **68/79 条链（86.1%），29/37 个分子（78.4%）** | 包含 `X`，分子须每条链均匹配 |
+| 常规 IgG | 50/52 条链，24/26 个分子 | 两条未匹配重链的铰链为 `X` |
+| 其他构型 | 18/27 条链，5/11 个分子 | 含 CrossFab、TCR 融合、串联 scFv 和 IgM 五聚体 |
+| 精确边界 | 75/128 | 185 个标注区间中有 57 个因域顺序不符跳过。已比较区间的平均起点和终点绝对误差为 0.33 和 0.34 个残基 |
+| Fab / Fc / 公共轻链 | 26/40、2/4、2/2 | 已计分候选均与标注吻合。Fc 只评不同序列链之间的配对。公共轻链阳性来自 Petosemtamab |
+| EU 坐标、选定变化 | 各 2/2 | Risankizumab 的两个位点。另有 3 项变化未判定 |
+| 拆分域 | 79 条阴性链均无候选 | 缺少可核验的公开阳性 |
+
+11 条域顺序差异涉及 8 个分子。Ravulizumab 和 Satralizumab 的铰链被标为 `X`。Cibisatamab 和 Xaluritamig 在短铰链或接头处分段失败。Brenetafusp 的两条 TCR 链均含额外 `X`。Dalutrafusp alfa、Simlukafusp alfa 和 Imvotamab 的非 Ig 区域旁有接头未独立识别。Fc 漏识别 Petosemtamab 和 Xaluritamig。Petosemtamab 的两条关系由公共轻链候选命中，Fab 候选指标同时记录这两条关系为漏报。
+
+FR3 插入专利线索缺少本次可核验的全链实例和两段独立坐标，因此未纳入阳性。Xaluritamig 的间断区域为铰链，拆分域指标评估的是中断的球状域。[WO2020011868A1](https://patents.google.com/patent/WO2020011868A1/en)
+
+用下文的广覆盖库构建命令重建 `$workdir/broad`，核对清单摘要后复跑。本地 HMMER 3.4 以每批 64 条和 16 条分别运行，输出逐字节一致。首次结果的真值、标注和参考摘要均与冻结清单一致。
+
+```bash
+MULTIAB_HMM_DATABASE="$workdir/broad/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/broad/profiles.json" MULTIAB_EU_REFERENCE="$workdir/broad/eu-references.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/independent-full-chain-v3.csv --annotations apps/sequence_service/acceptance/independent-full-chain-v3-annotations.json --details
+```
 
 ## 独立全链评估 v2
 
@@ -37,7 +94,7 @@
 
 第二轮有 22 个已标注区间因域顺序不符而未比较。Fab、Fc、公共轻链分别命中 23/33、1/7、2/2。EU 坐标和选定变化各命中 30/30，另有 40 个变化未单独判定。已标注的公开拆分域阴性样本中仍未产生候选。v1 保持 8/8 条链、3/3 个分子和 17/17 个精确边界。[v2 第二轮结果](../apps/sequence_service/acceptance/independent-full-chain-v2-audit-regression.json) · [v1 第二轮结果](../apps/sequence_service/acceptance/independent-full-chain-v1-audit-regression.json)
 
-尚有 Tebentafusp 的两条链和 Zanidatamab 的三条链存在未归属残基。复杂 Fab、非 KIH Fc 配对及公开拆分域阳性证据仍有缺口。两轮结果属于同一冻结集上的回归。新队列尚未冻结或计分。
+尚有 Tebentafusp 的两条链和 Zanidatamab 的三条链存在未归属残基。复杂 Fab、非 KIH Fc 配对及公开拆分域阳性证据仍有缺口。两轮结果属于同一冻结集上的回归。后续冻结队列的首次计分见 [v3 独立评估](#独立全链评估-v3)。
 
 ## 首组冻结全链真值集（v1）
 

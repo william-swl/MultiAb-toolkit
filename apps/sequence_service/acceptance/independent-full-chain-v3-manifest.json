@@ -1,0 +1,1051 @@
+{
+  "batch": 5,
+  "frozen_at_utc": "2026-11-29T15:00:49.502661+00:00",
+  "frozen_before_scoring": true,
+  "recognizer_commit": "981263e3be630d1abf867cf6f870013dab8f8cdb",
+  "files": {
+    "independent-full-chain-v3.csv": "8b5d65cd7ef1cc3b23113210343830001de4190ac63f3d58eb8798d89c5a2610",
+    "independent-full-chain-v3-annotations.json": "386a08173ef8e330fc0a0800489eda40348b09026f671856e6b44f3123344b7d"
+  },
+  "excluded_prior_sets": {
+    "independent-full-chain-v1.csv": "ccaf652f3f3b983ac690e3850b6aa46ed0be354837471d6eca004ebfbc13adef",
+    "independent-full-chain-v2.csv": "a31331fcdffa47a68147753a0f89d52df8f24040e933a86fe70a99685db8c5f3",
+    "patent-holdout-truth.csv": "48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1",
+    "patent-truth.csv": "7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28"
+  },
+  "profile_map_canonical_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+  "reference_files": {
+    "reference.hmm": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profiles.json": "f9f5fcf86b1665873c1d07f68645ce6e6d1a8564bd1746236ceae9648a689a2f",
+    "eu-references.json": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906"
+  },
+  "selection": {
+    "molecules": 37,
+    "unique_chains": 79,
+    "excluded_exact_overlaps": {},
+    "physical_chains": 161,
+    "conventional_igg_molecules": 26
+  },
+  "scope": {
+    "boundary_chains": 40,
+    "boundary_intervals": 185,
+    "split_positive_chains": 0,
+    "split_negative_chains": 79
+  },
+  "conventions": [
+    "Named mature constructs, with identical sequences within a molecule collapsed into one row and physical copies recorded separately.",
+    "Preflight excludes any exact full-chain match or case-insensitive ID overlap with earlier studies. This does not exclude sequence families related to earlier studies or reference models.",
+    "Sequence, architecture and relationship labels derive from sources listed per molecule. Partial coverage is explicit. Null intervals and omitted metrics are unscored.",
+    "Boundaries use one-based inclusive coordinates. CHS, where present, is included with CH3. Hinge-derived fragments remain H when supported by the source.",
+    "Pairing labels describe chain-type edges. Fab pairs are ordered VH-side first; distinct Fc chain pairs are unordered. Homodimer and intrachain Fc pairing, and physical stoichiometry, are unscored.",
+    "Order counts a chain only when all tokens, including X, match. Boundaries are scored only on order-matched chains. EU positions and changes are selected spot checks.",
+    "The panel is curated and weighted toward conventional IgG. Metrics are descriptive. No numeric release thresholds were specified for this evaluation."
+  ],
+  "split_positive_scope": "No public full-chain example with independently verified fragment intervals was admitted. WO2020011868A1 is a source lead only. An interrupted hinge does not qualify as a split globular domain.",
+  "sources": {
+    "anifrolumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "c1f836894f5f7085f094c2169e0c19bb707beda548fb5aeab8a573a5d4b5c62c",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(f408e718-2a6c-4c26-826c-94b637159ca7)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "bimekizumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "7123a83dcbe92eb5af60f356efb868a6f14b00d9716873af2132ad948f4b3ebe",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(36c330b7-cf8b-4832-84ac-e21a63dfe18b)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "brenetafusp": {
+      "family": "scFv-TCR alpha/beta",
+      "notes": "WHO and GSRS agree on the interchain TCR disulfide. The benchmark does not score TCR pairing.",
+      "physical_chain_copies": {
+        "TCR-alpha": 1,
+        "scFv-TCR-beta": 1
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "09eeff3d9605bddcdb9b0ba49cd40e27a31182506adeb9ac05a67c987be2610c",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(6630f1e6-9463-4318-81e0-299227110f80)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 128, physical PDF pages 19–21; named entry, intervals and pairing",
+          "sha256": "a62a49cec0c1b3afbe8a2571f3aad2463a178c7139f861958e6b2de897eb46bc",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl128.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "TCR-alpha": [
+          2
+        ],
+        "scFv-TCR-beta": [
+          1
+        ]
+      }
+    },
+    "brodalumab": {
+      "family": "conventional IgG (IGG2)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "6e67ee56a70fa3bfba8232932f7cae6f8f43f593f388c803cac1cd30dcadaa7e",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(a62144bf-cdf1-4342-aa5d-5a52dd8afd65)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 105, physical PDF page 6, English named entry and explicit chain domain ranges",
+          "sha256": "0587fd82cbdffce7d08fde66fdaa192896da75f3bd3f24f9fcc3dd824ac6b3ba",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl105.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "burosumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "d44b0297c20c22e0940c8c508d544cb53c41bc7dbc33dcde56924aca416c8b6b",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(1a265f3f-29fb-4edc-b775-e1aa2a30208b)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "cabotamig": {
+      "family": "IgG1/IgG4 hybrid with C-terminal scFv",
+      "physical_chain_copies": {
+        "LC": 2,
+        "fusion-HC": 2
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "4a8035dd3caeea8d516b1b7f32af15b24be533f998ae06d628c2c95d38fc5352",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(e2308b6d-e463-4718-9c41-843cfeddce80)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 129, physical PDF pages 21–23; named entry, intervals and pairing",
+          "sha256": "0e49c383b4f05f81b1de2476d9bbf15ff36f44830d79f921a94b716a04dd922c",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl129.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          3,
+          4
+        ],
+        "fusion-HC": [
+          1,
+          2
+        ]
+      }
+    },
+    "cadonilimab": {
+      "family": "IgG1 with C-terminal scFv",
+      "physical_chain_copies": {
+        "LC": 2,
+        "fusion-HC": 2
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "03cec16c61c37ffb1d802f1a1bce409b25e7875e1a0f5bb43ee914a8cfc9c8f0",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(c8b09ed3-3c5c-46f2-8efc-cbb5aee0ce24)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 124, physical PDF pages 48–49; named entry, intervals and pairing",
+          "sha256": "347f5e2937a9b50559d99e257104656e25d31a5fb4bfa0965f490548fb0e27da",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl124.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          3,
+          4
+        ],
+        "fusion-HC": [
+          1,
+          2
+        ]
+      }
+    },
+    "cibisatamab": {
+      "family": "2+1 CrossFab IgG1",
+      "notes": "The nested second hinge start overlaps CL at residue 467. The enclosing IGHG1 annotation starts at 468; omit the discrepant hinge interval from boundary scoring.",
+      "physical_chain_copies": {
+        "conventional-HC": 1,
+        "conventional-LC": 2,
+        "crossed-LC": 1,
+        "tandem-HC": 1
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "a945b571e8edcf3225a6b324c8727a3d5328d10c18756fede362ecac827d1fbe",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(ecbb802f-e933-4a13-ba49-d55d45979755)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 118, physical PDF pages 18–20; named entry, intervals and pairing",
+          "sha256": "afce22ba44044d6a5c11eccab7ac58077883106fb01ffbe24754ac66d498a885",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl118.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "conventional-HC": [
+          2
+        ],
+        "conventional-LC": [
+          3,
+          4
+        ],
+        "crossed-LC": [
+          5
+        ],
+        "tandem-HC": [
+          1
+        ]
+      }
+    },
+    "crovalimab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "683aa5583c4de1169cf4a4a8c70cb4489f2b27a751381d457b27c23d63a5a884",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(b05fa597-1ca9-419f-a964-c5fdf2cf195e)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 119, physical PDF page 21, English named entry and explicit chain domain ranges",
+          "sha256": "d797eee6d62283df1a3ff3e8dc16988ba7ac6562afb737d1fa94e2e58679208c",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl119.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "dalutrafusp-alfa": {
+      "family": "IgG1-receptor fusion",
+      "notes": "The source light-chain ranges conflict with the registered length; only its order is scored. X is the documented non-immunoglobulin payload.",
+      "physical_chain_copies": {
+        "LC": 2,
+        "fusion-HC": 2
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "ad7267472a24d84b45f9c0212991e41fde652487666a7b91e47569476c7ca160",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(43c8975c-1d3a-4832-aeb9-3672472713d2)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 125, physical PDF pages 31–32; named entry, intervals and pairing",
+          "sha256": "a6e4e0ef35a9063036f27ae30b45d88ea075d5675cc84f5fd3bb5dbf56a62796",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl125.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          3,
+          4
+        ],
+        "fusion-HC": [
+          1,
+          2
+        ]
+      }
+    },
+    "emirodatamab": {
+      "family": "tandem scFv with single-chain Fc",
+      "notes": "The source assigns both scFv pairs and the Fc halves within one chain. The scorer only counts interchain Fab and Fc edges.",
+      "physical_chain_copies": {
+        "single-chain": 1
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "2bf043a1cc6c221734448e64101b110d4002fb593457242cd3a4dd2a1ff66f33",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(6c05e1ef-351e-40c3-91dd-20d485564a25)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 126, physical PDF pages 41–43; named entry, intervals and pairing",
+          "sha256": "da566325d0b370cbb7e93a22811911fb136e8ac4953c57134f7a56b8a9b0879c",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl126.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "single-chain": [
+          1
+        ]
+      }
+    },
+    "enfortumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "8c7e5b50110d52fc929f5d1875f5a098829e66966ba7510966cb90de4ed0bef9",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(5510da96-81e5-421e-8e46-1c49cb67339e)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "eptinezumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "b036cdecdeda064ae3f7ac5ae0bedbeffd77f48d4188b0120db3cad343e86370",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(2afe4af2-bd64-4f03-a418-f4770f6d8d7b)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "erenumab": {
+      "family": "conventional IgG (IGG2)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "8d36df1d3a6ed5f3c1589a6ed06327b68becca8042c2a8e3bca7af0c66dc9acc",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(0e26ba1a-db56-4823-b9b3-0b6f81a55522)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "galcanezumab": {
+      "family": "conventional IgG (IGG4|KAPPA)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "550d9e071f8918e2966c329b87f5e456b0ecf5888904ab81ead370a9f155bf0f",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(fc61a8b9-379f-4721-ae88-87ce76552770)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "guselkumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "f58d4078216caf5d8509dded84a00a1ba67087065983e0a098df934c347dc113",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(b4e60e76-e376-4e5f-ac4f-4f071a93ecf2)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "imvotamab": {
+      "family": "IgM pentamer with fusion J chain",
+      "notes": "The full pentamer copy count follows WHO. GSRS lists one IgM unit and the fusion J chain. The defined mu tailpiece and non-immunoglobulin J and albumin portions are X.",
+      "physical_chain_copies": {
+        "LC": 10,
+        "fusion-J": 1,
+        "mu-HC": 10
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "27e583bf88393c77d21d5913fdf20081b92e264cc8bb8f3515f028bd00c431cb",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(3622573c-03b1-4d07-b9b1-2c0a94601f39)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 126, physical PDF pages 69–71; named entry, intervals and pairing",
+          "sha256": "da566325d0b370cbb7e93a22811911fb136e8ac4953c57134f7a56b8a9b0879c",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl126.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          4,
+          5
+        ],
+        "fusion-J": [
+          1
+        ],
+        "mu-HC": [
+          2,
+          3
+        ]
+      }
+    },
+    "inebilizumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "21a6d202a5382150479fed7d497f5ac5a5b6c90cee66a080cf499823f6bd0a6f",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(4f71a69d-d717-4162-8262-4dbd88ebca02)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 113, physical PDF page 34, English named entry and explicit chain domain ranges",
+          "sha256": "e8cde0d954413a4db689e71ca915e63b83a361059a51ba40420a534b7dd43814",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl113.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "ixekizumab": {
+      "family": "conventional IgG (IGG4)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "5e3c707209125c6dffc56099cd5943ba00e21a834461b117905dc6063f51b2a9",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(85a2afb9-c7c9-428c-82b6-33c8fa052d22)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "lebrikizumab": {
+      "family": "conventional IgG (IGG4)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "6937d2134f91b9307292bb3cbbe9fb1e2c28185d818ea4fa3d4a077e20e02b92",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(10751178-08e1-4281-831c-cad450ba4e4d)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 101, physical PDF page 26, English named entry and explicit chain domain ranges",
+          "sha256": "27cc7bd1b52e52ecd1d5f0277d1a986da0017b14f974d4acac8e3a7b03b4e011",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl101.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "margetuximab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "aaa5d4a4ebcc3dc89b776036a0bfd2ea2a129f205b64f8b6b0bf6248141d0bc9",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(09b0c7e5-af33-4f4d-b365-6625fbfec674)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "mirikizumab": {
+      "family": "conventional IgG (IGG4)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "f2c6fd8839c7c7eafc1742bbfb0607505a5ba4555ac5cd0e24a985bc9e7e2179",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(ee391f61-823f-4e99-8491-aad8af3d9596)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "mogamulizumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "3b1e0f5a7d5e13a53c47c5cfb634cea64079b99b6d9b80ff88c0bf3491fff4a8",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(ed74c454-f354-4ab6-b0ee-8173635b9d19)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "natalizumab": {
+      "family": "conventional IgG (IGG4)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "8a176ec707508a1ad5e44ee8dc7adb90dfd14e0e479c2a5dfa9f41618c46a144",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(57362ab6-902d-43c6-8593-c7079d511fb2)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "nebratamig": {
+      "family": "IgG1 with three appended scFvs",
+      "notes": "The WHO CDR1 typo is outside the benchmark scope. Only the full-domain span is used.",
+      "physical_chain_copies": {
+        "LC": 2,
+        "fusion-HC": 2
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "702a1ba296d4aab15a7e18834b69fadda5c4dddde352449c3c582b8de3a75f5a",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(ad995db6-5c32-47f7-990e-4ec9ec306421)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 128, physical PDF pages 86–89; named entry, intervals and pairing",
+          "sha256": "a62a49cec0c1b3afbe8a2571f3aad2463a178c7139f861958e6b2de897eb46bc",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl128.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          3,
+          4
+        ],
+        "fusion-HC": [
+          1,
+          2
+        ]
+      }
+    },
+    "obinutuzumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "237b7fbae083c6415f8e9fe0577b4993cc108dc3694ef533336ade5f8216571a",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(bc36885e-225e-4b11-8b73-6a5f3d570c33)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "petosemtamab": {
+      "family": "bispecific IgG1 with common light chain",
+      "registry_subunits": {
+        "EGFR-HC": [
+          1
+        ],
+        "LGR5-HC": [
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "EGFR-HC": 1,
+        "LGR5-HC": 1,
+        "LC": 2
+      },
+      "notes": "WHO assigns distinct heavy-chain specificities. GSRS records identical light chains with separate heavy–light disulfides. CHS is included with CH3.",
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(1dfc19b3-7d35-420a-a08d-804fdae12c5b)?view=full",
+          "sha256": "8aca29b7e2b1d16dd0fad6fd376d3562dd1dcd517322c99c1bb8f50f1ac93fff",
+          "locator": "Named GSRS mature subunits and interchain disulfides"
+        },
+        {
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf",
+          "sha256": "195aa41a14d1a640612d7619612d3d4e273f2fc08c16d133270a849377f39ac7",
+          "locator": "WHO Proposed INN List 121, physical PDF page 85; named entry, intervals and pairing"
+        }
+      ]
+    },
+    "ravulizumab": {
+      "family": "conventional IgG (IGG2/4)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "08c7431066c7703f36f35a4064fc7dd64adad2539914c39cbbca7ef31b8c1864",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(b2ca3415-5080-4a08-921b-6d0d3172464f)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "risankizumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "767d76ac6c241d59ae67a824b2a89292755e7add8587093f5da1f116036cc1e0",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(88758ba7-4d77-4c81-9fd9-c550b4e33239)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 113, physical PDF page 60, English named entry and explicit chain domain ranges",
+          "sha256": "e8cde0d954413a4db689e71ca915e63b83a361059a51ba40420a534b7dd43814",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl113.pdf"
+        },
+        {
+          "locator": "CH2 L1.3 and L1.2 correspond to EU 234 and 235; WHO gives chain positions 237 and 238",
+          "sha256": "288a5b8505c0c31a8ecc19b19b4a9ce405d0f060b724aec5d8e77bc9f21d131a",
+          "url": "https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "romosozumab": {
+      "family": "conventional IgG (IGG2)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "8dc8cf0fb79d9e442f1fffb0201ec0bec15b06a3706f45e3f42ca316cf87d457",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(b673d731-d2fe-4922-b3b7-1c2dbf0c48ca)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "satralizumab": {
+      "family": "conventional IgG (IGG2)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "97de9f3ff45a2387586edf92b9e07e1a6c502791a653c927120f4ef895e4aba5",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(15395860-ddd0-48a4-a114-badb3c35f5d6)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "simlukafusp-alfa": {
+      "family": "asymmetric IgG1-cytokine fusion",
+      "notes": "X is the explicitly documented non-immunoglobulin payload. The two Fabs have the same specificity and identical light chains.",
+      "physical_chain_copies": {
+        "LC": 2,
+        "conventional-HC": 1,
+        "fusion-HC": 1
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "e463f5e7207f2a860b4a63a84008df9f1f0fd7d56f3df6ba0c48a592b6224efe",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(780be85d-f357-4665-8b3b-836a5b638b02)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 121, physical PDF pages 103–105; named entry, intervals and pairing",
+          "sha256": "195aa41a14d1a640612d7619612d3d4e273f2fc08c16d133270a849377f39ac7",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          3,
+          4
+        ],
+        "conventional-HC": [
+          2
+        ],
+        "fusion-HC": [
+          1
+        ]
+      }
+    },
+    "tezepelumab": {
+      "family": "conventional IgG (IGG2)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "9e299e4ff11624fbb758f2e0b2db53ce6b70cc75cabc3c6b4b3693906b582ec0",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(99e092a4-0374-458e-9ceb-51e5a518ac9a)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "tildrakizumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "ea6edbe4055e3622ad6dd9e1e715d2f4e478c5f1d1dafddab6ddb4802dd9e0fd",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(cab4f3d7-c6a3-4026-8e40-ba1ebe170c0e)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 108, physical PDF page 46, English named entry and explicit chain domain ranges",
+          "sha256": "13dfe8e9577e5084d670b138efc068bea56e76b1b25b9335932209e3c4d220f8",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl108.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "tralokinumab": {
+      "family": "conventional IgG (IGG4)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "3803e2c6ae55e2e919b6c36b42615589ca7aed41f406c7886fdc03cff209156b",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(23b1054f-8ddb-4018-ad79-4ed1dd886369)?view=full"
+        },
+        {
+          "locator": "Proposed INN List 102, physical PDF page 30, English named entry and explicit chain domain ranges",
+          "sha256": "6767eaf01ceb0ceae0ee8cb22621f5c4e8c6769ad82fd68620c5dbbdedf04dbb",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl102.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "vedolizumab": {
+      "family": "conventional IgG (IGG1)",
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "locator": "Named unconjugated protein record; proteinSubType, subunits and interchain disulfides",
+          "sha256": "8d036b762a3d596c7c23ba2dc24929fc74e05faf2e3deea3a04e50caed4d653b",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(f9e87e05-a856-4e9b-b1e9-63254327541b)?view=full"
+        }
+      ],
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      }
+    },
+    "xaluritamig": {
+      "family": "2+1 IgG1 with hinge-inserted scFv",
+      "notes": "Both conventional Fab arms have the same specificity; two identical light-chain copies do not constitute a distinct-specificity common-light positive. The interrupted hinge is outside variable split-group scoring.",
+      "physical_chain_copies": {
+        "LC": 2,
+        "conventional-HC": 1,
+        "scFv-HC": 1
+      },
+      "records": [
+        {
+          "locator": "Named GSRS protein record and numbered subunits",
+          "sha256": "c3f30af735519c29f105aaab2173384e84498b8c28ed7d9dc67eb60b2ad387b4",
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(905e8930-19a0-4f20-be57-c392ead0c42e)?view=full"
+        },
+        {
+          "locator": "WHO Proposed INN List 127, physical PDF pages 220–222; named entry, intervals and pairing",
+          "sha256": "974645bad4e3b10c7cad1f11a47209c4e640e7392c41eedd54b80ea6a70a67ec",
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl127.pdf"
+        }
+      ],
+      "registry_subunits": {
+        "LC": [
+          3,
+          4
+        ],
+        "conventional-HC": [
+          2
+        ],
+        "scFv-HC": [
+          1
+        ]
+      }
+    }
+  }
+}

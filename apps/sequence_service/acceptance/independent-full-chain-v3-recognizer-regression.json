@@ -1,0 +1,80 @@
+{
+  "chains": 79,
+  "exact_domain_order_chains": 76,
+  "chain_accuracy": 0.9620253164556962,
+  "molecules": 37,
+  "exact_domain_order_molecules": 34,
+  "molecule_accuracy": 0.918918918918919,
+  "mismatches": [
+    {
+      "id": "brenetafusp",
+      "chain": "TCR-alpha",
+      "expected": "VA CA",
+      "predicted": "X VA X CA"
+    },
+    {
+      "id": "cibisatamab",
+      "chain": "crossed-LC",
+      "expected": "VL L CH1 H",
+      "predicted": "VL X CH1 X"
+    },
+    {
+      "id": "imvotamab",
+      "chain": "fusion-J",
+      "expected": "VH L VL L X L X",
+      "predicted": "VH L VL L X"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "8b5d65cd7ef1cc3b23113210343830001de4190ac63f3d58eb8798d89c5a2610",
+    "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+    "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+    "annotation_truth_sha256": "386a08173ef8e330fc0a0800489eda40348b09026f671856e6b44f3123344b7d"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 172,
+      "skipped_domain_order": 13,
+      "exact": 102,
+      "mean_absolute_start_error": 0.313953488372093,
+      "mean_absolute_end_error": 0.313953488372093
+    },
+    "fab_pairs": {
+      "molecules": 35,
+      "expected": 40,
+      "candidates": 32,
+      "matched": 32
+    },
+    "fc_pairs": {
+      "molecules": 37,
+      "expected": 4,
+      "candidates": 2,
+      "matched": 2
+    },
+    "common_light_pairs": {
+      "molecules": 37,
+      "expected": 2,
+      "candidates": 2,
+      "matched": 2
+    },
+    "split_groups": {
+      "molecules": 37,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    },
+    "eu_positions": {
+      "molecules": 1,
+      "expected": 2,
+      "candidates": 2,
+      "matched": 2
+    },
+    "eu_changes": {
+      "molecules": 1,
+      "expected": 2,
+      "candidates": 5,
+      "matched": 2
+    }
+  }
+}

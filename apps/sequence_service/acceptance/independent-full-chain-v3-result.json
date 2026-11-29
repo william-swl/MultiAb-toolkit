@@ -1,0 +1,128 @@
+{
+  "chains": 79,
+  "exact_domain_order_chains": 68,
+  "chain_accuracy": 0.8607594936708861,
+  "molecules": 37,
+  "exact_domain_order_molecules": 29,
+  "molecule_accuracy": 0.7837837837837838,
+  "mismatches": [
+    {
+      "id": "brenetafusp",
+      "chain": "scFv-TCR-beta",
+      "expected": "VL L VH L VB CB",
+      "predicted": "VL L VH L VB X CB X"
+    },
+    {
+      "id": "brenetafusp",
+      "chain": "TCR-alpha",
+      "expected": "VA CA",
+      "predicted": "X VA X CA"
+    },
+    {
+      "id": "cibisatamab",
+      "chain": "tandem-HC",
+      "expected": "VH CH1 H L VH CL H CH2 CH3",
+      "predicted": "VH CH1 L VH CL H CH2 CH3"
+    },
+    {
+      "id": "cibisatamab",
+      "chain": "crossed-LC",
+      "expected": "VL L CH1 H",
+      "predicted": "VL X CH1 X"
+    },
+    {
+      "id": "dalutrafusp-alfa",
+      "chain": "fusion-HC",
+      "expected": "VH CH1 H CH2 CH3 L X",
+      "predicted": "VH CH1 H CH2 CH3 X"
+    },
+    {
+      "id": "imvotamab",
+      "chain": "fusion-J",
+      "expected": "VH L VL L X L X",
+      "predicted": "VH L VL X"
+    },
+    {
+      "id": "ravulizumab",
+      "chain": "HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 X CH2 CH3"
+    },
+    {
+      "id": "satralizumab",
+      "chain": "HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 X CH2 CH3"
+    },
+    {
+      "id": "simlukafusp-alfa",
+      "chain": "fusion-HC",
+      "expected": "VH CH1 H CH2 CH3 L X",
+      "predicted": "VH CH1 H CH2 CH3 X"
+    },
+    {
+      "id": "xaluritamig",
+      "chain": "scFv-HC",
+      "expected": "VH CH1 H L VH L VL L H CH2 CH3",
+      "predicted": "VH CH1 L VH X VL X CH2 CH3"
+    },
+    {
+      "id": "xaluritamig",
+      "chain": "conventional-HC",
+      "expected": "VH CH1 H CH2 CH3",
+      "predicted": "VH CH1 X CH2 CH3"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "8b5d65cd7ef1cc3b23113210343830001de4190ac63f3d58eb8798d89c5a2610",
+    "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+    "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+    "annotation_truth_sha256": "386a08173ef8e330fc0a0800489eda40348b09026f671856e6b44f3123344b7d"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 128,
+      "skipped_domain_order": 57,
+      "exact": 75,
+      "mean_absolute_start_error": 0.328125,
+      "mean_absolute_end_error": 0.3359375
+    },
+    "fab_pairs": {
+      "molecules": 35,
+      "expected": 40,
+      "candidates": 26,
+      "matched": 26
+    },
+    "fc_pairs": {
+      "molecules": 37,
+      "expected": 4,
+      "candidates": 2,
+      "matched": 2
+    },
+    "common_light_pairs": {
+      "molecules": 37,
+      "expected": 2,
+      "candidates": 2,
+      "matched": 2
+    },
+    "split_groups": {
+      "molecules": 37,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    },
+    "eu_positions": {
+      "molecules": 1,
+      "expected": 2,
+      "candidates": 2,
+      "matched": 2
+    },
+    "eu_changes": {
+      "molecules": 1,
+      "expected": 2,
+      "candidates": 5,
+      "matched": 2
+    }
+  }
+}

@@ -1,0 +1,556 @@
+{
+  "aflibercept": {
+    "fab_pairs": [],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "fusion": []
+    },
+    "boundaries": {
+      "fusion": [
+        [
+          1,
+          205
+        ],
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "alemtuzumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "basiliximab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "belantamab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    },
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          121
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ]
+    }
+  },
+  "bezlotoxumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "canakinumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "daclizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "denosumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "efalizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "elotuzumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "etanercept": {
+    "fab_pairs": [],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "fusion": []
+    },
+    "boundaries": {
+      "fusion": [
+        [
+          1,
+          235
+        ],
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "fremanezumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    },
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          122
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ]
+    }
+  },
+  "gemtuzumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "ibalizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "lecanemab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "loncastuximab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    },
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          120
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "LC": [
+        [
+          1,
+          104
+        ],
+        [
+          105,
+          211
+        ]
+      ]
+    }
+  },
+  "necitumumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "nimotuzumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "nipocalimab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "olaratumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "omalizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "ramucirumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "reslizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "rozanolixizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "sacituzumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "sarilumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "sifalimumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "siltuximab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "solitomab": {
+    "fab_pairs": [],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "scFv-scFv": []
+    },
+    "boundaries": {
+      "scFv-scFv": [
+        [
+          1,
+          113
+        ],
+        [
+          114,
+          128
+        ],
+        [
+          129,
+          248
+        ],
+        [
+          249,
+          253
+        ],
+        [
+          254,
+          372
+        ],
+        [
+          373,
+          390
+        ],
+        [
+          391,
+          496
+        ],
+        [
+          497,
+          502
+        ]
+      ]
+    }
+  },
+  "tocilizumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "ublituximab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "ustekinumab": {
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "common_light_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  }
+}

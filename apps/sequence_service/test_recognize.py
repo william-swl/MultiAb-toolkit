@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from .benchmark import read_truth, scan_in_batches, score, score_annotations
-from .recognize import Hit, ProfileScanner, annotate, infer_fc_pairs, read_chains
+from .recognize import Hit, ProfileScanner, annotate, gap_parts, infer_fc_pairs, read_chains
 
 
 class SequenceAnnotationTests(unittest.TestCase):
@@ -60,6 +60,27 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertTrue(all(a['end'] + 1 == b['start'] for a, b in zip(domains, domains[1:])))
                     self.assertEqual(domains[-1]['start'], right_start + 1)
 
+    def test_tcr_constant_flanks_preserve_unassigned_residues(self):
+        variable = Hit('VB', 0, 4, 50, 1e-20, 'variable', 0.95)
+        for prefix, suffix, model_start, expected in (
+            ('EDLRNVTP', 'QIVSAEAWGRAD', 0, ['VB', 'CB']),
+            ('AEDLRNVTP', 'AAAA', 0, ['VB', 'X', 'CB', 'X']),
+            ('AAAAAAAA', 'AAAA', 0, ['VB', 'X', 'CB', 'X']),
+            ('EDLRNVTP', 'QIVSAEAWGRAD', 1, ['VB', 'X', 'CB', 'X']),
+        ):
+            with self.subTest(prefix=prefix, suffix=suffix, model_start=model_start):
+                start = 4 + len(prefix)
+                chain = read_chains(f'>beta\nACDE{prefix}FGHI{suffix}', 'fasta')
+                constant = Hit('CB', start, start + 4, 50, 1e-20, 'P01850_CB', 0.95,
+                               model_span=(model_start, 110))
+                result, = annotate(chain, [[variable, constant]])
+                domains = result['chains'][0]['domains']
+                self.assertEqual([domain['type'] for domain in domains], expected)
+                self.assertEqual(domains[-1]['end'], len(chain[0].sequence))
+                self.assertTrue(all(left['end'] + 1 == right['start'] for left, right in zip(domains, domains[1:])))
+                if prefix == 'AEDLRNVTP':
+                    self.assertEqual((domains[1]['start'], domains[1]['end']), (5, 5))
+
     def test_crossed_light_chain_terminal_hinge_prefix_remains_unassigned(self):
         for tail, expected in (('EPKSC', True), ('AAAAA', False), ('EPKS', False)):
             with self.subTest(tail=tail):
@@ -89,6 +110,30 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(result['abml'].splitlines()[0],
                          'VH.a(1)-CH1(2)|VL.b(3)-CL(4)|VH.c(5:7)-CL(6:8)|VL.c(7:5)-CH1(8:6)|VL.b(9)-CL(10)')
         self.assertIn('Remaining chain pairing is not inferred from the profile hits.', result['pending'])
+
+    def test_appended_scfv_retains_original_fab_domain_ids(self):
+        chains = read_chains('>heavy\nACDEFGHIGGGGSGGGGSAFDEGGGSFGHK\n>light\nACDEFGHI', 'fasta')
+        scans = [
+            [Hit(kind, start, end, 50, 1e-20, kind, 1) for kind, start, end in
+             [('VH', 0, 4), ('CH1', 4, 8), ('VH', 18, 22), ('VL', 26, 30)]],
+            [Hit('VL', 0, 4, 50, 1e-20, 'VL', 1), Hit('CL', 4, 8, 50, 1e-20, 'CL', 1)],
+        ]
+        trace = {}
+        result, = annotate(chains, scans, trace=trace)
+        self.assertEqual(result['fab_pair_candidates'][0]['heavy'], 'heavy')
+        heavy, light = (chain['domains'] for chain in result['chains'])
+        links = trace[chains[0].molecule]['partners']
+        self.assertEqual(links[heavy[0]['id']], [light[0]['id']])
+        self.assertEqual(links[heavy[1]['id']], [light[1]['id']])
+        self.assertEqual(links[heavy[3]['id']], [heavy[5]['id']])
+
+    def test_terminal_linker_requires_an_anchored_repeat_and_payload(self):
+        anchor = Hit('CH3', 0, 10, 50, 1e-20, 'CH3', 1)
+        linker = 'GGGGSGGGGS'
+        payload = 'ACDEFGHIKLMNPQRSTVWY'
+        self.assertEqual(gap_parts(linker + payload, anchor, None), [('L', None, 10), ('X', None, 20)])
+        self.assertEqual(gap_parts(payload + linker, anchor, None), [('X', None, 30)])
+        self.assertEqual(gap_parts(linker, anchor, None), [('X', None, 10)])
 
     def test_fc_uses_unique_complementary_unambiguous_presets(self):
         def fc(name, role, alternate=None):

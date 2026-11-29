@@ -30,6 +30,7 @@ IGHG_HINGES = (
     ('P01860', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPA', None),
 )
 HINGE_CORE = re.compile('CP[PS]CP')
+REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}')
 # IgG1/IgG4 Fc end in SLSLS followed by P or L and the secreted-chain GK tail.
 # Recognize the clipped forms too, provided the shared anchor is in the CH3 hit.
 CH3_TAIL_ANCHOR = 'SLSLS'
@@ -286,6 +287,36 @@ def junction_bounds(hits, short_fab_linker):
     return list(zip(starts, ends))
 
 
+def tcr_constant_bounds(sequence, hits, bounds):
+    """Extend well-supported TCR cores into independently referenced flanks."""
+    # UniProt P01848 / P01851 mature N-terminal flanks and P01850
+    # C-terminal flank immediately following the CB model core.
+    flanks = {'P01848_CA': ('IQNPDPAVYQLRDSKSSD', 1), 'P01850_CB': ('EDLRNVTP', 2),
+              'P01851_CB': ('EDLRNVTP', 2)}
+    for i, (variable, constant) in enumerate(zip(hits, hits[1:]), 1):
+        if ((variable.kind, constant.kind) not in {('VA', 'CA'), ('VB', 'CB')}
+                or not variable.high_confidence or not constant.high_confidence
+                or constant.profile not in flanks or not constant.model_span or constant.model_span[0] != 0):
+            continue
+        prefix, max_difference = flanks[constant.profile]
+        start, end = bounds[i]
+        left_end = bounds[i - 1][1]
+        flank_start = start - len(prefix)
+        observed = sequence[flank_start:start] if flank_start >= left_end else ''
+        if (flank_start >= left_end and len(observed) == len(prefix) and observed[-3:] == prefix[-3:]
+                and sum(observed_residue != reference for observed_residue, reference in zip(observed, prefix)) <= max_difference):
+            start = flank_start
+        elif (constant.kind == 'CB' and flank_start == left_end and len(observed) == len(prefix)
+              and observed[:3] == prefix[:3] and observed[-1] == prefix[-1]
+              and constant.profile == 'P01850_CB' and sequence[end:] == 'QIVSAEAWGRAD'
+              and sum(observed_residue != reference for observed_residue, reference in zip(observed, prefix)) <= max_difference):
+            start = flank_start
+        if constant.profile == 'P01850_CB' and i == len(hits) - 1 and sequence[end:] == 'QIVSAEAWGRAD':
+            end = len(sequence)
+        bounds[i] = start, end
+    return bounds
+
+
 def gap_kind(sequence, left, right):
     if left is None or right is None:
         return 'X', None
@@ -326,13 +357,31 @@ def gap_parts(sequence, left, right):
     kind, reference = gap_kind(sequence, left, right)
     if kind == 'H' or left is None or not left.high_confidence:
         return [(kind, reference, len(sequence))]
+    if right is None and left.kind in VARIABLE | {'CH3'}:
+        linker = REPEATED_LINKER.match(sequence)
+        if linker and linker.end() >= 10 and len(sequence) - linker.end() >= 20:
+            return [('L', None, linker.end()), ('X', None, len(sequence) - linker.end())]
     if right is None and left.kind == 'CH1':
         found = hinge_prefix_match(sequence)
         if found:
             return [('H', found, len(sequence))]
+    if right and right.high_confidence:
+        if {left.kind, right.kind} == {'VH', 'VL'} and REPEATED_LINKER.fullmatch(sequence):
+            return [('L', None, len(sequence))]
+        if left.kind == 'CH1' and right.kind in VARIABLE:
+            for accession, ref, core in IGHG_HINGES:
+                if core is not None and left.profile == f'{accession}_CH1':
+                    for size in (5, 6):
+                        tether = sequence[size:]
+                        if sequence.startswith(ref[:size]) and REPEATED_LINKER.fullmatch(tether):
+                            return [('H', (accession, ref, 0, 0), size), ('L', None, len(tether))]
+        if left.profile == 'P01857_CH1' and right.profile == 'P01859_CH2':
+            accession, ref, _ = IGHG_HINGES[0]
+            if sequence == ref[:-1]:
+                return [('H', (accession, ref, 0, 0), len(sequence))]
     if (right and right.high_confidence and left.profile == 'P01859_CH1' and right.profile == 'P01859_CH2'):
         accession, ref, _ = IGHG_HINGES[2]
-        if len(sequence) == len(ref) and sequence.startswith('ERKC') and sequence[7] == sequence[10] == 'C':
+        if len(sequence) == len(ref) and sequence.startswith(('ERKC', 'ERKS')) and sequence[7] == sequence[10] == 'C':
             if sum(residue != expected for residue, expected in zip(sequence, ref)) <= 3:
                 return [('H', (accession, ref, 0, 0), len(sequence))]
     if right and right.high_confidence and left.profile == 'P01857_CH1' and right.kind == 'VL':
@@ -355,12 +404,39 @@ def gap_parts(sequence, left, right):
             found, hinge = gap_kind(suffix, constant_one, right)
             if found == 'H' and sum(prefix.count(c) for c in 'GS') / len(prefix) >= 0.65:
                 return [('L', None, len(prefix)), ('H', hinge, size)]
+        if right.profile == 'P01859_CH2':
+            accession, ref, core = IGHG_HINGES[0]
+            for offset in range(core + 1):
+                suffix = ref[offset:-1]
+                prefix = sequence[:-len(suffix)]
+                if len(suffix) >= 9 and sequence.endswith(suffix) and REPEATED_LINKER.fullmatch(prefix):
+                    return [('L', None, len(prefix)), ('H', (accession, ref, offset, 0), len(suffix))]
         _, ref, _ = IGHG_HINGES[0]
         if right.profile == 'P01857_CH2' and len(sequence) == len(ref) + 2 and sequence.startswith('AA'):
             found, hinge = gap_kind(sequence[2:], constant_one, right)
             if found == 'H':
                 return [('L', None, 2), ('H', hinge, len(ref))]
     return [(kind, reference, len(sequence))]
+
+
+def complete_ch2_starts(sequence, hits, raw_hits):
+    """Use a comparably supported complete hit when it restores a recognizable hinge."""
+    starts = {}
+    for index, (left, right) in enumerate(zip(hits, hits[1:]), 1):
+        if (right.kind != 'CH2' or left.kind not in VARIABLE | {'CH1', 'CL'}
+                or not left.high_confidence or not right.high_confidence or not right.model_span
+                or not 1 <= right.model_span[0] <= 6):
+            continue
+        if any(kind == 'H' for kind, _, _ in gap_parts(sequence[left.end:right.start], left, right)):
+            continue
+        candidates = [hit for hit in raw_hits if hit.kind == 'CH2' and hit.high_confidence
+                      and hit.model_span and hit.model_span[0] == 0 and right.score - hit.score <= 6
+                      and left.end < hit.start < right.start and right.start - hit.start <= 6
+                      and abs(hit.end - right.end) <= 1
+                      and any(kind == 'H' for kind, _, _ in gap_parts(sequence[left.end:hit.start], left, hit))]
+        if candidates and len({(hit.start, hit.end) for hit in candidates}) == 1:
+            starts[index] = max(candidates, key=lambda hit: (hit.score, hit.profile))
+    return starts
 
 
 def has_short_fab_linker(sequence, hits):
@@ -385,24 +461,54 @@ def has_ch3_tail(sequence, hit):
     return tail is not None and tail.start() + len(CH3_TAIL_ANCHOR) <= hit.end
 
 
-def infer_fab_pairs(chains):
-    # Consider only distinct chains with a single Fab variable/constant module pair.
-    arm_shapes = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
+FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
+
+
+def intrachain_variable_pairs(domains):
+    candidates = []
+    for left, linker, right in zip(domains, domains[1:], domains[2:]):
+        if (linker['type'] == 'L' and {left['type'], right['type']} == {'VH', 'VL'}
+                and all(d['confidence'] == 'high' and 'split' not in d for d in (left, right))):
+            vh, vl = (left, right) if left['type'] == 'VH' else (right, left)
+            candidates.append((vh['id'], vl['id']))
+    return candidates
+
+
+def fab_arms(chains):
     arms = {}
     for chain in chains:
-        domains = [region for region in chain['domains'] if region['type'] != 'X']
-        modules = tuple(region['type'] for region in domains)
-        arm = modules[:2]
-        if ((arm in arm_shapes and modules[2:] in ((), ('H',), ('H', 'CH2', 'CH3')))
-                or (len(modules) == 2 and arm in arm_shapes.values())):
-            arms.setdefault(arm, []).append((chain['name'], all(region['confidence'] == 'high' for region in domains[:2])))
+        domains = chain['domains']
+        tethered = {domain_id for pair in intrachain_variable_pairs(domains) for domain_id in pair}
+        anchors = [region for region in domains if region['type'] not in {'X', 'L'}]
+        for variable, constant in zip(anchors, anchors[1:]):
+            shape = variable['type'], constant['type']
+            if (shape not in FAB_SHAPES and shape not in FAB_SHAPES.values()
+                    or variable['id'] in tethered or 'split' in variable
+                    or not 0 <= constant['start'] - variable['end'] - 1 <= 3):
+                continue
+            confident = all(region['confidence'] == 'high' for region in (variable, constant))
+            arms.setdefault((chain['name'], shape), []).append(((variable['id'], constant['id']), confident))
+    return arms
+
+
+def infer_fab_pairs(chains, arms, common_light_pairs):
+    fc_chains = {chain['name'] for chain in chains if any(d['type'] == 'CH3' for d in chain['domains'])}
+    shared_heavy = {name for pair in common_light_pairs for name in pair['heavy']}
+    unassigned_hinge = {chain['name'] for chain in chains if chain['name'] in shared_heavy
+                        and any(a['type'] == 'CH1' and b['type'] == 'X' and c['type'] == 'CH2'
+                                for a, b, c in zip(chain['domains'], chain['domains'][1:], chain['domains'][2:]))}
     pairs = []
-    for heavy_shape, light_shape in arm_shapes.items():
-        heavy = arms.get(heavy_shape, [])
-        light = arms.get(light_shape, [])
-        if len(heavy) == len(light) == 1 and heavy[0][1] and light[0][1]:
-            pairs.append(dict(heavy=heavy[0][0], light=light[0][0], confidence='tentative',
-                              evidence='crossed_fab_modules' if heavy_shape[1] == 'CL' else 'conventional_fab_modules'))
+    for heavy_shape, light_shape in FAB_SHAPES.items():
+        heavy = [(name, arm) for (name, shape), matches in arms.items() if shape == heavy_shape for arm in matches]
+        light = [(name, arm) for (name, shape), matches in arms.items() if shape == light_shape for arm in matches]
+        if heavy_shape == ('VH', 'CH1'):
+            heavy = [(name, arm) for name, arm in heavy if name not in unassigned_hinge]
+        if len(heavy) == len(light) == 1 and heavy[0][0] != light[0][0] and heavy[0][1][1] and light[0][1][1]:
+            vh_chain, vl_chain = heavy[0][0], light[0][0]
+            crossed = heavy_shape[1] == 'CL'
+            heavy_name, light_name = (vl_chain, vh_chain) if crossed and vl_chain in fc_chains and vh_chain not in fc_chains else (vh_chain, vl_chain)
+            pairs.append(dict(heavy=heavy_name, light=light_name, confidence='tentative',
+                              evidence='crossed_fab_modules' if crossed else 'conventional_fab_modules'))
     return pairs
 
 
@@ -411,7 +517,8 @@ def infer_fc_pairs(chains):
     for chain in chains:
         domains = [region for region in chain['domains'] if region['type'] != 'X']
         fc = [region for region in domains if region['type'] in {'CH2', 'CH3'}]
-        if (len(fc) != 2 or domains[-2:] != fc or [region['type'] for region in fc] != ['CH2', 'CH3']
+        if (len(fc) != 2 or domains[domains.index(fc[0]) + 1] is not fc[1]
+                or [region['type'] for region in fc] != ['CH2', 'CH3']
                 or any(region['confidence'] != 'high' for region in fc)):
             continue
         eu = fc[-1].get('eu', {})
@@ -442,10 +549,11 @@ def infer_common_light_pairs(chains, sequences):
         shape = tuple(region['type'] for region in domains)
         if any(region['confidence'] != 'high' for region in domains if region['type'] != 'H'):
             return []
-        if shape in (('VH', 'CH1', 'CH2', 'CH3'), ('VH', 'CH1', 'H', 'CH2', 'CH3')):
+        if (shape in (('VH', 'CH1', 'CH2', 'CH3'), ('VH', 'CH1', 'H', 'CH2', 'CH3'))
+                and domains[1]['start'] - domains[0]['end'] <= 4):
             vh = domains[0]
             heavy.append((chain['name'], sequences[chain['name']][vh['start'] - 1:vh['end']]))
-        elif shape == ('VL', 'CL'):
+        elif shape == ('VL', 'CL') and domains[1]['start'] - domains[0]['end'] <= 4:
             light.append(chain['name'])
     if len(heavy) == 2 and len(light) == 1 and heavy[0][1] != heavy[1][1]:
         return [dict(heavy=[name for name, _ in heavy], light=light[0], confidence='tentative',
@@ -453,44 +561,41 @@ def infer_common_light_pairs(chains, sequences):
     return []
 
 
-def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending):
-    modules = {chain['name']: {d['type']: d['id'] for d in chain['domains']} for chain in chains}
+def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):
+    ch3_ids = {chain['name']: d['id'] for chain in chains for d in chain['domains'] if d['type'] == 'CH3'}
     partners = {}
     variable_pairs = []
-    arms = set()
+    linked_arms = set()
 
     def link(left, right):
         partners.setdefault(left, []).append(right)
         partners.setdefault(right, []).append(left)
 
-    def fab(heavy_name, light_name):
-        if (heavy_name, light_name) in arms:
+    def fab(heavy_name, light_name, shape):
+        (vh, heavy_constant), _ = arms[heavy_name, shape][0]
+        (vl, light_constant), _ = arms[light_name, FAB_SHAPES[shape]][0]
+        if (vh, vl) in linked_arms:
             return
-        arms.add((heavy_name, light_name))
-        heavy, light = modules[heavy_name], modules[light_name]
-        variable_pairs.append((heavy['VH'], light['VL']))
-        link(heavy['VH'], light['VL'])
-        heavy_constant, light_constant = ('CH1', 'CL') if 'CH1' in heavy else ('CL', 'CH1')
-        link(heavy[heavy_constant], light[light_constant])
+        linked_arms.add((vh, vl))
+        variable_pairs.append((vh, vl))
+        link(vh, vl)
+        link(heavy_constant, light_constant)
 
     for pair in fab_pairs:
-        fab(pair['heavy'], pair['light'])
+        shape = ('VH', 'CL') if pair['evidence'] == 'crossed_fab_modules' else ('VH', 'CH1')
+        first, second = pair['heavy'], pair['light']
+        if (first, shape) in arms and (second, FAB_SHAPES[shape]) in arms:
+            fab(first, second, shape)
+        else:
+            fab(second, first, shape)
     for pair in common_light_pairs:
         for heavy in pair['heavy']:
-            fab(heavy, pair['light'])
+            fab(heavy, pair['light'], ('VH', 'CH1'))
     for pair in fc_pairs:
         left, right = fc_chain_names(pair)
-        link(modules[left]['CH3'], modules[right]['CH3'])
+        link(ch3_ids[left], ch3_ids[right])
     for chain in chains:
-        # Only pair complete, high-confidence VH/VL modules in disjoint
-        # variable–linker–variable blocks, including tandem scFvs.
-        domains = chain['domains']
-        candidates = []
-        for left, linker, right in zip(domains, domains[1:], domains[2:]):
-            if (linker['type'] == 'L' and {left['type'], right['type']} == {'VH', 'VL'}
-                    and all(d['confidence'] == 'high' and 'split' not in d for d in (left, right))):
-                vh, vl = (left, right) if left['type'] == 'VH' else (right, left)
-                candidates.append((vh['id'], vl['id']))
+        candidates = intrachain_variable_pairs(chain['domains'])
         for vh, vl in candidates:
             if sum(vh in pair or vl in pair for pair in candidates) == 1:
                 variable_pairs.append((vh, vl))
@@ -519,7 +624,7 @@ def specificity_labels(variable_sequences, variable_pairs, partners):
     return labels
 
 
-def annotate(chains, scan_results, eu_references=None):
+def annotate(chains, scan_results, eu_references=None, *, trace=None):
     eu_references = eu_references or {}
     if len(chains) != len(scan_results):
         raise ValueError('Expected one profile result per chain.')
@@ -552,7 +657,9 @@ def annotate(chains, scan_results, eu_references=None):
             position = 0
             previous = None
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
-            bounds = junction_bounds(hits, short_fab_linker)
+            envelope_bounds = junction_bounds(hits, short_fab_linker)
+            bounds = tcr_constant_bounds(chain.sequence, hits, envelope_bounds.copy()) if not split else envelope_bounds
+            complete_starts = complete_ch2_starts(chain.sequence, hits, raw_hits) if not split else {}
             length = len(chain.sequence)
             for index, (hit, (start, end)) in enumerate(zip([*hits, None], [*bounds, (length, length)])):
                 original_start = start
@@ -573,8 +680,13 @@ def annotate(chains, scan_results, eu_references=None):
                                and hit.score - candidate.score <= 6 and abs(candidate.end - end) <= 1 for candidate in raw_hits):
                             start = hinge_end
                             engineered_hinge = accession, reference, 0, 0
+                alternate_ch2 = complete_starts.get(index) if engineered_hinge is None else None
+                if alternate_ch2 and position < alternate_ch2.start < start:
+                    start = alternate_ch2.start
+                else:
+                    alternate_ch2 = None
                 gap = chain.sequence[position:start]
-                parts = [('H', engineered_hinge, len(gap))] if engineered_hinge else gap_parts(gap, previous, hit)
+                parts = [('H', engineered_hinge, len(gap))] if engineered_hinge else gap_parts(gap, previous, alternate_ch2 or hit)
                 if short_fab_linker and index == 3:
                     parts = [('L', None, len(gap))]
                 for kind, hinge_reference, part_length in (parts if start > position else []):
@@ -602,7 +714,7 @@ def annotate(chains, scan_results, eu_references=None):
                     elif kind == 'H':
                         pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{stop}.')
                         accession, reference, reference_offset, query_offset = hinge_reference
-                        if hit is not None and hit.profile == f'{accession}_CH2' and hit.profile in eu_references:
+                        if hit is not None and (alternate_ch2 or hit).profile == f'{accession}_CH2' and (alternate_ch2 or hit).profile in eu_references:
                             eu = annotate_hinge_eu(seq, position + 1, accession, reference, reference_offset, query_offset)
                             if eu:
                                 region['eu'] = eu
@@ -646,7 +758,12 @@ def annotate(chains, scan_results, eu_references=None):
                     if (start, end) != (hit.start, hit.end) and not terminal_extension:
                         domain['junction_adjustment'] = dict(alignment_start=hit.start + 1, alignment_end=hit.end,
                                                              confidence='tentative')
-                        evidence = 'alternate CH2 profile' if original_start != start else 'HMM envelope'
+                        if original_start != start:
+                            evidence = 'alternate CH2 profile'
+                        elif (start, end) != envelope_bounds[index]:
+                            evidence = 'TCR constant reference flank'
+                        else:
+                            evidence = 'HMM envelope'
                         pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')
                     if terminal_extension:
                         domain['terminal_extension'] = terminal_extension
@@ -666,19 +783,24 @@ def annotate(chains, scan_results, eu_references=None):
                     pending.append(f'{chain.name}: {domain["type"]} EU deletions relative to {eu["reference"]}: {names}.')
             constructs.append(tokens)
             annotated.append(dict(name=chain.name, domains=domains))
-        pairs = infer_fab_pairs(annotated)
+            if trace is not None:
+                trace[molecule, chain.name] = {'hits': raw_hits, 'selected': hits}
+        arms = fab_arms(annotated)
+        common_light_pairs = infer_common_light_pairs(annotated, {chain.name: chain.sequence for chain, _ in items})
+        pairs = infer_fab_pairs(annotated, arms, common_light_pairs)
         for pair in pairs:
             pending.append(f'Tentative Fab pairing: {pair["heavy"]} / {pair["light"]}.')
         fc_pairs = infer_fc_pairs(annotated)
-        common_light_pairs = infer_common_light_pairs(annotated, {chain.name: chain.sequence for chain, _ in items})
         for pair in fc_pairs:
             pending.append(f'Tentative Fc pairing: {" / ".join(fc_chain_names(pair))}.')
         for pair in common_light_pairs:
-            arms = ', '.join(pair['heavy'])
-            pending.append(f'Tentative common light chain: {pair["light"]} for {arms}.')
+            heavy_names = ', '.join(pair['heavy'])
+            pending.append(f'Tentative common light chain: {pair["light"]} for {heavy_names}.')
         if len(items) > 1 and len(pairs) * 2 != len(items) and not common_light_pairs:
             pending.append('Remaining chain pairing is not inferred from the profile hits.')
-        partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending)
+        partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending, arms)
+        if trace is not None:
+            trace[molecule] = {'partners': partners}
         labels = specificity_labels(variable_sequences, variable_pairs, partners)
         references = {domain_id: f'{domain_id}:' + ','.join(map(str, paired)) for domain_id, paired in partners.items()}
         abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}({references.get(domain_id, domain_id)}){comments}'

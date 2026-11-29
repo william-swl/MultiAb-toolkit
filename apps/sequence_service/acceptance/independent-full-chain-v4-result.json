@@ -1,0 +1,68 @@
+{
+  "chains": 61,
+  "exact_domain_order_chains": 58,
+  "chain_accuracy": 0.9508196721311475,
+  "molecules": 32,
+  "exact_domain_order_molecules": 29,
+  "molecule_accuracy": 0.90625,
+  "mismatches": [
+    {
+      "id": "aflibercept",
+      "chain": "fusion",
+      "expected": "X H CH2 CH3",
+      "predicted": "X CH2 CH3"
+    },
+    {
+      "id": "etanercept",
+      "chain": "fusion",
+      "expected": "X H CH2 CH3",
+      "predicted": "X CH2 CH3"
+    },
+    {
+      "id": "ramucirumab",
+      "chain": "LC",
+      "expected": "VL CL",
+      "predicted": "VL X CL"
+    }
+  ],
+  "provenance": {
+    "truth_sha256": "53437ec7816747ac8caf9cec399cbc66c17c7211f7d13153d17016dc4b3f802d",
+    "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+    "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+    "annotation_truth_sha256": "65f3d70fd32be1788762944dcb1fb9811c8ffa668dffb0ec0b39ec196f756039"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 17,
+      "skipped_domain_order": 2,
+      "exact": 17,
+      "mean_absolute_start_error": 0.0,
+      "mean_absolute_end_error": 0.0
+    },
+    "fab_pairs": {
+      "molecules": 32,
+      "expected": 29,
+      "candidates": 29,
+      "matched": 29
+    },
+    "fc_pairs": {
+      "molecules": 32,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    },
+    "common_light_pairs": {
+      "molecules": 32,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    },
+    "split_groups": {
+      "molecules": 32,
+      "expected": 0,
+      "candidates": 0,
+      "matched": 0
+    }
+  }
+}

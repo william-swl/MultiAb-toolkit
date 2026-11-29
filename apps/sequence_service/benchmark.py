@@ -5,9 +5,11 @@ import csv
 import hashlib
 import json
 import subprocess
+from dataclasses import asdict
 from pathlib import Path
 
-from .recognize import fc_chain_names, KINDS, MAX_CHAINS, ProfileScanner, annotate, normalize_chain
+from .eu_numbering import alignment_positions
+from .recognize import IGHG_HINGES, KINDS, MAX_CHAINS, ProfileScanner, annotate, fc_chain_names, normalize_chain
 
 
 def read_truth(source):
@@ -187,7 +189,7 @@ def score_annotations(labels, chains, expected, predicted):
     return {**result, **relationship_scores}
 
 
-def scan_in_batches(scanner, chains, batch_size):
+def scan_in_batches(scanner, chains, batch_size, *, trace=None):
     if not 1 <= batch_size <= MAX_CHAINS:
         raise ValueError(f'Batch size must be 1–{MAX_CHAINS}.')
     hits = []
@@ -197,7 +199,76 @@ def scan_in_batches(scanner, chains, batch_size):
         if len(result) != len(batch):
             raise ValueError('Scanner returned a different number of results than chains in the batch.')
         hits.extend(result)
-    return annotate(chains, hits, getattr(scanner, 'eu_references', None))
+    return annotate(chains, hits, getattr(scanner, 'eu_references', None), trace=trace)
+
+
+def constant_junction_projection(sequence, domains, references):
+    """Project model reference junctions independently of their HMM coordinates."""
+    projected = []
+    for left, right in zip(domains, domains[1:]):
+        kinds = left['type'], right['type']
+        if kinds not in {('H', 'CH2'), ('CH2', 'CH3')}:
+            continue
+        accession = right['profile'].partition('_')[0]
+        hinge = next((reference for name, reference, _ in IGHG_HINGES if name == accession), None)
+        left_ref = hinge if left['type'] == 'H' else references.get(f'{accession}_CH2')
+        right_ref = references.get(right['profile'])
+        if not left_ref or not right_ref:
+            continue
+        start, end = left['start'], right['end']
+        query = sequence[start - 1:end]
+        reference = left_ref + right_ref
+        if abs(len(query) - len(reference)) > 16:
+            continue
+        mapping = alignment_positions(reference, query)
+        boundary = next((index for index in range(1, len(mapping))
+                         if mapping[index - 1:index + 1] == [len(left_ref) - 1, len(left_ref)]), None)
+        projected.append(dict(left=kinds[0], right=kinds[1], reference=accession,
+                              left_id=left['id'], right_id=right['id'],
+                              observed_right_start=right['start'], reference_convention='HMM model intervals',
+                              projected_right_start=start + boundary if boundary is not None else None))
+    return projected
+
+
+def diagnostic_details(chains, expected, annotations, predicted, trace, references):
+    """Expose benchmark evidence without changing the service response or default scores."""
+    sequences = {(chain.molecule, chain.name): chain.sequence for chain in chains}
+    details = []
+    for molecule in predicted:
+        identifier = molecule['id']
+        truth = annotations.get(identifier, {})
+        chain_details = []
+        for chain in molecule['chains']:
+            name, observed = chain['name'], chain['domains']
+            key = identifier, name
+            hit_details = trace[key]
+            chain_details.append(dict(
+                name=name, expected_order=expected[key],
+                truth_boundaries=truth.get('boundaries', {}).get(name),
+                raw_hits=[asdict(hit) for hit in hit_details['hits']],
+                selected_hits=[asdict(hit) for hit in hit_details['selected']],
+                final_domains=observed,
+                reference_junctions=constant_junction_projection(sequences[key], observed, references),
+            ))
+        relationships = {}
+        for field in ('fab_pairs', 'fc_pairs', 'common_light_pairs'):
+            if field not in truth:
+                continue
+            candidates = molecule[field.replace('_pairs', '_pair_candidates')]
+            if field == 'fc_pairs':
+                observed = {tuple(sorted(fc_chain_names(pair))) for pair in candidates}
+                expected_edges = {tuple(sorted(pair)) for pair in truth[field]}
+            elif field == 'common_light_pairs':
+                observed = {(heavy, pair['light']) for pair in candidates for heavy in pair['heavy']}
+                expected_edges = {tuple(pair) for pair in truth[field]}
+            else:
+                observed = {(pair['heavy'], pair['light']) for pair in candidates}
+                expected_edges = {tuple(pair) for pair in truth[field]}
+            relationships[field] = dict(expected=sorted(expected_edges), observed=sorted(observed),
+                                        missing=sorted(expected_edges - observed), extra=sorted(observed - expected_edges))
+        details.append(dict(id=identifier, chains=chain_details, relationships=relationships,
+                            partners=trace[identifier]['partners'], pending=molecule['pending']))
+    return dict(hit_coordinates='zero-based half-open', domain_coordinates='one-based inclusive', molecules=details)
 
 
 def sha256(path):
@@ -214,21 +285,27 @@ def main():
     parser.add_argument('--batch-size', type=int, default=64, help='Chains per HMMER scan (default: 64)')
     parser.add_argument('--details', action='store_true', help='Include IDs and domain-type differences for mismatched chains')
     parser.add_argument('--annotations', type=Path, help='Optional JSON truth for domain boundaries, pairings, split groups and EU annotations')
+    parser.add_argument('--diagnostics', action='store_true', help='Include raw hits, final intervals, pairing differences and domain IDs')
     args = parser.parse_args()
     try:
         with args.truth_csv.open(encoding='utf-8-sig', newline='') as source:
             chains, expected = read_truth(source)
         scanner = ProfileScanner.from_environment()
-        predicted = scan_in_batches(scanner, chains, args.batch_size)
+        trace = {} if args.diagnostics else None
+        predicted = scan_in_batches(scanner, chains, args.batch_size, trace=trace)
         result = score(expected, predicted, args.details)
         result['provenance'] = dict(truth_sha256=sha256(args.truth_csv), hmm_sha256=sha256(scanner.database),
                                     profile_map_sha256=hashlib.sha256(json.dumps(scanner.profiles, sort_keys=True).encode()).hexdigest())
         if scanner.eu_reference_path:
             result['provenance']['eu_reference_sha256'] = sha256(scanner.eu_reference_path)
+        annotations = {}
         if args.annotations:
-            annotations = args.annotations.read_bytes()
-            result['annotation_scores'] = score_annotations(json.loads(annotations), chains, expected, predicted)
-            result['provenance']['annotation_truth_sha256'] = hashlib.sha256(annotations).hexdigest()
+            annotation_bytes = args.annotations.read_bytes()
+            annotations = json.loads(annotation_bytes)
+            result['annotation_scores'] = score_annotations(annotations, chains, expected, predicted)
+            result['provenance']['annotation_truth_sha256'] = hashlib.sha256(annotation_bytes).hexdigest()
+        if trace is not None:
+            result['diagnostics'] = diagnostic_details(chains, expected, annotations, predicted, trace, scanner.eu_references)
     except (OSError, ValueError, csv.Error, subprocess.SubprocessError) as error:
         parser.exit(1, f'Benchmark failed: {error}\n')
     print(json.dumps(result, indent=2, ensure_ascii=False))

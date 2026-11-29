@@ -1,0 +1,827 @@
+{
+  "frozen_at_utc": "2026-11-29T16:29:17.498282+00:00",
+  "frozen_before_first_v4_scan": true,
+  "recognizer_base_commit": "210e68026cf84c93b0e6c0546e8ea72c93dc0fbb",
+  "scanner_source_sha256": {
+    "api.py": "b9942d6362e29ad5f0fed1ca620056cb2754dee40c53983a6b0030c16b471220",
+    "benchmark.py": "cf07fb696d81c49f0e00e4e4af7fb0d10a635672c651493f73eef9e86ebfb83d",
+    "eu_numbering.py": "5bf196a3e079b4142fc4755d69887dc314b401e5001df0c4ade2d4b31384e92a",
+    "mock_acceptance.py": "fe33274b2204b428cc34ab1ecf93470ad05860f6cc35cb8ecfddde691787ef01",
+    "recognize.py": "45271b70a1d731c87d08056dfbb9dad7e88fe16915ed987c870efbe760cb4647"
+  },
+  "files": {
+    "independent-full-chain-v4.csv": "53437ec7816747ac8caf9cec399cbc66c17c7211f7d13153d17016dc4b3f802d",
+    "independent-full-chain-v4-annotations.json": "65f3d70fd32be1788762944dcb1fb9811c8ffa668dffb0ec0b39ec196f756039"
+  },
+  "excluded_prior_sets": {
+    "independent-full-chain-v1.csv": "ccaf652f3f3b983ac690e3850b6aa46ed0be354837471d6eca004ebfbc13adef",
+    "independent-full-chain-v2.csv": "a31331fcdffa47a68147753a0f89d52df8f24040e933a86fe70a99685db8c5f3",
+    "independent-full-chain-v3.csv": "8b5d65cd7ef1cc3b23113210343830001de4190ac63f3d58eb8798d89c5a2610",
+    "patent-holdout-truth.csv": "48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1",
+    "patent-truth.csv": "7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28"
+  },
+  "reference_files": {
+    "reference.hmm": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profiles.json": "f9f5fcf86b1665873c1d07f68645ce6e6d1a8564bd1746236ceae9648a689a2f",
+    "eu-references.json": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906"
+  },
+  "profile_map_canonical_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+  "selection": {
+    "molecules": 32,
+    "unique_chains": 61,
+    "physical_chains": 121,
+    "families": {
+      "receptor–Fc homodimer": 2,
+      "conventional IgG (IGG1)": 23,
+      "conventional IgG (IGG2)": 1,
+      "conventional IgG (IGG2A)": 1,
+      "conventional IgG (IGG4)": 4,
+      "tandem scFv": 1
+    },
+    "exclusions": {
+      "abatacept": "GSRS sequence includes the 25-residue precursor signal peptide described in WHO Proposed INN List 91.",
+      "aducanumab": "Registry chain starts with an unresolved amino acid.",
+      "zenocutuzumab": "Exact full-length light-chain overlap with v3 petosemtamab.",
+      "belimumab": "Registry does not confirm conventional heavy/light connectivity for all physical chains.",
+      "golimumab": "Registry does not confirm conventional heavy/light connectivity for all physical chains."
+    }
+  },
+  "scope": {
+    "boundary_intervals": 19,
+    "split_positive_chains": 0,
+    "split_negative_chains": 61,
+    "distinct_chain_fc_positives": 0,
+    "common_light_positives": 0,
+    "eu_position_checks": 0
+  },
+  "conventions": [
+    "Exact molecule ID and full-chain deduplication across v4 and earlier CSVs. Sequence family similarity was not excluded.",
+    "Scope is primarily conventional IgG with three complex cases. Sequence boundaries are one-based inclusive; only source-explicit intervals are scored, and only when strict order matches.",
+    "The two Fc fusion receptor segments are labeled X as an out-of-scope block. Solitomab intrachain pairing and identical Fc homodimer copies are outside chain-type pair scoring.",
+    "Plain antibody moieties are used for registered conjugate precursors. No conjugate chemistry is scored. No numeric release threshold was set."
+  ],
+  "sources": {
+    "aflibercept": {
+      "family": "receptor–Fc homodimer",
+      "registry_subunits": {
+        "fusion": [
+          1,
+          2
+        ]
+      },
+      "physical_chain_copies": {
+        "fusion": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(1ba34ec5-6a94-4c27-a46d-c53d713c455a)?view=full",
+          "sha256": "43811203829a077f3978f08f0f2fb5d4659c7765c20c6a88ccc761e573abd1c8",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        },
+        {
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl95.pdf",
+          "sha256": "069ed260fb8110d667c96c43377431a53ec714f0c6c0bc68b5b82e12aa1e01c5",
+          "locator": "Proposed INN List 95, physical PDF page 4, English structural description. Both receptor fragments total 205 residues."
+        }
+      ]
+    },
+    "alemtuzumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(8900c4cf-b5b3-4c73-b7b1-4b9ebfa6a6a9)?view=full",
+          "sha256": "194fdb4e8e21cbb1f371dc3907b047a5ed21a1618293caf6e7bcf09693ab8356",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "basiliximab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(199abe36-27dc-46c9-8169-30b53f06072a)?view=full",
+          "sha256": "feb73f59a1e37efcf1d2040904d6a2550293e2435136fcab97d5f01a3ebc6bea",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "belantamab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(6ba918ec-fe2c-42d1-b376-7137e50e04d3)?view=full",
+          "sha256": "16ffaac7ac7ed90ee2f8b6356e2db5471ef4f8ab3728c382a765446cb8cdf55c",
+          "locator": "Named protein record, subunits and interchain disulfides; systematic name for VH and VL/CL intervals"
+        }
+      ]
+    },
+    "bezlotoxumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(115522e4-7102-4d27-9401-7f5e0759cb1e)?view=full",
+          "sha256": "6674cd5d878929e330af961cc138b96aa5c74554ccf0ba0ee5371351c5f40740",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "canakinumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(f8a8d54d-f9b7-4e5e-83d2-eaaf365199a0)?view=full",
+          "sha256": "f58462fbe3d84454ca1aac6916856ad84b0757923dfd19c99142af8c53c04c90",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "daclizumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(07b5296e-670c-4d68-b54f-6093998ae13a)?view=full",
+          "sha256": "5c62ea5f029868d018fd400b6c4debbe2b7d185c1c24d75fd0ed128e488bd26e",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "denosumab": {
+      "family": "conventional IgG (IGG2)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(dce2e03f-669d-48f1-9ed1-73920e86d0bc)?view=full",
+          "sha256": "74df40f5ff192472b894bbd34932e614e245b1b6e49bbc19ab191ae1bf7da8e1",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "efalizumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(161d7240-2faa-4a50-9405-27824bcdda56)?view=full",
+          "sha256": "ebbb3c263828db4a6e381cbef8fa16cebed3147321a058f9e2903b75b805bf80",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "elotuzumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(784ad84d-7b45-4555-9548-b462505369f2)?view=full",
+          "sha256": "fcd54906642f373d9fbb3293912985499770400244bdb2f10d0c27ac1fd97c21",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "etanercept": {
+      "family": "receptor–Fc homodimer",
+      "registry_subunits": {
+        "fusion": [
+          1,
+          2
+        ]
+      },
+      "physical_chain_copies": {
+        "fusion": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(c02ffdce-2599-4b67-8c67-267ffc8d5422)?view=full",
+          "sha256": "8b72143ce91bdcfd3631baf11bd8c18b9a9e924f73391889788a2afe93827fd5",
+          "locator": "Named protein record, subunits and interchain disulfides; chemical name gives positions 1–235 for receptor and 236–467 for Fc"
+        }
+      ]
+    },
+    "fremanezumab": {
+      "family": "conventional IgG (IGG2A)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(43155e15-b605-4871-9f55-86a69eb9e045)?view=full",
+          "sha256": "bd9c4dd454133d8146e4cf9a05e49306c9eccfa5066fc2eb216f80d8465674ae",
+          "locator": "Named protein record, subunits and interchain disulfides; systematic name for VH and VL/CL intervals"
+        }
+      ]
+    },
+    "gemtuzumab": {
+      "family": "conventional IgG (IGG4)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(86f04817-279b-4841-a3e2-26ac43b4ceb6)?view=full",
+          "sha256": "8172427e3403333a022c22ef0e8604f12e2942262093f3368e7f4247b8dc1836",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "ibalizumab": {
+      "family": "conventional IgG (IGG4)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(f04d614d-bec2-4b5a-80ef-fc74d36c4883)?view=full",
+          "sha256": "941f72a59ac27e4e94d9141181d78ccd7fb20a45450e3983fe2e1c31c28b79dc",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "lecanemab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(1e4255c1-b570-42ea-8849-52d1b9a1017d)?view=full",
+          "sha256": "55248ac0ce7155101708e6cf3354e73594f35973ab79adeef550b2c1400f9b01",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "loncastuximab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(cbde47a8-13f6-49eb-b21a-16c6230b8232)?view=full",
+          "sha256": "c85e8332cfef29d62f8ae23ddaf78d2a78490b59ef058e24f166e3f465ba64ae",
+          "locator": "Named protein record, subunits and interchain disulfides; systematic name for VH and VL/CL intervals"
+        }
+      ]
+    },
+    "necitumumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(5816a47e-ee70-4262-a448-f9f5b846fcc4)?view=full",
+          "sha256": "7fc7b5aa28e0ff11b276fdfaaa28851888f0e6e747a6cdea31875a52a7e48cc0",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "nimotuzumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(cdc9b1e9-6ccf-4193-8428-d957e90cec6a)?view=full",
+          "sha256": "42fe6dbf3e9b384bc15ec5a104587293f09362aaea41ca9e44a46e67675c4fb1",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "nipocalimab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(bdb41457-3ad5-4ab6-b106-fba9cdd84628)?view=full",
+          "sha256": "251a4ab723961ef92aba04400d23c0fa7d379b39ea856c07905826dd6cc348bc",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "olaratumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(5bc5d2a4-5bc4-4305-b5cd-c0a983936e0c)?view=full",
+          "sha256": "420c441c74a3858f3f58843271287edc9cacd1159f949bd29dde8000d2d022c8",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "omalizumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(4fb370f9-8e68-4071-9638-b7227c5f79c6)?view=full",
+          "sha256": "cf77f1959e0b121e9a784846de3e8a3da6f0ff75551d081c991b0ecab1b68f51",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "ramucirumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(b904936d-4a4e-48a6-ba92-55dbe6d7fba7)?view=full",
+          "sha256": "0d123f852b701efb7bf4e45c0dfdd4a9a06056c678803c2970261d4764889871",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "reslizumab": {
+      "family": "conventional IgG (IGG4)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(d28b7ac2-8531-459c-bbc8-0f0fc03acecc)?view=full",
+          "sha256": "4ece9895152b01bc42f637044fee2962a97b5625e2e252aba96e49f60a976a02",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "rozanolixizumab": {
+      "family": "conventional IgG (IGG4)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(8497bb46-a60b-4dd2-b969-54ac9eda8875)?view=full",
+          "sha256": "4bdf9c89dd4f1b3c534058042369da4abcf3e2317419375587c0ac31a86fe98d",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "sacituzumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(d5c1775d-f654-4c29-abff-b55f268739aa)?view=full",
+          "sha256": "91c6ca2f76f29910e30c6c5c12c8ca332c4db8498ad2cd7511535a16b0129e85",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "sarilumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(ff545803-6f84-4bdc-b1c2-d9172fe3d7d3)?view=full",
+          "sha256": "bb3a8a7182021644a0e23098a74e85138a6cafe7e27bb267e011184f0318cd61",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "sifalimumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(715c7455-459b-4bcd-9c4b-badf09ad0c05)?view=full",
+          "sha256": "a82eeb6da989d7dfbd0acf7ed9c9d7c326266f63ff1233c3b1c45b8869d07b7d",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "siltuximab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(6070aa68-7d72-4cf6-9401-a2e904539c68)?view=full",
+          "sha256": "b26a914c67f9dd20597474b5c85abb3f0c8878a1729bd217c2ec5e23af18682c",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "solitomab": {
+      "family": "tandem scFv",
+      "registry_subunits": {
+        "scFv-scFv": [
+          1
+        ]
+      },
+      "physical_chain_copies": {
+        "scFv-scFv": 1
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(fe134f71-6ffd-4026-a609-c311877ecf63)?view=full",
+          "sha256": "8a3e366ca673b66851fc538f05d8683a9e70e249407b4d96a254fe2ae45713db",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        },
+        {
+          "url": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl106.pdf",
+          "sha256": "c855815c707fd65271d21fe2da471a865436c05e2a1237b08a6cea2ec6ef6938",
+          "locator": "Proposed INN List 106, physical PDF page 26, complete English domain ranges; final X is the His tag"
+        }
+      ]
+    },
+    "tocilizumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(fff5a4c0-d59d-4327-b2e7-7e36e4e676e1)?view=full",
+          "sha256": "9517145cc39a7902aeebc889ce2d17bcf6d5914eaa1186dd307b0ed588280290",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "ublituximab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(33862b55-82c2-4e61-b7f2-0c8ae399a203)?view=full",
+          "sha256": "d2207f463db0707467210930d653ceca0a9a6a4335354e941e3b00e3fed6d865",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    },
+    "ustekinumab": {
+      "family": "conventional IgG (IGG1)",
+      "registry_subunits": {
+        "HC": [
+          1,
+          2
+        ],
+        "LC": [
+          3,
+          4
+        ]
+      },
+      "physical_chain_copies": {
+        "HC": 2,
+        "LC": 2
+      },
+      "records": [
+        {
+          "url": "https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(90e0f0c9-41fc-4e7e-adcb-b1e22c6dcc40)?view=full",
+          "sha256": "45a540a44302192b80d8b6385264d746b2defa5e93a83a5b57b158a4f27cbf28",
+          "locator": "Named protein record, subunits and interchain disulfides"
+        }
+      ]
+    }
+  }
+}

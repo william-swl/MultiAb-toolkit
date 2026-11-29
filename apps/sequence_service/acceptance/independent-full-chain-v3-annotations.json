@@ -1,0 +1,1450 @@
+{
+  "anifrolumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "bimekizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "brenetafusp": {
+    "boundaries": {
+      "TCR-alpha": [
+        [
+          1,
+          115
+        ],
+        [
+          116,
+          201
+        ]
+      ],
+      "scFv-TCR-beta": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          131
+        ],
+        [
+          132,
+          253
+        ],
+        [
+          254,
+          258
+        ],
+        [
+          259,
+          372
+        ],
+        [
+          373,
+          502
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fc_pairs": [],
+    "split_groups": {
+      "TCR-alpha": [],
+      "scFv-TCR-beta": []
+    }
+  },
+  "brodalumab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          116
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "burosumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "cabotamig": {
+    "boundaries": {
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ],
+      "fusion-HC": [
+        [
+          1,
+          116
+        ],
+        [
+          117,
+          214
+        ],
+        [
+          215,
+          229
+        ],
+        [
+          230,
+          339
+        ],
+        [
+          340,
+          446
+        ],
+        [
+          447,
+          453
+        ],
+        [
+          454,
+          575
+        ],
+        [
+          576,
+          590
+        ],
+        [
+          591,
+          697
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "fusion-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "LC": [],
+      "fusion-HC": []
+    }
+  },
+  "cadonilimab": {
+    "boundaries": {
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ],
+      "fusion-HC": [
+        [
+          1,
+          118
+        ],
+        [
+          119,
+          216
+        ],
+        [
+          217,
+          231
+        ],
+        [
+          232,
+          341
+        ],
+        [
+          342,
+          448
+        ],
+        [
+          449,
+          468
+        ],
+        [
+          469,
+          583
+        ],
+        [
+          584,
+          603
+        ],
+        [
+          604,
+          713
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "fusion-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "LC": [],
+      "fusion-HC": []
+    }
+  },
+  "cibisatamab": {
+    "boundaries": {
+      "conventional-HC": [
+        [
+          1,
+          121
+        ],
+        [
+          122,
+          219
+        ],
+        [
+          220,
+          234
+        ],
+        [
+          235,
+          344
+        ],
+        [
+          345,
+          451
+        ]
+      ],
+      "conventional-LC": [
+        [
+          1,
+          108
+        ],
+        [
+          109,
+          215
+        ]
+      ],
+      "crossed-LC": [
+        [
+          1,
+          109
+        ],
+        [
+          110,
+          111
+        ],
+        [
+          112,
+          209
+        ],
+        [
+          210,
+          214
+        ]
+      ],
+      "tandem-HC": [
+        [
+          1,
+          121
+        ],
+        [
+          122,
+          219
+        ],
+        [
+          220,
+          225
+        ],
+        [
+          226,
+          235
+        ],
+        [
+          236,
+          360
+        ],
+        [
+          361,
+          467
+        ],
+        null,
+        [
+          478,
+          587
+        ],
+        [
+          588,
+          694
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "tandem-HC",
+        "conventional-LC"
+      ],
+      [
+        "tandem-HC",
+        "crossed-LC"
+      ],
+      [
+        "conventional-HC",
+        "conventional-LC"
+      ]
+    ],
+    "fc_pairs": [
+      [
+        "tandem-HC",
+        "conventional-HC"
+      ]
+    ],
+    "split_groups": {
+      "conventional-HC": [],
+      "conventional-LC": [],
+      "crossed-LC": [],
+      "tandem-HC": []
+    }
+  },
+  "crovalimab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          123
+        ],
+        [
+          124,
+          221
+        ],
+        [
+          222,
+          236
+        ],
+        [
+          237,
+          346
+        ],
+        [
+          347,
+          451
+        ]
+      ],
+      "LC": [
+        [
+          1,
+          110
+        ],
+        [
+          111,
+          217
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "dalutrafusp-alfa": {
+    "boundaries": {
+      "fusion-HC": [
+        [
+          1,
+          117
+        ],
+        [
+          118,
+          215
+        ],
+        [
+          216,
+          230
+        ],
+        [
+          231,
+          340
+        ],
+        [
+          341,
+          446
+        ],
+        [
+          447,
+          467
+        ],
+        [
+          468,
+          603
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "fusion-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "LC": [],
+      "fusion-HC": []
+    }
+  },
+  "emirodatamab": {
+    "boundaries": {
+      "single-chain": [
+        [
+          1,
+          124
+        ],
+        [
+          125,
+          139
+        ],
+        [
+          140,
+          246
+        ],
+        [
+          247,
+          252
+        ],
+        [
+          253,
+          377
+        ],
+        [
+          378,
+          392
+        ],
+        [
+          393,
+          501
+        ],
+        [
+          502,
+          505
+        ],
+        [
+          506,
+          515
+        ],
+        [
+          516,
+          625
+        ],
+        [
+          626,
+          732
+        ],
+        [
+          733,
+          762
+        ],
+        [
+          763,
+          772
+        ],
+        [
+          773,
+          882
+        ],
+        [
+          883,
+          989
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fc_pairs": [],
+    "split_groups": {
+      "single-chain": []
+    }
+  },
+  "enfortumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "eptinezumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "erenumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "galcanezumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "guselkumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "imvotamab": {
+    "boundaries": {
+      "LC": [
+        [
+          1,
+          112
+        ],
+        [
+          113,
+          219
+        ]
+      ],
+      "fusion-J": [
+        [
+          1,
+          120
+        ],
+        [
+          121,
+          135
+        ],
+        [
+          136,
+          241
+        ],
+        [
+          242,
+          256
+        ],
+        [
+          257,
+          393
+        ],
+        [
+          394,
+          408
+        ],
+        [
+          409,
+          993
+        ]
+      ],
+      "mu-HC": [
+        [
+          1,
+          122
+        ],
+        [
+          123,
+          226
+        ],
+        [
+          227,
+          338
+        ],
+        [
+          339,
+          444
+        ],
+        [
+          445,
+          555
+        ],
+        [
+          556,
+          575
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "mu-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "LC": [],
+      "fusion-J": [],
+      "mu-HC": []
+    }
+  },
+  "inebilizumab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          121
+        ],
+        [
+          122,
+          219
+        ],
+        [
+          220,
+          234
+        ],
+        [
+          235,
+          344
+        ],
+        null
+      ],
+      "LC": [
+        [
+          1,
+          111
+        ],
+        [
+          112,
+          218
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "ixekizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "lebrikizumab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          118
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "LC": [
+        [
+          1,
+          111
+        ],
+        [
+          112,
+          218
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "margetuximab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "mirikizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "mogamulizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "natalizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "nebratamig": {
+    "boundaries": {
+      "LC": [
+        [
+          1,
+          110
+        ],
+        [
+          111,
+          217
+        ]
+      ],
+      "fusion-HC": [
+        [
+          1,
+          111
+        ],
+        [
+          112,
+          131
+        ],
+        [
+          132,
+          246
+        ],
+        [
+          247,
+          256
+        ],
+        [
+          257,
+          371
+        ],
+        [
+          372,
+          469
+        ],
+        [
+          470,
+          484
+        ],
+        [
+          485,
+          594
+        ],
+        [
+          595,
+          700
+        ],
+        [
+          701,
+          710
+        ],
+        [
+          711,
+          832
+        ],
+        [
+          833,
+          852
+        ],
+        [
+          853,
+          965
+        ],
+        [
+          966,
+          975
+        ],
+        [
+          976,
+          1095
+        ],
+        [
+          1096,
+          1115
+        ],
+        [
+          1116,
+          1227
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "fusion-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "LC": [],
+      "fusion-HC": []
+    }
+  },
+  "obinutuzumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "petosemtamab": {
+    "fab_pairs": [
+      [
+        "EGFR-HC",
+        "LC"
+      ],
+      [
+        "LGR5-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [
+      [
+        "EGFR-HC",
+        "LGR5-HC"
+      ]
+    ],
+    "common_light_pairs": [
+      [
+        "EGFR-HC",
+        "LC"
+      ],
+      [
+        "LGR5-HC",
+        "LC"
+      ]
+    ],
+    "boundaries": {
+      "EGFR-HC": [
+        [
+          1,
+          120
+        ],
+        [
+          121,
+          218
+        ],
+        [
+          219,
+          233
+        ],
+        [
+          234,
+          343
+        ],
+        [
+          344,
+          449
+        ]
+      ],
+      "LGR5-HC": [
+        [
+          1,
+          127
+        ],
+        [
+          128,
+          225
+        ],
+        [
+          226,
+          240
+        ],
+        [
+          241,
+          350
+        ],
+        [
+          351,
+          456
+        ]
+      ],
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ]
+    },
+    "split_groups": {
+      "EGFR-HC": [],
+      "LGR5-HC": [],
+      "LC": []
+    }
+  },
+  "ravulizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "risankizumab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          120
+        ],
+        [
+          121,
+          218
+        ],
+        [
+          219,
+          233
+        ],
+        [
+          234,
+          343
+        ],
+        [
+          344,
+          449
+        ]
+      ],
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "eu_changes": {
+      "HC": [
+        "L234A",
+        "L235A"
+      ]
+    },
+    "eu_positions": {
+      "HC": [
+        [
+          237,
+          234
+        ],
+        [
+          238,
+          235
+        ]
+      ]
+    },
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "romosozumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "satralizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "simlukafusp-alfa": {
+    "boundaries": {
+      "LC": [
+        [
+          1,
+          108
+        ],
+        [
+          109,
+          215
+        ]
+      ],
+      "conventional-HC": [
+        [
+          1,
+          117
+        ],
+        [
+          118,
+          215
+        ],
+        [
+          216,
+          230
+        ],
+        [
+          231,
+          340
+        ],
+        [
+          341,
+          447
+        ]
+      ],
+      "fusion-HC": [
+        [
+          1,
+          117
+        ],
+        [
+          118,
+          215
+        ],
+        [
+          216,
+          230
+        ],
+        [
+          231,
+          340
+        ],
+        [
+          341,
+          446
+        ],
+        [
+          447,
+          461
+        ],
+        [
+          462,
+          594
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "fusion-HC",
+        "LC"
+      ],
+      [
+        "conventional-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [
+      [
+        "fusion-HC",
+        "conventional-HC"
+      ]
+    ],
+    "split_groups": {
+      "LC": [],
+      "conventional-HC": [],
+      "fusion-HC": []
+    }
+  },
+  "tezepelumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "tildrakizumab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          116
+        ],
+        [
+          117,
+          214
+        ],
+        [
+          215,
+          229
+        ],
+        [
+          230,
+          339
+        ],
+        [
+          340,
+          446
+        ]
+      ],
+      "LC": [
+        [
+          1,
+          107
+        ],
+        [
+          108,
+          214
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "tralokinumab": {
+    "boundaries": {
+      "HC": [
+        [
+          1,
+          122
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      "LC": [
+        [
+          1,
+          108
+        ],
+        [
+          109,
+          214
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "vedolizumab": {
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [],
+    "split_groups": {
+      "HC": [],
+      "LC": []
+    }
+  },
+  "xaluritamig": {
+    "boundaries": {
+      "LC": [
+        [
+          1,
+          106
+        ],
+        [
+          107,
+          213
+        ]
+      ],
+      "conventional-HC": [
+        [
+          1,
+          121
+        ],
+        [
+          122,
+          219
+        ],
+        [
+          220,
+          234
+        ],
+        [
+          235,
+          343
+        ],
+        [
+          344,
+          450
+        ]
+      ],
+      "scFv-HC": [
+        [
+          1,
+          121
+        ],
+        [
+          122,
+          219
+        ],
+        [
+          220,
+          224
+        ],
+        [
+          225,
+          234
+        ],
+        [
+          235,
+          359
+        ],
+        [
+          360,
+          379
+        ],
+        [
+          380,
+          488
+        ],
+        [
+          489,
+          498
+        ],
+        [
+          499,
+          507
+        ],
+        [
+          508,
+          616
+        ],
+        [
+          617,
+          723
+        ]
+      ]
+    },
+    "common_light_pairs": [],
+    "fab_pairs": [
+      [
+        "scFv-HC",
+        "LC"
+      ],
+      [
+        "conventional-HC",
+        "LC"
+      ]
+    ],
+    "fc_pairs": [
+      [
+        "scFv-HC",
+        "conventional-HC"
+      ]
+    ],
+    "split_groups": {
+      "LC": [],
+      "conventional-HC": [],
+      "scFv-HC": []
+    }
+  }
+}
