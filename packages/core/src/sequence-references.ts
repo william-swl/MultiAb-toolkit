@@ -1,5 +1,6 @@
 /** Bundled protein references; no network or patient/molecule data needed at runtime. */
-export type HumanSubclass = 'IgG1' | 'IgG4';
+export const HUMAN_SUBCLASSES = ['IgG1', 'IgG1 REM', 'IgG4'] as const;
+export type HumanSubclass = (typeof HUMAN_SUBCLASSES)[number];
 export type HumanLightType = 'kappa' | 'lambda';
 export type ConstantDomain = 'CH1' | 'H' | 'CH2' | 'CH3';
 export type SequenceRegionName = 'FR1' | 'CDR1' | 'FR2' | 'CDR2' | 'FR3' | 'CDR3' | 'FR4';
@@ -22,12 +23,25 @@ function constant(accession: string, version: string, first: number, sequence: s
 }
 const gamma1 = (first: number, s: string) => constant('P01857-1', 'entry 245, SV 2, secreted', first, s);
 const gamma4 = (first: number, s: string) => constant('P01861-1', 'entry 196, SV 2, secreted', first, s);
+const igg1 = {
+  CH1: gamma1(1, 'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKV'),
+  H: gamma1(99, 'EPKSCDKTHTCPPCPA'),
+  CH2: gamma1(115, 'PELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG'),
+  CH3: gamma1(225, 'QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSPGK'),
+};
+
+// Y14737 translation, nucleotides 507–1496. The CH1 boundary alanine precedes the annotated C_region.
+function remReference(base: SequenceReference, sequence: string = base.sequence): SequenceReference {
+  return { ...base, sequence, accession: 'Y14737', sourceUrl: 'https://www.ebi.ac.uk/ena/browser/view/Y14737',
+    source: `Human IgG1 REM (IGHG1*03, ENA Y14737), ${base.source.slice(base.source.lastIndexOf('residues'))}` };
+}
 export const HEAVY_REFERENCES: Readonly<Record<HumanSubclass, Readonly<Record<ConstantDomain, SequenceReference>>>> = {
-  IgG1: {
-    CH1: gamma1(1, 'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKV'),
-    H: gamma1(99, 'EPKSCDKTHTCPPCPA'),
-    CH2: gamma1(115, 'PELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG'),
-    CH3: gamma1(225, 'QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSPGK'),
+  IgG1: igg1,
+  'IgG1 REM': {
+    CH1: remReference(igg1.CH1, igg1.CH1.sequence.replace(/KKV$/, 'KRV')),
+    H: remReference(igg1.H),
+    CH2: remReference(igg1.CH2),
+    CH3: remReference(igg1.CH3, igg1.CH3.sequence.replace('SRDELT', 'SREEMT')),
   },
   IgG4: {
     CH1: gamma4(1, 'ASTKGPSVFPLAPCSRSTSESTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTKTYTCNVDHKPSNTKVDKRV'),
@@ -44,7 +58,7 @@ export const LIGHT_REFERENCES: Readonly<Record<HumanLightType, SequenceReference
 // RCSB deposited polymer sequences, not consensus/germline predictions. The deposited
 // variable region was aligned to the human H/K/L ANARCI IMGT profile; replace occupied
 // IMGT 27–38, 56–65 and 105–117 (including insertions) with X, retaining FR4.
-function framework(entry: string, entity: number, label: string, parts: [string, number, string, number, string, number, string]): SequenceReference {
+function framework(entry: string, entity: number, label: string, parts: [string, number, string, number, string, number, string], scheme = 'IMGT'): SequenceReference {
   const names: readonly SequenceRegionName[] = ['FR1', 'CDR1', 'FR2', 'CDR2', 'FR3', 'CDR3', 'FR4'];
   let sequence = '';
   const regions = parts.map((part, index) => {
@@ -53,10 +67,11 @@ function framework(entry: string, entity: number, label: string, parts: [string,
     return { name: names[index]!, start, end: sequence.length };
   });
   return { sequence, regions, accession: `${entry}_${entity}`, sourceUrl: `https://www.rcsb.org/structure/${entry}`,
-    source: `Human ${label}, PDB ${entry} entity ${entity}, example framework with IMGT CDRs masked` };
+    source: `${label}, PDB ${entry} entity ${entity}, example framework with ${scheme} CDRs masked` };
 }
 export const FRAMEWORK_REFERENCES = {
-  VH: framework('3WD5', 3, 'adalimumab VH', ['EVQLVESGGGLVQPGRSLRLSCAAS', 8, 'MHWVRQAPGKGLEWVSA', 8, 'DYADSVEGRFTISRDNAKNSLYLDMNSLRAEDTAVYYC', 14, 'WGQGTLVTVSS']),
-  kappa: framework('3WD5', 2, 'adalimumab Vκ', ['DIQMTQSPSSLSASVGDRVTITCRAS', 6, 'LAWYQQKPGKAPKLLIY', 3, 'TLQSGVPSRFSGSGSGTDFTLTISSLQPEDVATYYC', 9, 'FGQGTKVEIK']),
-  lambda: framework('1LIL', 1, 'CLE Vλ', ['YEVTQPPSLSVSPGQTARITCSGE', 6, 'VCWYQQRPGQSPVVVIY', 3, 'RRPSGIPERFSGSSSGNTATLTISGTQTLDEADYYC', 10, 'FGGGTKLTVL']),
+  VHH: framework('3K1K', 2, 'Dromedary enhancer VHH', ['QVQLVESGGALVQPGGSLRLSCAAS', 10, 'WYRQAPGKEREWVAG', 10, 'EDSVKGRFTISRDDARNTVYLQMNSLKPEDTAVYYC', 8, 'WGQGTQVTVSS'], 'illustrative'),
+  VH: framework('3WD5', 3, 'Human adalimumab VH', ['EVQLVESGGGLVQPGRSLRLSCAAS', 8, 'MHWVRQAPGKGLEWVSA', 8, 'DYADSVEGRFTISRDNAKNSLYLDMNSLRAEDTAVYYC', 14, 'WGQGTLVTVSS']),
+  kappa: framework('3WD5', 2, 'Human adalimumab Vκ', ['DIQMTQSPSSLSASVGDRVTITCRAS', 6, 'LAWYQQKPGKAPKLLIY', 3, 'TLQSGVPSRFSGSGSGTDFTLTISSLQPEDVATYYC', 9, 'FGQGTKVEIK']),
+  lambda: framework('1LIL', 1, 'Human CLE Vλ', ['YEVTQPPSLSVSPGQTARITCSGE', 6, 'VCWYQQRPGQSPVVVIY', 3, 'RRPSGIPERFSGSSSGNTATLTISGTQTLDEADYYC', 10, 'FGGGTKLTVL']),
 } as const;

@@ -34,15 +34,15 @@
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。在序列弹窗逐链粘贴或上传 FASTA，复核后载入一个 AbML 分子。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 Web 地址和 `CHROMIUM_BIN`。
-- 什么结果算通过：四款抗体可浏览和加载。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
+- 什么结果算通过：四款抗体可浏览、加载，并下载与公开成熟链参考逐条一致的 FASTA。条目列出来源和末端加工状态。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
 
 ## Editor 逐链序列与下载
 
-- 入口：**Editor → Sequences**。按 N→C 顺序查看每条物理链，点击结构域查看其来源。选择重链亚型或轻链类型后可使用对应参考。选中可变域并使用 **Apply ASEQ** 可保存任意长度的实际序列。
+- 入口：**Editor → Sequences**。**All chains** 按 N→C 顺序查看每条物理链，包括重复链，点击结构域可查看来源。重链可选 IgG1、IgG1 REM（IGHG1*03）或 IgG4。VL 和 CL 分别设置 κ/λ，证据明确的同一 Fab 出现类型不一致时给出提示。选中可变域并使用 **Apply ASEQ** 可保存任意长度的实际序列。
 - 验证命令：`test`。逐链组装测试检查 IgG1 与 IgG4 分泌型参考序列的校验和、FR/CDR 边界、交叉链顺序和拆分域。
-- 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 保留域边界、来源和残基配色。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。
+- 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 保留域边界、来源和残基配色。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
 - 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器替换可变域、切换重链亚型，下载后逐链核对 FASTA 和 PDF。macOS 使用 Swift PDFKit 读回 PDF，Linux 使用 `pdftotext`。
-- 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
+- 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。K447del 只移除所选链末端已定位的 Lys447，PDF 保留删除标注。另有 N297Q、P329G 和 IgG4 F234A/L235A。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
 
 ## 可变域与恒定域交界编辑
 

@@ -10,7 +10,8 @@ const set=(s:string,i:number,aa:string)=>s.slice(0,i)+aa+s.slice(i+1);
 test.each([
   ['IgG1','CH2','YTE','M252Y S254T T256E','fcrn'],['IgG1','CH2','LALAPG','L234A L235A P329G','effector'],
   ['IgG1','CH2','LALA','L234A L235A','effector'],['IgG1','CH2','N297A','N297A','effector'],['IgG1','CH2','N297G','N297G','effector'],
-  ['IgG1','CH3','RF','H435R Y436F','other'],['IgG1','CH3','LS','M428L N434S','fcrn'],['IgG4','CH3','LS','M428L N434S','fcrn'],
+  ['IgG1','CH2','N297Q','N297Q','effector'],['IgG1','CH2','P329G','P329G','effector'],['IgG4','CH2','FALA','F234A L235A','effector'],
+  ['IgG1','CH3','RF','H435R Y436F','other'],['IgG1','CH3','LS','M428L N434S','fcrn'],['IgG1 REM','CH3','LS','M428L N434S','fcrn'],['IgG4','CH3','LS','M428L N434S','fcrn'],
   ['IgG1','CH3','KIH-knob','T366W','other'],['IgG1','CH3','KIH-hole','T366S L368A Y407V','other'],['IgG4','H','S228P','S228P','disulfide'],
 ])('%s %s %s yields exactly %s', (sc,kind,id,sig,category)=>{
   const original=mol(text(kind!,sc)),next=applyFcPreset(original,0,0,id!,true), seg=segment(mol(serializeAbml(next)));
@@ -59,4 +60,25 @@ test('stale edits cannot revert manually replaced ASEQ',()=>{
   expect(()=>applyFcPreset(corrupted,0,0,'LALA',false)).toThrow(/Stale/);
   expect(segment(corrupted).sequence).toBe(corrupted.sequences[0]!.value);
   expect(segment(corrupted).mutationWarnings.length).toBeGreaterThan(0);
+});
+
+test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s K447del updates chain length and reverses only an owned deletion', subclass => {
+  const sequence = HEAVY_REFERENCES[subclass].CH3.sequence;
+  const template = text('CH3', subclass);
+  const withAseq = (residues: string) => `${template}[LENGTH:${residues.length}]\nASEQ(1)=${residues};`;
+  for (const source of [template, withAseq(sequence)]) {
+    const original = mol(`${source.split('\n')[0]}|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]${source.includes('\n') ? '\n' + source.split('\n')[1] : ''}`);
+    const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'K447del', true)));
+    const [first, second] = assembleChains(edited);
+    expect(first!.sequence).toBe(sequence.slice(0, -1));
+    expect(first!.length).toBe(sequence.length - 1);
+    expect(first!.segments[0]!.changes).toEqual([{ index: sequence.length - 1, eu: 447, from: 'K', to: '', category: 'other', presetId: 'K447del', origin: 'engineered' }]);
+    expect(second!.sequence).toBe(sequence);
+    expect(applyFcPreset(edited, 0, 0, 'K447del', true)).toBe(edited);
+    expect(serializeAbml(applyFcPreset(edited, 0, 0, 'K447del', false))).toBe(serializeAbml(original));
+  }
+  const clipped = mol(withAseq(sequence.slice(0, -1)));
+  expect(segment(clipped).changes).toEqual([]);
+  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true)).toThrow('Lys447 is absent');
+  expect(() => applyFcPreset(mol(`${template}-VHH`), 0, 0, 'K447del', true)).toThrow('C-terminal CH3');
 });

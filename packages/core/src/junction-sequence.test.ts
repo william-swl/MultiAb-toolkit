@@ -48,7 +48,7 @@ test('observation is not a second insertion or replacement; unrelated mapped CH1
   }
 });
 test('fail closed for non-adjacent, split, unsupported, ambiguous or stale ASEQ sites',()=>{
-  for(const [s,i] of [['VH-L-CH1[NOTE:@MultiAb:subclass=IgG1]',2],['VH-CL',1],['VHH-CH1[NOTE:@MultiAb:subclass=IgG1]',1],["VH'1(1)-CH1(2)ASEQ(2)=AAA;",1],['VH-CH1(2)ASEQ(2)=AAAA;DSEQ(2)=AAA;',1]] as const) {
+  for(const [s,i] of [['VH-L-CH1[NOTE:@MultiAb:subclass=IgG1]',2],['VH-CL[NOTE:@MultiAb:lightType=unsupported]',1],['VHH-CH1[NOTE:@MultiAb:subclass=IgG1]',1],["VH'1(1)-CH1(2)ASEQ(2)=AAA;",1],['VH-CH1(2)ASEQ(2)=AAAA;DSEQ(2)=AAA;',1]] as const) {
     expect(canEditJunction(mol(s),0,i)).toBe(false); expect(()=>applyJunctionEdit(mol(s),0,i,ins)).toThrow();
   }
   const m=mol('VH(1)-CH1(2)ASEQ(1)=VD;ASEQ(2)=ABC;'); expect(()=>applyJunctionEdit(m,0,1,{kind:'insert',residue:'GG'})).toThrow();

@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { assembleChains, canEditJunction, getJunctionEdit, exportChainsFasta, getDomainLightType, getDomainSubclass } from '@multiab/core';
-import type { AbmlMolecule } from '@multiab/core';
+import { assembleChains, crossMabDetails, HUMAN_SUBCLASSES, canEditJunction, getJunctionEdit, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass } from '@multiab/core';
+import type { AbmlMolecule, ChainSequenceGroup, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { downloadBlob } from './export';
 import './chain-sequence-panel.css';
 
 type Segment = ReturnType<typeof assembleChains>[number]['segments'][number];
 type Chain = ReturnType<typeof assembleChains>[number];
 type JunctionValue = { kind: 'insert' | 'substitute'; residue: string };
-type Subclass = 'IgG1' | 'IgG4' | null;
-type LightType = 'kappa' | 'lambda' | null;
+export type ChainView = 'all' | 'unique';
 export interface ChainSequencePanelProps {
+  view: ChainView;
+  onViewChange: (view: ChainView) => void;
   molecule: AbmlMolecule;
+  annotations?: StructureAnnotations | undefined;
   selected?: { chain: number; index: number } | undefined;
   onSelect: (chain: number, index: number) => void;
   onReplaceVariable: (chain: number, index: number, aseq: string) => void;
   onJunctionEdit: (chain: number, constantIndex: number, edit: JunctionValue | null) => void;
-  onSubclass: (chain: number, subclass: Subclass) => void;
-  onLightType: (chain: number, type: LightType) => void;
+  onSubclass: (chain: number, subclass: HumanSubclass | null) => void;
+  onLightType: (chain: number, index: number, type: HumanLightType | null) => void;
   disabled?: boolean;
 }
 const originName = { aseq: 'Supplied ASEQ', reference: 'Reference template', framework: 'Framework template', unknown: 'Unknown sequence' };
@@ -39,9 +41,19 @@ export function SequenceColorHelp() {
 const variable = (s: Segment) => ['VH', 'VL', 'VHH'].includes(s.domain.type);
 const domainName = (s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : ` part ${s.domain.split}`}`;
 const chainHeading = (c: Chain) => `Chain ${c.chainIndex + 1} / ${c.length === null ? 'Length unknown' : `${c.length} aa`} / ${c.isTemplate ? 'Template assembly' : 'Supplied sequence'}`;
+function groupMembers(group: ChainSequenceGroup): string {
+  return `Chains ${group.chains.map(chain => chain.chainIndex + 1).join(', ')} / ${group.chains.length} ${group.chains.length === 1 ? 'copy' : 'copies'}`;
+}
+function groupHeading(group: ChainSequenceGroup, index: number): string {
+  const { length, sequence } = group.representative;
+  return `${sequence ? `Unique ${index + 1}` : 'Unresolved'} / ${groupMembers(group)} / ${length === null ? 'Length unknown' : `${length} aa`} / ${group.isTemplate ? 'Template assembly' : 'Supplied sequence'}`;
+}
 type Change = Segment['changes'][number];
 function changeLabel(c: Change, chain: Chain, segment: Segment) {
-  if (c.eu !== null) return `${c.from}${c.eu}${c.to} (EU; ${palette[c.category].name}; ${c.origin}${c.presetId ? `; ${c.presetId}` : ''})`;
+  if (c.eu !== null) {
+    const signature = `${c.from}${c.eu}${c.to || 'del'}`;
+    return `${signature} (EU; ${palette[c.category].name}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''})`;
+  }
   const position = chain.segments.slice(0, segment.domainIndex).reduce<number | null>((n, s) => n === null || s.length === null ? null : n + s.length, c.index + 1);
   return `${c.junction ? 'Junction' : 'Domain'} ${c.from ? `substitution ${c.from} to ${c.to}` : `insertion of ${c.to}`} (${domainName(segment)} residue ${c.index + 1}; ${position === null ? 'chain position unresolved' : `chain position ${position}`}; ${c.origin})`;
 }
@@ -50,7 +62,7 @@ function pieces(s: Segment) {
   const seq = s.sequence ?? '';
   type Run = { text: string; change?: Change };
   const groups: { name: string; runs: Run[] }[] = [];
-  const changes = [...s.changes].sort((a,b) => a.index - b.index);
+  const changes = s.changes.filter(change => change.to).sort((a,b) => a.index - b.index);
   function group(name: string, start: number, end: number) {
     const runs: Run[] = []; let pos = start;
     for (const c of changes) {
@@ -112,51 +124,122 @@ function JunctionControls({ chain, constant, neighbor, molecule, disabled, save,
   </fieldset>;
 }
 
-export function ChainSequencePanel({ molecule, selected, onSelect, onReplaceVariable, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
+export function ChainSequencePanel({ molecule, annotations, view, onViewChange, selected, onSelect, onReplaceVariable, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule), [molecule]);
+  const lightWarnings = useMemo(() => {
+    const warnings = new Map<string, string>();
+    function compare(v: Segment | undefined, c: Segment | undefined, clChain: number, vlChain: number): void {
+      if (v?.domain.type !== 'VL' || c?.domain.type !== 'CL' || v.domain.split !== undefined || c.domain.split !== undefined) return;
+      const vl = getDomainLightType(v.domain);
+      const cl = getDomainLightType(c.domain);
+      if (vl && cl && vl !== cl) warnings.set(`${clChain}:${c.domainIndex}`,
+        `Light type mismatch: ${domainName(v)} on chain ${vlChain + 1} is ${vl}, while ${domainName(c)} on chain ${clChain + 1} is ${cl}.`);
+    }
+    for (const chain of chains) for (const c of chain.segments) compare(chain.segments[c.domainIndex - 1], c, chain.chainIndex, chain.chainIndex);
+    const crossed = crossMabDetails(molecule, annotations).filter(arm => arm.crossed);
+    for (const { ch1, cl } of crossed) {
+      if (crossed.filter(arm => arm.ch1.domain.id === ch1.domain.id || arm.cl.domain.id === cl.domain.id).length !== 1) continue;
+      if (molecule.chains[cl.chain]?.domains[cl.index - 1]?.type !== 'VH') continue;
+      compare(chains[ch1.chain]?.segments[ch1.index - 1], chains[cl.chain]?.segments[cl.index], cl.chain, ch1.chain);
+    }
+    const domainsById = new Map<number, { chain: number; segment: Segment } | null>();
+    for (const chain of chains) for (const segment of chain.segments) {
+      const { id, split } = segment.domain;
+      if (id !== undefined) domainsById.set(id, split !== undefined || domainsById.has(id) ? null : { chain: chain.chainIndex, segment });
+    }
+    function uniquePartner(segment: Segment, expected: string): { chain: number; segment: Segment } | undefined {
+      const { id, partners } = segment.domain;
+      if (id === undefined || !domainsById.get(id)) return;
+      const matches = [...new Set(partners)].map(partner => domainsById.get(partner));
+      if (matches.some(match => !match)) return;
+      const typed = matches.filter(match => match?.segment.domain.type === expected);
+      const target = typed[0];
+      if (typed.length === 1 && target?.segment.domain.partners.includes(id)) return target;
+    }
+    for (const chain of chains) for (const c of chain.segments) {
+      const vh = chain.segments[c.domainIndex - 1];
+      if (c.domain.type !== 'CL' || vh?.domain.type !== 'VH' || warnings.has(`${chain.chainIndex}:${c.domainIndex}`)) continue;
+      const pairedCh1 = uniquePartner(c, 'CH1');
+      const pairedVl = uniquePartner(vh, 'VL');
+      if (!pairedCh1 || !pairedVl || pairedCh1.chain === chain.chainIndex || pairedVl.chain !== pairedCh1.chain
+          || pairedVl.segment.domainIndex + 1 !== pairedCh1.segment.domainIndex
+          || uniquePartner(pairedCh1.segment, 'CL')?.segment !== c || uniquePartner(pairedVl.segment, 'VH')?.segment !== vh) continue;
+      compare(pairedVl.segment, c, chain.chainIndex, pairedVl.chain);
+    }
+    return warnings;
+  }, [chains, molecule, annotations]);
+  const unique = view === 'unique';
+  const groups = useMemo(() => groupChainSequences(chains), [chains]);
+  const [copied, setCopied] = useState('');
+  useEffect(() => { setCopied(''); }, [molecule, view]);
   const selectedRow = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [selected?.chain, selected?.index]);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [selected?.chain, selected?.index, view]);
   const unresolved = chains.flatMap(c => c.segments.filter(s => s.sequence === null).map(s => `chain ${c.chainIndex + 1}, ${domainName(s)}`));
   const blocked = disabled || !chains.length || unresolved.length > 0 || chains.some(c => c.sequence === null);
-  async function download(format: 'pdf' | 'fasta') {
+  async function copySequence(sequence: string, index: number): Promise<void> {
+    setError('');
+    setCopied('');
+    try {
+      await navigator.clipboard.writeText(sequence);
+      setCopied(`Copied unique sequence ${index + 1}.`);
+    } catch (error) {
+      setError(error instanceof Error ? `Clipboard unavailable: ${error.message}` : 'Clipboard unavailable.');
+    }
+  }
+  async function download(format: 'pdf' | 'fasta'): Promise<void> {
     if (blocked || busy) return;
     setError(''); setBusy(true);
     try {
-      if (format === 'fasta') downloadBlob(new Blob([exportChainsFasta(chains)], { type: 'text/plain;charset=utf-8' }), 'multiab-chains.fasta');
+      if (format === 'fasta') downloadBlob(new Blob([unique ? exportUniqueChainsFasta(groups) : exportChainsFasta(chains)], { type: 'text/plain;charset=utf-8' }), 'multiab-chains.fasta');
       else {
         const { chainSequencePdf } = await import('./chain-sequence-pdf');
-        downloadBlob(chainSequencePdf(chains.map(c => ({ heading: chainHeading(c), domains: c.segments.map(s => ({
+        const selections = unique ? groups.map((group, index) => ({
+          chain: group.representative, heading: groupHeading(group, index),
+        })) : chains.map(chain => ({ chain, heading: chainHeading(chain) }));
+        const notes = unique ? [...legend, deltaKey, 'Domain annotations describe the first physical chain in each group.'] : [...legend, deltaKey];
+        downloadBlob(chainSequencePdf(selections.map(({ chain: c, heading }) => ({ heading, domains: c.segments.map(s => ({
           heading: `${domainName(s)} / ${s.length} aa`, source: `${originName[s.origin]}: ${s.source}`,
           regions: s.regions.map(r => `${r.name} ${r.start + 1}-${r.end}`).join('; '),
-          notes: [...s.mutationWarnings, ...s.changes.map(change => changeLabel(change,c,s))],
+          notes: [...s.mutationWarnings, ...s.changes.map(change => changeLabel(change,c,s)), lightWarnings.get(`${c.chainIndex}:${s.domainIndex}`)].filter((note): note is string => !!note),
           runs: pieces(s).flatMap(p => p.runs.map(run => ({ text: run.text,
             color: run.change ? palette[run.change.category].light : p.name.startsWith('CDR') ? '#8a4800' : '#243744', bold: Boolean(run.change) }))),
-        })) })), [...legend, deltaKey], Object.values(palette).map(p => ({ text: p.name, color: p.light }))), 'multiab-chains.pdf');
+        })) })), notes, Object.values(palette).map(p => ({ text: p.name, color: p.light }))), 'multiab-chains.pdf');
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Sequence export failed.'); }
     finally { setBusy(false); }
   }
   return <section className="chain-sequence-panel" aria-label="Chain sequences">
-    <div className="cs-toolbar"><p>Chains in N-to-C order</p><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>Download FASTA</button>
+    <div className="cs-toolbar"><div className="segmented small" role="group" aria-label="Chain sequence view">
+      <button type="button" aria-pressed={!unique} onClick={() => onViewChange('all')}>All chains</button>
+      <button type="button" aria-pressed={unique} onClick={() => onViewChange('unique')}>Unique</button>
+    </div><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>Download FASTA</button>
       <button type="button" disabled={blocked || busy} onClick={() => void download('pdf')}>Download PDF</button></div></div>
     {!chains.length && <p>Add a chain to see its sequence.</p>}
     {disabled && <p className="cs-warning">Fix the AbML draft to edit or export these sequences.</p>}
     {!!unresolved.length && <p className="cs-warning">Export blocked: unresolved length or sequence for {unresolved.join('; ')}. Choose the relevant subclass or light type, supply an ASEQ, or resolve the domain’s LENGTH.</p>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
-    {chains.map(c => {
+    {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}
+    {unique && groups.map((group, index) => {
+      const { sequence } = group.representative;
+      const copyable = sequence && !group.isTemplate && /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence);
+      return <section className="cs-chain cs-unique-chain" key={group.representative.chainIndex} aria-label={groupHeading(group, index)}>
+        <header><div><h3>{sequence ? `Unique ${index + 1}` : 'Unresolved'}</h3><span>{groupMembers(group)} · {group.representative.length ?? 'Unknown length'}{group.representative.length === null ? '' : ' aa'} · {group.isTemplate ? 'Template assembly' : 'Supplied sequence'}</span></div>
+          {copyable && <button type="button" disabled={disabled} aria-label={`Copy unique sequence ${index + 1}`} onClick={() => void copySequence(sequence, index)}>Copy sequence</button>}</header>
+        {sequence ? <div className="cs-sequence"><code>{sequence}</code></div> : <p className="cs-missing">Unresolved chain sequence.</p>}
+      </section>;
+    })}
+    {!unique && chains.map(c => {
       const heavy = c.segments.filter(s => ['H', 'CH1', 'CH2', 'CH3'].includes(s.domain.type));
-      const light = c.segments.filter(s => ['VL', 'CL'].includes(s.domain.type));
       const subclass = commonChoice(heavy.map(s => getDomainSubclass(s.domain)));
-      const lightType = commonChoice(light.map(s => getDomainLightType(s.domain)));
       return <section className="cs-chain" key={c.chainIndex} aria-label={`Chain ${c.chainIndex + 1}`}>
         <header><div><h3>Chain {c.chainIndex + 1}</h3><span>{c.length === null ? 'Length unknown' : `${c.length} aa`} · {c.isTemplate ? 'Template assembly' : 'Supplied sequence'}</span></div>
-          <div className="cs-choices">{!!heavy.length && <label>Subclass<select disabled={disabled} value={subclass} onChange={e => onSubclass(c.chainIndex, (e.target.value || null) as Subclass)}>
-            <option value="">Not specified</option>{subclass === 'mixed' && <option value="mixed" disabled>Mixed</option>}<option>IgG1</option><option>IgG4</option></select></label>}
-          {!!light.length && <label>Light type<select disabled={disabled} value={lightType} onChange={e => onLightType(c.chainIndex, (e.target.value || null) as LightType)}>
-            <option value="">Not specified</option>{lightType === 'mixed' && <option value="mixed" disabled>Mixed</option>}<option value="kappa">Kappa</option><option value="lambda">Lambda</option></select></label>}</div></header>
+          <div className="cs-choices">{!!heavy.length && <label>Subclass<select disabled={disabled} value={subclass} onChange={e => onSubclass(c.chainIndex, (e.target.value || null) as HumanSubclass | null)}>
+            <option value="">Default example (IgG1)</option>{subclass === 'mixed' && <option value="mixed" disabled>Mixed</option>}{HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}</select></label>}
+          </div></header>
         {c.segments.map(s => {
+          const warning = lightWarnings.get(`${c.chainIndex}:${s.domainIndex}`);
           const active = selected?.chain === c.chainIndex && selected.index === s.domainIndex;
           const isConstant = (d?: Segment) => d?.domain.type === 'CL' || d?.domain.type === 'CH1';
           const isVariableNeighbor = (d?: Segment) => d?.domain.type === 'VL' || d?.domain.type === 'VH';
@@ -166,9 +249,15 @@ export function ChainSequencePanel({ molecule, selected, onSelect, onReplaceVari
             <button type="button" className="cs-domain-select" aria-pressed={active} aria-label={`Select ${domainName(s)} in chain ${c.chainIndex + 1}`} onClick={() => onSelect(c.chainIndex, s.domainIndex)}>{domainName(s)}</button>
             <div className="cs-detail"><p className="cs-source"><strong>{originName[s.origin]}</strong> · {s.source} · {s.length === null ? 'Length unknown' : `${s.length} aa`}
               {s.sourceUrl && /^https:\/\//.test(s.sourceUrl) && <> · <a href={s.sourceUrl} target="_blank" rel="noreferrer">{s.sourceUrl.includes('uniprot.org/') ? `UniProt ${s.accession ?? 'entry'}` : 'View reference'}</a></>}</p>
+              {(s.domain.type === 'VL' || s.domain.type === 'CL') && <label className="cs-light-type">{domainName(s)} type<select
+                aria-label={`${domainName(s)} type in chain ${c.chainIndex + 1}`} disabled={disabled} value={getDomainLightType(s.domain) ?? ''}
+                onChange={e => onLightType(c.chainIndex, s.domainIndex, (e.target.value || null) as HumanLightType | null)}>
+                <option value="">{s.origin === 'aseq' ? 'Unspecified' : 'Unspecified (kappa example)'}</option><option value="kappa">Kappa</option><option value="lambda">Lambda</option>
+              </select></label>}
               {s.sequence !== null ? <div className="cs-sequence">{pieces(s).map((p,i) => <span key={i} className={p.name ? 'cs-region' : undefined} data-cdr={p.name.startsWith('CDR')}>
                 {p.name && <small>{p.name}</small>}<code>{p.runs.map((run,j) => run.change ? <strong key={j} className="cs-residue-change" data-category={run.change.category} style={{ color: ink(palette[run.change.category]) }} title={changeLabel(run.change,c,s)}>{run.text}</strong> : run.text)}</code></span>)}</div> : <p className="cs-missing">Sequence unavailable; no residues assumed.</p>}
               {!!s.changes.length && <p className="cs-mutation-notes">{s.changes.map(change => changeLabel(change,c,s)).join(' · ')}</p>}
+              {warning && <p className="cs-warning" role="status">{warning}</p>}
               {s.mutationWarnings.map((msg,i) => <p key={i} className="cs-warning">{msg}</p>)}
               {active && variable(s) && s.domain.split !== undefined && <p className="cs-missing">Split parts share one ASEQ. Edit the full record in the inspector.</p>}
               {active && variable(s) && s.domain.split === undefined && <Replacement key={`${s.origin}:${s.sequence ?? ''}`} segment={s} disabled={disabled} save={value => onReplaceVariable(c.chainIndex, s.domainIndex, value)} />}

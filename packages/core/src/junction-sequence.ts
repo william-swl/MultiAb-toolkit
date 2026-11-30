@@ -1,5 +1,5 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { newAbmlComment } from './abml-edit.js';
+import { newAbmlComment, adjustAbmlLength } from './abml-edit.js';
 import { assembleChains, type ChainSequenceSegment } from './chain-sequences.js';
 
 export interface JunctionEdit { readonly kind: 'insert' | 'substitute'; readonly residue: string }
@@ -43,12 +43,6 @@ function editable(m:AbmlMolecule,ci:number,i:number) {
 export function canEditJunction(molecule:AbmlMolecule,chainIndex:number,constantDomainIndex:number):boolean {
   return !!editable(molecule,chainIndex,constantDomainIndex);
 }
-function adjustLength(d:AbmlDomain,oldSize:number,newSize:number):AbmlDomain {
-  const lengths=d.commentGroups.flat().filter(c=>c.key==='LENGTH');
-  if(lengths.length===0) return d;
-  if(lengths.length!==1 || !/^\d+$/.test(lengths[0]!.value.trim()) || Number(lengths[0]!.value)!==oldSize) throw Error('Resolve conflicting LENGTH before editing this junction');
-  return {...d,commentGroups:d.commentGroups.map(g=>g.map(c=>c.key==='LENGTH'?{...c,value:String(newSize)}:c))};
-}
 function reset(m:AbmlMolecule,ci:number,i:number,d:AbmlDomain):AbmlMolecule {
   const managed=notes(d).filter(n=>n.startsWith(editPrefix));
   if(!managed.length) return m;
@@ -61,7 +55,7 @@ function reset(m:AbmlMolecule,ci:number,i:number,d:AbmlDomain):AbmlMolecule {
   const seq=records[0]!.value, insert=e.kind==='insert';
   if(seq.length!==e.size+Number(insert) || !seq.startsWith(e.residue+e.prefix.slice(insert?0:1))) throw Error('Source residues no longer match the managed junction; manual review required');
   const restored=(insert?'':e.prefix[0]!)+seq.slice(1);
-  result=adjustLength(result,seq.length,restored.length);
+  result=adjustAbmlLength(result,seq.length,restored.length);
   return replace(m,ci,i,result,restored);
 }
 /** A reference is projected, while a supplied ASEQ is updated in-place in the new molecule
@@ -77,7 +71,7 @@ export function applyJunctionEdit(molecule:AbmlMolecule,chainIndex:number,consta
   if (edit.kind==='substitute' && seq[0]===edit.residue) return base;
   const value=`${editPrefix}${edit.kind}:${edit.residue}:${chain.domains[constantDomainIndex-1]!.type}:${d.type}:${source(s)}:${seq.length}:${seq.slice(0,8)}`;
   const seqEdit=edit.residue+seq.slice(edit.kind==='insert'?0:1);
-  const target=s.origin==='aseq'?adjustLength(cleaned,seq.length,seqEdit.length):cleaned;
+  const target=s.origin==='aseq'?adjustAbmlLength(cleaned,seq.length,seqEdit.length):cleaned;
   return replace(base,chainIndex,constantDomainIndex,{...target,commentGroups:[...target.commentGroups,[newAbmlComment('NOTE',value)]]},s.origin==='aseq'?seqEdit:undefined);
 }
 

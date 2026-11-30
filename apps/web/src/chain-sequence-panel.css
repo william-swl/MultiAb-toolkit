@@ -44,3 +44,8 @@
 .cs-junction-fields label { display: grid; gap: 3px; max-width: 100%; }
 .cs-junction-fields select { max-width: 100%; }
 .cs-junction-fields input { width: 5ch; }
+
+.cs-light-type { display: inline-flex; align-items: center; gap: 5px; margin-block: 4px; font-size: 12px; color: var(--muted); }
+.cs-light-type select { height: 26px; }
+.cs-copy-status { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.cs-unique-chain { padding-bottom: 9px; }

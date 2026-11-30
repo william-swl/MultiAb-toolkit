@@ -1,14 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, setDomainLightType, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, HUMAN_SUBCLASSES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
   annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment,
   numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, CrossMabDetails, DiagramNode, StructureAnnotations } from '@multiab/core';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, CrossMabDetails, DiagramNode, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, loadHistory, pinLayout, readSvgMetadata, record, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
-import { ChainSequencePanel, SequenceColorHelp } from './chain-sequence-panel';
+import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { CrossMabPanel } from './crossmab-panel';
 import type { EditorSnapshot, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
@@ -95,6 +95,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('info');
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [chainsOpen, setChainsOpen] = useState(false);
+  const [chainView, setChainView] = useState<ChainView>('all');
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const lastTyping = useRef<number | undefined>(undefined);
@@ -331,7 +332,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     return !!active && setSequenceAt(active.chain, active.index, kind, value);
   }
 
-  function setChainSubclass(chain: number, subclass: 'IgG1' | 'IgG4' | null): void {
+  function setChainSubclass(chain: number, subclass: HumanSubclass | null): void {
     if (!canEdit) return;
     try {
       const review = reviewFcSubclass(current.molecule, chain, subclass);
@@ -365,9 +366,18 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the junction.'); }
   }
 
-  function setChainLightType(chain: number, type: 'kappa' | 'lambda' | null): void {
-    edit((molecule) => updateAbmlDomains(molecule, (domain, address) => address.chain === chain && ['VL', 'CL'].includes(domain.type)
-      ? setDomainLightType(domain, type) : domain));
+  function setLightType(chain: number, index: number, type: HumanLightType | null): void {
+    if (!canEdit) return;
+    const molecule = current.molecule;
+    const domain = molecule.chains[chain]?.domains[index];
+    if (!domain || (domain.type !== 'VL' && domain.type !== 'CL') || getDomainLightType(domain) === type) return;
+    try {
+      const resetJunction = domain.type === 'CL' && getJunctionEdit(domain)
+        && !molecule.sequences.some(record => record.kind === 'ASEQ' && record.id === domain.id);
+      if (resetJunction && !window.confirm('Changing this CL reference resets its junction edit. Continue?')) return;
+      edit(() => updateAbmlDomains(resetJunction ? applyJunctionEdit(molecule, chain, index, null) : molecule,
+        (entry, address) => address.chain === chain && address.index === index ? setDomainLightType(entry, type) : entry));
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the light type.'); }
   }
 
   function changeDisulfide(enabled: boolean): void {
@@ -755,9 +765,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
           {dropping && <div className="drop-hint">Drop to open this AbML</div>}
         </div>
         {chainsOpen && <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace">
-          <ChainSequencePanel molecule={displayModel} selected={active} disabled={!canEdit}
+          <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} selected={active} disabled={!canEdit}
             onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
-            onSubclass={setChainSubclass} onLightType={setChainLightType}
+            onSubclass={setChainSubclass} onLightType={setLightType}
             onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>
         </section>}
         <div className="dock" aria-label="Add domains">
@@ -889,10 +899,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
                   <option value="">Choose an Fc chain</option>{fcChains.map(c => <option key={c} value={c}>Chain {c + 1}</option>)}
                 </select></label>
                 <label className="field">Reference subclass<select aria-label="Fc preset subclass" value={subclass} disabled={!canEdit || fcChain === undefined}
-                  onChange={e => fcChain !== undefined && setChainSubclass(fcChain, (e.target.value || null) as 'IgG1' | 'IgG4' | null)}>
-                  <option value="">Not specified</option>{subclass === 'mixed' && <option disabled value="mixed">Mixed</option>}<option>IgG1</option><option>IgG4</option>
+                  onChange={e => fcChain !== undefined && setChainSubclass(fcChain, (e.target.value || null) as HumanSubclass | null)}>
+                  <option value="">Not specified</option>{subclass === 'mixed' && <option disabled value="mixed">Mixed</option>}{HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}
                 </select></label>
-                {presetList(ABML_PRESETS.filter(({ id }) => ['YTE', 'LS', 'LALA', 'LALAPG', 'S228P', 'RF'].includes(id)))}
+                {presetList(ABML_PRESETS.filter(({ id }) => ['YTE', 'LS', 'LALA', 'LALAPG', 'P329G', 'FALA', 'K447del', 'S228P', 'RF'].includes(id)))}
               </Panel>
               <Panel title="Fc assembly" className="presets">
                 {presetList(ABML_PRESETS.filter(({ flag }) => ['>', '@', '+', '_'].includes(flag)))}

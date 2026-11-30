@@ -162,3 +162,11 @@ export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = true): 
 export function newAbmlComment(key: AbmlComment['key'], value: string): AbmlComment {
   return { key, value, span: NEW_SPAN };
 }
+
+/** Update a declared domain length together with its edited ASEQ. */
+export function adjustAbmlLength(d:AbmlDomain,oldSize:number,newSize:number):AbmlDomain {
+  const lengths=d.commentGroups.flat().filter(c=>c.key==='LENGTH');
+  if(lengths.length===0) return d;
+  if(lengths.length!==1 || !/^\d+$/.test(lengths[0]!.value.trim()) || Number(lengths[0]!.value)!==oldSize) throw Error('Resolve conflicting LENGTH before editing this domain');
+  return {...d,commentGroups:d.commentGroups.map(g=>g.map(c=>c.key==='LENGTH'?{...c,value:String(newSize)}:c))};
+}

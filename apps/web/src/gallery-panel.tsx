@@ -17,6 +17,7 @@ export function GalleryPanel({ active, theme, onPick }: {
       <dl>
         <div><dt>Target</dt><dd>{entry.target}</dd></div>
         <div><dt>Format and chains</dt><dd>{entry.format}</dd></div>
+        <div><dt>Sequence coverage</dt><dd>{entry.sequenceSummary}</dd></div>
         <div><dt>Reported mutations and modifications</dt><dd><ul>{entry.modifications.map((item) => <li key={item}>{item}</li>)}</ul></dd></div>
         <div><dt>Sources</dt><dd><ul>{entry.sources.map(({ url, label }) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{label}</a></li>)}</ul></dd></div>
       </dl>

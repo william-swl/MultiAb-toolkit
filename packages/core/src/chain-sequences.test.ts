@@ -1,13 +1,15 @@
+import { ABML_LIBRARY } from './abml-library.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
 import { serializeAbml } from './abml-serializer.js';
-import { assembleChains, exportChainsFasta, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
+import { assembleChains, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
 const molecule = (s: string) => parseAbml(s).molecule;
 const chains = (s: string) => assembleChains(molecule(s));
 
 test.each([
   ['IgG1', 'P01857-1', [98,16,110,106], 'd922a9eda9e8b64ce762148360f43ca04cf98131a81930d706fdefdf98ba7d15'],
+  ['IgG1 REM', 'Y14737', [98,16,110,106], '4886f3fd325830ff577a78267cbf7a7044a6ba3d4858c55a59ffdd6d84dc43a9'],
   ['IgG4', 'P01861-1', [98,13,109,107], '4248d24fb1aa7ea1636840c0c99676b4cdee7057cefc6bd72bc3bbb5eb5be06c'],
 ] as const)('tiles the exact secreted %s isoform FASTA (including hinge junctions and terminal GK)', (subclass, accession, lengths, digest) => {
   const [chain] = chains(['CH1','H','CH2','CH3'].map(d => `${d}[NOTE:@MultiAb:subclass=${subclass}]`).join('-'));
@@ -35,11 +37,11 @@ test('metadata is immutable, domain-scoped, serializable, and separate from manu
   const typed = setDomainLightType(original, 'lambda');
   const changed = { ...m, chains: [{ ...m.chains[0]!, domains: [typed, m.chains[0]!.domains[1]!] }] };
   const [a,b] = chains(serializeAbml(changed))[0]!.segments;
-  expect(a!.accession).toBe('P0CG04'); expect(a!.length).toBe(106); expect(b!.sequence).toBeNull();
+  expect(a!.accession).toBe('P0CG04'); expect(a!.length).toBe(106); expect(b!.accession).toBe('3WD5_2'); expect(b!.source).toMatch(/^Default example/);
   expect(getDomainLightType(original)).toBeNull(); expect(setDomainLightType(typed, null)).toEqual(original);
   const d = molecule('CH2[NOTE:@MultiAb:subclass=IgG1][NOTE:@MultiAb:subclass=IgG4]').chains[0]!.domains[0]!;
   expect(getDomainSubclass(d)).toBeNull(); expect(getDomainSubclass(setDomainSubclass(d, 'IgG4'))).toBe('IgG4');
-  expect(chains('CH2[NOTE:IgG1]-H[NOTE:@MultiAb:subclass=IgG2]-VL[LENGTH:108]-CL-VHH-CH2[LENGTH:110]').flatMap(c => c.segments).every(s => s.sequence === null)).toBe(true);
+  expect(chains('H[NOTE:@MultiAb:subclass=IgG2]-VL[NOTE:@MultiAb:lightType=unsupported]-CL[LENGTH:2]').flatMap(c => c.segments).every(s => s.sequence === null)).toBe(true);
 });
 
 test('ASEQs override templates; crossed constants, scFv and fusions remain in physical chain order', () => {
@@ -65,4 +67,35 @@ test('unknown lengths block multi-record export atomically; no default linker or
   expect(chains('L[LENGTH:9007199254740991]')[0]!.sequence).toBeNull();
   expect(chains('VH(1) ASEQ(1)=AAAA;ASEQ(1)=CCCC;')[0]!.sequence).toBeNull();
   expect(exportChainsFasta(chains('VH'))).toContain('TEMPLATE');
+});
+
+test('assembles each physical chain with named examples and preserves supplied sequences', () => {
+  const result = chains('VH(1)-CH1-H-CH2-CH3|VL-CL|VH-CL|VL-CH1|VHH-L[LENGTH:3]-VHH ASEQ(1)=ACDE;');
+  expect(result.every(chain => chain.sequence && chain.isTemplate)).toBe(true);
+  expect(result[0]!.segments[0]!.sequence).toBe('ACDE');
+  expect(result[1]!.segments.map(segment => segment.accession)).toEqual(['3WD5_2', 'P01834']);
+  expect(result[2]!.segments[1]!.accession).toBe('P01834');
+  expect(result[3]!.segments[1]!.accession).toBe('P01857-1');
+  expect(result[4]!.segments.map(segment => segment.accession)).toEqual(['3K1K_2', undefined, '3K1K_2']);
+});
+
+test('all library domains expose a sequence or an explicit unresolved reason', () => {
+  for (const { abml } of ABML_LIBRARY) {
+    const result = chains(abml);
+    for (const segment of result.flatMap(chain => chain.segments)) {
+      expect(segment.source).toBeTruthy();
+      if (segment.domain.split === undefined && ['VH', 'VL', 'VHH', 'CH1', 'H', 'CH2', 'CH3', 'CL'].includes(segment.domain.type)) {
+        expect(segment.sequence, `${abml}: ${segment.domain.type}`).not.toBeNull();
+      }
+    }
+  }
+});
+
+test('groups complete sequences in occurrence order, keeping unresolved chains separate', () => {
+  const grouped = groupChainSequences(chains('VHH(1)|VHH(2)|VH(3)|C|C|VHH(4) ASEQ(1)=ACDE; ASEQ(2)=ACDF; ASEQ(3)=ACDE; ASEQ(4)=ACDX;'));
+  expect(grouped.map(group => group.chains.map(chain => chain.chainIndex + 1))).toEqual([[1, 3], [2], [4], [5], [6]]);
+  expect(grouped.map(group => group.isTemplate)).toEqual([false, false, true, true, true]);
+  expect(() => exportUniqueChainsFasta(grouped)).toThrow('Chain 4 contains unresolved segments');
+  expect(exportUniqueChainsFasta(grouped.filter(group => group.representative.sequence))).toBe(
+    '>unique_1 copies=2 chains=1,3\nACDE\n>unique_2 copies=1 chains=2\nACDF\n>unique_3 copies=1 chains=6 TEMPLATE\nACDX\n');
 });

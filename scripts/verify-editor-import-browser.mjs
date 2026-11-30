@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint, verifySequenceHttp } from './verify-sequence-http.mjs';
+
+const galleryReferences = {
+  Dupilumab: [451, 219, 'd88360969aa77d542c3fc86742ba5dee093a44ea27f556397cc5c35f6b32996b', 'a511572151a3a734b63ef5339a44784b3aeb851f74fedc717adb0f2a2118788e'],
+  Abdakibart: [447, 214, '46811583f30f1e1ba7349666e8eb00157938825d6e8ffd0f66362bdef91dcbe7', '130687f9f8106b395c1c6d429d60926d7e657a9c8e7c1f6e29d94c56f1a30e84'],
+  Bimekizumab: [455, 214, '0e32e7d68e45fd53fd6f5948a12b372db137502489aa0e85bb7bbf1d58b95e15', '665b952cc11253d8c07da14b14bd26a8caf4287c02456bf25054bc64b1758c44'],
+  Sonelokimab: [378, null, '16a033cf6d4e359f7cc758ce2f3edc02fa561b5e961513d212e52f8471ef133a', null],
+};
 
 const response = { molecules: [{
   id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;',
@@ -46,6 +54,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Library');
   await evaluate(`document.querySelector('[data-tab=library]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));`);
   await until(() => evaluate(`document.activeElement?.dataset.tab === 'gallery' && document.activeElement.getAttribute('aria-selected') === 'true'`), 'gallery keyboard navigation');
+  await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   for (const name of ['Dupilumab', 'Abdakibart', 'Bimekizumab', 'Sonelokimab']) {
     await button(name);
     await until(() => evaluate(`(() => {
@@ -57,6 +66,22 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Open in Editor');
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await source(), original);
+    await button('Sequences');
+    await button('Download FASTA');
+    const path = join(directory, 'multiab-chains.fasta');
+    const downloaded = await until(() => readFile(path, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    }), `${name} FASTA`);
+    assert.doesNotMatch(downloaded, /TEMPLATE|^[A-Z]*X/m);
+    const chains = downloaded.trim().split(/^>.*\n/gm).slice(1).map(sequence => sequence.replace(/\s/g, ''));
+    const displayed = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
+    assert.deepEqual(chains, displayed);
+    const [hcLength, lcLength, hcHash, lcHash] = galleryReferences[name];
+    assert.deepEqual(chains.map(sequence => sequence.length), lcLength ? [hcLength, lcLength, hcLength, lcLength] : [hcLength]);
+    assert.deepEqual(chains.map(sequence => createHash('sha256').update(sequence).digest('hex')), lcHash ? [hcHash, lcHash, hcHash, lcHash] : [hcHash]);
+    await unlink(path);
+    await button('Sequences');
     await button('Undo');
     assert.equal(await source(), original);
   }
