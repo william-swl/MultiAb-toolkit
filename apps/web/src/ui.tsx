@@ -90,11 +90,11 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
     const editor = root.current;
     const hint = hintRef.current;
     if (!editor || !hint || typeof hint.showPopover !== 'function') return;
-    let target: HTMLElement | undefined;
+    let target: Element | undefined;
     let timer: number | undefined;
     let describedBy: string | null = null;
-    const control = (node: EventTarget | null): HTMLElement | null => node instanceof Element
-      ? node.closest<HTMLElement>('button, summary') : null;
+    const control = (node: EventTarget | null): Element | null => node instanceof Element
+      ? node.closest('button, summary, [data-node][data-domain-comments]') : null;
     function dismiss(): void {
       window.clearTimeout(timer);
       if (target && hint?.matches(':popover-open')) {
@@ -104,11 +104,13 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
       }
       target = undefined;
     }
-    function present(button: HTMLElement): void {
+    function present(button: Element): void {
       if (!hint || !button.getClientRects().length) return;
-      const text = (button.dataset.hint || button.title || button.getAttribute('aria-label') || button.textContent || '').trim();
+      const comments = button.getAttribute('data-domain-comments');
+      const text = (comments || button.getAttribute('data-hint') || button.getAttribute('title') || button.getAttribute('aria-label') || button.textContent || '').trim();
       if (!text) return;
-      hint.textContent = text.length > 112 ? `${text.slice(0, 109).trimEnd()}…` : text;
+      hint.toggleAttribute('data-domain-comments', comments !== null);
+      hint.textContent = comments === null && text.length > 112 ? `${text.slice(0, 109).trimEnd()}…` : text;
       hint.showPopover();
       const { left, right, top, bottom } = button.getBoundingClientRect();
       const { width, height } = hint.getBoundingClientRect();
@@ -119,10 +121,10 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
     }
     const over = (event: PointerEvent): void => {
       const button = control(event.target);
-      if (!button || event.pointerType === 'touch' || button === control(event.relatedTarget) || button.title) return;
+      if (!button || event.pointerType === 'touch' || button === control(event.relatedTarget) || button.getAttribute('title')) return;
       dismiss();
       target = button;
-      timer = window.setTimeout(() => present(button), 450);
+      timer = window.setTimeout(() => present(button), button.hasAttribute('data-domain-comments') ? 150 : 450);
     };
     const out = (event: PointerEvent): void => {
       if (target === control(event.target) && target !== control(event.relatedTarget) && !target?.matches(':focus-visible')) dismiss();

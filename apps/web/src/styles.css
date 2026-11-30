@@ -259,6 +259,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   border: 1px solid var(--line-strong); border-radius: 6px; background: var(--ink); color: var(--surface);
   box-shadow: var(--shadow); font: 12px/1.4 system-ui, sans-serif; pointer-events: none; overflow-wrap: anywhere;
 }
+.button-hint[data-domain-comments] { max-width: min(360px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: hidden; white-space: pre-line; }
 .zoom { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; }
 .zoom .icon-button { width: 28px; height: 28px; }
 .zoom output { min-width: 46px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }

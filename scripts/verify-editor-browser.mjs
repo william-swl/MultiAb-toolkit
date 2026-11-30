@@ -189,12 +189,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
 
   await button('Info');
   await button('CH312');
-  await insert(selector('Annotation value'), 'Unrelated retained text');
+  assert.equal(await evaluate("document.querySelector('.annotation-form').closest('section').querySelector('h3').textContent"), 'Comments');
+  await insert(selector('Comment value'), 'Unrelated retained text');
   await button('Add');
-  await insert(selector('Annotation value'), 'Remove just this text');
+  await insert(selector('Comment value'), 'Remove just this text');
   await button('Add');
-  const removeIndex = "[aria-label='Remove NOTE annotation']";
-  await evaluate(`(() => { const annotations = [...document.querySelectorAll('.annotation')]; annotations.find((a) => a.textContent.includes('Remove just this text')).querySelector(${JSON.stringify(removeIndex)}).click(); })()`);
+  const removeIndex = "[aria-label='Remove NOTE comment']";
+  await evaluate(`Array.from(document.querySelectorAll('.annotation')).find((comment) => comment.textContent.includes('Remove just this text')).querySelector(${JSON.stringify(removeIndex)}).click()`);
   assert.match(await text(), /Unrelated retained text/);
   assert.doesNotMatch(await text(), /Remove just this text/);
 
@@ -214,6 +215,33 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), '');
   assert.doesNotMatch(await text(), /12\*/);
   await insert(selector('Domain ASEQ'), 'acde');
+  const commentTarget = '.diagram [data-domain-comments*="Unrelated retained text"] [data-glyph]';
+  const viewBox = () => evaluate("document.querySelector('.diagram svg').getAttribute('viewBox')");
+  const tooltip = () => evaluate("document.querySelector('.button-hint[data-domain-comments]:popover-open')?.textContent ?? ''");
+  assert.equal(await tooltip(), '');
+  assert.doesNotMatch(await evaluate("document.querySelector('.diagram svg').textContent"), /Unrelated retained text/);
+  await button('Fit');
+  const { x: hoverX, y: hoverY } = await evaluate(`(() => {
+    const { left, top, width, height } = document.querySelector(${JSON.stringify(commentTarget)}).getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  })()`);
+  const hoverDomain = () => request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverX, y: hoverY });
+  const leaveDomain = () => request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+  const commentViewBox = await viewBox();
+  await hoverDomain();
+  await until(async () => (await tooltip()).includes('NOTE: Unrelated retained text'), 'domain comment tooltip');
+  await leaveDomain();
+  assert.equal(await tooltip(), '');
+  await button('Comments');
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-domain-comments]').length"), 0);
+  assert.equal(await viewBox(), commentViewBox);
+  await hoverDomain();
+  assert.equal(await tooltip(), '');
+  await leaveDomain();
+  await button('Comments');
+  await hoverDomain();
+  await until(async () => (await tooltip()).includes('NOTE: Unrelated retained text'), 're-enabled domain comment tooltip');
+  await leaveDomain();
   await leaveField();
   assert.match(await text(), /ASEQ\(12\)=ACDE;/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), 'ACDE');

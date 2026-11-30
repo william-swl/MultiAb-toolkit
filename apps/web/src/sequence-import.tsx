@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
+import { FARICIMAB_CHAINS } from './gallery-faricimab';
 import { annotateSequences, DEFAULT_ANNOTATION_URL, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { StructurePreview } from './structure-preview';
@@ -10,7 +11,7 @@ const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
 export function SequenceImport({ theme, onClose, onLoad }: {
   theme: 'light' | 'dark'; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
-}) {
+}): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLElement>(null);
   const title = useId();
@@ -31,7 +32,7 @@ export function SequenceImport({ theme, onClose, onLoad }: {
 
   useEffect(() => { if (result) preview.current?.focus(); }, [result]);
 
-  function updateChains(next: DraftChain[]) {
+  function updateChains(next: DraftChain[]): void {
     setChains(next);
     setResult(undefined);
     setMessage('');
@@ -88,6 +89,8 @@ export function SequenceImport({ theme, onClose, onLoad }: {
     <header><h2 id={title}>Start from sequences</h2><p className="hint">Enter one row per chain copy. All chains form one molecule.</p></header>
     <form onSubmit={(event) => void submit(event)}>
       <fieldset disabled={busy}>
+        <button type="button" data-hint="Replace the chain list with the four Faricimab reference chains"
+          onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })))}>Use Faricimab example</button>
         <label className="field stacked">Upload FASTA <span className="hint">Replaces the chain list with the file’s records.</span>
           <input type="file" aria-label="Upload FASTA" accept=".fa,.faa,.fasta,.fas" onChange={(event) => {
             const file = event.currentTarget.files?.[0];

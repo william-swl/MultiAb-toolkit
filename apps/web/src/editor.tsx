@@ -155,7 +155,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
   const summary = useMemo(() => summarizeAbml(displayModel, annotations), [displayModel, annotations]);
-  const automatic = useMemo(() => layoutAbml(displayModel), [displayModel]);
+  const automatic = useMemo(() => layoutAbml(displayModel, false), [displayModel]);
   const frame = useMemo(() => pinLayout(automatic, dragging ? { ...pins, [dragging.key]: dragging.offset } : pins), [automatic, dragging, pins]);
   const active = frame.nodes.find(({ key }) => key === selected);
   const arms = useMemo(() => crossMabDetails(displayModel, annotations), [displayModel, annotations]);
@@ -539,7 +539,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
 
   function exportSvg(metadata: boolean) {
     const { selected: _, ...withoutSelection } = options;
-    return renderAbmlSvg(displayModel, { ...withoutSelection, interactive: false, theme: 'light',
+    const layout = display.Comments ? pinLayout(layoutAbml(displayModel), pins) : frame;
+    return renderAbmlSvg(displayModel, { ...withoutSelection, layout, interactive: false, theme: 'light',
       ...(metadata ? { metadata: svgMetadata(validText, annotations) } : {}) });
   }
 
@@ -738,7 +739,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
           </div>
           <div className="row" role="group" aria-label="Diagram layers">
             {LAYERS.map((item) => <button type="button" key={item} className="toggle" aria-pressed={display[item]}
-              data-hint={`${display[item] ? 'Hide' : 'Show'} ${item.toLowerCase()} in the diagram`}
+              data-hint={`${display[item] ? 'Hide' : 'Show'} ${item === 'Comments' ? 'comments when hovering over a domain' : `${item.toLowerCase()} in the diagram`}`}
               onClick={() => setDisplay({ ...display, [item]: !display[item] })}>{item}</button>)}
           </div>
         </div>
@@ -840,20 +841,20 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
                     editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true);
                   }}/></label>
                 </Panel>
-                <Panel title="Annotations" help="Attach AbML comments to the selected domain. ANTI records the target, MOD describes an engineering change, and NOTE holds free text.">
+                <Panel title="Comments" help="Attach AbML comments to the selected domain. ANTI records the target, MOD describes an engineering change, and NOTE holds free text.">
                   {chosen.commentGroups.length > 0 && <ul className="annotations">{chosen.commentGroups.map((group, gi) => group.map((comment, ci) => <li className="annotation" key={`${gi}.${ci}`}>
                     <span><b>{comment.key}</b> {comment.value}</span>
-                    <IconButton icon="close" label={`Remove ${comment.key} annotation`} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}/>
+                    <IconButton icon="close" label={`Remove ${comment.key} comment`} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}/>
                   </li>))}</ul>}
                   <form className="annotation-form" onSubmit={(event) => {
                     event.preventDefault();
                     if (!commentValue.trim()) return;
-                    if (commentValue.includes(']') || (commentKey !== 'NOTE' && commentValue.includes(','))) { setNotice('This annotation contains a reserved separator.'); return; }
+                    if (commentValue.includes(']') || (commentKey !== 'NOTE' && commentValue.includes(','))) { setNotice('This comment contains a reserved separator.'); return; }
                     editSelected((domain) => ({ ...domain, commentGroups: [...domain.commentGroups, [newAbmlComment(commentKey, commentValue)]] })); setCommentValue('');
                   }}>
-                    <select aria-label="Annotation key" value={commentKey} onChange={(event) => setCommentKey(event.target.value as AbmlComment['key'])}>{ABML_COMMENT_KEYS.map((key) => <option key={key}>{key}</option>)}</select>
-                    <input aria-label="Annotation value" placeholder="Value" value={commentValue} onChange={(event) => setCommentValue(event.target.value)}/>
-                    <button type="submit" disabled={!commentValue.trim()} data-hint={commentValue.trim() ? 'Add the annotation to this domain' : 'Enter an annotation value first'}>Add</button>
+                    <select aria-label="Comment key" value={commentKey} onChange={(event) => setCommentKey(event.target.value as AbmlComment['key'])}>{ABML_COMMENT_KEYS.map((key) => <option key={key}>{key}</option>)}</select>
+                    <input aria-label="Comment value" placeholder="Value" value={commentValue} onChange={(event) => setCommentValue(event.target.value)}/>
+                    <button type="submit" disabled={!commentValue.trim()} data-hint={commentValue.trim() ? 'Add the comment to this domain' : 'Enter a comment value first'}>Add</button>
                   </form>
                 </Panel>
                 {(chosen.type === 'CH1' || chosen.type === 'CL') && chosen.id !== undefined &&

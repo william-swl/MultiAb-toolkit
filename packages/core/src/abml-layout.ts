@@ -98,7 +98,7 @@ function lanePositions(count: number, links: readonly Map<number, number>[]): nu
   return positions;
 }
 
-export function layoutAbml(molecule: AbmlMolecule): DiagramLayout {
+export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = true): DiagramLayout {
   const chains = molecule.chains.map(({ domains }, i) => ({ domains, i, role: roleOf(domains) }));
   const nodeIds = new Map<number, { key: string; chain: number }>();
   const keyOf = (chain: number, domain: number) => `c${chain}d${domain}`;
@@ -187,7 +187,7 @@ export function layoutAbml(molecule: AbmlMolecule): DiagramLayout {
   const bottom = placed.reduce((max, node) => Math.max(max, node.y + node.height), PAD);
   const labels: DiagramLabel[] = [];
   let labelY = PAD;
-  for (const node of placed) {
+  for (const node of includeComments ? placed : []) {
     const comments = visibleAbmlComments(node.domain).filter(({ key }) => key !== 'LENGTH');
     if (!comments.length) continue;
     const name = `${node.chain + 1}.${node.index + 1} ${node.domain.type}`;

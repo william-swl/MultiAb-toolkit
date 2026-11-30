@@ -49,9 +49,10 @@ function residueBond(details: CrossMabDetails, a: DiagramNode, b: DiagramNode, t
 }
 
 export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOptions = {}): string {
-  const layout = options.layout ?? layoutAbml(molecule);
-  const theme = diagramTheme(options.theme);
   const comments = options.comments ?? true;
+  const callouts = comments && !options.interactive;
+  const layout = options.layout ?? layoutAbml(molecule, !options.interactive);
+  const theme = diagramTheme(options.theme);
   const labels = options.labels ?? true;
   const glycan = options.glycans ?? true;
   const title = xml(options.title ?? 'AbML domain schematic');
@@ -61,8 +62,9 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     arms.set(details.arm.ch1, details);
     arms.set(details.arm.cl, details);
   }
-  const width = comments ? layout.width : layout.nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), molecule.adc ? 240 : 48);
-  const height = comments ? layout.height : layout.nodes.reduce((max, node) => Math.max(max, node.y + node.height + 24), 72) + (molecule.adc ? 28 : 0);
+  const useLayoutSize = callouts || (options.interactive && !layout.labels.length);
+  const width = useLayoutSize ? layout.width : layout.nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), molecule.adc ? 240 : 48);
+  const height = useLayoutSize ? layout.height : layout.nodes.reduce((max, node) => Math.max(max, node.y + node.height + 24), 72) + (molecule.adc ? 28 : 0);
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="${options.interactive ? 'group' : 'img'}" aria-label="${title}" font-family="system-ui, sans-serif">`,
     `<title>${title}</title>`,
@@ -101,9 +103,13 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const { type, split, specificity, modifiers } = domain;
     const [cx, cy] = center(node);
     const arm = domain.id === undefined ? undefined : arms.get(domain.id);
-    const details = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`, ...visibleAbmlComments(domain).map(({ key, value }) => `${key}: ${value}`)].filter(Boolean).join(' · ');
+    const description = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`].filter(Boolean).join(' · ');
+    const domainComments = comments ? visibleAbmlComments(domain) : [];
+    const hoverComments = options.interactive ? domainComments.filter(({ key }) => key !== 'LENGTH') : [];
+    const hover = hoverComments.length ? ` data-domain-comments="${hoverComments.map(({ key, value }) => xml(`${key}: ${value.trim()}`)).join('&#10;')}"` : '';
     const joint = modifiers.find((value): value is '>' | '@' => value === '>' || value === '@');
-    svg.push(`<g data-node="${xml(node.key)}"><title>${xml(details)}</title>`);
+    const details = [description, ...(options.interactive ? [] : domainComments.map(({ key, value }) => `${key}: ${value}`))].join(' · ');
+    svg.push(`<g data-node="${xml(node.key)}"${hover}>${hover ? '' : `<title>${xml(details)}</title>`}`);
     const slot = specificity === undefined ? undefined : slots.get(specificity);
     svg.push(glyphShape(type, node, theme, { slot, selected: options.selected === node.key, split: split !== undefined,
       ...(joint ? { joint, mirror: layout.scaffold === 'fc-dimer' && node.chain === fcChains[1] } : {}) }));
@@ -141,7 +147,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     svg.push('</g>');
   }
   svg.push(...bonds);
-  if (comments) for (const { x, y, width: w, height: h, lines } of layout.labels) {
+  if (callouts) for (const { x, y, width: w, height: h, lines } of layout.labels) {
     svg.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${theme.fill}" stroke="${theme.frame}"/>`);
     lines.forEach((line, index) => svg.push(`<text x="${x + 12}" y="${y + 17 + index * 16}" font-size="12" fill="${index ? theme.muted : theme.text}">${xml(line)}</text>`));
   }

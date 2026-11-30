@@ -13,6 +13,13 @@ const galleryReferences = {
   Sonelokimab: [378, null, '16a033cf6d4e359f7cc758ce2f3edc02fa561b5e961513d212e52f8471ef133a', null],
 };
 
+const faricimabReference = [
+    [453, 'ba1e9db8bc9a51495f65a3d7370ae7402e8f03a177f7aa8f81736485ceade74a'],
+    [214, 'c677851d063181e81c434540e4850c453c5d7adee338fff8262aee500f6a88ab'],
+    [463, 'e19cf09b4a1e3ee33bf0d47c5cdd579d4303a8a6864b685462f955fabb0d153a'],
+    [213, '357effe3fb142c267cfeadabb12ce43dfe44c790bc20b65ba16eba0da0570c3e'],
+  ];
+
 const response = { molecules: [{
   id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;',
   pending: ['Review chain assignment'], specificity_note: 'Antigen specificity is unconfirmed.',
@@ -142,6 +149,23 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), response.molecules[0].abml);
   await button('Undo');
   assert.equal(await source(), original);
+
+  await button('Start from sequences');
+  await button('Use Faricimab example');
+  const exampleChains = await evaluate(`Array.from(document.querySelectorAll('dialog .sequence-chains li'), row => ({
+    name: row.querySelector('input').value,
+    sequence: row.querySelector('textarea').value,
+  }))`);
+  assert.deepEqual(exampleChains.map(({ name }) => name), ['VEGF-HC', 'VEGF-LC', 'ANG2-HC', 'ANG2-LC']);
+  assert.deepEqual(exampleChains.map(({ sequence }) => [sequence.length, createHash('sha256').update(sequence).digest('hex')]), faricimabReference);
+  assert.equal(await source(), original);
+  assert.equal(await evaluate('window.annotationCalls.length'), calls.length);
+  await button('Annotate sequences');
+  await waitForPreview();
+  const exampleFasta = exampleChains.map(({ name, sequence }) => `>${name}\n${sequence}`).join('\n');
+  assert.deepEqual(await evaluate('window.annotationCalls.at(-1)'), { format: 'fasta', text: exampleFasta });
+  await button('Cancel');
+  console.log('Faricimab example passed: four reference chains and matching annotation FASTA.');
 
   if (process.env.MULTIAB_SEQUENCE_TEST_URL) {
     const endpoint = loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL);
