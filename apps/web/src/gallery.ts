@@ -1,3 +1,8 @@
+import type { StructureAnnotations } from '@multiab/core';
+import { FARICIMAB } from './gallery-faricimab';
+import { GLOFITAMAB, IVONESCIMAB } from './gallery-glofitamab-ivonescimab';
+import { CVL006, PUMITAMIG } from './gallery-pumitamig-cvl006';
+
 interface GalleryEntry {
   readonly name: string;
   readonly target: string;
@@ -6,6 +11,7 @@ interface GalleryEntry {
   readonly modifications: readonly string[];
   readonly sources: readonly { label: string; url: string }[];
   readonly abml: string;
+  readonly annotations?: StructureAnnotations;
 }
 
 // The WHO module end positions are 1-based inclusive, which are also the exclusive slice offsets.
@@ -70,7 +76,7 @@ const SONELOKIMAB_CHAIN = 'DVQLVESGGGLVQPGGSLRLSCAASGRTFSSYVVGWFRQAPGKEREFIGAISG
   'TISRDNAKTTLYLQMNSLRPEDTAVYYCTIGGSLSRSSQGTLVTVSSGGGGSGGGSEVQLVESGGGLVQPGGSLRLSCAASGRTYDAMGWLRQAPGKERE' +
   'FVAAISGSGDDTYYADSVKGRFTISRDNSKNTLYLQMNSLRPEDTAVYYCATRRGLYYVWDANDYENWGQGTLVTVSS';
 
-export const GALLERY = [
+export const GALLERY: readonly GalleryEntry[] = [
   {
     name: 'Dupilumab',
     target: 'IL-4 receptor α (IL-4Rα); blocks signaling by IL-4 and IL-13 through the shared receptor.',
@@ -150,4 +156,9 @@ export const GALLERY = [
       splitAt(SONELOKIMAB_CHAIN, [123, 132, 247, 256]),
     ),
   },
-] as const satisfies readonly GalleryEntry[];
+  FARICIMAB,
+  GLOFITAMAB,
+  IVONESCIMAB,
+  PUMITAMIG,
+  CVL006,
+];

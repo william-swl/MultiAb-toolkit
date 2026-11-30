@@ -1,10 +1,12 @@
-import { assembleChains, exportChainsFasta, serializeAbml } from '@multiab/core';
+import { assembleChains, crossMabDetails, exportChainsFasta, serializeAbml, summarizeAbml } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { assess } from './editor-state';
 import { GALLERY } from './gallery';
 
-test('includes four sourced reference formats in display order', () => {
-  expect(GALLERY.map(({ name }) => name)).toEqual(['Dupilumab', 'Abdakibart', 'Bimekizumab', 'Sonelokimab']);
+test('includes sourced reference formats in display order', () => {
+  expect(GALLERY.map(({ name }) => name)).toEqual([
+    'Dupilumab', 'Abdakibart', 'Bimekizumab', 'Sonelokimab', 'Faricimab', 'Glofitamab', 'Ivonescimab', 'Pumitamig', 'CVL006',
+  ]);
   for (const { name, abml, modifications, sources } of GALLERY) {
     const { molecule, diagnostics } = assess(abml);
     expect(molecule.chains.length, name).toBeGreaterThan(0);
@@ -82,4 +84,47 @@ test('reconstructs Sonelokimab as one published chain with both exact linkers', 
   const [header, ...lines] = exportChainsFasta(chains).split('\n');
   expect(header).toBe('>chain_1');
   expect(await hash(lines.join(''))).toBe(expected);
+});
+
+test('reconstructs Faricimab and keeps the annotated Ang-2 CrossMab bond', async () => {
+  const entry = GALLERY.find(({ name }) => name === 'Faricimab')!;
+  const { molecule } = assess(entry.abml);
+  const chains = assembleChains(molecule);
+  expect(chains.map(({ length }) => length)).toEqual([453, 214, 463, 213]);
+  expect(await aseqHashes(chains)).toEqual([
+    'ba1e9db8bc9a51495f65a3d7370ae7402e8f03a177f7aa8f81736485ceade74a',
+    'c677851d063181e81c434540e4850c453c5d7adee338fff8262aee500f6a88ab',
+    'e19cf09b4a1e3ee33bf0d47c5cdd579d4303a8a6864b685462f955fabb0d153a',
+    '357effe3fb142c267cfeadabb12ce43dfe44c790bc20b65ba16eba0da0570c3e',
+  ]);
+  expect(crossMabDetails(molecule, entry.annotations).map(({ crossed, upperEnd, clEnd }) => [crossed, upperEnd, clEnd])).toEqual([
+    [false, 226, 214], [true, 213, 236],
+  ]);
+});
+
+test.each([
+  { name: 'Glofitamab', valency: { a: 2, b: 1 }, lengths: [674, 449, 219, 219, 232] },
+  { name: 'Ivonescimab', valency: { a: 2, b: 2 }, lengths: [719, 719, 214, 214] },
+  { name: 'Pumitamig', valency: { a: 2, b: 2 }, lengths: [578, 214, 578, 214] },
+])('preserves the physical chain copies and site counts for $name', async ({ name, valency, lengths }) => {
+  const { molecule } = assess(GALLERY.find((entry) => entry.name === name)!.abml);
+  const chains = assembleChains(molecule);
+  expect(summarizeAbml(molecule).specificityValency).toEqual(valency);
+  expect(chains.map(({ length }) => length)).toEqual(lengths);
+  await aseqHashes(chains);
+});
+
+test('models the published CVL006 light-chain fusion without supplying inferred residues', () => {
+  const entry = GALLERY.find(({ name }) => name === 'CVL006')!;
+  const { molecule } = assess(entry.abml);
+  const heavy = ['VH', 'CH1', 'H', 'CH2', 'CH3'];
+  const light = ['VHH', 'L', 'VL', 'CL'];
+  expect(entry.sequenceSummary).toContain('0 of 4');
+  expect(molecule.chains.map(({ domains }) => domains.map(({ type }) => type))).toEqual([heavy, light, heavy, light]);
+  expect(summarizeAbml(molecule).specificityValency).toEqual({ a: 2, b: 2 });
+  const chains = assembleChains(molecule);
+  expect(chains.map(({ isTemplate }) => isTemplate)).toEqual([true, true, true, true]);
+  expect(chains[1]?.sequence).toBeNull();
+  expect(chains[3]?.sequence).toBeNull();
+  expect(chains.flatMap(({ segments }) => segments).every(({ origin }) => origin !== 'aseq')).toBe(true);
 });

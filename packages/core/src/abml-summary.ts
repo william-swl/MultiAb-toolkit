@@ -115,9 +115,11 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     if (!first || !variable.has(first.type) || seen.has(i) || sharedLights.has(i)) continue;
     seen.add(i);
     const inferredLight = inferredLights.get(i);
+    const standaloneVh = first.type === 'VH' && candidates[i]?.size === 0 && first.commentGroups.some((group) =>
+      group.some(({ key, value }) => key === 'NOTE' && value === '@MultiAb:standaloneVH'));
     let site = parts;
     if (inferredLight) site = [...parts, ...inferredLight];
-    else if (first.type !== 'VHH') {
+    else if (first.type !== 'VHH' && !standaloneVh) {
       const partners = candidates[i];
       const j = partners?.values().next().value;
       const partner = j === undefined ? undefined : groups[j];

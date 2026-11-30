@@ -34,7 +34,7 @@
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。在序列弹窗逐链粘贴或上传 FASTA，复核后载入一个 AbML 分子。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 Web 地址和 `CHROMIUM_BIN`。
-- 什么结果算通过：四款抗体可浏览、加载，并下载与公开成熟链参考逐条一致的 FASTA。条目列出来源和末端加工状态。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
+- 什么结果算通过：Gallery 条目均可预览并载入 Editor。提供完整公开成熟链参考的条目可下载逐链一致的 FASTA。条目列出来源、覆盖范围及已知末端加工状态。Faricimab 同时保留带残基坐标的 CrossMab 注释。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
 
 ## Editor 逐链序列与下载
 
