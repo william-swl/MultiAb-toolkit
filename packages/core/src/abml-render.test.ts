@@ -20,6 +20,17 @@ test('renders a stable compact light SVG and a distinct dark theme', () => {
   expect(renderAbmlSvg(molecule, { theme: 'dark' })).toContain('fill="#1a1a19"');
 });
 
+test.each(['light', 'dark'] as const)('separates specificity, variable type and constants in %s diagrams', theme => {
+  const { molecule } = parseAbml('VH.a-VL.a-VH.b-VL.b-VH.c-VL.c-VHH.a-CH1-CL-CH2-CH3');
+  const svg = renderAbmlSvg(molecule, { theme });
+  const colors = Array.from(svg.matchAll(/data-glyph="(?:variable|constant)"[^>]*?fill="(#[\da-f]+)"/g), match => match[1]);
+  expect(colors).toHaveLength(11);
+  expect(new Set(colors.slice(0, 6)).size).toBe(6);
+  expect(colors[6]).toBe(colors[0]);
+  expect(new Set(colors.slice(7)).size).toBe(1);
+  expect(colors.slice(0, 7)).not.toContain(colors[7]);
+});
+
 test('renders an Fc dimer scaffold and bounds long annotations and ADC text', () => {
   const { molecule } = parseAbml(`VH-CH1-H-CH2-CH3|VL-CL|VH-CH1-H-CH2-CH3|VL-CL[NOTE:${'中A'.repeat(100)}]|[ADC]`);
   const layout = layoutAbml(molecule);

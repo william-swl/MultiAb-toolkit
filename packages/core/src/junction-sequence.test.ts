@@ -1,0 +1,57 @@
+import { expect,test } from 'vitest';
+import { annotateCrossMabArm, crossMabDetails, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
+const mol=(s:string)=>parseAbml(s).molecule;
+const ins={kind:'insert',residue:'S'} as const,sub={kind:'substitute',residue:'S'} as const;
+const seg=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[1]!;
+const mutate=(s:string,i:number,to:string)=>s.slice(0,i)+to+s.slice(i+1);
+
+test.each(['VH-CH1','VH-CL','VL-CH1','VL-CL'])('supplied %s seam edits preserve layout, physical records and reversibility', pair=>{
+  const [v,c]=pair.split('-'); const original=mol(`${v}(3:8)-${c}(8:3){1}[LENGTH:4][NOTE:keep]ASEQ(3)=VVA;ASEQ(8)=AGTC;`);
+  const inserted=applyJunctionEdit(original,0,1,ins), opened=mol(serializeAbml(inserted,{numbering:'sequential'}));
+  expect(opened.chains[0]!.domains.map(d=>d.type)).toEqual([v,c]); expect(opened.chains[0]!.domains[1]!.disulfides).toEqual([1]);
+  expect(opened.sequences.map(s=>s.value)).toEqual(['VVA','SAGTC']); expect(seg(opened).sequence).toBe('SAGTC'); expect(seg(opened).origin).toBe('aseq');
+  expect(seg(opened).changes).toEqual([{index:0,eu:null,from:'',to:'S',category:'other',origin:'engineered',presetId:null,junction:true}]);
+  expect(assembleChains(opened)[0]!.length).toBe(8); expect(getJunctionEdit(seg(opened).domain)).toEqual(ins);
+  const replaced=applyJunctionEdit(opened,0,1,sub); expect(seg(replaced).sequence).toBe('SGTC'); expect(replaced.sequences[1]!.value).toBe('SGTC');
+  const repeated=applyJunctionEdit(replaced,0,1,sub); expect(seg(repeated).length).toBe(4);
+  const restored=applyJunctionEdit(repeated,0,1,null);
+  expect(serializeAbml(restored)).toBe(serializeAbml(original,{numbering:'sequential'}));
+});
+test('unrelated boundaries preserve curated arm records, and an owned-arm edit preserves the upper hinge suffix',()=>{
+  const src='VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VH(8)-CH1(9)ASEQ(1)=AAAA;ASEQ(2)=DKKV;ASEQ(3)=EPKSCDKT;ASEQ(6)=LLLL;ASEQ(7)=GEC;ASEQ(8)=AA;ASEQ(9)=CC;';
+  const {molecule:m,arm}=annotateCrossMabArm(mol(src),2,'EPKSC','Reviewed sample');
+  const extra=applyJunctionEdit(m,2,1,ins), annotations={version:1,arms:[arm]} as const;
+  expect(crossMabDetails(extra,annotations)[0]).toMatchObject({upperEnd:13,clEnd:7});
+  const edited=applyJunctionEdit(extra,0,1,ins); const actual=edited.sequences.find(s=>s.id===2)!.value;
+  expect(actual).toBe('S'+arm.ch1Sequence); expect(actual.endsWith(arm.upper)).toBe(true);
+  expect(crossMabDetails(edited,annotations)).toHaveLength(0);
+  expect(crossMabDetails(edited,{version:1,arms:[{...arm,ch1Sequence:actual}]})[0]).toMatchObject({upperEnd:14,clEnd:7});
+});
+
+test('template edits have no ASEQ; stale subclass changes cannot silently retarget and reset recovers',()=>{
+  const m=mol('VH-CH1[NOTE:@MultiAb:subclass=IgG1]');
+  const edited=applyJunctionEdit(m,0,1,ins); expect(edited.sequences).toHaveLength(0); expect(seg(edited).origin).toBe('reference');
+  expect(seg(edited).sequence).toBe('S'+HEAVY_REFERENCES.IgG1.CH1.sequence);
+  expect(exportChainsFasta(assembleChains(edited))).toContain('TEMPLATE');
+  const review=reviewFcSubclass(edited,0,'IgG4'); expect(review.conflicts).toEqual([expect.stringContaining('Junction')]);
+  expect(seg(review.molecule).sequence).toBe(HEAVY_REFERENCES.IgG4.CH1.sequence);
+  const changed=mol(serializeAbml(edited).replace('subclass=IgG1','subclass=IgG4'));
+  expect(seg(changed).sequence).toBeNull(); expect(canEditJunction(changed,0,1)).toBe(false);
+  expect(seg(applyJunctionEdit(changed,0,1,null)).sequence).toBe(HEAVY_REFERENCES.IgG4.CH1.sequence);
+});
+test('observation is not a second insertion or replacement; unrelated mapped CH1 delta has true local offset',()=>{
+  const ref=HEAVY_REFERENCES.IgG1.CH1.sequence; const drift=mutate(ref,50,'C');
+  for (const [note,seq,i] of [['insert:-:S','S'+drift,51],['substitute:A:S','S'+drift.slice(1),50]] as const) {
+    const m=mol(`VL(1)-CH1(2)[NOTE:@MultiAb:subclass=IgG1][NOTE:@MultiAb:junction=observed:v1:${note}]ASEQ(1)=VL;ASEQ(2)=${seq};`);
+    expect(seg(m).sequence).toBe(seq); expect(seg(m).changes.map(x=>[x.index,x.eu,x.origin,x.junction])).toEqual([[0,null,'observed',true],[i,null,'observed',undefined]]);
+    expect(canEditJunction(m,0,1)).toBe(false); expect(getJunctionEdit(seg(m).domain)).toBeNull();
+  }
+});
+test('fail closed for non-adjacent, split, unsupported, ambiguous or stale ASEQ sites',()=>{
+  for(const [s,i] of [['VH-L-CH1[NOTE:@MultiAb:subclass=IgG1]',2],['VH-CL',1],['VHH-CH1[NOTE:@MultiAb:subclass=IgG1]',1],["VH'1(1)-CH1(2)ASEQ(2)=AAA;",1],['VH-CH1(2)ASEQ(2)=AAAA;DSEQ(2)=AAA;',1]] as const) {
+    expect(canEditJunction(mol(s),0,i)).toBe(false); expect(()=>applyJunctionEdit(mol(s),0,i,ins)).toThrow();
+  }
+  const m=mol('VH(1)-CH1(2)ASEQ(1)=VD;ASEQ(2)=ABC;'); expect(()=>applyJunctionEdit(m,0,1,{kind:'insert',residue:'GG'})).toThrow();
+  const edited=applyJunctionEdit(m,0,1,ins); const manual={...edited,sequences:edited.sequences.map(s=>s.id===2?{...s,value:'NABC'}:s)};
+  expect(()=>applyJunctionEdit(manual,0,1,null)).toThrow(/review/); expect(seg(manual).sequence).toBeNull();
+});

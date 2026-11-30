@@ -2,7 +2,7 @@ import type { AbmlMolecule } from './abml-model.js';
 import { domainAnchor, layoutAbml } from './abml-layout.js';
 import type { DiagramNode, DiagramLayout } from './abml-layout.js';
 import { ABML_PRESETS, hasAbmlPreset, visibleAbmlComments } from './abml-presets.js';
-import { diagramTheme, glyphCharge, glyphGlycan, glyphInk, glyphPayload, glyphShape } from './abml-glyph.js';
+import { diagramTheme, glyphCharge, glyphGlycan, glyphInk, glyphPayload, glyphShape, specificitySlots } from './abml-glyph.js';
 import { crossMabDetails, describeCrossMabBond, designedDisulfides, disulfideKey } from './crossmab.js';
 import type { CrossMabDetails, StructureAnnotations } from './crossmab.js';
 
@@ -94,6 +94,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       svg.push(bondLabel(proposed ? 'S–S?' : disulfides === 1 ? 'S–S' : `S–S×${disulfides}`, (ax + bx) / 2, (ay + by) / 2 - 4, theme));
     }
   }
+  const slots = specificitySlots(layout.nodes.flatMap(({ domain }) => domain.specificity ? [domain.specificity] : []));
   const fcChains = [...new Set(layout.nodes.filter(({ role }) => role === 'fc').map(({ chain }) => chain))];
   for (const node of layout.nodes) {
     const { x, y, width: w, height: h, domain } = node;
@@ -103,7 +104,8 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const details = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`, ...visibleAbmlComments(domain).map(({ key, value }) => `${key}: ${value}`)].filter(Boolean).join(' · ');
     const joint = modifiers.find((value): value is '>' | '@' => value === '>' || value === '@');
     svg.push(`<g data-node="${xml(node.key)}"><title>${xml(details)}</title>`);
-    svg.push(glyphShape(type, node, theme, { selected: options.selected === node.key, split: split !== undefined,
+    const slot = specificity === undefined ? undefined : slots.get(specificity);
+    svg.push(glyphShape(type, node, theme, { slot, selected: options.selected === node.key, split: split !== undefined,
       ...(joint ? { joint, mirror: layout.scaffold === 'fc-dimer' && node.chain === fcChains[1] } : {}) }));
     if (arm && type === 'CH1') {
       const description = xml(`Upper hinge ${arm.arm.upper} · residues ${arm.upperEnd - arm.arm.upper.length + 1}–${arm.upperEnd} · moves with CH1`);
@@ -127,7 +129,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       const detail = specificity === undefined ? presets.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
       const inline = type === 'H' ? '' : detail;
       const tx = cx + (type === 'H' ? 12 : 0);
-      const ink = glyphInk(type, theme);
+      const ink = glyphInk(type, theme, slot);
       svg.push(`<text x="${tx}" y="${cy + (inline ? 1 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${ink}">${xml(short)}</text>`);
       if (inline) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
     }

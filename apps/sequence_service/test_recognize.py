@@ -60,6 +60,61 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertTrue(all(a['end'] + 1 == b['start'] for a, b in zip(domains, domains[1:])))
                     self.assertEqual(domains[-1]['start'], right_start + 1)
 
+    def test_observed_fab_junctions_preserve_exact_input(self) -> None:
+        for v, profile, left in [('VH', 'human_H', 'WGQGTLVTVSS'), ('VL', 'human_K', 'FGQGTKVEIK'),
+                                 ('VL', 'human_L', 'FGGGTKLTVL')]:
+            for c, cp, prefix in [('CH1', 'P01857_CH1', 'ASTKGPSVFPLA'), ('CL', 'P01834_CL', 'RTVAAPSVFIFP'),
+                                  ('CL', 'P0CG04_CL', 'GQPKANPTVTLF')]:
+                for op, skip in [('insert', 0), ('substitute', 1)]:
+                    with self.subTest(v=profile, c=cp, op=op):
+                        right = 'S' + prefix[skip:]
+                        seq = left + right
+                        chain = read_chains(f'>sample\n{seq}', 'fasta')
+                        n = len(left)
+                        hits = [Hit(v, 0, n, 50, 1e-20, profile, .95, (0, n + 1)),
+                                Hit(c, n + 1, len(seq), 50, 1e-20, cp, .95, model_span=(skip, len(prefix)))]
+                        result, = annotate(chain, [hits])
+                        var, const = result['chains'][0]['domains']
+                        self.assertEqual((var['type'], var['end'], const['type'], const['start']), (v, n, c, n + 1))
+                        obs = const['junction_observation']
+                        self.assertEqual((obs['operation'], obs['position'], obs['constant_reference'], obs['variable_flank']),
+                                         (op, n + 1, cp, left))
+                        self.assertIn(f"[NOTE:@MultiAb:junction=observed:v1:{op}:{prefix[0] if skip else '-'}:S]", result['abml'])
+                        self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={left};', f'ASEQ(2)={right};'])
+
+    def test_junction_with_abutting_alignments_is_observed_not_reapplied(self) -> None:
+        left, native = 'FGQGTKVEIK', 'GQPKAAPSVTLF'
+        for prefix, offset, op in [(native, 0, None), ('S' + native[1:], 0, 'substitute'), ('S' + native, 1, 'insert')]:
+            with self.subTest(op=op):
+                seq = left + prefix
+                cut = len(left) + offset  # variable alignment can include the inserted S
+                hits = [Hit('VL', 0, cut, 100, 1e-20, 'human_K', .95),
+                        Hit('CL', cut, len(seq), 100, 1e-20, 'P0DOY2_CL', .95, model_span=(0, 12))]
+                result, = annotate(read_chains(f'>sample\n{seq}', 'fasta'), [hits])
+                var, const = result['chains'][0]['domains']
+                self.assertEqual((var['end'], const['start']), (len(left), len(left) + 1))
+                self.assertEqual(const.get('junction_observation', {}).get('operation'), op)
+                self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={left};', f'ASEQ(2)={prefix};'])
+
+    def test_unconfirmed_fab_gaps_remain_unassigned(self) -> None:
+        for tail, gap, prefix, profile, evalue, model_start in (
+            ('WGQGTLVTVSA', 'S', 'ASTKGPSVFPLA', 'P01857_CH1', 1e-20, 0),  # wrong V flank
+            ('WGQGTLVTVSS', 'S', 'ASTKGAAAAAAA', 'P01857_CH1', 1e-20, 0),  # wrong constant flank
+            ('WGQGTLVTVSS', 'S', 'ASTKGPSVFPLA', 'unknown', 1e-20, 0),
+            ('WGQGTLVTVSS', 'S', 'ASTKGPSVFPLA', 'P01857_CH1', 1e-5, 0),
+            ('WGQGTLVTVSS', 'S', 'ASTKGPSVFPLA', 'P01857_CH1', 1e-20, 2),
+            ('WGQGTLVTVSS', 'SS', 'ASTKGPSVFPLA', 'P01857_CH1', 1e-20, 0),
+            ('WGQGTLVTVSS', 'T', 'ASTKGPSVFPLA', 'P01857_CH1', 1e-20, 0),
+        ):
+            with self.subTest(tail=tail, gap=gap, prefix=prefix, profile=profile, evalue=evalue, model_start=model_start):
+                seq = tail + gap + prefix
+                hits = [Hit('VH', 0, len(tail), 100, evalue, 'human_H', .95),
+                        Hit('CH1', len(tail + gap), len(seq), 100, 1e-20, profile, .95, model_span=(model_start, 98))]
+                result, = annotate(read_chains(f'>sample\n{seq}', 'fasta'), [hits])
+                self.assertNotIn('@MultiAb:junction', result['abml'])
+                self.assertIn(f'ASEQ(2)={gap};', result['abml'])
+                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'X', 'CH1'])
+
     def test_tcr_constant_flanks_preserve_unassigned_residues(self):
         variable = Hit('VB', 0, 4, 50, 1e-20, 'variable', 0.95)
         for prefix, suffix, model_start, expected in (

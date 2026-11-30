@@ -288,6 +288,51 @@ def junction_bounds(hits, short_fab_linker):
     return list(zip(starts, ends))
 
 
+# Exact FR4 termini from deposited polymer sequences and independent UniProt
+# constant N-termini (not the HMM envelope or the identity of the partner arm).
+_FAB_FR4 = {
+    ('VH', 'human_H'): ('3WD5/entity 3', 'WGQGTLVTVSS'),
+    ('VL', 'human_K'): ('3WD5/entity 2', 'FGQGTKVEIK'),
+    ('VL', 'human_L'): ('1LIL/entity 1', 'FGGGTKLTVL'),
+}
+_FAB_PREFIX = {
+    **{f'{acc}_CH1': 'ASTKGPSVFPLA' for acc in ('P01857', 'P01859', 'P01860', 'P01861')},
+    'P01871_CH1': 'GSASAPTLFPLV', 'P01834_CL': 'RTVAAPSVFIFP',
+    'P0CG04_CL': 'GQPKANPTVTLF', 'P0DOY2_CL': 'GQPKAAPSVTLF',
+}
+
+
+def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> dict[int, dict]:
+    """Resolve only an S with exact local sequence witnesses on BOTH sides."""
+    observations = {}
+    for i, (v, c) in enumerate(zip(hits, hits[1:]), 1):
+        fr4 = _FAB_FR4.get((v.kind, v.profile))
+        prefix = _FAB_PREFIX.get(c.profile)
+        if (not fr4 or not prefix or not c.profile.endswith('_' + c.kind)
+                or not (v.high_confidence and c.high_confidence)):
+            continue
+        source, tail = fr4
+        # Stay within one residue of each raw alignment boundary. Envelopes
+        # can include the extra S on either side, or on neither side.
+        for cut in range(max(v.start + len(tail), v.end - 1, c.start - 1), min(v.end + 1, c.start) + 1):
+            if sequence[cut-len(tail):cut] != tail:
+                continue
+            for op, ref, observed in [('insert', '-', 'S' + prefix), ('substitute', prefix[0], 'S' + prefix[1:])]:
+                if not sequence.startswith(observed, cut, c.end):
+                    continue
+                # When available, the constant alignment must start at the
+                # corresponding reference position, not an internal lookalike.
+                model_offset = max(0, c.start - cut - (op == 'insert'))
+                if c.model_span and c.model_span[0] != model_offset:
+                    continue
+                bounds[i-1] = bounds[i-1][0], cut
+                bounds[i] = cut, bounds[i][1]
+                observations[i] = dict(operation=op, position=cut + 1, reference_residue=None if ref == '-' else ref,
+                                       observed_residue='S', variable_reference=source, variable_flank=tail,
+                                       constant_reference=c.profile, constant_prefix=prefix)
+    return observations
+
+
 def tcr_constant_bounds(sequence, hits, bounds):
     """Extend well-supported TCR cores into independently referenced flanks."""
     # UniProt P01848 / P01851 mature N-terminal flanks and P01850
@@ -667,6 +712,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
             envelope_bounds = junction_bounds(hits, short_fab_linker)
             bounds = tcr_constant_bounds(chain.sequence, hits, envelope_bounds.copy()) if not split else envelope_bounds
+            fab_junctions = observed_fab_junctions(chain.sequence, hits, bounds) if not split else {}
             complete_starts = complete_ch2_starts(chain.sequence, hits, raw_hits) if not split else {}
             length = len(chain.sequence)
             for index, (hit, (start, end)) in enumerate(zip([*hits, None], [*bounds, (length, length)])):
@@ -757,6 +803,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             flags, comments = preset_comments(hit.kind, eu)
                             if eu['alternate_reference']:
                                 pending.append(f'{chain.name}: {hit.kind} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).')
+                    if index in fab_junctions:
+                        note = fab_junctions[index]
+                        domain['junction_observation'] = note
+                        ref = note['reference_residue'] or '-'
+                        comments += f"[NOTE:@MultiAb:junction=observed:v1:{note['operation']}:{ref}:S]"
                     split_suffix = ''
                     if split_index:
                         domain['split'] = split_index
@@ -768,6 +819,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                                                              confidence='tentative')
                         if original_start != start:
                             evidence = 'alternate CH2 profile'
+                        elif index in fab_junctions or index + 1 in fab_junctions and end != hit.end:
+                            evidence = 'matched Fab variable and constant reference flanks'
                         elif (start, end) != envelope_bounds[index]:
                             evidence = 'TCR constant reference flank'
                         else:

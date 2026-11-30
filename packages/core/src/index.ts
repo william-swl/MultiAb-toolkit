@@ -1,6 +1,11 @@
 export const ABML_SPEC_VERSION = '1.3';
 
 export * from './abml-model.js';
+export * from './chain-sequences.js';
+export * from './fc-sequence.js';
+export { getJunctionEdit, canEditJunction, applyJunctionEdit } from './junction-sequence.js';
+export type { JunctionEdit } from './junction-sequence.js';
+export * from './sequence-references.js';
 export * from './crossmab.js';
 export { parseAbml } from './abml-parser.js';
 export { validateAbml } from './abml-validation.js';

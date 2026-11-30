@@ -36,6 +36,20 @@
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 Web 地址和 `CHROMIUM_BIN`。
 - 什么结果算通过：四款抗体可浏览和加载。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
 
+## Editor 逐链序列与下载
+
+- 入口：**Editor → Sequences**。按 N→C 顺序查看每条物理链，点击结构域查看其来源。选择重链亚型或轻链类型后可使用对应参考。选中可变域并使用 **Apply ASEQ** 可保存任意长度的实际序列。
+- 验证命令：`test`。逐链组装测试检查 IgG1 与 IgG4 分泌型参考序列的校验和、FR/CDR 边界、交叉链顺序和拆分域。
+- 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 保留域边界、来源和残基配色。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。
+- 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器替换可变域、切换重链亚型，下载后逐链核对 FASTA 和 PDF。macOS 使用 Swift PDFKit 读回 PDF，Linux 使用 `pdftotext`。
+- 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
+
+## 可变域与恒定域交界编辑
+
+- 入口：在 **Editor → Sequences** 选中接壤的 VH/VL 或 CH1/CL。选择替换恒定域首残基，或在它之前插入一个残基。可重置，也可撤销。两种操作均保持结构域数量。
+- 验证命令：`test`、`sequence-test`、`crossmab-reference`。浏览器脚本 `scripts/verify-editor-browser.mjs` 覆盖带来源注释的交叉臂、残基坐标和 SVG 重开。
+- 导入：识别服务需要可变域和恒定域两侧的参考证据才会给出 S 插入或替换的观察记录。原始 ASEQ 保留观察到的残基。序列 PDF 显示相应位置及来源。
+
 ## 序列注释（合成数据联调通过）
 
 - 入口：**Editor → Start from sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。

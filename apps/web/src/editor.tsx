@@ -1,13 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, setDomainLightType, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
   annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment,
   numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, CrossMabDetails, DiagramNode, StructureAnnotations } from '@multiab/core';
 import { assess, loadHistory, pinLayout, readSvgMetadata, record, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { ChainSequencePanel, SequenceColorHelp } from './chain-sequence-panel';
 import { CrossMabPanel } from './crossmab-panel';
 import type { EditorSnapshot, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
@@ -93,6 +94,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [tab, setTab] = useState<SourceTab>('source');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('info');
   const [sequenceOpen, setSequenceOpen] = useState(false);
+  const [chainsOpen, setChainsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const lastTyping = useRef<number | undefined>(undefined);
@@ -308,33 +310,64 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     if (edit((molecule) => deleteAbmlDomain(molecule, active), false)) select(undefined);
   }
 
-  function presetTargets(preset: AbmlPreset, scope: 'all' | 'selected') {
-    return frame.nodes.filter((node) => node.domain.type === preset.domain && (scope === 'selected' ? node.key === active?.key : node.role === 'fc'));
-  }
-
-  function applyPreset(preset: AbmlPreset, scope: 'all' | 'selected') {
-    if (scope === 'selected' && active?.domain.type !== preset.domain) return;
-    const targets = presetTargets(preset, scope);
-    if (!targets.length) { setNotice('No matching Fc domain. Select the target domain first.'); return; }
-    const keys = new Set(targets.map(({ key }) => key));
-    const enabled = !targets.every(({ domain }) => hasAbmlPreset(domain, preset));
-    edit((molecule) => updateAbmlDomains(molecule, (domain, { chain, index }) => keys.has(`c${chain}d${index}`) ? setAbmlPreset(domain, preset, enabled) : domain));
-  }
-
-  function setSequence(kind: AbmlSequenceKind, value: string): boolean {
-    if (!active) return false;
+  function setSequenceAt(chain: number, index: number, kind: AbmlSequenceKind, value: string): boolean {
+    const target = current.molecule.chains[chain]?.domains[index];
+    if (!target) return false;
     const residues = value.replace(/\s/g, '').toUpperCase();
-    const currentValue = current.molecule.sequences.find((item) => item.id === active.domain.id && item.kind === kind)?.value ?? '';
+    const currentValue = current.molecule.sequences.find((item) => item.id === target.id && item.kind === kind)?.value ?? '';
     if (currentValue === residues) return true;
     if (!/^[A-Z]*$/.test(residues)) { setNotice('Sequence records accept letters only.'); return false; }
     return edit((raw) => {
       const molecule = numberAbmlForEditing(raw);
-      const id = molecule.chains[active.chain]?.domains[active.index]?.id;
+      const id = molecule.chains[chain]?.domains[index]?.id;
       if (id === undefined) return molecule;
       const sequences = molecule.sequences.filter((item) => item.id !== id || item.kind !== kind);
       if (residues) sequences.push({ id, kind, value: residues, span: NEW_SPAN });
       return { ...molecule, sequences };
     });
+  }
+
+  function setSequence(kind: AbmlSequenceKind, value: string): boolean {
+    return !!active && setSequenceAt(active.chain, active.index, kind, value);
+  }
+
+  function setChainSubclass(chain: number, subclass: 'IgG1' | 'IgG4' | null): void {
+    if (!canEdit) return;
+    try {
+      const review = reviewFcSubclass(current.molecule, chain, subclass);
+      if (review.conflicts.length && !window.confirm(`Chain ${chain + 1}: changing subclass to ${subclass ?? 'unspecified'} conflicts with these managed edits:\n\n${review.conflicts.join('\n')}\n\nRemove the conflicting edits and change subclass? Cancel to keep this chain unchanged.`)) return;
+      edit(() => review.molecule);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not change subclass.'); }
+  }
+
+  type JunctionChange = Parameters<typeof applyJunctionEdit>[3];
+  function changeJunction(chain: number, index: number, change: JunctionChange): void {
+    if (!canEdit) return;
+    try {
+      const next = applyJunctionEdit(current.molecule, chain, index, change);
+      const id = next.chains[chain]?.domains[index]?.id;
+      const aseq = next.sequences.find(record => record.kind === 'ASEQ' && record.id === id)?.value;
+      // The curated upper-hinge suffix stays put; chain coordinates are recomputed from ASEQ.
+      const updated = annotations && { ...annotations, arms: annotations.arms.map(arm => {
+        if (!aseq || (arm.ch1 !== id && arm.cl !== id)) return arm;
+        return { ...arm, ...(arm.ch1 === id ? { ch1Sequence: aseq } : { clSequence: aseq }),
+          bond: arm.bond === 'annotated' ? 'designed' as const : arm.bond };
+      }) };
+      const reviewed = updated && { ...updated, arms: updated.arms.filter(arm => readStructureAnnotations({ version: 1, arms: [arm] })) };
+      const valid = validatedStructureAnnotations(next, reviewed);
+      const lost = updated?.arms.filter(arm => !valid?.arms.includes(arm)) ?? [];
+      if (lost.length && !window.confirm(`This edit invalidates the curated boundary or Cys coordinates for ${lost.map(a => `${a.longName} / ${a.shortName}`).join(', ')}. Remove the affected arm annotation and apply the edit? Cancel to keep this project unchanged.`)) return;
+      const value = serializeAbml(next);
+      const issue = assess(value).diagnostics.find(d => d.severity === 'error');
+      if (issue) throw Error(issue.message);
+      commitText(value, true, false, valid ?? null);
+      setNotice('Junction updated.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the junction.'); }
+  }
+
+  function setChainLightType(chain: number, type: 'kappa' | 'lambda' | null): void {
+    edit((molecule) => updateAbmlDomains(molecule, (domain, address) => address.chain === chain && ['VL', 'CL'].includes(domain.type)
+      ? setDomainLightType(domain, type) : domain));
   }
 
   function changeDisulfide(enabled: boolean): void {
@@ -546,24 +579,38 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     : effectiveInsert === 'chain' ? 'Click a domain type to start a new chain.'
       : `Click a type to insert it ${effectiveInsert} ${chosen?.type ?? 'the selection'}. Shift-click inserts before.`;
 
+  const fcChains = displayModel.chains.flatMap(({ domains }, chain) => domains.some(d => d.type === 'CH2' || d.type === 'CH3') ? [chain] : []);
+  const fcChain = active && fcChains.includes(active.chain) ? active.chain : undefined;
+  const heavyDomains = fcChain === undefined ? [] : displayModel.chains[fcChain]!.domains.filter(d => ['CH1', 'H', 'CH2', 'CH3'].includes(d.type));
+  const subclasses = new Set(heavyDomains.map(getDomainSubclass));
+  const subclass = subclasses.size > 1 ? 'mixed' : [...subclasses][0] ?? '';
+
+  const presetOptions = useMemo(() => ABML_PRESETS.map(preset => {
+    const targets = fcChain === undefined ? [] : frame.nodes.filter(n => n.chain === fcChain && n.domain.type === preset.domain);
+    const target = targets.length === 1 ? targets[0] : targets.find(n => n.key === active?.key);
+    const descriptive = preset.id.startsWith('charge-');
+    const enabled = !!target && (descriptive ? hasAbmlPreset(target.domain, preset) : hasFcPresetEdit(target.domain, preset.id));
+    let reason = !canEdit ? 'Fix the AbML errors first.' : fcChain === undefined ? 'Choose an Fc chain.'
+      : !target ? targets.length ? `Select a specific ${preset.domain} on this chain.` : `No ${preset.domain} on this chain.`
+      : !descriptive && (!subclass || subclass === 'mixed') ? 'Choose a reference subclass for this chain.' : '';
+    let next: AbmlMolecule | undefined;
+    if (!reason && target) {
+      try {
+        next = descriptive ? updateAbmlDomains(current.molecule, (domain, address) => address.chain === target.chain && address.index === target.index
+          ? setAbmlPreset(domain, preset, !enabled) : domain) : applyFcPreset(current.molecule, target.chain, target.index, preset.id, !enabled);
+      } catch (error) { reason = error instanceof Error ? error.message : 'Preset is incompatible with this domain.'; }
+    }
+    return { preset, enabled, next, reason, descriptive };
+  }), [active, fcChain, subclass, frame.nodes, canEdit, current.molecule]);
+
   function presetList(presets: readonly AbmlPreset[]) {
-    return <ul className="preset-list">{presets.map((preset) => {
-      const onSelected = !!chosen && hasAbmlPreset(chosen, preset);
-      const allTargets = presetTargets(preset, 'all');
-      const onAll = allTargets.length > 0 && allTargets.every(({ domain }) => hasAbmlPreset(domain, preset));
-      return <li key={preset.id} className="preset">
-        <span><b>{preset.name}</b><small>{preset.domain}</small></span>
-        <div className="row wrap">
-          <button type="button" className="toggle" aria-pressed={onSelected} aria-label={`${preset.name} on selected domain`}
-            disabled={!canEdit || chosen?.type !== preset.domain}
-            data-hint={chosen?.type === preset.domain ? `${onSelected ? 'Remove' : 'Mark'} ${preset.name} on the selected domain` : `Select a ${preset.domain} domain first`}
-            onClick={() => applyPreset(preset, 'selected')}>This domain</button>
-          {preset.scope === 'fc' && <button type="button" className="toggle" aria-pressed={onAll} aria-label={`${preset.name} on all Fc domains`}
-            disabled={!canEdit || !allTargets.length} data-hint={!allTargets.length ? `No Fc ${preset.domain} domains in this structure` : `${onAll ? 'Remove' : 'Mark'} ${preset.name} on all Fc ${preset.domain} domains`}
-            onClick={() => applyPreset(preset, 'all')}>All Fc</button>}
-        </div>
-      </li>;
-    })}</ul>;
+    return <ul className="preset-list">{presetOptions.filter(o => presets.includes(o.preset)).map(({ preset, enabled, next, reason, descriptive }) =>
+      <li key={preset.id} className="preset"><span><b>{preset.name}</b><small>{preset.domain}{descriptive ? ' · annotation only' : ''}</small>
+        {reason && fcChain !== undefined && <small>{reason}</small>}</span>
+        <button type="button" className="toggle" aria-pressed={enabled} aria-label={`${preset.name} on selected chain`}
+          disabled={!next} data-hint={reason || `${enabled ? 'Remove' : 'Apply'} ${preset.name} on chain ${(fcChain ?? 0) + 1}`}
+          onClick={() => next && edit(() => next)}>{enabled ? 'Remove' : 'Apply'}</button>
+      </li>)}</ul>;
   }
 
   function modifierButtons(flags: readonly AbmlModifier[]) {
@@ -650,7 +697,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
         </div>
       </section>
 
-      <section className="canvas" aria-label="Structure diagram">
+      <section className="canvas" aria-label="Structure diagram" data-chains-open={chainsOpen || undefined}>
         <div className="canvas-toolbar">
           <div className="row">
             <div className="zoom" role="group" aria-label="Zoom">
@@ -675,6 +722,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
               </div>
             </details>
             {!batch && <button type="button" className="sequence-trigger" aria-haspopup="dialog" title="Import amino-acid sequences or a FASTA file" onClick={() => setSequenceOpen(true)}>Start from sequences</button>}
+            <button type="button" aria-expanded={chainsOpen} aria-controls={`${panelId}-chains`} onClick={() => setChainsOpen(!chainsOpen)}>Sequences</button>
             <IconButton icon="trash" label="Clear canvas" disabled={!text && !validText}
               title={text || validText ? 'Clear the project in one undoable step' : 'The canvas is already empty'} onClick={clearCanvas}/>
           </div>
@@ -706,6 +754,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
               <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setPanels((value) => ({ ...value, source: true })); openTab('library'); }}>Open the library</button></div>}
           {dropping && <div className="drop-hint">Drop to open this AbML</div>}
         </div>
+        {chainsOpen && <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace">
+          <ChainSequencePanel molecule={displayModel} selected={active} disabled={!canEdit}
+            onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
+            onSubclass={setChainSubclass} onLightType={setChainLightType}
+            onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>
+        </section>}
         <div className="dock" aria-label="Add domains">
           <div className="dock-head">
             <div className="segmented small" role="group" aria-label="Insert position">
@@ -725,10 +779,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
         </div>
         <footer className="status-bar">
           <p role="status" data-tone={hasErrors ? 'error' : undefined}>{status}</p>
-          <IconButton ref={helpButton} icon="help" label="Keyboard shortcuts" aria-expanded={helpOpen} aria-controls={helpOpen ? `${panelId}-shortcuts` : undefined} onClick={() => helpOpen ? closeHelp() : setHelpOpen(true)}/>
-          {helpOpen && <div className="shortcuts" id={`${panelId}-shortcuts`} role="dialog" aria-label="Keyboard shortcuts">
-            <header><h3>Keyboard shortcuts</h3><IconButton ref={helpClose} icon="close" label="Close shortcuts" onClick={closeHelp}/></header>
+          <IconButton ref={helpButton} icon="help" label="Help: keyboard shortcuts and sequence colors" aria-expanded={helpOpen} aria-controls={helpOpen ? `${panelId}-shortcuts` : undefined} onClick={() => helpOpen ? closeHelp() : setHelpOpen(true)}/>
+          {helpOpen && <div className="shortcuts" id={`${panelId}-shortcuts`} role="dialog" aria-label="Editor help">
+            <header><h3>Editor help</h3><IconButton ref={helpClose} icon="close" label="Close help" onClick={closeHelp}/></header>
+            <h4>Keyboard shortcuts</h4>
             <dl>{SHORTCUTS.map(([keys, action]) => <div key={action}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
+            <SequenceColorHelp/>
           </div>}
         </footer>
       </section>
@@ -827,7 +883,15 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
                 </fieldset> : <p className="hint">{!chosen ? 'Select a domain to edit its disulfide.' : chosen.split !== undefined
                   ? 'Select an unsplit domain to edit its disulfide.' : 'Add an unsplit domain on another chain.'}</p>}
               </Panel>
-              <Panel title="Fc function presets" className="presets" help="Presets mark engineering changes on the selected domain or all matching domains in Fc-bearing chains. They leave stored amino-acid sequences intact.">
+              <Panel title="Fc function presets" className="presets" help="Choose an Fc chain and its reference subclass. Presets change only validated sites on that chain. For supplied ASEQ, other residues are preserved.">
+                <label className="field">Fc chain<select aria-label="Fc preset chain" value={fcChain ?? ''} disabled={!canEdit}
+                  onChange={e => select(e.target.value === '' ? undefined : frame.nodes.find(n => n.chain === Number(e.target.value) && (n.domain.type === 'CH2' || n.domain.type === 'CH3'))?.key)}>
+                  <option value="">Choose an Fc chain</option>{fcChains.map(c => <option key={c} value={c}>Chain {c + 1}</option>)}
+                </select></label>
+                <label className="field">Reference subclass<select aria-label="Fc preset subclass" value={subclass} disabled={!canEdit || fcChain === undefined}
+                  onChange={e => fcChain !== undefined && setChainSubclass(fcChain, (e.target.value || null) as 'IgG1' | 'IgG4' | null)}>
+                  <option value="">Not specified</option>{subclass === 'mixed' && <option disabled value="mixed">Mixed</option>}<option>IgG1</option><option>IgG4</option>
+                </select></label>
                 {presetList(ABML_PRESETS.filter(({ id }) => ['YTE', 'LS', 'LALA', 'LALAPG', 'S228P', 'RF'].includes(id)))}
               </Panel>
               <Panel title="Fc assembly" className="presets">
