@@ -1,9 +1,9 @@
-import { ABML_LIBRARY, parseAbml, validateAbml } from '@multiab/core';
-import type { DiagramLayout } from '@multiab/core';
+import { ABML_LIBRARY, parseAbml, readStructureAnnotations, validateAbml } from '@multiab/core';
+import type { DiagramLayout, StructureAnnotations } from '@multiab/core';
 
 export interface Offset { readonly x: number; readonly y: number }
 export type Pins = Readonly<Record<string, Offset>>;
-export interface EditorSnapshot { readonly text: string; readonly validText: string; readonly pins: Pins }
+export interface EditorSnapshot { readonly text: string; readonly validText: string; readonly pins: Pins; readonly annotations?: StructureAnnotations }
 export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
 export const INITIAL = ABML_LIBRARY.find(({ id }) => id === 'igg-base')?.abml ?? 'VHH.a';
 export const STORAGE_KEY = 'multiab.editor.v1';
@@ -26,14 +26,31 @@ export function loadHistory(): History {
     if ('pins' in data && typeof data.pins === 'object' && data.pins) for (const [key, offset] of Object.entries(data.pins)) {
       if (/^c\d+d\d+$/.test(key) && offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)) positions[key] = { x: offset.x, y: offset.y };
     }
-    return { past: [], present: { text: data.text, validText: valid, pins: positions }, future: [] };
+    const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
+    return { past: [], present: { text: data.text, validText: valid, pins: positions, ...(annotations ? { annotations } : {}) }, future: [] };
   } catch {
     return { past: [], present: fallback, future: [] };
   }
 }
 
+export function svgMetadata(text: string, annotations?: StructureAnnotations): string {
+  return annotations && (annotations.arms.length || annotations.designedDisulfides?.length)
+    ? JSON.stringify({ format: 'MultiAb project', version: 1, abml: text, annotations }) : text;
+}
+
+export function readSvgMetadata(metadata: string): { abml: string; annotations?: StructureAnnotations } {
+  if (!metadata.startsWith('{')) return { abml: metadata };
+  const data: unknown = JSON.parse(metadata);
+  if (!data || typeof data !== 'object' || !('format' in data) || data.format !== 'MultiAb project' || !('version' in data)
+    || data.version !== 1 || !('abml' in data) || typeof data.abml !== 'string') throw new Error('This SVG uses an unreadable MultiAb project format.');
+  const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
+  if (!annotations) throw new Error('This SVG has invalid structure annotations.');
+  return { abml: data.abml, annotations };
+}
+
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
   if (left.text !== right.text || left.validText !== right.validText) return false;
+  if (left.annotations !== right.annotations && JSON.stringify(left.annotations) !== JSON.stringify(right.annotations)) return false;
   if (left.pins === right.pins) return true;
   const entries = Object.entries(left.pins);
   return entries.length === Object.keys(right.pins).length && entries.every(([key, offset]) => {

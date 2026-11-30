@@ -1,3 +1,6 @@
+import { readStructureAnnotations } from '@multiab/core';
+import type { StructureAnnotations } from '@multiab/core';
+
 export const MAX_SEQUENCE_CHAINS = 128;
 const MAX_INPUT = 500_000;
 const MAX_RESIDUES = 2_500;
@@ -5,7 +8,7 @@ const LINE_BREAK = /[\r\n\v\f\u001c-\u001e\u0085\p{Zl}\p{Zp}]/u;
 export const DEFAULT_ANNOTATION_URL = 'http://localhost:8000/v1/annotate';
 
 export interface SequenceChain { name: string; sequence: string }
-export interface SequenceMolecule { id: string; abml: string; pending: string[]; specificity_note: string }
+export interface SequenceMolecule { id: string; abml: string; pending: string[]; specificity_note: string; annotations?: StructureAnnotations }
 
 export async function readFasta(file: File): Promise<SequenceChain[]> {
   if (file.size > MAX_INPUT * 4 + 3) throw new Error('Choose a FASTA file with at most 500,000 characters.');
@@ -89,5 +92,7 @@ export async function annotateSequences(chains: readonly SequenceChain[], endpoi
   }
   const [molecule] = body.molecules;
   if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
-  return molecule;
+  const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
+  const { id, abml, pending, specificity_note } = molecule;
+  return { id, abml, pending, specificity_note, ...(annotations?.arms.length ? { annotations } : {}) };
 }

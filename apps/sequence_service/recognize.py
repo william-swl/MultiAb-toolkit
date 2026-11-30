@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
+from .crossmab import describe_reference_arm
 from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references
 
 MAX_INPUT = 500_000
@@ -624,6 +625,12 @@ def specificity_labels(variable_sequences, variable_pairs, partners):
     return labels
 
 
+def _reference_length(comments: str, replacement: tuple[str, int | None] | None) -> str:
+    if replacement is None or replacement[1] is None:
+        return comments
+    return re.sub(r'\[LENGTH:\d+\]', f'[LENGTH:{replacement[1]}]', comments, count=1)
+
+
 def annotate(chains, scan_results, eu_references=None, *, trace=None):
     eu_references = eu_references or {}
     if len(chains) != len(scan_results):
@@ -636,7 +643,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         pending = ['Stoichiometry is not inferred; each input record represents one chain.']
         next_id = 1
         variable_sequences = {}
-        constructs, records, annotated = [], [], []
+        constructs, annotated = [], []
+        records: dict[int, str] = {}
         for chain, raw_hits in items:
             hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
             pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
@@ -721,7 +729,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                                 flags, comments = preset_comments(kind, eu)
                     tokens.append((kind + flags, next_id, f'[LENGTH:{len(seq)}]' + comments))
                     domains.append(region)
-                    records.append(f'ASEQ({next_id})={seq};')
+                    records[next_id] = seq
                     next_id += 1
                     position = stop
                 if hit:
@@ -769,7 +777,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         domain['terminal_extension'] = terminal_extension
                     domains.append(domain)
                     if split_index != 2:
-                        records.append(f'ASEQ({domain_id})={split_sequence if split_index else seq};')
+                        records[domain_id] = split_sequence if split_index else seq
                         next_id += 1
                     position = end
                 previous = hit
@@ -803,10 +811,26 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             trace[molecule] = {'partners': partners}
         labels = specificity_labels(variable_sequences, variable_pairs, partners)
         references = {domain_id: f'{domain_id}:' + ','.join(map(str, paired)) for domain_id, paired in partners.items()}
-        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}({references.get(domain_id, domain_id)}){comments}'
-                                for prefix, domain_id, comments in tokens) for tokens in constructs)
-        response.append(dict(id=molecule, abml=abml + '\n' + '\n'.join(records), chains=annotated, pending=pending,
-                             fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
-                             common_light_pair_candidates=common_light_pairs,
-                             specificity_note='Labels group matching variable sequences or paired arms. A shared light chain has no arm label. Antigen specificity is unconfirmed.'))
+        sequences = {chain.name: chain.sequence for chain, _ in items}
+        regions = {chain['name']: chain for chain in annotated}
+        replacements, dropped = {}, set()
+        structural_arms = []
+        for pair in pairs:
+            arm = describe_reference_arm(pair, sequences, regions, replacements, dropped, pending)
+            if arm:
+                structural_arms.append(arm)
+            elif pair['evidence'] == 'crossed_fab_modules':
+                pending.append(f'{pair["heavy"]} / {pair["light"]}: upper-hinge transfer boundary and residue-level disulfide are unconfirmed.')
+        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}({references.get(domain_id, domain_id)})'
+                                f'{_reference_length(comments, replacements.get(domain_id))}'
+                                for prefix, domain_id, comments in tokens if domain_id not in dropped) for tokens in constructs)
+        records_text = '\n'.join(f'ASEQ({domain_id})={replacements.get(domain_id, (sequence, 0))[0]};'
+                                 for domain_id, sequence in records.items() if domain_id not in dropped)
+        annotated_molecule = dict(id=molecule, abml=abml + '\n' + records_text, chains=annotated, pending=pending,
+                                  fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
+                                  common_light_pair_candidates=common_light_pairs,
+                                  specificity_note='Labels group matching variable sequences or paired arms. A shared light chain has no arm label. Antigen specificity is unconfirmed.')
+        if structural_arms:
+            annotated_molecule['structure_annotations'] = dict(version=1, arms=structural_arms)
+        response.append(annotated_molecule)
     return response

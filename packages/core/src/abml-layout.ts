@@ -10,6 +10,11 @@ export interface DiagramNode extends DiagramBox {
   readonly role: ChainRole;
   readonly domain: AbmlDomain;
 }
+export function domainAnchor(node: DiagramBox, edge: 'start' | 'end' | 'upper-hinge' | 'cys'): readonly [number, number] {
+  const offset = { start: 0, end: node.height, 'upper-hinge': node.height + 16, cys: node.height + 16 };
+  return [node.x + node.width / 2, node.y + offset[edge]];
+}
+
 export interface DiagramEdge {
   readonly from: string;
   readonly to: string;

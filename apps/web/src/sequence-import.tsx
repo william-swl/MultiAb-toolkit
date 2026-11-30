@@ -102,6 +102,7 @@ export function SequenceImport({ theme, onClose, onLoad }: {
               updateChains(chains.map((chain, row) => row === index ? { ...chain, name: next } : chain));
             }}/></label>
             <button type="button" aria-label={`Remove chain ${index + 1}`} disabled={chains.length === 1}
+              data-hint={chains.length === 1 ? 'Keep at least one chain' : `Remove chain ${index + 1} from this import`}
               onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>Remove</button>
           </div>
           <label className="field stacked">Amino-acid sequence<textarea aria-label={`Chain ${index + 1} sequence`} value={sequence} spellCheck={false} placeholder="Paste a protein sequence" onChange={(event) => {
@@ -109,7 +110,8 @@ export function SequenceImport({ theme, onClose, onLoad }: {
             updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
           }}/></label>
         </li>)}</ol>
-        <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS} onClick={addChain}>Add chain</button>
+        <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS}
+          data-hint={chains.length >= MAX_SEQUENCE_CHAINS ? `This import supports up to ${MAX_SEQUENCE_CHAINS} chains` : 'Add a row for another chain copy'} onClick={addChain}>Add chain</button>
         <label className="field stacked sequence-service">Sequence service URL<input type="url" required value={endpoint} onChange={(event) => {
           setEndpoint(event.currentTarget.value);
           setResult(undefined);
@@ -121,13 +123,14 @@ export function SequenceImport({ theme, onClose, onLoad }: {
       {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label="Annotation preview">
         <h3>Review the inferred format</h3>
         <p className="hint">Chain copy counts are based on the input rows, not inferred.</p>
-        <StructurePreview abml={result.molecule.abml} theme={theme} label="Inferred antibody format"/>
+        <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} theme={theme} label="Inferred antibody format"/>
         {result.notes.length > 0 && <ul>{result.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
       </section>}
       <footer className="row wrap end">
-        <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-        <button type="submit" className={result ? undefined : 'primary'} disabled={busy}>{busy ? 'Working…' : 'Annotate sequences'}</button>
-        {result && <button type="button" className="primary" onClick={() => {
+        <button type="button" data-hint="Close the import without changing the canvas" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="submit" className={result ? undefined : 'primary'} disabled={busy}
+          data-hint="Send the entered chains to the sequence service">{busy ? 'Working…' : 'Annotate sequences'}</button>
+        {result && <button type="button" className="primary" data-hint="Load the reviewed result into the canvas" onClick={() => {
           onLoad(result.molecule);
           dialog.current?.close();
         }}>Load into Editor</button>}

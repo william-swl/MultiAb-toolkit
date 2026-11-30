@@ -98,7 +98,7 @@ export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages };
     const status = issues.some(({ severity }) => severity === 'warning') ? 'warning' : 'pass';
-    return { ...input, status, messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
+    return { ...input, status, messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
   } catch (error) {
     return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };
   }

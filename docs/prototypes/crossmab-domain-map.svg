@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="935" viewBox="0 0 1100 935" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<title id="title">CH1 与上铰链片段在 CrossMab 中共同转移</title>
+<desc id="desc">左右两图均从上向下读，长链在左。常规 IgG1 κ 臂的长链依次为 VH、CH1、EPKSC、其余铰链与 Fc，短链为 VL、κ CL。faricimab Ang-2 交叉臂的长链为 VH、κ CL、其余铰链与 Fc，短链为 VL、CH1、EPKSC。两个金色圆点分别表示 EPKSC 与 κ CL 的末端半胱氨酸。</desc>
+<defs>
+  <style>text{font-family:Inter,'PingFang SC','Microsoft YaHei',sans-serif;fill:#192f3c}.title{font-size:34px;font-weight:750}.h{font-size:23px;font-weight:700}.sub{font-size:16px;fill:#48616c}.tag{font-size:15px;font-weight:650}.lab{font-size:18px;font-weight:bold;text-anchor:middle}.seq{font-family:'SFMono-Regular',Consolas,monospace;font-size:16px}.guide{stroke:#cbd6d9;fill:none}.stem{stroke:#506672;stroke-width:2.5;fill:none}.hinge{stroke:#203642;stroke-width:7;fill:none}.ss{stroke:#b78310;stroke-width:3;fill:none}.tip{fill:#fff;stroke:#916700;stroke-width:2.5}.shell{stroke:#213b49;stroke-width:2}.small{font-size:14px;fill:#415b67}</style>
+  <path id="v" d="M-36 13 Q-36 -31 -24 -18 Q-17 -12 -16 -5 Q-14 -36 -1 -20 Q3 -14 4 -6 Q8 -33 21 -19 Q36 -11 36 7 V17 Q36 28 25 28 H-25 Q-36 28 -36 17Z"/>
+  <rect id="c" x="-36" y="-25" width="72" height="50" rx="13"/>
+  <g id="longtail"><path class="hinge" d="M0 0v48"/><path class="stem" d="M0 48v12"/><rect x="-40" y="59" width="80" height="30" rx="9" fill="#e3ebee" stroke="#78909a"/><text y="80" class="lab" style="font-size:15px">Fc</text></g>
+  <g id="bond"><path class="ss" d="M0 0h183"/><circle class="tip" r="5"/><circle class="tip" cx="183" r="5"/><text x="91.5" y="-8" class="lab" style="font-size:14px">S–S</text></g>
+  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1l2 -2m-1 7l6 -6m-1 7l2 -2" stroke="#34566a"/></pattern>
+  <path id="tcr" d="M-15 -9l6 -6H9l6 6v18l-6 6H-9l-6 -6Z"/>
+  <path id="hex" d="M0 -16l15 8v16l-15 9l-15 -9v-16Z"/>
+</defs>
+<rect width="1100" height="935" fill="#f7f9f8"/>
+<text x="40" y="63" class="title">CH1 与哪一段铰链一起转移？</text>
+<text x="40" y="97" class="sub">沿链从 N 端读向 C 端。对照两幅图中的 EPKSC，金色圆点标出参与臂内链间二硫键的 Cys。</text>
+<rect x="32" y="127" width="506" height="439" rx="15" fill="white" stroke="#cbd6d9"/><rect x="554" y="127" width="514" height="439" rx="15" fill="white" stroke="#95adb7"/>
+<g transform="translate(52 137)"><text x="5" y="35" class="h">常规 IgG1 κ 臂</text><text x="5" y="63" class="sub">CH1 与相邻上铰链片段位于长链</text>
+ <g transform="translate(138 0)"><text y="103" class="lab">长链</text><text x="183" y="103" class="lab">短链</text>
+ <path class="stem" d="M0 143v73m183 -73v73M183 242v47"/>
+ <use href="#v" y="144" class="shell" fill="#3879ae"/><use href="#v" x="183" y="144" class="shell" fill="#b6d0e3"/>
+ <text y="153" class="lab" style="fill:white">VH</text><text x="183" y="153" class="lab">VL</text>
+ <use href="#c" y="224" class="shell" fill="#3879ae"/><use href="#c" x="183" y="224" class="shell" fill="#b6d0e3"/>
+ <text y="230" class="lab" style="fill:white">CH1</text><text x="183" y="230" class="lab">κ CL</text>
+ <path class="hinge" d="M0 249v40"/><text x="-10" y="276" class="seq" text-anchor="end">EPKSC</text><text x="192" y="276" class="seq">…GEC</text>
+ <use href="#longtail" y="289"/><use href="#bond" y="289"/><text x="12" y="324" class="seq">DKTHTCPPC…</text><text x="183" y="319" class="small" text-anchor="middle">链末端</text>
+ </g><text x="5" y="408" class="small">CH1 以 DKKV 收尾，随后进入上铰链 EPKSC。</text></g>
+<g transform="translate(574 137)"><text x="5" y="35" class="h">faricimab · Ang-2 交叉臂</text><text x="5" y="63" class="sub">CH1 与相邻上铰链片段转至短链</text>
+ <g transform="translate(138 0)"><text y="103" class="lab">长链</text><text x="183" y="103" class="lab">短链</text>
+ <path class="stem" d="M0 143v73m183 -73v73M0 242v47"/>
+ <use href="#v" y="144" class="shell" fill="#3879ae"/><use href="#v" x="183" y="144" class="shell" fill="#b6d0e3"/>
+ <text y="153" class="lab" style="fill:white">VH</text><text x="183" y="153" class="lab">VL</text>
+ <use href="#c" y="224" class="shell" fill="#b6d0e3"/><use href="#c" x="183" y="224" class="shell" fill="#3879ae"/>
+ <text y="230" class="lab">κ CL</text><text x="183" y="230" class="lab" style="fill:white">CH1</text>
+ <path class="hinge" d="M183 249v40"/><text x="-10" y="276" class="seq" text-anchor="end">…GEC</text><text x="193" y="276" class="seq">EPKSC</text>
+ <use href="#longtail" y="289"/><use href="#bond" y="289"/><text x="12" y="324" class="seq">DKTHTCPPC…</text><text x="183" y="319" class="small" text-anchor="middle">Cys220 · EU</text>
+ </g><text x="5" y="408" class="small">短链在 EPKSC 的 C 结束，余下铰链继续通向 Fc。</text></g>
+<text x="40" y="613" class="h">交叉臂接头</text><text x="260" y="613" class="tag">可变区与恒定区</text><text x="602" y="613" class="tag">恒定区尾部与铰链</text><path class="guide" d="M40 627h1020M40 700h1020"/>
+<text x="40" y="653" class="tag">长链 · VH–κ CL</text><text x="260" y="653" class="seq">…VTVSS│ASVAAP…</text><text x="602" y="653" class="seq">…FNRGEC│DKTHTCPPC…</text>
+<text x="40" y="685" class="tag">短链 · VL–CH1</text><text x="260" y="685" class="seq">…LTVLSS│ASTKGPS…</text><text x="602" y="685" class="seq">…DKKV│EPKSC</text><text x="754" y="685" class="small">链终止</text>
+<text x="40" y="742" class="h">图例</text><text x="120" y="742" class="small">颜色随域的来源保留；顶部起伏表示可变区的结合面。</text>
+<g transform="translate(63 780)" class="tag">
+ <use href="#v" transform="scale(.44)" class="shell" fill="#3879ae"/><text x="27" y="5">抗体可变域</text>
+ <use href="#c" transform="translate(255) scale(.44)" class="shell" fill="#b6d0e3"/><text x="282" y="5">恒定域 · 浅色为轻链来源</text>
+ <use href="#tcr" x="510" class="shell" fill="#b6d0e3"/><use href="#tcr" x="510" fill="url(#hatch)"/><text x="537" y="5">TCR · 切角与斜纹</text>
+ <use href="#hex" x="765" class="shell" fill="#bbcbd2"/><text x="792" y="5">X / J · 额外域或 J 链</text>
+</g><g transform="translate(63 824)" class="tag">
+ <use href="#hex" transform="scale(.8)" fill="#495e6b"/><text x="27" y="5">C · 化学交联剂</text>
+ <path class="hinge" d="M239 0h32"/><text x="282" y="5">H · 铰链</text><path d="M494 0h32" class="stem" stroke-dasharray="7 4"/><text x="537" y="5">L · 连接肽</text>
+ <path class="ss" d="M749 0h32"/><text x="792" y="5">S–S · 二硫键</text>
+</g><g transform="translate(63 867)" class="tag">
+ <path d="M-16 0h32" class="stem" stroke-dasharray="2 4"/><text x="27" y="5">远距配对</text><text x="242" y="7" style="fill:#a52572;font-size:25px">★</text><text x="282" y="5">^ · 药物偶联标记</text>
+ <path d="M497 0h11l8 -8m-8 8l8 8" class="stem"/><rect x="504" y="-4" width="8" height="8" fill="#3879ae"/><g fill="#468343"><circle cx="519" cy="-8" r="4"/><circle cx="519" cy="8" r="4"/></g><text x="537" y="5">CH2 糖基 · ! 时隐藏</text>
+ <text x="745" y="6" style="font-size:19px">⊕⊖</text><text x="792" y="5">+ / _ · 电荷配对</text>
+</g><g transform="translate(63 906)" class="tag"><path d="M-18 -10h13v5q9 5 0 10v5h-13zM1 -10h14v20H1V5q9 -5 0 -10z" class="shell" fill="#b6d0e3"/><text x="27" y="5">&gt; / @ · Knob 凸起 / Hole 凹口</text></g>
+</svg>

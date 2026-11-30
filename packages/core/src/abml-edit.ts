@@ -1,6 +1,4 @@
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSpan } from './abml-model.js';
-import { parseAbml } from './abml-parser.js';
-import { serializeAbml } from './abml-serializer.js';
 
 export const NEW_SPAN: AbmlSpan = { start: 0, end: 0 };
 export interface DomainAddress { readonly chain: number; readonly index: number }
@@ -14,8 +12,13 @@ export function updateAbmlDomains(molecule: AbmlMolecule, update: (domain: AbmlD
 }
 
 export function numberAbmlForEditing(molecule: AbmlMolecule): AbmlMolecule {
-  if (molecule.chains.every(({ domains }) => domains.every(({ id }) => id !== undefined))) return molecule;
-  return parseAbml(serializeAbml(molecule, { numbering: 'sequential' })).molecule;
+  const assigned = new Set(molecule.chains.flatMap(({ domains }) => domains.flatMap(({ id }) => id === undefined ? [] : [id])));
+  let next = 1;
+  return updateAbmlDomains(molecule, (domain) => {
+    if (domain.id !== undefined) return domain;
+    while (assigned.has(next)) next++;
+    return { ...domain, id: next++ };
+  });
 }
 
 export function deleteAbmlDomain(molecule: AbmlMolecule, address: DomainAddress): AbmlMolecule {
@@ -28,6 +31,23 @@ export function deleteAbmlDomain(molecule: AbmlMolecule, address: DomainAddress)
     const kept = domain.partners.map((partner, i) => ({ partner, bond: domain.disulfides[i] ?? 0 })).filter(({ partner }) => partner !== id);
     return { ...domain, partners: kept.map(({ partner }) => partner), disulfides: domain.disulfides.length ? kept.map(({ bond }) => bond) : [] };
   });
+}
+
+export function duplicateAbmlDomain(molecule: AbmlMolecule, { chain, index }: DomainAddress): AbmlMolecule {
+  const target = molecule.chains[chain]?.domains[index];
+  if (!target || target.split !== undefined) return molecule;
+  let id = 1;
+  for (const entry of molecule.chains) for (const domain of entry.domains) id = Math.max(id, (domain.id ?? 0) + 1);
+  if (!Number.isSafeInteger(id)) throw new Error('Run Tidy to make a new domain ID available.');
+  const copy: AbmlDomain = { ...target, id, partners: [], disulfides: [], span: NEW_SPAN };
+  return {
+    ...molecule,
+    chains: molecule.chains.map((entry, at) => at !== chain ? entry : {
+      ...entry, domains: [...entry.domains.slice(0, index + 1), copy, ...entry.domains.slice(index + 1)],
+    }),
+    sequences: [...molecule.sequences, ...molecule.sequences.filter((sequence) => sequence.id === target.id)
+      .map((sequence) => ({ ...sequence, id, span: NEW_SPAN }))],
+  };
 }
 
 /** Applies an update to a domain and every fragment that shares its split ID. */
@@ -117,7 +137,7 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
 
 const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL', VL: 'VH', CH1: 'CL', CL: 'CH1', VA: 'VB', VB: 'VA', CA: 'CB', CB: 'CA', VG: 'VD', VD: 'VG', CG: 'CD', CD: 'CG', H: 'H', CH2: 'CH2', CH3: 'CH3' };
 
-export function autoPairAbml(molecule: AbmlMolecule): AbmlMolecule {
+export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = true): AbmlMolecule {
   const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) => domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 ? [] : [{ id: domain.id, domain, chain }]));
   const potentials = new Map<number, number[]>();
   for (const a of domains) {
@@ -132,7 +152,8 @@ export function autoPairAbml(molecule: AbmlMolecule): AbmlMolecule {
     const peer = peers[0];
     const reverse = peer === undefined ? undefined : potentials.get(peer);
     if (peers.length === 1 && peer !== undefined && id < peer && reverse?.length === 1 && reverse[0] === id) {
-      result = setAbmlPair(result, id, peer, domain.type === 'H' ? 2 : ['CH1', 'CL'].includes(domain.type) ? 1 : 0);
+      const count = domain.type === 'H' ? 2 : ['CH1', 'CL'].includes(domain.type) ? 1 : 0;
+      result = setAbmlPair(result, id, peer, includeDisulfides ? count : 0);
     }
   }
   return result;

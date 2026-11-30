@@ -44,3 +44,12 @@ run = "sh scripts/test-sequence-service.sh"
 gates = ["commit", "ci"]
 timeout = 60
 files = ["apps/sequence_service/**", "scripts/test-sequence-service.sh", "engine.toml"]
+
+[[command]]
+name = "crossmab-reference"
+feature = "CrossMab 上铰链与残基级二硫键"
+run = "python3 -m unittest apps.sequence_service.test_crossmab -v"
+gates = ["hook", "commit", "ci"]
+timeout = 60
+files = ["apps/sequence_service/recognize.py", "apps/sequence_service/crossmab.py", "apps/sequence_service/test_crossmab.py", "apps/sequence_service/acceptance/patent-holdout-truth.csv"]
+verify = true

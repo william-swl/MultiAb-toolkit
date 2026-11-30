@@ -1,0 +1,251 @@
+import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { newAbmlComment, numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
+import type { DomainAddress } from './abml-edit.js';
+
+export interface CrossMabArm {
+  readonly ch1: number;
+  readonly cl: number;
+  readonly hinge: number;
+  readonly longName: string;
+  readonly shortName: string;
+  /** A contiguous C-terminal suffix of the CH1 ASEQ. */
+  readonly upper: string;
+  readonly ch1Sequence: string;
+  readonly clSequence: string;
+  readonly hingeSequence: string;
+  readonly eu?: number;
+  readonly source: string;
+  readonly bond: 'annotated' | 'designed' | 'removed';
+}
+
+export interface DesignedDisulfide {
+  readonly from: number;
+  readonly to: number;
+  readonly createdPair: boolean;
+}
+
+export interface StructureAnnotations {
+  readonly version: 1;
+  readonly arms: readonly CrossMabArm[];
+  readonly designedDisulfides?: readonly DesignedDisulfide[];
+}
+
+interface Site {
+  readonly chain: number;
+  readonly index: number;
+  readonly domain: AbmlDomain;
+}
+
+export interface CrossMabDetails {
+  readonly arm: CrossMabArm;
+  readonly crossed: boolean;
+  readonly ch1: Site;
+  readonly cl: Site;
+  readonly upperEnd: number;
+  readonly clEnd: number;
+  readonly upperAtChainEnd: boolean;
+  readonly canExchange: boolean;
+}
+
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const residues = (value: unknown): value is string => typeof value === 'string' && value.length <= 2500 && /^[A-Z]+$/.test(value);
+const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 500;
+
+function isArm(value: unknown): value is CrossMabArm {
+  if (!value || typeof value !== 'object') return false;
+  const arm = value as Partial<Record<keyof CrossMabArm, unknown>>;
+  return positive(arm.ch1) && positive(arm.cl) && positive(arm.hinge) && text(arm.longName) && text(arm.shortName)
+    && arm.longName !== arm.shortName && residues(arm.upper) && arm.upper.endsWith('C')
+    && residues(arm.ch1Sequence) && arm.ch1Sequence.length > arm.upper.length && arm.ch1Sequence.endsWith(arm.upper)
+    && residues(arm.clSequence) && arm.clSequence.endsWith('C') && residues(arm.hingeSequence)
+    && (arm.eu === undefined || positive(arm.eu)) && text(arm.source)
+    && (arm.bond === 'annotated' || arm.bond === 'designed' || arm.bond === 'removed');
+}
+
+export const disulfideKey = (a: number, b: number): string => `${Math.min(a, b)}:${Math.max(a, b)}`;
+
+function isDesignedDisulfide(value: unknown): value is DesignedDisulfide {
+  if (!value || typeof value !== 'object' || !('from' in value) || !('to' in value) || !('createdPair' in value)) return false;
+  return positive(value.from) && positive(value.to) && value.from !== value.to && typeof value.createdPair === 'boolean';
+}
+
+export function readStructureAnnotations(value: unknown): StructureAnnotations | undefined {
+  if (!value || typeof value !== 'object' || !('version' in value) || value.version !== 1 || !('arms' in value)
+      || !Array.isArray(value.arms) || value.arms.length > 64 || !value.arms.every(isArm)) return undefined;
+  const ids = value.arms.flatMap(({ ch1, cl, hinge }) => [ch1, cl, hinge]);
+  if (new Set(ids).size !== ids.length) return undefined;
+  const designed = 'designedDisulfides' in value ? value.designedDisulfides : undefined;
+  if (designed === undefined) return { version: 1, arms: value.arms };
+  if (!Array.isArray(designed) || designed.length > 4096 || !designed.every(isDesignedDisulfide)) return undefined;
+  if (new Set(designed.map(({ from, to }) => disulfideKey(from, to))).size !== designed.length) return undefined;
+  return { version: 1, arms: value.arms, designedDisulfides: designed };
+}
+
+export function designedDisulfides(molecule: AbmlMolecule, annotations?: StructureAnnotations): readonly DesignedDisulfide[] {
+  const designs = annotations?.designedDisulfides;
+  if (!designs?.length) return [];
+  const sites = new Map<number, Site>();
+  const ambiguous = new Set<number>();
+  for (const [chain, entry] of molecule.chains.entries()) for (const [index, domain] of entry.domains.entries()) {
+    if (domain.id === undefined) continue;
+    if (sites.has(domain.id) || domain.split !== undefined) ambiguous.add(domain.id);
+    sites.set(domain.id, { chain, index, domain });
+  }
+  return designs.filter(({ from, to }) => {
+    const a = sites.get(from);
+    const b = sites.get(to);
+    if (!a || !b || a.chain === b.chain || ambiguous.has(from) || ambiguous.has(to)) return false;
+    const aCount = a.domain.disulfides[a.domain.partners.indexOf(to)];
+    const bCount = b.domain.disulfides[b.domain.partners.indexOf(from)];
+    return Math.max(aCount ?? 0, bCount ?? 0) === 1 && (aCount === undefined || bCount === undefined || aCount === bCount);
+  });
+}
+
+export function crossMabDetails(molecule: AbmlMolecule, annotations?: StructureAnnotations): CrossMabDetails[] {
+  if (!annotations?.arms.length) return [];
+  const sites = new Map<number, Site>();
+  const ambiguous = new Set<number>();
+  for (const [chain, entry] of molecule.chains.entries()) for (const [index, domain] of entry.domains.entries()) {
+    if (domain.id === undefined) continue;
+    if (sites.has(domain.id) || domain.split !== undefined) ambiguous.add(domain.id);
+    sites.set(domain.id, { chain, index, domain });
+  }
+  const seqs = new Map(molecule.sequences.filter(({ kind }) => kind === 'ASEQ').map(({ id, value }) => [id, value]));
+  function end({ chain, index }: Site): number | undefined {
+    let total = 0;
+    for (const { id } of molecule.chains[chain]?.domains.slice(0, index + 1) ?? []) {
+      const sequence = id === undefined || ambiguous.has(id) ? undefined : seqs.get(id);
+      if (!sequence) return undefined;
+      total += sequence.length;
+    }
+    return total;
+  }
+  return annotations.arms.flatMap((arm) => {
+    const ch1 = sites.get(arm.ch1);
+    const cl = sites.get(arm.cl);
+    const hinge = sites.get(arm.hinge);
+    if (ch1?.domain.type !== 'CH1' || cl?.domain.type !== 'CL' || hinge?.domain.type !== 'H' || ch1.chain === cl.chain
+        || ambiguous.has(arm.hinge) || seqs.get(arm.ch1) !== arm.ch1Sequence || seqs.get(arm.cl) !== arm.clSequence
+        || seqs.get(arm.hinge) !== arm.hingeSequence || (!ch1.domain.partners.includes(arm.cl) && !cl.domain.partners.includes(arm.ch1))) return [];
+    const crossed = hinge.chain === cl.chain;
+    const long = crossed ? cl : ch1;
+    const short = crossed ? ch1 : cl;
+    const longDomains = molecule.chains[long.chain]?.domains;
+    const shortDomains = molecule.chains[short.chain]?.domains;
+    if (!longDomains || !shortDomains || hinge.chain !== long.chain || hinge.index <= long.index) return [];
+    const canExchange = long.index === 1 && short.index === 1 && shortDomains.length === 2 && hinge.index === 2
+      && longDomains[0]?.type === 'VH' && shortDomains[0]?.type === 'VL'
+      && longDomains[3]?.type === 'CH2' && longDomains[4]?.type === 'CH3';
+    const upperAtChainEnd = crossed && ch1.index === shortDomains.length - 1;
+    const upperEnd = end(ch1);
+    const clEnd = end(cl);
+    return upperEnd === undefined || clEnd === undefined ? [] : [{ arm, crossed, ch1, cl, upperEnd, clEnd, upperAtChainEnd, canExchange }];
+  });
+}
+
+export function validatedStructureAnnotations(molecule: AbmlMolecule, annotations?: StructureAnnotations): StructureAnnotations | undefined {
+  if (!annotations) return undefined;
+  const arms = crossMabDetails(molecule, annotations).map(({ arm }) => arm);
+  const designs = designedDisulfides(molecule, annotations);
+  if (!arms.length && !designs.length) return undefined;
+  if (arms.length === annotations.arms.length && designs.length === (annotations.designedDisulfides?.length ?? 0)) return annotations;
+  return { version: 1, arms, ...(designs.length ? { designedDisulfides: designs } : {}) };
+}
+
+export function editAbmlDisulfide(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined,
+  first: DomainAddress, second: DomainAddress, enabled: boolean): { molecule: AbmlMolecule; annotations: StructureAnnotations | undefined } {
+  const a = molecule.chains[first.chain]?.domains[first.index];
+  const b = molecule.chains[second.chain]?.domains[second.index];
+  if (!a || !b || first.chain === second.chain || a.split !== undefined || b.split !== undefined) return { molecule, annotations };
+  const arms = annotations?.arms ?? [];
+  const designs = designedDisulfides(molecule, annotations);
+  const numbered = numberAbmlForEditing(molecule);
+  const from = numbered.chains[first.chain]?.domains[first.index]?.id;
+  const to = numbered.chains[second.chain]?.domains[second.index]?.id;
+  if (from === undefined || to === undefined) return { molecule, annotations };
+  const key = disulfideKey(from, to);
+  const arm = crossMabDetails(molecule, annotations).find(({ arm }) => disulfideKey(arm.ch1, arm.cl) === key)?.arm;
+  const aIndex = a.partners.indexOf(to);
+  const bIndex = b.partners.indexOf(from);
+  const legacy = Math.max(a.disulfides[aIndex] ?? 0, b.disulfides[bIndex] ?? 0) > 0;
+  const connected = legacy || (arm !== undefined && arm.bond !== 'removed');
+  if (connected === enabled) return { molecule, annotations };
+  const existing = designs.find((bond) => disulfideKey(bond.from, bond.to) === key);
+  const nextDesigns = designs.filter((bond) => bond !== existing);
+  if (enabled && !arm) nextDesigns.push({ from, to, createdPair: aIndex < 0 && bIndex < 0 });
+  const next = setAbmlPair(numbered, from, to, arm ? 0 : enabled ? 1 : existing?.createdPair ? null : 0);
+  const nextAnnotations: StructureAnnotations = {
+    version: 1,
+    arms: arms.map((entry) => entry === arm ? { ...entry, bond: enabled ? 'designed' : 'removed' } : entry),
+    ...(nextDesigns.length ? { designedDisulfides: nextDesigns } : {}),
+  };
+  return { molecule: next, annotations: validatedStructureAnnotations(next, nextAnnotations) };
+}
+
+export function annotateCrossMabArm(molecule: AbmlMolecule, selected: number, upper: string, source: string): {
+  molecule: AbmlMolecule; arm: CrossMabArm;
+} {
+  const sites = molecule.chains.flatMap(({ domains }, chain) => domains.map((domain, index) => ({ chain, index, domain })));
+  const picked = sites.find(({ domain }) => domain.id === selected);
+  const partners = picked && sites.filter(({ domain }) =>
+    (picked.domain.type === 'CH1' && domain.type === 'CL' || picked.domain.type === 'CL' && domain.type === 'CH1')
+    && domain.id !== undefined && (picked.domain.partners.includes(domain.id) || domain.partners.includes(selected)));
+  const partner = partners?.[0];
+  if (!picked || partners?.length !== 1 || !partner) throw new Error('Pair the CH1 and CL of a single Fab arm first.');
+  const ch1 = picked.domain.type === 'CH1' ? picked : partner;
+  const cl = picked.domain.type === 'CL' ? picked : partner;
+  const hinge = sites.find(({ chain, index, domain }) => (chain === ch1.chain || chain === cl.chain) && index === 2 && domain.type === 'H');
+  const ch1Id = ch1.domain.id;
+  const clId = cl.domain.id;
+  const hingeId = hinge?.domain.id;
+  if (!hinge || ch1Id === undefined || clId === undefined || hingeId === undefined) throw new Error('The Fc-bearing chain needs a numbered hinge.');
+  const aseq = (id: number) => molecule.sequences.find((record) => record.kind === 'ASEQ' && record.id === id)?.value;
+  const ch1Seq = aseq(ch1Id);
+  const clSeq = aseq(clId);
+  const hingeSeq = aseq(hingeId);
+  if (!ch1Seq || !clSeq || !hingeSeq) throw new Error('Add amino-acid sequence records for CH1, CL and the hinge first.');
+  if (!residues(upper) || !upper.endsWith('C') || !clSeq.endsWith('C') || !text(source)) throw new Error('Enter an upper-hinge sequence ending in C, a CL ending in C, and a source.');
+  const crossed = hinge.chain === cl.chain;
+  const moveFromHinge = !crossed && hingeSeq.startsWith(upper) && !ch1Seq.endsWith(upper);
+  if (!ch1Seq.endsWith(upper) && !moveFromHinge) throw new Error('The fragment must be at the end of CH1 or at the beginning of its adjacent hinge.');
+  if (!crossed && hingeSeq.startsWith(upper) && !moveFromHinge) throw new Error('The fragment is present in both records. Resolve the boundary in AbML first.');
+  if (moveFromHinge && molecule.sequences.some(({ id, kind }) => kind === 'DSEQ' && (id === ch1Id || id === hingeId))) {
+    throw new Error('Align the amino-acid and DNA records to this boundary in AbML first.');
+  }
+  const arm: CrossMabArm = { ch1: ch1Id, cl: clId, hinge: hingeId, upper,
+    longName: `Chain ${hinge.chain + 1}`, shortName: `Chain ${(crossed ? ch1 : cl).chain + 1}`,
+    ch1Sequence: moveFromHinge ? ch1Seq + upper : ch1Seq, clSequence: clSeq,
+    hingeSequence: moveFromHinge ? hingeSeq.slice(upper.length) : hingeSeq, source, bond: 'annotated' };
+  const updated = moveFromHinge ? updateAbmlDomains(molecule, (domain) => {
+    if (domain.id !== hingeId) return domain;
+    const groups = domain.commentGroups.map((group) => group.filter(({ key }) => key !== 'LENGTH')).filter(({ length }) => length);
+    return { ...domain, commentGroups: [...groups, [newAbmlComment('LENGTH', String(arm.hingeSequence.length))]] };
+  }) : molecule;
+  const next = moveFromHinge ? { ...updated, sequences: updated.sequences.map((record) => {
+    if (record.kind === 'ASEQ' && record.id === ch1Id) return { ...record, value: arm.ch1Sequence };
+    if (record.kind === 'ASEQ' && record.id === hingeId) return { ...record, value: arm.hingeSequence };
+    return record;
+  }) } : updated;
+  if (!isArm(arm) || !crossMabDetails(next, { version: 1, arms: [arm] })[0]?.canExchange) {
+    throw new Error('This arm needs VH–constant–H–CH2–CH3 paired with VL–constant, with sequence records through both Cys sites.');
+  }
+  return { molecule: next, arm };
+}
+
+/** Swap the two supported Fab constants; the upper-hinge suffix travels in the CH1 record. */
+export function exchangeCrossMabArm(source: string, details: CrossMabDetails): string {
+  if (!details.canExchange) return source;
+  const { ch1, cl } = details;
+  const a = ch1.domain.span;
+  const b = cl.domain.span;
+  const [left, right] = a.start < b.start ? [a, b] : [b, a];
+  return source.slice(0, left.start) + source.slice(right.start, right.end) + source.slice(left.end, right.start)
+    + source.slice(left.start, left.end) + source.slice(right.end);
+}
+
+export function describeCrossMabBond({ arm, crossed, upperEnd, clEnd }: CrossMabDetails): string {
+  const upperChain = crossed ? arm.shortName : arm.longName;
+  const clChain = crossed ? arm.longName : arm.shortName;
+  const status = { annotated: 'annotated bond', designed: 'proposed bond', removed: 'bond removed from this design' }[arm.bond];
+  return `${upperChain} Cys${upperEnd}${arm.eu === undefined ? '' : ` (EU Cys${arm.eu})`} ↔ ${clChain} Cys${clEnd} · ${status} · ${arm.source}`;
+}

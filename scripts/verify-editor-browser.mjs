@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBrowser } from './local-browser.mjs';
 
@@ -14,7 +14,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   const click = async (selector) => {
     const key = JSON.stringify(selector);
-    await until(() => evaluate(`(() => { const button = document.querySelector(${key}); return !!button && !button.disabled; })()`), selector);
+    await until(() => evaluate(`(() => { const button = document.querySelector(${key}); return !!button?.getClientRects().length && !button.matches(':disabled'); })()`), selector);
     await evaluate(`document.querySelector(${key}).click()`);
     await evaluate('new Promise((resolve) => requestAnimationFrame(() => resolve(true)))');
   };
@@ -31,13 +31,25 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`), true);
   const original = await text();
   assert.match(original, /CH3/);
+  assert.equal(await evaluate(`(() => {
+    const glycans = [...document.querySelectorAll('.diagram [data-glyph=glycan]')];
+    return glycans.length === 2 && glycans.every((glycan) => {
+      const domain = glycan.parentElement.querySelector('[data-glyph=constant]').getBoundingClientRect();
+      return glycan.querySelector('rect').getBoundingClientRect().top > domain.bottom;
+    });
+  })()`), true);
 
   await insert(source, 'VHH.a(1)');
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single domain canvas');
   await insert(source, 'VHH.a(1)-BROKEN');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('last valid')"), 'validation fallback');
   assert.equal(await evaluate("document.querySelectorAll('svg [data-node]').length"), 1);
-  const button = (name) => evaluate(`(() => { const match = [...document.querySelectorAll('button')].find((item) => (item.textContent === ${JSON.stringify(name)} || item.getAttribute('aria-label') === ${JSON.stringify(name)}) && !item.disabled); if (!match) throw new Error('Missing button ' + ${JSON.stringify(name)}); match.click(); })()`);
+  const button = (name) => evaluate(`(() => {
+    const match = [...document.querySelectorAll('button')].find((item) => item.getClientRects().length && !item.matches(':disabled')
+      && (item.textContent === ${JSON.stringify(name)} || item.getAttribute('aria-label') === ${JSON.stringify(name)}));
+    if (!match) throw new Error('Missing visible button ' + ${JSON.stringify(name)});
+    match.click();
+  })()`);
   await button('Undo');
   assert.equal(await text(), 'VHH.a(1)');
   await button('Redo');
@@ -84,13 +96,37 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate(`performance.timeOrigin !== ${previousDocument} && document.querySelector('.app')?.dataset.theme === 'dark'`), 'persisted dark theme after reload');
   await button('Light theme');
 
+  await button('Modification');
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[role=tabpanel]:not([hidden]) .panel-section h3')].map(item => item.textContent)"),
+    ['Disulfide', 'Fc function presets', 'Fc assembly', 'Glycosylation', 'Other modifiers']);
+  await button('Hide source panel');
+  await button('Hide inspector');
+  for (const [label, panel] of [['Show source panel', '.source-panel'], ['Show inspector', '.inspector']]) {
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector(label))}).closest(${JSON.stringify(panel)}) !== null`), true);
+    await button(label);
+  }
+  assert.equal(await evaluate("document.querySelector('.inspector [role=tab][aria-selected=true]').textContent"), 'Modification');
+  assert.equal(await evaluate("document.querySelector('.source-panel .chain-list').children.length"), 4);
+  await button('Legend');
+  assert.match(await evaluate("document.querySelector('.diagram-legend:not([hidden])').textContent"), /Proposed disulfide/);
+  await button('Modification');
+  await button('About Disulfide');
+  assert.match(await evaluate("document.querySelector('.inspector [role=tabpanel]:not([hidden]) .help-note:not([hidden])').textContent"), /Ordinary pairing/);
+  await button('About Disulfide');
+  await click('.layout-menu > summary');
+  await click('.layout-help > summary');
+  assert.match(await evaluate("document.querySelector('.layout-help[open] p').textContent"), /keeps pinned domains fixed/);
+  await click('.layout-menu > summary');
+
   await click(selector('YTE on all Fc domains'));
   await click(selector('LALAPG on all Fc domains'));
+  await button('Info');
   await button('VH8');
   await insert(selector('Specificity'), 'b', true);
   await button('VL13');
   await insert(selector('Specificity'), 'b', true);
   await button('CH35');
+  await button('Modification');
   await click(selector('KIH knob on selected domain'));
   await click(selector('RF on selected domain'));
   await button('CH312');
@@ -106,6 +142,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal((await text()).match(/LALAPG/g)?.length, 2);
   await click(selector('YTE on all Fc domains'));
 
+  await button('Info');
   await button('CH312');
   await insert(selector('Annotation value'), 'Unrelated retained text');
   await button('Add');
@@ -137,6 +174,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), 'ACDE');
 
   await button('VH8');
+  await click('.domain-actions > summary');
   await button('Insert within domain');
   assert.match(await text(), /VH'1.*VH'2/s);
   await evaluate(`(() => {
@@ -191,6 +229,86 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
   await dock('VHH');
   await until(async () => (await text()) === 'VL-CH1|VHH', 'no selection starts a new chain');
+  assert.equal(await evaluate("document.querySelector('.dock button[data-glyph-chip] [data-glyph=variable]') !== null"), true);
+
+  const snapshot = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))");
+  const fixture = 'VH(12:24)-CH1(16)[NOTE:copy me]|VL(24:12)-CL(30)\nASEQ(16)=ACDE;\nDSEQ(16)=GCTTGTGATGAA;';
+  await insert(source, fixture);
+  await button('CH116');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain DSEQ'))})`), null);
+  await button('Duplicate domain');
+  assert.match(await text(), /CH1\(16\)\[NOTE:copy me\]-CH1\(31\)\[NOTE:copy me\]/);
+  assert.match(await text(), /ASEQ\(31\)=ACDE;/);
+  assert.match(await text(), /DSEQ\(31\)=GCTTGTGATGAA;/);
+  assert.equal(await selectedChip(), 'CH131');
+  await button('Undo');
+  assert.equal(await text(), fixture);
+
+  await button('Auto-pair');
+  assert.match(await text(), /CH1\(16:30\)/);
+  assert.doesNotMatch(await text(), /\{\d+\}/);
+  await button('CH116');
+  await button('Modification');
+  const otherDomain = '.inspector [role=tabpanel]:not([hidden]) .panel-section:first-child select';
+  assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c1d0', 'c1d1']);
+  const chooseCl = () => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(otherDomain)});
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'c1d1');
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await chooseCl();
+  await button('Add S–S');
+  assert.match(await text(), /CH1\(16:30\)\{1\}/);
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-disulfide=proposed]').length"), 1);
+  await button('Remove S–S');
+  assert.match(await text(), /CH1\(16:30\)/);
+  assert.doesNotMatch(await text(), /\{\d+\}/);
+  await button('Add S–S');
+  await button('Fit');
+  const anchor = await evaluate(`(() => {
+    const { x, y, width, height } = document.querySelector('.diagram [data-node="c0d0"] [data-glyph]').getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+  })()`);
+  await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...anchor, button: 'left', clickCount: 1 });
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: anchor.x + 10, y: anchor.y + 6, buttons: 1 });
+  await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x: anchor.x + 10, y: anchor.y + 6, button: 'left', clickCount: 1 });
+  await until(async () => (await snapshot()).pins.c0d0, 'drag records a pin');
+  const project = await snapshot();
+  await button('Clear canvas');
+  assert.equal(await text(), '');
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
+  assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {} });
+  await button('Undo');
+  assert.deepEqual(await snapshot(), project);
+  await insert(source, `${project.text}-BROKEN`);
+  await until(async () => (await snapshot()).text.endsWith('BROKEN'), 'invalid text remains visible');
+  await button('Clear canvas');
+  assert.equal(await text(), '');
+  await button('Undo');
+  assert.deepEqual(await snapshot(), { ...project, text: `${project.text}-BROKEN` });
+  await button('Undo');
+  assert.deepEqual(await snapshot(), project);
+
+  await button('Tidy');
+  assert.deepEqual((await snapshot()).annotations.designedDisulfides, [{ from: 2, to: 4, createdPair: false }]);
+  await click(selector('Export SVG'));
+  const savedProjectPath = join(directory, 'multiab.svg');
+  const savedProject = await until(() => readFile(savedProjectPath, 'utf8'), 'proposed bond SVG download');
+  assert.match(savedProject, /designedDisulfides/);
+  await unlink(savedProjectPath);
+  await button('Clear canvas');
+  await evaluate(`(() => {
+    const files = new DataTransfer();
+    files.items.add(new File([${JSON.stringify(savedProject)}], 'disulfide.svg', { type: 'image/svg+xml' }));
+    document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
+  })()`);
+  await until(() => evaluate("Boolean(document.querySelector('.diagram [data-disulfide=proposed]'))"), 'proposed bond SVG reopened');
+  await button('Info');
+  await evaluate("document.querySelector('.dock-head button:last-child').focus({ preventScroll: true })");
+  await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await until(() => evaluate("document.querySelector('[role=tooltip]:popover-open')?.textContent === 'Add Heavy-chain variable'"), 'keyboard tooltip');
+
   await evaluate(`(() => {
     const tab = document.querySelector('[role=tab][aria-selected=true]');
     tab.focus();
@@ -227,5 +345,5 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
-  console.log('Browser acceptance passed: AbML/diagram sync, grouped undo/redo, wheel zoom, theme persistence, domain dock and keyboard editing, library, sequence input rollback, split-group edits, bispecific presets, annotation removal, SVG/PNG downloads, one-page PDF print.');
+  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, glycan and dock glyphs, SVG/PNG and one-page PDF.');
 });

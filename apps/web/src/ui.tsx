@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref, RefObject } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
 
 const PATHS = {
@@ -21,6 +22,7 @@ const PATHS = {
   warning: 'M12 3.5 2.5 20h19L12 3.5zM12 10v4.5M12 17.5h.01',
   error: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15 9l-6 6M9 9l6 6',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5m0-8h.01',
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -56,17 +58,97 @@ export const DOMAIN_NAMES: Record<string, string> = {
   VD: 'TCR δ variable', CD: 'TCR δ constant', L: 'Linker', X: 'Other or unassigned', C: 'Chemical linker', J: 'J chain', CH5: 'Heavy-chain constant 5',
 };
 
-export function DomainChip({ domain, domainId, split, ...props }: Omit<ButtonProps, 'type' | 'id'> & { domain: AbmlDomainType | string; domainId?: number | undefined; split?: number | undefined }) {
-  return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split} title={DOMAIN_NAMES[domain] ?? domain} {...props}>
-    {domain}{domainId !== undefined && <small>{domainId}</small>}
+export function DomainChip({ domain, domainId, split, glyph, ...props }: Omit<ButtonProps, 'type' | 'id'> & {
+  domain: AbmlDomainType | string; domainId?: number | undefined; split?: number | undefined; glyph?: ReactNode;
+}) {
+  return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split}
+    data-glyph-chip={glyph ? '' : undefined} title={glyph ? undefined : DOMAIN_NAMES[domain] ?? domain} {...props}>
+    {glyph}{domain}{domainId !== undefined && <small>{domainId}</small>}
   </button>;
 }
 
-export function Panel({ title, actions, children, className = '' }: { title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ title, actions, children, className = '', help }: {
+  title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; help?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
   return <section className={`panel-section ${className}`}>
-    <header className="panel-section-head"><h3>{title}</h3>{actions && <div className="row">{actions}</div>}</header>
+    <header className="panel-section-head"><h3>{title}</h3>{(actions || help) && <div className="row">
+      {actions}
+      {help && <IconButton icon="info" label={`About ${title}`} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}/>}
+    </div>}</header>
+    {help && <p className="help-note" id={id} hidden={!expanded}>{help}</p>}
     {children}
   </section>;
+}
+
+/** Uses native title hints on hover and adds keyboard hints and lightweight hints for other controls. */
+export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }) {
+  const hintRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const editor = root.current;
+    const hint = hintRef.current;
+    if (!editor || !hint || typeof hint.showPopover !== 'function') return;
+    let target: HTMLElement | undefined;
+    let timer: number | undefined;
+    let describedBy: string | null = null;
+    const control = (node: EventTarget | null): HTMLElement | null => node instanceof Element
+      ? node.closest<HTMLElement>('button, summary') : null;
+    function dismiss(): void {
+      window.clearTimeout(timer);
+      if (target && hint?.matches(':popover-open')) {
+        hint.hidePopover();
+        if (describedBy === null) target.removeAttribute('aria-describedby');
+        else target.setAttribute('aria-describedby', describedBy);
+      }
+      target = undefined;
+    }
+    function present(button: HTMLElement): void {
+      if (!hint || !button.getClientRects().length) return;
+      const text = (button.dataset.hint || button.title || button.getAttribute('aria-label') || button.textContent || '').trim();
+      if (!text) return;
+      hint.textContent = text.length > 112 ? `${text.slice(0, 109).trimEnd()}…` : text;
+      hint.showPopover();
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      const { width, height } = hint.getBoundingClientRect();
+      hint.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, (left + right - width) / 2))}px`;
+      hint.style.top = `${bottom + height + 8 > window.innerHeight ? Math.max(8, top - height - 6) : bottom + 6}px`;
+      describedBy = button.getAttribute('aria-describedby');
+      button.setAttribute('aria-describedby', describedBy ? `${describedBy} ${id}` : id);
+    }
+    const over = (event: PointerEvent): void => {
+      const button = control(event.target);
+      if (!button || event.pointerType === 'touch' || button === control(event.relatedTarget) || button.title) return;
+      dismiss();
+      target = button;
+      timer = window.setTimeout(() => present(button), 450);
+    };
+    const out = (event: PointerEvent): void => {
+      if (target === control(event.target) && target !== control(event.relatedTarget) && !target?.matches(':focus-visible')) dismiss();
+    };
+    const focus = (event: FocusEvent): void => {
+      const button = control(event.target);
+      dismiss();
+      if (button?.matches(':focus-visible')) {
+        target = button;
+        present(button);
+      }
+    };
+    const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') dismiss(); };
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal, capture: true };
+    editor.addEventListener('pointerover', over, options);
+    editor.addEventListener('pointerout', out, options);
+    editor.addEventListener('pointerdown', dismiss, options);
+    editor.addEventListener('focusin', focus, options);
+    editor.addEventListener('focusout', dismiss, options);
+    editor.addEventListener('keydown', key, options);
+    window.addEventListener('scroll', dismiss, options);
+    window.addEventListener('resize', dismiss, options);
+    return () => { dismiss(); listeners.abort(); };
+  }, [id, root]);
+  return <div className="button-hint" id={id} ref={hintRef} role="tooltip" popover="manual"/>;
 }
 
 export interface TopBarProps {

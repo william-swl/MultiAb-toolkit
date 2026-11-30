@@ -12,8 +12,9 @@
 
 ## 确定性渲染与工作台
 
-- 从 `layoutAbml` 和 `renderAbmlSvg` 调用纯 TypeScript 布局与渲染，或浏览器打开编辑器。编辑器支持悬停画布时用滚轮或触控板缩放、连续输入分组撤销、`Ctrl+Y` 重做、主题记忆及 ADC 切换。画布下方的分组结构域栏可直接插入，键盘可移动选择和删除，构型库带缩略图，SVG 或 AbML 文件可拖入画布，图片可复制到剪贴板。浏览器验收见 `scripts/verify-editor-browser.mjs`。
-- `npm test -- packages/core/src/abml-render.test.ts` 验证 56 个构型、几何、SVG 快照和重复渲染；浏览器验收见 [阶段 3](stage-3-acceptance.md)。
+- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、注释及氨基酸序列，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。
+- 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
+- 什么结果算通过：56 个库构型保持确定性渲染。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。浏览器检查 SVG、PNG 与单页 PDF 导出。
 
 ## AbML 文本往返与诊断
 
@@ -38,3 +39,10 @@
 ## 序列注释（合成数据联调通过）
 
 - 入口：**Editor → Start from sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。
+
+## CrossMab 上铰链与残基级二硫键
+
+- 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、上铰链或 S–S 键。检查器可交换选中臂或录入带来源的边界。**Export SVG** 保存带版本的项目注释，将该 SVG 拖入画布可重开。
+- 验证命令：`crossmab-reference`。浏览器验收运行 `node scripts/verify-crossmab-browser.mjs`，需配置 `CHROMIUM_BIN`、本地 `MULTIAB_TEST_URL` 和启用 HMMER 的 `MULTIAB_CROSSMAB_URL`。
+- 什么结果算通过：重排并改名的四条对照链仍保留原始残基，Ang‑2 短链 209–213 与长链 Cys236 的归属正确。交换只作用于所选臂，撤销及 SVG 重开恢复边界和键。Batch 保存后将相同锚点写入缩略图和 PDF。不同参考序列即使共享同一铰链基序，也仅提示边界待复核。
+- 证据：`.engine/evidence/crossmab-reference-*.json` 和浏览器命令输出。模型及分阶段验收见 [CrossMab 开发计划](crossmab-domain-plan.md)。

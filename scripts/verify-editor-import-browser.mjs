@@ -41,7 +41,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await request('Page.navigate', { url: base.href });
   await until(() => evaluate(`Boolean(document.querySelector('[aria-label="AbML source"]'))`), 'editor ready');
   const original = await source();
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification', 'Legend']);
   await button('Library');
   await evaluate(`document.querySelector('[data-tab=library]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));`);
   await until(() => evaluate(`document.activeElement?.dataset.tab === 'gallery' && document.activeElement.getAttribute('aria-selected') === 'true'`), 'gallery keyboard navigation');

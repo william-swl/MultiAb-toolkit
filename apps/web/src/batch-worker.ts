@@ -1,12 +1,12 @@
 import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
-import type { BatchInput, BatchMapping, BatchResult, BatchTable } from '@multiab/core';
-import { pinLayout } from './editor-state';
+import type { BatchInput, BatchMapping, BatchResult, BatchTable, StructureAnnotations } from '@multiab/core';
+import { pinLayout, svgMetadata } from './editor-state';
 import type { Pins } from './editor-state';
 
 export type BatchRequest =
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
-  | { kind: 'edit'; row: BatchInput; pins: Pins }
+  | { kind: 'edit'; row: BatchInput; pins: Pins; annotations?: StructureAnnotations }
   | { kind: 'export'; format: 'csv' };
 export type BatchReply =
   | { kind: 'table'; table: BatchTable; mapping: BatchMapping }
@@ -42,7 +42,10 @@ self.addEventListener('message', async ({ data }: MessageEvent<BatchRequest>) =>
       }
     } else if (data.kind === 'edit') {
       const layout = Object.keys(data.pins).length ? pinLayout(layoutAbml(parseAbml(data.row.source).molecule), data.pins) : undefined;
-      const row = renderBatchRow(data.row, layout ? { layout } : undefined);
+      const row = renderBatchRow(data.row, {
+        ...(layout ? { layout } : {}),
+        ...(data.annotations ? { annotations: data.annotations, metadata: svgMetadata(data.row.source, data.annotations) } : {}),
+      });
       rendered[row.index] = row;
       reply({ kind: 'edited', row });
     } else {

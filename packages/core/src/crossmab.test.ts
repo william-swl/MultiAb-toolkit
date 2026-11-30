@@ -1,0 +1,108 @@
+import { expect, test } from 'vitest';
+import { annotateCrossMabArm, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, parseAbml, readStructureAnnotations, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
+import type { StructureAnnotations } from '@multiab/core';
+
+const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
+  'ASEQ(1)=AAAA;', 'ASEQ(2)=DKKV;', 'ASEQ(3)=EPKSCDKT;', 'ASEQ(6)=LLLL;', 'ASEQ(7)=GEC;'].join('\n');
+
+test('keeps the hinge suffix with CH1 during one-arm exchange and moves both Cys endpoints', () => {
+  const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
+  const annotations: StructureAnnotations = { version: 1, arms: [arm] };
+  const abml = serializeAbml(molecule);
+  const parsed = parseAbml(abml).molecule;
+  const [conventional] = crossMabDetails(parsed, annotations);
+  expect(conventional).toMatchObject({ crossed: false, upperEnd: 13, clEnd: 7 });
+  if (!conventional) throw new Error('Missing conventional annotation');
+  const swappedText = exchangeCrossMabArm(abml, conventional);
+  expect(swappedText.split('\n')[0]).toBe('VH(1)-CL(7:2)-H(3)[LENGTH:3]-CH2(4)-CH3(5)|VL(6)-CH1(2:7)|VHH(8)');
+  expect(swappedText.split('\n').slice(1)).toEqual(abml.split('\n').slice(1));
+  const next = parseAbml(swappedText).molecule;
+  expect(crossMabDetails(next, annotations)[0]).toMatchObject({ crossed: true, ch1: { chain: 1 }, cl: { chain: 0 }, upperEnd: 13, clEnd: 7 });
+  const svg = renderAbmlSvg(next, { annotations });
+  expect(svg).toContain('data-node="c1d1"');
+  expect(svg).toContain('data-part="upper-hinge"');
+  expect(svg).toContain('Chain 2 Cys13 ↔ Chain 1 Cys7');
+  expect(svg.match(/<g data-bond="2">[^]*?<\/g>/)?.[0]?.match(/<circle /g)).toHaveLength(2);
+  expect(renderAbmlSvg(next)).not.toContain('data-bond');
+});
+
+test('counts annotated Fab bonds once in batch summaries and excludes proposals', () => {
+  const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
+  const abml = serializeAbml(molecule);
+  const summary = (value: string, bond: 'annotated' | 'designed') => renderBatchRow(
+    { index: 0, id: 'Fab', source: value, original: value }, { annotations: { version: 1, arms: [{ ...arm, bond }] } },
+  ).summary;
+  expect(summary(abml, 'annotated')?.disulfideCount).toBe(1);
+  expect(summary(abml, 'designed')?.disulfideCount).toBe(0);
+  expect(summary(abml.replace('CH1(2:7)', 'CH1(2:7){1}'), 'annotated')?.disulfideCount).toBe(1);
+});
+
+test('edits one generic disulfide and preserves ordinary pairing and existing domain IDs', () => {
+  const a = { chain: 0, index: 0 };
+  const b = { chain: 1, index: 0 };
+  for (const [source, expectedPair] of [['CH1(12)-H|CL(30)', false], ['CH1(12:30)-H|CL(30:12)', true]] as const) {
+    const raw = parseAbml(source).molecule;
+    const { molecule, annotations } = editAbmlDisulfide(raw, undefined, a, b, true);
+    expect(serializeAbml(molecule)).toBe('CH1(12:30){1}-H(1)|CL(30:12){1}');
+    expect(annotations?.designedDisulfides).toEqual([{ from: 12, to: 30, createdPair: !expectedPair }]);
+    expect(renderAbmlSvg(molecule, { annotations })).toContain('data-disulfide="proposed"');
+    expect(summarizeAbml(molecule, annotations).disulfideCount).toBe(0);
+    expect(summarizeAbml(molecule).disulfideCount).toBe(1);
+    expect(editAbmlDisulfide(molecule, annotations, b, a, true).molecule).toBe(molecule);
+    expect(editAbmlDisulfide(molecule, annotations, a, { chain: 0, index: 1 }, true).molecule).toBe(molecule);
+    const removed = editAbmlDisulfide(molecule, annotations, b, a, false);
+    expect(serializeAbml(removed.molecule)).toBe(source.replace('-H', '-H(1)'));
+    expect(removed.annotations).toBeUndefined();
+  }
+});
+
+test('drops stale or conflicting proposals while keeping existing AbML disulfide counts', () => {
+  const descriptions = { version: 1, arms: [], designedDisulfides: [{ from: 12, to: 30, createdPair: false }] } as const;
+  const legacy = parseAbml('H(12:30){2}|H(30:12){2}').molecule;
+  expect(validatedStructureAnnotations(legacy, descriptions)).toBeUndefined();
+  expect(summarizeAbml(legacy, descriptions).disulfideCount).toBe(2);
+  const conflicting = parseAbml('H(12:30){1}|H(30:12){2}').molecule;
+  expect(summarizeAbml(conflicting, descriptions).conflictingDisulfidePairs).toBe(1);
+});
+
+test('preserves upper-hinge ownership when duplicating CH1 or removing the reference bond', () => {
+  const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
+  const annotations: StructureAnnotations = { version: 1, arms: [arm] };
+  const ch1 = { chain: 0, index: 1 };
+  const cl = { chain: 1, index: 1 };
+  const duplicate = duplicateAbmlDomain(molecule, ch1);
+  expect(duplicate.chains[0]?.domains[2]).toMatchObject({ type: 'CH1', id: 9, partners: [], disulfides: [] });
+  expect(duplicate.sequences.find(({ id }) => id === 9)?.value).toBe(arm.ch1Sequence);
+  expect(crossMabDetails(duplicate, annotations)[0]?.canExchange).toBe(false);
+  expect(renderAbmlSvg(duplicate, { annotations }).match(/data-part="upper-hinge"/g)).toHaveLength(1);
+
+  const removed = editAbmlDisulfide(molecule, annotations, ch1, cl, false);
+  expect(removed.annotations?.arms[0]?.bond).toBe('removed');
+  expect(renderAbmlSvg(removed.molecule, { annotations: removed.annotations })).not.toContain('data-bond=');
+  expect(crossMabDetails(removed.molecule, removed.annotations)[0]?.upperEnd).toBe(13);
+  const restored = editAbmlDisulfide(removed.molecule, removed.annotations, ch1, cl, true);
+  expect(restored.annotations?.arms[0]?.bond).toBe('designed');
+  expect(restored.annotations?.designedDisulfides).toBeUndefined();
+  expect(renderAbmlSvg(restored.molecule, { annotations: restored.annotations })).toContain('S–S?');
+  expect(summarizeAbml(restored.molecule, restored.annotations).disulfideCount).toBe(0);
+});
+
+test('rejects overlapping ownership, unsupported versions and stale sequence references', () => {
+  const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
+  expect(readStructureAnnotations({ version: 2, arms: [arm] })).toBeUndefined();
+  expect(readStructureAnnotations({ version: 1, arms: [arm, { ...arm, ch1: 9 }] })).toBeUndefined();
+  const edited = parseAbml(serializeAbml(molecule).replace('DKKVEPKSC;', 'DKKVEPKST;')).molecule;
+  expect(crossMabDetails(edited, { version: 1, arms: [arm] })).toEqual([]);
+  expect(() => annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKS', 'Reviewed sample')).toThrow(/ending in C/);
+});
+
+test('preserves glyph identity and encoding in monochrome and with glycan suppressed', () => {
+  const { molecule } = parseAbml('VH^(1:6){1}-CH1+-H-L-CH2!-CH3>|VL(6:1)-CL_|VA-CA|X-C-J');
+  const svg = renderAbmlSvg(molecule, { theme: 'dark' });
+  for (const type of ['variable', 'constant', 'payload', 'charge', 'tcr', 'H', 'L', 'X', 'C', 'J']) {
+    expect(svg).toContain(`data-glyph="${type}"`);
+  }
+  expect(svg).not.toContain('data-glyph="glycan"');
+  expect(svg).toContain('domain-level annotation');
+  expect(svg).toContain('stroke-dasharray="5 3"');
+});

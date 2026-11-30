@@ -163,7 +163,8 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
       if (!worker.current) { setEditing(undefined); return; }
       setDrafts((prior) => ({ ...prior, [editing.index]: snapshot }));
       setEditing(undefined);
-      run('Saving row', { kind: 'edit', row: { index: editing.index, id: editing.id, original: editing.original, source: snapshot.text }, pins: snapshot.pins });
+      run('Saving row', { kind: 'edit', row: { index: editing.index, id: editing.id, original: editing.original, source: snapshot.text },
+        pins: snapshot.pins, ...(snapshot.annotations ? { annotations: snapshot.annotations } : {}) });
     },
   }} />;
 

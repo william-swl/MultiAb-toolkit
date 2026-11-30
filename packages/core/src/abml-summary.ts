@@ -1,4 +1,6 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { crossMabDetails, designedDisulfides, disulfideKey } from './crossmab.js';
+import type { StructureAnnotations } from './crossmab.js';
 
 const variable = new Set(['VH', 'VL', 'VHH', 'VA', 'VB', 'VG', 'VD']);
 const complementary = new Map<string, string>([['VH', 'VL'], ['VL', 'VH'], ['VA', 'VB'], ['VB', 'VA'], ['VG', 'VD'], ['VD', 'VG']]);
@@ -34,7 +36,7 @@ export interface AbmlSummary {
   readonly modifiedDomains: readonly AbmlDomain[];
 }
 
-export function summarizeAbml(molecule: AbmlMolecule): AbmlSummary {
+export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnnotations): AbmlSummary {
   const all = molecule.chains.flatMap(({ domains }) => domains);
   const groups: AbmlDomain[][] = [];
   const chainOfGroup: number[] = [];
@@ -133,6 +135,20 @@ export function summarizeAbml(molecule: AbmlMolecule): AbmlSummary {
     bindingSites.push({ domains: site, specificities, targets, inference: inferredLight ? 'common-light' : null });
   }
 
+  for (const { arm } of crossMabDetails(molecule, annotations)) {
+    if (arm.bond !== 'annotated') continue;
+    const ch1 = ids.get(arm.ch1);
+    const cl = ids.get(arm.cl);
+    if (ch1 === undefined || cl === undefined) continue;
+    const key = `${Math.min(ch1, cl)}:${Math.max(ch1, cl)}`;
+    const declared = pairBonds.get(key);
+    if (!declared || (declared.size === 1 && declared.has(0))) pairBonds.set(key, new Set([1]));
+  }
+  for (const { from, to } of designedDisulfides(molecule, annotations)) {
+    const a = ids.get(from);
+    const b = ids.get(to);
+    if (a !== undefined && b !== undefined) pairBonds.delete(disulfideKey(a, b));
+  }
   let disulfideCount = 0;
   let conflictingDisulfidePairs = 0;
   for (const counts of pairBonds.values()) {

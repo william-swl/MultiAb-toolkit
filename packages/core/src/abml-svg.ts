@@ -1,7 +1,10 @@
 import type { AbmlMolecule } from './abml-model.js';
-import { layoutAbml } from './abml-layout.js';
-import type { DiagramLayout, DiagramNode } from './abml-layout.js';
+import { domainAnchor, layoutAbml } from './abml-layout.js';
+import type { DiagramNode, DiagramLayout } from './abml-layout.js';
 import { ABML_PRESETS, hasAbmlPreset, visibleAbmlComments } from './abml-presets.js';
+import { diagramTheme, glyphCharge, glyphGlycan, glyphInk, glyphPayload, glyphShape } from './abml-glyph.js';
+import { crossMabDetails, describeCrossMabBond, designedDisulfides, disulfideKey } from './crossmab.js';
+import type { CrossMabDetails, StructureAnnotations } from './crossmab.js';
 
 export interface DiagramRenderOptions {
   readonly theme?: 'light' | 'dark';
@@ -12,11 +15,9 @@ export interface DiagramRenderOptions {
   readonly title?: string;
   readonly layout?: DiagramLayout;
   readonly selected?: string;
+  readonly annotations?: StructureAnnotations;
+  readonly interactive?: boolean;
 }
-
-const light = { surface: '#fcfcfb', text: '#0b0b0b', muted: '#52514e', frame: '#d8d8d0', fill: '#f0efec', heavy: '#2a78d6', light: '#eb6834', tcr: '#1baf7a' };
-const dark = { surface: '#1a1a19', text: '#f0efec', muted: '#c3c2b7', frame: '#4f504e', fill: '#313432', heavy: '#3987e5', light: '#d95926', tcr: '#199e70' };
-const tcr = new Set(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
 
 function xml(value: string): string {
   return value.toWellFormed().replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '�')
@@ -25,37 +26,72 @@ function xml(value: string): string {
 
 const center = (node: DiagramNode) => [node.x + node.width / 2, node.y + node.height / 2] as const;
 
+function bondLabel(text: string, x: number, y: number, theme: ReturnType<typeof diagramTheme>): string {
+  const width = text.length * 7 + 2;
+  return `<rect x="${x - width / 2}" y="${y - 9}" width="${width}" height="11" rx="2" fill="${theme.surface}"/>`
+    + `<text x="${x}" y="${y}" text-anchor="middle" font-size="10" font-weight="700" fill="${theme.text}">${text}</text>`;
+}
+
+function residueBond(details: CrossMabDetails, a: DiagramNode, b: DiagramNode, theme: ReturnType<typeof diagramTheme>, options: DiagramRenderOptions): string {
+  const [ax, ay] = domainAnchor(a, 'upper-hinge');
+  const [bx, by] = domainAnchor(b, 'cys');
+  const title = xml(describeCrossMabBond(details));
+  const interactive = options.interactive ? ` tabindex="0" role="button" aria-label="${title}"` : '';
+  const path = `M${ax} ${ay}L${bx} ${by}`;
+  const target = options.interactive ? `<path d="${path}" fill="none" stroke="transparent" stroke-width="14"/>` : '';
+  const stroke = options.selected === a.key || options.selected === b.key ? 3.8 : 2.6;
+  const proposed = details.arm.bond === 'designed';
+  const dash = proposed ? ' stroke-dasharray="5 3"' : '';
+  return `<g data-bond="${details.arm.ch1}"${interactive}><title>${title}</title>${target}<path d="${path}" fill="none" stroke="${theme.bond}" stroke-width="${stroke}"${dash}/>`
+    + `<circle cx="${ax}" cy="${ay}" r="3.6" fill="${theme.surface}" stroke="${theme.bond}" stroke-width="2"/>`
+    + `<circle cx="${bx}" cy="${by}" r="3.6" fill="${theme.surface}" stroke="${theme.bond}" stroke-width="2"/>`
+    + (options.labels === false ? '' : bondLabel(proposed ? 'S–S?' : 'S–S', (ax + bx) / 2, (ay + by) / 2 - 6, theme)) + '</g>';
+}
+
 export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOptions = {}): string {
   const layout = options.layout ?? layoutAbml(molecule);
-  const theme = options.theme === 'dark' ? dark : light;
+  const theme = diagramTheme(options.theme);
   const comments = options.comments ?? true;
   const labels = options.labels ?? true;
   const glycan = options.glycans ?? true;
   const title = xml(options.title ?? 'AbML domain schematic');
   const nodes = new Map(layout.nodes.map((node) => [node.key, node]));
+  const arms = new Map<number, CrossMabDetails>();
+  for (const details of crossMabDetails(molecule, options.annotations)) {
+    arms.set(details.arm.ch1, details);
+    arms.set(details.arm.cl, details);
+  }
   const width = comments ? layout.width : layout.nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), molecule.adc ? 240 : 48);
   const height = comments ? layout.height : layout.nodes.reduce((max, node) => Math.max(max, node.y + node.height + 24), 72) + (molecule.adc ? 28 : 0);
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}" font-family="system-ui, sans-serif">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="${options.interactive ? 'group' : 'img'}" aria-label="${title}" font-family="system-ui, sans-serif">`,
     `<title>${title}</title>`,
-    `<desc>Solid lines are chain backbones; dashed lines are domain interactions. S–S denotes an annotated disulfide count. Labels identify domains independently of color.</desc>`,
+    `<desc>Solid lines trace chain backbones. Dots link stretched domain pairs. Gold S–S lines identify disulfides, with circles marking curated residue endpoints. Direct labels identify domains independently of color.</desc>`,
     `<rect width="${width}" height="${height}" fill="${theme.surface}"/>`,
   ];
   if (options.metadata !== undefined) svg.push(`<metadata>${xml(options.metadata)}</metadata>`);
+  const bonds: string[] = [];
+  const proposedPairs = new Set(designedDisulfides(molecule, options.annotations).map(({ from, to }) => disulfideKey(from, to)));
   for (const { from, to, kind, disulfides } of layout.edges) {
     const a = nodes.get(from);
     const b = nodes.get(to);
     if (!a || !b) continue;
-    const [ax, ay] = center(a);
-    const [bx, by] = center(b);
-    const dash = kind === 'interaction' ? ' stroke-dasharray="4 5"' : '';
-    const edgeTitle = kind === 'backbone' ? 'Chain backbone' : disulfides ? `${disulfides} disulfide bond(s)` : 'Domain interaction';
-    svg.push(`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${theme.muted}" stroke-width="2"${dash}><title>${edgeTitle}</title></line>`);
-    if (disulfides && Math.hypot(bx - ax, by - ay) >= 90) {
-      const text = `S–S×${disulfides}`;
-      const cx = (ax + bx) / 2;
-      const cy = (ay + by) / 2;
-      svg.push(`<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="10" fill="${theme.text}" stroke="${theme.surface}" stroke-width="3" paint-order="stroke">${text}</text>`);
+    const arm = a.domain.id === undefined ? undefined : arms.get(a.domain.id);
+    if (kind === 'interaction' && arm && arm.arm.bond !== 'removed' && b.domain.id !== undefined && arms.get(b.domain.id) === arm) {
+      bonds.push(a.domain.type === 'CH1' ? residueBond(arm, a, b, theme, options) : residueBond(arm, b, a, theme, options));
+      continue;
+    }
+    const [ax, ay] = kind === 'backbone' ? domainAnchor(a, arm ? a.domain.type === 'CH1' ? 'upper-hinge' : 'cys' : 'end') : center(a);
+    const [bx, by] = kind === 'backbone' ? domainAnchor(b, 'start') : center(b);
+    const proposed = kind === 'interaction' && a.domain.id !== undefined && b.domain.id !== undefined
+      && proposedPairs.has(disulfideKey(a.domain.id, b.domain.id));
+    const dash = proposed ? ' stroke-dasharray="5 3" data-disulfide="proposed"'
+      : kind === 'interaction' && !disulfides ? ' stroke-dasharray="2 4"' : '';
+    const edgeTitle = kind === 'backbone' ? 'Chain backbone' : proposed ? 'Proposed disulfide · domain-level design'
+      : disulfides ? `${disulfides} disulfide bond(s) · domain-level annotation` : 'Domain interaction';
+    svg.push(`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${disulfides ? theme.bond : theme.muted}" stroke-width="${disulfides ? 2.7 : 1.8}"${dash}><title>${edgeTitle}</title></line>`);
+    if (labels && disulfides && (proposed || Math.hypot(bx - ax, by - ay) >= 90)) {
+      svg.push(bondLabel(proposed ? 'S–S?' : disulfides === 1 ? 'S–S' : `S–S×${disulfides}`, (ax + bx) / 2, (ay + by) / 2 - 4, theme));
     }
   }
   const fcChains = [...new Set(layout.nodes.filter(({ role }) => role === 'fc').map(({ chain }) => chain))];
@@ -63,40 +99,46 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const { x, y, width: w, height: h, domain } = node;
     const { type, split, specificity, modifiers } = domain;
     const [cx, cy] = center(node);
-    const outline = tcr.has(type) ? theme.tcr : type === 'VL' || type === 'CL' ? theme.light : ['L', 'H', 'X', 'C', 'J'].includes(type) ? theme.muted : theme.heavy;
+    const arm = domain.id === undefined ? undefined : arms.get(domain.id);
     const details = [`Chain ${node.chain + 1}, ${type}`, domain.id === undefined ? '' : `ID ${domain.id}`, specificity === undefined ? '' : `specificity ${specificity}`, ...visibleAbmlComments(domain).map(({ key, value }) => `${key}: ${value}`)].filter(Boolean).join(' · ');
-    const dash = split === undefined ? '' : ' stroke-dasharray="6 3"';
-    const stroke = `fill="${theme.fill}" stroke="${outline}" stroke-width="${options.selected === node.key ? 4 : 2}"${dash}`;
+    const joint = modifiers.find((value): value is '>' | '@' => value === '>' || value === '@');
     svg.push(`<g data-node="${xml(node.key)}"><title>${xml(details)}</title>`);
-    if (type === 'L') {
-      svg.push(`<path d="M${cx},${y} q-14,${h / 4} 0,${h / 2} t0,${h / 2}" fill="none" stroke="${outline}" stroke-width="2"/>`);
-    } else if (type === 'H') {
-      svg.push(`<ellipse cx="${cx}" cy="${cy}" rx="${w / 2}" ry="${h / 2}" ${stroke}/>`);
-    } else if (type === 'C') {
-      svg.push(`<path d="M${cx},${y} L${x + w},${cy} ${cx},${y + h} ${x},${cy} Z" ${stroke}/>`);
-    } else if (modifiers.includes('>') || modifiers.includes('@')) {
-      const joint = modifiers.includes('>') ? x + w : x + w - 10;
-      const mirror = layout.scaffold === 'fc-dimer' && node.chain === fcChains[1]
-        ? ` transform="translate(${2 * cx} 0) scale(-1 1)"` : '';
-      svg.push(`<path${mirror} d="M${x + 4},${y} H${x + w - 5} V${cy - 6} H${joint} V${cy + 6} H${x + w - 5} V${y + h} H${x + 4} Q${x},${y + h} ${x},${y + h - 4} V${y + 4} Q${x},${y} ${x + 4},${y} Z" ${stroke}/>`);
-    } else {
-      const radius = type === 'VH' || type === 'VL' || type === 'VHH' ? 12 : type === 'X' ? 3 : 6;
-      svg.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}" ${stroke}/>`);
+    svg.push(glyphShape(type, node, theme, { selected: options.selected === node.key, split: split !== undefined,
+      ...(joint ? { joint, mirror: layout.scaffold === 'fc-dimer' && node.chain === fcChains[1] } : {}) }));
+    if (arm && type === 'CH1') {
+      const description = xml(`Upper hinge ${arm.arm.upper} · residues ${arm.upperEnd - arm.arm.upper.length + 1}–${arm.upperEnd} · moves with CH1`);
+      const interactive = options.interactive ? ` tabindex="0" role="button" aria-label="${description}"` : '';
+      const [, end] = domainAnchor(node, 'upper-hinge');
+      const thickness = options.selected === node.key ? 10 : 7;
+      svg.push(`<g data-part="upper-hinge"${interactive}><title>${description}</title><path d="M${cx} ${y + h}V${end}" stroke="${theme.text}" stroke-width="${thickness}"/><path d="M${cx} ${y + h}V${end}" stroke="transparent" stroke-width="18"/>`);
+      if (labels && arm.arm.upper.length <= 9) {
+        const other = nodes.get(`c${arm.cl.chain}d${arm.cl.index}`);
+        const labelToLeft = other !== undefined && other.x > x;
+        svg.push(`<text x="${cx + (labelToLeft ? -7 : 7)}" y="${y + h + 11}" text-anchor="${labelToLeft ? 'end' : 'start'}" font-size="9" fill="${theme.text}">${xml(arm.arm.upper)}</text>`);
+      }
+      svg.push('</g>');
+    } else if (arm && type === 'CL') {
+      const [, end] = domainAnchor(node, 'cys');
+      svg.push(`<path d="M${cx} ${y + h}V${end}" stroke="${theme.muted}" stroke-width="1.8"/>`);
     }
     if (labels && type !== 'L') {
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
       const presets = ABML_PRESETS.filter((item) => item.domain === type && item.term && hasAbmlPreset(domain, item)).map(({ name }) => name);
-      const detail = `${specificity === undefined ? presets.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`}${modifiers.includes('+') ? ' +' : modifiers.includes('_') ? ' −' : ''}`;
-      const inlineDetail = type === 'H' ? '' : detail;
-      svg.push(`<text x="${cx}" y="${cy + (inlineDetail ? 0 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${theme.text}">${xml(short)}</text>`);
-      if (inlineDetail) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${theme.muted}">${xml(detail)}</text>`);
+      const detail = specificity === undefined ? presets.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
+      const inline = type === 'H' ? '' : detail;
+      const tx = cx + (type === 'H' ? 12 : 0);
+      const ink = glyphInk(type, theme);
+      svg.push(`<text x="${tx}" y="${cy + (inline ? 1 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${ink}">${xml(short)}</text>`);
+      if (inline) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
     }
-    if (modifiers.includes('^')) svg.push(`<circle cx="${x + w - 7}" cy="${y + 7}" r="4" fill="${outline}"><title>Specific conjugation site</title></circle>`);
-    if (glycan && type === 'CH2' && !modifiers.includes('!')) {
-      svg.push(`<path d="M${x + 10},${cy + 6}v-8m0,2l-4,-5m4,5l4,-5" fill="none" stroke="${outline}" stroke-width="1.4"><title>Glycan symbol</title></path>`);
-    }
+    if (modifiers.includes('^')) svg.push(glyphPayload(x + w - 6, y + 5, theme.payload));
+    if (modifiers.includes('+')) svg.push(glyphCharge(x + 6, y + h - 6, '+', theme));
+    if (modifiers.includes('_')) svg.push(glyphCharge(x + w - 6, y + h - 6, '_', theme));
+    // Keep the pendant in the row gap, clear of the centered chain backbone.
+    if (glycan && type === 'CH2' && !modifiers.includes('!')) svg.push(glyphGlycan(x + w - 16, y + h + 10, theme, true));
     svg.push('</g>');
   }
+  svg.push(...bonds);
   if (comments) for (const { x, y, width: w, height: h, lines } of layout.labels) {
     svg.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${theme.fill}" stroke="${theme.frame}"/>`);
     lines.forEach((line, index) => svg.push(`<text x="${x + 12}" y="${y + 17 + index * 16}" font-size="12" fill="${index ? theme.muted : theme.text}">${xml(line)}</text>`));
