@@ -7,7 +7,6 @@ import type { EditorSnapshot } from './editor-state';
 import type { BatchReply, BatchRequest } from './batch-worker';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
-import { SequenceImport } from './sequence-import';
 import { Icon, TopBar } from './ui';
 import type { IconName } from './ui';
 
@@ -202,13 +201,6 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
           </div>
           <button type="button" className="primary" disabled={!table || !validMapping || !!busy || workerFailed || complete} onClick={() => { if (table) { resetRows(); run('Rendering', { kind: 'render', table, mapping }); } }}>Render rows</button>
         </div>
-        <SequenceImport disabled={!!busy || workerFailed} onImport={(nextTable, nextFilename) => {
-          resetRows();
-          setError('');
-          setTable(nextTable);
-          setMapping({ id: 0, abml: 1 });
-          setFilename(nextFilename);
-        }} />
       </section>
 
       <section className="batch-results" aria-label="Batch results" data-current={step === 3 || undefined}>

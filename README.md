@@ -34,7 +34,7 @@ npm run multiab -- render input.csv -o out.pdf
 
 ## 序列导入与开发
 
-可选的 FastAPI/HMMER 服务支持从 FASTA 或序列 CSV 生成待复核的 AbML。服务配置、健康检查、测试命令和真值评估见[序列服务](docs/stage-5-status.md)。
+在 **Editor → Gallery** 查看已知抗体的构型、修饰及来源，可将参考构型加载到画布。在 **Editor → Start from sequences** 逐链粘贴序列或上传多链 FASTA，经 FastAPI/HMMER 服务解析后复核，并载入一个 AbML 分子。服务配置、测试和批量序列 API 见[序列服务](docs/stage-5-status.md)。
 
 核心 API、编辑器和批量处理的入口见[功能地图](docs/feature-map.md)。本地测试、构建和 CI 配置见[开发说明](docs/development.md)。
 

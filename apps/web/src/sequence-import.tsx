@@ -1,77 +1,137 @@
-import { useState } from 'react';
-import type { BatchTable } from '@multiab/core';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { assess } from './editor-state';
+import { annotateSequences, DEFAULT_ANNOTATION_URL, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import type { SequenceChain, SequenceMolecule } from './sequence-request';
+import { StructurePreview } from './structure-preview';
 
-const MAX_SEQUENCE_CHARACTERS = 500_000;
+type DraftChain = SequenceChain & { key: number };
+const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
-interface SequenceMolecule { id: string; abml: string; pending: string[]; specificity_note: string }
-
-function errorDetail(body: unknown): string {
-  if (!body || typeof body !== 'object' || !('detail' in body)) return '';
-  if (typeof body.detail === 'string') return body.detail;
-  if (!Array.isArray(body.detail)) return '';
-  return body.detail.flatMap((issue: unknown) => {
-    if (!issue || typeof issue !== 'object' || !('msg' in issue) || typeof issue.msg !== 'string') return [];
-    const field = 'loc' in issue && Array.isArray(issue.loc) ? issue.loc.slice(1).join('.') : '';
-    return [field ? `${field}: ${issue.msg}` : issue.msg];
-  }).join(' ');
-}
-
-function isMolecule(value: unknown): value is SequenceMolecule {
-  return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string' &&
-    'abml' in value && typeof value.abml === 'string' && 'pending' in value && Array.isArray(value.pending) &&
-    value.pending.every((item) => typeof item === 'string') && 'specificity_note' in value && typeof value.specificity_note === 'string';
-}
-
-export function SequenceImport({ onImport, disabled }: { onImport: (value: BatchTable, filename: string) => void; disabled: boolean }) {
-  const [endpoint, setEndpoint] = useState('http://localhost:8000/v1/annotate');
-  const [file, setFile] = useState<File>();
+export function SequenceImport({ theme, onClose, onLoad }: {
+  theme: 'light' | 'dark'; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const preview = useRef<HTMLElement>(null);
+  const title = useId();
+  const nextKey = useRef(2);
+  const request = useRef<AbortController | undefined>(undefined);
+  const [chains, setChains] = useState<DraftChain[]>([FIRST_CHAIN]);
+  const [endpoint, setEndpoint] = useState(DEFAULT_ANNOTATION_URL);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [result, setResult] = useState<{ filename: string; molecules: SequenceMolecule[] }>();
+  const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[] }>();
 
-  async function submit(source: File) {
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    modal?.querySelector('textarea')?.focus();
+    return () => request.current?.abort();
+  }, []);
+
+  useEffect(() => { if (result) preview.current?.focus(); }, [result]);
+
+  function updateChains(next: DraftChain[]) {
+    setChains(next);
+    setResult(undefined);
+    setMessage('');
+  }
+
+  function addChain() {
+    const key = nextKey.current++;
+    let number = key;
+    while (chains.some(({ name }) => name.trim() === `Chain ${number}`)) number++;
+    updateChains([...chains, { key, name: `Chain ${number}`, sequence: '' }]);
+  }
+
+  async function importFile(file: File) {
     setBusy(true);
     setMessage('');
     setResult(undefined);
     try {
-      const limitMessage = 'Choose a sequence file with at most 500,000 characters.';
-      if (source.size > MAX_SEQUENCE_CHARACTERS * 4 + 3) throw new Error(limitMessage);
-      const text = await source.text();
-      let characters = 0;
-      for (const character of text) {
-        if (++characters > MAX_SEQUENCE_CHARACTERS) throw new Error(limitMessage);
-      }
-      const url = new URL(endpoint);
-      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-      if ((!local && url.protocol !== 'https:') || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
-      const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(75_000), body: JSON.stringify({ text, format: /\.csv$/i.test(source.name) ? 'csv' : 'fasta', id: source.name.replace(/\.[^.]*$/, '').slice(0, 200) || 'Molecule 1' }) });
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => null);
-        const detail = errorDetail(body);
-        throw new Error(`Sequence service returned ${response.status}${detail ? `: ${detail}` : ''}`);
-      }
-      const body: unknown = await response.json();
-      if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules) || !body.molecules.length || !body.molecules.every(isMolecule)) throw new Error('The service returned no usable molecules.');
-      setResult({ filename: source.name, molecules: body.molecules });
+      const imported = await readFasta(file);
+      updateChains(imported.map((chain) => ({ ...chain, key: nextKey.current++ })));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sequence annotation failed.');
+      setMessage(error instanceof Error ? error.message : 'Could not read the FASTA file.');
     } finally { setBusy(false); }
   }
 
-  return <details className="batch-step sequence-import">
-    <summary><h2>Or start from sequences</h2><span className="hint">FASTA or ID, Chain, Sequence CSV</span></summary>
-    <p className="hint">Sends the file to the annotation service at the address below. Use only a service you trust; local addresses stay on this computer.</p>
-    <form onSubmit={(event) => { event.preventDefault(); if (file && !disabled) void submit(file); }}>
-      <label className="field stacked">Service URL<input type="url" required value={endpoint} disabled={busy} onChange={(event) => setEndpoint(event.currentTarget.value)} /></label>
-      <label className="field stacked">Sequence file<input type="file" accept=".fa,.faa,.fasta,.csv" disabled={busy} onChange={(event) => { setFile(event.currentTarget.files?.[0]); setResult(undefined); setMessage(''); }} /></label>
-      <button type="submit" disabled={!file || busy || disabled}>{busy ? 'Annotating…' : 'Send for annotation'}</button>
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setMessage('');
+    setResult(undefined);
+    try {
+      const molecule = await annotateSequences(chains, endpoint, controller.signal);
+      if (controller.signal.aborted) return;
+      const { molecule: parsed, diagnostics } = assess(molecule.abml);
+      if (!parsed.chains.length || diagnostics.some(({ severity }) => severity === 'error')) {
+        throw new Error('The sequence service returned invalid AbML. The Editor has not changed.');
+      }
+      setResult({ molecule, notes: [...molecule.pending, molecule.specificity_note, ...diagnostics.map(({ message }) => message)].filter(Boolean) });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'The sequence service timed out. Try again.'
+        : error instanceof TypeError ? 'Could not reach the sequence service. Check that it is running and allows this site.'
+        : error instanceof Error ? error.message : 'Sequence annotation failed.';
+      setMessage(detail);
+    } finally {
+      request.current = undefined;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <dialog className="sequence-dialog" ref={dialog} aria-labelledby={title} onClose={onClose}>
+    <header><h2 id={title}>Start from sequences</h2><p className="hint">Enter one row per chain copy. All chains form one molecule.</p></header>
+    <form onSubmit={(event) => void submit(event)}>
+      <fieldset disabled={busy}>
+        <label className="field stacked">Upload FASTA <span className="hint">Replaces the chain list with the file’s records.</span>
+          <input type="file" aria-label="Upload FASTA" accept=".fa,.faa,.fasta,.fas" onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file) void importFile(file);
+          }}/>
+        </label>
+        <ol className="sequence-chains" aria-label="Molecule chains">{chains.map(({ key, name, sequence }, index) => <li key={key}>
+          <div className="sequence-chain-heading">
+            <label className="field stacked">Chain {index + 1} name<input value={name} maxLength={200} onChange={(event) => {
+              const next = event.currentTarget.value;
+              updateChains(chains.map((chain, row) => row === index ? { ...chain, name: next } : chain));
+            }}/></label>
+            <button type="button" aria-label={`Remove chain ${index + 1}`} disabled={chains.length === 1}
+              onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>Remove</button>
+          </div>
+          <label className="field stacked">Amino-acid sequence<textarea aria-label={`Chain ${index + 1} sequence`} value={sequence} spellCheck={false} placeholder="Paste a protein sequence" onChange={(event) => {
+            const next = event.currentTarget.value;
+            updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
+          }}/></label>
+        </li>)}</ol>
+        <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS} onClick={addChain}>Add chain</button>
+        <label className="field stacked sequence-service">Sequence service URL<input type="url" required value={endpoint} onChange={(event) => {
+          setEndpoint(event.currentTarget.value);
+          setResult(undefined);
+          setMessage('');
+        }}/></label>
+        <p className="hint">Annotate sends these sequences to the service above.</p>
+      </fieldset>
+      {message && <p className="alert" role="alert">{message}</p>}
+      {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label="Annotation preview">
+        <h3>Review the inferred format</h3>
+        <p className="hint">Chain copy counts are based on the input rows, not inferred.</p>
+        <StructurePreview abml={result.molecule.abml} theme={theme} label="Inferred antibody format"/>
+        {result.notes.length > 0 && <ul>{result.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+      </section>}
+      <footer className="row wrap end">
+        <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="submit" className={result ? undefined : 'primary'} disabled={busy}>{busy ? 'Working…' : 'Annotate sequences'}</button>
+        {result && <button type="button" className="primary" onClick={() => {
+          onLoad(result.molecule);
+          dialog.current?.close();
+        }}>Load into Editor</button>}
+      </footer>
     </form>
-    {message && <p className="alert" role="alert">{message}</p>}
-    {result && <div className="annotation-result">
-      <details><summary>Review notes for {result.molecules.length} molecule{result.molecules.length === 1 ? '' : 's'}</summary><ul>{result.molecules.map((item, index) => <li key={index}><b>{item.id}</b> {[...item.pending, item.specificity_note].join(' ')}</li>)}</ul></details>
-      <button type="button" className="primary" disabled={disabled} onClick={() => {
-        onImport({ headers: ['ID', 'AbML'], rows: result.molecules.map(({ id, abml }) => [id, abml]) }, result.filename);
-      }}>Use annotation results</button>
-    </div>}
-  </details>;
+  </dialog>;
 }

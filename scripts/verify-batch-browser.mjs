@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBrowser } from './local-browser.mjs';
-import { loopbackEndpoint, verifySequenceHttp } from './verify-sequence-http.mjs';
 
 const csv = '编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,BROKEN,乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]",丙\r\n';
 
@@ -191,59 +190,14 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("document.querySelector('.batch-pages span')?.textContent === 'Page 1 of 1'"), 'clamped error page');
   assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 20);
 
-  const endpoint = process.env.MULTIAB_SEQUENCE_TEST_URL ? loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL) : null;
-  const useHmmFixture = endpoint !== null || process.env.MULTIAB_SEQUENCE_MOCK === '1';
-  let fixture = {
-    text: '>fixture\nACDE', name: 'fixture.fasta', format: 'fasta', id: 'Annotated fixture',
-    response: { molecules: [{ id: 'Annotated fixture', abml: 'X(1)[LENGTH:4]\nASEQ(1)=ACDE;', pending: ['Unassigned residues'], specificity_note: 'Test response' }] },
-  };
-  if (useHmmFixture) {
-    const folder = join(directory, 'sequence-mock');
-    execFileSync(process.env.PYTHON_BIN ?? 'python3', ['-m', 'apps.sequence_service.mock_acceptance', '--output', folder]);
-    fixture = { text: await readFile(join(folder, 'mock-truth.csv'), 'utf8'), name: 'mock-truth.csv', format: 'csv', id: '模拟未识别', response: JSON.parse(await readFile(join(folder, 'mock-response.json'), 'utf8')) };
-  }
-  if (endpoint) await verifySequenceHttp(endpoint, base.origin, fixture);
-  await evaluate(`(() => {
-    const fixture = ${JSON.stringify(fixture)};
-    const endpoint = ${JSON.stringify(endpoint)};
-    const panel = document.querySelector('.sequence-import');
-    panel.open = true;
-    if (endpoint) {
-      const field = panel.querySelector('input[type=url]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, endpoint);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    const file = panel.querySelector('input[type=file]');
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([fixture.text], fixture.name));
-    file.files = transfer.files;
-    file.dispatchEvent(new Event('change', { bubbles: true }));
-    if (!endpoint) window.fetch = async (url, options) => {
-      const body = JSON.parse(options.body);
-      if (String(url) !== 'http://localhost:8000/v1/annotate' || options.method !== 'POST' || body.format !== fixture.format || body.text !== fixture.text) throw new Error('Unexpected sequence request');
-      return Response.json(fixture.response);
-    };
-  })()`);
-  await click('Send for annotation');
-  await click('Use annotation results');
-  await click('Render rows');
-  if (useHmmFixture) {
-    await click('模拟配对');
-    assert.match(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), /^VH\.a\(1\)\|VL\.b\(2\)\nASEQ\(1\)=/);
-    await click('Cancel row edit');
-  }
-  await click(fixture.id);
-  assert.match(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), /ASEQ\(1\)=ACDE/);
-
-  await click('Cancel row edit');
+  assert.equal(await evaluate("document.querySelector('.batch-main').textContent.includes('start from sequences')"), false);
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");
   await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('worker stopped')"), 'worker failure shown');
   assert.equal(await evaluate(`(() => {
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
-      [...batch.querySelectorAll('button')].filter((button) => ['Render rows', 'Results CSV', ${JSON.stringify(fixture.id)}].includes(button.textContent)).every((button) => button.disabled);
+      [...batch.querySelectorAll('button')].filter((button) => ['Render rows', 'Results CSV'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
-  if (endpoint) console.log('Sequence acceptance passed: real FastAPI/HMMER, CSV/FASTA, 422 responses, CORS, and browser-to-editor import. Synthetic reference data only.');
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);
 });

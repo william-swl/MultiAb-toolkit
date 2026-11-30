@@ -10,7 +10,9 @@ import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecul
 import { assess, loadHistory, pinLayout, record, relaxPins, sameSnapshot, STORAGE_KEY, travel } from './editor-state';
 import type { EditorSnapshot, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
+import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
+import { SequenceImport } from './sequence-import';
 import { DOMAIN_NAMES, DomainChip, Icon, IconButton, Panel, TopBar, domainFamily } from './ui';
 
 interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number }
@@ -47,6 +49,9 @@ const SHORTCUTS: readonly [string, string][] = [
 ];
 
 type InsertMode = 'after' | 'before' | 'chain';
+const SOURCE_TABS = ['source', 'library', 'gallery'] as const;
+type SourceTab = typeof SOURCE_TABS[number];
+const TAB_LABELS: Record<SourceTab, string> = { source: 'AbML', library: 'Library', gallery: 'Gallery' };
 
 interface EditorProps {
   batch?: { id: string; snapshot: EditorSnapshot; onSave: (snapshot: EditorSnapshot) => void; onCancel: () => void };
@@ -78,7 +83,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [panels, setPanels] = useState(loadPanels);
   const panelId = useId();
   const [libraryOpened, setLibraryOpened] = useState(false);
-  const [tab, setTab] = useState<'source' | 'library'>('source');
+  const [tab, setTab] = useState<SourceTab>('source');
+  const [sequenceOpen, setSequenceOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const lastTyping = useRef<number | undefined>(undefined);
@@ -305,7 +311,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     select((row[Math.min(active.index, row.length - 1)] ?? row[0])?.key);
   }
 
-  function openTab(next: 'source' | 'library') {
+  function openTab(next: SourceTab) {
     if (next === 'library') setLibraryOpened(true);
     setTab(next);
   }
@@ -320,6 +326,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   }, [helpOpen]);
 
   keyHandler.current = (event) => {
+    if (sequenceOpen) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
       if (event.target !== sourceRef.current && editable(event.target)) return;
@@ -451,6 +458,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
 
   return <div className="app editor-app" data-theme={theme} ref={rootRef}
     data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'}>
+    {sequenceOpen && <SequenceImport theme={theme} onClose={() => setSequenceOpen(false)} onLoad={({ abml, id }) => {
+      openTab('source');
+      loadText(abml, id);
+    }}/>}
     <TopBar mode="editor" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode}
       context={batch && <p className="row-context">Editing row <strong>{batch.id}</strong></p>}>
       <div className="row" role="group" aria-label="History">
@@ -468,19 +479,22 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
       </div>}
     </TopBar>
     <main className="workspace">
-      {panels.source && <section className="side source-panel" aria-label="AbML source and library">
+      {panels.source && <section className="side source-panel" aria-label="AbML source and references">
         <div className="tabs" role="tablist" aria-label="Source panel" onKeyDown={(event) => {
-          const next = event.key === 'Home' ? 'source' : event.key === 'End' ? 'library'
-            : ['ArrowLeft', 'ArrowRight'].includes(event.key) ? (tab === 'source' ? 'library' : 'source') : undefined;
+          const current = SOURCE_TABS.indexOf(tab);
+          const last = SOURCE_TABS.length - 1;
+          const offsets: Record<string, number> = { Home: 0, End: last, ArrowLeft: (current + last) % SOURCE_TABS.length, ArrowRight: (current + 1) % SOURCE_TABS.length };
+          const offset = offsets[event.key];
+          const next = offset === undefined ? undefined : SOURCE_TABS[offset];
           if (!next) return;
           event.preventDefault();
           event.stopPropagation();
           openTab(next);
           event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
         }}>
-          {(['source', 'library'] as const).map((name) => <button type="button" key={name} role="tab" data-tab={name}
+          {SOURCE_TABS.map((name) => <button type="button" key={name} role="tab" data-tab={name}
             id={`${panelId}-${name}-tab`} aria-controls={`${panelId}-${name}-panel`} aria-selected={tab === name}
-            tabIndex={tab === name ? 0 : -1} onClick={() => openTab(name)}>{name === 'source' ? 'AbML' : 'Library'}</button>)}
+            tabIndex={tab === name ? 0 : -1} onClick={() => openTab(name)}>{TAB_LABELS[name]}</button>)}
         </div>
         <div className="side-body source-body" role="tabpanel" id={`${panelId}-source-panel`} aria-labelledby={`${panelId}-source-tab`} hidden={tab !== 'source'}>
           <div className="source-head">
@@ -507,7 +521,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
             : <p className="hint">Separate domains with <code>-</code> and chains with <code>|</code>. Drop an exported SVG or an AbML text file on the canvas to open it.</p>}
         </div>
         <div className="side-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
-          {libraryOpened && <LibraryPanel theme={theme} active={tab === 'library'} onPick={(abml, title) => loadText(abml, title)}/>}
+          {libraryOpened && <LibraryPanel theme={theme} active={tab === 'library'} onPick={loadText}/>}
+        </div>
+        <div className="side-body" role="tabpanel" id={`${panelId}-gallery-panel`} aria-labelledby={`${panelId}-gallery-tab`} hidden={tab !== 'gallery'}>
+          <GalleryPanel theme={theme} active={tab === 'gallery'} onPick={loadText}/>
         </div>
       </section>}
 
@@ -521,6 +538,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
               <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)}/>
             </div>
             <button type="button" onClick={fit} title="Fit the diagram (F)">Fit</button>
+            {!batch && <button type="button" className="sequence-trigger" aria-haspopup="dialog" onClick={() => setSequenceOpen(true)}>Start from sequences</button>}
           </div>
           <div className="row" role="group" aria-label="Diagram layers">
             {LAYERS.map((item) => <button type="button" key={item} className="toggle" aria-pressed={display[item]} onClick={() => setDisplay({ ...display, [item]: !display[item] })}>{item}</button>)}

@@ -14,7 +14,7 @@
 python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 ```
 
-浏览器 **Batch → Or start from sequences** 接受多链 FASTA（一文件一分子）或 UTF-8 CSV (`ID,Chain,Sequence`)。点击 **Send for annotation** 才会将文件内容发送到配置的服务。复核返回的待确认项后，点击 **Use annotation results** 将 AbML 加入批量预览。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。链首最多 2 个残基若被高置信度可变域的包络覆盖，则并入该域。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
+在 **Editor → Start from sequences** 逐链粘贴氨基酸序列，或上传多链 FASTA。每行对应一个物理链拷贝，所有行组成一个分子。点击 **Annotate sequences** 会将序列发送到配置的服务。复核构型和待确认项后，点击 **Load into Editor** 将一个 AbML 分子载入画布。批量序列 CSV 可通过 API 提交。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。链首最多 2 个残基若被高置信度可变域的包络覆盖，则并入该域。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
 
 常规臂和 CH1/CL 互换臂按实际的结构域实例寻找唯一互补臂，返回 `fab_pair_candidates`。存在来源支持、且不会覆盖相邻结构域时，特定 TCR 恒定域模型可将侧翼暂定并入对应域。`fc_pair_candidates` 要求两条链各有一个唯一的高置信度相邻 CH2–CH3 模块，并且 EU 映射在所有近似亚类参考下都支持唯一的一对互补 KIH 或 cFAE 签名。`common_light_pair_candidates` 接受恰有两条不同 VH 序列的常规 IgG 重链和一条高置信度 VL–CL 链的输入。高置信度且无竞争的 Fab、Fc、公共轻链和链内 scFv 关系写成双向 AbML 引用，并在浏览器保留待确认提示。复核时按实际物理拷贝数解释，与构型一致的互补结构域序列用于分配特异性字母。
 
@@ -42,17 +42,17 @@ python3 -m unittest apps.sequence_service.test_eu_numbering apps.sequence_servic
 
 `python3 -m apps.sequence_service.mock_acceptance` 用 HMMER 创建临时合成模型，再用 `ID,Chain,Sequence,Domains` CSV 运行真实扫描及计分。夹具包括一条双链记录和一条未识别记录；结果为链级 **3/3**、分子级 **2/2**。模型由夹具序列本身构建，计分仅用于检查流程和预期结果，不代表真实准确率。可用 `--output <新目录>` 保留 CSV、模型、映射和响应 JSON。
 
-浏览器验收可在现有命令加 `MULTIAB_SEQUENCE_MOCK=1`，使用合成 CSV 和预先生成的 HMMER 响应，不连接 FastAPI。
+运行 `node scripts/verify-editor-import-browser.mjs` 可用合成 FASTA 和模拟响应验证 Editor 界面。它同时检查逐链输入与 FASTA 提交一致、异常保留原文档、加载和撤销。
 
 ### 真实 HTTP 联调（仍使用合成数据）
 
 使用项目预览配置启动 `multiab-web` 和 `multiab-sequence-mock`。后者在 `127.0.0.1:8001` 启动真实 FastAPI，以临时合成 HMM 库为输入，退出时清理临时文件。普通终端也可用 `.venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001` 启动。已安装服务依赖并设置 `CHROMIUM_BIN` 后，在项目根目录运行：
 
 ```bash
-PYTHON_BIN=.venv/bin/python MULTIAB_SEQUENCE_TEST_URL=http://127.0.0.1:8001/v1/annotate node scripts/verify-batch-browser.mjs
+PYTHON_BIN=.venv/bin/python MULTIAB_SEQUENCE_TEST_URL=http://127.0.0.1:8001/v1/annotate node scripts/verify-editor-import-browser.mjs
 ```
 
-验收通过：FastAPI 0.115.14、Uvicorn 0.34.3；实际 CSV 与 FASTA 请求均返回预期结果；非法序列和非法格式均返回 422；允许的浏览器来源可通过 CORS 预检，其他来源被拒；Chromium 上传 CSV，经真实 HTTP 返回后，将中文 ID 的双链和未识别记录都打开到行编辑器。1000 行批量渲染和五页 PDF 回归也通过。
+验收覆盖 CSV 和 FASTA 的真实 HTTP 响应、非法序列和格式的 422 响应、CORS 预检、通过 Editor 上传多链 FASTA 及打开返回的单分子 AbML。
 
 ## 已验证及缺口
 
