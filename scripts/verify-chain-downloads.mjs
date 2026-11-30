@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBrowser } from './local-browser.mjs';
+import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
 function pdfText(path) {
   if (process.platform === 'darwin') {
@@ -16,7 +17,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const wait = (expression) => until(() => evaluate(expression), expression);
   const input = (selector, value) => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(selector)});
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSON.stringify(value)});
     field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   const button = (name) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(name)} || b.getAttribute('aria-label') === ${JSON.stringify(name)})`;
@@ -101,6 +102,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const highlights = await evaluate(`[...document.querySelectorAll('.cs-residue-change')].map(n => [n.dataset.category, n.textContent])`);
   assert.deepEqual(highlights, [['disulfide', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['other', 'W']]);
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
+  const review = 'details:has(summary)';
+  const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
+  await wait(`!!${engineering}`);
+  await evaluate(`${engineering}.querySelector('summary').click()`);
+  await wait(`${engineering}.open && ${engineering}.textContent.includes('YTE, EU M252Y/S254T/T256E')`);
+  assert.match(await evaluate(`${engineering}.textContent`), /IgG4 hinge.*EU P228/);
   const deletion = '[aria-label="K447del on selected chain"]';
   await wait(`!document.querySelector('${deletion}').disabled`);
   await evaluate(`document.querySelector('${deletion}').click()`);
@@ -113,6 +120,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
   const edited = pdfText(join(directory, 'multiab-chains.pdf'));
+  assert.match(edited, /\[FCRN-DESIGN\] Chain 1 YTE, EU M252Y\/S254T\/T256E/);
+  assert.match(edited, /\[FC-K447\] Chain 1\. The terminal EU K447 deletion is a recorded sequence edit/);
   for (const label of ['K447del (EU; Other residue edit', 'S228P (EU; Disulfide', 'M252Y (EU; FcRn', 'S254T (EU; FcRn', 'T256E (EU; FcRn', 'N297A (EU; Effector function', 'T366W (EU; Other residue edit']) assert.ok(edited.includes(label), label);
   await unlink(join(directory, 'multiab-chains.fasta'));
   await unlink(join(directory, 'multiab-chains.pdf'));
@@ -152,5 +161,75 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate('document.documentElement.scrollWidth === window.innerWidth'), true);
   await click('All chains');
   await wait(`document.querySelectorAll('.cs-chain').length === 5`);
-  console.log('Sequence browser acceptance passed: physical and Unique views, actual clipboard, template coverage, reference selectors, Fc edits, and matching FASTA and PDF exports.');
+  await request('Emulation.clearDeviceMetricsOverride');
+  await input('[aria-label="AbML source"]', 'X(3)-VH(1:2)|VL(2:1)\nASEQ(3)=GG;ASEQ(1)=CG;ASEQ(2)=AC;');
+  const numbering = async (domain, source, rows, invalidRows) => {
+    await click(domain);
+    await evaluate(`document.querySelector('details:has([aria-describedby="variable-numbering-row-format"]) > summary').click()`);
+    await input('.cs-replacement input', source);
+    const field = '[aria-describedby="variable-numbering-row-format"]';
+    if (invalidRows) {
+      await input(field, invalidRows);
+      await click('Apply numbering');
+      await wait(`document.querySelector('.cs-replacement [role=alert]')?.textContent.includes('residue mismatch')`);
+      assert.equal(await evaluate("document.querySelector('.cs-numbering')"), null);
+    }
+    await input(field, rows);
+    await click('Apply numbering');
+    await wait(`[...document.querySelectorAll('.cs-numbering')].some(d => d.textContent.includes(${JSON.stringify(source)}))`);
+  };
+  const vh = 'Select VH(1) in chain 1';
+  await numbering(vh, 'Reference VH', '1 44 C G\n2 44A G', '1 44 A');
+  await numbering('Select VL(2) in chain 2', 'Reference VL', '2 100 C Q');
+  await click(vh);
+  await wait(`!!document.querySelector('.cs-detail input[type=checkbox]')`);
+  await evaluate(`document.querySelector('.cs-detail input[type=checkbox]').click()`);
+  await wait(`${engineering}.textContent.includes('Both specified cysteines are present. Connectivity is unconfirmed.')`);
+  assert.ok(await evaluate(`document.querySelector('.cs-numbering').textContent.includes('44A G, domain residue 2, chain residue 4')`));
+  await input('.cs-domain[data-selected=true] textarea:not([aria-describedby])', 'CA');
+  await click('Apply ASEQ');
+  await wait(`document.querySelector('.cs-warning')?.textContent.includes('different ASEQ')`);
+  await click('Undo');
+  await wait(`!document.querySelector('.cs-warning') && ${engineering}.textContent.includes('Both specified cysteines are present')`);
+  await unlink(join(directory, 'multiab-chains.pdf'));
+  await unlink(join(directory, 'multiab-chains.fasta'));
+  await click('Download PDF');
+  await click('Download FASTA');
+  for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `numbered ${ext} download`);
+  const numberingPdf = pdfText(join(directory, 'multiab-chains.pdf'));
+  assert.match(numberingPdf, /Kabat numbering \(Reference VH\)/);
+  assert.match(numberingPdf, /44A G, domain residue 2, chain residue 4/);
+  assert.match(numberingPdf, /\[DSFV-SITES\]/);
+  assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
+  await click('Export SVG');
+  const projectPath = join(directory, 'multiab.svg');
+  await until(async () => (await readdir(directory)).includes('multiab.svg'), 'numbered project SVG');
+  const project = await readFile(projectPath, 'utf8');
+  assert.match(project, /@MultiAb:variableNumbering=v1:Kabat:/);
+  assert.doesNotMatch(project, /<line [^>]*><title>.*disulfide bond/);
+  await input('[aria-label="AbML source"]', 'VHH');
+  await evaluate(`(() => {
+    const files = new DataTransfer();
+    files.items.add(new File([${JSON.stringify(project)}], 'numbered.svg', { type: 'image/svg+xml' }));
+    document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
+  })()`);
+  await wait(`document.querySelector('.cs-numbering')?.textContent.includes('44A G, domain residue 2, chain residue 4')`);
+  await wait(`${engineering}.textContent.includes('Both specified cysteines are present')`);
+  if (process.env.MULTIAB_REM_URL) {
+    const endpoint = loopbackEndpoint(process.env.MULTIAB_REM_URL);
+    // ENA Y14737 Fc, in mature chain order with the terminal GK intact.
+    const sequence = 'PELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG' +
+      'QPREPQVYTLPPSREEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSPGK';
+    await click('Start from sequences');
+    await input('dialog input[type=url]', endpoint);
+    await input('dialog .sequence-chains li textarea', sequence);
+    await click('Annotate sequences');
+    await click('Load into Editor');
+    await wait(`document.querySelector('.cs-chain select')?.value === 'IgG1 REM'`);
+    assert.equal(await evaluate("[...document.querySelectorAll('.cs-sequence code')].map(el => el.textContent).join('')"), sequence);
+    assert.equal(await evaluate("document.querySelectorAll('.cs-residue-change').length"), 0);
+    assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(2\)\[NOTE:@MultiAb:subclass=IgG1 REM\]/);
+    console.log('REM browser acceptance passed: real HMM annotation, reference choice, exact supplied residues and no false mutation highlights.');
+  }
+  console.log('Sequence browser acceptance passed: chain views, clipboard, reference selectors, Fc edits, Kabat numbering, dsFv review, SVG reopening, FASTA and PDF.');
 });

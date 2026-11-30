@@ -43,7 +43,8 @@ test('observation is not a second insertion or replacement; unrelated mapped CH1
   const ref=HEAVY_REFERENCES.IgG1.CH1.sequence; const drift=mutate(ref,50,'C');
   for (const [note,seq,i] of [['insert:-:S','S'+drift,51],['substitute:A:S','S'+drift.slice(1),50]] as const) {
     const m=mol(`VL(1)-CH1(2)[NOTE:@MultiAb:subclass=IgG1][NOTE:@MultiAb:junction=observed:v1:${note}]ASEQ(1)=VL;ASEQ(2)=${seq};`);
-    expect(seg(m).sequence).toBe(seq); expect(seg(m).changes.map(x=>[x.index,x.eu,x.origin,x.junction])).toEqual([[0,null,'observed',true],[i,null,'observed',undefined]]);
+    expect(seg(m).sequence).toBe(seq); expect(seg(m).changes.map(x=>[x.index,x.eu,x.origin,x.junction])).toEqual([[0,null,'observed',true],[i,168,'observed',undefined]]);
+    expect(seg(m).eu?.residues.find(site => site.eu === 168)).toMatchObject({ domainPosition: i + 1, chainPosition: i + 3 });
     expect(canEditJunction(m,0,1)).toBe(false); expect(getJunctionEdit(seg(m).domain)).toBeNull();
   }
 });

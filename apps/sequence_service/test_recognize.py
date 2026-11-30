@@ -225,8 +225,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([d['type'] for d in regions], ['CH1', expected, 'CH2'])
                 self.assertEqual(regions[1]['end'], 16 if expected == 'H' else 20)
                 if expected == 'H':
-                    self.assertEqual(regions[1]['eu']['residues'][0], dict(chain_position=5, eu=216))
-                    self.assertEqual(regions[1]['eu']['residues'][-1], dict(chain_position=16, eu=230))
+                    self.assertEqual(regions[1]['eu']['residues'][0], dict(chain_position=5, eu=216, reference='E', observed='E'))
+                    self.assertEqual(regions[1]['eu']['residues'][-1], dict(chain_position=16, eu=230, reference='P', observed='P'))
                 eu = regions[2]['eu']
                 self.assertEqual(eu['residues'][0]['chain_position'], 21)
                 self.assertEqual(eu['unnumbered'], 4 if expected == 'H' else 0)

@@ -1,6 +1,7 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { crossMabDetails, designedDisulfides, disulfideKey } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
+import { referenceDisulfides } from './reference-disulfides.js';
 
 const variable = new Set(['VH', 'VL', 'VHH', 'VA', 'VB', 'VG', 'VD']);
 const complementary = new Map<string, string>([['VH', 'VL'], ['VL', 'VH'], ['VA', 'VB'], ['VB', 'VA'], ['VG', 'VD'], ['VD', 'VG']]);
@@ -30,6 +31,8 @@ export interface AbmlSummary {
   readonly valency: number | null;
   readonly specificityValency: Readonly<Record<string, number>>;
   readonly disulfideCount: number;
+  /** Expected bonds in the selected template, not sample observations. */
+  readonly referenceDisulfideCount: number;
   readonly conflictingDisulfidePairs: number;
   readonly payloadSites: number;
   readonly nonspecificAdc: boolean;
@@ -115,9 +118,11 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     if (!first || !variable.has(first.type) || seen.has(i) || sharedLights.has(i)) continue;
     seen.add(i);
     const inferredLight = inferredLights.get(i);
+    const standaloneVh = first.type === 'VH' && candidates[i]?.size === 0 && first.commentGroups.some((group) =>
+      group.some(({ key, value }) => key === 'NOTE' && value === '@MultiAb:standaloneVH'));
     let site = parts;
     if (inferredLight) site = [...parts, ...inferredLight];
-    else if (first.type !== 'VHH') {
+    else if (first.type !== 'VHH' && !standaloneVh) {
       const partners = candidates[i];
       const j = partners?.values().next().value;
       const partner = j === undefined ? undefined : groups[j];
@@ -166,6 +171,7 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     valency: unresolvedVariableDomains.length === 0 ? bindingSites.length : null,
     specificityValency,
     disulfideCount,
+    referenceDisulfideCount: referenceDisulfides(molecule).reduce((total, { count }) => total + count, 0),
     conflictingDisulfidePairs,
     payloadSites: groups.filter((parts) => parts.some(({ modifiers }) => modifiers.includes('^'))).length,
     nonspecificAdc: molecule.adc,

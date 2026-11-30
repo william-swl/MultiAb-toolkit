@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .crossmab import describe_reference_arm
-from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references
+from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references, select_rem_references
 
 MAX_INPUT = 500_000
 MAX_CHAINS = 128
@@ -676,6 +676,18 @@ def _reference_length(comments: str, replacement: tuple[str, int | None] | None)
     return re.sub(r'\[LENGTH:\d+\]', f'[LENGTH:{replacement[1]}]', comments, count=1)
 
 
+def rem_token(token: tuple[str, int, str], ids: set[int], ch3_annotations: dict[int, dict]) -> tuple[str, int, str]:
+    prefix, domain_id, comments = token
+    if domain_id not in ids:
+        return token
+    if domain_id in ch3_annotations:
+        eu = ch3_annotations[domain_id]
+        eu['presets'].clear()
+        flags, comments = preset_comments('CH3', eu)
+        prefix = 'CH3' + flags
+    return prefix, domain_id, comments + '[NOTE:@MultiAb:subclass=IgG1 REM]'
+
+
 def annotate(chains, scan_results, eu_references=None, *, trace=None):
     eu_references = eu_references or {}
     if len(chains) != len(scan_results):
@@ -801,8 +813,6 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             eu['unnumbered'] += (hit.start - start) + (end - hit.end)
                             domain['eu'] = eu
                             flags, comments = preset_comments(hit.kind, eu)
-                            if eu['alternate_reference']:
-                                pending.append(f'{chain.name}: {hit.kind} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).')
                     if index in fab_junctions:
                         note = fab_junctions[index]
                         domain['junction_observation'] = note
@@ -834,8 +844,15 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         next_id += 1
                     position = end
                 previous = hit
+            rem_ids = select_rem_references(domains, eu_references)
+            if rem_ids:
+                rem_ch3 = {domain['id']: domain['eu'] for domain in domains if domain['id'] in rem_ids and domain['type'] == 'CH3'}
+                tokens = [rem_token(token, rem_ids, rem_ch3) for token in tokens]
+                pending.append(f'{chain.name}: IgG1 constant regions are compatible with REM (ENA Y14737 / IGHG1*03).')
             for domain in domains:
                 eu = domain.get('eu')
+                if eu and eu.get('alternate_reference'):
+                    pending.append(f'{chain.name}: {domain["type"]} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).')
                 if eu and eu['substitutions']:
                     names = ', '.join(substitution['name'] for substitution in eu['substitutions'])
                     pending.append(f'{chain.name}: {domain["type"]} EU substitutions relative to {eu["reference"]}: {names}.')

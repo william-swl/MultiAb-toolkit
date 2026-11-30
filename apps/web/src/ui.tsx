@@ -165,13 +165,18 @@ export interface TopBarProps {
 export function TopBar({ mode, theme, onToggleTheme, onMode, children, context }: TopBarProps) {
   return <header className="topbar">
     <div className="brand">
-      <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M16 18v10" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
-        <path d="M16 18 8 6" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
-        <path d="M16 18l8-12" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
-        <path d="M6.5 13 3 7.5M25.5 13 29 7.5" stroke="var(--light)" strokeWidth="3.2" strokeLinecap="round"/>
-      </svg>
-      <div><h1>MultiAb</h1><p>AbML 1.3</p></div>
+      <div className="brand-badge" aria-hidden="true">
+        <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M16 18v10" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
+          <path d="M16 18 8 6" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
+          <path d="M16 18l8-12" stroke="var(--heavy)" strokeWidth="3.2" strokeLinecap="round"/>
+          <path d="M6.5 13 3 7.5M25.5 13 29 7.5" stroke="var(--light)" strokeWidth="3.2" strokeLinecap="round"/>
+        </svg>
+      </div>
+      <div className="brand-copy">
+        <h1>MultiAb</h1>
+        <p className="brand-tag">AbML 1.3</p>
+      </div>
     </div>
     {context ?? (onMode && <nav className="segmented" aria-label="Workspace">
       <button type="button" aria-pressed={mode === 'editor'} onClick={() => onMode('editor')}>Editor</button>

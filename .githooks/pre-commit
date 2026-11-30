@@ -1,9 +1,2 @@
 #!/bin/sh
-set -eu
-
-if ! command -v code-engine >/dev/null 2>&1; then
-  printf '%s\n' 'Code Engine is required. See docs/development.md.' >&2
-  exit 1
-fi
-
-exec code-engine check --gate commit
+exec vibe-engine check --gate commit

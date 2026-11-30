@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from .eu_numbering import PRESET_RULES, alignment_evidence, alignment_positions, eu_positions, read_eu_references
+from .eu_numbering import PRESET_RULES, alignment_evidence, alignment_positions, eu_positions, map_eu, read_eu_references
 from .recognize import Chain, Hit, annotate
 
 
@@ -16,6 +16,27 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(eu_positions('P01859', 'CH2', 110)[-1], 341)
         self.assertEqual(eu_positions('P01861', 'CH2', 109)[-1], 340)
         self.assertEqual(eu_positions('P01861', 'CH3', 105), list(range(341, 446)))
+
+    def test_reports_reference_identity_and_actual_position_for_igg4_and_rem(self) -> None:
+        # UniProt P01861 CH2 opening and ENA Y14737 translated CH1 ending.
+        for profile, start, sequence, expected in (
+            ('P01861_CH2', 17, 'PEFLGGPS', (20, 234, 'F')),
+            ('Y14737_CH1', 95, 'DKRV', (98, 214, 'R')),
+        ):
+            with self.subTest(profile=profile):
+                accession, kind = profile.split('_')
+                offset = 94 if kind == 'CH1' else 0
+                reference = 'A' * offset + sequence
+                hit = Hit(kind, start, start + len(sequence), 100, 1e-30, profile, 1,
+                          model_span=(offset, len(reference)))
+                result = map_eu(sequence, hit, {profile: reference})
+                self.assertEqual(result['scheme'], 'EU')
+                self.assertEqual(result['reference'], accession)
+                self.assertEqual(result['reference_sha256'], hashlib.sha256(reference.encode('ascii')).hexdigest())
+                chain_position, eu, residue = expected
+                self.assertEqual(result['residues'][2], dict(chain_position=chain_position, eu=eu,
+                                                           reference=residue, observed=residue))
+                self.assertEqual(result['substitutions'], [])
 
     def test_alignment_keeps_only_unambiguous_query_positions(self):
         self.assertEqual(alignment_positions('ACDE', 'ACFDE'), [0, 1, None, 2, 3])
@@ -34,7 +55,7 @@ class EuNumberingTests(unittest.TestCase):
         hit = Hit('CH2', 2, len(sequence) - 2, 100, 1e-30, 'P01857_CH2', 0.95, model_span=(3, len(reference) - 2))
         result, = annotate([Chain('m', 'test', sequence)], [[hit]], {hit.profile: reference})
         eu = result['chains'][0]['domains'][1]['eu']
-        self.assertEqual(eu['residues'][0], {'chain_position': 3, 'eu': 235})
+        self.assertEqual(eu['residues'][0], dict(chain_position=3, eu=235, reference='E', observed='E'))
         self.assertEqual(eu['residues'][-1]['chain_position'], len(sequence) - 2)
         self.assertEqual(eu['substitutions'], [])
         self.assertEqual(eu['presets'], [])
@@ -122,10 +143,57 @@ class EuNumberingTests(unittest.TestCase):
                 region = result['chains'][0]['domains'][1]
                 self.assertEqual(region['type'], 'H')
                 eu = region['eu']
-                self.assertEqual(eu['residues'][0], dict(chain_position=chain_start, eu=eu_start))
-                self.assertEqual(eu['residues'][-1], dict(chain_position=boundary, eu=231))
+                first = 'E' if eu_start == 216 else 'K'
+                self.assertEqual(eu['residues'][0], dict(chain_position=chain_start, eu=eu_start, reference=first, observed=first))
+                self.assertEqual(eu['residues'][-1], dict(chain_position=boundary, eu=231, reference='A', observed='A'))
                 self.assertEqual(eu['unnumbered'], unnumbered)
                 self.assertEqual(eu['substitutions'], [])
+
+    def test_selects_rem_from_multiple_sites_on_the_same_igg1_fc(self) -> None:
+        # Published reference modules (P01857 and ENA Y14737). HMM coordinates
+        # exclude the terminal GK. Simulate the competing CH3 hit seen by HMMER.
+        refs = {
+            'P01857_CH1': 'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKV',
+            'P01857_CH2': 'PELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG',
+            'P01857_CH3': 'QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSP',
+            'P01861_CH3': 'GQPREPQVYTLPPSQEEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSRLTVDKSRWQEGNVFSCSVMHEALHNHYTQKSLSLSL',
+        }
+        ch1, ch2, ch3, igg4 = refs.values()
+        rem_ch1 = ch1[:-2] + 'RV'
+        rem_ch3 = ('QPREPQVYTLPPSREEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+                   'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        hinge = 'EPKSCDKTHTCPPCPA'
+        for upstream, tail, expected, substitutions in (
+            (rem_ch1 + hinge, rem_ch3, True, []),
+            ('', rem_ch3.replace('HNHY', 'HNRF'), True, ['H435R', 'Y436F']),
+            (ch1 + hinge, rem_ch3, False, ['D356E', 'L358M']),
+            (rem_ch1 + hinge, ch3, False, []),
+            ('', rem_ch3.replace('SREEMT', 'SREELT'), False, ['D356E']),
+            ('', rem_ch3[:25], False, ['D356E', 'L358M']),
+            ('', igg4, False, []),
+        ):
+            with self.subTest(upstream=upstream[-20:], tail=tail[:25], length=len(tail), expected=expected):
+                start = len(upstream)
+                end = start + len(ch2)
+                hits = [Hit('CH2', start, end, 100, 1e-30, 'P01857_CH2', 1, model_span=(0, len(ch2))),
+                        Hit('CH3', end, end + len(tail), 100, 1e-30, 'P01857_CH3', 1, model_span=(0, len(tail)))]
+                if upstream:
+                    hits.insert(0, Hit('CH1', 0, len(ch1), 100, 1e-30, 'P01857_CH1', 1, model_span=(0, len(ch1))))
+                if len(tail) == len(igg4):
+                    hits.append(replace(hits[-1], profile='P01861_CH3', score=97))
+                elif len(tail) == len(rem_ch3):
+                    hits.append(replace(hits[-1], profile='P01861_CH3', score=97, model_span=(1, len(igg4))))
+                result, = annotate([Chain('m', 'test', upstream + ch2 + tail)], [hits], refs)
+                domains = result['chains'][0]['domains']
+                eu = domains[-1]['eu']
+                self.assertEqual(eu['reference'] == 'Y14737', expected)
+                self.assertEqual('[NOTE:@MultiAb:subclass=IgG1 REM]' in result['abml'], expected)
+                self.assertEqual([site['name'] for site in eu['substitutions']], substitutions)
+                if expected:
+                    self.assertTrue(all(domain['eu']['reference'] == 'Y14737' for domain in domains))
+                    self.assertEqual(eu['reference_version'], 'IGHG1*03')
+                    self.assertEqual(eu['residues'][14], dict(chain_position=end + 15, eu=356, reference='E', observed='E'))
+                    self.assertEqual(eu['presets'], ['RF'] if substitutions else [])
 
     def test_reference_file_must_match_hmm_and_profile_types(self):
         with tempfile.TemporaryDirectory() as folder:

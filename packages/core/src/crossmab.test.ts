@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { annotateCrossMabArm, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, parseAbml, readStructureAnnotations, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
+import { annotateCrossMabArm, assembleChains, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { StructureAnnotations } from '@multiab/core';
 
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
@@ -24,6 +24,50 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and moves both Cys
   expect(svg).toContain('Chain 2 Cys13 ↔ Chain 1 Cys7');
   expect(svg.match(/<g data-bond="2">[^]*?<\/g>/)?.[0]?.match(/<circle /g)).toHaveLength(2);
   expect(renderAbmlSvg(next)).not.toContain('data-bond');
+});
+
+const igg4Boundary = [
+  'VH(1)-CL(2:7)-H(3)-CH2(4)-CH3(5)|VL(6)-CH1(7:2)|VHH(8)',
+  // Patent SEQ IDs 169/166 at the disclosed junction. Surrounding modules are shortened fixtures.
+  'ASEQ(1)=VVVV;', 'ASEQ(2)=APTECS;', 'ASEQ(3)=ESKYGPPCPSCPA;', 'ASEQ(4)=PEF;', 'ASEQ(5)=GQP;',
+  'ASEQ(6)=YYYY;', 'ASEQ(7)=FPLAPCSRDKKV;', 'ASEQ(8)=QQQQ;',
+].join('\n');
+
+test('holds a known IgG4 CH1–CL-only transfer apart from any disulfide evidence', () => {
+  const raw = parseAbml(igg4Boundary).molecule;
+  const { molecule, arm } = annotateCrossMabArm(raw, 7, '', 'US20220227876A1 §6.4.2, SEQ IDs 169/166');
+  const annotations = readStructureAnnotations(JSON.parse(JSON.stringify({ version: 1, arms: [arm] })));
+  const [details] = crossMabDetails(molecule, annotations);
+  expect(details).toMatchObject({ crossed: true, canExchange: true, arm: { upper: '', bond: 'unknown' } });
+  expect(details?.bondPositions).toBeUndefined();
+  expect(summarizeAbml(molecule, annotations).disulfideCount).toBe(0);
+  expect(renderAbmlSvg(molecule, { annotations })).not.toMatch(/data-bond|data-part="upper-hinge"/);
+  const swapped = exchangeCrossMabArm(igg4Boundary, details!);
+  const back = parseAbml(swapped).molecule;
+  expect(assembleChains(back).map(chain => chain.sequence)).toEqual(['VVVVFPLAPCSRDKKVESKYGPPCPSCPAPEFGQP', 'YYYYAPTECS', 'QQQQ']);
+  expect(exchangeCrossMabArm(swapped, crossMabDetails(back, annotations)[0]!)).toBe(igg4Boundary);
+  const unknown = annotateCrossMabArm(raw, 7, null, 'Topology only');
+  const [unresolved] = crossMabDetails(unknown.molecule, { version: 1, arms: [unknown.arm] });
+  expect(unresolved?.canExchange).toBe(false);
+  expect(exchangeCrossMabArm(igg4Boundary, unresolved!)).toBe(igg4Boundary);
+});
+
+test('places individually declared IgG4/λ cysteines inside their glyphs despite terminal Ser and a tag', () => {
+  const tagged = igg4Boundary.replace('CL(2:7)-H(3)', 'CL(2:7)-L(9)-H(3)') + '\nASEQ(9)=GSC;';
+  const base = annotateCrossMabArm(parseAbml(tagged).molecule, 7, '', 'Explicit Cys positions', { endpoints: { ch1: 6, cl: 5 } });
+  const raw = base.molecule;
+  const annotations = { version: 1, arms: [base.arm] } as const;
+  expect(crossMabDetails(raw, annotations)[0]).toMatchObject({ canExchange: false, bondPositions: { ch1: 10, cl: 9 } });
+  const layout = layoutAbml(raw);
+  const svg = renderAbmlSvg(raw, { annotations, layout });
+  const bond = svg.match(/<g data-bond="7">[^]*?d="M([^ ]+) ([^L]+)L([^ ]+) ([^"]+)"/)?.slice(1).map(Number);
+  for (const [end, key, offset] of [[0, 'c1d1', 5 / 11], [2, 'c0d1', 4 / 5]] as const) {
+    const glyph = layout.nodes.find(node => node.key === key)!;
+    expect(bond?.[end]).toBe(glyph.x + glyph.width / 2);
+    expect(bond?.[end + 1]).toBeCloseTo(glyph.y + 4 + (glyph.height - 8) * offset);
+  }
+  expect(svg).toContain('Chain 2 Cys10 ↔ Chain 1 Cys9');
+  expect(() => annotateCrossMabArm(base.molecule, 7, '', 'Swapped position', { endpoints: { ch1: 6, cl: 6 } })).toThrow(/cysteine/);
 });
 
 test('counts annotated Fab bonds once in batch summaries and excludes proposals', () => {

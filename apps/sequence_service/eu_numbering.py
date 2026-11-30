@@ -1,8 +1,11 @@
 """Reference-relative EU annotation of existing human IgG constant domains."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import re
+from typing import Any
 
 # Module boundaries follow the HMM library, so IgG4 CH3 begins one position
 # earlier than the CH3 module used for the other subclasses.
@@ -11,6 +14,8 @@ EU_MODULES = {
     'P01859': (231, 342),
     'P01860': (232, 342),
     'P01861': (232, 341),
+    # Optional explicit REM profile. This never substitutes for an IgG1 HMM hit.
+    'Y14737': (232, 342),
 }
 AMINO_ACIDS = frozenset('ACDEFGHIKLMNPQRSTVWY')
 
@@ -171,12 +176,13 @@ def map_eu(query, hit, references):
         if index is None:
             continue
         position = positions[index]
-        residues.append(dict(chain_position=i, eu=position))
         expected = segment[index]
+        residues.append(dict(chain_position=i, eu=position, reference=expected, observed=observed))
         if observed != expected and observed in AMINO_ACIDS:
             substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
                                       name=f'{expected}{position}{observed}'))
-    return dict(reference=accession, profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
+    return dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
+                profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
                 substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
                                                              name=f'{segment[i]}{positions[i]}del') for i in deletion_indices],
                 presets=[])
@@ -198,11 +204,101 @@ def annotate_hinge_eu(query, start, accession, reference, reference_offset, quer
     substitutions = []
     aligned = zip(positions[reference_offset:], reference[reference_offset:], query[query_offset:])
     for i, (position, expected, observed) in enumerate(aligned, start + query_offset):
-        residues.append(dict(chain_position=i, eu=position))
+        residues.append(dict(chain_position=i, eu=position, reference=expected, observed=observed))
         if expected != observed and observed in AMINO_ACIDS:
             substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
                                       name=f'{expected}{position}{observed}'))
-    return dict(reference=accession, residues=residues, unnumbered=len(query) - len(residues), substitutions=substitutions, deletions=[], presets=[])
+    return dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
+                residues=residues, unnumbered=len(query) - len(residues), substitutions=substitutions, deletions=[], presets=[])
+
+
+# ENA Y14737, translation over nucleotides 507–1496, relative to the pinned
+# UniProt P01857 HMM modules. The model excludes the secreted terminal GK.
+REM_MODULES = {
+    'CH1': ('6c67e1f0ab9790ee17de7196580d668974cd420ffa4f95fc5708bbe9b6cf8d47', {214: 'R'}),
+    'CH2': ('a52fda58feabf878dbc7744f392d2cb77af1f05905592bd29b1a6958f858650a', {}),
+    'CH3': ('57e37cc2f37facc86d811fb961fd15421c6ba853f8d0677d3c173687cb5c8305', {356: 'E', 358: 'M'}),
+}
+
+
+def rem_reference_sequence(domain: dict[str, Any], references: dict[str, str]) -> str | None:
+    kind = domain['type']
+    eu = domain.get('eu', {})
+    digest, changes = REM_MODULES[kind]
+    profile = f'P01857_{kind}'
+    if (eu.get('profile') != profile or eu.get('reference_sha256') != digest
+            or domain['confidence'] != 'high'):
+        return None
+    sequence = references[profile]
+    return ''.join(changes.get(position, aa) for position, aa in zip(eu_positions('P01857', kind, len(sequence)), sequence))
+
+
+def observed_eu(domain: dict[str, Any]) -> dict[int, str]:
+    return {site['eu']: site['observed'] for site in domain['eu']['residues'] if site['observed'] in AMINO_ACIDS}
+
+
+def favors_rem(observed: dict[int, str], reference: str, references: dict[str, str]) -> bool:
+    candidate = dict(zip(eu_positions('Y14737', 'CH3', len(reference)), reference))
+    for profile, sequence in references.items():
+        if profile not in {'P01859_CH3', 'P01860_CH3', 'P01861_CH3'}:
+            continue
+        accession = profile.partition('_')[0]
+        alternate = dict(zip(eu_positions(accession, 'CH3', len(sequence)), sequence))
+        distinguishing = [site for site in observed.keys() & candidate.keys() & alternate.keys()
+                         if candidate[site] != alternate[site]]
+        margin = sum((observed[site] == candidate[site]) - (observed[site] == alternate[site]) for site in distinguishing)
+        if margin < 2:
+            return False
+    return True
+
+
+def use_rem_reference(domain: dict[str, Any], reference: str) -> None:
+    eu = domain['eu']
+    changes = REM_MODULES.get(domain['type'], ('', {}))[1]
+    for site in eu['residues']:
+        site['reference'] = changes.get(site['eu'], site['reference'])
+    eu['substitutions'] = [dict(site, name=f'{site["reference"]}{site["eu"]}{site["observed"]}')
+                           for site in eu['residues'] if site['observed'] in AMINO_ACIDS and site['observed'] != site['reference']]
+    for site in eu['deletions']:
+        site['reference'] = changes.get(site['eu'], site['reference'])
+        site['name'] = f'{site["reference"]}{site["eu"]}del'
+    eu.update(reference='Y14737', reference_version='IGHG1*03', reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
+              alternate_reference=None)
+
+
+def select_rem_references(domains: list[dict[str, Any]], references: dict[str, str]) -> set[int]:
+    """Select compatible reference modules within one physical Fc-bearing chain."""
+    selected = set()
+    for index, (ch2, ch3) in enumerate(zip(domains, domains[1:])):
+        if (ch2['type'], ch3['type']) != ('CH2', 'CH3') or ch2['end'] + 1 != ch3['start']:
+            continue
+        ch2_reference = rem_reference_sequence(ch2, references)
+        ch3_reference = rem_reference_sequence(ch3, references)
+        if not ch2_reference or not ch3_reference or ch2['eu']['alternate_reference']:
+            continue
+        observed = observed_eu(ch3)
+        if (len(observed) < 0.8 * len(ch3_reference)
+                or any(observed.get(site) != residue for site, residue in REM_MODULES['CH3'][1].items())
+                or not favors_rem(observed, ch3_reference, references)):
+            continue
+        modules = [(ch2, ch2_reference), (ch3, ch3_reference)]
+        upstream = index - 1
+        if upstream >= 0 and domains[upstream]['type'] == 'H':
+            hinge = domains[upstream]
+            if hinge.get('eu', {}).get('reference') == 'P01857':
+                # The two IgG1 references share the same complete hinge sequence.
+                modules.append((hinge, 'EPKSCDKTHTCPPCPA'))
+            upstream -= 1
+        if upstream >= 0 and domains[upstream]['type'] == 'CH1':
+            ch1 = domains[upstream]
+            ch1_reference = rem_reference_sequence(ch1, references)
+            if not ch1_reference or observed_eu(ch1).get(214) != 'R':
+                continue
+            modules.append((ch1, ch1_reference))
+        for domain, reference in modules:
+            use_rem_reference(domain, reference)
+            selected.add(domain['id'])
+    return selected
 
 
 def preset_comments(kind, eu):

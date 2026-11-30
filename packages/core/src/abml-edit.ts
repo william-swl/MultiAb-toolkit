@@ -137,7 +137,7 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
 
 const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL', VL: 'VH', CH1: 'CL', CL: 'CH1', VA: 'VB', VB: 'VA', CA: 'CB', CB: 'CA', VG: 'VD', VD: 'VG', CG: 'CD', CD: 'CG', H: 'H', CH2: 'CH2', CH3: 'CH3' };
 
-export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = true): AbmlMolecule {
+export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false): AbmlMolecule {
   const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) => domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 ? [] : [{ id: domain.id, domain, chain }]));
   const potentials = new Map<number, number[]>();
   for (const a of domains) {

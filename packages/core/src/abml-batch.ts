@@ -3,6 +3,7 @@ import { validateAbml } from './abml-validation.js';
 import { serializeAbml } from './abml-serializer.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
+import { formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
 import type { DiagramRenderOptions } from './abml-svg.js';
 
 export const MAX_BATCH_BYTES = 10_000_000;
@@ -98,6 +99,10 @@ export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages };
     const status = issues.some(({ severity }) => severity === 'warning') ? 'warning' : 'pass';
+    const hasSequenceEvidence = molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
+      domains.some(({ commentGroups }) => commentGroups.flat().some(({ key, value }) =>
+        key === 'NOTE' && /^@MultiAb:(?:subclass=|lightType=|variableFamily=|kihDisulfide=|dsFv=)/.test(value.trim()))));
+    if (hasSequenceEvidence) messages.push(...reviewAntibodyEngineering(molecule, options?.annotations).map(formatEngineeringReview));
     return { ...input, status, messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
   } catch (error) {
     return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };
@@ -121,6 +126,7 @@ export function batchSummaryFields(summary?: BatchResult['summary']) {
     ['Specificity valency', summary && Object.entries(summary.specificityValency).sort(([left], [right]) => left.localeCompare(right, 'en')).map(([label, count]) => `${label}=${count}`).join(', ')],
     ['Binding targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],
     ['Conflicting disulfide pairs', summary?.conflictingDisulfidePairs],
+    ['Template reference disulfides', summary?.referenceDisulfideCount],
     ['Modified domain parts', summary?.modifiedDomains.length],
   ] as const;
 }

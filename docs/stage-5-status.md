@@ -28,9 +28,13 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" MULTIAB_EU_REFERENCE="$workdir/models/eu-references.json" python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 ```
 
-API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。仅在两端均有稳定编号且所有最优比对均支持时，`deletions` 报告内部缺失。IgG3 长铰链、其他同种异型和插入编号仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
+API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。仅在两端均有稳定编号且所有最优比对均支持时，`deletions` 报告内部缺失。IgG3 长铰链、IgG1 REM 之外的其他同种异型和 EU 插入编号仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
 
-替换以 `reference` 指定的 UniProt 亚类参考为准。近似参考并列时返回 `alternate_reference`，替换仍供复核，自动预设暂缓。已有明确位点规则覆盖 YTE、LS、LALA、LALAPG、RF、KIH-knob、KIH-hole、N297A 和 N297G。签名完整匹配时，AbML 输出对应符号、适用的 `MOD` 与编辑器可识别的 `NOTE`。同一域命中 LALAPG 时省去其子集 LALA 的重复标记。浏览器的注释备注也显示相对参考的替换。通用电荷预设仍由用户选择。
+替换以 `reference` 指定的参考为准。默认配套 EU 包中的固定 P01857 模块可在不增加或替换 HMM 的情况下识别与 IgG1 REM 兼容的序列。要求高置信且相邻的 IgG1 CH2–CH3，CH3 有足量定位残基并支持 EU E356/M358。库中其他 IgG 亚类的 CH3 若有实质竞争则不标 REM。若紧邻上游有 CH1（可隔一个 H），还必须支持 EU R214。支持时 API 以 `Y14737`（`IGHG1*03`）报告参考，同时保留 HMM 模型名与域边界，AbML 将 REM 写成域级参考声明。天然差异不再计为参考相对替换。缺失、单个位点或冲突不触发 REM 选择，且不推断样本基因型。
+
+可变域 HMM 命中不提供 Kabat 或 IMGT 编号。导入后可在 Sequences 手工声明已知位点；见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
+
+近似参考并列时返回 `alternate_reference`，替换仍供复核，自动预设暂缓。已有明确位点规则覆盖 YTE、LS、LALA、LALAPG、RF、KIH-knob、KIH-hole、N297A 和 N297G。签名完整匹配时，AbML 输出对应符号、适用的 `MOD` 与编辑器可识别的 `NOTE`。同一域命中 LALAPG 时省去其子集 LALA 的重复标记。浏览器的注释备注也显示相对参考的替换。通用电荷预设仍由用户选择。
 
 已在现有专利样本上核对纳武利尤单抗、帕博利珠单抗的 `S228P`，以及法瑞西单抗双重链的 LALAPG 和各自的 KIH 预设。启用编号后，域顺序回归维持 **7/7** 和 **8/9**。七个分子的序列保留与严格 AbML 往返通过。这个样本范围只支持针对上述已知位点的检查。[纳武利尤单抗文献](https://pubmed.ncbi.nlm.nih.gov/38925680/) · [帕博利珠单抗结构文献](https://pubmed.ncbi.nlm.nih.gov/26595420/) · [VEGF/ANG-2 双抗专利](https://patents.google.com/patent/EP2992012B1/en)
 

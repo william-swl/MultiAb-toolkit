@@ -8,6 +8,7 @@ export interface SequenceRegion { readonly name: SequenceRegionName; readonly st
 export interface SequenceReference {
   readonly sequence: string;
   readonly accession: string;
+  readonly version?: string;
   readonly sourceUrl: string;
   readonly source: string;
   readonly regions: readonly SequenceRegion[];
@@ -18,7 +19,7 @@ export interface SequenceReference {
 // segments: H includes all residues between CH1 and CH2, and CH3 includes the secreted GK
 // terminus. The shorter UniProt Ig-like core features do not tile the protein.
 function constant(accession: string, version: string, first: number, sequence: string): SequenceReference {
-  return { sequence, accession, regions: [], sourceUrl: `https://www.uniprot.org/uniprotkb/${accession.split('-')[0]}/entry`,
+  return { sequence, accession, version, regions: [], sourceUrl: `https://www.uniprot.org/uniprotkb/${accession.split('-')[0]}/entry`,
     source: `Human UniProtKB ${accession} (${version}), residues ${first}–${first + sequence.length - 1}` };
 }
 const gamma1 = (first: number, s: string) => constant('P01857-1', 'entry 245, SV 2, secreted', first, s);
@@ -32,7 +33,7 @@ const igg1 = {
 
 // Y14737 translation, nucleotides 507–1496. The CH1 boundary alanine precedes the annotated C_region.
 function remReference(base: SequenceReference, sequence: string = base.sequence): SequenceReference {
-  return { ...base, sequence, accession: 'Y14737', sourceUrl: 'https://www.ebi.ac.uk/ena/browser/view/Y14737',
+  return { ...base, sequence, accession: 'Y14737', version: 'IGHG1*03', sourceUrl: 'https://www.ebi.ac.uk/ena/browser/view/Y14737',
     source: `Human IgG1 REM (IGHG1*03, ENA Y14737), ${base.source.slice(base.source.lastIndexOf('residues'))}` };
 }
 export const HEAVY_REFERENCES: Readonly<Record<HumanSubclass, Readonly<Record<ConstantDomain, SequenceReference>>>> = {
@@ -50,6 +51,16 @@ export const HEAVY_REFERENCES: Readonly<Record<HumanSubclass, Readonly<Record<Co
     CH3: gamma4(221, 'GQPREPQVYTLPPSQEEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSRLTVDKSRWQEGNVFSCSVMHEALHNHYTQKSLSLSLGK'),
   },
 };
+const igg4HingeEu = [216, 217, 218, 219, 220, 224, 225, 226, 227, 228, 229, 230, 231] as const;
+
+/** EU position for an index into a bundled secreted heavy-chain reference module. */
+export function referenceEuPosition(subclass: HumanSubclass, domain: ConstantDomain, index: number): number | undefined {
+  if (!Number.isInteger(index) || index < 0 || index >= HEAVY_REFERENCES[subclass][domain].sequence.length) return undefined;
+  if (domain === 'H' && subclass === 'IgG4') return igg4HingeEu[index];
+  const first = { CH1: 118, H: 216, CH2: 232, CH3: subclass === 'IgG4' ? 341 : 342 };
+  return first[domain] + index;
+}
+
 export const LIGHT_REFERENCES: Readonly<Record<HumanLightType, SequenceReference>> = {
   kappa: constant('P01834', 'entry 222, SV 2', 1, 'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC'),
   lambda: constant('P0CG04', 'IGLC1 example; entry 108, SV 1', 1, 'GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSKQSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS'),

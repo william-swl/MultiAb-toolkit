@@ -48,6 +48,11 @@ def describe_reference_arm(
     cl_record = cl_seq[cl['start'] - 1:cl_end]
     if not crossed:
         hinge['start'] = fragment_end + 1
+        eu = hinge.get('eu')
+        if eu:
+            for key in ('residues', 'substitutions'):
+                eu[key] = [site for site in eu[key] if site['chain_position'] > fragment_end]
+            eu['unnumbered'] = hinge['end'] - fragment_end - len(eu['residues'])
         pending.remove(f'{long_name}: tentative IgG hinge at residues {hinge_start}–{hinge["end"]}.')
         pending.append(f'{long_name}: tentative remaining IgG hinge at residues {hinge["start"]}–{hinge["end"]}.')
     hinge_record = long_seq[hinge['start'] - 1:hinge['end']]

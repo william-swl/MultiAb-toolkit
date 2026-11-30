@@ -1,3 +1,4 @@
+import { REFERENCE_FAB_NOTE } from './abml-model.js';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier } from './abml-model.js';
 import { newAbmlComment } from './abml-edit.js';
 
@@ -47,7 +48,8 @@ function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
 }
 
 export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
-  return domain.commentGroups.flat().map((comment) => {
+  return domain.commentGroups.flat().filter(({ key, value }) => key !== 'NOTE' ||
+    (value.trim() !== REFERENCE_FAB_NOTE && !value.trim().startsWith('@MultiAb:variableNumbering='))).map((comment) => {
     const managed = parsePresetNote(comment, domain.type);
     if (!managed) return comment;
     const value = managed.parts.filter((_, index) => index !== managed.markerIndex).join(';').trim();

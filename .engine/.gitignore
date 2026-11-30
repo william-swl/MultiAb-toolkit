@@ -1,3 +1,5 @@
 report.html
 events.jsonl
 evidence/
+events.jsonl.lock
+init-state.json

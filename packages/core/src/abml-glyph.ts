@@ -1,14 +1,14 @@
 import type { AbmlDomainType, AbmlModifier } from './abml-model.js';
 import type { DiagramBox } from './abml-layout.js';
 
-const light = { surface: '#fcfcfb', text: '#192f3c', muted: '#536772', frame: '#d0dadd', fill: '#eef2f2', outline: '#213b49', heavy: '#3879ae', light: '#b6d0e3', tcr: '#c4dbd4', extra: '#c7d4da', crosslink: '#495e6b', bond: '#a77509', payload: '#a52572', glycan: '#458049' };
-const dark = { surface: '#1a1a19', text: '#f0efec', muted: '#bec8cc', frame: '#535b5d', fill: '#303738', outline: '#a3b8c3', heavy: '#3478b0', light: '#a3c0d9', tcr: '#95bdb1', extra: '#a7b9c3', crosslink: '#465661', bond: '#b78924', payload: '#f192c9', glycan: '#8dc586' };
+const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', tcr: '#b8e3d6', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', payload: '#b8257b', glycan: '#2f855a', constant: '#dce3ed' };
+const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', tcr: '#8cd1be', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', payload: '#f472b6', glycan: '#6ee7b7', constant: '#b8c4d4' };
 const tcr = new Set<AbmlDomainType>(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
 const variable = new Set<AbmlDomainType>(['VH', 'VL', 'VHH']);
 const pale = new Set<AbmlDomainType>(['VL', 'CL', 'CH1', 'CH2', 'CH3', 'X', 'J']);
 const constants = new Set<AbmlDomainType>(['CH1', 'CH2', 'CH3', 'CL']);
-const specificityLight = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
-const specificityDark = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'];
+const specificityLight = ['#2563eb', '#ea580c', '#0d9488', '#d97706', '#db2777', '#16a34a', '#7c3aed', '#dc2626'];
+const specificityDark = ['#3b82f6', '#f97316', '#14b8a6', '#eab308', '#ec4899', '#22c55e', '#8b5cf6', '#ef4444'];
 
 export function specificitySlots(names: readonly string[]): Map<string, number> {
   const slots = new Map<string, number>();
@@ -57,26 +57,31 @@ export function glyphInk(type: AbmlDomainType, theme: typeof light, slot?: numbe
 }
 
 export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof light, options: {
-  slot?: number | undefined; selected?: boolean; split?: boolean; joint?: '>' | '@'; mirror?: boolean;
+  slot?: number | undefined; selected?: boolean; split?: boolean; joint?: '>' | '@'; mirror?: boolean; sheen?: boolean;
 } = {}): string {
   const { x, y, width: w, height: h } = box;
   const cx = x + w / 2;
   const cy = y + h / 2;
-  const fill = tcr.has(type) ? theme.tcr : type === 'X' || type === 'J' ? theme.extra : type === 'C' ? theme.crosslink : constants.has(type) ? (theme === dark ? '#b9b1a7' : '#d9d3cb') : variableFill(type, theme, options.slot);
-  const stroke = `fill="${fill}" stroke="${theme.outline}" stroke-width="${options.selected ? 3.5 : 1.8}"${options.split ? ' stroke-dasharray="6 3"' : ''}`;
+  const fill = tcr.has(type) ? theme.tcr : type === 'X' || type === 'J' ? theme.extra : type === 'C' ? theme.crosslink : constants.has(type) ? theme.constant : variableFill(type, theme, options.slot);
+  const strokeColor = options.selected ? theme.selected : theme.outline;
+  const stroke = `fill="${fill}" stroke="${strokeColor}" stroke-width="${options.selected ? 3.2 : 1.7}" stroke-linejoin="round"${options.split ? ' stroke-dasharray="6 3"' : ''}`;
+  const sheen = (shape: string) => options.sheen ? shape : '';
   if (type === 'H' || type === 'L') {
     const dash = type === 'L' ? ' stroke-dasharray="5 3"' : '';
-    const thickness = type === 'L' ? 3 : 7;
-    return `<path data-glyph="${type}" d="M${cx},${y}v${h}" stroke="${theme.text}" stroke-width="${thickness + (options.selected ? 3 : 0)}"${dash}/><rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`;
+    const thickness = type === 'L' ? 3.2 : 8;
+    return `<path data-glyph="${type}" d="M${cx},${y}v${h}" stroke="${options.selected ? theme.selected : theme.text}" stroke-width="${thickness + (options.selected ? 2.5 : 0)}" stroke-linecap="round"${dash}/><rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`;
   }
   if (options.joint) {
     const right = x + w - 5;
     const joint = options.joint === '>' ? x + w : x + w - 11;
     const mirror = options.mirror ? ` transform="translate(${2 * cx} 0) scale(-1 1)"` : '';
-    return `<path${mirror} data-glyph="constant" d="M${x + 4},${y} H${right} V${cy - 5} Q${joint},${cy - 5} ${joint},${cy} Q${joint},${cy + 5} ${right},${cy + 5} V${y + h} H${x + 4} Q${x},${y + h} ${x},${y + h - 4} V${y + 4} Q${x},${y} ${x + 4},${y} Z" ${stroke}/>`;
+    const sheenMirror = options.mirror ? ` transform="matrix(-1 0 0 1 ${2 * cx} 0)"` : '';
+    const d = `M${x + 5},${y} H${right} V${cy - 5} Q${joint},${cy - 5} ${joint},${cy} Q${joint},${cy + 5} ${right},${cy + 5} V${y + h} H${x + 5} Q${x},${y + h} ${x},${y + h - 5} V${y + 5} Q${x},${y} ${x + 5},${y} Z`;
+    return `<path${mirror} data-glyph="constant" d="${d}" ${stroke}/>${sheen(`<path${sheenMirror} d="${d}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
   }
   if (variable.has(type)) {
-    return `<path data-glyph="variable" d="M${x},${y + 14} Q${x},${y - 4} ${x + w / 6},${y + 3} Q${x + w / 4},${y + 7} ${x + w / 3},${y + 11} Q${cx},${y - 10} ${x + 2 * w / 3},${y + 11} Q${x + 5 * w / 6},${y - 9} ${x + w},${y + 14} V${y + h - 6} Q${x + w},${y + h} ${x + w - 6},${y + h} H${x + 6} Q${x},${y + h} ${x},${y + h - 6}Z" ${stroke}/>`;
+    const d = `M${x},${y + 13} Q${x},${y - 4} ${x + w / 6},${y + 3} Q${x + w / 4},${y + 7} ${x + w / 3},${y + 10} Q${cx},${y - 9} ${x + 2 * w / 3},${y + 10} Q${x + 5 * w / 6},${y - 8} ${x + w},${y + 13} V${y + h - 7} Q${x + w},${y + h} ${x + w - 7},${y + h} H${x + 7} Q${x},${y + h} ${x},${y + h - 7}Z`;
+    return `<path data-glyph="variable" d="${d}" ${stroke}/>${sheen(`<path d="${d}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
   }
   if (tcr.has(type)) {
     const inset = 6;
@@ -86,13 +91,14 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
       const dy = Math.min(h - 8, w - 5 - start);
       return `M${x + start},${y + h - 4}l${dy},${-dy}`;
     }).join(' ');
-    return `<polygon data-glyph="tcr" points="${points}" ${stroke}/><path d="${hatch}" fill="none" stroke="#345b59" stroke-opacity=".38"/>`;
+    return `<polygon data-glyph="tcr" points="${points}" ${stroke}/><path d="${hatch}" fill="none" stroke="#1e4d4a" stroke-opacity=".28"/>${sheen(`<polygon points="${points}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
   }
   if (type === 'X' || type === 'J' || type === 'C') {
     const points = `${cx},${y} ${x + w},${y + h / 4} ${x + w},${y + 3 * h / 4} ${cx},${y + h} ${x},${y + 3 * h / 4} ${x},${y + h / 4}`;
-    return `<polygon data-glyph="${type}" points="${points}" ${stroke}/>`;
+    return `<polygon data-glyph="${type}" points="${points}" ${stroke}/>${sheen(`<polygon points="${points}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
   }
-  return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.min(11, h / 2)}" ${stroke}/>`;
+  const rx = Math.min(11, h / 2);
+  return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ${stroke}/>${sheen(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
 }
 
 export function glyphPayload(x: number, y: number, color: string): string {
@@ -105,8 +111,8 @@ export function glyphPayload(x: number, y: number, color: string): string {
 }
 
 export function glyphGlycan(x: number, y: number, theme: typeof light, attached = false): string {
-  const transform = `translate(${x} ${y})${attached ? ' rotate(90)' : ''}`;
-  return `<g data-glyph="glycan" transform="${transform}"><title>CH2 N-glycan</title><path d="M${attached ? -10 : -6},0H1l7,-6M1,0l7,6" fill="none" stroke="${theme.outline}" stroke-width="1.5"/><rect x="-3" y="-3" width="6" height="6" fill="${theme.heavy}" stroke="${theme.outline}"/><circle cx="8" cy="-6" r="3.5" fill="${theme.glycan}" stroke="${theme.outline}"/><circle cx="8" cy="6" r="3.5" fill="${theme.glycan}" stroke="${theme.outline}"/></g>`;
+  const transform = `translate(${x} ${y})${attached ? ' rotate(90) scale(0.84)' : ''}`;
+  return `<g data-glyph="glycan" transform="${transform}"><title>CH2 N-glycan</title><path d="M${attached ? -9 : -6},0H1l6.5,-5.5M1,0l6.5,5.5" fill="none" stroke="${theme.outline}" stroke-width="1.6" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="1.2"/><circle cx="7.5" cy="-5.5" r="3.3" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="1.2"/><circle cx="7.5" cy="5.5" r="3.3" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="1.2"/></g>`;
 }
 
 export function renderAbmlDomainIcon(type: AbmlDomainType, mode?: 'light' | 'dark'): string {
@@ -126,6 +132,7 @@ export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')], ['T-cell receptor', domain('VA')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', connection(theme.text, 7)],
     ['Linker (L)', connection(theme.text, 3, 'stroke-dasharray="5 3"')], ['Disulfide', connection(theme.bond, 3)],
+    ['Template disulfide (S–S ref.)', connection(theme.bond, 3, 'stroke-dasharray="7 2"')],
     ['Proposed disulfide (S–S?)', connection(theme.bond, 3, 'stroke-dasharray="5 3"')],
     ['Stretched domain pairing', connection(theme.muted, 2, 'stroke-dasharray="2 4"')], ['Conjugation site (^)', glyphPayload(19, 0, theme.payload)],
     ['CH2 N-glycan (hidden with !)', glyphGlycan(17, 0, theme)], ['Charge pair (+ / _)', glyphCharge(13, 0, '+', theme) + glyphCharge(26, 0, '_', theme)],

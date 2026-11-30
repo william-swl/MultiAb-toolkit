@@ -1,17 +1,273 @@
 {
   "version": 1,
   "tools": {
-    "code-engine": "0.9.0",
+    "vibe-engine": "0.2.0",
+    "ruff": "0.17.6",
     "ast-grep": "0.51.3",
-    "extends:preset:test-integrity": "88e6bec1f8eb"
+    "extends:preset:test-integrity": "88e6bec1f8eb",
+    "extends:preset:js-debugging": "fc208a222151",
+    "extends:preset:js-explicit-any": "08d764ec19bd"
   },
-  "entries": {},
+  "entries": {
+    "ruff:ANN001": {
+      "apps/sequence_service/acceptance/build_reference_profiles.py": {
+        "def build(anarci_hmm, uniprot_dir, output, extended_dir=None, broad_dir=None):": 5,
+        "def vhh_alignment(directory, anarci_hmm, fasta, alignment):": 4
+      },
+      "apps/sequence_service/acceptance/fetch_reference_profiles.py": {
+        "def download(url):": 1,
+        "def fetch_and_build(output, coverage):": 2,
+        "def fetch_uniprot(directory, references):": 2
+      },
+      "apps/sequence_service/api.py": {
+        "def scanner_unavailable(operation, error):": 2
+      },
+      "apps/sequence_service/benchmark.py": {
+        "def constant_junction_projection(sequence, domains, references):": 3,
+        "def count_matches(field, truth, candidates):": 3,
+        "def diagnostic_details(chains, expected, annotations, predicted, trace, references):": 6,
+        "def read_truth(source):": 1,
+        "def scan_in_batches(scanner, chains, batch_size, *, trace=None):": 4,
+        "def score(expected, predicted, details=False):": 3,
+        "def score_annotations(labels, chains, expected, predicted):": 4,
+        "def sha256(path):": 1
+      },
+      "apps/sequence_service/eu_numbering.py": {
+        "def alignment_evidence(reference, query):": 2,
+        "def alignment_positions(reference, query):": 2,
+        "def annotate_eu(sequence, hit, raw_hits, references, previous=None):": 5,
+        "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 6,
+        "def eu_positions(accession, kind, length):": 3,
+        "def fc_role(annotation):": 1,
+        "def map_eu(query, hit, references):": 3,
+        "def preset_comments(kind, eu):": 2,
+        "def read_eu_references(path, database, profile_types):": 3
+      },
+      "apps/sequence_service/mock_acceptance.py": {
+        "def create_fixture(directory):": 1,
+        "def run(directory):": 1
+      },
+      "apps/sequence_service/recognize.py": {
+        "def __init__(self, database, profiles, executable='hmmscan', eu_reference_path=None):": 4,
+        "def _scan(self, chains, deadline):": 2,
+        "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 4,
+        "def complete_ch2_starts(sequence, hits, raw_hits):": 3,
+        "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 6,
+        "def fab(heavy_name, light_name, shape):": 3,
+        "def fab_arms(chains):": 1,
+        "def fc_chain_names(pair):": 1,
+        "def gap_kind(sequence, left, right):": 3,
+        "def gap_parts(sequence, left, right):": 3,
+        "def has_ch3_tail(sequence, hit):": 2,
+        "def has_short_fab_linker(sequence, hits):": 2,
+        "def hinge_prefix_match(sequence):": 1,
+        "def infer_common_light_pairs(chains, sequences):": 2,
+        "def infer_fab_pairs(chains, arms, common_light_pairs):": 3,
+        "def infer_fc_pairs(chains):": 1,
+        "def intrachain_variable_pairs(domains):": 1,
+        "def junction_bounds(hits, short_fab_linker):": 2,
+        "def link(left, right):": 2,
+        "def normalize_chain(molecule, name, text):": 3,
+        "def read_chains(text, form, molecule_id='Molecule 1'):": 3,
+        "def scan(self, chains):": 1,
+        "def select_hits(hits, length):": 2,
+        "def select_split_parts(raw_hits, selected, length):": 3,
+        "def specificity_labels(variable_sequences, variable_pairs, partners):": 3,
+        "def tandem_vhh(hits, raw_hits, sequence):": 3,
+        "def tcr_constant_bounds(sequence, hits, bounds):": 3
+      },
+      "apps/sequence_service/test_api.py": {
+        "async def downstream(scope, receive, send):": 3,
+        "async def run(parts):": 1,
+        "async def send(message):": 1,
+        "def __init__(self, database, executable='python3'):": 2,
+        "def scan(self, chains):": 1
+      },
+      "apps/sequence_service/test_recognize.py": {
+        "def fc(name, role, alternate=None):": 3,
+        "def scan(self, batch):": 1
+      }
+    },
+    "ruff:ANN201": {
+      "apps/sequence_service/acceptance/build_reference_profiles.py": {
+        "def build(anarci_hmm, uniprot_dir, output, extended_dir=None, broad_dir=None):": 1,
+        "def main():": 1,
+        "def run(*args):": 1,
+        "def vhh_alignment(directory, anarci_hmm, fasta, alignment):": 1
+      },
+      "apps/sequence_service/acceptance/fetch_reference_profiles.py": {
+        "def download(url):": 1,
+        "def fetch_and_build(output, coverage):": 1,
+        "def fetch_uniprot(directory, references):": 1
+      },
+      "apps/sequence_service/api.py": {
+        "def local_scanner():": 1,
+        "def readiness():": 1,
+        "def run_annotation(request: AnnotationRequest):": 1,
+        "def scanner_unavailable(operation, error):": 1
+      },
+      "apps/sequence_service/benchmark.py": {
+        "def constant_junction_projection(sequence, domains, references):": 1,
+        "def diagnostic_details(chains, expected, annotations, predicted, trace, references):": 1,
+        "def main():": 1,
+        "def read_truth(source):": 1,
+        "def scan_in_batches(scanner, chains, batch_size, *, trace=None):": 1,
+        "def score(expected, predicted, details=False):": 1,
+        "def score_annotations(labels, chains, expected, predicted):": 1,
+        "def sha256(path):": 1
+      },
+      "apps/sequence_service/eu_numbering.py": {
+        "def alignment_evidence(reference, query):": 1,
+        "def alignment_positions(reference, query):": 1,
+        "def annotate_eu(sequence, hit, raw_hits, references, previous=None):": 1,
+        "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 1,
+        "def eu_positions(accession, kind, length):": 1,
+        "def fc_role(annotation):": 1,
+        "def map_eu(query, hit, references):": 1,
+        "def preset_comments(kind, eu):": 1,
+        "def read_eu_references(path, database, profile_types):": 1
+      },
+      "apps/sequence_service/mock_acceptance.py": {
+        "def create_fixture(directory):": 1,
+        "def main():": 1,
+        "def run(directory):": 1
+      },
+      "apps/sequence_service/recognize.py": {
+        "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 1,
+        "def complete_ch2_starts(sequence, hits, raw_hits):": 1,
+        "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 1,
+        "def fab_arms(chains):": 1,
+        "def fc_chain_names(pair):": 1,
+        "def gap_kind(sequence, left, right):": 1,
+        "def gap_parts(sequence, left, right):": 1,
+        "def has_ch3_tail(sequence, hit):": 1,
+        "def has_short_fab_linker(sequence, hits):": 1,
+        "def high_confidence(self):": 1,
+        "def hinge_prefix_match(sequence):": 1,
+        "def infer_common_light_pairs(chains, sequences):": 1,
+        "def infer_fab_pairs(chains, arms, common_light_pairs):": 1,
+        "def infer_fc_pairs(chains):": 1,
+        "def intrachain_variable_pairs(domains):": 1,
+        "def junction_bounds(hits, short_fab_linker):": 1,
+        "def normalize_chain(molecule, name, text):": 1,
+        "def read_chains(text, form, molecule_id='Molecule 1'):": 1,
+        "def scan(self, chains):": 1,
+        "def select_hits(hits, length):": 1,
+        "def select_split_parts(raw_hits, selected, length):": 1,
+        "def specificity_labels(variable_sequences, variable_pairs, partners):": 1,
+        "def tandem_vhh(hits, raw_hits, sequence):": 1,
+        "def tcr_constant_bounds(sequence, hits, bounds):": 1
+      },
+      "apps/sequence_service/test_api.py": {
+        "def scan(self, chains):": 1,
+        "def test_annotation_limits_queued_scans_and_unknown_fields(self):": 1,
+        "def test_annotation_returns_molecules_and_maps_scanner_failures_to_503(self):": 1,
+        "def test_cors_allows_only_configured_local_origins_and_read_methods(self):": 1,
+        "def test_failure_log_names_the_operation_without_paths_or_sequences(self):": 1,
+        "def test_invalid_sequences_are_client_errors(self):": 1,
+        "def test_ready_requires_executable_and_nonempty_pressed_indexes(self):": 1,
+        "def test_request_limit_counts_streamed_bytes_before_calling_the_app(self):": 1
+      },
+      "apps/sequence_service/test_eu_numbering.py": {
+        "def test_alignment_keeps_only_unambiguous_query_positions(self):": 1,
+        "def test_all_supported_presets_require_complete_reference_relative_signatures(self):": 1,
+        "def test_ambiguous_subclass_allows_only_consensus_kih_preset(self):": 1,
+        "def test_eu_deletions_require_internal_unambiguous_alignment(self):": 1,
+        "def test_igg4_hinge_substitution_uses_eu_numbering(self):": 1,
+        "def test_numbering_handles_subclass_boundaries_and_ighg2_gap(self):": 1,
+        "def test_numbering_starts_at_hmm_slice_and_ignores_nondiagnostic_residues(self):": 1,
+        "def test_numbering_uses_supported_hinge_offset(self):": 1,
+        "def test_reference_file_must_match_hmm_and_profile_types(self):": 1
+      },
+      "apps/sequence_service/test_recognize.py": {
+        "def test_appended_scfv_retains_original_fab_domain_ids(self):": 1,
+        "def test_boundary_and_pair_metrics_use_only_explicit_truth(self):": 1,
+        "def test_ch3_terminal_extension_requires_a_supported_anchored_tail(self):": 1,
+        "def test_common_light_and_fab_evidence_for_one_arm_are_written_once(self):": 1,
+        "def test_common_light_requires_two_distinct_heavy_arms_and_one_light(self):": 1,
+        "def test_crossed_light_chain_terminal_hinge_prefix_remains_unassigned(self):": 1,
+        "def test_csv_rejects_duplicate_headers_and_wrong_row_width(self):": 1,
+        "def test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain(self):": 1,
+        "def test_fab_pair_candidates_require_unique_complementary_chains(self):": 1,
+        "def test_fc_uses_unique_complementary_unambiguous_presets(self):": 1,
+        "def test_fd_terminal_hinge_fragment_requires_a_reference_prefix(self):": 1,
+        "def test_geometry_confidence_and_exact_scoring(self):": 1,
+        "def test_grouped_input_and_invalid_sequences(self):": 1,
+        "def test_hinge_boundaries_for_vhh_extra_residue_and_linker_prefix(self):": 1,
+        "def test_igg_hinge_requires_a_reference_like_gap_before_ch2(self):": 1,
+        "def test_invalid_truth_is_not_silently_scored(self):": 1,
+        "def test_local_hmmer_adapter_with_nonbiological_fixture(self):": 1,
+        "def test_local_hmmer_recovers_split_flanks_with_overlapping_alignments(self):": 1,
+        "def test_mutated_igg2_hinge_requires_matching_constant_profiles(self):": 1,
+        "def test_offline_truth_can_exceed_request_limit(self):": 1,
+        "def test_reference_supported_ch2_extension_resolves_engineered_hinge(self):": 1,
+        "def test_scfv_pairs_disjoint_linker_blocks_and_leaves_competition_unresolved(self):": 1,
+        "def test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start(self):": 1,
+        "def test_short_variable_constant_junction_uses_high_confidence_envelopes(self):": 1,
+        "def test_split_parts_share_id_and_preserve_intervening_sequence(self):": 1,
+        "def test_tandem_vhh_requires_matching_boundaries_and_supported_linkers(self):": 1,
+        "def test_tcr_constant_flanks_preserve_unassigned_residues(self):": 1,
+        "def test_terminal_linker_requires_an_anchored_repeat_and_payload(self):": 1
+      },
+      "scripts/verify-batch-pdf.py": {
+        "def main():": 1
+      }
+    },
+    "ruff:C901": {
+      "apps/sequence_service/benchmark.py": {
+        "def score_annotations(labels, chains, expected, predicted):": 1
+      },
+      "apps/sequence_service/recognize.py": {
+        "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 1,
+        "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 1,
+        "def gap_parts(sequence, left, right):": 1,
+        "def read_chains(text, form, molecule_id='Molecule 1'):": 1
+      }
+    },
+    "ruff:SIM102": {
+      "apps/sequence_service/recognize.py": {
+        "if hinge_end < start and HINGE_CORE.match(observed, core_start) and sum(": 1,
+        "if hit is None and len(hits) >= 2 and hits[-2].kind == 'VL' and previous.kind == 'CH1':": 1,
+        "if hit.kind == 'VHH' and any(other.kind in {'CH1', 'CL'} and other.high_confidence": 1,
+        "if len(sequence) == len(ref) and sequence.startswith(('ERKC', 'ERKS')) and sequence[7] == sequence[10] == 'C':": 1
+      }
+    },
+    "ruff:SIM114": {
+      "apps/sequence_service/recognize.py": {
+        "if (flank_start >= left_end and len(observed) == len(prefix) and observed[-3:] == prefix[-3:]": 1
+      }
+    },
+    "ruff:SIM117": {
+      "apps/sequence_service/test_api.py": {
+        "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):": 1,
+        "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)):": 1,
+        "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database, 'missing-hmmscan-binary')):": 1,
+        "with mock.patch.object(api, 'local_scanner', side_effect=OSError('missing')):": 1
+      }
+    },
+    "ruff:SIM905": {
+      "apps/sequence_service/recognize.py": {
+        "KINDS = frozenset('VH VL VHH VA VB VG VD CH1 CH2 CH3 CH4 CL CA CB CG CD H L X'.split())": 1,
+        "VARIABLE = frozenset('VH VL VHH VA VB VG VD'.split())": 1
+      }
+    }
+  },
   "shared_rules": {
+    "preset:js-debugging": [
+      "banned:debugger",
+      "banned:empty-catch",
+      "banned:empty-catch-binding"
+    ],
+    "preset:js-explicit-any": [
+      "banned:as-any"
+    ],
     "preset:test-integrity": [
       "banned:describe.only",
       "banned:describe.skip",
       "banned:it.only",
       "banned:it.skip",
+      "banned:pytest.mark.skip",
+      "banned:pytest.mark.xfail",
       "banned:test.only",
       "banned:test.skip"
     ]

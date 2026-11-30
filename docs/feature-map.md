@@ -14,7 +14,7 @@
 
 - 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
-- 什么结果算通过：56 个库构型保持确定性渲染。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。浏览器检查 SVG、PNG 与单页 PDF 导出。
+- 什么结果算通过：56 个库构型保持确定性渲染。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。浏览器脚本检查 SVG、PNG 与单页 PDF 导出，并检查默认 IgG 切换 IgG1/IgG4 及撤销后的实际键线端点。通用 IgG 未选亚型时只显示域配对；模板键标为 `S–S ref.`，与声明键分开汇总。
 
 ## AbML 文本往返与诊断
 
@@ -28,13 +28,13 @@
 ## 批量预览及导出
 
 - 入口：工作台 **Batch**、`packages/core/src/abml-batch.ts`、`bin/multiab.mjs`。Web Worker 导入 CSV、TSV 或 XLSX 并渲染。Web 直接下载矢量 PDF，CLI 用 Chromium 生成报告。
-- `npm test -- packages/core/src/abml-batch.test.ts` 检查表格语法、诊断保留、输出编码和报告锚点。浏览器、CLI、PDF 和千行压测详见 [阶段 4](stage-4-acceptance.md)。
+- 验证命令：`test`、`engineering-review`。`node scripts/verify-batch-browser.mjs` 检查 CSV 和 PDF 中的工程提示，并解压 PDF 内容流核对 IgG1 上铰链和 IgG4 CH1 到 CL 的矢量端点。浏览器、CLI、PDF 和千行压测详见[阶段 4](stage-4-acceptance.md)。
 
 ## Editor 的抗体 Gallery 和序列导入
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。在序列弹窗逐链粘贴、上传 FASTA 或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 Web 地址和 `CHROMIUM_BIN`。
-- 什么结果算通过：四款抗体可浏览、加载，并下载与公开成熟链参考逐条一致的 FASTA。条目列出来源和末端加工状态。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
+- 什么结果算通过：Gallery 条目均可预览并载入 Editor。提供完整公开成熟链参考的条目可下载逐链一致的 FASTA。条目列出来源、覆盖范围及已知末端加工状态。Faricimab 同时保留带残基坐标的 CrossMab 注释。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
 
 ## Editor 逐链序列与下载
 
@@ -43,6 +43,22 @@
 - 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 保留域边界、来源和残基配色。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
 - 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器替换可变域、切换重链亚型，下载后逐链核对 FASTA 和 PDF。macOS 使用 Swift PDFKit 读回 PDF，Linux 使用 `pdftotext`。
 - 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。K447del 只移除所选链末端已定位的 Lys447，PDF 保留删除标注。另有 N297Q、P329G 和 IgG4 F234A/L235A。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
+
+## 可变区 Kabat / IMGT 编号声明
+
+- 入口：**Editor → Sequences → Edit variable numbering**。仅用于有唯一 ASEQ 的未拆分 VH、VL、VHH。输入来源与已知位置；编号标签保留插入码。省略的残基不推断编号，ASEQ 变化后旧映射停用。
+- 验证命令：`variable-numbering`。验证精确 ASEQ 关联、方案独立和物理链坐标；逐链浏览器验收覆盖编辑、撤销、项目 SVG 和 PDF。
+
+## IgG1 REM 参考识别
+
+- 入口：**Editor → Start from sequences**，使用启用了配套 EU 参考包的本机注释服务。满足位点组合才选用 Y14737，输出保留原始序列和 HMM 边界。
+- 验证命令：`rem-reference`。覆盖服务端参考选择和 TypeScript 读回，不把天然参考残基当成工程编辑。真实导入在 `scripts/verify-chain-downloads.mjs` 设置 `MULTIAB_REM_URL` 后运行。
+
+## 抗体工程提示
+
+- 入口：**Editor → Sequences → Engineering review**，以及序列 PDF、带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
+- 验证命令：`engineering-review`。浏览器运行 `scripts/verify-chain-downloads.mjs` 和 `scripts/verify-batch-browser.mjs`，检查面板、FASTA 和下载报告。
+- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链及已声明的 VH 家族解读。Protein L 使用可变域声明。显式选择的 dsFv 只核查成对的精确 Kabat 位点，不改残基、不添加连线。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
 
 ## 可变域与恒定域交界编辑
 
@@ -55,6 +71,8 @@
 - 入口：**Editor → Start from sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。
 
 ## CrossMab 上铰链与残基级二硫键
+
+普通 IgG1/IgG4 的轻重链连接、重链间键数、CrossMab 交换边界及 RF/VH3 的解读，见[抗体工程问答](antibody-engineering-qa.md)。拟实施的改动和验收顺序见[IgG1 / IgG4 专项开发计划](igg1-igg4-engineering-plan.md)。
 
 - 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、上铰链或 S–S 键。检查器可交换选中臂或录入带来源的边界。**Export SVG** 保存带版本的项目注释，将该 SVG 拖入画布可重开。
 - 验证命令：`crossmab-reference`。浏览器验收运行 `node scripts/verify-crossmab-browser.mjs`，需配置 `CHROMIUM_BIN`、本地 `MULTIAB_TEST_URL` 和启用 HMMER 的 `MULTIAB_CROSSMAB_URL`。

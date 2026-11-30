@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { assembleChains, crossMabDetails, HUMAN_SUBCLASSES, canEditJunction, getJunctionEdit, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass } from '@multiab/core';
+import { assembleChains, crossMabDetails, hasDsFvReview, HUMAN_SUBCLASSES, canEditJunction, getJunctionEdit, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, groupChainSequences, getDomainLightType, getDomainSubclass, formatEngineeringReview, reviewAntibodyEngineering } from '@multiab/core';
 import type { AbmlMolecule, ChainSequenceGroup, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { downloadBlob } from './export';
+import { numberingHeading, numberingLabels, VariableNumberingControls } from './variable-numbering-controls';
+import type { SaveVariableNumbering } from './variable-numbering-controls';
 import './chain-sequence-panel.css';
 
 type Segment = ReturnType<typeof assembleChains>[number]['segments'][number];
@@ -16,6 +18,8 @@ export interface ChainSequencePanelProps {
   selected?: { chain: number; index: number } | undefined;
   onSelect: (chain: number, index: number) => void;
   onReplaceVariable: (chain: number, index: number, aseq: string) => void;
+  onNumbering: (chain: number, index: number, input: Parameters<SaveVariableNumbering>[0]) => boolean;
+  onDsFvReview: (chain: number, index: number, enabled: boolean) => void;
   onJunctionEdit: (chain: number, constantIndex: number, edit: JunctionValue | null) => void;
   onSubclass: (chain: number, subclass: HumanSubclass | null) => void;
   onLightType: (chain: number, index: number, type: HumanLightType | null) => void;
@@ -50,11 +54,13 @@ function groupHeading(group: ChainSequenceGroup, index: number): string {
 }
 type Change = Segment['changes'][number];
 function changeLabel(c: Change, chain: Chain, segment: Segment) {
+  const position = chain.segments.slice(0, segment.domainIndex).reduce<number | null>((n, s) => n === null || s.length === null ? null : n + s.length, c.index + 1);
   if (c.eu !== null) {
     const signature = `${c.from}${c.eu}${c.to || 'del'}`;
-    return `${signature} (EU; ${palette[c.category].name}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''})`;
+    const reference = segment.eu?.reference;
+    const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
+    return `${signature} (EU; ${palette[c.category].name}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''}; ${domainName(segment)}; ${location}${reference ? `; ${reference.accession}${reference.version ? ` ${reference.version}` : ''}` : ''})`;
   }
-  const position = chain.segments.slice(0, segment.domainIndex).reduce<number | null>((n, s) => n === null || s.length === null ? null : n + s.length, c.index + 1);
   return `${c.junction ? 'Junction' : 'Domain'} ${c.from ? `substitution ${c.from} to ${c.to}` : `insertion of ${c.to}`} (${domainName(segment)} residue ${c.index + 1}; ${position === null ? 'chain position unresolved' : `chain position ${position}`}; ${c.origin})`;
 }
 /** Merge domain-local annotation boundaries without making a DOM node per residue. */
@@ -124,8 +130,10 @@ function JunctionControls({ chain, constant, neighbor, molecule, disabled, save,
   </fieldset>;
 }
 
-export function ChainSequencePanel({ molecule, annotations, view, onViewChange, selected, onSelect, onReplaceVariable, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
+export function ChainSequencePanel({ molecule, annotations, view, onViewChange, selected, onSelect, onReplaceVariable, onNumbering, onDsFvReview, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule), [molecule]);
+  const engineeringReview = useMemo(() => disabled ? [] : reviewAntibodyEngineering(molecule, annotations, chains), [disabled, molecule, annotations, chains]);
+  const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
     const warnings = new Map<string, string>();
     function compare(v: Segment | undefined, c: Segment | undefined, clChain: number, vlChain: number): void {
@@ -198,11 +206,15 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
         const selections = unique ? groups.map((group, index) => ({
           chain: group.representative, heading: groupHeading(group, index),
         })) : chains.map(chain => ({ chain, heading: chainHeading(chain) }));
-        const notes = unique ? [...legend, deltaKey, 'Domain annotations describe the first physical chain in each group.'] : [...legend, deltaKey];
+        const notes = [...legend, deltaKey, ...truncationWarnings];
+        if (unique) notes.push('Domain annotations describe the first physical chain in each group.');
+        if (engineeringReview.length) notes.push('Engineering review', ...engineeringReview.map(formatEngineeringReview));
         downloadBlob(chainSequencePdf(selections.map(({ chain: c, heading }) => ({ heading, domains: c.segments.map(s => ({
           heading: `${domainName(s)} / ${s.length} aa`, source: `${originName[s.origin]}: ${s.source}`,
           regions: s.regions.map(r => `${r.name} ${r.start + 1}-${r.end}`).join('; '),
-          notes: [...s.mutationWarnings, ...s.changes.map(change => changeLabel(change,c,s)), lightWarnings.get(`${c.chainIndex}:${s.domainIndex}`)].filter((note): note is string => !!note),
+          notes: [...s.mutationWarnings, ...s.changes.map(change => changeLabel(change,c,s)), lightWarnings.get(`${c.chainIndex}:${s.domainIndex}`),
+            ...s.variableNumbering?.warnings ?? [], ...s.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
+          ].filter((note): note is string => !!note),
           runs: pieces(s).flatMap(p => p.runs.map(run => ({ text: run.text,
             color: run.change ? palette[run.change.category].light : p.name.startsWith('CDR') ? '#8a4800' : '#243744', bold: Boolean(run.change) }))),
         })) })), notes, Object.values(palette).map(p => ({ text: p.name, color: p.light }))), 'multiab-chains.pdf');
@@ -219,6 +231,12 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
     {!chains.length && <p>Add a chain to see its sequence.</p>}
     {disabled && <p className="cs-warning">Fix the AbML draft to edit or export these sequences.</p>}
     {!!unresolved.length && <p className="cs-warning">Export blocked: unresolved length or sequence for {unresolved.join('; ')}. Choose the relevant subclass or light type, supply an ASEQ, or resolve the domain’s LENGTH.</p>}
+    {truncationWarnings.map(message => <p className="cs-warning" key={message}>{message}</p>)}
+    {!!engineeringReview.length && <details className="cs-legend"><summary>Engineering review ({engineeringReview.length})</summary>
+      <ul>{engineeringReview.map(({ code, message, sourceUrl }, index) => <li key={`${code}:${index}`}>
+        <strong>{code}</strong> · {message}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">Source</a></>}
+      </li>)}</ul>
+    </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
     {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}
     {unique && groups.map((group, index) => {
@@ -259,8 +277,19 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
               {!!s.changes.length && <p className="cs-mutation-notes">{s.changes.map(change => changeLabel(change,c,s)).join(' · ')}</p>}
               {warning && <p className="cs-warning" role="status">{warning}</p>}
               {s.mutationWarnings.map((msg,i) => <p key={i} className="cs-warning">{msg}</p>)}
+              {s.variableNumbering?.warnings.map((message, index) => <p key={index} className="cs-warning">{message}</p>)}
+              {s.variableNumbering?.maps.map(map => <details className="cs-junction cs-numbering" key={map.scheme}>
+                <summary>{numberingHeading(map)}</summary>
+                <ul>{numberingLabels(map).map(label => <li key={label}>{label}</li>)}</ul>
+              </details>)}
               {active && variable(s) && s.domain.split !== undefined && <p className="cs-missing">Split parts share one ASEQ. Edit the full record in the inspector.</p>}
               {active && variable(s) && s.domain.split === undefined && <Replacement key={`${s.origin}:${s.sequence ?? ''}`} segment={s} disabled={disabled} save={value => onReplaceVariable(c.chainIndex, s.domainIndex, value)} />}
+              {active && variable(s) && s.domain.split === undefined && (s.origin === 'aseq' || s.variableNumbering) &&
+                <VariableNumberingControls key={`${c.chainIndex}:${s.domainIndex}:${s.origin}:${s.sequence ?? ''}`} maps={s.variableNumbering?.maps ?? []}
+                  disabled={disabled} save={input => onNumbering(c.chainIndex, s.domainIndex, input)} />}
+              {active && s.domain.type === 'VH' && s.domain.split === undefined && <label className="cs-light-type"><input
+                type="checkbox" checked={hasDsFvReview(s.domain)} disabled={disabled}
+                onChange={e => onDsFvReview(c.chainIndex, s.domainIndex, e.target.checked)} />Review dsFv Kabat VH44 / VL100</label>}
               {target && isConstant(target) && (isVariableNeighbor(neighbor) || getJunctionEdit(target.domain)) &&
                 <JunctionControls key={`${target.domainIndex}:${JSON.stringify(getJunctionEdit(target.domain))}`} chain={c} constant={target} neighbor={neighbor} molecule={molecule}
                   disabled={disabled} save={value => onJunctionEdit(c.chainIndex, target.domainIndex, value)}

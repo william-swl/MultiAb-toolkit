@@ -7,18 +7,37 @@ import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint, verifySequenceHttp } from './verify-sequence-http.mjs';
 
 const galleryReferences = {
-  Dupilumab: [451, 219, 'd88360969aa77d542c3fc86742ba5dee093a44ea27f556397cc5c35f6b32996b', 'a511572151a3a734b63ef5339a44784b3aeb851f74fedc717adb0f2a2118788e'],
-  Abdakibart: [447, 214, '46811583f30f1e1ba7349666e8eb00157938825d6e8ffd0f66362bdef91dcbe7', '130687f9f8106b395c1c6d429d60926d7e657a9c8e7c1f6e29d94c56f1a30e84'],
-  Bimekizumab: [455, 214, '0e32e7d68e45fd53fd6f5948a12b372db137502489aa0e85bb7bbf1d58b95e15', '665b952cc11253d8c07da14b14bd26a8caf4287c02456bf25054bc64b1758c44'],
-  Sonelokimab: [378, null, '16a033cf6d4e359f7cc758ce2f3edc02fa561b5e961513d212e52f8471ef133a', null],
-};
-
-const faricimabReference = [
+  Dupilumab: symmetric(451, 219, 'd88360969aa77d542c3fc86742ba5dee093a44ea27f556397cc5c35f6b32996b', 'a511572151a3a734b63ef5339a44784b3aeb851f74fedc717adb0f2a2118788e'),
+  Abdakibart: symmetric(447, 214, '46811583f30f1e1ba7349666e8eb00157938825d6e8ffd0f66362bdef91dcbe7', '130687f9f8106b395c1c6d429d60926d7e657a9c8e7c1f6e29d94c56f1a30e84'),
+  Bimekizumab: symmetric(455, 214, '0e32e7d68e45fd53fd6f5948a12b372db137502489aa0e85bb7bbf1d58b95e15', '665b952cc11253d8c07da14b14bd26a8caf4287c02456bf25054bc64b1758c44'),
+  Sonelokimab: [[378, '16a033cf6d4e359f7cc758ce2f3edc02fa561b5e961513d212e52f8471ef133a']],
+  Faricimab: [
     [453, 'ba1e9db8bc9a51495f65a3d7370ae7402e8f03a177f7aa8f81736485ceade74a'],
     [214, 'c677851d063181e81c434540e4850c453c5d7adee338fff8262aee500f6a88ab'],
     [463, 'e19cf09b4a1e3ee33bf0d47c5cdd579d4303a8a6864b685462f955fabb0d153a'],
     [213, '357effe3fb142c267cfeadabb12ce43dfe44c790bc20b65ba16eba0da0570c3e'],
-  ];
+  ],
+  Glofitamab: [
+    [674, 'b030fd2a6f6a90ee20f6e1a3fe3a21f40a54401d9fe2afb8b17c71fd28f98f6f'],
+    [449, '036dc8033adaacd3d108f7ec640381ee6b4ad19cdc2142627a9b85269bc9922b'],
+    [219, '2d75775aee4d3c816fab48b0697c6047479b79cd3418cf93fd40c9ab266e00d3'],
+    [219, '2d75775aee4d3c816fab48b0697c6047479b79cd3418cf93fd40c9ab266e00d3'],
+    [232, 'a53764aae5e8c7f7f15d5df75387f753088fdfcef8945e2f09aa1c883cbf4116'],
+  ],
+  Ivonescimab: [
+    [719, 'f604418059c35af13b9cd227c4130067d2d17b60fa8690d5bc7cd196e94f06c2'],
+    [719, 'f604418059c35af13b9cd227c4130067d2d17b60fa8690d5bc7cd196e94f06c2'],
+    [214, 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'],
+    [214, 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'],
+  ],
+  Pumitamig: symmetric(578, 214, 'df5aae190be4be2ceb5818b5c38b82625975086e1b990c597a33dab97fe50ff7', 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'),
+  CVL006: null,
+};
+
+function symmetric(heavyLength, lightLength, heavyHash, lightHash) {
+  const arm = [[heavyLength, heavyHash], [lightLength, lightHash]];
+  return [...arm, ...arm];
+}
 
 const response = { molecules: [{
   id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;',
@@ -62,7 +81,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await evaluate(`document.querySelector('[data-tab=library]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));`);
   await until(() => evaluate(`document.activeElement?.dataset.tab === 'gallery' && document.activeElement.getAttribute('aria-selected') === 'true'`), 'gallery keyboard navigation');
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
-  for (const name of ['Dupilumab', 'Abdakibart', 'Bimekizumab', 'Sonelokimab']) {
+  for (const [name, reference] of Object.entries(galleryReferences)) {
     await button(name);
     await until(() => evaluate(`(() => {
       const image = document.querySelector('.gallery-detail img');
@@ -70,24 +89,32 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     })()`), `${name} preview`);
     assert.equal(await source(), original);
     assert.ok(await evaluate(`document.querySelector('.gallery-detail a[href^="https:"]')?.href`));
+    if (!reference) assert.match(await evaluate(`document.querySelector('.gallery-detail').textContent`), /Published topology only: 0 of 4/);
     await button('Open in Editor');
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await source(), original);
+    if (name === 'Faricimab') {
+      assert.equal(await evaluate(`Boolean(document.querySelector('.diagram [data-bond][aria-label*="Cys213"][aria-label*="Cys236"]'))`), true);
+    }
     await button('Sequences');
-    await button('Download FASTA');
-    const path = join(directory, 'multiab-chains.fasta');
-    const downloaded = await until(() => readFile(path, 'utf8').catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-      return false;
-    }), `${name} FASTA`);
-    assert.doesNotMatch(downloaded, /TEMPLATE|^[A-Z]*X/m);
-    const chains = downloaded.trim().split(/^>.*\n/gm).slice(1).map(sequence => sequence.replace(/\s/g, ''));
-    const displayed = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
-    assert.deepEqual(chains, displayed);
-    const [hcLength, lcLength, hcHash, lcHash] = galleryReferences[name];
-    assert.deepEqual(chains.map(sequence => sequence.length), lcLength ? [hcLength, lcLength, hcLength, lcLength] : [hcLength]);
-    assert.deepEqual(chains.map(sequence => createHash('sha256').update(sequence).digest('hex')), lcHash ? [hcHash, lcHash, hcHash, lcHash] : [hcHash]);
-    await unlink(path);
+    if (reference) {
+      await button('Download FASTA');
+      const path = join(directory, 'multiab-chains.fasta');
+      const downloaded = await until(() => readFile(path, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return false;
+      }), `${name} FASTA`);
+      assert.doesNotMatch(downloaded, /TEMPLATE|^[A-Z]*X/m);
+      const chains = downloaded.trim().split(/^>.*\n/gm).slice(1).map(sequence => sequence.replace(/\s/g, ''));
+      const displayed = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
+      assert.deepEqual(chains, displayed);
+      assert.deepEqual(chains.map(sequence => [sequence.length, createHash('sha256').update(sequence).digest('hex')]), reference);
+      await unlink(path);
+    } else {
+      assert.doesNotMatch(await source(), /ASEQ\(/);
+      assert.equal(await evaluate(`[...document.querySelectorAll('.cs-toolbar button')].find(button => button.textContent === 'Download FASTA')?.disabled`), true);
+      assert.match(await evaluate(`document.querySelector('.cs-warning').textContent`), /Export blocked: unresolved length or sequence/);
+    }
     await button('Sequences');
     await button('Undo');
     assert.equal(await source(), original);
@@ -157,7 +184,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     sequence: row.querySelector('textarea').value,
   }))`);
   assert.deepEqual(exampleChains.map(({ name }) => name), ['VEGF-HC', 'VEGF-LC', 'ANG2-HC', 'ANG2-LC']);
-  assert.deepEqual(exampleChains.map(({ sequence }) => [sequence.length, createHash('sha256').update(sequence).digest('hex')]), faricimabReference);
+  assert.deepEqual(exampleChains.map(({ sequence }) => [sequence.length, createHash('sha256').update(sequence).digest('hex')]), galleryReferences.Faricimab);
   assert.equal(await source(), original);
   assert.equal(await evaluate('window.annotationCalls.length'), calls.length);
   await button('Annotate sequences');
@@ -185,5 +212,5 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.match(await source(), /ASEQ\(1\)=ACDE;\s+ASEQ\(2\)=FGHI;/);
     console.log('Sequence HTTP acceptance passed with FastAPI/HMMER and synthetic data.');
   }
-  console.log('Editor acceptance passed: four Gallery entries, chain input and FASTA parity, failed requests preserve the document, and undo restores it.');
+  console.log('Editor acceptance passed: Gallery entries, chain input and FASTA parity, failed requests preserve the document, and undo restores it.');
 });

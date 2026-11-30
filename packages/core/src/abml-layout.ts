@@ -1,5 +1,6 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { visibleAbmlComments } from './abml-presets.js';
+import { referenceDisulfides } from './reference-disulfides.js';
 
 export interface DiagramBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'tcr' | 'fusion' | 'other';
@@ -11,7 +12,7 @@ export interface DiagramNode extends DiagramBox {
   readonly domain: AbmlDomain;
 }
 export function domainAnchor(node: DiagramBox, edge: 'start' | 'end' | 'upper-hinge' | 'cys'): readonly [number, number] {
-  const offset = { start: 0, end: node.height, 'upper-hinge': node.height + 16, cys: node.height + 16 };
+  const offset = { start: 0, end: node.height, 'upper-hinge': node.height + 11, cys: node.height + 11 };
   return [node.x + node.width / 2, node.y + offset[edge]];
 }
 
@@ -20,6 +21,8 @@ export interface DiagramEdge {
   readonly to: string;
   readonly kind: 'backbone' | 'interaction';
   readonly disulfides: number;
+  readonly reference?: true | 'Cys220' | 'Cys131';
+  readonly lightSite?: { readonly position: number; readonly length: number };
 }
 export interface DiagramLabel extends DiagramBox {
   readonly node: string;
@@ -34,8 +37,8 @@ export interface DiagramLayout {
   readonly labels: readonly DiagramLabel[];
 }
 
-const LANE = 114;
-const ROW = 58;
+const LANE = 94;
+const ROW = 48;
 const PAD = 24;
 const tcr = new Set(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
 
@@ -53,10 +56,10 @@ function roleOf(domains: readonly AbmlDomain[]): ChainRole {
 
 function dimensions(domain: AbmlDomain): readonly [number, number] {
   const length = Number(domain.commentGroups.flat().find(({ key }) => key === 'LENGTH')?.value.trim());
-  if (domain.type === 'L') return [24, Number.isFinite(length) ? Math.min(46, 16 + Math.max(0, length)) : 22];
-  if (domain.type === 'H') return [32, 18];
+  if (domain.type === 'L') return [22, Number.isFinite(length) ? Math.min(34, 14 + Math.max(0, length)) : 16];
+  if (domain.type === 'H') return [30, 16];
   if (domain.type === 'C') return [36, 28];
-  return [domain.type === 'X' ? 82 : 72, domain.split === undefined ? 34 : 26];
+  return [domain.type === 'X' ? 86 : 78, domain.split === undefined ? 34 : 26];
 }
 
 function wrap(value: string): string[] {
@@ -142,6 +145,13 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       }
     });
   }
+  for (const { heavy, other, count, fabSite, lightSite } of referenceDisulfides(molecule)) {
+    const from = nodeIds.get(heavy)?.key;
+    const to = nodeIds.get(other)?.key;
+    if (from && to) interactions.set([from, to].sort().join(':'), {
+      from, to, kind: 'interaction', disulfides: count, reference: fabSite ?? true, ...(lightSite ? { lightSite } : {}),
+    });
+  }
   edges.push(...interactions.values());
 
   const fc = chains.filter(({ role }) => role === 'fc');
@@ -168,13 +178,14 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
         const side = i === first.i ? 0 : 1;
         const offset = fcIndices[side] ?? 0;
         row = fcRow + j - offset;
-        const arm = Math.min(96, Math.max(0, offset - j - 1) * 32);
-        cx = side === 0 ? -48 - arm : 48 + arm;
+        const arm = Math.min(54, Math.max(0, offset - j - 1) * 18);
+        cx = side === 0 ? -46 - arm : 46 + arm;
       } else if (useFc && role === 'light') {
         const side = lightSides.get(i) ?? 0;
         const level = Math.max(0, fcRow - 3);
         row = level + j;
-        cx = (side === 0 ? -1 : 1) * 244;
+        const arm = Math.min(54, Math.max(0, fcRow - row - 1) * 18);
+        cx = (side === 0 ? -1 : 1) * (138 + arm);
       }
       const [width, height] = dimensions(domain);
       nodes.push({ key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, y: row * ROW - height / 2, width, height });

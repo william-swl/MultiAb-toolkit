@@ -1,4 +1,4 @@
-name: Code Engine
+name: vibe-engine
 
 on:
   pull_request:
@@ -24,21 +24,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Download fixed Code Engine source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          asset=$(cut -d ' ' -f 3 .engine/source.sha256)
-          gh release download code-engine-0.9.0 --repo "$GITHUB_REPOSITORY" \
-            --pattern "$asset" --dir "$RUNNER_TEMP"
-          (cd "$RUNNER_TEMP" && sha256sum --check "$GITHUB_WORKSPACE/.engine/source.sha256")
-      - name: Install Code Engine
-        run: |
-          asset=$(cut -d ' ' -f 3 .engine/source.sha256)
-          engine_venv="$RUNNER_TEMP/multiab-engine-venv"
-          python -m venv "$engine_venv"
-          "$engine_venv/bin/python" -m pip install --constraint .engine/constraints.txt "$RUNNER_TEMP/$asset"
-          printf '%s\n' "$engine_venv/bin" >> "$GITHUB_PATH"
+      - name: Install vibe-engine
+        run: pip install --constraint .engine/constraints.txt -- vibe-engine==0.2.0
       - name: Install Node dependencies
         run: |
           npm install --global npm@11.18.0
@@ -49,8 +36,8 @@ jobs:
           sudo apt-get install --yes hmmer poppler-utils
           python -m venv "$RUNNER_TEMP/multiab-sequence"
           "$RUNNER_TEMP/multiab-sequence/bin/python" -m pip install -r apps/sequence_service/requirements.txt
-      - run: code-engine doctor
-      - run: code-engine check --gate ci
+      - run: vibe-engine doctor
+      - run: vibe-engine check --gate ci
         env:
           PYTHON_BIN: ${{ runner.temp }}/multiab-sequence/bin/python
       - name: Verify AbML paper supplement
@@ -78,10 +65,12 @@ jobs:
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$MULTIAB_TEST_URL" > /dev/null
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8001/healthz
           node scripts/verify-editor-browser.mjs
+          node scripts/verify-editor-import-browser.mjs
+          node scripts/verify-chain-downloads.mjs
           node scripts/verify-batch-browser.mjs
           python3 scripts/verify-batch-pdf.py "$MULTIAB_TEST_PDF"
       - name: Guard PR baseline
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: code-engine guard --base "refs/remotes/origin/$BASE_REF"
+        run: vibe-engine guard --base "refs/remotes/origin/$BASE_REF"

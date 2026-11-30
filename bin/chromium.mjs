@@ -56,8 +56,7 @@ async function readPageTarget(port, signal) {
   if (!Array.isArray(targets)) throw new Error('Chromium returned an invalid debug target list.');
   const target = targets.find((entry) => entry?.type === 'page' && entry.url === 'about:blank');
   if (!target) return undefined;
-  let url;
-  try { url = new URL(target.webSocketDebuggerUrl); } catch { /* reported below */ }
+  const url = URL.parse(target.webSocketDebuggerUrl);
   if (!url || url.origin !== `ws://127.0.0.1:${port}` || url.username || url.password || url.search || url.hash
       || !/^\/devtools\/page\/[^/]+$/.test(url.pathname)) {
     throw new Error('Chromium returned an invalid page debugger URL.');

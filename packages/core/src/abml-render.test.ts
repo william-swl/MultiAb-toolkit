@@ -1,5 +1,75 @@
 import { expect, test } from 'vitest';
-import { ABML_LIBRARY, checkDiagramGeometry, layoutAbml, parseAbml, renderAbmlSvg, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
+
+const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
+
+function referenceFabLine(svg: string, heavy: string, light: string): number[] | undefined {
+  return svg.match(new RegExp(`<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"[^>]*data-reference-fab="${heavy}:${light}"`))?.slice(1).map(Number);
+}
+
+test.each([
+  ['IgG1', 'c0d2', 'Cys220', 4], ['IgG4', 'c0d1', 'Cys131', 17],
+] as const)('places both %s reference Fab bond lines on the actual glyphed domains', (subclass, heavyKey, cys, offset) => {
+  const initial = parseAbml(defaultIgG).molecule;
+  // The generic template describes interactions, not an observed bond map.
+  const first = reviewFcSubclass(initial, 0, subclass).molecule;
+  const firstSvg = renderAbmlSvg(first);
+  expect(firstSvg).toContain(cys);
+  expect(firstSvg.match(/data-reference-fab=/g)).toHaveLength(1);
+  expect(summarizeAbml(initial)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 0 });
+  expect(summarizeAbml(first)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 1 });
+  const both = parseAbml(serializeAbml(reviewFcSubclass(first, 2, subclass).molecule)).molecule;
+  expect(summarizeAbml(both)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 4 });
+  const layout = layoutAbml(both);
+  const svg = renderAbmlSvg(both, { layout });
+  for (const [hc, lc] of [[heavyKey, 'c1d1'], [heavyKey.replace('c0', 'c2'), 'c3d1']] as const) {
+    const a = layout.nodes.find(({ key }) => key === hc)!;
+    const b = layout.nodes.find(({ key }) => key === lc)!;
+    // Independent checks use diagram boxes and the glyph's intended attachment region.
+    expect(referenceFabLine(svg, hc!, lc!)).toEqual([a.x + a.width / 2, a.y + offset, b.x + b.width / 2, b.y + b.height - 4]);
+  }
+});
+
+test('manually declared Fab bonds survive a conflicting subclass change, without a second reference bond', () => {
+  const source = defaultIgG.replace('CL(7:2)', 'CL(7:2){1}');
+  const { molecule } = reviewFcSubclass(parseAbml(source).molecule, 0, 'IgG1');
+  expect(serializeAbml(molecule)).toContain('CL(7:2){1}');
+  expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
+  expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 1, referenceDisulfideCount: 0 });
+  expect(fabSubclassBondWarnings(molecule, 0)).toEqual([expect.stringContaining('conventional IgG1 reference')]);
+});
+
+test('keeps default auto-pair noncovalent and does not project a reference onto supplied constants', () => {
+  const generic = autoPairAbml(parseAbml('CH1(1)-H(2)|CL(3)|H(4)').molecule);
+  expect(serializeAbml(generic)).toBe('CH1(1:3)-H(2:4)|CL(3:1)|H(4:2)');
+  const selected = reviewFcSubclass(parseAbml(`${defaultIgG}\nASEQ(3)=EPKSADK;`).molecule, 0, 'IgG1').molecule;
+  expect(renderAbmlSvg(selected)).not.toContain('data-reference-fab');
+});
+
+test.each(['IgG1', 'IgG1 REM'] as const)('reviews %s Fab truncation without projecting a bond on supplied chains', subclass => {
+  const ch1 = HEAVY_REFERENCES[subclass].CH1.sequence;
+  for (const [tail, retained] of [['', false], ['EPKS', false], ['EPKSC', true]] as const) {
+    const source = `VH(1)-CH1(2:4)[NOTE:@MultiAb:subclass=${subclass}]${tail ? '-H(5)' : ''}|VL(3)-CL(4:2)\nASEQ(2)=${ch1};${tail ? `ASEQ(5)=${tail};` : ''}`;
+    const { molecule } = parseAbml(source);
+    expect(fabTruncationWarnings(molecule, 0)).toEqual([expect.stringContaining(retained ? 'retains EU Cys220' : 'ends before the conventional EU Cys220')]);
+    expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 0 });
+    expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
+  }
+});
+
+test.each([
+  ['IgG1', 'kappa', 107], ['IgG1', 'lambda', 105], ['IgG4', 'kappa', 107], ['IgG4', 'lambda', 105],
+] as const)('places the %s template bond on the %s CL reference site', (subclass, light, site) => {
+  const source = defaultIgG.replace('CL(7:2)', `CL(7:2)[NOTE:@MultiAb:lightType=${light}]`);
+  const { molecule } = reviewFcSubclass(parseAbml(source).molecule, 0, subclass);
+  const layout = layoutAbml(molecule);
+  const cl = layout.nodes.find(node => node.key === 'c1d1')!;
+  const expectedOffset = light === 'lambda' ? 104 / 105 * (cl.height - 8) : cl.height - 8;
+  const svg = renderAbmlSvg(molecule, { layout });
+  const line = referenceFabLine(svg, subclass === 'IgG4' ? 'c0d1' : 'c0d2', 'c1d1');
+  expect(svg).toContain(`CL Cys at domain position ${site}`);
+  expect(line?.[3]).toBeCloseTo(cl.y + 4 + expectedOffset);
+});
 
 test('ships 56 distinct construction strings', () => {
   expect(ABML_LIBRARY).toHaveLength(56);

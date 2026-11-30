@@ -1,9 +1,9 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { applyJunctionEdit, getJunctionEdit } from './junction-sequence.js';
+import { getJunctionEdit, resetJunctionEdit } from './junction-annotations.js';
 import { adjustAbmlLength, newAbmlComment } from './abml-edit.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
-import { getDomainSubclass, setDomainSubclass } from './chain-sequences.js';
-import { HEAVY_REFERENCES, HUMAN_SUBCLASSES } from './sequence-references.js';
+import { getDomainSubclass, setDomainSubclass } from './sequence-metadata.js';
+import { HEAVY_REFERENCES, HUMAN_SUBCLASSES, referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
 export type FcCategory = 'disulfide' | 'fcrn' | 'effector' | 'other';
@@ -29,14 +29,9 @@ const rules = [rule('YTE','CH2','fcrn','M252Y','S254T','T256E'), rule('LS','CH3'
   rule('FALA','CH2','effector','F234A','L235A'), rule('K447del','CH3','other','K447del'), rule('RF','CH3','other','H435R','Y436F'),
   rule('KIH-knob','CH3','other','T366W'), rule('KIH-hole','CH3','other','T366S','L368A','Y407V'), rule('S228P','H','disulfide','S228P')];
 type Rule = typeof rules[number];
-const hinge4 = [216,217,218,219,220,224,225,226,227,228,229,230,231];
-function euAt(kind:Kind, sc:HumanSubclass, i:number) {
-  if (kind === 'H') return sc === 'IgG4' ? hinge4[i]! : 216+i;
-  return (kind === 'CH2' ? 232 : sc === 'IgG4' ? 341 : 342)+i;
-}
 function coordinates(r:Rule, sc:HumanSubclass) {
   const ref = HEAVY_REFERENCES[sc][r.kind].sequence;
-  const positions = Array.from(ref, (_,i) => euAt(r.kind,sc,i));
+  const positions = Array.from(ref, (_,i) => referenceEuPosition(sc, r.kind, i));
   const indexes = r.sites.map(s => positions.indexOf(s.eu));
   return indexes.every((i,j) => ref[i] === r.sites[j]!.from && (r.sites[j]!.to !== '' || i === ref.length - 1)) ? indexes : null;
 }
@@ -105,7 +100,7 @@ export function inspectFcSequence(d:AbmlDomain, sequence:string, supplied:boolea
   }
   chars.forEach((to,index)=>{const from=ref[index]!; if(from===to) return;
     const r=applied.get(index)??observed.get(index);
-    result.changes.push({index,eu:euAt(kind,sc,index),from,to,category:r?.category??'other',presetId:r?.id??null,origin:applied.has(index)?'engineered':'observed'});
+    result.changes.push({index,eu:referenceEuPosition(sc, kind, index) ?? null,from,to,category:r?.category??'other',presetId:r?.id??null,origin:applied.has(index)?'engineered':'observed'});
   });
   if (applied.get(ref.length - 1)?.id === 'K447del' && supplied) {
     result.changes.push({index:ref.length - 1,eu:447,from:'K',to:'',category:'other',presetId:'K447del',origin:'engineered'});
@@ -183,7 +178,7 @@ export function reviewFcSubclass(molecule:AbmlMolecule,chainIndex:number,subclas
     if((!isFc(original.type) && original.type!=='CH1') || getDomainSubclass(original)===subclass) continue;
     if(original.type==='CH1' && getJunctionEdit(original) && !m.sequences.some(s=>s.kind==='ASEQ' && s.id===original.id)) {
       conflicts.push(`Junction on CH1 (${i+1}) uses the previous subclass reference`);
-      m=applyJunctionEdit(m,chainIndex,i,null);
+      m=resetJunctionEdit(m,chainIndex,i,original);
     }
     const {list,invalid}=marks(original); if(invalid) throw Error('Resolve malformed Fc edit metadata before changing subclass');
     const keep:Rule[]=[];

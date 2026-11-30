@@ -17,7 +17,7 @@ function App() {
   function onToggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
-    try { localStorage.setItem(THEME_KEY, next); } catch { /* Storage can be unavailable. */ }
+    try { localStorage.setItem(THEME_KEY, next); } catch { console.warn('Could not save the theme preference.'); }
   }
   const [view, setView] = useState<'editor' | 'batch'>('editor');
   const [hasBatch, setHasBatch] = useState(false);

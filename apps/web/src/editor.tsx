@@ -4,7 +4,7 @@ import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, HUMAN_SUBCLASSES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
   annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment,
-  numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  fabSubclassBondWarnings, setVariableNumbering, setDsFvReview, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, CrossMabDetails, DiagramNode, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, loadHistory, pinLayout, readSvgMetadata, record, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
@@ -168,7 +168,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const bondPair = fromId === undefined || toId === undefined ? undefined : disulfideKey(fromId, toId);
   const referenceBond = bondPair !== undefined && activeArm && disulfideKey(activeArm.arm.ch1, activeArm.arm.cl) === bondPair
     ? activeArm.arm.bond : undefined;
-  const declaredBond = frame.edges.some(({ from, to, kind, disulfides }) => kind === 'interaction' && disulfides > 0
+  const declaredBond = frame.edges.some(({ from, to, kind, disulfides, reference }) => kind === 'interaction' && disulfides > 0 && !reference
     && ((from === active?.key && to === bondTarget?.key) || (from === bondTarget?.key && to === active?.key)));
   const bondStatus = referenceBond === 'designed' || (bondPair !== undefined && designedDisulfides(displayModel, annotations)
     .some(({ from, to }) => disulfideKey(from, to) === bondPair)) ? 'Proposed' : referenceBond === 'annotated' ? 'Annotated' : declaredBond ? 'Declared in AbML' : '';
@@ -221,21 +221,28 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
 
   function exchangeArm(details: CrossMabDetails): void {
     const next = exchangeCrossMabArm(text, details);
-    const changed: StructureAnnotations = { ...annotations, version: 1, arms: (annotations?.arms ?? []).map((arm) => arm === details.arm && arm.bond !== 'removed' ? { ...arm, bond: 'designed' } : arm) };
+    if (next === text) return;
+    const changed: StructureAnnotations = { ...annotations, version: 1, arms: (annotations?.arms ?? []).map((arm) =>
+      arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'designed' } : arm) };
     commitText(next, true, false, changed);
     select(`c${details.cl.chain}d${details.cl.index}`);
-    setNotice(details.crossed ? 'Restored the conventional arrangement on the selected arm.' : 'Exchanged CH1 and its upper hinge with CL on the selected arm.');
+    setNotice(details.crossed ? 'Restored the conventional arrangement on the selected arm.'
+      : details.arm.upper ? 'Exchanged CH1 and its upper hinge with CL on the selected arm.' : 'Exchanged CH1 and CL on the selected arm.');
   }
 
-  function annotateArm(upper: string, source: string): boolean {
+  function annotateArm(upper: string | null, source: string, options: Parameters<typeof annotateCrossMabArm>[4]): boolean {
     if (!canEdit || active?.domain.id === undefined) return false;
     try {
-      const { molecule, arm } = annotateCrossMabArm(current.molecule, active.domain.id, upper, source);
+      const { molecule, arm } = annotateCrossMabArm(current.molecule, active.domain.id, upper, source, options);
+      const prior = (annotations?.arms ?? []).find(other => other.ch1 === arm.ch1 && other.cl === arm.cl && other.hinge === arm.hinge);
+      const priorCh1 = prior?.endpoints?.ch1 ?? prior?.ch1Sequence.length;
+      const sameSite = prior?.ch1Sequence === arm.ch1Sequence && (arm.endpoints?.ch1 ?? arm.ch1Sequence.length) === priorCh1;
+      const updated = sameSite && prior?.eu !== undefined ? { ...arm, eu: prior.eu } : arm;
       const others = (annotations?.arms ?? []).filter((other) => other.ch1 !== arm.ch1 && other.cl !== arm.cl && other.hinge !== arm.hinge);
       const key = disulfideKey(arm.ch1, arm.cl);
-      const designs = annotations?.designedDisulfides?.filter(({ from, to }) => disulfideKey(from, to) !== key);
-      commitText(serializeAbml(molecule), true, false, { version: 1, arms: [...others, arm], ...(designs?.length ? { designedDisulfides: designs } : {}) });
-      setNotice('Saved the upper-hinge and disulfide annotation.');
+      const designs = annotations?.designedDisulfides?.filter(({ from, to }) => arm.bond !== 'annotated' || disulfideKey(from, to) !== key);
+      commitText(serializeAbml(molecule), true, false, { version: 1, arms: [...others, updated], ...(designs?.length ? { designedDisulfides: designs } : {}) });
+      setNotice('Saved the Fab annotation.');
       return true;
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not record this annotation.');
@@ -337,7 +344,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     try {
       const review = reviewFcSubclass(current.molecule, chain, subclass);
       if (review.conflicts.length && !window.confirm(`Chain ${chain + 1}: changing subclass to ${subclass ?? 'unspecified'} conflicts with these managed edits:\n\n${review.conflicts.join('\n')}\n\nRemove the conflicting edits and change subclass? Cancel to keep this chain unchanged.`)) return;
-      edit(() => review.molecule);
+      const warnings = fabSubclassBondWarnings(review.molecule, chain);
+      if (edit(() => review.molecule) && warnings.length) setNotice(warnings.join(' '));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not change subclass.'); }
   }
 
@@ -351,8 +359,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
       // The curated upper-hinge suffix stays put; chain coordinates are recomputed from ASEQ.
       const updated = annotations && { ...annotations, arms: annotations.arms.map(arm => {
         if (!aseq || (arm.ch1 !== id && arm.cl !== id)) return arm;
-        return { ...arm, ...(arm.ch1 === id ? { ch1Sequence: aseq } : { clSequence: aseq }),
-          bond: arm.bond === 'annotated' ? 'designed' as const : arm.bond };
+        const updatedCh1 = arm.ch1 === id;
+        const endpoints = arm.endpoints && (updatedCh1
+          ? { ...arm.endpoints, ch1: arm.endpoints.ch1 + aseq.length - arm.ch1Sequence.length }
+          : { ...arm.endpoints, cl: arm.endpoints.cl + aseq.length - arm.clSequence.length });
+        return { ...arm, ...(updatedCh1 ? { ch1Sequence: aseq } : { clSequence: aseq }),
+          ...(endpoints ? { endpoints } : {}), bond: arm.bond === 'annotated' ? 'designed' as const : arm.bond };
       }) };
       const reviewed = updated && { ...updated, arms: updated.arms.filter(arm => readStructureAnnotations({ version: 1, arms: [arm] })) };
       const valid = validatedStructureAnnotations(next, reviewed);
@@ -769,6 +781,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
           <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} selected={active} disabled={!canEdit}
             onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
             onSubclass={setChainSubclass} onLightType={setLightType}
+            onDsFvReview={(chain, index, enabled) => edit(molecule => updateAbmlDomains(molecule,
+              (domain, at) => at.chain === chain && at.index === index ? setDsFvReview(domain, enabled) : domain))}
+            onNumbering={(chain, index, input) => {
+              if (!canEdit) return false;
+              const numbered = setVariableNumbering(current.molecule, { chain, index }, input);
+              return edit(() => numbered);
+            }}
             onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>
         </section>}
         <div className="dock" aria-label="Add domains">
@@ -869,6 +888,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
                   <div><dt>Binding sites</dt><dd>{summary.bindingSites.length}</dd></div>
                   <div><dt>{summary.inferredBindingSiteCount ? 'Inferred valency' : 'Valency'}</dt><dd>{summary.valency ?? 'Unresolved'}</dd></div>
                   <div><dt>Disulfides</dt><dd>{summary.disulfideCount}</dd></div>
+                  {summary.referenceDisulfideCount > 0 && <div><dt>Template disulfides</dt><dd>{summary.referenceDisulfideCount}</dd></div>}
                   <div><dt>Conjugation sites</dt><dd>{summary.payloadSites}</dd></div>
                 </dl>
                 {summary.inferredBindingSiteCount > 0 && <p className="hint">{summary.inferredBindingSiteCount} sites inferred from shared light chains. Review physical chain copy counts.</p>}

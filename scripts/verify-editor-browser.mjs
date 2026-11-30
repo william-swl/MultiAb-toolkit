@@ -127,9 +127,26 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const disabled = name => evaluate(`document.querySelector(${JSON.stringify(preset(name))}).disabled`);
   const chooseChain = chain => choose('Fc preset chain', String(chain - 1));
   const chooseSubclass = value => choose('Fc preset subclass', value);
+  const fabEndpoint = (expectedHeavy) => evaluate(`(() => {
+    const line = document.querySelector('.diagram line[data-reference-fab]');
+    const heavy = document.querySelector('.diagram [data-node="' + ${JSON.stringify(expectedHeavy)} + '"] [data-glyph]').getBBox();
+    const light = document.querySelector('.diagram [data-node="c1d1"] [data-glyph]').getBBox();
+    const inside = (x, y, box) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+    return !!line && inside(line.x1.baseVal.value, line.y1.baseVal.value, heavy)
+      && inside(line.x2.baseVal.value, line.y2.baseVal.value, light);
+  })()`);
   assert.equal(await disabled('YTE'), true);
+  assert.equal(await evaluate("document.querySelectorAll('.diagram line[data-reference-fab]').length"), 0);
+  await chooseChain(1);
+  await chooseSubclass('IgG1');
+  await until(() => fabEndpoint('c0d2'), 'IgG1 reference bond visibly attached to the hinge');
+  await chooseSubclass('IgG4');
+  await until(() => fabEndpoint('c0d1'), 'IgG4 reference bond visibly attached to CH1');
+  await button('Undo');
+  await until(() => fabEndpoint('c0d2'), 'Undo restores the IgG1 reference bond endpoint');
+  await insert(source, original);
   // Real ASEQ is not a mutable reference; manual comments never belong to a managed preset.
-  const conflictFixture = original.replace('H(3:10){2}', 'H(3:10){2}[NOTE:Manual hinge note]') + '\nASEQ(4)=ACDE;';
+  const conflictFixture = original.replace('H(3:10)', 'H(3:10)[NOTE:Manual hinge note]') + '\nASEQ(4)=ACDE;';
   await insert(source, conflictFixture);
   await chooseChain(1);
   assert.equal(await disabled('YTE'), true);
@@ -198,23 +215,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await evaluate(`Array.from(document.querySelectorAll('.annotation')).find((comment) => comment.textContent.includes('Remove just this text')).querySelector(${JSON.stringify(removeIndex)}).click()`);
   assert.match(await text(), /Unrelated retained text/);
   assert.doesNotMatch(await text(), /Remove just this text/);
-
-  const beforeSequenceEdits = await text();
-  const leaveField = async () => {
-    const { x, y } = await evaluate(`(() => {
-      const rect = [...document.querySelectorAll('button')].find((item) => item.textContent === 'Fit').getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    })()`);
-    await request('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-  };
-  await button('CH312');
-  await insert(selector('Domain ASEQ'), '12*');
-  await leaveField();
-  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('letters only')"), 'invalid sequence notice');
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), '');
-  assert.doesNotMatch(await text(), /12\*/);
-  await insert(selector('Domain ASEQ'), 'acde');
   const commentTarget = '.diagram [data-domain-comments*="Unrelated retained text"] [data-glyph]';
   const viewBox = () => evaluate("document.querySelector('.diagram svg').getAttribute('viewBox')");
   const tooltip = () => evaluate("document.querySelector('.button-hint[data-domain-comments]:popover-open')?.textContent ?? ''");
@@ -242,6 +242,23 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await hoverDomain();
   await until(async () => (await tooltip()).includes('NOTE: Unrelated retained text'), 're-enabled domain comment tooltip');
   await leaveDomain();
+
+  const beforeSequenceEdits = await text();
+  const leaveField = async () => {
+    const { x, y } = await evaluate(`(() => {
+      const rect = [...document.querySelectorAll('button')].find((item) => item.textContent === 'Fit').getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })()`);
+    await request('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  await button('CH312');
+  await insert(selector('Domain ASEQ'), '12*');
+  await leaveField();
+  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('letters only')"), 'invalid sequence notice');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), '');
+  assert.doesNotMatch(await text(), /12\*/);
+  await insert(selector('Domain ASEQ'), 'acde');
   await leaveField();
   assert.match(await text(), /ASEQ\(12\)=ACDE;/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), 'ACDE');
@@ -356,6 +373,38 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await text(), /ASEQ\(7\)=ADC;/);
   assert.doesNotMatch(await text(), /@MultiAb:junction/);
   await button('Sequences');
+  const noTransfer = curated.replace('ASEQ(2)=AC;', 'ASEQ(2)=APTECS;').replace('ASEQ(3)=CD;', 'ASEQ(3)=ESKYGPPCPSCPA;');
+  await insert(source, noTransfer);
+  await button('CH17');
+  await button('Record boundary and bond');
+  await evaluate(`(() => {
+    const transfer = document.querySelector('.crossmab-details select');
+    transfer.value = 'none';
+    transfer.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await insert('.crossmab-details input[maxlength="500"]', 'Reviewed junction only');
+  await button('Save annotation');
+  const boundaryState = await snapshot();
+  assert.deepEqual(boundaryState.annotations.arms.map(({ upper, bond }) => [upper, bond]), [['', 'unknown']]);
+  assert.equal(await evaluate("document.querySelector('.diagram [data-bond]')"), null);
+  await button('Restore conventional Fab');
+  const restoredBoundary = await snapshot();
+  assert.match(restoredBoundary.text, /^VH\(1\)-CH1\(7:2\).*\|VL\(6\)-CL\(2:7\)/);
+  assert.equal(restoredBoundary.annotations.arms[0].bond, 'unknown');
+  assert.match(restoredBoundary.text, /ASEQ\(2\)=APTECS;/);
+  await button('Undo');
+  assert.deepEqual(await snapshot(), boundaryState);
+  await button('Redo');
+  assert.deepEqual(await snapshot(), restoredBoundary);
+  await click(selector('Export SVG'));
+  const boundarySvg = await until(() => readFile(junctionPath, 'utf8'), 'boundary SVG download');
+  await unlink(junctionPath);
+  await button('Clear canvas');
+  await dropSvg(boundarySvg, 'boundary.svg');
+  await until(async () => (await text()) === restoredBoundary.text, 'boundary project reopened');
+  assert.deepEqual((await snapshot()).annotations, restoredBoundary.annotations);
+  assert.equal(await evaluate("document.querySelector('.diagram [data-bond]')"), null);
+
   const fixture = 'VH(12:24)-CH1(16)[NOTE:copy me]|VL(24:12)-CL(30)\nASEQ(16)=ACDE;\nDSEQ(16)=GCTTGTGATGAA;';
   await insert(source, fixture);
   await button('CH116');
@@ -442,7 +491,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("document.querySelectorAll('.library-card').length === 56"), 'library thumbnails');
   assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 56);
   await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
-  await until(async () => (await text()).startsWith('VH.a(1:6)-CH1(2:7){1}'), 'library loads a structure');
+  await until(async () => (await text()) === original, 'library loads the unassigned-subclass IgG template');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
   await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'AbML').click()");
   await insert(source, beforeDock);

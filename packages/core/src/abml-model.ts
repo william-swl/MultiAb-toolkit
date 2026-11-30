@@ -4,6 +4,7 @@ export const ABML_DOMAIN_TYPES = [
 ] as const;
 export const ABML_MODIFIERS = ['^', '>', '@', '+', '_', '!', '*'] as const;
 export const ABML_COMMENT_KEYS = ['ANTI', 'MOD', 'TYPE', 'LENGTH', 'NOTE'] as const;
+export const REFERENCE_FAB_NOTE = '@MultiAb:referenceFab';
 
 export type AbmlDomainType = (typeof ABML_DOMAIN_TYPES)[number] | 'CH5';
 export type AbmlModifier = (typeof ABML_MODIFIERS)[number];

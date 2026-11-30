@@ -19,6 +19,35 @@ test.each([
   expect(seg.changes.every(x=>x.origin==='engineered' && x.category===category && seg.sequence![x.index]===x.to)).toBe(true);
   expect(serializeAbml(applyFcPreset(next,0,0,id!,false))).toBe(serializeAbml(original));
 });
+test('reports EU and assembled chain coordinates independently for IgG4, including the hinge gap', () => {
+  const source = 'X(1)-H(2)[NOTE:@MultiAb:subclass=IgG4]-CH2(3)[NOTE:@MultiAb:subclass=IgG4]';
+  const original = mol(`${source}\nASEQ(1)=ACDE;ASEQ(2)=ESKYGPPCPPCPA;`);
+  const [unknown, hinge, ch2] = assembleChains(original)[0]!.segments;
+  expect(hinge!.eu).toMatchObject({ scheme: 'EU', reference: { accession: 'P01861-1' }, unnumbered: 0 });
+  expect(hinge!.eu!.residues[5]).toMatchObject({ eu: 224, domainPosition: 6, chainPosition: 10 });
+  expect(hinge!.eu!.residues[9]).toEqual({ eu: 228, domainPosition: 10, chainPosition: 14, reference: 'S', observed: 'P' });
+  expect(hinge!.changes).toMatchObject([{ eu: 228, origin: 'observed' }]);
+  expect(ch2!.eu!.residues[2]).toMatchObject({ eu: 234, chainPosition: 20, reference: 'F', observed: 'F' });
+  expect(unknown!.eu).toBeUndefined();
+  expect(() => applyFcPreset(original, 0, 2, 'LALA', true)).toThrow(/incompatible/);
+  expect(() => applyFcPreset(original, 0, 1, 'S241P', true)).toThrow(/No supported/);
+  expect(assembleChains(applyFcPreset(original, 0, 2, 'FALA', true))[0]!.segments[2]!.eu!.residues[2]!.observed).toBe('A');
+  expect(assembleChains(mol(source))[0]!.segments[1]!.eu!.residues[9]!.chainPosition).toBeNull();
+});
+
+test('uses the selected IgG1 allotype as reference without calling its residues engineering edits', () => {
+  const sequence = HEAVY_REFERENCES['IgG1 REM'].CH1.sequence;
+  const reference = mol(`${text('CH1', 'IgG1 REM')}\nASEQ(1)=${sequence};`);
+  const rem = segment(reference);
+  expect(rem.eu?.reference.accession).toBe('Y14737');
+  expect(rem.eu?.residues[96]).toMatchObject({ eu: 214, reference: 'R', observed: 'R' });
+  expect(rem.changes).toEqual([]);
+  expect(segment(reviewFcSubclass(reference, 0, 'IgG1').molecule).changes).toMatchObject([{ eu: 214, from: 'K', to: 'R', origin: 'observed' }]);
+  const gapped = segment(supplied(ch2.slice(0, 5) + ch2.slice(6)));
+  expect(gapped.mutationWarnings).toEqual([expect.stringContaining('unambiguously')]);
+  expect(gapped.eu).toBeUndefined();
+});
+
 test('legacy NOTE and modifier alone do not supply residues or ownership',()=>{
   const m=mol(text('CH2')+'[MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:preset]');
   expect(segment(m).sequence).toBe(ch2); expect(segment(m).changes).toEqual([]);

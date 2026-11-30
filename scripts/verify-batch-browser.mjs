@@ -2,9 +2,19 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { withBrowser } from './local-browser.mjs';
 
-const csv = '编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,BROKEN,乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]",丙\r\n';
+const csv = '编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,BROKEN,乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGT;",丙\r\n';
+
+function pdfStreams(pdf) {
+  const raw = pdf.toString('latin1');
+  return [...raw.matchAll(/(\d+) 0 obj\s*<<(?:(?!endobj)[\s\S])*?\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/g)]
+    .map(match => {
+      const start = match.index + match[0].length;
+      return [Number(match[1]), inflateSync(pdf.subarray(start, start + Number(match[2]))).toString('latin1')];
+    });
+}
 
 await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
@@ -41,7 +51,12 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app').dataset.theme"), 'dark');
   await click('Light theme');
 
-  await upload('ID,AbML\r\nEnglish one,"VH.a(1:2){1}-CH1(3:4){1}|VL.a(2:1){1}-CL(4:3){1}"\r\n', 'english.csv');
+  const referenceFab = subclass => `VH(1)-CH1(2:5)[NOTE:@MultiAb:referenceFab][NOTE:@MultiAb:subclass=${subclass}]-H(3)[NOTE:@MultiAb:subclass=${subclass}]|VL(4)-CL(5:2)`;
+  const englishRows = [
+    'English one,"VH.a(1:2){1}-CH1(3:4){1}|VL.a(2:1){1}-CL(4:3){1}"',
+    ...['IgG1', 'IgG4'].map(subclass => `${subclass},"${referenceFab(subclass)}"`),
+  ];
+  await upload(`ID,AbML\r\n${englishRows.join('\r\n')}\r\n`, 'english.csv');
   await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'English mapping');
   await click('Render rows');
   await click('Download batch PDF');
@@ -49,6 +64,15 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(englishPdf.subarray(0, 5).toString(), '%PDF-');
   assert.deepEqual(await evaluate("performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => name.includes('NotoSansSC'))"), []);
   assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
+  const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
+  // The compact fixture has lane centers at x=63/157. H begins at y=129;
+  // CH1 and CL span y=72..106. PDF operators use these intrinsic coordinates.
+  const igg1Path = /63(?:\.0*)? 133(?:\.0*)? m\s+157(?:\.0*)? 102(?:\.0*)? l\s+S/;
+  const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 102(?:\.0*)? l\s+S/;
+  const igg1Page = streams.find(stream => stream.includes('(IgG1) Tj') && stream.includes('(Row 2 - pass) Tj'));
+  const igg4Page = streams.find(stream => stream.includes('(IgG4) Tj') && stream.includes('(Row 3 - pass) Tj'));
+  assert.match(igg1Page ?? '', igg1Path, 'IgG1 detail PDF line must go from the upper hinge to CL');
+  assert.match(igg4Page ?? '', igg4Path, 'IgG4 detail PDF line must go from CH1 to CL');
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
   await upload(csv, 'mixed.csv');
   await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'batch mapping');
@@ -90,6 +114,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(results, /中文样本甲.*VHH\.c\(1\)/);
   assert.match(results, /ASEQ\(1\)=FGHI;/);
   assert.match(results, /错误样本","error/);
+  assert.match(results, /\[N-SEQUON\].*NGT 2-4/);
   await click('SVG ZIP');
   await download('multiab-svg.zip');
   const svgListing = execFileSync('unzip', ['-t', join(directory, 'multiab-svg.zip')], { encoding: 'utf8' });
@@ -111,6 +136,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const destinations = [...pdfText.matchAll(/\/Subtype \/Link\b[^\r\n]*\/Dest \[(\d+) 0 R/g)].map((match) => match[1]);
   assert.deepEqual(destinations, [...pageIds.slice(1, 4), pageIds[2]]);
   assert.match(pdfText, /\/ToUnicode/);
+  const reviewPage = pdfStreams(pdf).map(([, stream]) => stream).find(stream => stream.includes('[N-SEQUON]'));
+  assert.ok(reviewPage?.includes('NGT 2-4'), 'Batch detail PDF must include the sequence review and physical chain range');
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
 
