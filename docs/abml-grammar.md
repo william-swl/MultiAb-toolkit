@@ -9,8 +9,7 @@ molecule        = chain, { "|", chain }, [ "|", "[ADC]" ], { sequence } ;
 chain           = domain, { "-", domain } ;
 domain          = domain-type, qualifiers, [ reference, [ disulfides ] ], { comment-group } ;
 domain-type     = "VL" | "CL" | "VH" | "VHH" | "CH1" | "H" | "CH2" | "CH3"
-                | "CH4" | "CHS" | "J" | "VA" | "CA" | "VB" | "CB" | "VG"
-                | "CG" | "VD" | "CD" | "L" | "X" | "C" ;
+                | "CH4" | "CHS" | "J" | "L" | "X" | "C" ;
 qualifiers      = { modification | split | specificity } ;
 modification    = "^" | ">" | "@" | "+" | "_" | "!" | "*" ;
 split           = ( "'" | "’" ), positive-int ;
@@ -38,7 +37,8 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - `NOTE` 在同组注释里必须排在最后，其逗号保留为正文。括号组可重复，注释正文保留大小写和空白。`LENGTH` 的值为整数。`TYPE` 在 `X` 上接受 `ZIPPER`、`FUSION` 或 `OTHER`，在 `C` 上接受 `OPDM`、`SPDP`、`SMCC` 或 `OTHER`。
 - `MOD` 保留词以原规范 §14.2 为准。`NOFCGR` 按 FcγR 功能降低解释。`REMDISULPHIDE` 和 `REMDISULFIDE` 都是合法保留词。
 - 序列段位于构型末尾。`ASEQ(n)` 和 `DSEQ(n)` 分别关联域 `n` 的氨基酸与 DNA 文本。拆分域的 `ASEQ` 对应其各部分拼接后的完整域。
-- 兼容模式接受 `CH5` 域和 `CLASS` 注释并提示扩展语法。严格模式只接受 V1.3。
+- `VA`、`CA`、`VB`、`CB`、`VG`、`CG`、`VD`、`CD` 已退役。它们出现在域位置时，两种解析模式均返回 `unknown-domain`，并指出域名和源码位置。`[ANTI:CD3]`、注释正文和序列残基按原语法解析。
+- 兼容模式接受 `CH5` 域和 `CLASS` 注释并提示扩展语法。严格模式使用上表的抗体域词表。
 
 ## 核心库用法
 

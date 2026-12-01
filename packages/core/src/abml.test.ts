@@ -3,7 +3,6 @@ import { parseAbml, serializeAbml, validateAbml } from '@multiab/core';
 
 const cases = [
   'VL-CL|VH-CH1-H-CH2-CH3',
-  'VA.a(1:3)-CA(2:4)|VB.a(3:1)-CB(4:2)',
   "vl.ab’1*(17)-L[LENGTH:15]-X[TYPE:FUSION,NOTE:SiDe, case]|VH(8)",
   "VL'1(9)-L-X-L-VL'2(9)-CL(4)",
   'J(81:8,80){1,1}|H(8:81){1}|H(80:81){1}|[ADC]',
@@ -23,6 +22,14 @@ describe('AbML structure', () => {
     expect(validateAbml(parsed.molecule)).toEqual([]);
     const canonical = serializeAbml(parsed.molecule);
     expect(serializeAbml(parseAbml(canonical).molecule)).toBe(canonical);
+  });
+
+  test.each(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD'])('rejects retired domain %s in both modes', (type) => {
+    const input = `VH-${type.toLowerCase()}-CH1`;
+    for (const strict of [false, true]) {
+      const { diagnostics } = parseAbml(input, { strict });
+      expect(diagnostics).toEqual([{ severity: 'error', code: 'unknown-domain', message: `Unsupported domain type: ${type}`, span: { start: 3, end: 5 } }]);
+    }
   });
 
   test('preserves comment whitespace and canonicalizes qualifier order', () => {

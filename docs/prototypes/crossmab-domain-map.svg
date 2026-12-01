@@ -7,8 +7,6 @@
   <rect id="c" x="-36" y="-25" width="72" height="50" rx="13"/>
   <g id="longtail"><path class="hinge" d="M0 0v48"/><path class="stem" d="M0 48v12"/><rect x="-40" y="59" width="80" height="30" rx="9" fill="#e3ebee" stroke="#78909a"/><text y="80" class="lab" style="font-size:15px">Fc</text></g>
   <g id="bond"><path class="ss" d="M0 0h183"/><circle class="tip" r="5"/><circle class="tip" cx="183" r="5"/><text x="91.5" y="-8" class="lab" style="font-size:14px">S–S</text></g>
-  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1l2 -2m-1 7l6 -6m-1 7l2 -2" stroke="#34566a"/></pattern>
-  <path id="tcr" d="M-15 -9l6 -6H9l6 6v18l-6 6H-9l-6 -6Z"/>
   <path id="hex" d="M0 -16l15 8v16l-15 9l-15 -9v-16Z"/>
 </defs>
 <rect width="1100" height="935" fill="#f7f9f8"/>
@@ -42,8 +40,7 @@
 <g transform="translate(63 780)" class="tag">
  <use href="#v" transform="scale(.44)" class="shell" fill="#3879ae"/><text x="27" y="5">抗体可变域</text>
  <use href="#c" transform="translate(255) scale(.44)" class="shell" fill="#b6d0e3"/><text x="282" y="5">恒定域 · 浅色为轻链来源</text>
- <use href="#tcr" x="510" class="shell" fill="#b6d0e3"/><use href="#tcr" x="510" fill="url(#hatch)"/><text x="537" y="5">TCR · 切角与斜纹</text>
- <use href="#hex" x="765" class="shell" fill="#bbcbd2"/><text x="792" y="5">X / J · 额外域或 J 链</text>
+ <use href="#hex" x="510" class="shell" fill="#bbcbd2"/><text x="537" y="5">X / J · 额外域或 J 链</text>
 </g><g transform="translate(63 824)" class="tag">
  <use href="#hex" transform="scale(.8)" fill="#495e6b"/><text x="27" y="5">C · 化学交联剂</text>
  <path class="hinge" d="M239 0h32"/><text x="282" y="5">H · 铰链</text><path d="M494 0h32" class="stem" stroke-dasharray="7 4"/><text x="537" y="5">L · 连接肽</text>

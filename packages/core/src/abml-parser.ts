@@ -110,7 +110,7 @@ class Parser {
   private domain(): AbmlDomain {
     const start = this.pos;
     const token = this.match(/[a-z][a-z0-9]*?(?=(?:ASEQ|DSEQ)\(\d+\)=|[^a-z0-9]|$)/iy)?.toUpperCase();
-    if (!token || !domainTypes.has(token)) this.fail('unknown-domain', 'Unknown or missing domain type', start);
+    if (!token || !domainTypes.has(token)) this.fail('unknown-domain', token ? `Unsupported domain type: ${token}` : 'Missing domain type', start);
     if (token === 'CH5') this.extension(token, start);
 
     const flags: AbmlModifier[] = [];

@@ -36,6 +36,21 @@ describe('batch import and reports', () => {
     expect(report).toContain('Content-Security-Policy');
   });
 
+  it('rejects retired domains per row without rendering a partial antibody', () => {
+    const result = rows('ID,AbML\nLegacy,VA-CA|VB-CB\nMixed,VH-CH1|VG-CG\nAntibody,"VHH(1)[ANTI:CD3][NOTE:VA and CD]\nASEQ(1)=VCAD;"');
+    expect(result.map(({ status }) => status)).toEqual(['error', 'error', 'pass']);
+    expect(result[0]?.messages).toContain('unknown-domain: Unsupported domain type: VA');
+    expect(result[1]?.messages).toContain('unknown-domain: Unsupported domain type: VG');
+    for (const row of result.slice(0, 2)) {
+      expect(row?.normalized).toBeUndefined();
+      expect(row?.svg).toBeUndefined();
+    }
+    expect(result[2]?.summary?.bindingSites[0]?.targets).toEqual(['CD3']);
+    const report = batchReportHtml(result);
+    expect(report.match(/<p>Render failed<\/p>/g)).toHaveLength(2);
+    expect(report.match(/<div class="diagram">/g)).toHaveLength(1);
+  });
+
   it('keeps informational diagnostics without promoting them to warnings', () => {
     const result = rows('ID,AbML\nInfo,CH5[CLASS:IgG]\nWarning,CH5[MOD:test]\nError,CH5(1:2)');
     expect(result.map(({ status }) => status)).toEqual(['pass', 'warning', 'error']);

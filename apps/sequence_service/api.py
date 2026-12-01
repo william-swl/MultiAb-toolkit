@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .recognize import MAX_INPUT, ProfileScanner, annotate, read_chains
+from .recognize import MAX_INPUT, ProfileScanner, UnsupportedProfileDomainError, annotate, read_chains
 
 logger = logging.getLogger('uvicorn.error')
 MAX_BODY_BYTES = 4 * MAX_INPUT + 4096
@@ -71,9 +71,11 @@ def local_scanner():
     return ProfileScanner.from_environment()
 
 
-def scanner_unavailable(operation, error):
+def scanner_unavailable(operation: str, error: Exception) -> HTTPException:
     # Exceptions may include command paths or temporary sequence filenames.
     logger.warning('Sequence service %s failed (%s)', operation, type(error).__name__)
+    if isinstance(error, UnsupportedProfileDomainError):
+        return HTTPException(503, str(error))
     return HTTPException(503, 'Local profile scan unavailable; check service configuration and pressed HMM database.')
 
 

@@ -141,9 +141,9 @@ test('rejects overlapping ownership, unsupported versions and stale sequence ref
 });
 
 test('preserves glyph identity and encoding in monochrome and with glycan suppressed', () => {
-  const { molecule } = parseAbml('VH^(1:6){1}-CH1+-H-L-CH2!-CH3>|VL(6:1)-CL_|VA-CA|X-C-J');
+  const { molecule } = parseAbml('VH^(1:6){1}-CH1+-H-L-CH2!-CH3>|VL(6:1)-CL_|X-C-J');
   const svg = renderAbmlSvg(molecule, { theme: 'dark' });
-  for (const type of ['variable', 'constant', 'payload', 'charge', 'tcr', 'H', 'L', 'X', 'C', 'J']) {
+  for (const type of ['variable', 'constant', 'payload', 'charge', 'H', 'L', 'X', 'C', 'J']) {
     expect(svg).toContain(`data-glyph="${type}"`);
   }
   expect(svg).not.toContain('data-glyph="glycan"');

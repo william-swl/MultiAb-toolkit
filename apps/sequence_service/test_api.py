@@ -63,6 +63,26 @@ class ServiceContractTests(unittest.TestCase):
                 api.run_annotation(request)
         self.assertEqual(caught.exception.status_code, 503)
 
+    def test_legacy_profile_map_reports_how_to_rebuild(self) -> None:
+        with TemporaryDirectory() as folder:
+            database = Path(folder) / 'models.hmm'
+            database.write_bytes(b'models')
+            mapping = Path(folder) / 'profiles.json'
+            mapping.write_text('{"antibody": "VH", "legacy": "VA"}', encoding='ascii')
+            configuration = {'MULTIAB_HMM_DATABASE': str(database), 'MULTIAB_HMM_PROFILES': str(mapping)}
+            request = api.AnnotationRequest(text='>chain\nACDE', format='fasta')
+            with mock.patch.dict('os.environ', configuration, clear=True), mock.patch.object(
+                api, 'local_scanner', side_effect=api.ProfileScanner.from_environment,
+            ):
+                with self.assertRaises(HTTPException) as readiness:
+                    api.readiness()
+                with self.assertRaises(HTTPException) as annotation:
+                    api.run_annotation(request)
+            for failure in (readiness.exception, annotation.exception):
+                self.assertEqual(failure.status_code, 503)
+                self.assertIn('Rebuild the HMM database and profile map', failure.detail)
+                self.assertNotIn(str(database), failure.detail)
+
     def test_invalid_sequences_are_client_errors(self):
         request = api.AnnotationRequest(text='>heavy\nAC1', format='fasta')
         with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):

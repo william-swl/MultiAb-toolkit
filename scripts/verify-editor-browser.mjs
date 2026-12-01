@@ -613,6 +613,28 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
   await until(() => evaluate("Boolean(document.querySelector('.diagram [data-disulfide=proposed]'))"), 'proposed bond SVG reopened');
+  const reopened = await snapshot();
+  const mixedProject = JSON.stringify({ format: 'MultiAb project', version: 1, abml: 'VH|VG-CG', annotations: { version: 1, arms: [] } });
+  for (const [name, content, domain] of [
+    ['legacy.abml', 'VA-CA|VB-CB', 'VA'],
+    ['mixed.svg', `<svg xmlns="http://www.w3.org/2000/svg"><metadata>${mixedProject}</metadata></svg>`, 'VG'],
+  ]) {
+    const draft = name === 'mixed.svg' ? `${reopened.text}-BROKEN` : reopened.text;
+    if (draft !== reopened.text) await insert(source, draft);
+    await until(async () => (await snapshot()).text === draft, 'project before rejected import');
+    await evaluate(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File([${JSON.stringify(content)}], ${JSON.stringify(name)}));
+      document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
+    })()`);
+    const message = `Could not load ${name}. Unsupported domain type: ${domain}`;
+    await until(() => evaluate(`document.querySelector('[role=status]').textContent.includes(${JSON.stringify(message)})`), `${name} rejection`);
+    assert.deepEqual(await snapshot(), { ...reopened, text: draft });
+    if (draft !== reopened.text) await button('Undo');
+  }
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.palette-group')].map(group => group.getAttribute('aria-label'))"),
+    ['Heavy domains', 'Light domains', 'Single domain domains', 'Other domains']);
+  assert.equal(await evaluate("document.querySelectorAll('[data-glyph=tcr]').length"), 0);
   await button('Info');
   await evaluate("document.querySelector('.dock-head button:last-child').focus({ preventScroll: true })");
   await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
@@ -625,8 +647,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   })()`);
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
-  await until(() => evaluate("document.querySelectorAll('.library-card').length === 56"), 'library thumbnails');
-  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 56);
+  await until(() => evaluate("document.querySelectorAll('.library-card').length === 48"), 'library thumbnails');
+  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 48);
   await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
   await until(async () => (await text()) === original, 'library loads the unassigned-subclass IgG template');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
@@ -688,5 +710,17 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
-  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, glycan and dock glyphs, SVG/PNG and one-page PDF.');
+
+  await request('Page.navigate', { url: base.href });
+  await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(source)}))`), 'editor before legacy storage check');
+  const legacyText = 'VA-CA|VB-CB';
+  const legacySnapshot = { text: legacyText, validText: legacyText, pins: { c0d0: { x: 100, y: 100 } } };
+  await evaluate(`localStorage.setItem('multiab.editor.v1', ${JSON.stringify(JSON.stringify(legacySnapshot))})`);
+  await request('Page.reload');
+  await until(() => evaluate(`document.querySelector(${JSON.stringify(source)})?.value === ${JSON.stringify(legacyText)}`), 'legacy source remains editable');
+  assert.match(await evaluate('document.querySelector(\'[aria-label="AbML diagnostics"]\').textContent'), /Unsupported domain type: VA/);
+  await until(async () => (await snapshot()).validText === original, 'store supported fallback');
+  assert.deepEqual(await snapshot(), { text: legacyText, validText: original, pins: {} });
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 14);
+  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF.');
 });

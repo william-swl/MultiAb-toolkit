@@ -25,7 +25,18 @@ v4 首次独立结果为 **58/61 条链、29/32 个分子**，边界修复后的
 
 [全链 CSV](../apps/sequence_service/acceptance/independent-full-chain-v4.csv) · [标注](../apps/sequence_service/acceptance/independent-full-chain-v4-annotations.json) · [冻结清单与逐例来源](../apps/sequence_service/acceptance/independent-full-chain-v4-manifest.json) · [首次结果](../apps/sequence_service/acceptance/independent-full-chain-v4-result.json)
 
-## 识别器回归与边界诊断
+## 抗体模型库回归
+
+2026-12-01 用当前构建脚本重建 23 个抗体 HMM 和配套的 12 条 EU 参考，在原冻结真值上复跑。
+
+| 冻结集 | 严格域顺序（链 / 分子） | 精确边界 | 关系 |
+| --- | --- | --- | --- |
+| v4 | 61/61 · 32/32 | 19/19 | Fab 29/29 |
+| MGD21 | 1/1 · 1/1 | 3/3 | 拆分组 1/1 |
+
+v4 和 MGD21 的原始真值与结果继续保留。下文 v2、v3 含 TCR 的评分使用当时的代码和模型库。复现历史分数时，需使用冻结清单对应的版本及模型摘要。[当前库的构建方法](#首组冻结全链真值集v1)
+
+## 识别器回归与边界诊断（历史记录）
 
 | 冻结集 | 严格域顺序（链） | 严格域顺序（分子） | 精确边界 |
 | --- | --- | --- | --- |
@@ -72,7 +83,7 @@ python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/spli
 
 FR3 插入专利线索缺少本次可核验的全链实例和两段独立坐标，因此未纳入阳性。Xaluritamig 的间断区域为铰链，拆分域指标评估的是中断的球状域。[WO2020011868A1](https://patents.google.com/patent/WO2020011868A1/en)
 
-用下文的广覆盖库构建命令重建 `$workdir/broad`，核对清单摘要后复跑。本地 HMMER 3.4 以每批 64 条和 16 条分别运行，输出逐字节一致。首次结果的真值、标注和参考摘要均与冻结清单一致。
+原评估用当时的广覆盖库，在 HMMER 3.4 上以每批 64 条和 16 条分别运行，输出逐字节一致。首次结果的真值、标注和参考摘要均与冻结清单一致。以下命令须从当时的检出版本运行，`$workdir/broad` 指向与清单摘要一致的历史参考库。
 
 ```bash
 MULTIAB_HMM_DATABASE="$workdir/broad/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/broad/profiles.json" MULTIAB_EU_REFERENCE="$workdir/broad/eu-references.json" python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/independent-full-chain-v3.csv --annotations apps/sequence_service/acceptance/independent-full-chain-v3-annotations.json --details
@@ -126,7 +137,7 @@ MULTIAB_HMM_DATABASE="$workdir/broad/reference.hmm" MULTIAB_HMM_PROFILES="$workd
 
 首次评估暴露了短多丙氨酸接头、常规 VH 与 VHH 的竞争，以及近似 EU 参考压制 KIH 证据的问题。规则调整后的复跑保留同一组真值和模型摘要。林沃塞妥单抗的两处铰链仍为 `X`，其非 KIH Fc 关系未识别。莫妥珠单抗的 Fc KIH 候选与标注吻合，但两个常规 Fab 臂各有多条互补候选，当前规则没有输出 Fab 边。卡普赛珠单抗的串联 VHH 未触发拆分域。公开拆分域阳性、TCR 和 EU 位点还缺独立数据。[首次结果](../apps/sequence_service/acceptance/independent-full-chain-v1-result.json) · [回归复跑结果](../apps/sequence_service/acceptance/independent-full-chain-v1-rerun.json)
 
-广覆盖库在原扩展库上增加 λ2 和 TCR 恒定域模型，以及由三条结构实证 VHH 构建的模型。将 P01848、P01850、P01851、P0CF51、P03986、B7Z8K6 和 P0DOY2 的 UniProt JSON，以及 1MEL、3K1K、4KRL 的 RCSB FASTA 按 accession 或 PDB 标识保存到 `$broad_refs`。VHH 参考使用 `alpaca_H` 作比对引导，训练序列仅来自表列实体及固定切片。脚本校验完整参考摘要。[构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py) · [RCSB 1MEL](https://www.rcsb.org/structure/1MEL) · [RCSB 3K1K](https://www.rcsb.org/structure/3K1K) · [RCSB 4KRL](https://www.rcsb.org/structure/4KRL)
+当前广覆盖库在扩展库上增加 λ2 和由三条公开结构参考构建的 VHH 模型。手动构建时，将 P0DOY2 的 UniProt JSON 及 1MEL、3K1K、4KRL 的 RCSB FASTA 按 accession 或 PDB 标识保存到 `$broad_refs`。VHH 参考使用 `alpaca_H` 作比对引导，训练序列来自构建脚本固定的实体和切片。脚本校验完整参考摘要。以前的广覆盖库还包括 TCR 模型，其摘要记录在历史冻结清单中。[构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py) · [RCSB 1MEL](https://www.rcsb.org/structure/1MEL) · [RCSB 3K1K](https://www.rcsb.org/structure/3K1K) · [RCSB 4KRL](https://www.rcsb.org/structure/4KRL)
 
 ```bash
 python3 apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hmm" "$uniprot_refs" "$workdir/broad" --extended-refs "$extended_refs" --broad-refs "$broad_refs"
@@ -235,7 +246,7 @@ MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$work
 
 当前规则检查高置信度的 `CH1` 或 `CL` 与 `CH2` 之间的间隔。IgG1 和 IgG4 参考允许上游截短，保留原参考的核心基序和 `CH2` 侧端点，总长度至少 10 个残基。未截短时允许两处替换，截短时允许一处。IgG2 和 IgG3 目前要求与整段参考一致。命中输出暂定 `H`、`LENGTH` 和 `ASEQ`。[P01857](https://www.uniprot.org/uniprotkb/P01857/entry) · [P01861](https://www.uniprot.org/uniprotkb/P01861/entry)
 
-可选扩展库增加人 IgG2/IgG3 的 CH1–CH3、λ1 CL、IgM 的 CH1–CH4 和 ANARCI 人源 TCR 的 VA/VB/VG/VD。IgG2/IgG3 的 Fc 区间按原 IgG1 模块端点对齐，IgM 使用 UniProt 的域区间。系统用四条恒定区参考本身做了扫描自检。新增参考在独立临床样本上的准确率仍待测量。[P01859](https://rest.uniprot.org/uniprotkb/P01859.json) · [P01860](https://rest.uniprot.org/uniprotkb/P01860.json) · [P0CG04](https://rest.uniprot.org/uniprotkb/P0CG04.json) · [P01871](https://rest.uniprot.org/uniprotkb/P01871.json)
+可选扩展库增加人 IgG2/IgG3 的 CH1–CH3、λ1 CL 和 IgM 的 CH1–CH4。IgG2/IgG3 的 Fc 区间按原 IgG1 模块端点对齐，IgM 使用 UniProt 的域区间。系统用四条恒定区参考本身做了扫描自检。新增参考在独立临床样本上的准确率仍待测量。[P01859](https://rest.uniprot.org/uniprotkb/P01859.json) · [P01860](https://rest.uniprot.org/uniprotkb/P01860.json) · [P0CG04](https://rest.uniprot.org/uniprotkb/P0CG04.json) · [P01871](https://rest.uniprot.org/uniprotkb/P01871.json)
 
 将四个新增 JSON 保存到 `extended_dir`。两次构建均使用上文固定版本的 ANARCI 和 HMMER。
 

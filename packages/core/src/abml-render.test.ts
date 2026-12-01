@@ -71,9 +71,9 @@ test.each([
   expect(line?.[3]).toBeCloseTo(cl.y + 4 + expectedOffset);
 });
 
-test('ships 56 distinct construction strings', () => {
-  expect(ABML_LIBRARY).toHaveLength(56);
-  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(56);
+test('ships 48 distinct construction strings', () => {
+  expect(ABML_LIBRARY).toHaveLength(48);
+  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(48);
 });
 
 test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', ({ abml, title }) => {

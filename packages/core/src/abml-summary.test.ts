@@ -33,7 +33,6 @@ describe('AbML summary', () => {
     'VH.a(1:3)|VH.b(2)|VL(3:1,2)',
     'VH.a(1:3)|VH.b(2:3,4)|VL(3:1,2)|VL(4:2)',
     'VH.a(1:3)-VL(3:1,2)|VH.b(2:3)',
-    'VA.a(1:3)|VA.b(2:3)|VB(3:1,2)',
   ])('leaves ambiguous or non-common-light fan-outs unresolved: %s', (source) => {
     const { molecule } = parseAbml(source);
     expect(summarizeAbml(molecule)).toMatchObject({ bindingSites: [], valency: null, inferredBindingSiteCount: 0, commonLightReviews: [] });

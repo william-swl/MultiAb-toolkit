@@ -14,7 +14,8 @@ for path in CommandLine.arguments.dropFirst() {
         }
     }
     guard pdf.page(at: 1)?.string?.contains("VHH.a(1)") == true,
-          pdf.page(at: 2)?.string?.contains("BROKEN") == true,
+          pdf.page(at: 2)?.string?.contains("VH-CH1|VG-CG") == true,
+          pdf.page(at: 2)?.string?.contains("Unsupported domain type: VG") == true,
           pdf.page(at: 2)?.string?.contains("error") == true,
           pdf.page(at: 4)?.string?.contains("1 errors") == true else {
         fatalError("Missing structure text or error details in \(path)")

@@ -21,13 +21,15 @@ export function loadHistory(): History {
     if (!stored) return { past: [], present: fallback, future: [] };
     const data: unknown = JSON.parse(stored);
     if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') return { past: [], present: fallback, future: [] };
-    const valid = 'validText' in data && typeof data.validText === 'string' && !assess(data.validText).diagnostics.some(({ severity }) => severity === 'error') ? data.validText : INITIAL;
+    if (!('validText' in data) || typeof data.validText !== 'string' || assess(data.validText).diagnostics.some(({ severity }) => severity === 'error')) {
+      return { past: [], present: { ...fallback, text: data.text }, future: [] };
+    }
     const positions: Record<string, Offset> = {};
     if ('pins' in data && typeof data.pins === 'object' && data.pins) for (const [key, offset] of Object.entries(data.pins)) {
       if (/^c\d+d\d+$/.test(key) && offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)) positions[key] = { x: offset.x, y: offset.y };
     }
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
-    return { past: [], present: { text: data.text, validText: valid, pins: positions, ...(annotations ? { annotations } : {}) }, future: [] };
+    return { past: [], present: { text: data.text, validText: data.validText, pins: positions, ...(annotations ? { annotations } : {}) }, future: [] };
   } catch {
     return { past: [], present: fallback, future: [] };
   }

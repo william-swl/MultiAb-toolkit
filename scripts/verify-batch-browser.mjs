@@ -6,7 +6,8 @@ import { inflateSync } from 'node:zlib';
 import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
-const csv = '编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,BROKEN,乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGT;",丙\r\n';
+const retiredAbml = 'VH-CH1|VG-CG';
+const csv = `编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,${retiredAbml},乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGT;",丙\r\n`;
 
 function pdfStreams(pdf) {
   const raw = pdf.toString('latin1');
@@ -79,6 +80,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'batch mapping');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.batch-main select')].map(select => select.value)"), ['0', '1']);
   await click('Render rows');
+  await click('错误样本');
+  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), retiredAbml);
+  await click('Cancel row edit');
   await click('中文样本甲');
   await evaluate(`(() => {
     const input = document.querySelector('div:not([hidden]) > .app [aria-label="AbML source"]');
@@ -114,7 +118,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(results, /Resolved binding sites.*Binding targets.*Nonspecific ADC/);
   assert.match(results, /中文样本甲.*VHH\.c\(1\)/);
   assert.match(results, /ASEQ\(1\)=FGHI;/);
-  assert.match(results, /错误样本","error/);
+  assert.match(results, /错误样本","error","",/);
+  assert.match(results, /Unsupported domain type: VG/);
   assert.match(results, /\[N-SEQUON\].*NGT 2-4/);
   await click('SVG ZIP');
   await download('multiab-svg.zip');
@@ -123,6 +128,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('PNG ZIP');
   await download('multiab-png.zip');
   assert.match(execFileSync('unzip', ['-t', join(directory, 'multiab-png.zip')], { encoding: 'utf8' }), /No errors detected/);
+  for (const format of ['svg', 'png']) {
+    const entries = execFileSync('unzip', ['-Z1', join(directory, `multiab-${format}.zip`)], { encoding: 'utf8' });
+    assert.deepEqual(entries.trim().split('\n').map(entry => entry.split('-', 1)[0]), ['1', '3']);
+  }
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 

@@ -1,4 +1,4 @@
-"""Conservative annotation of existing immunoglobulin/TCR chains using local profiles."""
+"""Conservative annotation of existing immunoglobulin chains using local profiles."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ MAX_INPUT = 500_000
 MAX_CHAINS = 128
 MAX_RESIDUES = 2500
 SCAN_SECONDS = 60
-KINDS = frozenset('VH VL VHH VA VB VG VD CH1 CH2 CH3 CH4 CL CA CB CG CD H L X'.split())
-VARIABLE = frozenset('VH VL VHH VA VB VG VD'.split())
+KINDS = frozenset(('VH', 'VL', 'VHH', 'CH1', 'CH2', 'CH3', 'CH4', 'CL', 'H', 'L', 'X'))
+VARIABLE = frozenset(('VH', 'VL', 'VHH'))
 # UniProt intervals between the CH1 and CH2 profiles include the lower hinge.
 IGHG_HINGES = (
     ('P01857', 'EPKSCDKTHTCPPCPA', 10),
@@ -59,6 +59,10 @@ class Hit:
     envelope: tuple[int, int] | None = None
     model_span: tuple[int, int] | None = None
     split_only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise ValueError(f'Unsupported hit domain type: {self.kind}.')
 
     @property
     def high_confidence(self):
@@ -172,13 +176,20 @@ def read_chains(text, form, molecule_id='Molecule 1'):
     return chains
 
 
+class UnsupportedProfileDomainError(ValueError):
+    """The profile map contains a domain type outside the service vocabulary."""
+
+
 class ProfileScanner:
-    def __init__(self, database, profiles, executable='hmmscan', eu_reference_path=None):
+    def __init__(self, database: str | Path, profiles: object, executable: str = 'hmmscan',
+                 eu_reference_path: str | Path | None = None) -> None:
         self.database = Path(database).resolve()
+        if not self.database.is_file() or not isinstance(profiles, dict) or not profiles:
+            raise ValueError('Configure a local HMM database and a profile-to-domain JSON map.')
+        if any(not isinstance(kind, str) or kind not in KINDS for kind in profiles.values()):
+            raise UnsupportedProfileDomainError('Profile map contains unsupported domain types. Rebuild the HMM database and profile map for this version.')
         self.profiles = profiles
         self.executable = executable
-        if not self.database.is_file() or not isinstance(profiles, dict) or not profiles or not set(profiles.values()) <= KINDS:
-            raise ValueError('Configure a local HMM database and a profile-to-domain JSON map.')
         self.eu_references = read_eu_references(Path(eu_reference_path), self.database, profiles) if eu_reference_path else {}
         self.eu_reference_path = Path(eu_reference_path) if eu_reference_path else None
 
@@ -315,8 +326,7 @@ def junction_bounds(hits, short_fab_linker):
     for index, (left, right) in enumerate(zip(hits, hits[1:])):
         if short_fab_linker and index == 2:
             continue
-        if not ((left.kind in {'VH', 'VL'} and right.kind in {'CH1', 'CL'}
-                 or (left.kind, right.kind) in {('VA', 'CA'), ('VB', 'CB'), ('VG', 'CG'), ('VD', 'CD')})
+        if not (left.kind in {'VH', 'VL'} and right.kind in {'CH1', 'CL'}
                 and left.high_confidence and right.high_confidence
                 and 1 <= right.start - left.end <= 2):
             continue
@@ -398,36 +408,6 @@ def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[in
                                        observed_residue='S', variable_reference=source, variable_flank=tail,
                                        constant_reference=c.profile, constant_prefix=prefix)
     return observations
-
-
-def tcr_constant_bounds(sequence, hits, bounds):
-    """Extend well-supported TCR cores into independently referenced flanks."""
-    # UniProt P01848 / P01851 mature N-terminal flanks and P01850
-    # C-terminal flank immediately following the CB model core.
-    flanks = {'P01848_CA': ('IQNPDPAVYQLRDSKSSD', 1), 'P01850_CB': ('EDLRNVTP', 2),
-              'P01851_CB': ('EDLRNVTP', 2)}
-    for i, (variable, constant) in enumerate(zip(hits, hits[1:]), 1):
-        if ((variable.kind, constant.kind) not in {('VA', 'CA'), ('VB', 'CB')}
-                or not variable.high_confidence or not constant.high_confidence
-                or constant.profile not in flanks or not constant.model_span or constant.model_span[0] != 0):
-            continue
-        prefix, max_difference = flanks[constant.profile]
-        start, end = bounds[i]
-        left_end = bounds[i - 1][1]
-        flank_start = start - len(prefix)
-        observed = sequence[flank_start:start] if flank_start >= left_end else ''
-        if (flank_start >= left_end and len(observed) == len(prefix) and observed[-3:] == prefix[-3:]
-                and sum(observed_residue != reference for observed_residue, reference in zip(observed, prefix)) <= max_difference):
-            start = flank_start
-        elif (constant.kind == 'CB' and flank_start == left_end and len(observed) == len(prefix)
-              and observed[:3] == prefix[:3] and observed[-1] == prefix[-1]
-              and constant.profile == 'P01850_CB' and sequence[end:] == 'QIVSAEAWGRAD'
-              and sum(observed_residue != reference for observed_residue, reference in zip(observed, prefix)) <= max_difference):
-            start = flank_start
-        if constant.profile == 'P01850_CB' and i == len(hits) - 1 and sequence[end:] == 'QIVSAEAWGRAD':
-            end = len(sequence)
-        bounds[i] = start, end
-    return bounds
 
 
 def gap_kind(sequence, left, right):
@@ -810,8 +790,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             position = 0
             previous = None
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
-            envelope_bounds = junction_bounds(hits, short_fab_linker)
-            bounds = tcr_constant_bounds(chain.sequence, hits, envelope_bounds.copy()) if not split else envelope_bounds
+            bounds = junction_bounds(hits, short_fab_linker)
             kappa_adjusted = kappa_junction_bounds(chain.sequence, hits, bounds) if not split else set()
             fab_junctions = observed_fab_junctions(chain.sequence, hits, bounds) if not split else {}
             complete_starts = complete_ch2_starts(chain.sequence, hits, raw_hits) if not split else {}
@@ -922,8 +901,6 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             evidence = 'matched Fab variable and constant reference flanks'
                         elif index in kappa_adjusted:
                             evidence = 'matched kappa variable and constant reference flanks'
-                        elif (start, end) != envelope_bounds[index]:
-                            evidence = 'TCR constant reference flank'
                         else:
                             evidence = 'HMM envelope'
                         pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')

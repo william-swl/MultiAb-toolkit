@@ -3,8 +3,8 @@ import { crossMabDetails, designedDisulfides, disulfideKey } from './crossmab.js
 import type { StructureAnnotations } from './crossmab.js';
 import { referenceDisulfides } from './reference-disulfides.js';
 
-const variable = new Set(['VH', 'VL', 'VHH', 'VA', 'VB', 'VG', 'VD']);
-const complementary = new Map<string, string>([['VH', 'VL'], ['VL', 'VH'], ['VA', 'VB'], ['VB', 'VA'], ['VG', 'VD'], ['VD', 'VG']]);
+const variable = new Set(['VH', 'VL', 'VHH']);
+const complementary = new Map<string, string>([['VH', 'VL'], ['VL', 'VH']]);
 const compareText = (a: string, b: string) => a < b ? -1 : Number(a > b);
 
 export interface AbmlBindingSite {

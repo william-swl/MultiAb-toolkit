@@ -2,9 +2,8 @@ import type { AbmlDomainType, AbmlModifier } from './abml-model.js';
 import { GLYCAN_BRANCH_X, GLYCAN_BRANCH_Y, GLYCAN_RADIUS, GLYCAN_SCALE, GLYCAN_STROKE } from './abml-geometry.js';
 import type { DiagramBox } from './abml-geometry.js';
 
-const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', tcr: '#b8e3d6', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', payload: '#b8257b', glycan: '#2f855a', constant: '#dce3ed' };
-const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', tcr: '#8cd1be', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', payload: '#f472b6', glycan: '#6ee7b7', constant: '#b8c4d4' };
-const tcr = new Set<AbmlDomainType>(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
+const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', payload: '#b8257b', glycan: '#2f855a', constant: '#dce3ed' };
+const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', payload: '#f472b6', glycan: '#6ee7b7', constant: '#b8c4d4' };
 const variable = new Set<AbmlDomainType>(['VH', 'VL', 'VHH']);
 const pale = new Set<AbmlDomainType>(['VL', 'CL', 'CH1', 'CH2', 'CH3', 'X', 'J']);
 const constants = new Set<AbmlDomainType>(['CH1', 'CH2', 'CH3', 'CL']);
@@ -53,7 +52,7 @@ export function glyphInk(type: AbmlDomainType, theme: typeof light, slot?: numbe
     const luminance = linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
     return luminance > 0.179 ? '#000' : '#fff';
   }
-  if (tcr.has(type) || pale.has(type)) return '#192f3c';
+  if (pale.has(type)) return '#192f3c';
   return type === 'H' || type === 'L' ? theme.text : '#fff';
 }
 
@@ -63,7 +62,7 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   const { x, y, width: w, height: h } = box;
   const cx = x + w / 2;
   const cy = y + h / 2;
-  const fill = tcr.has(type) ? theme.tcr : type === 'X' || type === 'J' ? theme.extra : type === 'C' ? theme.crosslink : constants.has(type) ? theme.constant : variableFill(type, theme, options.slot);
+  const fill = type === 'X' || type === 'J' ? theme.extra : type === 'C' ? theme.crosslink : constants.has(type) ? theme.constant : variableFill(type, theme, options.slot);
   const strokeColor = options.selected ? theme.selected : theme.outline;
   const stroke = `fill="${fill}" stroke="${strokeColor}" stroke-width="${options.selected ? 3.2 : 1.7}" stroke-linejoin="round"${options.split ? ' stroke-dasharray="6 3"' : ''}`;
   const sheen = (shape: string) => options.sheen ? shape : '';
@@ -83,16 +82,6 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   if (variable.has(type)) {
     const d = `M${x},${y + 13} Q${x},${y - 4} ${x + w / 6},${y + 3} Q${x + w / 4},${y + 7} ${x + w / 3},${y + 10} Q${cx},${y - 9} ${x + 2 * w / 3},${y + 10} Q${x + 5 * w / 6},${y - 8} ${x + w},${y + 13} V${y + h - 7} Q${x + w},${y + h} ${x + w - 7},${y + h} H${x + 7} Q${x},${y + h} ${x},${y + h - 7}Z`;
     return `<path data-glyph="variable" d="${d}" ${stroke}/>${sheen(`<path d="${d}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
-  }
-  if (tcr.has(type)) {
-    const inset = 6;
-    const points = `${x + inset},${y} ${x + w - inset},${y} ${x + w},${y + inset} ${x + w},${y + h - inset} ${x + w - inset},${y + h} ${x + inset},${y + h} ${x},${y + h - inset} ${x},${y + inset}`;
-    const hatch = Array.from({ length: Math.floor((w - 12) / 6) }, (_, i) => {
-      const start = 6 + i * 6;
-      const dy = Math.min(h - 8, w - 5 - start);
-      return `M${x + start},${y + h - 4}l${dy},${-dy}`;
-    }).join(' ');
-    return `<polygon data-glyph="tcr" points="${points}" ${stroke}/><path d="${hatch}" fill="none" stroke="#1e4d4a" stroke-opacity=".28"/>${sheen(`<polygon points="${points}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
   }
   if (type === 'X' || type === 'J' || type === 'C') {
     const points = `${cx},${y} ${x + w},${y + h / 4} ${x + w},${y + 3 * h / 4} ${cx},${y + h} ${x},${y + 3 * h / 4} ${x},${y + h / 4}`;
@@ -131,7 +120,7 @@ export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
   const domain = (type: AbmlDomainType, slot?: number) => glyphShape(type, { x: 5, y: -9, width: 28, height: 18 }, theme, { slot });
   const connection = (color: string, width: number, dash = '') => `<path d="M5 0h28" stroke="${color}" stroke-width="${width}" ${dash}/>`;
   const entries = [
-    ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')], ['T-cell receptor', domain('VA')],
+    ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', connection(theme.text, 7)],
     ['Linker (L)', connection(theme.text, 3, 'stroke-dasharray="5 3"')], ['Disulfide', connection(theme.bond, 3)],
     ['Template disulfide (S–S ref.)', connection(theme.bond, 3, 'stroke-dasharray="7 2"')],

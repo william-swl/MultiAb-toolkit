@@ -1,6 +1,5 @@
 export const ABML_DOMAIN_TYPES = [
-  'VHH', 'VL', 'CL', 'VH', 'CH1', 'CH2', 'CH3', 'CH4', 'CHS', 'H', 'J',
-  'VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD', 'L', 'X', 'C',
+  'VHH', 'VL', 'CL', 'VH', 'CH1', 'CH2', 'CH3', 'CH4', 'CHS', 'H', 'J', 'L', 'X', 'C',
 ] as const;
 export const ABML_MODIFIERS = ['^', '>', '@', '+', '_', '!', '*'] as const;
 export const ABML_COMMENT_KEYS = ['ANTI', 'MOD', 'TYPE', 'LENGTH', 'NOTE'] as const;

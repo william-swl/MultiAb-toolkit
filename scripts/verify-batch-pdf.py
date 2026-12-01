@@ -7,7 +7,7 @@ import subprocess
 EXPECTED = (
     ('Structure overview',),
     ('中文样本甲', 'VHH.a(1)'),
-    ('错误样本', 'BROKEN', 'error'),
+    ('错误样本', 'VH-CH1|VG-CG', 'Unsupported domain type: VG', 'error'),
     ('中文样本丙',),
     ('Errors and warnings', '1 errors'),
 )

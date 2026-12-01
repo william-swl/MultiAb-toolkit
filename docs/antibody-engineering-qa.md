@@ -4,7 +4,7 @@
 
 ## 当前测试能发现什么？
 
-首轮审计记录为 224 项 Vitest 和 42 项 Python 测试。随后加入了直接核对端点的回归。核心测试读取两臂的 SVG 坐标，Editor 浏览器测试切换亚型并撤销，Batch 浏览器测试再从下载的 PDF 读取矢量线段。56 个预设仍执行重叠、越界和确定性渲染检查。[核心测试](../packages/core/src/abml-render.test.ts) · [Editor 验收](../scripts/verify-editor-browser.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
+首轮审计记录为 224 项 Vitest 和 42 项 Python 测试。随后加入了直接核对端点的回归。核心测试读取两臂的 SVG 坐标，Editor 浏览器测试切换亚型并撤销，Batch 浏览器测试再从下载的 PDF 读取矢量线段。48 个库构型均执行重叠、越界和确定性渲染检查。[核心测试](../packages/core/src/abml-render.test.ts) · [Editor 验收](../scripts/verify-editor-browser.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
 
 | 问题 | 现有断言 | 尚能漏过的错误 |
 |---|---|---|

@@ -5,7 +5,7 @@ import { attachedGlycan, boxInside, boxesOverlap } from './abml-geometry.js';
 import type { DiagramBox } from './abml-geometry.js';
 
 export type { DiagramBox } from './abml-geometry.js';
-export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'tcr' | 'fusion' | 'other';
+export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'fusion' | 'other';
 export interface DiagramNode extends DiagramBox {
   readonly key: string;
   readonly chain: number;
@@ -42,7 +42,6 @@ export interface DiagramLayout {
 const LANE = 94;
 const ROW = 48;
 const PAD = 24;
-const tcr = new Set(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
 
 function roleOf(domains: readonly AbmlDomain[]): ChainRole {
   const values = new Set(domains.map(({ type }) => type));
@@ -51,7 +50,6 @@ function roleOf(domains: readonly AbmlDomain[]): ChainRole {
   if (values.has('VH') && (values.has('CH1') || values.has('CL'))) return 'fab';
   if (values.has('VL') && (values.has('CL') || values.has('CH1'))) return 'light';
   if (values.has('VHH')) return 'vhh';
-  if ([...values].some((type) => tcr.has(type))) return 'tcr';
   if (values.has('X')) return 'fusion';
   return 'other';
 }

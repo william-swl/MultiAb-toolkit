@@ -42,13 +42,11 @@ export function IconButton({ icon, label, ...props }: ButtonProps & { icon: Icon
   return <button type="button" className="icon-button" aria-label={label} title={label} {...props}><Icon name={icon}/></button>;
 }
 
-const TCR = new Set(['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD']);
 const LIGHT = new Set(['VL', 'CL']);
 const OTHER = new Set(['L', 'H', 'X', 'C', 'J']);
 
 /** Matches the outline colour each domain type gets in the rendered diagram. */
-export function domainFamily(type: string): 'heavy' | 'light' | 'tcr' | 'other' {
-  if (TCR.has(type)) return 'tcr';
+export function domainFamily(type: string): 'heavy' | 'light' | 'other' {
   if (LIGHT.has(type)) return 'light';
   return OTHER.has(type) ? 'other' : 'heavy';
 }
@@ -56,8 +54,7 @@ export function domainFamily(type: string): 'heavy' | 'light' | 'tcr' | 'other' 
 export const DOMAIN_NAMES: Record<string, string> = {
   VH: 'Heavy-chain variable', CH1: 'Heavy-chain constant 1', H: 'Hinge', CH2: 'Heavy-chain constant 2', CH3: 'Heavy-chain constant 3',
   CH4: 'Heavy-chain constant 4', CHS: 'Secretory tail', VL: 'Light-chain variable', CL: 'Light-chain constant', VHH: 'Single-domain variable',
-  VA: 'TCR α variable', CA: 'TCR α constant', VB: 'TCR β variable', CB: 'TCR β constant', VG: 'TCR γ variable', CG: 'TCR γ constant',
-  VD: 'TCR δ variable', CD: 'TCR δ constant', L: 'Linker', X: 'Other or unassigned', C: 'Chemical linker', J: 'J chain', CH5: 'Heavy-chain constant 5',
+  L: 'Linker', X: 'Other or unassigned', C: 'Chemical linker', J: 'J chain', CH5: 'Heavy-chain constant 5',
 };
 
 export function DomainChip({ domain, domainId, split, glyph, ...props }: Omit<ButtonProps, 'type' | 'id'> & {

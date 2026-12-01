@@ -33,7 +33,6 @@ const PALETTE: readonly { name: string; types: readonly AbmlDomainType[] }[] = [
   { name: 'Heavy', types: ['VH', 'CH1', 'H', 'CH2', 'CH3', 'CH4', 'CHS'] },
   { name: 'Light', types: ['VL', 'CL'] },
   { name: 'Single domain', types: ['VHH'] },
-  { name: 'TCR', types: ['VA', 'CA', 'VB', 'CB', 'VG', 'CG', 'VD', 'CD'] },
   { name: 'Other', types: ['L', 'X', 'C', 'J'] },
 ];
 
@@ -43,7 +42,7 @@ const MODIFIER_NAMES: Record<AbmlModifier, string> = {
 };
 
 const ROLE_NAMES: Record<ChainRole, string> = {
-  fc: 'Fc chain', light: 'Light chain', fab: 'Fab fragment', scfv: 'scFv', vhh: 'Single-domain chain', tcr: 'TCR chain', fusion: 'Fusion chain', other: 'Chain',
+  fc: 'Fc chain', light: 'Light chain', fab: 'Fab fragment', scfv: 'scFv', vhh: 'Single-domain chain', fusion: 'Fusion chain', other: 'Chain',
 };
 
 const SHORTCUTS: readonly [string, string][] = [
@@ -215,6 +214,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   function loadText(value: string, label: string, next?: StructureAnnotations): void {
+    const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
+    if (issue) { setNotice(`Could not load ${label}. ${issue.message}`); return; }
     commitText(value, false, false, next ?? null);
     select(undefined);
     pendingFit.current = true;
@@ -628,7 +629,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const errors = current.diagnostics.filter(({ severity }) => severity === 'error').length;
   const warnings = current.diagnostics.filter(({ severity }) => severity === 'warning').length;
   const chainRoles = new Map(frame.nodes.map(({ chain, role }) => [chain, role]));
-  const status = hasErrors ? 'Showing the last valid structure. Fix the highlighted AbML to update it.' : notice || `${summary.chainCount} chains, ${summary.domainCount} domains`;
+  const status = hasErrors
+    ? `${notice ? `${notice} ` : ''}Showing the last valid structure. Fix the highlighted AbML to update it.`
+    : notice || `${summary.chainCount} chains, ${summary.domainCount} domains`;
   const insertHint = !canEdit ? 'Fix the AbML errors to edit the diagram.'
     : effectiveInsert === 'chain' ? 'Click a domain type to start a new chain.'
       : `Click a type to insert it ${effectiveInsert} ${chosen?.type ?? 'the selection'}. Shift-click inserts before.`;
@@ -734,6 +737,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors}
               placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL" onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
                 const inputType = (event.nativeEvent as InputEvent).inputType;
+                setNotice('');
                 commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
               }}/>
             {current.diagnostics.length > 0 ? <ul className="diagnostics" aria-label="AbML diagnostics">{current.diagnostics.map(({ severity, message, span, code }, index) => <li key={`${code}-${index}`}>

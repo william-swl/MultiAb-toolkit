@@ -174,26 +174,10 @@ class SequenceAnnotationTests(unittest.TestCase):
                 else:
                     self.assertEqual(domains[0]['end'], n + 1)  # Only VL covers the residue in this control.
 
-    def test_tcr_constant_flanks_preserve_unassigned_residues(self):
-        variable = Hit('VB', 0, 4, 50, 1e-20, 'variable', 0.95)
-        for prefix, suffix, model_start, expected in (
-            ('EDLRNVTP', 'QIVSAEAWGRAD', 0, ['VB', 'CB']),
-            ('AEDLRNVTP', 'AAAA', 0, ['VB', 'X', 'CB', 'X']),
-            ('AAAAAAAA', 'AAAA', 0, ['VB', 'X', 'CB', 'X']),
-            ('EDLRNVTP', 'QIVSAEAWGRAD', 1, ['VB', 'X', 'CB', 'X']),
-        ):
-            with self.subTest(prefix=prefix, suffix=suffix, model_start=model_start):
-                start = 4 + len(prefix)
-                chain = read_chains(f'>beta\nACDE{prefix}FGHI{suffix}', 'fasta')
-                constant = Hit('CB', start, start + 4, 50, 1e-20, 'P01850_CB', 0.95,
-                               model_span=(model_start, 110))
-                result, = annotate(chain, [[variable, constant]])
-                domains = result['chains'][0]['domains']
-                self.assertEqual([domain['type'] for domain in domains], expected)
-                self.assertEqual(domains[-1]['end'], len(chain[0].sequence))
-                self.assertTrue(all(left['end'] + 1 == right['start'] for left, right in zip(domains, domains[1:])))
-                if prefix == 'AEDLRNVTP':
-                    self.assertEqual((domains[1]['start'], domains[1]['end']), (5, 5))
+    def test_hits_cannot_reintroduce_retired_domain_types(self) -> None:
+        for kind in ('VA', 'VB', 'VG', 'VD', 'CA', 'CB', 'CG', 'CD'):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'Unsupported hit domain type'):
+                Hit(kind, 0, 4, 50, 1e-20, 'legacy', 0.95)
 
     def test_crossed_light_chain_terminal_hinge_prefix_remains_unassigned(self):
         for tail, expected in (('EPKSC', True), ('AAAAA', False), ('EPKS', False)):

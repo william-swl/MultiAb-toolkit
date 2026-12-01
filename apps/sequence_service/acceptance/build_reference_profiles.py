@@ -1,5 +1,7 @@
 """Build the patent benchmark's local HMM library from pinned public references."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -34,16 +36,7 @@ EXTENDED_REFERENCES = (
     ('P01871', '2b13e604d6f174adae12877fe7d7f57d867860a3227319adae3cf359fbb73bd0',
      (('CH1', 1, 105), ('CH2', 106, 217), ('CH3', 218, 323), ('CH4', 324, 452))),
 )
-TCR_PROFILES = {'human_A': 'VA', 'human_B': 'VB', 'human_G': 'VG', 'human_D': 'VD'}
-# Ig-like cores, excluding the transmembrane domains and most connecting peptide.
-# TRBC2 follows the TRBC1 homologous core; TRDC includes its annotated distal strand.
 BROAD_REFERENCES = (
-    ('P01848', '89a5ca800630639f757e77e2cb94adfc9a3f191515d773d57d20b978cf40a513', (('CA', 19, 107),)),
-    ('P01850', '590069605ea471995e99051312b44ab91c4e0e793902582e7d26535831929130', (('CB', 8, 117),)),
-    ('P01851', '945c361415b279ed100c701566b58e1640732f185da089564af946049fc1bf47', (('CB', 9, 118),)),
-    ('P0CF51', '3a84d262831eff7c38d5b0153675f0a72d3394fd6455d758f0978b1ca9d134c8', (('CG', 10, 104),)),
-    ('P03986', '42467412c6f15634fadfb30c3a9f5106aa7cb57124e57ba371e3d26fddebf68a', (('CG', 10, 104),)),
-    ('B7Z8K6', 'd7f99ac9211d472cb43a5fbeee073dafdeac4f4e5441976762b2616292f111d8', (('CD', 1, 93),)),
     ('P0DOY2', 'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88', (('CL', 1, 106),)),
 )
 VHH_REFERENCES = (
@@ -77,16 +70,15 @@ def run(*args):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True, timeout=60).stdout
 
 
-def build(anarci_hmm, uniprot_dir, output, extended_dir=None, broad_dir=None):
+def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
+          extended_dir: Path | None = None, broad_dir: Path | None = None) -> None:
     if hashlib.sha256(anarci_hmm.read_bytes()).hexdigest() != ANARCI_SHA256:
         raise ValueError('Unexpected SHA-256 for ANARCI ALL.hmm.')
     profiles = VARIABLE_PROFILES.copy()
     references = [(uniprot_dir, accession, digest, regions) for accession, digest, regions in CONSTANT_REFERENCES]
     if extended_dir is not None:
-        profiles.update(TCR_PROFILES)
         references.extend((extended_dir, accession, digest, regions) for accession, digest, regions in EXTENDED_REFERENCES)
     if broad_dir is not None:
-        profiles.update(TCR_PROFILES)
         references.extend((broad_dir, accession, digest, regions) for accession, digest, regions in BROAD_REFERENCES)
     blocks = [run('hmmfetch', anarci_hmm, name) for name in profiles]
     eu_references = {}
@@ -130,7 +122,7 @@ def main():
     parser.add_argument('uniprot_dir', type=Path, help='Directory with P01857.json, P01861.json and P01834.json')
     parser.add_argument('output', type=Path, help='New directory for the HMM database and profile map')
     parser.add_argument('--extended-refs', type=Path, help='Directory with P01859, P01860, P0CG04 and P01871 JSON')
-    parser.add_argument('--broad-refs', type=Path, help='Directory with pinned TCR/λ2 UniProt JSON and RCSB FASTA files')
+    parser.add_argument('--broad-refs', type=Path, help='Directory with pinned λ2 UniProt JSON and RCSB FASTA files')
     args = parser.parse_args()
     try:
         build(args.anarci_hmm, args.uniprot_dir, args.output, args.extended_refs, args.broad_refs)

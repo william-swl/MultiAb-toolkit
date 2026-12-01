@@ -1,7 +1,7 @@
 {
   "version": 1,
   "tools": {
-    "vibe-engine": "0.2.0",
+    "vibe-engine": "0.3.0",
     "ruff": "0.17.6",
     "ast-grep": "0.51.3",
     "extends:preset:test-integrity": "88e6bec1f8eb",
@@ -11,16 +11,12 @@
   "entries": {
     "ruff:ANN001": {
       "apps/sequence_service/acceptance/build_reference_profiles.py": {
-        "def build(anarci_hmm, uniprot_dir, output, extended_dir=None, broad_dir=None):": 5,
         "def vhh_alignment(directory, anarci_hmm, fasta, alignment):": 4
       },
       "apps/sequence_service/acceptance/fetch_reference_profiles.py": {
         "def download(url):": 1,
         "def fetch_and_build(output, coverage):": 2,
         "def fetch_uniprot(directory, references):": 2
-      },
-      "apps/sequence_service/api.py": {
-        "def scanner_unavailable(operation, error):": 2
       },
       "apps/sequence_service/benchmark.py": {
         "def constant_junction_projection(sequence, domains, references):": 3,
@@ -48,7 +44,6 @@
         "def run(directory):": 1
       },
       "apps/sequence_service/recognize.py": {
-        "def __init__(self, database, profiles, executable='hmmscan', eu_reference_path=None):": 4,
         "def _scan(self, chains, deadline):": 2,
         "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 4,
         "def complete_ch2_starts(sequence, hits, raw_hits):": 3,
@@ -73,8 +68,7 @@
         "def select_hits(hits, length):": 2,
         "def select_split_parts(raw_hits, selected, length):": 3,
         "def specificity_labels(variable_sequences, variable_pairs, partners):": 3,
-        "def tandem_vhh(hits, raw_hits, sequence):": 3,
-        "def tcr_constant_bounds(sequence, hits, bounds):": 3
+        "def tandem_vhh(hits, raw_hits, sequence):": 3
       },
       "apps/sequence_service/test_api.py": {
         "async def downstream(scope, receive, send):": 3,
@@ -90,7 +84,6 @@
     },
     "ruff:ANN201": {
       "apps/sequence_service/acceptance/build_reference_profiles.py": {
-        "def build(anarci_hmm, uniprot_dir, output, extended_dir=None, broad_dir=None):": 1,
         "def main():": 1,
         "def run(*args):": 1,
         "def vhh_alignment(directory, anarci_hmm, fasta, alignment):": 1
@@ -103,8 +96,7 @@
       "apps/sequence_service/api.py": {
         "def local_scanner():": 1,
         "def readiness():": 1,
-        "def run_annotation(request: AnnotationRequest):": 1,
-        "def scanner_unavailable(operation, error):": 1
+        "def run_annotation(request: AnnotationRequest):": 1
       },
       "apps/sequence_service/benchmark.py": {
         "def constant_junction_projection(sequence, domains, references):": 1,
@@ -155,8 +147,7 @@
         "def select_hits(hits, length):": 1,
         "def select_split_parts(raw_hits, selected, length):": 1,
         "def specificity_labels(variable_sequences, variable_pairs, partners):": 1,
-        "def tandem_vhh(hits, raw_hits, sequence):": 1,
-        "def tcr_constant_bounds(sequence, hits, bounds):": 1
+        "def tandem_vhh(hits, raw_hits, sequence):": 1
       },
       "apps/sequence_service/test_api.py": {
         "def scan(self, chains):": 1,
@@ -206,7 +197,6 @@
         "def test_short_variable_constant_junction_uses_high_confidence_envelopes(self):": 1,
         "def test_split_parts_share_id_and_preserve_intervening_sequence(self):": 1,
         "def test_tandem_vhh_requires_matching_boundaries_and_supported_linkers(self):": 1,
-        "def test_tcr_constant_flanks_preserve_unassigned_residues(self):": 1,
         "def test_terminal_linker_requires_an_anchored_repeat_and_payload(self):": 1
       },
       "scripts/verify-batch-pdf.py": {
@@ -232,23 +222,12 @@
         "if len(sequence) == len(ref) and sequence.startswith(('ERKC', 'ERKS')) and sequence[7] == sequence[10] == 'C':": 1
       }
     },
-    "ruff:SIM114": {
-      "apps/sequence_service/recognize.py": {
-        "if (flank_start >= left_end and len(observed) == len(prefix) and observed[-3:] == prefix[-3:]": 1
-      }
-    },
     "ruff:SIM117": {
       "apps/sequence_service/test_api.py": {
         "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):": 1,
         "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)):": 1,
         "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database, 'missing-hmmscan-binary')):": 1,
         "with mock.patch.object(api, 'local_scanner', side_effect=OSError('missing')):": 1
-      }
-    },
-    "ruff:SIM905": {
-      "apps/sequence_service/recognize.py": {
-        "KINDS = frozenset('VH VL VHH VA VB VG VD CH1 CH2 CH3 CH4 CL CA CB CG CD H L X'.split())": 1,
-        "VARIABLE = frozenset('VH VL VHH VA VB VG VD'.split())": 1
       }
     }
   },
