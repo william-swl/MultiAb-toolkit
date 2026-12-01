@@ -501,6 +501,47 @@ class SequenceAnnotationTests(unittest.TestCase):
             self.assertEqual(hits[0][0].kind, 'VL')
             self.assertEqual((hits[0][0].start, hits[0][0].end), (0, len(seq)))
 
+    def test_mgd21_split_uses_exact_reference_module_and_preserves_chain(self) -> None:
+        fixture = Path(__file__).parent / 'acceptance' / 'split-structure-truth.csv'
+        with fixture.open(encoding='utf8') as source:
+            (chain,), _ = read_truth(source)
+        sequence = chain.sequence
+        vh = Hit('VH', 0, 99, 133.8, 7.5e-42, 'human_H', 107 / 128, (0, 108), (0, 107))
+        ch1 = Hit('CH1', 250, 346, 125.4, 1.3e-39, 'P01859_CH1', 97 / 98, (250, 347), (0, 97))
+        for query, hits in ((sequence, [vh, ch1]), (sequence[:250], [vh])):
+            with self.subTest(length=len(query)):
+                chains = read_chains(f'>renamed\n{query}', 'fasta', 'Other ID')
+                result, = annotate(chains, [hits])
+                domains = result['chains'][0]['domains']
+                self.assertEqual([(d['type'], d.get('split'), d['start'], d['end']) for d in domains[:3]],
+                                 [('VH', 1, 1, 98), ('X', None, 99, 234), ('VH', 2, 235, 250)])
+                left, insertion, right = domains[:3]
+                self.assertEqual(left['id'], right['id'])
+                self.assertEqual(left['junction_adjustment']['alignment_end'], 99)
+                self.assertEqual(left['split_reference'], right['split_reference'])
+                self.assertIn('5NST', right['split_reference'])
+                self.assertNotIn('profile', right)
+                self.assertNotIn('evalue', right)
+                self.assertEqual(right['confidence'], 'tentative')
+                self.assertIn('5NST', ' '.join(result['pending']))
+                self.assertIn(f"VH'1.a({left['id']})[LENGTH:98]", result['abml'])
+                self.assertIn(f"VH'2.a({right['id']})[LENGTH:16]", result['abml'])
+                records = dict(line.removesuffix(';').split('=') for line in result['abml'].splitlines()[1:])
+                combined = records[f"ASEQ({left['id']})"]
+                self.assertEqual(combined, query[:98] + query[234:250])
+                self.assertEqual(combined[:98] + records[f"ASEQ({insertion['id']})"] + combined[98:]
+                                 + ''.join(records[f"ASEQ({d['id']})"] for d in domains[3:]), query)
+
+        altered = sequence[:100] + ('A' if sequence[100] != 'A' else 'G') + sequence[101:]
+        conflict = Hit('VL', 120, 220, 90, 1e-20, 'other', 0.9)
+        weak = Hit('VH', 0, 99, 30, 1e-5, 'human_H', 107 / 128)
+        for query, hits in ((altered, [vh, ch1]), (sequence[:249], [vh]), (sequence, [weak, ch1]),
+                            (sequence, [vh, conflict, ch1])):
+            with self.subTest(length=len(query), hits=hits):
+                chains = read_chains(f'>same name is insufficient\n{query}', 'fasta', chain.molecule)
+                result, = annotate(chains, [hits])
+                self.assertTrue(all('split' not in d for d in result['chains'][0]['domains']))
+
     @unittest.skipUnless(all(shutil.which(tool) for tool in ('hmmbuild', 'hmmpress', 'hmmscan')), 'HMMER tools not installed')
     def test_local_hmmer_recovers_split_flanks_with_overlapping_alignments(self):
         rng = random.Random(23)

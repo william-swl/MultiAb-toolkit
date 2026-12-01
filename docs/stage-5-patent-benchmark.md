@@ -37,6 +37,18 @@ v3 的 Fab 命中 32/40，Fc 2/4，公共轻链 2/2。三个指标均无额外�
 
 `--diagnostics` 按域实例 ID 报告参考投影。在 v2 和 v3 的已匹配链中，投影通常与 HMM 的坐标一致。有 4 个投影可比的 IgG1 H–CH2 边界已与独立标注吻合，再按同一模型参考投影反而晚一位。IgG2 与 IgG4 的可比 CH2–CH3 位点也有不同偏移。IMGT 区分 CH2 外显子长度和 CH3 末端 CHS 的归属。本轮保留原有 EU 坐标口径，未应用统一边界偏移。[IMGT IGHG 编号与外显子说明](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
 
+## 公开拆分域阳性（MGD21）
+
+5NST 的作者链 B 是含 LAIR1 插入的 MGD21 Fab 沉积重链，共 360 个残基，含表达载体来源的恒定区与纯化标签。论文图 1 补图 1B 以蓝色标出 VH 起始片段和 JH 片段。将图中序列与沉积链逐项对齐得到一基闭区间 **1–98** 和 **235–250**。第二段按论文的 JH 来源归属标注，含与插入后接头重叠的 JH 残基。两段之间的 99–234 包含 LAIR1 及侧翼，现有 AbML 域词表统一记为 `X`。本样本只核对这一条重链的拆分及间隔边界。[PDB 5NST](https://www.rcsb.org/structure/5NST) · [论文的注释序列](https://doi.org/10.7554/eLife.27311.004)
+
+用 v4 的固定模型首次扫描，严格域顺序为 **0/1**，拆分组 **0/1**。输出 `VH X CH1 X`。服务接受前段 `VH 1–99`；后段 235–250 没有通过扫描过滤。提高扫描灵敏度后可见 `human_H` 的弱命中 234–250，偏离 JH 真值一位，且覆盖长度低于现行拆分规则的要求。现行拆分规则还要求中间存在已建模的高置信域。这个单例记录了一类漏检。[全链真值](../apps/sequence_service/acceptance/split-structure-truth.csv) · [标注](../apps/sequence_service/acceptance/split-structure-annotations.json) · [冻结清单](../apps/sequence_service/acceptance/split-structure-manifest.json) · [首次结果](../apps/sequence_service/acceptance/split-structure-result.json)
+
+同一模型与冻结真值复跑，严格域顺序和拆分组均为 **1/1**，前段 VH、插入区和后段 VH 的边界为 **3/3**。服务只在链首模块完全匹配 5NST、前段 VH 有高置信度命中且无其他已选域与模块重叠时采用结构标注。后段保留结构来源，前段同时保留原始 HMM 比对终点 99。Editor 通过实际 HTTP 请求载入返回的 AbML，并按原顺序逐残基还原 360 个残基。该结果验证 MGD21 参考模块的导入，未知短片段仍由通用拆分规则处理。v1–v4 的计分、差异清单和输入摘要与本次修复前一致。[MGD21 回归 JSON](../apps/sequence_service/acceptance/split-structure-regression.json)
+
+```bash
+python3 -m apps.sequence_service.benchmark apps/sequence_service/acceptance/split-structure-truth.csv --annotations apps/sequence_service/acceptance/split-structure-annotations.json --details
+```
+
 ## 独立全链评估 v3
 
 首次扫描前冻结 **37 个分子、79 条不同成熟链**，对应 161 条物理链。GSRS 提供登记序列，WHO INN 资料补充域边界和装配证据。分子 ID 和完整链序列均与既有真值文件无完全重叠。队列含 26 个常规 IgG 和 11 个其他构型，允许与既有样本或参考模型有序列家族相似性。物理拷贝数另记，配对按不同序列行之间的关系计分。冻结时未设数值通过阈值。

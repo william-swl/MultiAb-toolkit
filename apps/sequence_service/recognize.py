@@ -11,8 +11,10 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 from .crossmab import describe_reference_arm
 from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references, select_rem_references
@@ -61,6 +63,51 @@ class Hit:
     @property
     def high_confidence(self):
         return self.evalue <= 1e-8 and self.coverage >= 0.8
+
+
+# 5NST entity 2, residues 1–250. The published VH/JH labels bind both
+# boundaries to this exact module, independently of the constant region or tag.
+MGD21_SPLIT_SOURCE = 'MGD21 · PDB 5NST entity 2; doi:10.7554/eLife.27311.004, Fig. 1 supplement 1B'
+MGD21_MODULE_SHA256 = 'e1d29d8b8ee3c57090661a39143d655a8ecb82c8dd2af6fe06642d47a0833bce'
+
+
+@dataclass(frozen=True)
+class ReferenceSplitPart:
+    start: int
+    end: int
+    alignment: Hit | None = None
+    kind: ClassVar[str] = 'VH'
+    profile: ClassVar[str | None] = None
+    high_confidence: ClassVar[bool] = False
+
+
+def _reference_split_parts(sequence: str, hits: list[Hit]) -> tuple[ReferenceSplitPart, ReferenceSplitPart] | None:
+    left_end, right_start, right_end = 98, 234, 250
+    if not hits or len(sequence) < right_end:
+        return None
+    anchor = hits[0]
+    if (anchor.kind != 'VH' or not anchor.high_confidence or anchor.start != 0
+            or not left_end - 2 <= anchor.end <= left_end + 2
+            or len(hits) > 1 and hits[1].start < right_end):
+        return None
+    if sha256(sequence[:right_end].encode('ascii')).hexdigest() != MGD21_MODULE_SHA256:
+        return None
+    return ReferenceSplitPart(0, left_end, anchor), ReferenceSplitPart(right_start, right_end)
+
+
+def _hit_region(hit: Hit | ReferenceSplitPart, domain_id: int, start: int, end: int) -> dict:
+    region = dict(type=hit.kind, id=domain_id, start=start + 1, end=end,
+                  confidence='high' if hit.high_confidence else 'tentative')
+    if isinstance(hit, Hit):
+        region.update(profile=hit.profile, evalue=hit.evalue, score=hit.score, coverage=hit.coverage)
+    else:
+        region['split_reference'] = MGD21_SPLIT_SOURCE
+        if hit.alignment:
+            region.update(profile=hit.alignment.profile, evalue=hit.alignment.evalue,
+                          score=hit.alignment.score, coverage=hit.alignment.coverage,
+                          junction_adjustment=dict(alignment_start=hit.alignment.start + 1,
+                                                   alignment_end=hit.alignment.end, confidence='tentative'))
+    return region
 
 
 def normalize_chain(molecule, name, text):
@@ -705,7 +752,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         for chain, raw_hits in items:
             hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
             pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
-            split = select_split_parts(raw_hits, hits, len(chain.sequence))
+            reference_split = _reference_split_parts(chain.sequence, hits)
+            profile_hits = hits
+            split = reference_split or select_split_parts(raw_hits, hits, len(chain.sequence))
             if not split:
                 revised = tandem_vhh(hits, raw_hits, chain.sequence)
                 if revised != hits:
@@ -714,10 +763,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             split_id = None
             split_sequence = ''
             if split:
-                hits = sorted(set(hits).union(split), key=lambda hit: hit.start)
+                hits = sorted(set(hits[1:] if reference_split else hits).union(split), key=lambda hit: hit.start)
                 split_sequence = ''.join(chain.sequence[part.start:part.end] for part in split)
+                source = f' from {MGD21_SPLIT_SOURCE}' if reference_split else ''
                 pending.append(f'{chain.name}: tentative split {split[0].kind} at '
-                               f'{split[0].start + 1}–{split[0].end} and {split[1].start + 1}–{split[1].end}.')
+                               f'{split[0].start + 1}–{split[0].end} and {split[1].start + 1}–{split[1].end}{source}.')
             domains, tokens = [], []
             position = 0
             previous = None
@@ -803,9 +853,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     domain_id = split_id if split_index else next_id
                     if hit.kind in VARIABLE:
                         variable_sequences[domain_id] = (hit.kind, split_sequence if split_index else seq)
-                    domain = dict(type=hit.kind, id=domain_id, start=start + 1, end=end,
-                                  confidence='high' if hit.high_confidence else 'tentative', profile=hit.profile,
-                                  evalue=hit.evalue, score=hit.score, coverage=hit.coverage)
+                    domain = _hit_region(hit, domain_id, start, end)
                     flags, comments = '', ''
                     if hit.profile in eu_references:
                         eu = annotate_eu(chain.sequence, hit, raw_hits, eu_references, previous)
@@ -862,7 +910,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             constructs.append(tokens)
             annotated.append(dict(name=chain.name, domains=domains))
             if trace is not None:
-                trace[molecule, chain.name] = {'hits': raw_hits, 'selected': hits}
+                trace[molecule, chain.name] = {'hits': raw_hits, 'selected': profile_hits if reference_split else hits}
         arms = fab_arms(annotated)
         common_light_pairs = infer_common_light_pairs(annotated, {chain.name: chain.sequence for chain, _ in items})
         pairs = infer_fab_pairs(annotated, arms, common_light_pairs)

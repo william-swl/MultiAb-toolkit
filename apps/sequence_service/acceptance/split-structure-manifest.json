@@ -1,0 +1,23 @@
+{
+  "purpose": "Public positive control for discontinuous VH. Frozen against the deposited polymer and published annotated alignment before running the recognizer.",
+  "truth_sha256": "8dff8402e38f4e669b1dda55216c79b899d0b0c118f088c6a51d85e856e4f41b",
+  "annotation_truth_sha256": "c6e169fc351f7169c6ac0712841d7d9a0073df02b28ec420a8d79456246f6f10",
+  "recognize_sha256": "217c789be78402aae60ad4d66ff2bd9249f7091d1016e03e14cf218ee2c58a4e",
+  "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+  "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+  "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+  "records": [
+    {
+      "url": "https://www.rcsb.org/fasta/entry/5NST/display",
+      "sha256": "df40d1b8814b0ac3847c62c895ad06337ea70e51f48bfab1d280c0495175411b",
+      "locator": "5NST entity 2, author chains B and D contain the same 360-residue expressed heavy chain. B is scored once."
+    },
+    {
+      "url": "https://doi.org/10.7554/eLife.27311.004",
+      "alignment_image": "https://iiif.elifesciences.org/lax/27311%2Felife-27311-fig1-figsupp1-v2.tif/full/full/0/default.jpg",
+      "image_sha256": "d910a641bab22bab15bc728f73da65ff2c6ae1b8e0c8ddd535c4021eff0cd288",
+      "locator": "Figure 1—figure supplement 1B. Match the blue VH and JH bars to the author’s sequential residue numbers and deposited chain. VH ends at R98; JH runs from Y235 to S250. Include the JH-derived residues shared with linker 2 in VH part 2, following the reported gene origin."
+    }
+  ],
+  "scoring": "Only the heavy-chain split and its intervening region have exact boundary truth. The first and second VH parts are separated by LAIR1 and flanks, collectively X in the current domain vocabulary. The remaining polypeptide includes CH1 and a terminal region with a His tag. Constant/tail placement, the other Fab chain, and pairings are outside this diagnostic."
+}

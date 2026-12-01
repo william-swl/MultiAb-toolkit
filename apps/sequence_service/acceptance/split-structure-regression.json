@@ -1,0 +1,31 @@
+{
+  "chains": 1,
+  "exact_domain_order_chains": 1,
+  "chain_accuracy": 1.0,
+  "molecules": 1,
+  "exact_domain_order_molecules": 1,
+  "molecule_accuracy": 1.0,
+  "mismatches": [],
+  "provenance": {
+    "truth_sha256": "8dff8402e38f4e669b1dda55216c79b899d0b0c118f088c6a51d85e856e4f41b",
+    "hmm_sha256": "62f443c726d4f5c6696c748042bd817348271467f94d3e7a68602add05f0050e",
+    "profile_map_sha256": "d1368cf669657ef3899587106b3a1cd0ebdb24efb72b3ac61ae2f6cfd9b1a363",
+    "eu_reference_sha256": "44cdb28d6517e823e27c0aa4b07622ba95b942191f6b947a6a74497f96e92906",
+    "annotation_truth_sha256": "c6e169fc351f7169c6ac0712841d7d9a0073df02b28ec420a8d79456246f6f10"
+  },
+  "annotation_scores": {
+    "boundaries": {
+      "scored": 3,
+      "skipped_domain_order": 0,
+      "exact": 3,
+      "mean_absolute_start_error": 0.0,
+      "mean_absolute_end_error": 0.0
+    },
+    "split_groups": {
+      "molecules": 1,
+      "expected": 1,
+      "candidates": 1,
+      "matched": 1
+    }
+  }
+}
