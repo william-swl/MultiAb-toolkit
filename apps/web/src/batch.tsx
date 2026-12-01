@@ -4,7 +4,9 @@ import { MAX_BATCH_BYTES } from '@multiab/core';
 import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
-import type { BatchReply, BatchRequest } from './batch-worker';
+import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
+import { sequenceBatchColumns } from './batch-sequences';
+import { DEFAULT_ANNOTATION_URL } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
 import { Icon, TopBar } from './ui';
@@ -23,7 +25,8 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   const worker = useRef<Worker | null>(null);
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
-  const [rows, setRows] = useState<BatchResult[]>([]);
+  const [rows, setRows] = useState<BatchDisplayRow[]>([]);
+  const [sequenceEndpoint, setSequenceEndpoint] = useState(DEFAULT_ANNOTATION_URL);
   const [drafts, setDrafts] = useState<Record<number, EditorSnapshot>>({});
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(0);
@@ -31,7 +34,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState<BatchResult>();
+  const [editing, setEditing] = useState<BatchDisplayRow>();
   const [complete, setComplete] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [workerFailed, setWorkerFailed] = useState(false);
@@ -43,6 +46,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
       setWorkerFailed(true);
       setError('The batch worker stopped. Reload the page to try again.');
       setBusy('');
+      setProgress('');
     }
     let instance: Worker;
     try {
@@ -55,14 +59,16 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     instance.onmessage = ({ data }: MessageEvent<BatchReply>) => {
       switch (data.kind) {
         case 'table': setTable(data.table); setMapping(data.mapping); break;
+        case 'annotating': setProgress(`${data.done} / ${data.total} molecules`); break;
         case 'rows': setRows((prior) => [...prior, ...data.rows]); break;
         case 'edited': setRows((prior) => prior.map((row) => row.index === data.row.index ? data.row : row)); break;
         case 'exported':
           downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), 'multiab-results.csv');
           break;
-        case 'error': setError(data.message); setBusy(''); break;
+        case 'error': setError(data.message); setBusy(''); setProgress(''); break;
         case 'done':
-          setBusy((task) => task === 'Rendering' ? 'Rendered' : '');
+          setProgress('');
+          setBusy((task) => task === 'Rendering' || task === 'Annotating sequences' ? 'Rendered' : '');
           break;
       }
     };
@@ -157,7 +163,8 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
 
   if (editing) return <Editor key={editing.index} theme={theme} onToggleTheme={onToggleTheme} batch={{
     id: editing.id,
-    snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {} },
+    snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {},
+      ...(editing.annotations ? { annotations: editing.annotations } : {}) },
     onCancel: () => setEditing(undefined),
     onSave: (snapshot) => {
       if (!worker.current) { setEditing(undefined); return; }
@@ -168,8 +175,11 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     },
   }} />;
 
+  const sequenceColumns = table && sequenceBatchColumns(table, mapping.abml);
   const validMapping = mapping.id >= 0 && mapping.abml >= 0 && mapping.id !== mapping.abml;
   const state = (workerFailed && 'Worker unavailable') || busy || (complete ? 'Rendered' : filename ? 'Imported' : 'No table loaded');
+  const resultCount = sequenceColumns ? `${rows.length} ${rows.length === 1 ? 'molecule' : 'molecules'}`
+    : table ? `${rows.length} / ${table.rows.length} rows` : '';
   const step = complete ? 3 : table ? 2 : 1;
 
   return <div className="app batch-app" data-theme={theme}>
@@ -188,19 +198,31 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
             }} />
             <Icon name="upload" size={22}/>
             {filename ? <span><strong>{filename}</strong>{table ? `${table.rows.length} rows, ${table.headers.length} columns` : busy ? 'Reading…' : 'Table unavailable'}</span>
-              : <span><strong>Drop a CSV, TSV or XLSX file</strong>or click to choose one. Data stays in this browser.</span>}
+              : <span><strong>Drop a CSV, TSV or XLSX file</strong>Use AbML or an ID, Chain and Sequence table.</span>}
           </label>
         </div>
         <div className="batch-step" data-current={step === 2 || undefined} aria-disabled={!table}>
-          <h2><span className="step-number">2</span>Choose columns</h2>
-          <div className="mapping">
-            {(['id', 'abml'] as const).map((field) => <label key={field} className="field stacked">{field === 'id' ? 'ID column' : 'AbML column'}
-              <select disabled={!!busy || workerFailed || !table} value={mapping[field]} onChange={(event) => {
-                setMapping({ ...mapping, [field]: Number(event.target.value) });
-                resetRows();
-              }}><option value={-1}>Choose a column</option>{table?.headers.map((header, index) => <option key={index} value={index}>{header || `Column ${index + 1}`}</option>)}</select></label>)}
-          </div>
-          <button type="button" className="primary" disabled={!table || !validMapping || !!busy || workerFailed || complete} onClick={() => { if (table) { resetRows(); run('Rendering', { kind: 'render', table, mapping }); } }}>Render rows</button>
+          {sequenceColumns && table ? <>
+            <h2><span className="step-number">2</span>Annotate sequences</h2>
+            <label className="field stacked">Sequence service URL
+              <input type="url" value={sequenceEndpoint} disabled={!!busy || workerFailed || complete} onChange={(event) => setSequenceEndpoint(event.target.value)} />
+            </label>
+            <p className="hint">Annotate sends the sequence table to this service. Rows with the same ID form one molecule.</p>
+            <button type="button" className="primary" disabled={!sequenceEndpoint.trim() || !!busy || workerFailed || complete} onClick={() => {
+              resetRows();
+              run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim() });
+            }}>Annotate and render</button>
+          </> : <>
+            <h2><span className="step-number">2</span>Choose columns</h2>
+            <div className="mapping">
+              {(['id', 'abml'] as const).map((field) => <label key={field} className="field stacked">{field === 'id' ? 'ID column' : 'AbML column'}
+                <select disabled={!!busy || workerFailed || !table} value={mapping[field]} onChange={(event) => {
+                  setMapping({ ...mapping, [field]: Number(event.target.value) });
+                  resetRows();
+                }}><option value={-1}>Choose a column</option>{table?.headers.map((header, index) => <option key={index} value={index}>{header || `Column ${index + 1}`}</option>)}</select></label>)}
+            </div>
+            <button type="button" className="primary" disabled={!table || !validMapping || !!busy || workerFailed || complete} onClick={() => { if (table) { resetRows(); run('Rendering', { kind: 'render', table, mapping }); } }}>Render rows</button>
+          </>}
         </div>
       </section>
 
@@ -208,7 +230,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
         <header className="results-bar">
           <div>
             <h2><span className="step-number">3</span>Review and export</h2>
-            <p role="status">{state}{table ? ` ${rows.length} / ${table.rows.length} rows` : ''}{progress ? ` (${progress})` : ''}</p>
+            <p role="status">{state}{resultCount ? ` ${resultCount}` : ''}{progress ? ` (${progress})` : ''}</p>
           </div>
           {complete && <div className="row wrap" role="group" aria-label="Batch exports">
             <button type="button" className="primary" disabled={!!busy} onClick={() => void downloadPdf()}>Download batch PDF</button>
@@ -238,7 +260,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
             <button type="button" disabled={activePage + 1 >= pageCount} onClick={() => setPage(activePage + 1)}>Next</button>
           </nav>
         </> : <div className="results-empty">
-          <p>{table ? 'Choose the ID and AbML columns, then render the rows.' : 'Rendered rows appear here with a thumbnail and any diagnostics. Click an ID to open that row in the editor.'}</p>
+          <p>{table && !sequenceColumns ? 'Choose the ID and AbML columns, then render the rows.' : 'Rendered structures and diagnostics appear here.'}</p>
         </div>}
       </section>
     </main>

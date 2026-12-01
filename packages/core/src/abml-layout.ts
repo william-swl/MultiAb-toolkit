@@ -1,8 +1,10 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { visibleAbmlComments } from './abml-presets.js';
 import { referenceDisulfides } from './reference-disulfides.js';
+import { attachedGlycan, boxInside, boxesOverlap } from './abml-geometry.js';
+import type { DiagramBox } from './abml-geometry.js';
 
-export interface DiagramBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export type { DiagramBox } from './abml-geometry.js';
 export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'tcr' | 'fusion' | 'other';
 export interface DiagramNode extends DiagramBox {
   readonly key: string;
@@ -11,8 +13,8 @@ export interface DiagramNode extends DiagramBox {
   readonly role: ChainRole;
   readonly domain: AbmlDomain;
 }
-export function domainAnchor(node: DiagramBox, edge: 'start' | 'end' | 'upper-hinge' | 'cys'): readonly [number, number] {
-  const offset = { start: 0, end: node.height, 'upper-hinge': node.height + 11, cys: node.height + 11 };
+export function domainAnchor(node: DiagramBox, edge: 'start' | 'end' | 'upper-hinge'): readonly [number, number] {
+  const offset = { start: 0, end: node.height, 'upper-hinge': node.height + 11 };
   return [node.x + node.width / 2, node.y + offset[edge]];
 }
 
@@ -155,42 +157,74 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   edges.push(...interactions.values());
 
   const fc = chains.filter(({ role }) => role === 'fc');
-  const lights = chains.filter(({ role }) => role === 'light');
   const first = fc[0];
   const second = fc[1];
-  const useFc = first !== undefined && second !== undefined && fc.length === 2 && lights.length <= 2 && fc.length + lights.length === chains.length;
+  const shorts = chains.filter(({ i, role }) => role === 'light' || (role === 'fab' && fc.some(heavy => links[i]?.has(heavy.i))));
+  const useFc = first !== undefined && second !== undefined && fc.length === 2 && fc.length + shorts.length === chains.length;
   const fcIndices = fc.map(({ domains }) => domains.findIndex(({ type }) => type === 'CH2'));
   const fcRow = Math.max(0, ...fcIndices);
   const slots = lanePositions(chains.length, links);
-  const lightSides = new Map<number, number>();
+  const shortPositions = new Map<number, { side: number; lane: number; rows: number[] }>();
   if (useFc) {
-    const preference = (i: number) => (links[i]?.get(first.i) ?? 0) - (links[i]?.get(second.i) ?? 0);
-    const ordered = [...lights].sort((a, b) => preference(b.i) - preference(a.i) || a.i - b.i);
-    ordered.forEach(({ i }, index) => { lightSides.set(i, ordered.length === 1 && preference(i) < 0 ? 1 : index); });
+    const preference = (i: number): number => (links[i]?.get(first.i) ?? 0) - (links[i]?.get(second.i) ?? 0);
+    const ordered = [...shorts].sort((a, b) => preference(b.i) - preference(a.i) || a.i - b.i);
+    const lanes: DiagramBox[][] = [[], []];
+    for (const [index, { i, domains }] of ordered.entries()) {
+      const score = preference(i);
+      const side = score === 0 ? (index === 0 ? 0 : 1) : score > 0 ? 0 : 1;
+      const heavy = side === 0 ? first : second;
+      const heavyOffset = fcRow - (fcIndices[side] ?? 0);
+      const paired = new Map<number, number>();
+      for (const { from, to } of interactions.values()) {
+        const shortKey = from.startsWith(`c${i}d`) ? from : to;
+        const heavyKey = shortKey === from ? to : from;
+        if (!shortKey.startsWith(`c${i}d`) || !heavyKey.startsWith(`c${heavy.i}d`)) continue;
+        const j = Number(shortKey.split('d')[1]);
+        const k = Number(heavyKey.split('d')[1]);
+        const row = heavyOffset + k - (heavy.domains[k]?.type === 'H' ? 1 : 0);
+        if (!paired.has(j)) paired.set(j, row);
+      }
+      const anchor = [...paired].sort(([a], [b]) => a - b)[0];
+      const start = anchor ? anchor[1] - anchor[0] : Math.max(0, fcRow - 3);
+      const rows: number[] = [];
+      domains.forEach((_, j) => { rows.push(Math.max((rows[j - 1] ?? start - 1) + 1, paired.get(j) ?? start + j)); });
+      const y = rows[0] ?? start;
+      const height = (rows.at(-1) ?? start) - y + 1;
+      const occupied = lanes[side] ?? [];
+      let lane = 0;
+      while (occupied.some(box => boxesOverlap(box, { x: lane, y, width: 1, height }))) lane++;
+      occupied.push({ x: lane, y, width: 1, height });
+      shortPositions.set(i, { side, lane, rows });
+    }
   }
 
-  const nodes: DiagramNode[] = [];
-  for (const { domains, i, role } of chains) {
-    domains.forEach((domain, j) => {
-      let cx = (slots[i] ?? i) * LANE;
-      let row = j;
-      if (useFc && role === 'fc') {
-        const side = i === first.i ? 0 : 1;
-        const offset = fcIndices[side] ?? 0;
-        row = fcRow + j - offset;
-        const arm = Math.min(54, Math.max(0, offset - j - 1) * 18);
-        cx = side === 0 ? -46 - arm : 46 + arm;
-      } else if (useFc && role === 'light') {
-        const side = lightSides.get(i) ?? 0;
-        const level = Math.max(0, fcRow - 3);
-        row = level + j;
-        const arm = Math.min(54, Math.max(0, fcRow - row - 1) * 18);
-        cx = (side === 0 ? -1 : 1) * (138 + arm);
-      }
-      const [width, height] = dimensions(domain);
-      nodes.push({ key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, y: row * ROW - height / 2, width, height });
-    });
+  const rows = chains.flatMap(({ domains, i, role }) => domains.map((domain, j) => {
+    let cx = (slots[i] ?? i) * LANE;
+    let row = j;
+    const short = shortPositions.get(i);
+    if (useFc && role === 'fc') {
+      const side = i === first.i ? 0 : 1;
+      const offset = fcIndices[side] ?? 0;
+      row = fcRow + j - offset;
+      const arm = Math.min(54, Math.max(0, offset - j - 1) * 18);
+      cx = side === 0 ? -46 - arm : 46 + arm;
+    } else if (short) {
+      row = short.rows[j] ?? j;
+      const arm = Math.min(54, Math.max(0, fcRow - row - 1) * 18);
+      cx = (short.side === 0 ? -1 : 1) * (138 + arm + short.lane * LANE);
+    }
+    const [width, height] = dimensions(domain);
+    return { key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, width, height, row };
+  }));
+  const glycanRows = new Set(rows.filter(hasDiagramGlycan).map(({ row }) => row));
+  const offsets = new Map<number, number>();
+  let extraSpace = 0;
+  for (const row of [...new Set(rows.map(node => node.row))].sort((a, b) => a - b)) {
+    offsets.set(row, extraSpace);
+    // The ordinary 14-unit gap does not clear the pendant plus the next domain outline.
+    if (glycanRows.has(row)) extraSpace += 8;
   }
+  const nodes: DiagramNode[] = rows.map(({ row, ...node }) => ({ ...node, y: row * ROW + (offsets.get(row) ?? 0) - node.height / 2 }));
   const left = nodes.reduce((min, node) => Math.min(min, node.x), Infinity);
   const top = nodes.reduce((min, node) => Math.min(min, node.y), Infinity);
   const placed = nodes.map((node) => ({ ...node, x: node.x - left + PAD, y: node.y - top + PAD }));
@@ -214,16 +248,25 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   };
 }
 
+export function hasDiagramGlycan({ domain }: Pick<DiagramNode, 'domain'>): boolean {
+  return domain.type === 'CH2' && !domain.modifiers.includes('!');
+}
+
+export function diagramNodeBoxes(node: DiagramNode, glycans: boolean = true): readonly DiagramBox[] {
+  return glycans && hasDiagramGlycan(node) ? [node, attachedGlycan(node).bounds] : [node];
+}
+
 export function checkDiagramGeometry(diagram: DiagramLayout): string[] {
   const issues: string[] = [];
-  const boxes = [...diagram.nodes.map((node) => [node.key, node] as const), ...diagram.labels.map((label) => [`label:${label.node}`, label] as const)];
-  for (const [i, [key, a]] of boxes.entries()) {
-    if (![a.x, a.y, a.width, a.height].every(Number.isFinite) || a.x < 0 || a.y < 0 || a.x + a.width > diagram.width || a.y + a.height > diagram.height) issues.push(`out-of-bounds:${key}`);
-    for (let j = i + 1; j < boxes.length; j++) {
-      const item = boxes[j];
-      if (!item) continue;
-      const [other, b] = item;
-      if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) issues.push(`overlap:${key}:${other}`);
+  const boxes = [
+    ...diagram.nodes.flatMap((node) => diagramNodeBoxes(node).map((box, index) => ({ key: index ? `glycan:${node.key}` : node.key, owner: node.key, box }))),
+    ...diagram.labels.map((box) => ({ key: `label:${box.node}`, owner: undefined, box })),
+  ];
+  for (const [i, { key, owner, box: a }] of boxes.entries()) {
+    if (!boxInside(a, diagram.width, diagram.height)) issues.push(`out-of-bounds:${key}`);
+    for (const { key: other, owner: otherOwner, box: b } of boxes.slice(i + 1)) {
+      if (owner !== undefined && owner === otherOwner) continue;
+      if (boxesOverlap(a, b)) issues.push(`overlap:${key}:${other}`);
     }
   }
   return issues;

@@ -1,5 +1,6 @@
 import type { AbmlDomainType, AbmlModifier } from './abml-model.js';
-import type { DiagramBox } from './abml-layout.js';
+import { GLYCAN_BRANCH_X, GLYCAN_BRANCH_Y, GLYCAN_RADIUS, GLYCAN_SCALE, GLYCAN_STROKE } from './abml-geometry.js';
+import type { DiagramBox } from './abml-geometry.js';
 
 const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', tcr: '#b8e3d6', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', payload: '#b8257b', glycan: '#2f855a', constant: '#dce3ed' };
 const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', tcr: '#8cd1be', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', payload: '#f472b6', glycan: '#6ee7b7', constant: '#b8c4d4' };
@@ -111,8 +112,9 @@ export function glyphPayload(x: number, y: number, color: string): string {
 }
 
 export function glyphGlycan(x: number, y: number, theme: typeof light, attached = false): string {
-  const transform = `translate(${x} ${y})${attached ? ' rotate(90) scale(0.84)' : ''}`;
-  return `<g data-glyph="glycan" transform="${transform}"><title>CH2 N-glycan</title><path d="M${attached ? -9 : -6},0H1l6.5,-5.5M1,0l6.5,5.5" fill="none" stroke="${theme.outline}" stroke-width="1.6" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="1.2"/><circle cx="7.5" cy="-5.5" r="3.3" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="1.2"/><circle cx="7.5" cy="5.5" r="3.3" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="1.2"/></g>`;
+  const transform = `translate(${x} ${y})${attached ? ` rotate(90) scale(${GLYCAN_SCALE})` : ''}`;
+  const ends = [-GLYCAN_BRANCH_Y, GLYCAN_BRANCH_Y].map(cy => `<circle cx="${GLYCAN_BRANCH_X}" cy="${cy}" r="${GLYCAN_RADIUS}" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>`).join('');
+  return `<g data-glyph="glycan" transform="${transform}"><title>CH2 N-glycan</title><path d="M${attached ? -9 : -6},0H1l${GLYCAN_BRANCH_X - 1},${-GLYCAN_BRANCH_Y}M1,0l${GLYCAN_BRANCH_X - 1},${GLYCAN_BRANCH_Y}" fill="none" stroke="${theme.outline}" stroke-width="1.6" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>${ends}</g>`;
 }
 
 export function renderAbmlDomainIcon(type: AbmlDomainType, mode?: 'light' | 'dark'): string {

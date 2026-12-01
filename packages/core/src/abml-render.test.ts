@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
@@ -116,6 +116,42 @@ test('escapes user title, comments and metadata as text', () => {
   expect(svg).not.toContain('<script>');
   expect(svg).toContain('&lt;script&gt;');
   expect(svg).toContain('&quot;&lt;title&gt;');
+});
+
+test.each([defaultIgG, 'CH2-CH3'])('leaves room for both complete CH2 glycan branches in %s', source => {
+  const { molecule } = parseAbml(source);
+  const layout = layoutAbml(molecule, false);
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+  for (const node of layout.nodes.filter(({ domain }) => domain.type === 'CH2')) {
+    const glycan = diagramNodeBoxes(node)[1]!;
+    const next = layout.nodes.find(({ chain, index }) => chain === node.chain && index === node.index + 1)!;
+    expect(next.y - (glycan.y + glycan.height)).toBeGreaterThan(1);
+  }
+  const svg = renderAbmlSvg(molecule, { layout });
+  expect(svg.match(/data-glyph="glycan"/g)).toHaveLength(layout.nodes.filter(({ domain }) => domain.type === 'CH2').length);
+  expect(renderAbmlSvg(molecule, { layout, glycans: false })).not.toContain('data-glyph="glycan"');
+});
+
+test('includes the CH2 pendant in collision geometry without treating its own attachment as an overlap', () => {
+  const layout = layoutAbml(parseAbml('CH2-CH3').molecule);
+  const [a, b] = layout.nodes;
+  expect(checkDiagramGeometry({ ...layout, nodes: [a!, { ...b!, y: a!.y + a!.height + 14 }] })).toEqual(['overlap:glycan:c0d0:c0d1']);
+  for (const source of ['CH2', 'CH2!-CH3']) {
+    const example = parseAbml(source).molecule;
+    expect(checkDiagramGeometry(layoutAbml(example))).toEqual([]);
+    expect(renderAbmlSvg(example).includes('data-glyph="glycan"')).toBe(source === 'CH2');
+  }
+});
+
+test('keeps the base Fab S–S label clear of both domain bodies', () => {
+  const { molecule } = parseAbml(ABML_LIBRARY.find(({ id }) => id === 'fab-base')!.abml);
+  const layout = layoutAbml(molecule);
+  const svg = renderAbmlSvg(molecule, { layout });
+  const match = svg.match(/data-bond-label="S–S"[^>]*><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
+  expect(match).toBeTruthy();
+  const [x, y, w, h] = match!.slice(1).map(Number);
+  const overlaps = layout.nodes.some(node => node.x < x! + w! && x! < node.x + node.width && node.y < y! + h! && y! < node.y + node.height);
+  expect(overlaps).toBe(false);
 });
 
 test('detects overlap and boxes outside the viewBox', () => {

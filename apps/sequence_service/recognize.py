@@ -349,6 +349,26 @@ _FAB_PREFIX = {
 }
 
 
+def kappa_junction_bounds(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> set[int]:
+    """Resolve a competing single-residue envelope at a reference-supported kappa seam."""
+    # Ramucirumab Thera-SAbDab VL and GSRS mature chain; the R form occurs in 3S34 entity 1.
+    tail = 'FGGGTKVDIK'
+    adjusted = set()
+    for i, (left, right) in enumerate(zip(hits, hits[1:]), 1):
+        cut = left.end
+        if (left.profile != 'human_K' or left.kind != 'VL' or right.profile != 'P01834_CL' or right.kind != 'CL'
+                or not (left.high_confidence and right.high_confidence)
+                or right.start != cut + 1 or not right.model_span or right.model_span[0] != 1):
+            continue
+        if not (left.envelope and left.envelope[1] == right.start and right.envelope and right.envelope[0] == cut):
+            continue
+        if (sequence.endswith(tail, left.start, cut)
+                and sequence.startswith(('GTVAAPSVFIFP', _FAB_PREFIX[right.profile]), cut, right.end)):
+            bounds[i] = cut, bounds[i][1]
+            adjusted.add(i)
+    return adjusted
+
+
 def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> dict[int, dict]:
     """Resolve only an S with exact local sequence witnesses on BOTH sides."""
     observations = {}
@@ -443,6 +463,24 @@ def hinge_prefix_match(sequence):
         if difference <= (1 if len(sequence) < 12 else 2):
             return accession, reference, 0, 0
     return None
+
+
+def fusion_hinge_parts(prefix: str, hits: list[Hit]) -> list[tuple[str, tuple[str, str, int, int] | None, int]]:
+    """Recover a reference hinge suffix immediately upstream of an aligned Fc."""
+    if len(hits) >= 2:
+        ch2, ch3 = hits[:2]
+        if (ch2.kind == 'CH2' and ch3.kind == 'CH3' and ch2.end == ch3.start
+                and ch2.high_confidence and ch3.high_confidence and ch2.model_span and ch2.model_span[0] == 0):
+            for accession, reference, core in IGHG_HINGES:
+                if core is None or ch2.profile != f'{accession}_CH2':
+                    continue
+                for offset in range(min(core, len(reference) - 10) + 1):
+                    size = len(reference) - offset
+                    if prefix.endswith(reference[offset:]):
+                        if len(prefix) > size:
+                            return [('X', None, len(prefix) - size), ('H', (accession, reference, offset, 0), size)]
+                        break
+    return [('X', None, len(prefix))]
 
 
 def gap_parts(sequence, left, right):
@@ -774,6 +812,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
             envelope_bounds = junction_bounds(hits, short_fab_linker)
             bounds = tcr_constant_bounds(chain.sequence, hits, envelope_bounds.copy()) if not split else envelope_bounds
+            kappa_adjusted = kappa_junction_bounds(chain.sequence, hits, bounds) if not split else set()
             fab_junctions = observed_fab_junctions(chain.sequence, hits, bounds) if not split else {}
             complete_starts = complete_ch2_starts(chain.sequence, hits, raw_hits) if not split else {}
             length = len(chain.sequence)
@@ -802,7 +841,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 else:
                     alternate_ch2 = None
                 gap = chain.sequence[position:start]
-                parts = [('H', engineered_hinge, len(gap))] if engineered_hinge else gap_parts(gap, previous, alternate_ch2 or hit)
+                parts = gap_parts(gap, previous, alternate_ch2 or hit) if index else fusion_hinge_parts(gap, hits)
+                if engineered_hinge:
+                    parts = [('H', engineered_hinge, len(gap))]
                 if short_fab_linker and index == 3:
                     parts = [('L', None, len(gap))]
                 for kind, hinge_reference, part_length in (parts if start > position else []):
@@ -879,6 +920,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             evidence = 'alternate CH2 profile'
                         elif index in fab_junctions or index + 1 in fab_junctions and end != hit.end:
                             evidence = 'matched Fab variable and constant reference flanks'
+                        elif index in kappa_adjusted:
+                            evidence = 'matched kappa variable and constant reference flanks'
                         elif (start, end) != envelope_bounds[index]:
                             evidence = 'TCR constant reference flank'
                         else:

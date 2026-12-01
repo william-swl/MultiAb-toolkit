@@ -31,13 +31,24 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`), true);
   const original = await text();
   assert.match(original, /CH3/);
-  assert.equal(await evaluate(`(() => {
-    const glycans = [...document.querySelectorAll('.diagram [data-glyph=glycan]')];
-    return glycans.length === 2 && glycans.every((glycan) => {
+  const pendantClearance = (scope) => evaluate(`(() => {
+    const glycans = [...document.querySelectorAll(${JSON.stringify(scope + ' [data-glyph=glycan]')})];
+    return glycans.map(glycan => {
       const domain = glycan.parentElement.querySelector('[data-glyph=constant]').getBoundingClientRect();
-      return glycan.querySelector('rect').getBoundingClientRect().top > domain.bottom;
+      const neighbor = glycan.parentElement.nextElementSibling.querySelector('[data-glyph=constant]').getBoundingClientRect();
+      const matrix = glycan.getScreenCTM();
+      const outline = 0.6 * Math.hypot(matrix.b, matrix.d);
+      const ends = [...glycan.querySelectorAll('circle')];
+      return glycan.querySelector('rect').getBoundingClientRect().top > domain.bottom && ends.length === 2
+        && ends.every(end => end.getBoundingClientRect().bottom + outline < neighbor.top);
     });
-  })()`), true);
+  })()`);
+  assert.deepEqual(await pendantClearance('.diagram'), [true, true]);
+  const glycansToggle = '.canvas-toolbar button[aria-pressed][data-hint*="glycans"]';
+  await click(glycansToggle);
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-glyph=glycan]').length"), 0);
+  await click(glycansToggle);
+  assert.deepEqual(await pendantClearance('.diagram'), [true, true]);
 
   await insert(source, 'VHH.a(1)');
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single domain canvas');
@@ -113,10 +124,76 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('About Disulfide');
   assert.match(await evaluate("document.querySelector('.inspector [role=tabpanel]:not([hidden]) .help-note:not([hidden])').textContent"), /Ordinary pairing/);
   await button('About Disulfide');
-  await click('.layout-menu > summary');
+  const layoutTrigger = '.layout-menu > summary';
+  const layoutOpen = () => evaluate("document.querySelector('.layout-menu').open");
+  const layoutOption = (name) => `[...document.querySelectorAll('.layout-options button')].find(item => item.textContent === ${JSON.stringify(name)})`;
+  const layoutKey = async (key, windowsVirtualKeyCode) => {
+    await request('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode, text: key === 'Enter' ? '\r' : '' });
+    await request('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode });
+  };
+  const layoutPoint = (element) => evaluate(`(() => {
+    const { x, y, width, height } = (${element}).getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+  })()`);
+  const layoutHover = async (element) => request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await layoutPoint(element) });
+  const layoutClick = async (element) => {
+    const point = await layoutPoint(element);
+    await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+  };
+  const layoutHint = (hint) => until(() => evaluate(`document.querySelector('.button-hint:popover-open')?.textContent === ${JSON.stringify(hint)}`), hint);
+  const focusLayoutTrigger = () => evaluate(`document.querySelector(${JSON.stringify(layoutTrigger)}).focus()`);
+  const layoutTriggerFocused = () => evaluate(`document.activeElement.matches(${JSON.stringify(layoutTrigger)})`);
+  const selection = () => evaluate("document.querySelector('.chain-list .domain-chip[aria-pressed=true]')?.textContent ?? null");
+
+  await click(layoutTrigger);
+  for (const [name, unavailable] of [
+    ['Resolve overlaps', 'Keep pinned domains fixed and move overlapping unpinned domains down. Drag a domain first to fix its position.'],
+    ['Release pins', 'Release all manual positions while keeping the current zoom and pan. No domains have manual positions.'],
+  ]) {
+    const option = layoutOption(name);
+    assert.equal(await evaluate(`(${option}).disabled`), true);
+    assert.equal(await evaluate(`(${option}).getAttribute('aria-description')`), unavailable);
+    await layoutHover(option);
+    await layoutHint(unavailable);
+    await layoutClick(option);
+    assert.equal(await layoutOpen(), true);
+  }
   await click('.layout-help > summary');
+  assert.equal(await layoutOpen(), true);
   assert.match(await evaluate("document.querySelector('.layout-help[open] p').textContent"), /keeps pinned domains fixed/);
-  await click('.layout-menu > summary');
+  const zoomBeforeOutsideClick = await zoomLevel();
+  await layoutClick(`document.querySelector(${JSON.stringify(selector('Zoom out'))})`);
+  assert.equal(await layoutOpen(), false);
+  assert.ok((await zoomLevel()) < zoomBeforeOutsideClick);
+
+  await click('.chain-list .domain-chip');
+  const selectionBeforeEscape = await selection();
+  assert.ok(selectionBeforeEscape);
+  await click(layoutTrigger);
+  await focusLayoutTrigger();
+  await layoutKey('Tab', 9);
+  assert.equal(await evaluate("document.activeElement.textContent"), 'Re-layout');
+  await layoutHint('Discard manual positions and fit the automatic layout');
+  await layoutKey('Escape', 27);
+  assert.equal(await layoutOpen(), false);
+  assert.equal(await layoutTriggerFocused(), true);
+  assert.equal(await selection(), selectionBeforeEscape);
+  await layoutKey('Escape', 27);
+  assert.equal(await selection(), null);
+
+  await click(layoutTrigger);
+  assert.equal(await evaluate("document.querySelector('.layout-help').open"), true);
+  await focusLayoutTrigger();
+  await layoutKey('Tab', 9);
+  await layoutKey('Enter', 13);
+  assert.equal(await layoutOpen(), false);
+  assert.equal(await layoutTriggerFocused(), true);
+  assert.equal(await zoomLevel(), zoomBeforeOutsideClick);
+  await button('Zoom in');
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.ok((await zoomLevel()) > zoomBeforeOutsideClick);
+  await button('Fit');
 
   const choose = (name, value) => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(selector(name))});
@@ -438,6 +515,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await text(), /\{\d+\}/);
   await button('Add S–S');
   await button('Fit');
+  const fitZoom = await zoomLevel();
+  const layoutPan = () => evaluate("document.querySelector('.viewport .diagram').style.transform");
+  const fitPan = await layoutPan();
   const anchor = await evaluate(`(() => {
     const { x, y, width, height } = document.querySelector('.diagram [data-node="c0d0"] [data-glyph]').getBoundingClientRect();
     return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
@@ -445,8 +525,51 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...anchor, button: 'left', clickCount: 1 });
   await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: anchor.x + 10, y: anchor.y + 6, buttons: 1 });
   await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x: anchor.x + 10, y: anchor.y + 6, button: 'left', clickCount: 1 });
-  await until(async () => (await snapshot()).pins.c0d0, 'drag records a pin');
+  const draggedPin = await until(async () => (await snapshot()).pins.c0d0, 'drag records a pin');
+  await request('Input.dispatchMouseEvent', wheel);
+  const viewZoom = await until(async () => { const value = await zoomLevel(); return value > fitZoom && value; }, 'zoom after pinning');
+  const viewPan = await layoutPan();
+  assert.notEqual(viewPan, fitPan);
+  await click(layoutTrigger);
+  const enabledLayoutHints = [
+    ['Resolve overlaps', 'Keep pinned domains fixed and move overlapping unpinned domains down'],
+    ['Re-layout', 'Discard manual positions and fit the automatic layout'],
+    ['Release pins', 'Release all manual positions while keeping the current zoom and pan'],
+  ];
+  for (const [name, hint] of enabledLayoutHints) {
+    await layoutHover(layoutOption(name));
+    await layoutHint(hint);
+  }
+  await focusLayoutTrigger();
+  for (const [name, hint] of enabledLayoutHints) {
+    await layoutKey('Tab', 9);
+    assert.equal(await evaluate('document.activeElement.textContent'), name);
+    await layoutHint(hint);
+  }
+  await layoutClick(layoutOption('Resolve overlaps'));
+  assert.equal(await layoutOpen(), false);
+  const resolved = await snapshot();
+  assert.deepEqual(resolved.pins.c0d0, draggedPin);
+  assert.equal(await zoomLevel(), viewZoom);
+  assert.equal(await layoutPan(), viewPan);
+
+  await click(layoutTrigger);
+  await layoutClick(layoutOption('Release pins'));
+  assert.equal(await layoutOpen(), false);
+  assert.deepEqual((await snapshot()).pins, {});
+  assert.equal(await zoomLevel(), viewZoom);
+  assert.equal(await layoutPan(), viewPan);
+  await button('Undo');
+  assert.deepEqual(await snapshot(), resolved);
+
+  await click(layoutTrigger);
+  await layoutClick(layoutOption('Re-layout'));
+  assert.equal(await layoutOpen(), false);
+  assert.deepEqual((await snapshot()).pins, {});
+  await until(async () => (await zoomLevel()) === fitZoom && (await layoutPan()) === fitPan, 'Re-layout fits the automatic positions');
+  await button('Undo');
   const project = await snapshot();
+  assert.deepEqual(project, resolved);
   await button('Clear canvas');
   assert.equal(await text(), '');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
@@ -505,6 +628,38 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(selector('Export PNG'));
   const png = await until(() => readFile(join(directory, 'multiab.png')), 'PNG download');
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  const glycanPixels = async (uri, svgMarkup) => evaluate(`(async () => {
+    const svg = new DOMParser().parseFromString(${JSON.stringify(svgMarkup)}, 'image/svg+xml').documentElement;
+    const image = new Image();
+    image.src = ${uri};
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const scale = canvas.width / svg.width.baseVal.value;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    return [...svg.querySelectorAll('[data-glyph=glycan] circle')].map(circle => {
+      const transform = circle.parentElement.transform.baseVal.consolidate().matrix;
+      const point = new DOMPoint(circle.cx.baseVal.value + 2.1, circle.cy.baseVal.value).matrixTransform(transform);
+      return [...context.getImageData(Math.round(point.x * scale), Math.round(point.y * scale), 1, 1).data];
+    });
+  })()`);
+  const pixels = await glycanPixels(JSON.stringify(`data:image/png;base64,${png.toString('base64')}`), svg);
+  assert.equal(pixels.length, 4);
+  assert.ok(pixels.every(([r, g, b, a]) => g > r + 35 && g > b + 25 && a === 255), JSON.stringify(pixels));
+  // Capture the real PNG written by the UI without replacing the system clipboard.
+  await evaluate(`(() => {
+    const previous = Object.getOwnPropertyDescriptor(navigator.clipboard, 'write');
+    Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
+      window.copiedDiagram = URL.createObjectURL(await item.getType('image/png'));
+      if (previous) Object.defineProperty(navigator.clipboard, 'write', previous);
+      else delete navigator.clipboard.write;
+    }});
+  })()`);
+  await click(selector('Copy diagram image'));
+  await until(() => evaluate('Boolean(window.copiedDiagram)'), 'copied diagram PNG');
+  assert.deepEqual(await glycanPixels('window.copiedDiagram', svg), pixels);
 
   const printUrl = await evaluate(`(() => { const append = document.body.append.bind(document.body); let output; document.body.append = (...nodes) => { const frame = nodes.find((node) => node instanceof HTMLIFrameElement); if (frame) output = frame.src; else append(...nodes); }; document.querySelector('[aria-label="Export PDF"]').click(); document.body.append = append; return output; })()`);
   const printMarkup = await evaluate(`fetch(${JSON.stringify(printUrl)}).then(response => response.text())`);
@@ -513,6 +668,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("location.href === 'about:blank'"), 'print document');
   const { frameTree } = await request('Page.getFrameTree');
   await request('Page.setDocumentContent', { frameId: frameTree.frame.id, html: printMarkup });
+  assert.deepEqual(await pendantClearance('body > svg'), [true, true]);
   const result = await request('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
   const pdf = Buffer.from(result.data, 'base64');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');

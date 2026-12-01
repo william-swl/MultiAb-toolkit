@@ -71,28 +71,39 @@ function isMolecule(value: unknown): value is SequenceMolecule {
     value.pending.every((item) => typeof item === 'string') && 'specificity_note' in value && typeof value.specificity_note === 'string';
 }
 
-export async function annotateSequences(chains: readonly SequenceChain[], endpoint: string, signal: AbortSignal): Promise<SequenceMolecule> {
-  const text = toFasta(chains);
+async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
   const url = URL.parse(endpoint);
   const local = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (!url || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) {
     throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
   }
+  const timeout = AbortSignal.timeout(75_000);
   const response = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(75_000)]), body: JSON.stringify({ text, format: 'fasta' }),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout, body: JSON.stringify({ text, format }),
   });
   if (!response.ok) {
     const detail = errorDetail(await response.json().catch(() => null));
     throw new Error(`Sequence service returned ${response.status}${detail ? `: ${detail}` : ''}`);
   }
   const body: unknown = await response.json();
-  if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules) || body.molecules.length !== 1) {
-    throw new Error('The sequence service must return exactly one molecule.');
+  if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules)) {
+    throw new Error('The sequence service returned an unreadable molecule list.');
   }
-  const [molecule] = body.molecules;
-  if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
-  const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
-  const { id, abml, pending, specificity_note } = molecule;
-  return { id, abml, pending, specificity_note, ...(annotations?.arms.length ? { annotations } : {}) };
+  return body.molecules.map((molecule: unknown) => {
+    if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
+    const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
+    const { id, abml, pending, specificity_note } = molecule;
+    return { id, abml, pending, specificity_note, ...(annotations?.arms.length ? { annotations } : {}) };
+  });
+}
+
+export async function annotateSequences(chains: readonly SequenceChain[], endpoint: string, signal: AbortSignal): Promise<SequenceMolecule> {
+  const [first, ...rest] = await requestAnnotation(toFasta(chains), 'fasta', endpoint, signal);
+  if (!first || rest.length) throw new Error('The sequence service must return exactly one molecule.');
+  return first;
+}
+
+export async function annotateSequenceCsv(text: string, endpoint: string): Promise<SequenceMolecule[]> {
+  return requestAnnotation(text, 'csv', endpoint);
 }

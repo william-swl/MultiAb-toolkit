@@ -96,6 +96,29 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     if (name === 'Faricimab') {
       assert.equal(await evaluate(`Boolean(document.querySelector('.diagram [data-bond][aria-label*="Cys213"][aria-label*="Cys236"]'))`), true);
     }
+    if (name === 'Faricimab' || name === 'Glofitamab') {
+      const geometry = await evaluate(`(() => {
+        const image = document.querySelector('.gallery-detail img');
+        const gallery = new DOMParser().parseFromString(decodeURIComponent(image.src.split(',')[1]), 'image/svg+xml');
+        const editor = document.querySelector('.diagram svg');
+        return [gallery, editor].map(svg => {
+          const glyph = (key) => svg.querySelector('[data-node="' + key + '"] [data-glyph=constant]');
+          const num = (element, name) => Number(element.getAttribute(name));
+          const bondCount = [...svg.querySelectorAll('[data-interaction] > title')].filter(title => title.textContent.includes('disulfide bond(s)')).length;
+          const endsOnCL = [['2', 'c1d1'], ['14', 'c2d1']].map(([id, key]) => {
+            const point = svg.querySelector('[data-bond="' + id + '"] circle:nth-of-type(2)');
+            const cl = glyph(key);
+            return point && num(point, 'cx') === num(cl, 'x') + num(cl, 'width') / 2
+              && num(point, 'cy') === num(cl, 'y') + num(cl, 'height');
+          });
+          const aligned = ['c0d8', 'c1d3'].every(key => Boolean(glyph(key))) && num(glyph('c0d8'), 'y') === num(glyph('c1d3'), 'y');
+          return { bondCount, endsOnCL, aligned };
+        });
+      })()`);
+      assert.deepEqual(geometry[0], geometry[1]);
+      if (name === 'Faricimab') assert.deepEqual(geometry[0], { bondCount: 2, endsOnCL: [true, true], aligned: false });
+      else assert.deepEqual(geometry[0], { bondCount: 5, endsOnCL: [null, null], aligned: true });
+    }
     await button('Sequences');
     if (reference) {
       await button('Download FASTA');
@@ -119,6 +142,53 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Undo');
     assert.equal(await source(), original);
   }
+
+  const primaryControl = (scope, name) => `[...document.querySelectorAll(${quote(`${scope} button`)})].find(item => item.textContent.trim() === ${quote(name)})`;
+  const moveToPrimary = async (scope, name) => {
+    const point = await evaluate(`(() => {
+      const item = ${primaryControl(scope, name)};
+      item.scrollIntoView({ block: 'nearest' });
+      const { x, y, width, height } = item.getBoundingClientRect();
+      return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+    })()`);
+    await request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    return point;
+  };
+  const luminance = (rgb) => {
+    assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
+    const channels = rgb.match(/\d+/g).map((channel) => {
+      const value = Number(channel) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const primaryHoverContrast = async (scope, name) => {
+    const style = await until(() => evaluate(`(() => {
+      const item = ${primaryControl(scope, name)};
+      if (!item?.matches('.primary:hover:not(:disabled)')) return false;
+      const { backgroundColor, backgroundImage, color } = getComputedStyle(item);
+      return { backgroundColor, backgroundImage, color };
+    })()`), `${name} hovered`);
+    assert.equal(style.backgroundImage, 'none');
+    const shades = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+    const contrast = (shades[0] + 0.05) / (shades[1] + 0.05);
+    assert.ok(contrast >= 4.5, `${name} hover contrast ${contrast.toFixed(2)}:1`);
+    return contrast.toFixed(2);
+  };
+  const hoverGalleryPrimary = async () => {
+    await moveToPrimary('.gallery-detail', 'Open in Editor');
+    return primaryHoverContrast('.gallery-detail', 'Open in Editor');
+  };
+  const annotateWithStationaryPointer = async () => {
+    const point = await moveToPrimary('dialog', 'Annotate sequences');
+    const annotate = await primaryHoverContrast('dialog', 'Annotate sequences');
+    await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await waitForPreview();
+    const load = await primaryHoverContrast('dialog', 'Load into Editor');
+    return { annotate, load };
+  };
+  const lightGallery = await hoverGalleryPrimary();
 
   await evaluate(`(() => {
     const fallback = window.fetch.bind(window);
@@ -158,17 +228,20 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.equal(await source(), original);
   }
   await evaluate("window.annotationMode = 'single'");
-  await button('Annotate sequences');
-  await waitForPreview();
+  // Keep the dialog height constrained so its sticky footer stays under the pointer as the preview appears.
+  await request('Emulation.setDeviceMetricsOverride', { width: 1480, height: 480, deviceScaleFactor: 1, mobile: false });
+  const lightImport = await annotateWithStationaryPointer();
   assert.match(await evaluate("document.querySelector('.sequence-result').textContent"), /Review chain assignment.*Antigen specificity is unconfirmed/);
   assert.equal(await source(), original);
   await button('Cancel');
   await until(() => evaluate("!document.querySelector('dialog')"), 'cancelled dialog');
+  await button('Dark theme');
+  await until(() => evaluate("document.querySelector('.editor-app').dataset.theme === 'dark'"), 'dark Editor');
+  const darkGallery = await hoverGalleryPrimary();
   await button('Start from sequences');
   await upload('﻿>Chain 1\r\nAC\r\nDE\r\n>Chain 2\r\nFGHI\r\n');
   await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'FASTA records');
-  await button('Annotate sequences');
-  await waitForPreview();
+  const darkImport = await annotateWithStationaryPointer();
   const calls = await evaluate('window.annotationCalls');
   assert.deepEqual(calls, Array(6).fill({ format: 'fasta', text: fasta }));
   await button('Load into Editor');
@@ -176,6 +249,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), response.molecules[0].abml);
   await button('Undo');
   assert.equal(await source(), original);
+  await request('Emulation.clearDeviceMetricsOverride');
+  await button('Light theme');
+  console.log(`Primary button hover contrast (Annotate / Load with stationary pointer / Gallery): light ${lightImport.annotate} / ${lightImport.load} / ${lightGallery}, dark ${darkImport.annotate} / ${darkImport.load} / ${darkGallery}.`);
 
   await button('Start from sequences');
   await button('Use Faricimab example');

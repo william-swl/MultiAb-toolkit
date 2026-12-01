@@ -115,6 +115,65 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertIn(f'ASEQ(2)={gap};', result['abml'])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'X', 'CH1'])
 
+    def test_n_terminal_fusion_hinge_requires_contiguous_fc_and_reference_suffix(self) -> None:
+        receptor = 'MKTAVDLQKNSATVQVAGHSTVEK'
+        for upstream, hinge, profile, model_start, ch3_gap, expected in (
+            (receptor, 'DKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'EPKSCDKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'ESKYGPPCPSCPA', 'P01861_CH2', 0, 0, True),
+            (receptor, 'DKTHTCAPCPA', 'P01857_CH2', 0, 0, False),
+            (receptor, 'DKTHTCPPCPA', 'P01861_CH2', 0, 0, False),
+            (receptor, 'DKTHTCPPCPA', 'P01857_CH2', 1, 0, False),
+            (receptor, 'DKTHTCPPCPA', 'P01857_CH2', 0, 1, False),
+            ('', 'DKTHTCPPCPA', 'P01857_CH2', 0, 0, False),
+        ):
+            with self.subTest(hinge=hinge, profile=profile, model_start=model_start, ch3_gap=ch3_gap, upstream=bool(upstream)):
+                ch2_start = len(upstream + hinge)
+                ch2_end = ch2_start + 4
+                seq = upstream + hinge + 'PELL' + 'A' * ch3_gap + 'QPRE'
+                hits = [Hit('CH2', ch2_start, ch2_end, 100, 1e-20, profile, .95, model_span=(model_start, 110)),
+                        Hit('CH3', ch2_end + ch3_gap, len(seq), 100, 1e-20, 'P01857_CH3', .95)]
+                result, = annotate(read_chains(f'>fusion\n{seq}', 'fasta'), [hits])
+                domains = result['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in domains[:2]], ['X', 'H' if expected else 'CH2'])
+                if expected:
+                    self.assertEqual((domains[0]['end'], domains[1]['start'], domains[1]['end'], domains[2]['start']),
+                                     (len(upstream), len(upstream) + 1, ch2_start, ch2_start + 1))
+                    self.assertEqual(domains[1]['confidence'], 'tentative')
+                    self.assertIn(f'ASEQ(2)={hinge};', result['abml'])
+                self.assertEqual(''.join(seq[d['start'] - 1:d['end']] for d in domains), seq)
+
+    def test_kappa_cl_first_residue_resolves_only_a_supported_envelope_conflict(self) -> None:
+        reference_tail = 'ACDEFGGGTKVDIK'
+        for tail, prefix, profile, model_start, competing, expected in (
+            (reference_tail, 'GTVAAPSVFIFP', 'P01834_CL', 1, True, True),
+            (reference_tail, 'RTVAAPSVFIFP', 'P01834_CL', 1, True, True),
+            (reference_tail, 'STVAAPSVFIFP', 'P01834_CL', 1, True, False),
+            (reference_tail, 'GTVAAPSVFAAA', 'P01834_CL', 1, True, False),
+            (reference_tail, 'GTVAAPSVFIFP', 'P0CG04_CL', 1, True, False),
+            (reference_tail, 'GTVAAPSVFIFP', 'P01834_CL', 0, True, False),
+            (reference_tail, 'GTVAAPSVFIFP', 'P01834_CL', 1, False, False),
+            ('ACDEFGGGTKVDIA', 'GTVAAPSVFIFP', 'P01834_CL', 1, True, False),
+        ):
+            with self.subTest(tail=tail, prefix=prefix, profile=profile, model_start=model_start, competing=competing):
+                n = len(tail)
+                seq = tail + prefix
+                hits = [Hit('VL', 0, n, 100, 1e-20, 'human_K', .99, (0, n + 1)),
+                        Hit('CL', n + 1, len(seq), 100, 1e-20, profile, .99,
+                            (n if competing else n + 1, len(seq)), (model_start, 107))]
+                result, = annotate(read_chains(f'>light\n{seq}', 'fasta'), [hits])
+                domains = result['chains'][0]['domains']
+                if expected:
+                    self.assertEqual([d['type'] for d in domains], ['VL', 'CL'])
+                    self.assertEqual((domains[0]['end'], domains[1]['start']), (n, n + 1))
+                    self.assertEqual(domains[1]['junction_adjustment']['alignment_start'], n + 2)
+                    self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={tail};', f'ASEQ(2)={prefix};'])
+                    self.assertNotIn('@MultiAb:junction', result['abml'])
+                elif competing:
+                    self.assertEqual([d['type'] for d in domains], ['VL', 'X', 'CL'])
+                else:
+                    self.assertEqual(domains[0]['end'], n + 1)  # Only VL covers the residue in this control.
+
     def test_tcr_constant_flanks_preserve_unassigned_residues(self):
         variable = Hit('VB', 0, 4, 50, 1e-20, 'variable', 0.95)
         for prefix, suffix, model_start, expected in (

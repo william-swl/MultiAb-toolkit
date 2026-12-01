@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, ReactNode, Ref, RefObject } from 'react';
+import type { ButtonHTMLAttributes, ReactElement, ReactNode, Ref, RefObject } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
 
 const PATHS = {
@@ -83,7 +83,7 @@ export function Panel({ title, actions, children, className = '', help }: {
 }
 
 /** Uses native title hints on hover and adds keyboard hints and lightweight hints for other controls. */
-export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }) {
+export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }): ReactElement {
   const hintRef = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {
@@ -94,7 +94,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
     let timer: number | undefined;
     let describedBy: string | null = null;
     const control = (node: EventTarget | null): Element | null => node instanceof Element
-      ? node.closest('button, summary, [data-node][data-domain-comments]') : null;
+      ? node.closest('button, summary, [data-hint], [data-node][data-domain-comments]') : null;
     function dismiss(): void {
       window.clearTimeout(timer);
       if (target && hint?.matches(':popover-open')) {

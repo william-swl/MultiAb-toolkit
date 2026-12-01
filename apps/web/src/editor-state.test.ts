@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { layoutAbml, parseAbml } from '@multiab/core';
+import { checkDiagramGeometry, layoutAbml, parseAbml } from '@multiab/core';
 import { assess, pinLayout, record, relaxPins, travel } from './editor-state';
 import type { History } from './editor-state';
 
@@ -19,4 +19,15 @@ test('relax repositions an unpinned neighbor without moving the pin', () => {
   expect(result.c0d0).toEqual(pins.c0d0);
   expect(result.c0d1?.y).toBeGreaterThan(30);
   expect(pinLayout(layout, result).nodes[1]?.y).toBeGreaterThan(pinLayout(layout, pins).nodes[1]?.y ?? Infinity);
+});
+
+test('resolves a pinned CH2 glycan overlap without moving the pinned domain', () => {
+  const layout = layoutAbml(parseAbml('CH2-CH3').molecule);
+  const pins = { c0d0: { x: 0, y: 6 } };
+  expect(checkDiagramGeometry(pinLayout(layout, pins))).toEqual(['overlap:glycan:c0d0:c0d1']);
+  expect(relaxPins(layout, pins, false)).toEqual(pins);
+  const adjusted = relaxPins(layout, pins);
+  expect(adjusted.c0d0).toEqual(pins.c0d0);
+  expect(adjusted.c0d1?.y).toBeGreaterThan(0);
+  expect(checkDiagramGeometry(pinLayout(layout, adjusted))).toEqual([]);
 });

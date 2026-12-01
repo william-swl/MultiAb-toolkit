@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { withBrowser } from './local-browser.mjs';
+import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
 const csv = '编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,BROKEN,乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGT;",丙\r\n';
 
@@ -200,6 +201,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const scalePdf = await until(() => readFile(join(directory, 'multiab-batch.pdf')), '1,000-row PDF', 60000);
     assert.equal([...scalePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1043);
     console.log(`1,000-row PDF downloaded in ${Math.round(performance.now() - startedPdf)} ms (${scalePdf.length} bytes).`);
+    await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'scale.pdf'));
   }
 
   await upload('ID,AbML\n' + Array.from({ length: 21 }, (_, i) => `Invalid ${i + 1},BROKEN`).join('\n'), 'filtered.csv');
@@ -217,7 +219,46 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("document.querySelector('.batch-pages span')?.textContent === 'Page 1 of 1'"), 'clamped error page');
   assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 20);
 
-  assert.equal(await evaluate("document.querySelector('.batch-main').textContent.includes('start from sequences')"), false);
+  if (process.env.MULTIAB_SEQUENCE_TEST_URL) {
+    const endpoint = loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL);
+    const folder = join(directory, 'sequence-batch');
+    execFileSync(process.env.PYTHON_BIN ?? 'python3', ['-m', 'apps.sequence_service.mock_acceptance', '--output', folder]);
+    const [header, first, second, third] = (await readFile(join(folder, 'mock-truth.csv'), 'utf8')).trim().split(/\r?\n/);
+    const expected = JSON.parse(await readFile(join(folder, 'mock-response.json'), 'utf8')).molecules;
+    await upload('ID,Chain,Sequence\nInvalid,chain,AC1\n', 'invalid-sequences.csv');
+    await until(() => evaluate("!!document.querySelector('.batch-main input[type=url]')"), 'sequence columns detected');
+    await evaluate(`(() => {
+      const field = document.querySelector('.batch-main input[type=url]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(endpoint)});
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await click('Annotate and render');
+    await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('Invalid amino-acid sequence')"), 'API error retained');
+    assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 0);
+
+    await upload([header, first, third, second].join('\r\n'), 'molecule-sequences.csv');
+    await click('Annotate and render');
+    await until(async () => (await status())?.includes('Rendered 2 molecules'), 'two annotated molecules');
+    const displayed = await evaluate("Array.from(document.querySelectorAll('.batch-table tbody tr'), row => ({ id: row.querySelector('th').textContent, diagram: row.querySelector('img').naturalWidth, notes: row.lastElementChild.textContent }))");
+    assert.deepEqual(displayed.map(({ id }) => id), expected.map(({ id }) => id));
+    assert.ok(displayed.every(({ diagram, notes }) => diagram > 0 && notes.includes('Stoichiometry is not inferred')));
+    await click(expected[0].id);
+    assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), expected[0].abml);
+    await click('Save row');
+    await rename(join(directory, 'multiab-results.csv'), join(directory, 'mixed-results.csv'));
+    await click('Results CSV');
+    const sequenceResults = (await download('multiab-results.csv')).toString();
+    for (const { id, abml } of expected) {
+      assert.ok(sequenceResults.includes(`"${id}","warning"`));
+      for (const sequence of abml.matchAll(/ASEQ\(\d+\)=[A-Z]+;/g)) assert.ok(sequenceResults.includes(sequence[0]));
+    }
+    assert.match(sequenceResults, /Sequence import: Stoichiometry is not inferred/);
+    await click('Download batch PDF');
+    const sequencePdf = await download('multiab-batch.pdf');
+    assert.equal([...sequencePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 4);
+    console.log('Batch sequence CSV acceptance passed with FastAPI/HMMER: invalid input, interleaved chains, two diagrams, Editor, CSV and PDF.');
+  }
+
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");
   await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('worker stopped')"), 'worker failure shown');
   assert.equal(await evaluate(`(() => {

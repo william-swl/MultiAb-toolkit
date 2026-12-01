@@ -14,7 +14,7 @@
 
 - 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
-- 什么结果算通过：56 个库构型保持确定性渲染。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。浏览器脚本检查 SVG、PNG 与单页 PDF 导出，并检查默认 IgG 切换 IgG1/IgG4 及撤销后的实际键线端点。通用 IgG 未选亚型时只显示域配对；模板键标为 `S–S ref.`，与声明键分开汇总。
+- 什么结果算通过：56 个库构型保持确定性渲染。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。糖链计入 CH2 下方净空与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查默认 IgG 切换 IgG1/IgG4 及撤销后的实际键线端点。通用 IgG 未选亚型时只显示域配对；模板键标为 `S–S ref.`，与声明键分开汇总。
 
 ## AbML 文本往返与诊断
 
@@ -34,7 +34,7 @@
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。在序列弹窗逐链粘贴、上传 FASTA 或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 Web 地址和 `CHROMIUM_BIN`。
-- 什么结果算通过：Gallery 条目均可预览并载入 Editor。提供完整公开成熟链参考的条目可下载逐链一致的 FASTA。条目列出来源、覆盖范围及已知末端加工状态。Faricimab 同时保留带残基坐标的 CrossMab 注释。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。
+- 什么结果算通过：Gallery 条目均可预览并载入 Editor。提供完整公开成熟链参考的条目可下载逐链一致的 FASTA。条目列出来源、覆盖范围及已知末端加工状态。Faricimab 两条 Fab 键都从 CH1 上铰链连到 CL 本体，CH3 键以审评报告为依据。Glofitamab 对齐两条 Fc 链，五组链间二硫键均不穿过第三域。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
 
 ## Editor 逐链序列与下载
 
@@ -66,9 +66,10 @@
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`。浏览器脚本 `scripts/verify-editor-browser.mjs` 覆盖带来源注释的交叉臂、残基坐标和 SVG 重开。
 - 导入：识别服务需要可变域和恒定域两侧的参考证据才会给出 S 插入或替换的观察记录。原始 ASEQ 保留观察到的残基。序列 PDF 显示相应位置及来源。
 
-## 序列注释（合成数据联调通过）
+## 序列注释与批量导入
 
-- 入口：**Editor → Start from sequences** 或 `apps/sequence_service/api.py`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。`python3 -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_eu_numbering -v` 运行序列回归。服务配置、验证范围和真值结果见 [阶段 5](stage-5-status.md)。
+- 入口：**Editor → Start from sequences**，或在 **Batch** 上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
+- 验证命令：`test`、`sequence-test`、`crossmab-reference`、`rem-reference`。在 `MULTIAB_SEQUENCE_TEST_URL` 指向本机合成模型服务时，`node scripts/verify-batch-browser.mjs` 验证 CSV 分组、HTTP 错误、生成的图和 ASEQ、逐分子编辑及 CSV/PDF 导出。服务配置、冻结评估和缺口见 [阶段 5](stage-5-status.md)。
 
 ## CrossMab 上铰链与残基级二硫键
 

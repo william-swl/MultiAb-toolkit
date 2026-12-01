@@ -1,4 +1,5 @@
-import { assembleChains, crossMabDetails, exportChainsFasta, layoutAbml, renderAbmlSvg, serializeAbml, summarizeAbml } from '@multiab/core';
+import { assembleChains, checkDiagramGeometry, crossMabDetails, exportChainsFasta, layoutAbml, renderAbmlSvg, serializeAbml, summarizeAbml } from '@multiab/core';
+import type { DiagramBox, DiagramLayout } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { assess } from './editor-state';
 import { GALLERY } from './gallery';
@@ -114,6 +115,114 @@ test('reconstructs Faricimab and keeps the annotated Ang-2 CrossMab bond', async
   expect(crossMabDetails(molecule, entry.annotations).map(({ crossed, upperEnd, clEnd }) => [crossed, upperEnd, clEnd])).toEqual([
     [false, 226, 214], [true, 213, 236],
   ]);
+  const layout = layoutAbml(molecule, false);
+  expect(summarizeAbml(molecule).disulfideCount).toBe(5);
+  expect(layout.edges.filter(({ disulfides }) => disulfides > 0)).toHaveLength(4);
+  expect(layout.edges.find(({ from, to }) => from === 'c0d4' && to === 'c2d4')?.disulfides).toBe(1);
+  for (const interactive of [false, true]) {
+    const svg = renderAbmlSvg(molecule, { layout, annotations: entry.annotations!, interactive, comments: false });
+    for (const [ch1, cl] of [[2, 7], [14, 9]] as const) {
+      const group = svg.match(new RegExp(`<g data-bond="${ch1}"[^]*?</g>`))?.[0] ?? '';
+      const anchors = [...group.matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)].map(([, x, y]) => [Number(x), Number(y)]);
+      const heavy = nodeWithId(layout, ch1);
+      const light = nodeWithId(layout, cl);
+      expect(anchors).toEqual([[heavy.x + heavy.width / 2, heavy.y + heavy.height + 11], [light.x + light.width / 2, light.y + light.height]]);
+    }
+  }
+});
+
+function nodeWithId(layout: DiagramLayout, id: number): DiagramLayout['nodes'][number] {
+  const node = layout.nodes.find(node => node.domain.id === id);
+  if (!node) throw new Error(`Missing domain ${id}`);
+  return node;
+}
+
+function diagramPoints(svg: string, from: string, to: string): number[][] {
+  const tag = [...svg.matchAll(/<(?:line|path) [^>]+data-interaction="([^"]+)"[^>]*>/g)]
+    .find(([, key]) => key === `${from}:${to}` || key === `${to}:${from}`)?.[0];
+  if (!tag) throw new Error(`Missing interaction ${from}:${to}`);
+  if (tag.startsWith('<line')) return [...tag.matchAll(/(?:x|y)[12]="([^"]+)"/g)].reduce<number[][]>((points, [, number], i) => {
+    if (i % 2 === 0) points.push([]);
+    points.at(-1)!.push(Number(number));
+    return points;
+  }, []);
+  return [...tag.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]);
+}
+
+function overlap(a: DiagramBox, b: DiagramBox): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function expectClearInteraction(svg: string, layout: DiagramLayout, from: number, to: number): number[][] {
+  const a = nodeWithId(layout, from);
+  const b = nodeWithId(layout, to);
+  const points = diagramPoints(svg, a.key, b.key);
+  for (const [i, end] of points.slice(1).entries()) {
+    const [x0, y0] = points[i]!;
+    const [x1, y1] = end;
+    const distance = Math.hypot(x1! - x0!, y1! - y0!);
+    const steps = Math.max(1, Math.ceil(distance * 2));
+    for (const other of layout.nodes.filter(node => node !== a && node !== b)) {
+      let crosses = false;
+      for (let step = 0; step <= steps; step++) {
+        const x = x0! + (x1! - x0!) * step / steps;
+        const y = y0! + (y1! - y0!) * step / steps;
+        if (overlap({ x: x - 1, y: y - 1, width: 2, height: 2 }, other)) { crosses = true; break; }
+      }
+      expect(crosses, `${from}–${to} crosses ${other.domain.id}`).toBe(false);
+    }
+  }
+  return points;
+}
+
+function expectClearLabels(svg: string, layout: DiagramLayout): string[] {
+  const labels = [...svg.matchAll(/data-bond-label="([^"]+)"[^>]*><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)];
+  for (const [, name, x, y, width, height] of labels) {
+    const box = { x: Number(x), y: Number(y), width: Number(width), height: Number(height) };
+    for (const other of layout.nodes) expect(overlap(box, other), `${name} overlaps ${other.key}`).toBe(false);
+  }
+  return labels.map(([, name]) => name!);
+}
+
+test('draws the 2+1 Glofitamab scaffold with aligned Fc, correctly paired short chains, and unobstructed S–S', () => {
+  const { molecule } = assess(GALLERY.find(({ name }) => name === 'Glofitamab')!.abml);
+  const layout = layoutAbml(molecule, false);
+  const svg = renderAbmlSvg(molecule, { layout, comments: false });
+  expect(layout.scaffold).toBe('fc-dimer');
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+  expect(summarizeAbml(molecule).disulfideCount).toBe(6);
+  for (const [a, b] of [[8, 13], [9, 14], [10, 15]] as const) expect(nodeWithId(layout, a).y).toBe(nodeWithId(layout, b).y);
+  expect(svg.match(/scale\(-1 1\)/g)).toHaveLength(1);
+  const bonds = layout.edges.filter(edge => edge.disulfides > 0);
+  const id = (key: string): number => layout.nodes.find(node => node.key === key)!.domain.id!;
+  expect(bonds.map(({ from, to, disulfides }) => [...[id(from), id(to)].sort((a, b) => a - b), disulfides]))
+    .toEqual(expect.arrayContaining([[3, 17, 1], [8, 21, 1], [13, 19, 1], [8, 13, 2], [10, 15, 1]]));
+  expect(bonds).toHaveLength(5);
+  for (const { from, to } of bonds) expectClearInteraction(svg, layout, id(from), id(to));
+  expectClearInteraction(svg, layout, 5, 20);
+  expect(expectClearLabels(svg, layout)).toHaveLength(5);
+});
+
+test('aligns the CVL006 paired VL and CL after the leading fusion modules', () => {
+  const { molecule } = assess(GALLERY.find(({ name }) => name === 'CVL006')!.abml);
+  const layout = layoutAbml(molecule, false);
+  const svg = renderAbmlSvg(molecule, { layout, comments: false });
+  for (const [a, b] of [[1, 8], [2, 9], [10, 17], [11, 18]] as const) {
+    expect(nodeWithId(layout, a).y).toBe(nodeWithId(layout, b).y);
+    expectClearInteraction(svg, layout, a, b);
+  }
+  expect(summarizeAbml(molecule).disulfideCount).toBe(0);
+});
+
+test('routes each Ivonescimab scFv pair around its linker instead of along the backbone', () => {
+  const { molecule } = assess(GALLERY.find(({ name }) => name === 'Ivonescimab')!.abml);
+  const layout = layoutAbml(molecule, false);
+  const svg = renderAbmlSvg(molecule, { layout, comments: false });
+  for (const [a, b] of [[7, 9], [16, 18]] as const) {
+    const points = expectClearInteraction(svg, layout, a, b);
+    expect(points.length).toBeGreaterThan(2);
+    expect(points[1]?.[0]).not.toBe(points[0]?.[0]);
+  }
 });
 
 test.each([

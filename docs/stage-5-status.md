@@ -1,10 +1,8 @@
 # 阶段 5：序列注释服务状态
 
-**v4 独立评估已完成，阶段 5 尚未达到完整验收。** 严格域顺序匹配 **58/61 条链、29/32 个分子**，Fab 命中 **29/29**，61 条拆分域阴性链均无候选。两条受体–Fc 融合链漏报铰链，一条常规 IgG 轻链多报 `X`。v4 未覆盖异链 Fc、公共轻链阳性或 EU 位点真值。[v4 独立评估](stage-5-patent-benchmark.md#独立全链评估-v4)
+**v4 首次独立评估为 58/61 条链、29/32 个分子。** 修复两条受体–Fc 融合链的铰链边界和一条 κ 轻链的 VL–CL 边界后，同一冻结队列复跑为 **61/61 条链、32/32 个分子**，已标注的精确边界为 **19/19**，Fab **29/29**，61 条阴性链均无拆分候选。v4 未覆盖异链 Fc、公共轻链阳性或 EU 位点真值。[首次评估](stage-5-patent-benchmark.md#独立全链评估-v4) · [边界回归](stage-5-patent-benchmark.md#识别器回归与边界诊断)
 
-最终代码复跑 v1、v2、v3 的严格域顺序分别为 8/8 条链、3/3 个分子，70/74 条链、31/33 个分子，以及 76/79 条链、34/37 个分子。v3 开发前首次评分为 68/79 条链、29/37 个分子。[识别器回归](stage-5-patent-benchmark.md#识别器回归与边界诊断)
-
-公开结构样本 MGD21 首次评估为 0/1，加入 5NST 参考后回归为 **1/1 个拆分组、3/3 个精确区间**。[公开拆分域阳性](stage-5-patent-benchmark.md#公开拆分域阳性mgd21)
+v1、v2、v3 回归的严格域顺序仍分别为 8/8 条链、3/3 个分子，70/74 条链、31/33 个分子，以及 76/79 条链、34/37 个分子。公开结构样本 MGD21 首次评估为 0/1，加入 5NST 参考后回归为 **1/1 个拆分组、3/3 个精确区间**。v1–v4 的计分、差异清单和输入摘要均一致。[公开拆分域阳性](stage-5-patent-benchmark.md#公开拆分域阳性mgd21)
 
 ## 使用已配置的服务
 
@@ -21,6 +19,10 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 常规臂和 CH1/CL 互换臂按实际的结构域实例寻找唯一互补臂，返回 `fab_pair_candidates`。存在来源支持、且不会覆盖相邻结构域时，特定 TCR 恒定域模型可将侧翼暂定并入对应域。`fc_pair_candidates` 要求两条链各有一个唯一的高置信度相邻 CH2–CH3 模块，并且 EU 映射在所有近似亚类参考下都支持唯一的一对互补 KIH 或 cFAE 签名。`common_light_pair_candidates` 接受恰有两条不同 VH 序列的常规 IgG 重链和一条高置信度 VL–CL 链的输入。高置信度且无竞争的 Fab、Fc、公共轻链和链内 scFv 关系写成双向 AbML 引用，并在浏览器保留待确认提示。复核时按实际物理拷贝数解释，与构型一致的互补结构域序列用于分配特异性字母。
 
 通用拆分域候选要求同一可变域模型的两段命中覆盖互补位置，中间有高置信度的其他域。部分命中跨入插入域时，服务可对相邻区间重新扫描。若链首 250 个残基与 5NST 的 MGD21 模块完全一致、有高置信度的前段 VH 命中，且无其他已选域与该模块重叠，服务按公开结构标注输出拆分，并在 `split_reference` 给出来源。前段保留原始 HMM 坐标。两部分以 `'1` 和 `'2` 共用显式 ID，并用各自的 `LENGTH` 和原链坐标记录物理长度。该 ID 的唯一 `ASEQ` 按片段顺序拼接，用各段 `LENGTH` 切分即可按链顺序还原完整序列。当前每条链最多输出一组拆分候选。
+
+在 **Batch** 上传列名为 `ID,Chain,Sequence` 的表格，输入 **Sequence service URL**，点击 **Annotate and render**。浏览器按 ID 合并链，保留分子首次出现的顺序和分子内链顺序。每次服务请求最多 128 条链，同一分子的链随同一请求发送。请求全部成功后显示每分子一行，可打开编辑器，并用原有 CSV、PDF、SVG ZIP 和 PNG ZIP 导出。待复核项随诊断导出。识别到 AbML 列时使用原有的 AbML 列映射。序列表只有点击注释后才发送到选定服务。
+
+受体–Fc 链在高置信、相邻的 CH2/CH3 前出现与 IgG1 或 IgG4 参考相符的铰链后缀时，将前段标为 `X` 并单列暂定 `H`。高置信 κ VL–CL 的单残基包络冲突可由已核对的 FR4 和 CL 首端解决，原始坐标保留在 `junction_adjustment`。仍无法归属的残基在 `X` 中保留。
 
 ## EU 编号与替换注释
 
@@ -58,12 +60,12 @@ python3 -m unittest apps.sequence_service.test_eu_numbering apps.sequence_servic
 PYTHON_BIN=.venv/bin/python MULTIAB_SEQUENCE_TEST_URL=http://127.0.0.1:8001/v1/annotate node scripts/verify-editor-import-browser.mjs
 ```
 
-验收覆盖 CSV 和 FASTA 的真实 HTTP 响应、非法序列和格式的 422 响应、CORS 预检、通过 Editor 上传多链 FASTA 及打开返回的单分子 AbML。
+验收覆盖 CSV 和 FASTA 的真实 HTTP 响应、非法序列和格式的 422 响应、CORS 预检、通过 Editor 上传多链 FASTA 及打开返回的单分子 AbML。以相同服务变量运行 `node scripts/verify-batch-browser.mjs`，检查 Batch 从交错的链行恢复两个分子，显示服务拒绝的输入，打开可编辑的 AbML，并输出带 ASEQ 和复核提示的结果 CSV 与分子 PDF。
 
 ## 已验证及缺口
 
 - `python3 -m unittest apps.sequence_service.test_recognize -v`：输入校验、同序列分组、重叠提示、区间和置信字段、真值计分，以及真实 HMMER 对合成测试夹具的本地扫描均通过。
 - `--extended-refs` 增加 IgG2、IgG3、λ1、IgM CH4 与人源 TCR 可变域。`--broad-refs` 增加 λ2、人源 TCR `CA/CB/CG/CD` 和三条公开结构参考构建的 VHH 模型。[模型构建与复跑](stage-5-patent-benchmark.md#首组冻结全链真值集v1)
 - `python3 -m apps.sequence_service.benchmark <truth.csv>` 接受 `ID,Chain,Sequence,Domains` 格式的本地真值。默认每批扫描 64 条链，并在合并后按分子计分。`--details` 输出差异。`--annotations <truth.json>` 按分子 ID 索引，`boundaries` 按链名提供与 `Domains` 对齐的一基闭区间，`null` 表示未标注。`fab_pairs` 和 `common_light_pairs` 使用 `[重链, 轻链]`，`fc_pairs` 使用无序的两条重链，`split_groups` 按链列出每组的两个一基闭区间。`eu_positions` 按链提供原链坐标与 EU 编号，`eu_changes` 按链提供参考相对变化。边界只比较域顺序匹配的链。结果记录真值和模型的 SHA-256。
-- 新一轮独立评估使用扫描前冻结的 33 个分子、74 条不同全链。严格域顺序命中 59 条链和 22 个分子。它与前三组真值无相同分子 ID 或完全相同的全链，但未排除相似序列。[首次评估与覆盖范围](stage-5-patent-benchmark.md#独立全链评估-v2)。
+- v2 独立评估在首次扫描前冻结 33 个分子、74 条不同全链，严格域顺序命中 59 条链和 22 个分子。它与此前真值无相同分子 ID 或完全相同的全链，仍可能含相似序列。[首次评估与覆盖范围](stage-5-patent-benchmark.md#独立全链评估-v2)
 - MGD21 已按公开结构坐标通过回归。浏览器通过本机 HMMER 服务导入，Editor 用两段共用的 ASEQ 和中间的 X 区还原全部 360 个残基。含未建模插入区的未知短片段仍待独立验证。[首次结果、真值与回归](stage-5-patent-benchmark.md#公开拆分域阳性mgd21)

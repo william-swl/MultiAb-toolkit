@@ -1,6 +1,6 @@
 # 阶段 5 公开全链真值评估
 
-最新 v4 独立结果为 **58/61 条链、29/32 个分子**。本轮代码在 v3 上的严格域顺序回归为 **76/79 条链、34/37 个分子**。
+v4 首次独立结果为 **58/61 条链、29/32 个分子**，边界修复后的同队列回归为 **61/61 条链、32/32 个分子**。公开拆分 VH 样本 MGD21 首次检测为 **0/1**，加入 5NST 结构参考后的同样本回归为 **1/1**。
 
 边界与铰链规则更新后，4 个公开专利分子的回归为 **8/9 条链（88.9%）**、**3/4 个分子（75%）**。这批样本在修改前的独立评估为 **7/9 条链（77.8%）**、**3/4 个分子（75%）**。阶段 5 完整验收仍待完成。[当前回归](#边界与铰链回归) · [修改前的独立结果](#独立公开专利样本)
 
@@ -32,6 +32,9 @@
 | v1 | 8/8 | 3/3 | 17/17 |
 | v2 | 70/74 | 31/33 | 120/175 |
 | v3 | 76/79 | 34/37 | 102/172 |
+| v4 | 61/61 | 32/32 | 19/19 |
+
+本轮复跑 v1–v4 的 HMM、域映射、EU 参考、序列和标注摘要与原冻结清单一致。v4 两条受体–Fc 链的受体区均恢复到独立标注边界。识别出的暂定铰链分别为 Aflibercept 206–216、Etanercept 236–251。Ramucirumab κ 轻链第 108 位并入 CL，保留原始比对起点 109。Thera-SAbDab 的 VL 以 K107 结束，GSRS 全链下一位为 G108。该边界作为规则依据，未补进 v4 冻结边界分母。Fab 29/29，拆分域阴性仍为 61 条零候选。[v4 边界回归 JSON](../apps/sequence_service/acceptance/independent-full-chain-v4-boundary-regression.json) · [Thera-SAbDab](https://opig.stats.ox.ac.uk/webapps/sabdab-sabpred/therasabdab/therasummary/?INN=Ramucirumab) · [GSRS](https://gsrs.ncats.nih.gov/ginas/app/api/v1/substances(b904936d-4a4e-48a6-ba92-55dbe6d7fba7)?view=full)
 
 v3 的 Fab 命中 32/40，Fc 2/4，公共轻链 2/2。三个指标均无额外候选。v3 剩余严格域顺序差异在 Brenetafusp α 链、Cibisatamab 交叉轻链、Imvotamab 融合 J 链。两条公开 Fc 漏报是 Petosemtamab 和 Xaluritamig。EU 诊断显示候选参考存在亚类歧义，且 CH3 变化未得到现行互补 KIH 或 cFAE 签名支持。Petosemtamab 的两条公共轻链关系由公共轻链字段命中，在 Fab 指标中仍计为漏报。[v3 回归 JSON](../apps/sequence_service/acceptance/independent-full-chain-v3-recognizer-regression.json)
 

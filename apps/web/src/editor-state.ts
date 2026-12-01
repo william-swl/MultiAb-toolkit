@@ -1,4 +1,4 @@
-import { ABML_LIBRARY, parseAbml, readStructureAnnotations, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, boxesOverlap, diagramNodeBoxes, parseAbml, readStructureAnnotations, validateAbml } from '@multiab/core';
 import type { DiagramLayout, StructureAnnotations } from '@multiab/core';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -74,22 +74,26 @@ export function travel(history: History, direction: 'undo' | 'redo'): History {
   return next ? { past: [...history.past, history.present], present: next, future } : history;
 }
 
-export function relaxPins(layout: DiagramLayout, pins: Pins): Pins {
+export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = true): Pins {
   const pinnedLayout = pinLayout(layout, pins);
-  const occupied = pinnedLayout.nodes.filter((node) => pins[node.key] !== undefined);
+  const occupied = pinnedLayout.nodes.filter(node => pins[node.key] !== undefined).flatMap(node => diagramNodeBoxes(node, glycans));
   const result = { ...pins };
   for (const node of pinnedLayout.nodes) {
     if (pins[node.key] !== undefined) continue;
     const original = node.y;
     let y = original;
+    let boxes = diagramNodeBoxes(node, glycans);
     for (;;) {
-      const blockers = occupied.filter(({ x, y: top, width, height }) =>
-        node.x < x + width + 5 && x < node.x + node.width + 5 && y < top + height + 5 && top < y + node.height + 5);
-      if (!blockers.length) break;
-      y = blockers.reduce((max, item) => Math.max(max, item.y + item.height + 8), y);
+      let next = y;
+      for (const box of boxes) for (const blocker of occupied) {
+        if (boxesOverlap(box, blocker, 5)) next = Math.max(next, y + blocker.y + blocker.height + 8 - box.y);
+      }
+      if (next === y) break;
+      y = next;
+      boxes = diagramNodeBoxes({ ...node, y }, glycans);
     }
     if (y !== original) result[node.key] = { x: 0, y: y - original };
-    occupied.push({ ...node, y });
+    occupied.push(...boxes);
   }
   return result;
 }

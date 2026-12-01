@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent } from 'react';
+import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
 import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, HUMAN_SUBCLASSES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
@@ -24,6 +24,8 @@ const PANEL_KEY = 'multiab.panels.v1';
 const clampZoom = (value: number) => Math.max(.15, Math.min(5, value));
 const FORMATS = ['svg', 'png', 'pdf'] as const;
 const LAYERS = ['Labels', 'Comments', 'Glycans'] as const;
+const RESOLVE_OVERLAPS_HINT = 'Keep pinned domains fixed and move overlapping unpinned domains down';
+const RELEASE_PINS_HINT = 'Release all manual positions while keeping the current zoom and pan';
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = MAC ? '⌘' : 'Ctrl';
 
@@ -81,7 +83,7 @@ function editable(target: EventTarget | null) {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
+export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): ReactElement {
   const [history, setHistory] = useState(() => batch ? { past: [], present: batch.snapshot, future: [] } : loadHistory());
   const { text, validText, pins, annotations } = history.present;
   const [selected, setSelected] = useState<string>();
@@ -107,6 +109,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   const [commentValue, setCommentValue] = useState('');
   const drag = useRef<Drag | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
+  const layoutMenu = useRef<HTMLDetailsElement>(null);
+  const layoutTrigger = useRef<HTMLElement>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
@@ -146,11 +150,20 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
 
   useEffect(() => {
     // One listener per editor. A hidden editor (the main one while a batch row is open) ignores keys.
-    const listener = (event: KeyboardEvent) => { if (!rootRef.current?.closest('[hidden]')) keyHandler.current(event); };
+    const listener = (event: KeyboardEvent): void => { if (!rootRef.current?.closest('[hidden]')) keyHandler.current(event); };
+    const dismissLayout = (event: globalThis.PointerEvent): void => {
+      const menu = layoutMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    };
     window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
+    document.addEventListener('pointerdown', dismissLayout, true);
+    return () => {
+      window.removeEventListener('keydown', listener);
+      document.removeEventListener('pointerdown', dismissLayout, true);
+    };
   }, []);
 
+  const hasPins = Object.keys(pins).length > 0;
   const current = useMemo(() => assess(text), [text]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
@@ -461,6 +474,14 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
     helpButton.current?.focus();
   }
 
+  function closeLayoutMenu(): boolean {
+    const menu = layoutMenu.current;
+    if (!menu?.open) return false;
+    menu.open = false;
+    layoutTrigger.current?.focus({ preventScroll: true });
+    return true;
+  }
+
   useEffect(() => {
     if (helpOpen) helpClose.current?.focus();
   }, [helpOpen]);
@@ -468,6 +489,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
   keyHandler.current = (event) => {
     if (sequenceOpen) return;
     const key = event.key.toLowerCase();
+    if (key === 'escape' && closeLayoutMenu()) {
+      event.preventDefault();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
       if (event.target !== sourceRef.current && editable(event.target)) return;
       if (key === 'z' || (event.ctrlKey && key === 'y')) {
@@ -729,15 +754,19 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
               <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)}/>
             </div>
             <button type="button" onClick={fit} title="Fit the entire diagram in view (F)">Fit</button>
-            <details className="layout-menu">
-              <summary title="Manage manual positions and overlap">Layout</summary>
+            <details className="layout-menu" ref={layoutMenu}>
+              <summary ref={layoutTrigger} title="Manage manual positions and overlap">Layout</summary>
               <div className="layout-options">
-                <button type="button" onClick={() => updatePins(relaxPins(automatic, pins))} disabled={!Object.keys(pins).length}
-                  title={Object.keys(pins).length ? 'Move overlapping domains around fixed positions' : 'Drag a domain first to fix its position'}>Resolve overlaps</button>
-                <button type="button" onClick={() => { updatePins({}); pendingFit.current = true; if (!Object.keys(pins).length) fit(); }}
-                  title="Discard manual positions and fit the automatic layout">Re-layout</button>
-                <button type="button" disabled={!Object.keys(pins).length} onClick={() => updatePins({})}
-                  title={Object.keys(pins).length ? 'Release all manual positions without changing the zoom' : 'No domains have manual positions'}>Release pins</button>
+                <LayoutOption hint={RESOLVE_OVERLAPS_HINT} disabledReason={hasPins ? undefined : 'Drag a domain first to fix its position'}
+                  onClick={() => { updatePins(relaxPins(automatic, pins, display.Glycans)); closeLayoutMenu(); }}>Resolve overlaps</LayoutOption>
+                <LayoutOption hint="Discard manual positions and fit the automatic layout" onClick={() => {
+                  updatePins({});
+                  if (hasPins) pendingFit.current = true;
+                  else fit();
+                  closeLayoutMenu();
+                }}>Re-layout</LayoutOption>
+                <LayoutOption hint={RELEASE_PINS_HINT} disabledReason={hasPins ? undefined : 'No domains have manual positions'}
+                  onClick={() => { updatePins({}); closeLayoutMenu(); }}>Release pins</LayoutOption>
                 <details className="layout-help">
                   <summary data-hint="Explain pins and overlap resolution"><Icon name="info"/>Layout help</summary>
                   <p className="help-note">Dragging a domain pins its position. Resolve overlaps keeps pinned domains fixed and shifts overlapping unpinned domains down. Re-layout restores the automatic positions and fits the diagram. Release pins keeps your current view.</p>
@@ -947,6 +976,15 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps) {
         </div>
       </aside>
     </main>
+  </div>;
+}
+
+function LayoutOption({ disabledReason, hint, onClick, children }: {
+  disabledReason?: string | undefined; hint: string; onClick: () => void; children: string;
+}): ReactElement {
+  const unavailable = disabledReason ? `${hint}. ${disabledReason}.` : undefined;
+  return <div className="layout-option" data-hint={unavailable}>
+    <button type="button" disabled={Boolean(unavailable)} data-hint={hint} aria-description={unavailable} onClick={onClick}>{children}</button>
   </div>;
 }
 
