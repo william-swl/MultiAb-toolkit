@@ -1,84 +1,186 @@
 import { jsPDF } from 'jspdf';
+import 'svg2pdf.js';
+import { addPdfOutline } from './pdf-outline';
+import type { PdfBookmark } from './pdf-outline';
 
-/** Runs are rendered as selectable vector text, even when a residue changes colour. */
+/** Runs remain selectable text, including residues drawn in different colors. */
 export interface SequenceTextRun { readonly text: string; readonly color?: string; readonly bold?: boolean }
 export interface PdfSequenceDomain {
-  readonly heading: string;
+  readonly name: string;
+  readonly range: string;
   readonly source: string;
   readonly regions?: string;
-  readonly notes?: readonly string[];
+  readonly notes: readonly string[];
   readonly runs: readonly SequenceTextRun[];
 }
-export interface PdfSequenceChain { readonly heading: string; readonly domains: readonly PdfSequenceDomain[] }
+export interface PdfSequenceChain {
+  readonly name: string;
+  readonly source: string;
+  readonly sequence: string;
+  readonly domains: readonly PdfSequenceDomain[];
+}
+interface SequenceReport {
+  readonly formatSvg: string;
+  readonly formatCaption: string;
+  readonly chains: readonly PdfSequenceChain[];
+  readonly legend: readonly string[];
+  readonly swatches: readonly SequenceTextRun[];
+  readonly review: readonly string[];
+}
 
-export function chainSequencePdf(chains: readonly PdfSequenceChain[], legend: readonly string[], swatches: readonly SequenceTextRun[] = []): Blob {
+// Normalize the reference symbols that are absent from the standard PDF fonts.
+const printable = (text: string): string => text.replaceAll('κ', 'kappa').replaceAll('λ', 'lambda').replaceAll('′', "'").replaceAll('−', '-');
+
+export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: 'MultiAb chain sequences' });
-  const margin = 38, right = doc.internal.pageSize.getWidth() - margin;
-  const bottom = doc.internal.pageSize.getHeight() - 46;
-  const ink = '#1e2933';
+  doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
+
+  const margin = 38, pageHeight = doc.internal.pageSize.getHeight();
+  const right = doc.internal.pageSize.getWidth() - margin, width = right - margin;
+  const bottom = pageHeight - 38;
+  const ink = '#1e2933', muted = '#526477', rule = '#d4dde5';
+  const bookmarks: PdfBookmark[] = [];
   let y = 0, context = '';
-  function page(continued = false) {
+
+  function page(continued = false): void {
     if (continued) doc.addPage();
-    doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(ink);
-    doc.text('Chain sequences', margin, 42);
-    doc.setFont('helvetica', 'normal').setFontSize(9);
-    doc.text(`MultiAb   /   ${doc.getNumberOfPages()}`, right, 42, { align: 'right' });
-    doc.setDrawColor('#c5cbd1').line(margin, 52, right, 52);
-    y = 70;
-    if (continued && context) { doc.text(`${context} (continued)`, margin, y); y += 18; }
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(ink);
+    doc.text('MultiAb / Chain sequences', margin, 37);
+    doc.setFont('helvetica', 'normal').setTextColor(muted);
+    doc.text(`${doc.getNumberOfPages()}`, right, 37, { align: 'right' });
+    doc.setDrawColor(rule).line(margin, 48, right, 48);
+    y = 67;
+    if (continued && context) paragraph(`${context} (continued)`, 9, true, muted);
   }
-  function space(height: number) { if (y + height > bottom) page(true); }
-  function label(text: string, size = 9, bold = false) {
-    doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(size);
-    // Keep reference labels legible in the standard PDF fonts (e.g. Vκ and Vλ).
-    const printable = text.replaceAll('κ', 'kappa').replaceAll('λ', 'lambda');
-    const lines: string[] = doc.splitTextToSize(printable, right - margin);
+  function space(height: number): void {
+    if (y + height > bottom) page(true);
+  }
+  function paragraph(text: string, size = 9, bold = false, color = ink): void {
+    const weight = bold ? 'bold' : 'normal';
+    const lineHeight = size + 4;
+    doc.setFont('helvetica', weight).setFontSize(size);
+    const lines: string[] = doc.splitTextToSize(printable(text), width);
     for (const line of lines) {
-      space(size + 4);
-      doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(size).setTextColor(ink).text(line, margin, y);
-      y += size + 4;
+      space(lineHeight);
+      doc.setFont('helvetica', weight).setFontSize(size).setTextColor(color);
+      doc.text(line, margin, y, { baseline: 'top' });
+      y += lineHeight;
     }
   }
-  function residues(runs: readonly SequenceTextRun[]) {
-    const size = 10, cellWidth = size * 0.6, columns = Math.floor((right - margin) / cellWidth);
+  function bookmark(title: string, parent?: PdfBookmark): PdfBookmark {
+    const entry: PdfBookmark = { title, page: doc.getNumberOfPages(), top: pageHeight - y + 6, children: [] };
+    (parent?.children ?? bookmarks).push(entry);
+    return entry;
+  }
+  function residues(runs: readonly SequenceTextRun[]): void {
+    const size = 10, cellWidth = size * 0.6, columns = Math.floor(width / cellWidth);
+    const lineHeight = 14;
     let column = 0;
     for (const run of runs) {
       for (let i = 0; i < run.text.length;) {
-        if (column === 0) space(14);
+        if (column === 0) space(lineHeight);
         const count = Math.min(columns - column, run.text.length - i);
         doc.setFont('courier', run.bold ? 'bold' : 'normal').setFontSize(size).setTextColor(run.color ?? ink)
-          .text(run.text.slice(i, i + count), margin + cellWidth * column, y);
-        i += count; column += count;
-        if (column === columns) { column = 0; y += 14; }
+          .text(run.text.slice(i, i + count), margin + cellWidth * column, y, { baseline: 'top' });
+        i += count;
+        column += count;
+        if (column === columns) { column = 0; y += lineHeight; }
       }
     }
-    if (column) y += 14;
+    if (column) y += lineHeight;
   }
+
   page();
-  for (const line of legend) label(line);
-  if (swatches.length) {
-    space(20);
-    let x = margin;
-    for (const swatch of swatches) {
+  bookmark('Format');
+  paragraph('Format', 23, true);
+  paragraph(report.formatCaption, 10, false, muted);
+  y += 16;
+  const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
+  const svgWidth = Number(element.getAttribute('width')), svgHeight = Number(element.getAttribute('height'));
+  if (element.localName !== 'svg' || !svgWidth || !svgHeight) throw new Error('Could not render the Format diagram.');
+  element.setAttribute('font-family', 'helvetica');
+  for (const node of element.querySelectorAll('text')) node.textContent = printable(node.textContent ?? '');
+  const scale = Math.min(width / svgWidth, (bottom - y) / svgHeight, 2.25);
+  const diagramWidth = svgWidth * scale;
+  await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
+
+  page(true);
+  for (const [index, chain] of report.chains.entries()) {
+    if (index) {
+      context = '';
+      space(111);
+      if (y > 67) {
+        y += 12;
+        doc.setDrawColor(rule).line(margin, y, right, y);
+        y += 13;
+      }
+    }
+    context = chain.name;
+    const chapter = bookmark(chain.name);
+    paragraph(chain.name, 18, true);
+    paragraph(`${chain.sequence.length} aa / ${chain.source}`, 10, false, muted);
+    y += 8;
+    space(32);
+    bookmark('Full-length sequence', chapter);
+    paragraph('Full-length sequence', 11, true);
+    residues([{ text: chain.sequence }]);
+    y += 14;
+
+    const domainLeadHeight = (domain: PdfSequenceDomain): number => {
       doc.setFont('helvetica', 'normal').setFontSize(9);
-      const w = doc.getTextWidth(swatch.text) + 25;
-      if (x + w > right) { x = margin; y += 15; space(15); }
-      doc.setFillColor(swatch.color ?? ink).rect(x, y - 7, 7, 7, 'F');
-      doc.setTextColor(ink).text(swatch.text, x + 11, y); x += w;
+      const sourceLines: string[] = doc.splitTextToSize(printable(domain.source), width);
+      return 14 + sourceLines.length * 13 + 14;
+    };
+    const first = chain.domains[0];
+    space(16 + (first ? domainLeadHeight(first) : 0));
+    const details = bookmark('Domain details', chapter);
+    paragraph('Domain details', 12, true);
+    for (const domain of chain.domains) {
+      context = chain.name;
+      space(domainLeadHeight(domain));
+      bookmark(domain.name, details);
+      context = `${chain.name} / ${domain.name}`;
+      paragraph(`${domain.name} / ${domain.range}`, 10, true);
+      paragraph(domain.source, 9, false, muted);
+      residues(domain.runs);
+      if (domain.regions) paragraph(domain.regions, 9, false, muted);
+      for (const note of domain.notes) paragraph(note);
+      y += 10;
+    }
+  }
+
+  context = '';
+  space(72);
+  y += 12;
+  context = 'Sequence guide';
+  bookmark(context);
+  paragraph(context, 15, true);
+  for (const note of report.legend) paragraph(note);
+  if (report.swatches.length) {
+    y += 6;
+    space(15);
+    let x = margin;
+    for (const swatch of report.swatches) {
+      doc.setFont('helvetica', 'normal').setFontSize(9);
+      const slot = doc.getTextWidth(swatch.text) + 25;
+      if (x + slot > right) { x = margin; y += 15; space(15); }
+      doc.setFillColor(swatch.color ?? ink).rect(x, y + 1, 7, 7, 'F');
+      doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
+      doc.text(swatch.text, x + 11, y, { baseline: 'top' });
+      x += slot;
     }
     y += 15;
   }
-  for (const chain of chains) {
-    space(76); context = chain.heading; y += 8; label(chain.heading, 13, true);
-    for (const domain of chain.domains) {
-      space(55); context = `${chain.heading} / ${domain.heading}`;
-      label(domain.heading, 10, true); label(domain.source);
-      if (domain.regions) label(domain.regions);
-      residues(domain.runs);
-      for (const note of domain.notes ?? []) label(note);
-      y += 7;
-    }
+  if (report.review.length) {
+    context = '';
+    space(54);
+    y += 12;
+    context = 'Engineering review';
+    bookmark(context);
+    paragraph(context, 15, true);
+    for (const note of report.review) paragraph(note);
   }
+  addPdfOutline(doc, bookmarks);
   return doc.output('blob');
 }

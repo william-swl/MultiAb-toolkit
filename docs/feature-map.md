@@ -12,7 +12,7 @@
 
 ## 确定性渲染与工作台
 
-- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。
+- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。Linker 用连续虚线连接相邻域。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
 - 什么结果算通过：56 个库构型保持确定性渲染。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。糖链计入 CH2 下方净空与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查默认 IgG 切换 IgG1/IgG4 及撤销后的实际键线端点。通用 IgG 未选亚型时只显示域配对；模板键标为 `S–S ref.`，与声明键分开汇总。
 
@@ -40,8 +40,8 @@
 
 - 入口：**Editor → Sequences**。**All chains** 按 N→C 顺序查看每条物理链，包括重复链，点击结构域可查看来源。重链可选 IgG1、IgG1 REM（IGHG1*03）或 IgG4。VL 和 CL 分别设置 κ/λ，证据明确的同一 Fab 出现类型不一致时给出提示。选中可变域并使用 **Apply ASEQ** 可保存任意长度的实际序列。
 - 验证命令：`test`。逐链组装测试检查 IgG1 与 IgG4 分泌型参考序列的校验和、FR/CDR 边界、交叉链顺序和拆分域。
-- 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 保留域边界、来源和残基配色。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
-- 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器替换可变域、切换重链亚型，下载后逐链核对 FASTA 和 PDF。macOS 使用 Swift PDFKit 读回 PDF，Linux 使用 `pdftotext`。
+- 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。各链先列总长度及全长序列，再按 N→C 列出每个域的链内残基范围、来源及配色。PDF 大纲可跳转到 Format、各条链、全长序列、域明细和每个域，序列说明和工程提示各有章节。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
+- 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器下载 FASTA 和 PDF，核对全长序列、分页、图中的虚线和书签坐标。macOS 使用 Swift PDFKit 读取 PDF 文本，Linux 使用 `pdftotext`。
 - 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。K447del 只移除所选链末端已定位的 Lys447，PDF 保留删除标注。另有 N297Q、P329G 和 IgG4 F234A/L235A。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
 
 ## 可变区 Kabat / IMGT 编号声明

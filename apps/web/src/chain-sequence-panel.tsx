@@ -16,6 +16,7 @@ export interface ChainSequencePanelProps {
   molecule: AbmlMolecule;
   annotations?: StructureAnnotations | undefined;
   selected?: { chain: number; index: number } | undefined;
+  getFormatSvg: () => string;
   onSelect: (chain: number, index: number) => void;
   onReplaceVariable: (chain: number, index: number, aseq: string) => void;
   onNumbering: (chain: number, index: number, input: Parameters<SaveVariableNumbering>[0]) => boolean;
@@ -44,13 +45,13 @@ export function SequenceColorHelp() {
 }
 const variable = (s: Segment) => ['VH', 'VL', 'VHH'].includes(s.domain.type);
 const domainName = (s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : ` part ${s.domain.split}`}`;
-const chainHeading = (c: Chain) => `Chain ${c.chainIndex + 1} / ${c.length === null ? 'Length unknown' : `${c.length} aa`} / ${c.isTemplate ? 'Template assembly' : 'Supplied sequence'}`;
+const chainSource = (isTemplate: boolean): string => isTemplate ? 'Template assembly' : 'Supplied sequence';
 function groupMembers(group: ChainSequenceGroup): string {
   return `Chains ${group.chains.map(chain => chain.chainIndex + 1).join(', ')} / ${group.chains.length} ${group.chains.length === 1 ? 'copy' : 'copies'}`;
 }
 function groupHeading(group: ChainSequenceGroup, index: number): string {
   const { length, sequence } = group.representative;
-  return `${sequence ? `Unique ${index + 1}` : 'Unresolved'} / ${groupMembers(group)} / ${length === null ? 'Length unknown' : `${length} aa`} / ${group.isTemplate ? 'Template assembly' : 'Supplied sequence'}`;
+  return `${sequence ? `Unique ${index + 1}` : 'Unresolved'} / ${groupMembers(group)} / ${length === null ? 'Length unknown' : `${length} aa`} / ${chainSource(group.isTemplate)}`;
 }
 type Change = Segment['changes'][number];
 function changeLabel(c: Change, chain: Chain, segment: Segment) {
@@ -130,7 +131,7 @@ function JunctionControls({ chain, constant, neighbor, molecule, disabled, save,
   </fieldset>;
 }
 
-export function ChainSequencePanel({ molecule, annotations, view, onViewChange, selected, onSelect, onReplaceVariable, onNumbering, onDsFvReview, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
+export function ChainSequencePanel({ molecule, annotations, view, onViewChange, selected, getFormatSvg, onSelect, onReplaceVariable, onNumbering, onDsFvReview, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule), [molecule]);
   const engineeringReview = useMemo(() => disabled ? [] : reviewAntibodyEngineering(molecule, annotations, chains), [disabled, molecule, annotations, chains]);
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
@@ -204,20 +205,37 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
       else {
         const { chainSequencePdf } = await import('./chain-sequence-pdf');
         const selections = unique ? groups.map((group, index) => ({
-          chain: group.representative, heading: groupHeading(group, index),
-        })) : chains.map(chain => ({ chain, heading: chainHeading(chain) }));
-        const notes = [...legend, deltaKey, ...truncationWarnings];
+          chain: group.representative, name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`,
+        })) : chains.map(chain => ({ chain, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate) }));
+        const pdfChains = selections.map(({ chain, name, source }) => {
+          if (chain.sequence === null) throw new Error(`The sequence for ${name} is unresolved.`);
+          let offset = 0;
+          const domains = chain.segments.map(segment => {
+            const length = segment.sequence?.length ?? 0;
+            const start = offset + 1;
+            offset += length;
+            return {
+              name: domainName(segment), range: length ? `Residues ${start}-${offset} / ${length} aa` : '0 aa',
+              source: `${originName[segment.origin]}: ${segment.source}`,
+              regions: segment.regions.map(region => `${region.name} ${region.start + 1}-${region.end}`).join('; '),
+              notes: [...segment.mutationWarnings, ...segment.changes.map(change => changeLabel(change, chain, segment)), lightWarnings.get(`${chain.chainIndex}:${segment.domainIndex}`),
+                ...segment.variableNumbering?.warnings ?? [], ...segment.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
+              ].filter((note): note is string => !!note),
+              runs: pieces(segment).flatMap(piece => piece.runs.map(run => ({ text: run.text,
+                color: run.change ? palette[run.change.category].light : piece.name.startsWith('CDR') ? '#8a4800' : '#243744', bold: Boolean(run.change) }))),
+            };
+          });
+          return { name, source, sequence: chain.sequence, domains };
+        });
+        const notes = [...legend, deltaKey];
         if (unique) notes.push('Domain annotations describe the first physical chain in each group.');
-        if (engineeringReview.length) notes.push('Engineering review', ...engineeringReview.map(formatEngineeringReview));
-        downloadBlob(chainSequencePdf(selections.map(({ chain: c, heading }) => ({ heading, domains: c.segments.map(s => ({
-          heading: `${domainName(s)} / ${s.length} aa`, source: `${originName[s.origin]}: ${s.source}`,
-          regions: s.regions.map(r => `${r.name} ${r.start + 1}-${r.end}`).join('; '),
-          notes: [...s.mutationWarnings, ...s.changes.map(change => changeLabel(change,c,s)), lightWarnings.get(`${c.chainIndex}:${s.domainIndex}`),
-            ...s.variableNumbering?.warnings ?? [], ...s.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
-          ].filter((note): note is string => !!note),
-          runs: pieces(s).flatMap(p => p.runs.map(run => ({ text: run.text,
-            color: run.change ? palette[run.change.category].light : p.name.startsWith('CDR') ? '#8a4800' : '#243744', bold: Boolean(run.change) }))),
-        })) })), notes, Object.values(palette).map(p => ({ text: p.name, color: p.light }))), 'multiab-chains.pdf');
+        const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
+        const pdf = await chainSequencePdf({
+          formatSvg: getFormatSvg(), formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
+          chains: pdfChains, legend: notes, swatches: Object.values(palette).map(p => ({ text: p.name, color: p.light })),
+          review: [...truncationWarnings, ...engineeringReview.map(formatEngineeringReview)],
+        });
+        downloadBlob(pdf, 'multiab-chains.pdf');
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Sequence export failed.'); }
     finally { setBusy(false); }

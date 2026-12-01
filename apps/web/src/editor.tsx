@@ -97,6 +97,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('info');
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [chainsOpen, setChainsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [chainView, setChainView] = useState<ChainView>('all');
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -581,6 +582,11 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       ...(metadata ? { metadata: svgMetadata(validText, annotations) } : {}) });
   }
 
+  function sequenceFormatSvg(): string {
+    return renderAbmlSvg(displayModel, { layout: pinLayout(automatic, pins), theme: 'light', comments: false,
+      chainLabels: true, glycans: display.Glycans, ...(annotations ? { annotations } : {}) });
+  }
+
   async function download(format: (typeof FORMATS)[number]) {
     try {
       if (!displayModel.chains.length) return;
@@ -745,7 +751,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         </div>
       </section>
 
-      <section className="canvas" aria-label="Structure diagram" data-chains-open={chainsOpen || undefined}>
+      <section className="canvas" aria-label="Structure diagram">
         <div className="canvas-toolbar">
           <div className="row">
             <div className="zoom" role="group" aria-label="Zoom">
@@ -774,7 +780,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               </div>
             </details>
             {!batch && <button type="button" className="sequence-trigger" aria-haspopup="dialog" title="Import amino-acid sequences or a FASTA file" onClick={() => setSequenceOpen(true)}>Start from sequences</button>}
-            <button type="button" aria-expanded={chainsOpen} aria-controls={`${panelId}-chains`} onClick={() => setChainsOpen(!chainsOpen)}>Sequences</button>
             <IconButton icon="trash" label="Clear canvas" disabled={!text && !validText}
               title={text || validText ? 'Clear the project in one undoable step' : 'The canvas is already empty'} onClick={clearCanvas}/>
           </div>
@@ -802,39 +807,48 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
           onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true); } }}
           onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }} onDrop={(event) => void onDrop(event)}>
           {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={{ __html: svg }}/>
-            : <div className="empty"><h2>Start a structure</h2><p>Pick a domain type below to begin a chain, or start from one of 56 formats in the library.</p>
+            : <div className="empty"><h2>Start a structure</h2><p>Use Add domains below to begin a chain, or choose a format from the library.</p>
               <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setPanels((value) => ({ ...value, source: true })); openTab('library'); }}>Open the library</button></div>}
           {dropping && <div className="drop-hint">Drop to open this AbML</div>}
         </div>
-        {chainsOpen && <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace">
-          <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} selected={active} disabled={!canEdit}
-            onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
-            onSubclass={setChainSubclass} onLightType={setLightType}
-            onDsFvReview={(chain, index, enabled) => edit(molecule => updateAbmlDomains(molecule,
-              (domain, at) => at.chain === chain && at.index === index ? setDsFvReview(domain, enabled) : domain))}
-            onNumbering={(chain, index, input) => {
-              if (!canEdit) return false;
-              const numbered = setVariableNumbering(current.molecule, { chain, index }, input);
-              return edit(() => numbered);
-            }}
-            onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>
-        </section>}
-        <div className="dock" aria-label="Add domains">
-          <div className="dock-head">
-            <div className="segmented small" role="group" aria-label="Insert position">
-              {(['after', 'before', 'chain'] as const).map((mode) => <button type="button" key={mode} aria-pressed={effectiveInsert === mode} disabled={mode !== 'chain' && !active}
-                data-hint={mode === 'chain' ? 'Start a separate chain with the next chosen type' : !active ? 'Select a domain first' : `Insert the next chosen type ${mode} the selection`}
-                onClick={() => setInsertMode(mode)}>{mode === 'chain' ? 'New chain' : `Insert ${mode}`}</button>)}
+        <div className="bottom-panels">
+          <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace" hidden={!chainsOpen}>
+            {chainsOpen && <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} selected={active} disabled={!canEdit}
+              getFormatSvg={sequenceFormatSvg}
+              onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
+              onSubclass={setChainSubclass} onLightType={setLightType}
+              onDsFvReview={(chain, index, enabled) => edit(molecule => updateAbmlDomains(molecule,
+                (domain, at) => at.chain === chain && at.index === index ? setDsFvReview(domain, enabled) : domain))}
+              onNumbering={(chain, index, input) => {
+                if (!canEdit) return false;
+                const numbered = setVariableNumbering(current.molecule, { chain, index }, input);
+                return edit(() => numbered);
+              }}
+              onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>}
+          </section>
+          <section className="dock" id={`${panelId}-palette`} aria-label="Domain palette" hidden={!paletteOpen}>
+            <div className="dock-head">
+              <div className="segmented small" role="group" aria-label="Insert position">
+                {(['after', 'before', 'chain'] as const).map((mode) => <button type="button" key={mode} aria-pressed={effectiveInsert === mode} disabled={mode !== 'chain' && !active}
+                  data-hint={mode === 'chain' ? 'Start a separate chain with the next chosen type' : !active ? 'Select a domain first' : `Insert the next chosen type ${mode} the selection`}
+                  onClick={() => setInsertMode(mode)}>{mode === 'chain' ? 'New chain' : `Insert ${mode}`}</button>)}
+              </div>
+              <p className="hint">{insertHint}</p>
             </div>
-            <p className="hint">{insertHint}</p>
+            <div className="palette">{PALETTE.map(({ name, types }) => <div key={name} className="palette-group" role="group" aria-label={`${name} domains`}>
+              <span>{name}</span>
+              <div className="row">{types.map((type) => <DomainChip key={type} domain={type} disabled={!canEdit}
+                glyph={<span className="palette-glyph" dangerouslySetInnerHTML={{ __html: paletteGlyphs.get(type) ?? '' }}/>}
+                data-hint={canEdit ? `Add ${DOMAIN_NAMES[type] ?? type}` : 'Fix the AbML errors to add domains'}
+                onClick={(event) => insertType(type, event.shiftKey && active ? 'before' : effectiveInsert)}/>)}</div>
+            </div>)}</div>
+          </section>
+          <div className="bottom-panel-tools" role="group" aria-label="Canvas panels">
+            <IconButton icon="sequences" label="Sequences" aria-expanded={chainsOpen} aria-controls={`${panelId}-chains`}
+              onClick={() => setChainsOpen(open => !open)}/>
+            <IconButton icon="addDomain" label="Add domains" aria-expanded={paletteOpen} aria-controls={`${panelId}-palette`}
+              onClick={() => setPaletteOpen(open => !open)}/>
           </div>
-          <div className="palette">{PALETTE.map(({ name, types }) => <div key={name} className="palette-group" role="group" aria-label={`${name} domains`}>
-            <span>{name}</span>
-            <div className="row">{types.map((type) => <DomainChip key={type} domain={type} disabled={!canEdit}
-              glyph={<span className="palette-glyph" dangerouslySetInnerHTML={{ __html: paletteGlyphs.get(type) ?? '' }}/>}
-              data-hint={canEdit ? `Add ${DOMAIN_NAMES[type] ?? type}` : 'Fix the AbML errors to add domains'}
-              onClick={(event) => insertType(type, event.shiftKey && active ? 'before' : effectiveInsert)}/>)}</div>
-          </div>)}</div>
         </div>
         <footer className="status-bar">
           <p role="status" data-tone={hasErrors ? 'error' : undefined}>{status}</p>

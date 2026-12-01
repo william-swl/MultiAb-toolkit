@@ -84,6 +84,20 @@ test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', (
   expect(renderAbmlSvg(molecule, { title })).toBe(renderAbmlSvg(parseAbml(abml).molecule, { title }));
 });
 
+test('draws adjacent Linkers as one dashed connection and follows moved endpoints', () => {
+  const { molecule } = parseAbml('VHH-L-L-VH-CH1|L|L-VL');
+  const layout = layoutAbml(molecule, false);
+  const moved = { ...layout, nodes: layout.nodes.map(node => node.key === 'c0d3' ? { ...node, x: node.x + 12, y: node.y + 8 } : node) };
+  const [start, a, b, end] = moved.nodes;
+  const svg = renderAbmlSvg(molecule, { layout: moved, interactive: true });
+  const coordinates = [`M${start!.x + start!.width / 2} ${start!.y + start!.height}`, ...[a!, b!].map(node => `L${node.x + node.width / 2} ${node.y + node.height / 2}`), `L${end!.x + end!.width / 2} ${end!.y}`].join('');
+  expect(svg).toContain(`data-linker="c0d0:c0d3" d="${coordinates}"`);
+  expect(svg.match(/data-linker="[^"]+"[^>]+stroke-dasharray="5 3"/g)).toHaveLength(2);
+  expect(svg.match(/<title>Chain backbone<\/title>/g)).toHaveLength(1);
+  expect(svg).toMatch(/data-node="c0d1"[^>]*><title>[^<]+<\/title>\s*<rect[^>]*fill="transparent"/);
+  expect(svg.match(/<path data-glyph="L"/g)).toHaveLength(1);
+});
+
 test('renders a stable compact light SVG and a distinct dark theme', () => {
   const { molecule } = parseAbml('VHH.a(5)[ANTI:Target A]');
   expect(renderAbmlSvg(molecule)).toMatchSnapshot();

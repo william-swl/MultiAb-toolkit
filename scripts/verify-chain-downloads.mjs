@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile, readdir, unlink } from 'node:fs/promises';
+import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
@@ -11,6 +12,33 @@ function pdfText(path) {
     return execFileSync('swift', ['-e', extract, path], { encoding: 'utf8' });
   }
   return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
+}
+
+function pdfStructure(pdf) {
+  const raw = pdf.toString('latin1');
+  const objects = new Map([...raw.matchAll(/^(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj\b/gm)].map(([, id, body]) => [Number(id), body]));
+  const pages = [...objects].filter(([, body]) => /\/Type \/Page\b/.test(body));
+  const catalog = [...objects.values()].find(body => body.includes('/Type /Catalog'));
+  const reference = (body, key) => Number(body?.match(new RegExp(`/${key} (\\d+) 0 R`))?.[1]);
+  function children(parent) {
+    const result = [];
+    for (let child = reference(parent, 'First'); child;) {
+      const body = objects.get(child);
+      const hex = body.match(/\/Title <([a-f\d]+)>/i)[1];
+      const title = Buffer.from(hex.slice(4), 'hex').swap16().toString('utf16le');
+      const [, page, top] = body.match(/\/Dest \[(\d+) 0 R \/XYZ 0 ([\d.]+) null\]/);
+      result.push({ title, page: pages.findIndex(([id]) => id === Number(page)) + 1, top: Number(top), children: children(body) });
+      child = reference(body, 'Next');
+    }
+    return result;
+  }
+  const formatStream = objects.get(reference(pages[0]?.[1], 'Contents'));
+  const stream = /\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/.exec(formatStream);
+  const start = stream.index + stream[0].length;
+  return {
+    outline: children(objects.get(reference(catalog, 'Outlines'))),
+    format: inflateSync(Buffer.from(formatStream.slice(start, start + Number(stream[1])), 'latin1')).toString('latin1'),
+  };
 }
 
 await withBrowser(async ({ request, evaluate, until, directory, base }) => {
@@ -77,12 +105,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(fasta, /\n>chain_2\n/);
   assert.deepEqual(fasta.trim().split(/^>.*\n/gm).slice(1).map(s => s.replace(/\s/g, '')), chains);
   const text = pdfText(join(directory, 'multiab-chains.pdf'));
-  for (const [index, chain] of chains.entries()) {
-    const section = text.split(`Chain ${index + 1} /`)[1]?.split(/Chain \d+ \//)[0];
-    assert.ok(section, `PDF section for chain ${index + 1}`);
-    const residues = section.split(/\r?\n/).map(line => line.replace(/\s/g, '')).filter(line => /^[ACDEFGHIKLMNPQRSTVWYX]+$/.test(line)).join('');
-    assert.equal(residues, chain);
-  }
+  const fullLength = [...text.matchAll(/Full-length sequence\s+([A-Z\s]+?)\s+Domain details/g)];
+  assert.deepEqual(fullLength.map(([, sequence]) => sequence.replace(/\s/g, '')), chains);
+  assert.match(text, /Chain 1\s+107 aa \/ Template assembly/);
+  assert.match(text, /VH\(1\) \/ Residues 1-9 \/ 9 aa/);
+  assert.match(text, /CH1\(2\) \/ Residues 10-107 \/ 98 aa/);
+  assert.match(text, /Chain 2\s+4 aa \/ Supplied sequence/);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
   await input('[aria-label="AbML source"]', 'H(1)-CH2(2)-CH3(3)');
@@ -151,8 +179,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const uniqueFasta = await readFile(join(directory, 'multiab-chains.fasta'), 'utf8');
   assert.match(uniqueFasta, /^>unique_1 copies=2 chains=1,3\nACDE\n>unique_2 copies=1 chains=2\nFGHI\n>unique_3 copies=1 chains=4\nACDF\n>unique_4 copies=1 chains=5 TEMPLATE\n/);
   const uniquePdf = pdfText(join(directory, 'multiab-chains.pdf'));
-  assert.match(uniquePdf, /Unique 1 \/ Chains 1, 3 \/ 2 copies/);
-  assert.doesNotMatch(uniquePdf, /Chain 3 \/ 4 aa/);
+  assert.match(uniquePdf, /Unique 1\s+4 aa \/ Chains 1, 3 \/ 2 copies/);
+  assert.doesNotMatch(uniquePdf, /Chain 3\s+4 aa/);
   await click('Sequences');
   await click('Sequences');
   assert.equal(await evaluate(`${button('Unique')}.getAttribute('aria-pressed')`), 'true');
@@ -215,6 +243,59 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   await wait(`document.querySelector('.cs-numbering')?.textContent.includes('44A G, domain residue 2, chain residue 4')`);
   await wait(`${engineering}.textContent.includes('Both specified cysteines are present')`);
+
+  // A display-only fixture long enough to span both full-length and domain pages.
+  await unlink(join(directory, 'multiab-chains.pdf'));
+  const long = 'ACDEFGHIKLMNPQRSTVWY'.repeat(248);
+  await input('[aria-label="AbML source"]', `X(1)-L(2)-VHH(3)|VL(4)\nASEQ(1)=${long};\nASEQ(2)=GSG;\nASEQ(3)=TTQA;\nASEQ(4)=MNPK;`);
+  await wait(`!!document.querySelector('.diagram [data-linker="c0d0:c0d2"]')`);
+  await click('Fit');
+  const linker = () => evaluate(`document.querySelector('.diagram [data-linker]').getAttribute('d')`);
+  const originalLinker = await linker();
+  const domain = await evaluate(`(() => {
+    const shape = document.querySelector('.diagram [data-node=c0d2] [data-glyph]');
+    const rect = shape.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  await request('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...domain });
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, x: domain.x + 28, y: domain.y + 12 });
+  await request('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x: domain.x + 28, y: domain.y + 12 });
+  await until(async () => (await linker()) !== originalLinker, 'Linker follows moved VHH');
+  assert.equal(await evaluate(`document.querySelectorAll('.diagram line').length`), 0);
+  for (let i = 0; i < 6; i++) await click('Zoom in');
+  await click('Download PDF');
+  const multipagePath = join(directory, 'multiab-chains.pdf');
+  const multipagePdf = await until(() => readFile(multipagePath), 'multipage sequence PDF');
+  const multipage = pdfText(multipagePath);
+  const fullSection = multipage.split('Full-length sequence')[1].split('Domain details')[0];
+  const residues = fullSection.split(/\r?\n/).map(line => line.replace(/\s/g, '')).filter(line => /^[A-Z]+$/.test(line));
+  assert.equal(residues.join(''), `${long}GSGTTQA`);
+  assert.match(fullSection, /Chain 1 \(continued\)/);
+  assert.match(multipage, /L\(2\) \/ Residues 4961-4963 \/ 3 aa/);
+  assert.match(multipage, /VHH\(3\) \/ Residues 4964-4967 \/ 4 aa/);
+  const { format, outline } = pdfStructure(multipagePdf);
+  assert.match(format, /\(Chain 1\).*Tj/);
+  assert.match(format, /\(Chain 2\).*Tj/);
+  assert.match(format, /\(VHH\).*Tj/);
+  assert.match(format, /\[5\.?\s+3\.?\] 0\.? d/, 'Format includes a vector dashed Linker');
+  assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  const [overview, chain1, chain2] = outline;
+  assert.equal(overview.page, 1);
+  assert.equal(chain1.page, 2);
+  const [full, details] = chain1.children;
+  assert.deepEqual([full.title, details.title], ['Full-length sequence', 'Domain details']);
+  assert.equal(full.page, chain1.page);
+  assert.ok(full.top < chain1.top);
+  assert.ok(details.page > full.page);
+  assert.deepEqual(details.children.map(({ title }) => title), ['X(1)', 'L(2)', 'VHH(3)']);
+  const [, linkerMark, vhhMark] = details.children;
+  assert.equal(linkerMark.page, vhhMark.page);
+  assert.ok(linkerMark.top > vhhMark.top);
+  assert.ok(chain2.page >= vhhMark.page);
+  assert.deepEqual(chain2.children.map(({ title }) => title), ['Full-length sequence', 'Domain details']);
+  if (process.env.MULTIAB_TEST_CHAIN_PDF) await writeFile(process.env.MULTIAB_TEST_CHAIN_PDF, multipagePdf);
+  console.log('Sequence PDF acceptance passed: two-chain vector Format after zoom and drag, exact 4,967 aa across pages, and same-page outline coordinates.');
+
   if (process.env.MULTIAB_REM_URL) {
     const endpoint = loopbackEndpoint(process.env.MULTIAB_REM_URL);
     // ENA Y14737 Fc, in mature chain order with the terminal GK intact.

@@ -367,7 +367,21 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const selectedChip = () => evaluate("document.querySelector('.chain-list .domain-chip[aria-pressed=\"true\"]')?.textContent ?? null");
   await insert(source, 'VH(1)');
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single VH');
+  const panelState = () => evaluate(`(() => {
+    const controls = [...document.querySelectorAll('.bottom-panel-tools button')];
+    return controls.map(control => [control.getAttribute('aria-expanded'), document.getElementById(control.getAttribute('aria-controls')).getBoundingClientRect().height > 0]);
+  })()`);
+  assert.deepEqual(await panelState(), [['false', false], ['false', false]]);
   await button('VH1');
+  assert.deepEqual(await panelState(), [['false', false], ['false', false]]);
+  await button('Add domains');
+  assert.deepEqual(await panelState(), [['false', false], ['true', true]]);
+  await button('Sequences');
+  assert.deepEqual(await panelState(), [['true', true], ['true', true]]);
+  await button('Add domains');
+  assert.deepEqual(await panelState(), [['true', true], ['false', false]]);
+  await button('Sequences');
+  await button('Add domains');
   await dock('CH1');
   await until(async () => (await text()) === 'VH(1)-CH1', 'dock inserts after the selection');
   assert.equal(await selectedChip(), 'CH1');

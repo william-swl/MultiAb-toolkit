@@ -596,17 +596,19 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 .canvas-toolbar button:not(.icon-button) { height: 28px; padding: 0 9px; font-size: 12px; }
-.canvas[data-chains-open] { grid-template-rows: auto minmax(110px, 3fr) minmax(110px, 2fr) auto auto; }
+.bottom-panels { min-width: 0; }
+.bottom-panel-tools {
+  display: flex; align-items: center; gap: 5px; padding: 3px 10px;
+  background: var(--surface); border-top: 1px solid var(--line);
+}
+.bottom-panel-tools .icon-button[aria-expanded='true'] {
+  color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border);
+}
 .chain-sequence-drawer {
-  min-width: 0; overflow: auto; overscroll-behavior: contain;
+  min-width: 0; max-height: min(38dvh, 420px); overflow: auto; overscroll-behavior: contain;
   background: var(--surface);
   border-block-start: 1px solid var(--accent-border);
-  box-shadow: 0 -4px 18px rgb(15 23 42 / .06);
 }
-.app[data-theme='dark'] .chain-sequence-drawer {
-  box-shadow: 0 -6px 24px rgb(0 0 0 / .38);
-}
-@media (max-width: 980px) { .canvas[data-chains-open] { grid-template-rows: auto auto minmax(240px, 52vh) auto auto; } }
 .canvas-toolbar .toggle { height: 28px; font-size: 12px; padding: 0 9px; }
 .canvas-toolbar > .row { flex-wrap: wrap; gap: 5px; }
 
@@ -713,8 +715,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 /* Bottom Domain Palette Dock */
 .dock {
   display: grid; gap: 9px; padding: 10px 14px 12px;
+  max-height: min(25dvh, 220px); overflow: auto; overscroll-behavior: contain;
   background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--field) 50%, var(--surface)));
   border-top: 1px solid var(--line);
+}
+.dock[hidden] { display: none; }
+.bottom-panels:has(.chain-sequence-drawer:not([hidden]) + .dock:not([hidden])) {
+  .chain-sequence-drawer { max-height: min(30dvh, 360px); }
+  .dock { max-height: min(20dvh, 200px); }
 }
 .dock-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dock-head .hint { flex: 1; min-width: 180px; }
