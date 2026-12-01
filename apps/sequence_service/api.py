@@ -4,15 +4,17 @@ import shutil
 import subprocess
 from functools import lru_cache
 from threading import BoundedSemaphore
-from typing import Literal
+from typing import Annotated, Literal, Union
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .recognize import MAX_INPUT, ProfileScanner, UnsupportedProfileDomainError, annotate, read_chains
+from .domain_annotations import EU_TYPES, DomainSpan, eu_unavailable, identity, normalize_aseq, refresh_eu
+from .recognize import MAX_CHAINS, MAX_INPUT, MAX_RESIDUES, Chain, ProfileScanner, UnsupportedProfileDomainError, annotate, annotate_chains, read_chains
+from .variable_numbering import VARIABLE_TYPES, number_variable_domains
 
 logger = logging.getLogger('uvicorn.error')
 MAX_BODY_BYTES = 4 * MAX_INPUT + 4096
@@ -66,6 +68,143 @@ class AnnotationRequest(BaseModel):
     id: str = Field(default='Molecule 1', min_length=1, max_length=200)
 
 
+DomainType = Literal['VH', 'VL', 'VHH', 'CH1', 'CH2', 'CH3', 'CH4', 'CL', 'H', 'L', 'X', 'CH5', 'CHS', 'J', 'C']
+
+
+class SubmittedDomain(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    domain_id: int = Field(strict=True, gt=0, le=2**53 - 1)
+    domain_type: DomainType
+    aseq: str = Field(min_length=1, max_length=4 * MAX_RESIDUES)
+
+    @field_validator('aseq')
+    @classmethod
+    def normalize_sequence(cls, value: str) -> str:
+        sequence = normalize_aseq(value)
+        if len(sequence) > MAX_RESIDUES:
+            raise ValueError('ASEQ exceeds the residue limit.')
+        return sequence
+
+
+class ChainContext(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    domains: list[SubmittedDomain] = Field(min_length=1, max_length=MAX_CHAINS)
+
+    @field_validator('domains')
+    @classmethod
+    def validate_chain(cls, domains: list[SubmittedDomain]) -> list[SubmittedDomain]:
+        if len({domain.domain_id for domain in domains}) != len(domains):
+            raise ValueError('Each chain context domain needs a distinct ID.')
+        if sum(len(domain.aseq) for domain in domains) > MAX_RESIDUES:
+            raise ValueError('Chain context exceeds the residue limit.')
+        return domains
+
+    def spans(self) -> list[DomainSpan]:
+        spans = []
+        start = 1
+        for domain in self.domains:
+            span = DomainSpan(domain.domain_id, domain.domain_type, domain.aseq, start)
+            spans.append(span)
+            start = span.end + 1
+        return spans
+
+
+class DomainAnnotationRequest(SubmittedDomain):
+    format: Literal['domain']
+    context: Union[ChainContext, None] = None
+
+    @model_validator(mode='after')
+    def validate_target(self) -> 'DomainAnnotationRequest':
+        if self.context is None:
+            return self
+        target = next((domain for domain in self.context.domains if domain.domain_id == self.domain_id), None)
+        if target is None or (target.domain_type, target.aseq) != (self.domain_type, self.aseq):
+            raise ValueError('Ordered chain context must contain the submitted domain with the same type and ASEQ.')
+        return self
+
+
+class DomainFingerprint(BaseModel):
+    domain_id: int
+    aseq_sha256: str
+
+
+class EuResidue(BaseModel):
+    domain_position: int
+    chain_position: Union[int, None] = None
+    eu: int
+    observed: str
+    reference: str
+
+
+class EuSubstitution(EuResidue):
+    name: str
+
+
+class EuDeletion(BaseModel):
+    eu: int
+    reference: str
+    name: str
+
+
+class EuAnnotation(BaseModel):
+    model_config = ConfigDict(extra='allow')
+
+    aseq_sha256: str
+    scheme: Literal['EU']
+    reference: str
+    reference_sha256: str
+    residues: list[EuResidue]
+    unnumbered: int
+    substitutions: list[EuSubstitution]
+    deletions: list[EuDeletion]
+    dependencies: Union[list[DomainFingerprint], None] = None
+    source: str
+    source_version: str
+
+
+class VariableResidue(BaseModel):
+    domain_position: int
+    position: int
+    insertion: str
+    observed: str
+
+
+class VariableAnnotation(BaseModel):
+    aseq_sha256: str
+    scheme: Literal['Kabat', 'IMGT']
+    source: str
+    source_version: str
+    residues: list[VariableResidue]
+    unnumbered: int
+
+
+class DomainAnnotation(BaseModel):
+    domain_id: int
+    domain_type: DomainType
+    eu: Union[EuAnnotation, None] = None
+    variable_numbering: Union[list[VariableAnnotation], None] = None
+    unavailable: Union[list[str], None] = None
+
+
+class DomainAnnotationResponse(BaseModel):
+    domain_annotation: DomainAnnotation
+
+
+class MoleculeAnnotation(BaseModel):
+    model_config = ConfigDict(extra='allow')
+
+    id: str
+    abml: str
+    chains: list[dict]
+    domain_annotations: list[DomainAnnotation]
+
+
+class ChainAnnotationResponse(BaseModel):
+    molecules: list[MoleculeAnnotation]
+
+
 @lru_cache(maxsize=1)
 def local_scanner():
     return ProfileScanner.from_environment()
@@ -94,18 +233,53 @@ def readiness():
         raise scanner_unavailable('readiness check', error) from error
 
 
-@app.post('/v1/annotate')
-def run_annotation(request: AnnotationRequest):
+def _annotate_chains(chains: list[Chain]) -> dict:
     try:
-        chains = read_chains(request.text, request.format, request.id)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+        return {'molecules': annotate_chains(chains, local_scanner())}
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise scanner_unavailable('annotation', error) from error
+
+
+def _annotate_domain(request: DomainAnnotationRequest) -> dict:
+    record = identity(request.domain_id, request.domain_type)
+    if request.domain_type in VARIABLE_TYPES:
+        result, = number_variable_domains([(request.domain_type, request.aseq)])
+        return {**record, **result}
+    if request.domain_type not in EU_TYPES:
+        return {**record, 'unavailable': ['Numbering does not apply to this domain type.']}
+    if request.domain_type == 'H' and request.context is None:
+        return eu_unavailable(record, 'hinge numbering requires ordered chain context.')
+
+    context = request.context or ChainContext(domains=[request])
+    spans = context.spans()
+    target = next(span for span in spans if span.domain_id == request.domain_id)
+    sequence = ''.join(span.aseq for span in spans)
+    chains = [Chain('refresh', 'chain', sequence)]
+    try:
+        scanner = local_scanner()
+        if not scanner.eu_references:
+            return eu_unavailable(record, 'no EU reference bundle is configured.')
+        imported, = annotate(chains, scanner.scan(chains), scanner.eu_references)
+        return refresh_eu(target, spans, sequence, imported)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        scanner_unavailable('domain EU annotation', error)
+        return eu_unavailable(record, 'local profile scan failed.')
+
+
+# Describe the new evidence without filtering legacy chain fields or optional evidence extensions.
+@app.post('/v1/annotate', response_model=None,
+          responses={200: {'model': Union[ChainAnnotationResponse, DomainAnnotationResponse]}})
+def run_annotation(request: Annotated[Union[AnnotationRequest, DomainAnnotationRequest], Field(discriminator='format')]) -> dict:
+    if isinstance(request, AnnotationRequest):
+        try:
+            chains = read_chains(request.text, request.format, request.id)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
     if not scan_slots.acquire(blocking=False):
         raise HTTPException(503, 'Sequence service is busy. Retry shortly.', headers={'Retry-After': '2'})
     try:
-        scanner = local_scanner()
-        return {'molecules': annotate(chains, scanner.scan(chains), scanner.eu_references)}
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise scanner_unavailable('annotation', error) from error
+        if isinstance(request, DomainAnnotationRequest):
+            return {'domain_annotation': _annotate_domain(request)}
+        return _annotate_chains(chains)
     finally:
         scan_slots.release()

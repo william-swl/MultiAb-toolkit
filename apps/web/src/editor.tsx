@@ -4,22 +4,25 @@ import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, HUMAN_SUBCLASSES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
   annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment,
-  fabSubclassBondWarnings, setVariableNumbering, setDsFvReview, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  bindDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, setDsFvReview, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, ChainRole, CrossMabDetails, DiagramNode, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
-import { assess, loadHistory, pinLayout, readSvgMetadata, record, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, BackendEuNumbering, ChainRole, CrossMabDetails, DiagramNode, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
+import { assess, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { CrossMabPanel } from './crossmab-panel';
-import type { EditorSnapshot, Offset } from './editor-state';
+import type { EditorSnapshot, NumberingTarget, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
 import { SequenceImport } from './sequence-import';
+import { annotateDomain, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { ButtonHints, DOMAIN_NAMES, DomainChip, Icon, IconButton, Panel, TopBar, domainFamily } from './ui';
 
 interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number }
 const ZERO = { x: 0, y: 0 };
 const TYPING_INTERVAL = 750;
+const MAX_ABML_BYTES = 2_000_000;
+const MAX_PROJECT_SVG_BYTES = 32_000_000;
 const PANEL_KEY = 'multiab.panels.v1';
 const clampZoom = (value: number) => Math.max(.15, Math.min(5, value));
 const FORMATS = ['svg', 'png', 'pdf'] as const;
@@ -60,7 +63,7 @@ type InspectorTab = typeof INSPECTOR_TABS[number];
 const INSPECTOR_LABELS: Record<InspectorTab, string> = { info: 'Info', modification: 'Modification', legend: 'Legend' };
 
 interface EditorProps {
-  batch?: { id: string; snapshot: EditorSnapshot; onSave: (snapshot: EditorSnapshot) => void; onCancel: () => void };
+  batch?: { id: string; snapshot: EditorSnapshot; annotationEndpoint?: string; onSave: (snapshot: EditorSnapshot) => void; onCancel: () => void };
   onMode?: (mode: 'editor' | 'batch') => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -84,7 +87,12 @@ function editable(target: EventTarget | null) {
 
 export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): ReactElement {
   const [history, setHistory] = useState(() => batch ? { past: [], present: batch.snapshot, future: [] } : loadHistory());
-  const { text, validText, pins, annotations } = history.present;
+  const { text, validText, pins, annotations, domainAnnotations } = history.present;
+  const [annotationEndpoint, setAnnotationEndpoint] = useState(loadAnnotationEndpoint);
+  const [refreshingDomain, setRefreshingDomain] = useState<number>();
+  const numberingGeneration = useRef(0);
+  const pendingNumbering = useRef<{ controller: AbortController; target: NumberingTarget } | undefined>(undefined);
+  const [boundEu, setBoundEu] = useState<{ molecule: AbmlMolecule; records: readonly DomainAnnotation[]; maps: ReadonlyMap<number, BackendEuNumbering> }>();
   const [selected, setSelected] = useState<string>();
   const [insertMode, setInsertMode] = useState<InsertMode>('after');
   const [display, setDisplay] = useState({ Labels: true, Comments: true, Glycans: true });
@@ -167,6 +175,18 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const current = useMemo(() => assess(text), [text]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
+  const euByDomain = boundEu?.molecule === displayModel && boundEu.records === domainAnnotations ? boundEu.maps : undefined;
+  useEffect(() => {
+    if (!domainAnnotations?.some(item => item.eu)) return;
+    let obsolete = false;
+    void bindDomainAnnotations(displayModel, domainAnnotations).then((bindings) => {
+      if (obsolete) return;
+      const maps = new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
+      setBoundEu({ molecule: displayModel, records: domainAnnotations, maps });
+    }).catch(() => { if (!obsolete) console.warn('Could not bind numbering evidence to the editor project.'); });
+    return () => { obsolete = true; };
+  }, [displayModel, domainAnnotations]);
+  useEffect(() => () => pendingNumbering.current?.controller.abort(), []);
   const summary = useMemo(() => summarizeAbml(displayModel, annotations), [displayModel, annotations]);
   const automatic = useMemo(() => layoutAbml(displayModel, false), [displayModel]);
   const frame = useMemo(() => pinLayout(automatic, dragging ? { ...pins, [dragging.key]: dragging.offset } : pins), [automatic, dragging, pins]);
@@ -199,24 +219,72 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     fit();
   });
 
-  function commitText(value: string, retainPins = false, typing = false, annotationInput?: StructureAnnotations | null): void {
+  function cancelNumberingRefresh(): void {
+    numberingGeneration.current++;
+    pendingNumbering.current?.controller.abort();
+    pendingNumbering.current = undefined;
+    setRefreshingDomain(undefined);
+  }
+
+  async function refreshNumbering(chain: number, index: number): Promise<void> {
+    if (!canEdit) return;
+    const input = domainAnnotationRequest(current.molecule, chain, index);
+    if (!input) { setNotice('Numbering requires an unambiguous domain with a valid ASEQ.'); return; }
+    cancelNumberingRefresh();
+    const generation = numberingGeneration.current;
+    const controller = new AbortController();
+    const target = { chain, index, input };
+    pendingNumbering.current = { controller, target };
+    setRefreshingDomain(input.domain_id);
+    setNotice('');
+    const isCurrent = () => generation === numberingGeneration.current && !controller.signal.aborted;
+    try {
+      const annotation = await annotateDomain(input, batch?.annotationEndpoint ?? annotationEndpoint, controller.signal);
+      if (!isCurrent()) return;
+      const binding = (await bindDomainAnnotations(current.molecule, [annotation])).get(input.domain_id);
+      if (!binding || binding.stale.length) throw new Error('The sequence service returned numbering that does not match the requested domain.');
+      if (!isCurrent()) return;
+      lastTyping.current = undefined;
+      setHistory(prior => isCurrent() ? recordNumberingResult(prior, target, annotation) : prior);
+      setNotice(binding.status === 'unavailable' ? 'The sequence service could not number this domain.' : 'Updated the domain numbering.');
+    } catch (error) {
+      if (!isCurrent()) return;
+      setNotice(error instanceof DOMException && error.name === 'TimeoutError' ? 'The sequence service timed out. Try again.'
+        : error instanceof TypeError ? 'Could not reach the sequence service. Check that it is running and allows this site.'
+        : error instanceof Error ? error.message : 'Numbering refresh failed.');
+    } finally {
+      if (isCurrent()) {
+        pendingNumbering.current = undefined;
+        setRefreshingDomain(undefined);
+      }
+    }
+  }
+
+  function commitText(value: string, retainPins = false, typing = false, annotationInput?: StructureAnnotations | null,
+    domainAnnotationInput?: readonly DomainAnnotation[] | null): void {
     const now = performance.now();
     const merge = typing && lastTyping.current !== undefined && now - lastTyping.current <= TYPING_INTERVAL;
     lastTyping.current = typing ? now : undefined;
     const result = assess(value);
     const valid = !result.diagnostics.some(({ severity }) => severity === 'error');
+    const pending = pendingNumbering.current;
+    if (pending && (!valid || !matchesNumberingTarget(result.molecule, pending.target))) cancelNumberingRefresh();
     setHistory((prior) => {
       const next = valid ? validatedStructureAnnotations(result.molecule, annotationInput === undefined ? prior.present.annotations : annotationInput ?? undefined)
         : prior.present.annotations;
+      const records = prior.present.domainAnnotations;
+      const domains = !valid ? records : domainAnnotationInput !== undefined ? domainAnnotationInput
+        : records && retainDomainAnnotations(result.molecule, records);
       return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {},
-        ...(next ? { annotations: next } : {}) }, merge);
+        ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}) }, merge);
     });
   }
 
-  function loadText(value: string, label: string, next?: StructureAnnotations): void {
+  function loadText(value: string, label: string, next?: StructureAnnotations, domains?: readonly DomainAnnotation[]): void {
     const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
     if (issue) { setNotice(`Could not load ${label}. ${issue.message}`); return; }
-    commitText(value, false, false, next ?? null);
+    cancelNumberingRefresh();
+    commitText(value, false, false, next ?? null, domains ?? null);
     select(undefined);
     pendingFit.current = true;
     setNotice(`Loaded ${label}.`);
@@ -278,7 +346,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const next: StructureAnnotations | undefined = annotations && { version: 1, arms: annotations.arms.map((arm) => ({ ...arm,
         ch1: remap(arm.ch1), cl: remap(arm.cl), hinge: remap(arm.hinge) })),
         ...(annotations.designedDisulfides ? { designedDisulfides: annotations.designedDisulfides.map((bond) => ({ ...bond, from: remap(bond.from), to: remap(bond.to) })) } : {}) };
-      commitText(value, true, false, next);
+      cancelNumberingRefresh();
+      commitText(value, true, false, next, domainAnnotations && remapDomainAnnotations(domainAnnotations, ids));
     } catch (error) { setNotice(String(error)); }
   }
 
@@ -303,7 +372,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   function clearCanvas(): void {
-    commitText('', false, false, null);
+    cancelNumberingRefresh();
+    commitText('', false, false, null, null);
     select(undefined);
     pendingFit.current = true;
     setNotice('Canvas cleared. Undo restores the project.');
@@ -357,7 +427,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function setChainSubclass(chain: number, subclass: HumanSubclass | null): void {
     if (!canEdit) return;
     try {
-      const review = reviewFcSubclass(current.molecule, chain, subclass);
+      const review = reviewFcSubclass(current.molecule, chain, subclass, euByDomain);
       if (review.conflicts.length && !window.confirm(`Chain ${chain + 1}: changing subclass to ${subclass ?? 'unspecified'} conflicts with these managed edits:\n\n${review.conflicts.join('\n')}\n\nRemove the conflicting edits and change subclass? Cancel to keep this chain unchanged.`)) return;
       const warnings = fabSubclassBondWarnings(review.molecule, chain);
       if (edit(() => review.molecule) && warnings.length) setNotice(warnings.join(' '));
@@ -425,6 +495,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   function undo(direction: 'undo' | 'redo') {
+    cancelNumberingRefresh();
     lastTyping.current = undefined;
     setHistory((value) => travel(value, direction));
     select(undefined);
@@ -580,7 +651,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const { selected: _, ...withoutSelection } = options;
     const layout = display.Comments ? pinLayout(layoutAbml(displayModel), pins) : frame;
     return renderAbmlSvg(displayModel, { ...withoutSelection, layout, interactive: false, theme: 'light',
-      ...(metadata ? { metadata: svgMetadata(validText, annotations) } : {}) });
+      ...(metadata ? { metadata: svgMetadata(validText, annotations, domainAnnotations) } : {}) });
   }
 
   function sequenceFormatSvg(): string {
@@ -604,6 +675,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     } catch { setNotice('This browser blocked image copying. Use PNG export instead.'); }
   }
 
+  async function copyAbml(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(serializePortableAbml(displayModel));
+      setNotice(annotations || domainAnnotations?.length ? 'AbML copied. Export SVG to preserve the residue-level annotations.' : 'AbML copied.');
+    } catch { setNotice('Clipboard unavailable.'); }
+  }
+
   async function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDropping(false);
@@ -611,15 +689,20 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const entry = [...event.dataTransfer.items].find(({ kind }) => kind === 'file')?.webkitGetAsEntry?.();
     if (entry?.isDirectory) { setNotice('Drop an AbML text or SVG file.'); return; }
     if (!file) return;
-    if (file.size > 2_000_000) { setNotice('Drop an AbML text or exported SVG under 2 MB.'); return; }
+    const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
+    if (file.size > (isSvg ? MAX_PROJECT_SVG_BYTES : MAX_ABML_BYTES)) {
+      setNotice(isSvg ? 'Drop an exported SVG under 32 MB.' : 'Drop an AbML text file under 2 MB.');
+      return;
+    }
+    cancelNumberingRefresh();
     let content: string;
     try { content = await file.text(); } catch { setNotice(`Could not read ${file.name}.`); return; }
-    if (/\.svg$/i.test(file.name) || content.trimStart().startsWith('<')) {
+    if (isSvg || content.trimStart().startsWith('<')) {
       const metadata = new DOMParser().parseFromString(content, 'image/svg+xml').querySelector('metadata')?.textContent?.trim();
       if (!metadata) { setNotice('This SVG has no embedded AbML. Export SVG from MultiAb to keep the structure.'); return; }
       try {
         const project = readSvgMetadata(metadata);
-        loadText(project.abml, file.name, project.annotations);
+        loadText(project.abml, file.name, project.annotations, project.domainAnnotations);
       } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not open this SVG.'); }
     } else loadText(content.trim(), file.name);
   }
@@ -653,12 +736,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     let next: AbmlMolecule | undefined;
     if (!reason && target) {
       try {
+        const eu = target.domain.id === undefined ? undefined : euByDomain?.get(target.domain.id);
         next = descriptive ? updateAbmlDomains(current.molecule, (domain, address) => address.chain === target.chain && address.index === target.index
-          ? setAbmlPreset(domain, preset, !enabled) : domain) : applyFcPreset(current.molecule, target.chain, target.index, preset.id, !enabled);
+          ? setAbmlPreset(domain, preset, !enabled) : domain) : applyFcPreset(current.molecule, target.chain, target.index, preset.id, !enabled, eu);
       } catch (error) { reason = error instanceof Error ? error.message : 'Preset is incompatible with this domain.'; }
     }
     return { preset, enabled, next, reason, descriptive };
-  }), [active, fcChain, subclass, frame.nodes, canEdit, current.molecule]);
+  }), [active, fcChain, subclass, frame.nodes, canEdit, current.molecule, euByDomain]);
 
   function presetList(presets: readonly AbmlPreset[]) {
     return <ul className="preset-list">{presetOptions.filter(o => presets.includes(o.preset)).map(({ preset, enabled, next, reason, descriptive }) =>
@@ -680,11 +764,16 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   return <div className="app editor-app" data-theme={theme} ref={rootRef}
     data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'}>
     <ButtonHints root={rootRef}/>
-    {sequenceOpen && <SequenceImport theme={theme} onClose={() => setSequenceOpen(false)} onLoad={({ abml, id, annotations: next }) => {
-      openTab('source');
-      loadText(abml, id, next);
-    }}/>}
-    <TopBar mode="editor" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode}
+    {sequenceOpen && <SequenceImport theme={theme} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
+      onEndpointConfirmed={(endpoint) => { rememberAnnotationEndpoint(endpoint); setAnnotationEndpoint(endpoint); }}
+      onLoad={({ abml, id, annotations: next, domainAnnotations: domains }) => {
+        openTab('source');
+        loadText(abml, id, next, domains);
+      }}/>}
+    <TopBar mode="editor" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode && ((mode) => {
+      if (mode !== 'editor') cancelNumberingRefresh();
+      onMode(mode);
+    })}
       context={batch && <p className="row-context">Editing row <strong>{batch.id}</strong></p>}>
       <div className="row" role="group" aria-label="History">
         <IconButton icon="undo" label="Undo" title={history.past.length ? `Undo the last edit (${MOD} Z)` : 'No edits to undo'} disabled={!history.past.length} onClick={() => undo('undo')}/>
@@ -730,8 +819,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               </span>
               <div className="row">
                 <button type="button" disabled={!canEdit || !displayModel.chains.length} title="Renumber domain IDs from 1" onClick={tidy}>Tidy</button>
-                <IconButton icon="copy" label="Copy AbML" onClick={() => void navigator.clipboard.writeText(text).then(() => setNotice(
-                  annotations ? 'AbML copied. Export SVG to preserve the residue-level annotations.' : 'AbML copied.')).catch(() => setNotice('Clipboard unavailable.'))}/>
+                <IconButton icon="copy" label="Copy AbML" disabled={!canEdit} onClick={() => void copyAbml()}/>
               </div>
             </div>
             <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors}
@@ -817,17 +905,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         </div>
         <div className="bottom-panels">
           <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace" hidden={!chainsOpen}>
-            {chainsOpen && <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} selected={active} disabled={!canEdit}
+            {chainsOpen && <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} domainAnnotations={domainAnnotations} selected={active} disabled={!canEdit}
               getFormatSvg={sequenceFormatSvg}
               onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
               onSubclass={setChainSubclass} onLightType={setLightType}
               onDsFvReview={(chain, index, enabled) => edit(molecule => updateAbmlDomains(molecule,
                 (domain, at) => at.chain === chain && at.index === index ? setDsFvReview(domain, enabled) : domain))}
-              onNumbering={(chain, index, input) => {
-                if (!canEdit) return false;
-                const numbered = setVariableNumbering(current.molecule, { chain, index }, input);
-                return edit(() => numbered);
-              }}
+              onRefreshNumbering={(chain, index) => void refreshNumbering(chain, index)} refreshingDomain={refreshingDomain}
               onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>}
           </section>
           <section className="dock" id={`${panelId}-palette`} aria-label="Domain palette" hidden={!paletteOpen}>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -266,6 +267,59 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const sequencePdf = await download('multiab-batch.pdf');
     assert.equal([...sequencePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 4);
     console.log('Batch sequence CSV acceptance passed with FastAPI/HMMER: invalid input, interleaved chains, two diagrams, Editor, CSV and PDF.');
+  }
+
+  if (process.env.MULTIAB_NUMBERING_TEST_URL) {
+    const endpoint = loopbackEndpoint(process.env.MULTIAB_NUMBERING_TEST_URL);
+    const publicFixture = await readFile(new URL('../apps/sequence_service/acceptance/patent-truth.csv', import.meta.url), 'utf8');
+    const chains = publicFixture.split(/\r?\n/).filter(line => line.startsWith('trastuzumab,'));
+    assert.equal(chains.length, 2);
+    await upload(['ID,Chain,Sequence', ...chains.map(line => line.split(',').slice(0, 3).join(','))].join('\n'), 'numbering.csv');
+    await until(() => evaluate("!!document.querySelector('.batch-main input[type=url]')"), 'numbering sequence columns');
+    await evaluate(`(() => {
+      const field = document.querySelector('.batch-main input[type=url]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(endpoint)});
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await click('Annotate and render');
+    await click('trastuzumab');
+    await click('Sequences');
+    const schemeHeadings = () => evaluate(`Array.from(document.querySelectorAll('div:not([hidden]) > .app .cs-numbering summary'), node => node.textContent)`);
+    await until(async () => {
+      const headings = await schemeHeadings();
+      return ['Kabat numbering (ANARCI', 'IMGT numbering (ANARCI', 'EU numbering'].every(prefix => headings.some(label => label.startsWith(prefix)));
+    }, 'verified backend EU, Kabat and IMGT');
+
+    const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
+    await rename(join(directory, 'multiab.svg'), join(directory, 'previous-row.svg'));
+    await rowButton('SVG');
+    const before = await projectMetadata((await download('multiab.svg')).toString());
+    assert.equal(before.version, 2);
+    const sequences = new Map(Array.from(before.abml.matchAll(/ASEQ\((\d+)\)=([A-Z]+);/g), ([, id, aseq]) => [Number(id), aseq]));
+    const numbered = before.annotations.domains.flatMap(({ domain_id, eu, variable_numbering }) =>
+      [...(eu ? [eu] : []), ...(variable_numbering ?? [])].map(map => [domain_id, map]));
+    assert.deepEqual([...new Set(numbered.map(([, map]) => map.scheme))].sort(), ['EU', 'IMGT', 'Kabat']);
+    for (const [id, map] of numbered) {
+      const aseq = sequences.get(id);
+      assert.equal(map.aseq_sha256, createHash('sha256').update(aseq, 'ascii').digest('hex'));
+      assert.ok(map.residues.every(site => aseq[site.domain_position - 1] === site.observed));
+    }
+
+    const updated = before.abml.replace(/VH[^\r\n|]*?(?=-)/, '$&[NOTE:Batch review]');
+    assert.notEqual(updated, before.abml);
+    await evaluate(`(() => {
+      const source = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(source, ${JSON.stringify(updated)});
+      source.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await click('Save row');
+    await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
+    await click('SVG ZIP');
+    await download('multiab-svg.zip');
+    const saved = await projectMetadata(execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-trastuzumab.svg'], { encoding: 'utf8' }));
+    assert.equal(saved.abml, updated);
+    assert.deepEqual(saved.annotations.domains, before.annotations.domains);
+    console.log('Batch numbering acceptance passed: real EU, Kabat and IMGT, exact ASEQ binding, row edit and project SVG ZIP.');
   }
 
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");

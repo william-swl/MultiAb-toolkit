@@ -17,7 +17,9 @@ from types import SimpleNamespace
 from typing import ClassVar
 
 from .crossmab import describe_reference_arm
+from .domain_annotations import EuProvenance, import_domain_annotations
 from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references, select_rem_references
+from .variable_numbering import number_variable_domains
 
 MAX_INPUT = 500_000
 MAX_CHAINS = 128
@@ -753,6 +755,39 @@ def rem_token(token: tuple[str, int, str], ids: set[int], ch3_annotations: dict[
     return prefix, domain_id, comments + '[NOTE:@MultiAb:subclass=IgG1 REM]'
 
 
+def _annotate_hit_eu(chain: Chain, hit: Hit | ReferenceSplitPart, previous: Hit | ReferenceSplitPart | None,
+                     domain: dict, raw_hits: list[Hit], references: dict[str, str], evidence: EuProvenance,
+                     hit_ids: dict[Hit | ReferenceSplitPart, int], gap_ids: range) -> tuple[str, str]:
+    if not isinstance(hit, Hit) or hit.profile not in references:
+        return '', ''
+    context_hits: list[Hit | ReferenceSplitPart] = []
+    eu = annotate_eu(chain.sequence, hit, raw_hits, references, previous, context_hits=context_hits)
+    if eu is None:
+        return '', ''
+    domain_id = domain['id']
+    eu['unnumbered'] += (hit.start + 1 - domain['start']) + (domain['end'] - hit.end)
+    domain['eu'] = eu
+    evidence.spans[domain_id] = (hit.start + 1, hit.end)
+    if context_hits:
+        evidence.depend(domain_id, [*(hit_ids[anchor] for anchor in context_hits), *gap_ids])
+    return preset_comments(hit.kind, eu)
+
+
+def _hinge_context(domain_id: int, previous: Hit | ReferenceSplitPart | None,
+                   next_hit: Hit | ReferenceSplitPart, hits: list[Hit | ReferenceSplitPart]) -> tuple[int, list[Hit | ReferenceSplitPart]]:
+    # A fusion hinge at the start of the chain needs an abutting CH2/CH3.
+    return domain_id, [previous, next_hit] if previous else [next_hit, *hits[1:2]]
+
+
+def _publish_domain_annotations(molecule: dict, physical_sequences: dict[str, str], final_sequences: dict[int, str],
+                                evidence: EuProvenance, eu_references: dict[str, str], trace: dict | None) -> None:
+    queries: list[tuple[dict, str]] = []
+    molecule['domain_annotations'] = import_domain_annotations(molecule['chains'], physical_sequences, final_sequences,
+                                                                evidence, bool(eu_references), queries)
+    if trace is not None:
+        trace[molecule['id']]['variable_queries'] = queries
+
+
 def annotate(chains, scan_results, eu_references=None, *, trace=None):
     eu_references = eu_references or {}
     if len(chains) != len(scan_results):
@@ -767,6 +802,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         variable_sequences = {}
         constructs, annotated = [], []
         records: dict[int, str] = {}
+        eu_evidence = EuProvenance()
         for chain, raw_hits in items:
             hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
             pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
@@ -787,6 +823,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 pending.append(f'{chain.name}: tentative split {split[0].kind} at '
                                f'{split[0].start + 1}–{split[0].end} and {split[1].start + 1}–{split[1].end}{source}.')
             domains, tokens = [], []
+            hit_ids: dict[Hit | ReferenceSplitPart, int] = {}
+            hinge_contexts: list[tuple[int, list[Hit | ReferenceSplitPart]]] = []
             position = 0
             previous = None
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
@@ -825,6 +863,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     parts = [('H', engineered_hinge, len(gap))]
                 if short_fab_linker and index == 3:
                     parts = [('L', None, len(gap))]
+                gap_start_id = next_id
                 for kind, hinge_reference, part_length in (parts if start > position else []):
                     stop = position + part_length
                     seq = chain.sequence[position:stop]
@@ -854,6 +893,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             eu = annotate_hinge_eu(seq, position + 1, accession, reference, reference_offset, query_offset)
                             if eu:
                                 region['eu'] = eu
+                                hinge_contexts.append(_hinge_context(next_id, previous, hit, hits))
+                                eu_evidence.depend(next_id, range(gap_start_id, next_id) if index else ())
                                 flags, comments = preset_comments(kind, eu)
                     tokens.append((kind + flags, next_id, f'[LENGTH:{len(seq)}]' + comments))
                     domains.append(region)
@@ -874,13 +915,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if hit.kind in VARIABLE:
                         variable_sequences[domain_id] = (hit.kind, split_sequence if split_index else seq)
                     domain = _hit_region(hit, domain_id, start, end)
-                    flags, comments = '', ''
-                    if hit.profile in eu_references:
-                        eu = annotate_eu(chain.sequence, hit, raw_hits, eu_references, previous)
-                        if eu:
-                            eu['unnumbered'] += (hit.start - start) + (end - hit.end)
-                            domain['eu'] = eu
-                            flags, comments = preset_comments(hit.kind, eu)
+                    flags, comments = _annotate_hit_eu(chain, hit, previous, domain, raw_hits, eu_references, eu_evidence,
+                                                       hit_ids, range(gap_start_id, next_id))
+                    hit_ids[hit] = domain_id
                     if index in fab_junctions:
                         note = fab_junctions[index]
                         domain['junction_observation'] = note
@@ -912,7 +949,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         next_id += 1
                     position = end
                 previous = hit
-            rem_ids = select_rem_references(domains, eu_references)
+            for hinge_id, anchors in hinge_contexts:
+                eu_evidence.depend(hinge_id, (hit_ids[anchor] for anchor in anchors))
+            rem_ids = select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies)
             if rem_ids:
                 rem_ch3 = {domain['id']: domain['eu'] for domain in domains if domain['id'] in rem_ids and domain['type'] == 'CH3'}
                 tokens = [rem_token(token, rem_ids, rem_ch3) for token in tokens]
@@ -962,13 +1001,26 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}({references.get(domain_id, domain_id)})'
                                 f'{_reference_length(comments, replacements.get(domain_id))}'
                                 for prefix, domain_id, comments in tokens if domain_id not in dropped) for tokens in constructs)
-        records_text = '\n'.join(f'ASEQ({domain_id})={replacements.get(domain_id, (sequence, 0))[0]};'
-                                 for domain_id, sequence in records.items() if domain_id not in dropped)
+        final_sequences = {domain_id: replacements.get(domain_id, (sequence, None))[0]
+                           for domain_id, sequence in records.items() if domain_id not in dropped}
+        records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in final_sequences.items())
         annotated_molecule = dict(id=molecule, abml=abml + '\n' + records_text, chains=annotated, pending=pending,
                                   fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
                                   common_light_pair_candidates=common_light_pairs,
                                   specificity_note='Labels group matching variable sequences or paired arms. A shared light chain has no arm label. Antigen specificity is unconfirmed.')
         if structural_arms:
             annotated_molecule['structure_annotations'] = dict(version=1, arms=structural_arms)
+        _publish_domain_annotations(annotated_molecule, sequences, final_sequences, eu_evidence, eu_references, trace)
         response.append(annotated_molecule)
     return response
+
+
+def annotate_chains(chains: list[Chain], scanner: ProfileScanner) -> list[dict]:
+    """Run the full-chain service pipeline, including numbering of final ASEQs."""
+    trace: dict = {}
+    molecules = annotate(chains, scanner.scan(chains), scanner.eu_references, trace=trace)
+    queries = [query for molecule in molecules for query in trace[molecule['id']]['variable_queries']]
+    results = number_variable_domains([(record['domain_type'], sequence) for record, sequence in queries])
+    for (record, _), result in zip(queries, results):
+        record.update(result)
+    return molecules

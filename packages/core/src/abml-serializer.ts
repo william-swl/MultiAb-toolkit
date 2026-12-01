@@ -36,3 +36,16 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
   const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${remap(id)})=${value};`);
   return [chains.join('|'), ...sequences].join('\n');
 }
+
+/** Interchange copy, without the private notes needed to reopen a MultiAb project. */
+export function serializePortableAbml(molecule: AbmlMolecule): string {
+  return serializeAbml({ ...molecule, chains: molecule.chains.map(chain => ({ ...chain, domains: chain.domains.map(domain => ({
+    ...domain, commentGroups: domain.commentGroups.map(group => group.flatMap(comment => {
+      if (comment.key !== 'NOTE') return [comment];
+      if (comment.value.trimStart().startsWith('@MultiAb:')) return [];
+      // Managed presets append a private ownership token to an otherwise portable note.
+      const value = comment.value.replace(/;\s*@MultiAb:(?:flag|preset)(?=\s*(?:;|$))/g, '').trim();
+      return value ? [{ ...comment, value }] : [];
+    })).filter(group => group.length),
+  })) })) });
+}

@@ -1,0 +1,256 @@
+import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import type { VariableNumberingScheme } from './variable-numbering.js';
+
+export interface DomainFingerprint {
+  readonly domain_id: number;
+  readonly aseq_sha256: string;
+}
+
+interface AseqEvidence {
+  readonly aseq_sha256: string;
+  readonly unnumbered: number;
+}
+
+interface EuResidue {
+  readonly domain_position: number;
+  readonly chain_position?: number;
+  readonly eu: number;
+  readonly observed: string;
+  readonly reference: string;
+}
+
+export interface BackendEuNumbering extends AseqEvidence {
+  readonly scheme: 'EU';
+  readonly source?: string;
+  readonly source_version?: string;
+  readonly reference: string;
+  readonly reference_version?: string;
+  readonly reference_sha256: string;
+  readonly residues: readonly EuResidue[];
+  readonly substitutions: readonly (EuResidue & { readonly name: string })[];
+  readonly deletions: readonly { readonly eu: number; readonly reference: string; readonly name: string }[];
+  readonly presets?: readonly string[];
+  readonly alternate_reference?: string | null;
+  readonly dependencies?: readonly DomainFingerprint[];
+}
+
+export interface BackendVariableNumbering extends AseqEvidence {
+  readonly scheme: VariableNumberingScheme;
+  readonly source: string;
+  readonly source_version: string;
+  readonly residues: readonly { readonly domain_position: number; readonly position: number; readonly insertion: string; readonly observed: string }[];
+}
+
+export interface DomainAnnotation {
+  readonly domain_id: number;
+  readonly domain_type: string;
+  readonly eu?: BackendEuNumbering;
+  readonly variable_numbering?: readonly BackendVariableNumbering[];
+  readonly unavailable?: readonly string[];
+  /** At least one context domain was deleted in this project's history. */
+  readonly missing_dependency?: true;
+}
+
+export interface DomainAnnotationInput {
+  readonly domain_id: number;
+  readonly domain_type: string;
+  readonly aseq: string;
+}
+
+export interface DomainAnnotationRequest extends DomainAnnotationInput {
+  readonly context?: { readonly domains: readonly DomainAnnotationInput[] };
+}
+
+export interface DomainAnnotationBinding {
+  readonly status: 'valid' | 'stale' | 'unavailable';
+  readonly eu?: BackendEuNumbering;
+  readonly variable_numbering: readonly BackendVariableNumbering[];
+  readonly stale: readonly string[];
+  readonly unavailable: readonly string[];
+  readonly evidence: DomainAnnotation;
+}
+
+type RecordValue = Record<string, unknown>;
+const record = (value: unknown): value is RecordValue => typeof value === 'object' && value !== null && !Array.isArray(value);
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const count = (value: unknown): boolean => value === 0 || positive(value);
+const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+const sha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const aa = (value: unknown): boolean => typeof value === 'string' && /^[ACDEFGHIKLMNPQRSTVWYBXZJUO]$/.test(value);
+const strings = (value: unknown): boolean => Array.isArray(value) && value.every(text);
+const euSite = (value: unknown): boolean => record(value) && positive(value.domain_position)
+  && (value.chain_position === undefined || positive(value.chain_position)) && positive(value.eu) && aa(value.reference) && aa(value.observed);
+const euDeletion = (value: unknown): boolean => record(value) && positive(value.eu) && aa(value.reference) && text(value.name);
+const fingerprint = (value: unknown): boolean => record(value) && positive(value.domain_id) && sha(value.aseq_sha256);
+const unique = <T>(values: readonly T[]): boolean => new Set(values).size === values.length;
+
+function isEu(value: unknown): value is BackendEuNumbering {
+  return record(value) && value.scheme === 'EU' && sha(value.aseq_sha256) && count(value.unnumbered)
+    && text(value.reference) && sha(value.reference_sha256)
+    && [value.source, value.source_version, value.reference_version].every(field => field === undefined || text(field))
+    && (value.alternate_reference == null || text(value.alternate_reference))
+    && (value.presets === undefined || strings(value.presets))
+    && Array.isArray(value.residues) && value.residues.every(euSite)
+    && Array.isArray(value.substitutions) && value.substitutions.every(site => record(site) && euSite(site) && text(site.name))
+    && Array.isArray(value.deletions) && value.deletions.every(euDeletion)
+    && (value.dependencies === undefined || (Array.isArray(value.dependencies) && value.dependencies.every(fingerprint)));
+}
+
+function isVariable(value: unknown): value is BackendVariableNumbering {
+  return record(value) && (value.scheme === 'Kabat' || value.scheme === 'IMGT') && sha(value.aseq_sha256)
+    && count(value.unnumbered) && text(value.source) && text(value.source_version)
+    && Array.isArray(value.residues) && value.residues.every(site => record(site) && positive(site.domain_position)
+      && positive(site.position) && typeof site.insertion === 'string' && /^[A-Z]*$/.test(site.insertion) && aa(site.observed));
+}
+
+function isAnnotation(value: unknown): value is DomainAnnotation {
+  return record(value) && positive(value.domain_id) && numberableDomain(value.domain_type)
+    && (value.eu === undefined || isEu(value.eu))
+    && (value.unavailable === undefined || strings(value.unavailable))
+    && (value.missing_dependency === undefined || value.missing_dependency === true)
+    && (value.variable_numbering === undefined || (Array.isArray(value.variable_numbering)
+      && value.variable_numbering.every(isVariable) && unique(value.variable_numbering.map(map => map.scheme))));
+}
+
+/** Validate known evidence fields, retaining provenance fields understood by newer services. */
+export function readDomainAnnotations(value: unknown): readonly DomainAnnotation[] | undefined {
+  return Array.isArray(value) && value.every(isAnnotation) && unique(value.map(item => item.domain_id)) ? value : undefined;
+}
+
+export function numberableDomain(type: unknown): boolean {
+  return typeof type === 'string' && ['VH', 'VL', 'VHH', 'CH1', 'H', 'CH2', 'CH3'].includes(type);
+}
+
+export function normalizeAseq(value: string): string | undefined {
+  // Explicit ASCII whitespace makes the Python/TypeScript contract independent of Unicode tables.
+  const compact = value.replace(/[\t\n\v\f\r ]/g, '');
+  return /^[ACDEFGHIKLMNPQRSTVWYBXZJUOacdefghiklmnpqrstvwybxzjuo]+$/.test(compact) ? compact.toUpperCase() : undefined;
+}
+
+export async function aseqSha256(sequence: string): Promise<string> {
+  const aseq = normalizeAseq(sequence);
+  if (!aseq) throw new Error('A fingerprint requires a valid ASEQ.');
+  const platform = globalThis as typeof globalThis & { crypto?: { subtle: { digest(algorithm: 'SHA-256', input: Uint8Array): Promise<ArrayBuffer> } } };
+  if (!platform.crypto?.subtle) throw new Error('Numbering checks need Web Crypto (HTTPS or localhost).');
+  const bytes = new Uint8Array(await platform.crypto.subtle.digest('SHA-256', Uint8Array.from(aseq, letter => letter.charCodeAt(0))));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+type DomainSite = { chain: number; index: number; domain: AbmlDomain };
+type AseqDomain = DomainAnnotationInput & { sites: readonly DomainSite[] };
+
+function aseqDomains(molecule: AbmlMolecule): ReadonlyMap<number, AseqDomain> {
+  const records = new Map<number, string | undefined>();
+  const sites = new Map<number, DomainSite[]>();
+  for (const { id, kind, value } of molecule.sequences) if (kind === 'ASEQ') {
+    records.set(id, records.has(id) ? undefined : normalizeAseq(value));
+  }
+  for (const [chain, row] of molecule.chains.entries()) for (const [index, domain] of row.domains.entries()) {
+    if (domain.id === undefined || !records.has(domain.id)) continue;
+    const parts = sites.get(domain.id) ?? [];
+    parts.push({ chain, index, domain });
+    sites.set(domain.id, parts);
+  }
+  const domains = new Map<number, AseqDomain>();
+  for (const [id, parts] of sites) {
+    const aseq = records.get(id);
+    const first = parts[0]!;
+    if (!aseq) continue;
+    if (parts.length === 1 ? first.domain.split !== undefined : !validParts(parts, aseq.length)) continue;
+    domains.set(id, { domain_id: id, domain_type: first.domain.type, aseq, sites: parts });
+  }
+  return domains;
+}
+
+function validParts(parts: readonly DomainSite[], sequenceLength: number): boolean {
+  const first = parts[0]!;
+  const ordinals = new Set<number>();
+  let length = 0;
+  for (const { chain, domain } of parts) {
+    const [annotation, ...extras] = domain.commentGroups.flat().filter(({ key }) => key === 'LENGTH');
+    const value = annotation?.value.trim();
+    if (chain !== first.chain || domain.type !== first.domain.type || domain.split === undefined || domain.split < 1
+      || domain.split > parts.length || ordinals.has(domain.split) || extras.length || !value || !/^\d+$/.test(value) || !positive(Number(value))) return false;
+    ordinals.add(domain.split);
+    length += Number(value);
+  }
+  return length === sequenceLength;
+}
+
+export function domainAnnotationRequest(molecule: AbmlMolecule, chainIndex: number, domainIndex: number): DomainAnnotationRequest | undefined {
+  const chain = molecule.chains[chainIndex];
+  const id = chain?.domains[domainIndex]?.id;
+  if (id === undefined || !chain) return undefined;
+  const entries = aseqDomains(molecule);
+  const target = entries.get(id);
+  if (!target || !numberableDomain(target.domain_type)) return undefined;
+  const input = ({ domain_id, domain_type, aseq }: AseqDomain): DomainAnnotationInput => ({ domain_id, domain_type, aseq });
+  if (target.sites.length > 1 || ['VH', 'VL', 'VHH'].includes(target.domain_type)) return input(target);
+  // Keep the contiguous span of supplied, unsplit domains; do not guess at missing sequence.
+  const get = (index: number): AseqDomain | undefined => {
+    const id = chain.domains[index]?.id;
+    const entry = id === undefined ? undefined : entries.get(id);
+    return entry?.sites.length === 1 ? entry : undefined;
+  };
+  let first = domainIndex;
+  let last = domainIndex;
+  while (get(first - 1)) first--;
+  while (get(last + 1)) last++;
+  const domains = Array.from({ length: last - first + 1 }, (_, offset) => input(get(first + offset)!));
+  return { ...input(target), ...(domains.length > 1 ? { context: { domains } } : {}) };
+}
+
+export async function bindDomainAnnotations(molecule: AbmlMolecule, records: readonly DomainAnnotation[] = []): Promise<ReadonlyMap<number, DomainAnnotationBinding>> {
+  const result = new Map<number, DomainAnnotationBinding>();
+  if (!records.length) return result;
+  const domains = aseqDomains(molecule);
+  const digests = new Map<number, string>();
+  const required = new Set(records.flatMap(item => [item.domain_id, ...item.eu?.dependencies?.map(dependency => dependency.domain_id) ?? []]));
+  await Promise.all([...required].map(async id => {
+    const domain = domains.get(id);
+    if (domain) digests.set(id, await aseqSha256(domain.aseq));
+  }));
+  for (const evidence of records) {
+    const { domain_id, domain_type } = evidence;
+    const current = domains.get(domain_id);
+    const digest = current?.domain_type === domain_type ? digests.get(domain_id) : undefined;
+    const stale: string[] = [];
+    const maps: BackendVariableNumbering[] = [];
+    const matches = (map: AseqEvidence & { readonly residues: readonly { readonly domain_position: number; readonly observed: string }[] }): boolean =>
+      map.aseq_sha256 === digest && !!current && map.unnumbered === current.aseq.length - map.residues.length
+      && unique(map.residues.map(site => site.domain_position)) && map.residues.every(site => current.aseq[site.domain_position - 1] === site.observed);
+    for (const map of evidence.variable_numbering ?? []) {
+      if (matches(map) && unique(map.residues.map(site => `${site.position}${site.insertion}`))) maps.push(map);
+      else stale.push(map.scheme);
+    }
+    const source = evidence.eu;
+    const eu = source && !evidence.missing_dependency && matches(source) && unique(source.residues.map(site => site.eu))
+      && source.substitutions.every(site => source.residues.some(residue => residue.domain_position === site.domain_position
+        && residue.eu === site.eu && residue.reference === site.reference && residue.observed === site.observed))
+      && source.dependencies?.every(dependency => digests.get(dependency.domain_id) === dependency.aseq_sha256
+        && domains.get(dependency.domain_id)?.sites[0]?.chain === current?.sites[0]?.chain) !== false ? source : undefined;
+    if (source && !eu) stale.push('EU');
+    result.set(domain_id, { status: stale.length ? 'stale' : eu || maps.length ? 'valid' : 'unavailable',
+      ...(eu ? { eu } : {}), stale, variable_numbering: maps, unavailable: evidence.unavailable ?? [], evidence });
+  }
+  return result;
+}
+
+export function remapDomainAnnotations(records: readonly DomainAnnotation[], ids: ReadonlyMap<number, number>): readonly DomainAnnotation[] {
+  return records.flatMap(item => {
+    const id = ids.get(item.domain_id);
+    if (id === undefined) return [];
+    const deps = item.eu?.dependencies;
+    if (!item.eu || !deps) return [{ ...item, domain_id: id }];
+    const missing = deps.some(dependency => !ids.has(dependency.domain_id));
+    const dependencies = deps.map(dependency => ({ ...dependency, domain_id: ids.get(dependency.domain_id) ?? dependency.domain_id }));
+    return [{ ...item, domain_id: id, eu: { ...item.eu, dependencies }, ...(missing ? { missing_dependency: true as const } : {}) }];
+  });
+}
+
+/** Detach deleted targets; never revive their context evidence on a later ID reuse. */
+export function retainDomainAnnotations(molecule: AbmlMolecule, records: readonly DomainAnnotation[]): readonly DomainAnnotation[] {
+  const ids = new Set(molecule.chains.flatMap(chain => chain.domains.map(domain => domain.id)));
+  return records.filter(item => ids.has(item.domain_id)).map(item => !item.missing_dependency &&
+    item.eu?.dependencies?.some(dependency => !ids.has(dependency.domain_id)) ? { ...item, missing_dependency: true } : item);
+}

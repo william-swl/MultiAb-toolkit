@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .recognize import ProfileScanner, annotate, read_chains
+from .recognize import ProfileScanner, annotate_chains, read_chains
 
 
 def create_fixture(directory):
@@ -41,7 +41,7 @@ def run(directory):
     truth, settings = create_fixture(directory)
     scanner = ProfileScanner(settings['MULTIAB_HMM_DATABASE'], json.loads(Path(settings['MULTIAB_HMM_PROFILES']).read_text(encoding='utf8')))
     chains = read_chains(truth.read_text(encoding='utf8'), 'csv')
-    predicted = annotate(chains, scanner.scan(chains))
+    predicted = annotate_chains(chains, scanner)
     (directory / 'mock-response.json').write_text(json.dumps({'molecules': predicted}, ensure_ascii=False), encoding='utf8')
     raw = subprocess.check_output([sys.executable, '-m', 'apps.sequence_service.benchmark', str(truth)], env={**os.environ, **settings}, text=True, timeout=75)
     result = json.loads(raw)

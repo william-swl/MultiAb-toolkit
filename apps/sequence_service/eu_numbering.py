@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .recognize import Hit, ReferenceSplitPart
 
 # Module boundaries follow the HMM library, so IgG4 CH3 begins one position
 # earlier than the CH3 module used for the other subclasses.
@@ -108,7 +111,21 @@ def alignment_positions(reference, query):
     return alignment_evidence(reference, query)[0]
 
 
-def annotate_eu(sequence, hit, raw_hits, references, previous=None):
+def _context_preference(hit: Hit, previous: Hit | ReferenceSplitPart | None, references: dict[str, str],
+                        candidates: list[Hit], context_hits: list[Hit | ReferenceSplitPart] | None) -> Hit | None:
+    if not (hit.kind == 'CH3' and previous and previous.kind == 'CH2' and previous.high_confidence
+            and previous.profile in references and 0 <= hit.start - previous.end <= 3):
+        return None
+    compatible = [candidate for candidate in candidates if (candidate.start, candidate.end) == (hit.start, hit.end)]
+    if compatible and context_hits is not None:
+        context_hits.append(previous)
+    return next((candidate for candidate in compatible
+                 if candidate.profile.partition('_')[0] == previous.profile.partition('_')[0]), None)
+
+
+def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[str, str],
+                previous: Hit | ReferenceSplitPart | None = None, *,
+                context_hits: list[Hit | ReferenceSplitPart] | None = None) -> dict | None:
     if not hit.high_confidence or hit.model_span is None:
         return None
     candidates = [candidate for candidate in raw_hits if candidate.kind == hit.kind
@@ -123,13 +140,10 @@ def annotate_eu(sequence, hit, raw_hits, references, previous=None):
     if len(exact) == 1:
         hit, = exact
         candidates = []
-    elif (hit.kind == 'CH3' and previous and previous.kind == 'CH2' and previous.high_confidence
-          and previous.profile in references and 0 <= hit.start - previous.end <= 3):
+    else:
         # An adjacent CH2 can break a near tie, but does not prove that both
         # domains use the same subclass. Keep the alternate visible.
-        preferred = next((candidate for candidate in candidates
-                          if (candidate.start, candidate.end) == (hit.start, hit.end)
-                          and candidate.profile.partition('_')[0] == previous.profile.partition('_')[0]), None)
+        preferred = _context_preference(hit, previous, references, candidates, context_hits)
         if preferred:
             candidates = [hit, *(candidate for candidate in candidates if candidate is not preferred)]
             hit = preferred
@@ -266,7 +280,18 @@ def use_rem_reference(domain: dict[str, Any], reference: str) -> None:
               alternate_reference=None)
 
 
-def select_rem_references(domains: list[dict[str, Any]], references: dict[str, str]) -> set[int]:
+def _rem_dependencies(modules: list[tuple[dict, str]], hinge: dict | None, dependencies: dict[int, set[int]] | None) -> None:
+    if dependencies is not None:
+        participants = {domain['id'] for domain, _ in modules}
+        if hinge is not None:
+            participants.add(hinge['id'])
+        for domain, _ in modules:
+            domain_id = domain['id']
+            dependencies.setdefault(domain_id, set()).update(participants - {domain_id})
+
+
+def select_rem_references(domains: list[dict[str, Any]], references: dict[str, str], *,
+                          dependencies: dict[int, set[int]] | None = None) -> set[int]:
     """Select compatible reference modules within one physical Fc-bearing chain."""
     selected = set()
     for index, (ch2, ch3) in enumerate(zip(domains, domains[1:])):
@@ -283,6 +308,7 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
             continue
         modules = [(ch2, ch2_reference), (ch3, ch3_reference)]
         upstream = index - 1
+        hinge = None
         if upstream >= 0 and domains[upstream]['type'] == 'H':
             hinge = domains[upstream]
             if hinge.get('eu', {}).get('reference') == 'P01857':
@@ -295,6 +321,7 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
             if not ch1_reference or observed_eu(ch1).get(214) != 'R':
                 continue
             modules.append((ch1, ch1_reference))
+        _rem_dependencies(modules, hinge, dependencies)
         for domain, reference in modules:
             use_rem_reference(domain, reference)
             selected.add(domain['id'])

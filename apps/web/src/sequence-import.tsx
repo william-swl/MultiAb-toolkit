@@ -2,15 +2,16 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
-import { annotateSequences, DEFAULT_ANNOTATION_URL, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { annotateSequences, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { StructurePreview } from './structure-preview';
 
 type DraftChain = SequenceChain & { key: number };
 const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
-export function SequenceImport({ theme, onClose, onLoad }: {
-  theme: 'light' | 'dark'; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
+export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed }: {
+  theme: 'light' | 'dark'; initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
+  onEndpointConfirmed: (endpoint: string) => void;
 }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLElement>(null);
@@ -18,7 +19,7 @@ export function SequenceImport({ theme, onClose, onLoad }: {
   const nextKey = useRef(2);
   const request = useRef<AbortController | undefined>(undefined);
   const [chains, setChains] = useState<DraftChain[]>([FIRST_CHAIN]);
-  const [endpoint, setEndpoint] = useState(DEFAULT_ANNOTATION_URL);
+  const [endpoint, setEndpoint] = useState(initialEndpoint);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[] }>();
@@ -72,6 +73,7 @@ export function SequenceImport({ theme, onClose, onLoad }: {
       if (!parsed.chains.length || diagnostics.some(({ severity }) => severity === 'error')) {
         throw new Error('The sequence service returned invalid AbML. The Editor has not changed.');
       }
+      onEndpointConfirmed(endpoint);
       setResult({ molecule, notes: [...molecule.pending, molecule.specificity_note, ...diagnostics.map(({ message }) => message)].filter(Boolean) });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -120,7 +122,7 @@ export function SequenceImport({ theme, onClose, onLoad }: {
           setResult(undefined);
           setMessage('');
         }}/></label>
-        <p className="hint">Annotate sends these sequences to the service above.</p>
+        <p className="hint">Annotate sends these sequences to the service above. If the request succeeds, the editor uses this service for numbering refreshes.</p>
       </fieldset>
       {message && <p className="alert" role="alert">{message}</p>}
       {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label="Annotation preview">

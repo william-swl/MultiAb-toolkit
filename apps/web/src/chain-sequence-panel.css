@@ -99,6 +99,8 @@
 .cs-junction legend { padding: 0 6px; font-weight: 700; color: var(--ink); }
 .cs-junction summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
 .cs-numbering ul { margin-bottom: 0; padding-inline-start: 20px; }
+.cs-numbering-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; font-size: 12px; color: var(--muted); }
+.cs-numbering-actions[data-status='stale'] { color: var(--warning); }
 .cs-replacement input { display: block; width: 100%; margin-top: 5px; }
 .cs-junction-fields, .cs-junction-actions {
   display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-top: 8px;

@@ -1,5 +1,5 @@
 import { expect,test } from 'vitest';
-import { annotateCrossMabArm, crossMabDetails, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
+import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, crossMabDetails, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
 const mol=(s:string)=>parseAbml(s).molecule;
 const ins={kind:'insert',residue:'S'} as const,sub={kind:'substitute',residue:'S'} as const;
 const seg=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[1]!;
@@ -39,12 +39,19 @@ test('template edits have no ASEQ; stale subclass changes cannot silently retarg
   expect(seg(changed).sequence).toBeNull(); expect(canEditJunction(changed,0,1)).toBe(false);
   expect(seg(applyJunctionEdit(changed,0,1,null)).sequence).toBe(HEAVY_REFERENCES.IgG4.CH1.sequence);
 });
-test('observation is not a second insertion or replacement; unrelated mapped CH1 delta has true local offset',()=>{
+test('observation is not a second insertion or replacement; supplied CH1 evidence keeps its local offset', async () => {
   const ref=HEAVY_REFERENCES.IgG1.CH1.sequence; const drift=mutate(ref,50,'C');
   for (const [note,seq,i] of [['insert:-:S','S'+drift,51],['substitute:A:S','S'+drift.slice(1),50]] as const) {
     const m=mol(`VL(1)-CH1(2)[NOTE:@MultiAb:subclass=IgG1][NOTE:@MultiAb:junction=observed:v1:${note}]ASEQ(1)=VL;ASEQ(2)=${seq};`);
-    expect(seg(m).sequence).toBe(seq); expect(seg(m).changes.map(x=>[x.index,x.eu,x.origin,x.junction])).toEqual([[0,null,'observed',true],[i,168,'observed',undefined]]);
-    expect(seg(m).eu?.residues.find(site => site.eu === 168)).toMatchObject({ domainPosition: i + 1, chainPosition: i + 3 });
+    const site = { domain_position: i + 1, eu: 168, reference: ref[50]!, observed: 'C' };
+    const bindings = await bindDomainAnnotations(m, [{ domain_id: 2, domain_type: 'CH1', eu: {
+      scheme: 'EU', aseq_sha256: await aseqSha256(seq), reference: 'P01857', reference_sha256: await aseqSha256(ref), unnumbered: seq.length - 1,
+      residues: [site], substitutions: [{ ...site, name: `${site.reference}168C` }], deletions: [],
+    } }]);
+    const segment = assembleChains(m, bindings)[0]!.segments[1]!;
+    expect(seg(m).eu).toBeUndefined();
+    expect(segment.sequence).toBe(seq); expect(segment.changes.map(x=>[x.index,x.eu,x.origin,x.junction])).toEqual([[0,null,'observed',true],[i,168,'observed',undefined]]);
+    expect(segment.eu?.residues.find(site => site.eu === 168)).toMatchObject({ domainPosition: i + 1, chainPosition: i + 3 });
     expect(canEditJunction(m,0,1)).toBe(false); expect(getJunctionEdit(seg(m).domain)).toBeNull();
   }
 });

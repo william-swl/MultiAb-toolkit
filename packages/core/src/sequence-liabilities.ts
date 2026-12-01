@@ -47,7 +47,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
   let prev: Residue | undefined;
   let penultimate: Residue | undefined;
   for (const [index, segment] of chain.segments.entries()) {
-    const { domain, origin, sequence, length, eu, changes } = segment;
+    const { domain, origin, sequence, length, eu } = segment;
     const next = chain.segments[index + 1];
     const prior = chain.segments[index - 1];
     if (domain.type === 'L' && prior?.domain.split === undefined && next?.domain.split === undefined &&
@@ -64,9 +64,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
       if (lys && lys.domainPosition === length) {
         const position = Number.isSafeInteger(lys.chainPosition) ? ` at chain residue ${lys.chainPosition}` : '';
         add('FC-K447', `EU K447${position} is ${terminal ? 'at the C terminus and may be processed' : 'internal to the chain'} (${evidence}).`, eu.reference.sourceUrl);
-      } else if (terminal && changes.some(change => change.presetId === 'K447del' && change.to === '')) {
-        add('FC-K447', `The terminal EU K447 deletion is a recorded sequence edit (${evidence}).`, eu.reference.sourceUrl);
-      } else if (terminal && origin === 'aseq' && eu.residues.at(-1)!.eu < 447) {
+      } else if (terminal && eu.evidence.deletions.some(site => site.eu === 447 && site.reference === 'K')) {
         add('FC-K447', `EU K447 is absent from the supplied C terminus (${evidence}).`, eu.reference.sourceUrl);
       }
     }

@@ -6,7 +6,7 @@ import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
 import { sequenceBatchColumns } from './batch-sequences';
-import { DEFAULT_ANNOTATION_URL } from './sequence-request';
+import { loadAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
 import { Icon, TopBar } from './ui';
@@ -26,7 +26,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
   const [rows, setRows] = useState<BatchDisplayRow[]>([]);
-  const [sequenceEndpoint, setSequenceEndpoint] = useState(DEFAULT_ANNOTATION_URL);
+  const [sequenceEndpoint, setSequenceEndpoint] = useState(loadAnnotationEndpoint);
   const [drafts, setDrafts] = useState<Record<number, EditorSnapshot>>({});
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(0);
@@ -161,21 +161,24 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     if (page !== activePage) setPage(activePage);
   }, [page, activePage]);
 
+  const sequenceColumns = table && sequenceBatchColumns(table, mapping.abml);
   if (editing) return <Editor key={editing.index} theme={theme} onToggleTheme={onToggleTheme} batch={{
     id: editing.id,
+    ...(sequenceColumns ? { annotationEndpoint: sequenceEndpoint.trim() } : {}),
     snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {},
-      ...(editing.annotations ? { annotations: editing.annotations } : {}) },
+      ...(editing.annotations ? { annotations: editing.annotations } : {}),
+      ...(editing.domainAnnotations?.length ? { domainAnnotations: editing.domainAnnotations } : {}) },
     onCancel: () => setEditing(undefined),
     onSave: (snapshot) => {
       if (!worker.current) { setEditing(undefined); return; }
       setDrafts((prior) => ({ ...prior, [editing.index]: snapshot }));
       setEditing(undefined);
       run('Saving row', { kind: 'edit', row: { index: editing.index, id: editing.id, original: editing.original, source: snapshot.text },
-        pins: snapshot.pins, ...(snapshot.annotations ? { annotations: snapshot.annotations } : {}) });
+        pins: snapshot.pins, ...(snapshot.annotations ? { annotations: snapshot.annotations } : {}),
+        ...(snapshot.domainAnnotations?.length ? { domainAnnotations: snapshot.domainAnnotations } : {}) });
     },
   }} />;
 
-  const sequenceColumns = table && sequenceBatchColumns(table, mapping.abml);
   const validMapping = mapping.id >= 0 && mapping.abml >= 0 && mapping.id !== mapping.abml;
   const state = (workerFailed && 'Worker unavailable') || busy || (complete ? 'Rendered' : filename ? 'Imported' : 'No table loaded');
   const resultCount = sequenceColumns ? `${rows.length} ${rows.length === 1 ? 'molecule' : 'molecules'}`

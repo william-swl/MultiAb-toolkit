@@ -1,9 +1,13 @@
-import { ABML_LIBRARY, boxesOverlap, diagramNodeBoxes, parseAbml, readStructureAnnotations, validateAbml } from '@multiab/core';
-import type { DiagramLayout, StructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, parseAbml, readDomainAnnotations, readStructureAnnotations, validateAbml } from '@multiab/core';
+import type { AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 
 export interface Offset { readonly x: number; readonly y: number }
 export type Pins = Readonly<Record<string, Offset>>;
-export interface EditorSnapshot { readonly text: string; readonly validText: string; readonly pins: Pins; readonly annotations?: StructureAnnotations }
+interface ProjectAnnotations {
+  readonly annotations?: StructureAnnotations;
+  readonly domainAnnotations?: readonly DomainAnnotation[];
+}
+export interface EditorSnapshot extends ProjectAnnotations { readonly text: string; readonly validText: string; readonly pins: Pins }
 export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
 export const INITIAL = ABML_LIBRARY.find(({ id }) => id === 'igg-base')?.abml ?? 'VHH.a';
 export const STORAGE_KEY = 'multiab.editor.v1';
@@ -29,30 +33,43 @@ export function loadHistory(): History {
       if (/^c\d+d\d+$/.test(key) && offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)) positions[key] = { x: offset.x, y: offset.y };
     }
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
-    return { past: [], present: { text: data.text, validText: data.validText, pins: positions, ...(annotations ? { annotations } : {}) }, future: [] };
+    const domainAnnotations = readDomainAnnotations('domainAnnotations' in data ? data.domainAnnotations : undefined);
+    return { past: [], present: { text: data.text, validText: data.validText, pins: positions,
+      ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}) }, future: [] };
   } catch {
     return { past: [], present: fallback, future: [] };
   }
 }
 
-export function svgMetadata(text: string, annotations?: StructureAnnotations): string {
-  return annotations && (annotations.arms.length || annotations.designedDisulfides?.length)
-    ? JSON.stringify({ format: 'MultiAb project', version: 1, abml: text, annotations }) : text;
+export function svgMetadata(text: string, annotations?: StructureAnnotations, domainAnnotations?: readonly DomainAnnotation[]): string {
+  const structure = annotations?.arms.length || annotations?.designedDisulfides?.length ? annotations : undefined;
+  const domains = domainAnnotations?.length ? domainAnnotations : undefined;
+  return structure || domains
+    ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: text, annotations: { structure, domains } }) : text;
 }
 
-export function readSvgMetadata(metadata: string): { abml: string; annotations?: StructureAnnotations } {
-  if (!metadata.startsWith('{')) return { abml: metadata };
+export function readSvgMetadata(metadata: string): { abml: string } & ProjectAnnotations {
+  if (!metadata.trimStart().startsWith('{')) return { abml: metadata };
   const data: unknown = JSON.parse(metadata);
   if (!data || typeof data !== 'object' || !('format' in data) || data.format !== 'MultiAb project' || !('version' in data)
-    || data.version !== 1 || !('abml' in data) || typeof data.abml !== 'string') throw new Error('This SVG uses an unreadable MultiAb project format.');
-  const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
-  if (!annotations) throw new Error('This SVG has invalid structure annotations.');
-  return { abml: data.abml, annotations };
+    || (data.version !== 1 && data.version !== 2) || !('abml' in data) || typeof data.abml !== 'string'
+    || !('annotations' in data) || !data.annotations || typeof data.annotations !== 'object' || Array.isArray(data.annotations)) {
+    throw new Error('This SVG uses an unreadable MultiAb project format.');
+  }
+  const { abml, annotations: payload } = data;
+  const structure = data.version === 1 ? payload : 'structure' in payload ? payload.structure : undefined;
+  const domains = data.version === 2 && 'domains' in payload ? payload.domains : undefined;
+  const annotations = readStructureAnnotations(structure);
+  if (structure !== undefined && !annotations) throw new Error('This SVG has invalid structure annotations.');
+  const domainAnnotations = readDomainAnnotations(domains);
+  if (domains !== undefined && !domainAnnotations) throw new Error('This SVG has invalid domain annotations.');
+  return { abml, ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}) };
 }
 
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
   if (left.text !== right.text || left.validText !== right.validText) return false;
   if (left.annotations !== right.annotations && JSON.stringify(left.annotations) !== JSON.stringify(right.annotations)) return false;
+  if (left.domainAnnotations !== right.domainAnnotations && JSON.stringify(left.domainAnnotations) !== JSON.stringify(right.domainAnnotations)) return false;
   if (left.pins === right.pins) return true;
   const entries = Object.entries(left.pins);
   return entries.length === Object.keys(right.pins).length && entries.every(([key, offset]) => {
@@ -65,6 +82,27 @@ export function record(history: History, present: EditorSnapshot, merge = false)
   if (sameSnapshot(history.present, present)) return history;
   if (merge && history.past.length && !history.future.length) return { ...history, present };
   return { past: [...history.past.slice(-79), history.present], present, future: [] };
+}
+
+export interface NumberingTarget {
+  readonly chain: number;
+  readonly index: number;
+  readonly input: DomainAnnotationRequest;
+}
+
+export function matchesNumberingTarget(molecule: AbmlMolecule, { chain, index, input }: NumberingTarget): boolean {
+  const latest = domainAnnotationRequest(molecule, chain, index);
+  return latest !== undefined && JSON.stringify(latest) === JSON.stringify(input);
+}
+
+export function recordNumberingResult(history: History, target: NumberingTarget, annotation: DomainAnnotation): History {
+  const snapshot = history.present;
+  if (snapshot.text !== snapshot.validText || annotation.domain_id !== target.input.domain_id || annotation.domain_type !== target.input.domain_type
+    || !matchesNumberingTarget(parseAbml(snapshot.validText).molecule, target)) return history;
+  const previous = snapshot.domainAnnotations ?? [];
+  const domainAnnotations = previous.some(item => item.domain_id === annotation.domain_id)
+    ? previous.map(item => item.domain_id === annotation.domain_id ? annotation : item) : [...previous, annotation];
+  return record(history, { ...snapshot, domainAnnotations });
 }
 
 export function travel(history: History, direction: 'undo' | 'redo'): History {

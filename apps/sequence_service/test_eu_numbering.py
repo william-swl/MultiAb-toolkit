@@ -194,6 +194,17 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')
                     self.assertEqual(eu['residues'][14], dict(chain_position=end + 15, eu=356, reference='E', observed='E'))
                     self.assertEqual(eu['presets'], ['RF'] if substitutions else [])
+                    self.assert_rem_dependencies(result, upstream + ch2 + tail)
+
+    def assert_rem_dependencies(self, molecule: dict, sequence: str) -> None:
+        domains = molecule['chains'][0]['domains']
+        fingerprints = {domain['id']: hashlib.sha256(sequence[domain['start'] - 1:domain['end']].encode('ascii')).hexdigest()
+                        for domain in domains}
+        for record in molecule['domain_annotations']:
+            self.assertEqual(record['eu']['reference'], 'Y14737')
+            self.assertEqual(record['eu']['aseq_sha256'], fingerprints[record['domain_id']])
+            self.assertEqual(record['eu']['dependencies'], [dict(domain_id=domain_id, aseq_sha256=digest)
+                                                           for domain_id, digest in fingerprints.items() if domain_id != record['domain_id']])
 
     def test_reference_file_must_match_hmm_and_profile_types(self):
         with tempfile.TemporaryDirectory() as folder:

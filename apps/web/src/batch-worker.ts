@@ -1,11 +1,11 @@
-import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
-import type { BatchInput, BatchMapping, BatchResult, BatchTable, StructureAnnotations } from '@multiab/core';
+import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
+import type { BatchInput, BatchMapping, BatchResult, BatchTable, DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { pinLayout, svgMetadata } from './editor-state';
-import type { Pins } from './editor-state';
+import type { EditorSnapshot } from './editor-state';
 import { annotateBatchSequences } from './batch-sequences';
 
-export interface BatchDisplayRow extends BatchResult {
-  annotations?: StructureAnnotations;
+type BatchAnnotations = Pick<EditorSnapshot, 'annotations' | 'domainAnnotations'>;
+export interface BatchDisplayRow extends BatchResult, BatchAnnotations {
   sequenceNotes?: string[];
 }
 
@@ -13,7 +13,7 @@ export type BatchRequest =
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
   | { kind: 'annotate'; table: BatchTable; columns: readonly number[]; endpoint: string }
-  | { kind: 'edit'; row: BatchInput; pins: Pins; annotations?: StructureAnnotations }
+  | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & BatchAnnotations)
   | { kind: 'export'; format: 'csv' };
 export type BatchReply =
   | { kind: 'table'; table: BatchTable; mapping: BatchMapping }
@@ -28,22 +28,35 @@ function reply(message: BatchReply): void { self.postMessage(message); }
 
 let rendered: BatchDisplayRow[] = [];
 
-function renderRows<T>(inputs: readonly T[], render: (input: T, index: number) => BatchDisplayRow): void {
+async function renderRows<T>(inputs: readonly T[], render: (input: T, index: number) => BatchDisplayRow | Promise<BatchDisplayRow>): Promise<void> {
   rendered = [];
   for (let index = 0; index < inputs.length; index += 32) {
-    const rows = inputs.slice(index, index + 32).map((row, offset) => render(row, index + offset));
+    const rows = await Promise.all(inputs.slice(index, index + 32).map((row, offset) => render(row, index + offset)));
     rendered.push(...rows);
     reply({ kind: 'rows', rows });
   }
 }
 
-function withSequenceReview(row: BatchResult, annotations?: StructureAnnotations, sequenceNotes?: string[]): BatchDisplayRow {
+async function renderProjectRow(input: BatchInput, annotations?: StructureAnnotations, domainAnnotations?: readonly DomainAnnotation[],
+  pins?: EditorSnapshot['pins'], sequenceNotes?: string[]): Promise<BatchDisplayRow> {
+  const hasPins = !!pins && Object.keys(pins).length > 0;
+  const molecule = hasPins || domainAnnotations?.length ? parseAbml(input.source).molecule : undefined;
+  const bound = molecule && domainAnnotations?.length ? await bindDomainAnnotations(molecule, domainAnnotations).catch(() => {
+    console.warn('Could not bind numbering evidence for this batch row.');
+    return undefined;
+  }) : undefined;
+  const row = renderBatchRow(input, {
+    ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule), pins) } : {}),
+    ...(annotations ? { annotations } : {}),
+    metadata: svgMetadata(input.source, annotations, domainAnnotations),
+  }, bound);
   const messages = [...row.messages, ...(sequenceNotes ?? [])];
   return { ...row, messages, status: row.status === 'pass' && sequenceNotes?.length ? 'warning' : row.status,
-    ...(annotations ? { annotations } : {}), ...(sequenceNotes?.length ? { sequenceNotes } : {}) };
+    ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(sequenceNotes?.length ? { sequenceNotes } : {}) };
 }
 
-self.addEventListener('message', async ({ data }: MessageEvent<BatchRequest>) => {
+async function handleRequest(data: BatchRequest): Promise<void> {
   try {
     if (data.kind === 'read') {
       if (data.file.size > MAX_BATCH_BYTES) throw new Error('Choose a table file no larger than 10 MB.');
@@ -56,25 +69,18 @@ self.addEventListener('message', async ({ data }: MessageEvent<BatchRequest>) =>
       }
       reply({ kind: 'table', table, mapping: inferBatchMapping(table) });
     } else if (data.kind === 'render') {
-      renderRows(batchInputs(data.table, data.mapping), (row) => renderBatchRow(row));
+      await renderRows(batchInputs(data.table, data.mapping), (row) => renderBatchRow(row, { metadata: svgMetadata(row.source) }));
     } else if (data.kind === 'annotate') {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
         (done, total) => reply({ kind: 'annotating', done, total }));
-      renderRows(molecules, ({ id, abml, pending, specificity_note, annotations }, index) => {
-        const row = renderBatchRow({ id, index, source: abml, original: abml },
-          annotations ? { annotations, metadata: svgMetadata(abml, annotations) } : undefined);
+      await renderRows(molecules, ({ id, abml, pending, specificity_note, annotations, domainAnnotations }, index) => {
         const notes = [...pending, specificity_note].filter(Boolean).map((note) => `Sequence import: ${note}`);
-        return withSequenceReview(row, annotations, notes);
+        return renderProjectRow({ id, index, source: abml, original: abml }, annotations, domainAnnotations, undefined, notes);
       });
     } else if (data.kind === 'edit') {
-      const layout = Object.keys(data.pins).length ? pinLayout(layoutAbml(parseAbml(data.row.source).molecule), data.pins) : undefined;
-      const row = renderBatchRow(data.row, {
-        ...(layout ? { layout } : {}),
-        ...(data.annotations ? { annotations: data.annotations, metadata: svgMetadata(data.row.source, data.annotations) } : {}),
-      });
-      const updated = withSequenceReview(row, data.annotations, rendered[row.index]?.sequenceNotes);
-      rendered[row.index] = updated;
-      reply({ kind: 'edited', row: updated });
+      const row = await renderProjectRow(data.row, data.annotations, data.domainAnnotations, data.pins, rendered[data.row.index]?.sequenceNotes);
+      rendered[row.index] = row;
+      reply({ kind: 'edited', row });
     } else {
       reply({ kind: 'exported', format: data.format, content: batchResultsCsv(rendered) });
     }
@@ -87,4 +93,10 @@ self.addEventListener('message', async ({ data }: MessageEvent<BatchRequest>) =>
         : error instanceof Error ? error.message : 'Batch processing failed.';
     reply({ kind: 'error', message });
   }
+}
+
+// Keep exports and edits behind earlier renders even while numbering hashes are in flight.
+let requests = Promise.resolve();
+self.addEventListener('message', ({ data }: MessageEvent<BatchRequest>) => {
+  requests = requests.then(() => handleRequest(data));
 });

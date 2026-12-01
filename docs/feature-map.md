@@ -44,10 +44,11 @@
 - 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器下载 FASTA 和 PDF，核对全长序列、分页、图中的虚线和书签坐标。macOS 使用 Swift PDFKit 读取 PDF 文本，Linux 使用 `pdftotext`。
 - 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。K447del 只移除所选链末端已定位的 Lys447，PDF 保留删除标注。另有 N297Q、P329G 和 IgG4 F234A/L235A。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
 
-## 可变区 Kabat / IMGT 编号声明
+## 后端 EU、Kabat 和 IMGT 编号
 
-- 入口：**Editor → Sequences → Edit variable numbering**。仅用于有唯一 ASEQ 的未拆分 VH、VL、VHH。输入来源与已知位置；编号标签保留插入码。省略的残基不推断编号，ASEQ 变化后旧映射停用。
-- 验证命令：`variable-numbering`。验证精确 ASEQ 关联、方案独立和物理链坐标；逐链浏览器验收覆盖编辑、撤销、项目 SVG 和 PDF。
+- 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。**Editor → Sequences** 显示后端提供的坐标及来源。选中有 ASEQ 的域后，可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
+- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。ASEQ 变化后，该域及依赖它的映射显示过期。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
+- 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、项目 SVG 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
 ## IgG1 REM 参考识别
 

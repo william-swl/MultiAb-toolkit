@@ -1,113 +1,249 @@
-import { expect,test } from 'vitest';
+import { expect, test } from 'vitest';
+import { aseqSha256, bindDomainAnnotations } from './domain-annotations.js';
+import type { BackendEuNumbering } from './domain-annotations.js';
+import { inspectSuppliedFcOwnership } from './fc-sequence.js';
 import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, parseAbml, reviewFcSubclass, serializeAbml } from './index.js';
-const mol=(s:string)=>parseAbml(s).molecule;
-const text=(type:string,sub='IgG1')=>`${type}(1)[NOTE:@MultiAb:subclass=${sub}]`;
-const segment=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[0]!;
-const ch2=HEAVY_REFERENCES.IgG1.CH2.sequence;
-const supplied=(seq:string)=>mol(text('CH2')+`ASEQ(1)=${seq};`);
-const set=(s:string,i:number,aa:string)=>s.slice(0,i)+aa+s.slice(i+1);
+import type { HumanSubclass } from './sequence-references.js';
 
-test.each([
-  ['IgG1','CH2','YTE','M252Y S254T T256E','fcrn'],['IgG1','CH2','LALAPG','L234A L235A P329G','effector'],
-  ['IgG1','CH2','LALA','L234A L235A','effector'],['IgG1','CH2','N297A','N297A','effector'],['IgG1','CH2','N297G','N297G','effector'],
-  ['IgG1','CH2','N297Q','N297Q','effector'],['IgG1','CH2','P329G','P329G','effector'],['IgG4','CH2','FALA','F234A L235A','effector'],
-  ['IgG1','CH3','RF','H435R Y436F','other'],['IgG1','CH3','LS','M428L N434S','fcrn'],['IgG1 REM','CH3','LS','M428L N434S','fcrn'],['IgG4','CH3','LS','M428L N434S','fcrn'],
-  ['IgG1','CH3','KIH-knob','T366W','other'],['IgG1','CH3','KIH-hole','T366S L368A Y407V','other'],['IgG4','H','S228P','S228P','disulfide'],
-])('%s %s %s yields exactly %s', (sc,kind,id,sig,category)=>{
-  const original=mol(text(kind!,sc)),next=applyFcPreset(original,0,0,id!,true), seg=segment(mol(serializeAbml(next)));
-  expect(seg.changes.map(x=>x.from+x.eu+x.to).join(' ')).toBe(sig);
-  expect(seg.changes.every(x=>x.origin==='engineered' && x.category===category && seg.sequence![x.index]===x.to)).toBe(true);
-  expect(serializeAbml(applyFcPreset(next,0,0,id!,false))).toBe(serializeAbml(original));
+const mol = (s: string) => parseAbml(s).molecule;
+const text = (type: string, subclass = 'IgG1') => `${type}(1)[NOTE:@MultiAb:subclass=${subclass}]`;
+const segment = (m: ReturnType<typeof mol>) => assembleChains(m)[0]!.segments[0]!;
+const ch2 = HEAVY_REFERENCES.IgG1.CH2.sequence;
+const supplied = (sequence: string) => mol(`${text('CH2')}\nASEQ(1)=${sequence};`);
+const set = (s: string, index: number, aa: string) => s.slice(0, index) + aa + s.slice(index + 1);
+
+type Site = readonly [domainPosition: number, eu: number, reference: string];
+// Explicit fixture coordinates, not alignment. Noncontiguous evidence is supplied below.
+const contiguousSites = (sequence: string, firstEu: number): Site[] => Array.from(sequence, (aa, i) => [i + 1, firstEu + i, aa]);
+async function fixture(m: ReturnType<typeof mol>, id: number, reference: { accession: string; sequence: string }, sites: readonly Site[], deletions: BackendEuNumbering['deletions'] = []) {
+  const domain = m.chains.flatMap(chain => chain.domains).find(domain => domain.id === id)!;
+  const sequence = m.sequences.find(seq => seq.id === id && seq.kind === 'ASEQ')!.value;
+  const residues = sites.map(([domain_position, eu, reference]) => ({ domain_position, eu, reference, observed: sequence[domain_position - 1]!, chain_position: 1000 + domain_position }));
+  const eu: BackendEuNumbering = {
+    scheme: 'EU', reference: reference.accession, reference_sha256: await aseqSha256(reference.sequence),
+    aseq_sha256: await aseqSha256(sequence), unnumbered: sequence.length - residues.length,
+    residues, deletions, substitutions: residues.filter(site => site.reference !== site.observed)
+      .map(site => ({ ...site, name: `${site.reference}${site.eu}${site.observed}` })),
+  };
+  const records = [{ domain_id: id, domain_type: domain.type, eu }];
+  const bindings = await bindDomainAnnotations(m, records);
+  expect(bindings.get(id)?.status).toBe('valid');
+  return { eu: bindings.get(id)!.eu!, bindings, records };
+}
+const ch2Evidence = (m: ReturnType<typeof mol>, sites = contiguousSites(ch2, 232)) => fixture(m, 1, HEAVY_REFERENCES.IgG1.CH2, sites);
+
+type FrozenCase = [HumanSubclass, 'H' | 'CH2' | 'CH3', string, string, string];
+test.each<FrozenCase>([
+  ['IgG1', 'CH2', 'YTE', '20:MY 22:ST 24:TE', 'fcrn'], ['IgG1', 'CH2', 'LALAPG', '2:LA 3:LA 97:PG', 'effector'],
+  ['IgG1', 'CH2', 'LALA', '2:LA 3:LA', 'effector'], ['IgG1', 'CH2', 'N297A', '65:NA', 'effector'],
+  ['IgG1', 'CH2', 'N297G', '65:NG', 'effector'], ['IgG1', 'CH2', 'N297Q', '65:NQ', 'effector'],
+  ['IgG1', 'CH2', 'P329G', '97:PG', 'effector'], ['IgG4', 'CH2', 'FALA', '2:FA 3:LA', 'effector'],
+  ['IgG1', 'CH3', 'RF', '93:HR 94:YF', 'other'], ['IgG1', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'],
+  ['IgG1 REM', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'], ['IgG4', 'CH3', 'LS', '87:ML 93:NS', 'fcrn'],
+  ['IgG1', 'CH3', 'KIH-knob', '24:TW', 'other'], ['IgG1', 'CH3', 'KIH-hole', '24:TS 26:LA 65:YV', 'other'],
+  ['IgG4', 'H', 'S228P', '9:SP', 'disulfide'],
+])('%s %s %s edits exactly the specified template offsets (%s)', (sc, kind, id, signature, category) => {
+  const original = mol(text(kind, sc));
+  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, id, true)));
+  const seg = segment(edited);
+  expect(seg.eu).toBeUndefined();
+  expect(seg.changes.map(change => `${change.index}:${change.from}${change.to}`).join(' ')).toBe(signature);
+  expect(seg.changes.every(change => change.eu === null && change.origin === 'engineered' && change.category === category && seg.sequence![change.index] === change.to)).toBe(true);
+  const expected = signature.split(' ').reduce((sequence, site) => set(sequence, Number(site.split(':')[0]), site.at(-1)!), HEAVY_REFERENCES[sc][kind].sequence);
+  expect(seg.sequence).toBe(expected);
+  expect(serializeAbml(applyFcPreset(edited, 0, 0, id, false))).toBe(serializeAbml(original));
 });
-test('reports EU and assembled chain coordinates independently for IgG4, including the hinge gap', () => {
+
+test('uses backend EU and current chain coordinates independently for the supplied IgG4 hinge', async () => {
   const source = 'X(1)-H(2)[NOTE:@MultiAb:subclass=IgG4]-CH2(3)[NOTE:@MultiAb:subclass=IgG4]';
   const original = mol(`${source}\nASEQ(1)=ACDE;ASEQ(2)=ESKYGPPCPPCPA;`);
-  const [unknown, hinge, ch2] = assembleChains(original)[0]!.segments;
-  expect(hinge!.eu).toMatchObject({ scheme: 'EU', reference: { accession: 'P01861-1' }, unnumbered: 0 });
-  expect(hinge!.eu!.residues[5]).toMatchObject({ eu: 224, domainPosition: 6, chainPosition: 10 });
-  expect(hinge!.eu!.residues[9]).toEqual({ eu: 228, domainPosition: 10, chainPosition: 14, reference: 'S', observed: 'P' });
+  const verified = await fixture(original, 2, HEAVY_REFERENCES.IgG4.H, [[6, 224, 'P'], [10, 228, 'S']]);
+  const [unknown, hinge, template] = assembleChains(original, verified.bindings)[0]!.segments;
+  expect(hinge!.eu).toMatchObject({ scheme: 'EU', reference: { accession: 'P01861-1' }, unnumbered: 11 });
+  expect(hinge!.eu!.residues).toEqual([
+    { eu: 224, domainPosition: 6, chainPosition: 10, reference: 'P', observed: 'P' },
+    { eu: 228, domainPosition: 10, chainPosition: 14, reference: 'S', observed: 'P' },
+  ]);
   expect(hinge!.changes).toMatchObject([{ eu: 228, origin: 'observed' }]);
-  expect(ch2!.eu!.residues[2]).toMatchObject({ eu: 234, chainPosition: 20, reference: 'F', observed: 'F' });
+  expect(template!.eu).toBeUndefined();
   expect(unknown!.eu).toBeUndefined();
   expect(() => applyFcPreset(original, 0, 2, 'LALA', true)).toThrow(/incompatible/);
-  expect(() => applyFcPreset(original, 0, 1, 'S241P', true)).toThrow(/No supported/);
-  expect(assembleChains(applyFcPreset(original, 0, 2, 'FALA', true))[0]!.segments[2]!.eu!.residues[2]!.observed).toBe('A');
-  expect(assembleChains(mol(source))[0]!.segments[1]!.eu!.residues[9]!.chainPosition).toBeNull();
+  expect(() => applyFcPreset(original, 0, 1, 'S241P', true, verified.eu)).toThrow(/No supported/);
+  expect(assembleChains(applyFcPreset(original, 0, 2, 'FALA', true))[0]!.segments[2]!.sequence![2]).toBe('A');
 });
 
-test('uses the selected IgG1 allotype as reference without calling its residues engineering edits', () => {
-  const sequence = HEAVY_REFERENCES['IgG1 REM'].CH1.sequence;
-  const reference = mol(`${text('CH1', 'IgG1 REM')}\nASEQ(1)=${sequence};`);
-  const rem = segment(reference);
-  expect(rem.eu?.reference.accession).toBe('Y14737');
-  expect(rem.eu?.residues[96]).toMatchObject({ eu: 214, reference: 'R', observed: 'R' });
-  expect(rem.changes).toEqual([]);
-  expect(segment(reviewFcSubclass(reference, 0, 'IgG1').molecule).changes).toMatchObject([{ eu: 214, from: 'K', to: 'R', origin: 'observed' }]);
-  const gapped = segment(supplied(ch2.slice(0, 5) + ch2.slice(6)));
-  expect(gapped.mutationWarnings).toEqual([expect.stringContaining('unambiguously')]);
-  expect(gapped.eu).toBeUndefined();
+test('uses the verified IgG1 REM allotype without inferring substitutions from a different selected template', async () => {
+  const rem = HEAVY_REFERENCES['IgG1 REM'].CH1;
+  const reference = mol(`${text('CH1', 'IgG1 REM')}\nASEQ(1)=${rem.sequence};`);
+  const verified = await fixture(reference, 1, rem, contiguousSites(rem.sequence, 118));
+  const edited = reviewFcSubclass(reference, 0, 'IgG1').molecule;
+  expect(edited.sequences).toBe(reference.sequences);
+  for (const m of [reference, edited]) {
+    const bindings = await bindDomainAnnotations(m, verified.records);
+    const seg = assembleChains(m, bindings)[0]!.segments[0]!;
+    expect(seg.eu?.reference.accession).toBe('Y14737');
+    expect(seg.eu?.residues[96]).toMatchObject({ eu: 214, reference: 'R', observed: 'R' });
+    expect(seg.changes).toEqual([]);
+  }
 });
 
-test('legacy NOTE and modifier alone do not supply residues or ownership',()=>{
-  const m=mol(text('CH2')+'[MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:preset]');
-  expect(segment(m).sequence).toBe(ch2); expect(segment(m).changes).toEqual([]);
-  expect(hasFcPresetEdit(segment(m).domain,'YTE')).toBe(false);
-  const next=applyFcPreset(m,0,0,'YTE',true); expect(serializeAbml(applyFcPreset(next,0,0,'YTE',false))).toBe(serializeAbml(m));
+test('legacy NOTE and modifier alone do not supply residues or ownership', () => {
+  const m = mol(text('CH2') + '[MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:preset]');
+  expect(segment(m).sequence).toBe(ch2);
+  expect(segment(m).changes).toEqual([]);
+  expect(hasFcPresetEdit(segment(m).domain, 'YTE')).toBe(false);
+  const next = applyFcPreset(m, 0, 0, 'YTE', true);
+  expect(serializeAbml(applyFcPreset(next, 0, 0, 'YTE', false))).toBe(serializeAbml(m));
 });
-test('partial imported signature: preserve observed residues and manual changes when removing managed edits',()=>{
-  const initial=set(set(ch2,20,'Y'),50,'C'); const original=supplied(initial),next=applyFcPreset(original,0,0,'YTE',true);
-  expect(segment(original).changes.map(c=>c.category)).toEqual(['other','other']);
-  const diffs=segment(next).changes;
-  expect(diffs.map(c=>[c.eu,c.origin,c.category])).toEqual([[252,'observed','fcrn'],[254,'engineered','fcrn'],[256,'engineered','fcrn'],[282,'observed','other']]);
-  expect(next.sequences[0]!.value).toBe(segment(next).sequence);
-  expect(applyFcPreset(mol(serializeAbml(next)),0,0,'YTE',false).sequences[0]!.value).toBe(initial);
+
+test('edits shifted backend coordinates and preserves pre-existing and unrelated residues on undo', async () => {
+  const shifted = `${ch2.slice(0, 10)}A${ch2.slice(10)}`;
+  const initial = set(set(shifted, 21, 'Y'), 51, 'C');
+  const original = supplied(initial);
+  const sites = contiguousSites(ch2, 232).map(([position, eu, reference]): Site => [position > 10 ? position + 1 : position, eu, reference]);
+  const { eu: before } = await ch2Evidence(original, sites);
+  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'YTE', true, before)));
+  expect(edited.sequences[0]!.value).toBe(set(set(initial, 23, 'T'), 25, 'E'));
+  expect(hasFcPresetEdit(segment(edited).domain, 'YTE')).toBe(true);
+  expect(segment(edited).eu).toBeUndefined();
+  expect(segment(edited).changes).toEqual([]);
+  expect(() => applyFcPreset(edited, 0, 0, 'YTE', false, before)).toThrow(/Stale/);
+  const { eu: after, bindings } = await ch2Evidence(edited, sites);
+  const domain = segment(edited).domain;
+  const sequence = edited.sequences[0]!.value;
+  expect(inspectSuppliedFcOwnership(domain, sequence, undefined, true)).toEqual([]);
+  expect(inspectSuppliedFcOwnership(domain, sequence, before, true)).toEqual([]);
+  expect(inspectSuppliedFcOwnership(domain, sequence, after, true)).toEqual([
+    { index: 23, eu: 254, from: 'S', to: 'T', origin: 'engineered', category: 'fcrn', presetId: 'YTE' },
+    { index: 25, eu: 256, from: 'T', to: 'E', origin: 'engineered', category: 'fcrn', presetId: 'YTE' },
+  ]);
+  const displayed = assembleChains(edited, bindings)[0]!.segments[0]!.changes;
+  expect(displayed.map(change => [change.eu, change.origin]).toSorted((a, b) => Number(a[0]) - Number(b[0]))).toEqual([
+    [252, 'observed'], [254, 'engineered'], [256, 'engineered'], [282, 'observed'],
+  ]);
+  expect(serializeAbml(applyFcPreset(edited, 0, 0, 'YTE', false, after))).toBe(serializeAbml(original));
 });
-test('refuse unmapped or conflicting EU coordinates, chemical flags and DSEQ divergence',()=>{
-  const invalid=[mol('CH2(1)'),mol(text('CH2','IgG4')),supplied('A'.repeat(ch2.length)),supplied(set(ch2,2,'X')),supplied(ch2.slice(1)+'S'),supplied(set(ch2,2,'Y')),mol(text('CH2')+`ASEQ(1)=${ch2};DSEQ(1)=AAA;`)];
-  for(const m of invalid) expect(()=>applyFcPreset(m,0,0,'LALA',true)).toThrow();
-  expect(()=>applyFcPreset(mol(text('H')),0,0,'S228P',true)).toThrow();
-  expect(()=>applyFcPreset(mol(text('CH3')),0,0,'charge-negative',true)).toThrow();
+
+test('refuses absent, incomplete, incompatible, or stale site evidence and DSEQ divergence', async () => {
+  const original = supplied(ch2);
+  const { eu, records } = await ch2Evidence(original);
+  expect(() => applyFcPreset(original, 0, 0, 'LALA', true)).toThrow(/Verified backend EU/);
+  expect(() => applyFcPreset(mol('CH2(1)'), 0, 0, 'LALA', true)).toThrow(/Select a supported subclass/);
+  const incomplete = await ch2Evidence(original, [[3, 234, 'L']]);
+  expect(() => applyFcPreset(original, 0, 0, 'LALA', true, incomplete.eu)).toThrow(/does not verify all reference residues/);
+  const incompatible = await ch2Evidence(original, [[3, 234, 'F'], [4, 235, 'L']]);
+  expect(() => applyFcPreset(original, 0, 0, 'LALA', true, incompatible.eu)).toThrow(/does not verify all reference residues/);
+  const changed = supplied(set(ch2, 50, 'X'));
+  expect((await bindDomainAnnotations(changed, records)).get(1)?.status).toBe('stale');
+  expect(() => applyFcPreset(changed, 0, 0, 'LALA', true, eu)).toThrow(/Stale/);
+  const conflicting = supplied(set(ch2, 2, 'Y'));
+  const { eu: conflict } = await ch2Evidence(conflicting);
+  expect(() => applyFcPreset(conflicting, 0, 0, 'LALA', true, conflict)).toThrow(/Conflicting residue at EU 234/);
+  const dseq = mol(`${text('CH2')}\nASEQ(1)=${ch2};DSEQ(1)=AAA;`);
+  expect(() => applyFcPreset(dseq, 0, 0, 'LALA', true, eu)).toThrow(/conflicting DSEQ/);
+  expect(() => applyFcPreset(mol(text('H')), 0, 0, 'S228P', true)).toThrow(/incompatible/);
+  expect(() => applyFcPreset(mol(text('CH3')), 0, 0, 'charge-negative', true)).toThrow(/No supported/);
 });
-test('exclusive edits switch atomically; evidence from one arm cannot mutate another',()=>{
-  const original=mol('CH3[NOTE:@MultiAb:subclass=IgG1]|CH3[NOTE:@MultiAb:subclass=IgG1]');
-  let m=applyFcPreset(original,0,0,'KIH-knob',true); m=applyFcPreset(m,0,0,'KIH-hole',true);
-  expect(segment(m).changes.map(x=>x.to)).toEqual(['S','A','V']); expect(assembleChains(m)[1]!.segments[0]!.changes).toEqual([]);
-  expect(hasFcPresetEdit(segment(m).domain,'KIH-knob')).toBe(false);
+
+test('switches rival supplied edits atomically using the current domain map', async () => {
+  const reference = HEAVY_REFERENCES.IgG1.CH3;
+  const sites = contiguousSites(reference.sequence, 342);
+  const original = mol(`${text('CH3')}|CH3(2)[NOTE:@MultiAb:subclass=IgG1]\nASEQ(1)=${reference.sequence};`);
+  const before = await fixture(original, 1, reference, sites);
+  const knob = applyFcPreset(original, 0, 0, 'KIH-knob', true, before.eu);
+  const after = await fixture(knob, 1, reference, sites);
+  const hole = applyFcPreset(knob, 0, 0, 'KIH-hole', true, after.eu);
+  expect(hole.sequences[0]!.value).toBe(set(set(set(reference.sequence, 24, 'S'), 26, 'A'), 65, 'V'));
+  expect(assembleChains(hole)[1]!.sequence).toBe(reference.sequence);
+  expect(hasFcPresetEdit(segment(hole).domain, 'KIH-knob')).toBe(false);
+  expect(hasFcPresetEdit(segment(hole).domain, 'KIH-hole')).toBe(true);
 });
-test('review switches subclass unmodified source or rescopes compatible template edits; incompatible edits are identified',()=>{
-  let m=mol('H[NOTE:@MultiAb:subclass=IgG4]-CH3[NOTE:@MultiAb:subclass=IgG4]');
-  m=applyFcPreset(applyFcPreset(m,0,0,'S228P',true),0,1,'LS',true);
-  const result=reviewFcSubclass(m,0,'IgG1');
+
+test('review rescopes compatible frozen edits and identifies incompatible ones', () => {
+  let m = mol('H[NOTE:@MultiAb:subclass=IgG4]-CH3[NOTE:@MultiAb:subclass=IgG4]');
+  m = applyFcPreset(applyFcPreset(m, 0, 0, 'S228P', true), 0, 1, 'LS', true);
+  const result = reviewFcSubclass(m, 0, 'IgG1');
   expect(result.conflicts).toEqual([expect.stringContaining('S228P')]);
   expect(getDomainSubclass(segment(result.molecule).domain)).toBe('IgG1');
-  expect(assembleChains(result.molecule)[0]!.segments.map(s=>s.changes.length)).toEqual([0,2]);
+  expect(assembleChains(result.molecule)[0]!.segments.map(s => s.changes.length)).toEqual([0, 2]);
   expect(segment(m).changes).toHaveLength(1);
 });
-test('stale edits cannot revert manually replaced ASEQ',()=>{
-  const m=applyFcPreset(supplied(ch2),0,0,'LALA',true);
-  const corrupted={...m,sequences:m.sequences.map(s=>({...s,value:set(s.value,3,'P')}))};
-  expect(()=>applyFcPreset(corrupted,0,0,'LALA',false)).toThrow(/Stale/);
-  expect(segment(corrupted).sequence).toBe(corrupted.sequences[0]!.value);
-  expect(segment(corrupted).mutationWarnings.length).toBeGreaterThan(0);
+
+test('subclass review requires the matching map and reverts all verified managed edits in one transaction', async () => {
+  const initial = set(ch2, 20, 'Y');
+  const original = supplied(initial);
+  const before = await ch2Evidence(original);
+  const withYte = applyFcPreset(original, 0, 0, 'YTE', true, before.eu);
+  const forLala = await ch2Evidence(withYte);
+  const edited = applyFcPreset(withYte, 0, 0, 'LALA', true, forLala.eu);
+  const current = await ch2Evidence(edited);
+  expect(() => reviewFcSubclass(edited, 0, 'IgG4')).toThrow(/Verified backend EU/);
+  expect(() => reviewFcSubclass(edited, 0, 'IgG4', new Map([[2, current.eu]]))).toThrow(/Verified backend EU/);
+  expect(() => reviewFcSubclass(edited, 0, 'IgG4', new Map([[1, before.eu]]))).toThrow(/Stale/);
+  const result = reviewFcSubclass(edited, 0, 'IgG4', new Map([[1, current.eu]]));
+  expect(result.conflicts).toEqual([expect.stringContaining('YTE'), expect.stringContaining('LALA')]);
+  expect(result.molecule.sequences[0]!.value).toBe(initial);
+  expect(getDomainSubclass(segment(result.molecule).domain)).toBe('IgG4');
+  expect(hasFcPresetEdit(segment(result.molecule).domain, 'LALA')).toBe(false);
+  expect(hasFcPresetEdit(segment(result.molecule).domain, 'YTE')).toBe(false);
+  expect(hasFcPresetEdit(segment(edited).domain, 'LALA')).toBe(true);
 });
 
-test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s K447del updates chain length and reverses only an owned deletion', subclass => {
-  const sequence = HEAVY_REFERENCES[subclass].CH3.sequence;
+test('stale ownership cannot overwrite manually replaced ASEQ even with freshly verified numbering', async () => {
+  const original = supplied(ch2);
+  const { eu } = await ch2Evidence(original);
+  const edited = applyFcPreset(original, 0, 0, 'LALA', true, eu);
+  const corrupted = { ...edited, sequences: edited.sequences.map(seq => ({ ...seq, value: set(seq.value, 3, 'P') })) };
+  const { eu: current } = await ch2Evidence(corrupted);
+  expect(() => applyFcPreset(corrupted, 0, 0, 'LALA', false, current)).toThrow(/Stale.*ownership/);
+  expect(segment(corrupted).sequence).toBe(corrupted.sequences[0]!.value);
+});
+
+test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s K447del updates frozen templates without EU numbering', subclass => {
+  const { sequence } = HEAVY_REFERENCES[subclass].CH3;
   const template = text('CH3', subclass);
-  const withAseq = (residues: string) => `${template}[LENGTH:${residues.length}]\nASEQ(1)=${residues};`;
-  for (const source of [template, withAseq(sequence)]) {
-    const original = mol(`${source.split('\n')[0]}|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]${source.includes('\n') ? '\n' + source.split('\n')[1] : ''}`);
-    const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'K447del', true)));
-    const [first, second] = assembleChains(edited);
-    expect(first!.sequence).toBe(sequence.slice(0, -1));
-    expect(first!.length).toBe(sequence.length - 1);
-    expect(first!.segments[0]!.changes).toEqual([{ index: sequence.length - 1, eu: 447, from: 'K', to: '', category: 'other', presetId: 'K447del', origin: 'engineered' }]);
-    expect(second!.sequence).toBe(sequence);
-    expect(applyFcPreset(edited, 0, 0, 'K447del', true)).toBe(edited);
-    expect(serializeAbml(applyFcPreset(edited, 0, 0, 'K447del', false))).toBe(serializeAbml(original));
-  }
-  const clipped = mol(withAseq(sequence.slice(0, -1)));
-  expect(segment(clipped).changes).toEqual([]);
-  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true)).toThrow('Lys447 is absent');
+  const original = mol(`${template}|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]`);
+  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'K447del', true)));
+  const [first, second] = assembleChains(edited);
+  expect(first!.sequence).toBe(sequence.slice(0, -1));
+  expect(first!.length).toBe(sequence.length - 1);
+  expect(first!.segments[0]!.changes).toEqual([{ index: sequence.length - 1, eu: null, from: 'K', to: '', category: 'other', presetId: 'K447del', origin: 'engineered' }]);
+  expect(second!.sequence).toBe(sequence);
+  expect(applyFcPreset(edited, 0, 0, 'K447del', true)).toBe(edited);
+  expect(serializeAbml(applyFcPreset(edited, 0, 0, 'K447del', false))).toBe(serializeAbml(original));
   expect(() => applyFcPreset(mol(`${template}-VHH`), 0, 0, 'K447del', true)).toThrow('C-terminal CH3');
 });
+
+test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s supplied K447del requires a verified terminal site and explicit deletion to undo', async subclass => {
+  const reference = HEAVY_REFERENCES[subclass].CH3;
+  const length = reference.sequence.length;
+  const withAseq = (residues: string) => mol(`${text('CH3', subclass)}[LENGTH:${residues.length}]|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]\nASEQ(1)=${residues};`);
+  const sites: Site[] = [[length - 1, 446, 'G'], [length, 447, 'K']];
+  const original = withAseq(reference.sequence);
+  const before = await fixture(original, 1, reference, sites);
+  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'K447del', true, before.eu)));
+  const [first, second] = assembleChains(edited);
+  expect(first!.sequence).toBe(reference.sequence.slice(0, -1));
+  expect(first!.length).toBe(length - 1);
+  expect(serializedLength(edited)).toBe(String(length - 1));
+  expect(second!.sequence).toBe(reference.sequence);
+  const deletion = [{ eu: 447, reference: 'K', name: 'K447del' }];
+  const after = await fixture(edited, 1, reference, sites.slice(0, 1), deletion);
+  expect(applyFcPreset(edited, 0, 0, 'K447del', true, after.eu)).toBe(edited);
+  expect(serializeAbml(applyFcPreset(edited, 0, 0, 'K447del', false, after.eu))).toBe(serializeAbml(original));
+  const noDeletion = await fixture(edited, 1, reference, sites.slice(0, 1));
+  expect(() => applyFcPreset(edited, 0, 0, 'K447del', false, noDeletion.eu)).toThrow(/Stale.*ownership/);
+  const noAnchor = await fixture(edited, 1, reference, [], deletion);
+  expect(() => applyFcPreset(edited, 0, 0, 'K447del', false, noAnchor.eu)).toThrow(/Stale.*ownership/);
+  const clipped = withAseq(reference.sequence.slice(0, -1));
+  const clippedEvidence = await fixture(clipped, 1, reference, sites.slice(0, 1), deletion);
+  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true, clippedEvidence.eu)).toThrow('Lys447 is absent');
+  expect(applyFcPreset(clipped, 0, 0, 'K447del', false, clippedEvidence.eu)).toBe(clipped);
+  const trailing = withAseq(reference.sequence + 'A');
+  const trailingEvidence = await fixture(trailing, 1, reference, sites);
+  expect(() => applyFcPreset(trailing, 0, 0, 'K447del', true, trailingEvidence.eu)).toThrow('Lys447 is absent');
+});
+
+function serializedLength(m: ReturnType<typeof mol>) {
+  return segment(m).domain.commentGroups.flat().find(comment => comment.key === 'LENGTH')?.value;
+}

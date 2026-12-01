@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { annotateSequences, DEFAULT_ANNOTATION_URL, readFasta } from './sequence-request';
+import { aseqSha256 } from '@multiab/core';
+import type { DomainAnnotation, DomainAnnotationRequest } from '@multiab/core';
+import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, loadAnnotationEndpoint, readFasta, rememberAnnotationEndpoint } from './sequence-request';
 
 const chains = [{ name: 'HC 1', sequence: 'acd\ne' }, { name: 'LC 1', sequence: 'FGHI' }];
 const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Review pairing'], specificity_note: 'Unconfirmed' };
@@ -46,4 +48,85 @@ test.each([[[]], [[molecule, molecule]]])('rejects a response with zero or multi
 test('includes client validation details from the service', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail: 'Invalid input' }, { status: 422 })));
   await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow('422: Invalid input');
+});
+
+const target = { domain_id: 1, domain_type: 'CH2', aseq: 'ACDE' };
+const neighbor = { domain_id: 2, domain_type: 'CH3', aseq: 'FGHI' };
+const domainInput: DomainAnnotationRequest = { ...target, context: { domains: [target, neighbor] } };
+
+async function sampleDomain(): Promise<DomainAnnotation> {
+  return { domain_id: 1, domain_type: 'CH2', eu: {
+    scheme: 'EU', aseq_sha256: await aseqSha256(target.aseq), reference: 'fixture', reference_sha256: '0'.repeat(64),
+    unnumbered: 3, residues: [{ domain_position: 1, eu: 231, observed: 'A', reference: 'A' }], substitutions: [], deletions: [],
+    dependencies: [{ domain_id: 2, aseq_sha256: await aseqSha256(neighbor.aseq) }],
+  } };
+}
+
+test('carries domain evidence separately from structure evidence in both molecule transports', async () => {
+  const domain = await sampleDomain();
+  const annotations = { version: 1, arms: [], designedDisulfides: [{ from: 1, to: 2, createdPair: false }] };
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Response.json({ molecules: [
+    { ...molecule, domain_annotations: [domain], structure_annotations: annotations },
+  ] })));
+  const expected = { ...molecule, annotations, domainAnnotations: [domain] };
+  await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual(expected);
+  await expect(annotateSequenceCsv('ID,Chain,Sequence', DEFAULT_ANNOTATION_URL)).resolves.toEqual([expected]);
+});
+
+test('an invalid optional domain annotation does not make a full molecule unreadable', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [{ ...molecule, domain_annotations: [{ domain_id: '1' }] }] })));
+  await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual(molecule);
+});
+
+test('refresh posts only the captured domain and context to the selected endpoint', async () => {
+  const domain = await sampleDomain();
+  const endpoint = 'https://example.com/v1/annotate';
+  const fetch = vi.fn().mockResolvedValue(Response.json({ domain_annotation: domain }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(annotateDomain(domainInput, endpoint, signal())).resolves.toEqual(domain);
+  expect(fetch).toHaveBeenCalledWith(new URL(endpoint), expect.objectContaining({
+    method: 'POST', credentials: 'omit', redirect: 'error', body: JSON.stringify({ ...domainInput, format: 'domain' }),
+  }));
+});
+
+test('rejects a mismatched identifier, type, target hash, or dependency hash', async () => {
+  const domain = await sampleDomain();
+  const eu = domain.eu!;
+  const cases = [
+    [{ ...domain, domain_id: 2 }, 'requested domain annotation'],
+    [{ ...domain, domain_type: 'CH3' }, 'requested domain annotation'],
+    [{ ...domain, eu: { ...eu, aseq_sha256: '0'.repeat(64) } }, 'requested ASEQ fingerprint'],
+    [{ ...domain, eu: { ...eu, dependencies: [{ domain_id: 2, aseq_sha256: '0'.repeat(64) }] } }, 'requested chain context'],
+  ] as const;
+  for (const [domain_annotation, detail] of cases) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ domain_annotation })));
+    await expect(annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow(detail);
+  }
+});
+
+test('returns backend unavailable reasons without manufacturing a numbering map', async () => {
+  const domain = { domain_id: target.domain_id, domain_type: target.domain_type, unavailable: ['Reference not found'] };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ domain_annotation: domain })));
+  await expect(annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual(domain);
+});
+
+test('ignores a domain response that resolves after cancellation', async () => {
+  const domain = await sampleDomain();
+  const controller = new AbortController();
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => {
+    controller.abort();
+    return Response.json({ domain_annotation: domain });
+  }));
+  await expect(annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+test('uses a confirmed endpoint across reloads and falls back from an invalid stored preference', () => {
+  let value: string | null = null;
+  vi.stubGlobal('localStorage', { getItem: () => value, setItem: (_key: string, saved: string) => { value = saved; } });
+  expect(loadAnnotationEndpoint()).toBe(DEFAULT_ANNOTATION_URL);
+  const endpoint = 'https://example.com/v1/annotate';
+  rememberAnnotationEndpoint(endpoint);
+  expect(loadAnnotationEndpoint()).toBe(endpoint);
+  value = 'https://user@example.com/v1/annotate';
+  expect(loadAnnotationEndpoint()).toBe(DEFAULT_ANNOTATION_URL);
 });

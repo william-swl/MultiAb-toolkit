@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { assembleChains, crossMabDetails, hasDsFvReview, HUMAN_SUBCLASSES, canEditJunction, getJunctionEdit, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, groupChainSequences, getDomainLightType, getDomainSubclass, formatEngineeringReview, reviewAntibodyEngineering } from '@multiab/core';
-import type { AbmlMolecule, ChainSequenceGroup, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
+import { assembleChains, bindDomainAnnotations, crossMabDetails, hasDsFvReview, HUMAN_SUBCLASSES, canEditJunction, getJunctionEdit, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, groupChainSequences, getDomainLightType, getDomainSubclass, formatEngineeringReview, reviewAntibodyEngineering } from '@multiab/core';
+import type { AbmlMolecule, ChainSequenceGroup, DomainAnnotation, DomainAnnotationBinding, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { downloadBlob } from './export';
-import { numberingHeading, numberingLabels, VariableNumberingControls } from './variable-numbering-controls';
-import type { SaveVariableNumbering } from './variable-numbering-controls';
+import { euHeading, euLabels, numberingHeading, numberingLabels } from './variable-numbering-controls';
 import './chain-sequence-panel.css';
 
 type Segment = ReturnType<typeof assembleChains>[number]['segments'][number];
@@ -15,11 +14,13 @@ export interface ChainSequencePanelProps {
   onViewChange: (view: ChainView) => void;
   molecule: AbmlMolecule;
   annotations?: StructureAnnotations | undefined;
+  domainAnnotations?: readonly DomainAnnotation[] | undefined;
+  refreshingDomain?: number | undefined;
   selected?: { chain: number; index: number } | undefined;
   getFormatSvg: () => string;
   onSelect: (chain: number, index: number) => void;
   onReplaceVariable: (chain: number, index: number, aseq: string) => void;
-  onNumbering: (chain: number, index: number, input: Parameters<SaveVariableNumbering>[0]) => boolean;
+  onRefreshNumbering: (chain: number, index: number) => void;
   onDsFvReview: (chain: number, index: number, enabled: boolean) => void;
   onJunctionEdit: (chain: number, constantIndex: number, edit: JunctionValue | null) => void;
   onSubclass: (chain: number, subclass: HumanSubclass | null) => void;
@@ -62,7 +63,9 @@ function changeLabel(c: Change, chain: Chain, segment: Segment) {
     const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
     return `${signature} (EU; ${palette[c.category].name}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''}; ${domainName(segment)}; ${location}${reference ? `; ${reference.accession}${reference.version ? ` ${reference.version}` : ''}` : ''})`;
   }
-  return `${c.junction ? 'Junction' : 'Domain'} ${c.from ? `substitution ${c.from} to ${c.to}` : `insertion of ${c.to}`} (${domainName(segment)} residue ${c.index + 1}; ${position === null ? 'chain position unresolved' : `chain position ${position}`}; ${c.origin})`;
+  const event = !c.to ? `deletion of ${c.from}` : c.from ? `substitution ${c.from} to ${c.to}` : `insertion of ${c.to}`;
+  const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
+  return `${c.junction ? 'Junction' : 'Domain'} ${event} (${domainName(segment)} residue ${c.index + 1}; ${location}; ${c.origin}${c.presetId ? `; ${c.presetId}` : ''})`;
 }
 /** Merge domain-local annotation boundaries without making a DOM node per residue. */
 function pieces(s: Segment) {
@@ -131,8 +134,23 @@ function JunctionControls({ chain, constant, neighbor, molecule, disabled, save,
   </fieldset>;
 }
 
-export function ChainSequencePanel({ molecule, annotations, view, onViewChange, selected, getFormatSvg, onSelect, onReplaceVariable, onNumbering, onDsFvReview, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
-  const chains = useMemo(() => assembleChains(molecule), [molecule]);
+export function ChainSequencePanel({ molecule, annotations, domainAnnotations, refreshingDomain, view, onViewChange, selected, getFormatSvg, onSelect, onReplaceVariable, onRefreshNumbering, onDsFvReview, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
+  const [verification, setVerification] = useState<{ molecule: AbmlMolecule; records: typeof domainAnnotations;
+    bindings?: ReadonlyMap<number, DomainAnnotationBinding>; error?: string }>();
+  useEffect(() => {
+    if (!domainAnnotations?.length) return;
+    let active = true;
+    void bindDomainAnnotations(molecule, domainAnnotations).then(bindings => {
+      if (active) setVerification({ molecule, records: domainAnnotations, bindings });
+    }).catch((error: unknown) => {
+      if (active) setVerification({ molecule, records: domainAnnotations, error: error instanceof Error ? error.message : 'Numbering fingerprint validation failed.' });
+    });
+    return () => { active = false; };
+  }, [molecule, domainAnnotations]);
+  const currentVerification = verification?.molecule === molecule && verification.records === domainAnnotations ? verification : undefined;
+  const bindings = currentVerification?.bindings;
+  const verifying = !!domainAnnotations?.length && !currentVerification;
+  const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
   const engineeringReview = useMemo(() => disabled ? [] : reviewAntibodyEngineering(molecule, annotations, chains), [disabled, molecule, annotations, chains]);
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
@@ -198,7 +216,7 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
     }
   }
   async function download(format: 'pdf' | 'fasta'): Promise<void> {
-    if (blocked || busy) return;
+    if (blocked || busy || (format === 'pdf' && verifying)) return;
     setError(''); setBusy(true);
     try {
       if (format === 'fasta') downloadBlob(new Blob([unique ? exportUniqueChainsFasta(groups) : exportChainsFasta(chains)], { type: 'text/plain;charset=utf-8' }), 'multiab-chains.fasta');
@@ -219,7 +237,8 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
               source: `${originName[segment.origin]}: ${segment.source}`,
               regions: segment.regions.map(region => `${region.name} ${region.start + 1}-${region.end}`).join('; '),
               notes: [...segment.mutationWarnings, ...segment.changes.map(change => changeLabel(change, chain, segment)), lightWarnings.get(`${chain.chainIndex}:${segment.domainIndex}`),
-                ...segment.variableNumbering?.warnings ?? [], ...segment.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
+                ...segment.numbering?.warnings ?? [], ...segment.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
+                ...(segment.eu ? [euHeading(segment.eu), euLabels(segment.eu).join(' · ')] : []),
               ].filter((note): note is string => !!note),
               runs: pieces(segment).flatMap(piece => piece.runs.map(run => ({ text: run.text,
                 color: run.change ? palette[run.change.category].light : piece.name.startsWith('CDR') ? '#8a4800' : '#243744', bold: Boolean(run.change) }))),
@@ -245,7 +264,7 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
       <button type="button" aria-pressed={!unique} onClick={() => onViewChange('all')}>All chains</button>
       <button type="button" aria-pressed={unique} onClick={() => onViewChange('unique')}>Unique</button>
     </div><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>Download FASTA</button>
-      <button type="button" disabled={blocked || busy} onClick={() => void download('pdf')}>Download PDF</button></div></div>
+      <button type="button" disabled={blocked || busy || verifying} onClick={() => void download('pdf')}>Download PDF</button></div></div>
     {!chains.length && <p>Add a chain to see its sequence.</p>}
     {disabled && <p className="cs-warning">Fix the AbML draft to edit or export these sequences.</p>}
     {!!unresolved.length && <p className="cs-warning">Export blocked: unresolved length or sequence for {unresolved.join('; ')}. Choose the relevant subclass or light type, supply an ASEQ, or resolve the domain’s LENGTH.</p>}
@@ -256,6 +275,7 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
       </li>)}</ul>
     </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
+    {currentVerification?.error && <p className="cs-warning" role="alert">{currentVerification.error}</p>}
     {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}
     {unique && groups.map((group, index) => {
       const { sequence } = group.representative;
@@ -295,16 +315,24 @@ export function ChainSequencePanel({ molecule, annotations, view, onViewChange, 
               {!!s.changes.length && <p className="cs-mutation-notes">{s.changes.map(change => changeLabel(change,c,s)).join(' · ')}</p>}
               {warning && <p className="cs-warning" role="status">{warning}</p>}
               {s.mutationWarnings.map((msg,i) => <p key={i} className="cs-warning">{msg}</p>)}
-              {s.variableNumbering?.warnings.map((message, index) => <p key={index} className="cs-warning">{message}</p>)}
+              {s.numbering?.warnings.map((message, index) => <p key={index} className="cs-warning">{message}</p>)}
+              {s.eu && <details className="cs-junction cs-numbering"><summary>{euHeading(s.eu)}</summary>
+                <ul>{euLabels(s.eu).map((label, index) => <li key={index}>{label}</li>)}</ul>
+              </details>}
               {s.variableNumbering?.maps.map(map => <details className="cs-junction cs-numbering" key={map.scheme}>
                 <summary>{numberingHeading(map)}</summary>
                 <ul>{numberingLabels(map).map(label => <li key={label}>{label}</li>)}</ul>
               </details>)}
               {active && variable(s) && s.domain.split !== undefined && <p className="cs-missing">Split parts share one ASEQ. Edit the full record in the inspector.</p>}
               {active && variable(s) && s.domain.split === undefined && <Replacement key={`${s.origin}:${s.sequence ?? ''}`} segment={s} disabled={disabled} save={value => onReplaceVariable(c.chainIndex, s.domainIndex, value)} />}
-              {active && variable(s) && s.domain.split === undefined && (s.origin === 'aseq' || s.variableNumbering) &&
-                <VariableNumberingControls key={`${c.chainIndex}:${s.domainIndex}:${s.origin}:${s.sequence ?? ''}`} maps={s.variableNumbering?.maps ?? []}
-                  disabled={disabled} save={input => onNumbering(c.chainIndex, s.domainIndex, input)} />}
+              {s.numbering && (s.origin === 'aseq' || s.numbering.status === 'stale') && <div className="cs-numbering-actions" data-status={verifying ? 'checking' : s.numbering.status}>
+                <span role="status">{verifying ? 'Checking numbering fingerprint…' : {
+                  valid: 'Numbering verified against ASEQ', stale: 'Numbering stale', unavailable: 'Numbering unavailable',
+                  'not-annotated': 'Not annotated',
+                }[s.numbering.status]}</span>{s.origin === 'aseq' && s.numbering.status !== 'valid' && <button type="button"
+                  disabled={disabled || verifying || refreshingDomain !== undefined} onClick={() => onRefreshNumbering(c.chainIndex, s.domainIndex)}>
+                  {refreshingDomain === s.domain.id && refreshingDomain !== undefined ? 'Annotating…' : s.numbering.status === 'not-annotated' ? 'Annotate domain' : 'Re-annotate'}</button>}
+              </div>}
               {active && s.domain.type === 'VH' && s.domain.split === undefined && <label className="cs-light-type"><input
                 type="checkbox" checked={hasDsFvReview(s.domain)} disabled={disabled}
                 onChange={e => onDsFvReview(c.chainIndex, s.domainIndex, e.target.checked)} />Review dsFv Kabat VH44 / VL100</label>}

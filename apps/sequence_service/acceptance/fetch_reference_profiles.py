@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 from .build_reference_profiles import (
-    BROAD_REFERENCES, CONSTANT_REFERENCES, EXTENDED_REFERENCES, VHH_REFERENCES, build,
+    BROAD_REFERENCES, CONSTANT_REFERENCES, COVERAGES, DEFAULT_REFERENCES, EXTENDED_REFERENCES, VHH_REFERENCES, build,
 )
 
 WHEEL_URL = ('https://files.pythonhosted.org/packages/1e/50/1345543216a281cab84030a73ee4918b87e7249679926392d8fa44cb9420/'
@@ -34,9 +34,11 @@ def fetch_uniprot(directory, references):
     return directory
 
 
-def fetch_and_build(output, coverage):
+def fetch_and_build(output: Path, coverage: str = 'default') -> None:
     if output.exists():
         raise FileExistsError(output)
+    if coverage not in COVERAGES:
+        raise ValueError('Unsupported reference coverage.')
     with tempfile.TemporaryDirectory(prefix='multiab-references-', dir=output.parent) as folder:
         work = Path(folder)
         wheel = download(WHEEL_URL)
@@ -45,8 +47,8 @@ def fetch_and_build(output, coverage):
         anarci = work / 'ALL.hmm'
         with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
             anarci.write_bytes(archive.read('anarci/dat/HMMs/ALL.hmm'))
-        constant = fetch_uniprot(work / 'constant', CONSTANT_REFERENCES)
-        extended = fetch_uniprot(work / 'extended', EXTENDED_REFERENCES) if coverage != 'original' else None
+        constant = fetch_uniprot(work / 'constant', DEFAULT_REFERENCES if coverage == 'default' else CONSTANT_REFERENCES)
+        extended = fetch_uniprot(work / 'extended', EXTENDED_REFERENCES) if coverage in {'extended', 'broad'} else None
         broad = None
         if coverage == 'broad':
             broad = fetch_uniprot(work / 'broad', BROAD_REFERENCES)
@@ -54,13 +56,13 @@ def fetch_and_build(output, coverage):
                 entry = entity.partition('_')[0]
                 (broad / f'{entry}.fasta').write_bytes(download(f'https://www.rcsb.org/fasta/entry/{entry}/display'))
         model = work / 'model'
-        build(anarci, constant, model, extended, broad)
+        build(anarci, constant, model, extended, broad, coverage=coverage)
         model.rename(output)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='New directory under an existing parent.')
-    parser.add_argument('--coverage', choices=['original', 'extended', 'broad'], default='original')
+    parser.add_argument('--coverage', choices=COVERAGES, default='default', help='Default: κ, λ1 and λ2 CL')
     args = parser.parse_args()
     fetch_and_build(args.output.resolve(), args.coverage)

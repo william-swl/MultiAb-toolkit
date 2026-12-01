@@ -8,7 +8,10 @@ import json
 import re
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
+
+Reference = tuple[str, str, tuple[tuple[str, int, int], ...]]
 
 
 ANARCI_SHA256 = '60051f5a838704eb97fe39488f23894aa335ddadd24ad72b241f6e1cea6829ee'
@@ -26,19 +29,22 @@ CONSTANT_REFERENCES = (
 
 # Match the IgG1 module landmarks at the start of CH2 and CH3. For IgM,
 # use the UniProt CH1–CH4 intervals and leave the secretory tail outside CH4.
+LAMBDA1_REFERENCE = ('P0CG04', 'bd20a21a242db2b85bd3d1e9eb7985db8c6763865253e5695380047d04279dca',
+                     (('CL', 1, 106),))
+LAMBDA2_REFERENCE = ('P0DOY2', 'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88',
+                     (('CL', 1, 106),))
+COVERAGES = ('default', 'original', 'extended', 'broad')
+DEFAULT_REFERENCES = (*CONSTANT_REFERENCES, LAMBDA1_REFERENCE, LAMBDA2_REFERENCE)
 EXTENDED_REFERENCES = (
     ('P01859', 'f54c38491497f5445fc6e49cf190017d90473e81e1e6b461a10faddfb06d2c0c',
      (('CH1', 1, 98), ('CH2', 111, 220), ('CH3', 221, 324))),
     ('P01860', 'ad0c9ea7cd3c7b49cd12037a8fa8143f32344a481a4331c14730625d5041c818',
      (('CH1', 1, 98), ('CH2', 162, 271), ('CH3', 272, 375))),
-    ('P0CG04', 'bd20a21a242db2b85bd3d1e9eb7985db8c6763865253e5695380047d04279dca',
-     (('CL', 1, 106),)),
+    LAMBDA1_REFERENCE,
     ('P01871', '2b13e604d6f174adae12877fe7d7f57d867860a3227319adae3cf359fbb73bd0',
      (('CH1', 1, 105), ('CH2', 106, 217), ('CH3', 218, 323), ('CH4', 324, 452))),
 )
-BROAD_REFERENCES = (
-    ('P0DOY2', 'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88', (('CL', 1, 106),)),
-)
+BROAD_REFERENCES = (LAMBDA2_REFERENCE,)
 VHH_REFERENCES = (
     ('1MEL_1', '56a649a04633f89796f086ac9e45674bfefe0d6f4ab634ee6d7acada364f6096', 1, 133),
     ('3K1K_2', '646dbe655cf1c0fef1ac6b4e92aa6f17d659734c7f0439d65a11caf0f7719de9', 3, 117),
@@ -70,16 +76,27 @@ def run(*args):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True, timeout=60).stdout
 
 
+def reference_inputs(coverage: str, uniprot_dir: Path, extended_dir: Path | None,
+                     broad_dir: Path | None) -> Iterator[tuple[Path, tuple[Reference, ...]]]:
+    if coverage not in COVERAGES:
+        raise ValueError('Unsupported reference coverage.')
+    yield uniprot_dir, DEFAULT_REFERENCES if coverage == 'default' else CONSTANT_REFERENCES
+    if coverage in {'extended', 'broad'}:
+        yield extended_dir or uniprot_dir, EXTENDED_REFERENCES
+    if coverage == 'broad':
+        yield broad_dir or uniprot_dir, BROAD_REFERENCES
+
+
 def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
-          extended_dir: Path | None = None, broad_dir: Path | None = None) -> None:
+          extended_dir: Path | None = None, broad_dir: Path | None = None, *, coverage: str | None = None) -> None:
     if hashlib.sha256(anarci_hmm.read_bytes()).hexdigest() != ANARCI_SHA256:
         raise ValueError('Unexpected SHA-256 for ANARCI ALL.hmm.')
+    # Older direct invocations used the presence of a directory flag as their coverage selector.
+    coverage = coverage or ('broad' if broad_dir is not None else 'extended' if extended_dir is not None else 'default')
     profiles = VARIABLE_PROFILES.copy()
-    references = [(uniprot_dir, accession, digest, regions) for accession, digest, regions in CONSTANT_REFERENCES]
-    if extended_dir is not None:
-        references.extend((extended_dir, accession, digest, regions) for accession, digest, regions in EXTENDED_REFERENCES)
-    if broad_dir is not None:
-        references.extend((broad_dir, accession, digest, regions) for accession, digest, regions in BROAD_REFERENCES)
+    references = [(directory, accession, digest, regions)
+                  for directory, entries in reference_inputs(coverage, uniprot_dir, extended_dir, broad_dir)
+                  for accession, digest, regions in entries]
     blocks = [run('hmmfetch', anarci_hmm, name) for name in profiles]
     eu_references = {}
     with tempfile.TemporaryDirectory(prefix='multiab-reference-build-') as temp:
@@ -92,6 +109,8 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
                 raise ValueError(f'Unexpected reference sequence for {accession}.')
             for kind, first, last in regions:
                 name = f'{accession}_{kind}'
+                if name in profiles:
+                    continue
                 fragment = sequence[first - 1:last]
                 if accession in {'P01857', 'P01859', 'P01860', 'P01861'}:
                     eu_references[name] = fragment
@@ -100,9 +119,9 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
                 # Strip the build timestamp so identical profiles have identical digests.
                 blocks.append(re.sub(r'^DATE[^\n]*\n', '', hmm.read_text(encoding='ascii'), flags=re.M))
                 profiles[name] = kind
-        if broad_dir is not None:
+        if coverage == 'broad':
             alignment = Path(temp) / 'vhh.sto'
-            vhh_alignment(broad_dir, anarci_hmm, fasta, alignment)
+            vhh_alignment(broad_dir or uniprot_dir, anarci_hmm, fasta, alignment)
             name = 'rcsb_camelid_VHH'
             run('hmmbuild', '--cpu', '1', '--seed', '42', '-n', name, hmm, alignment)
             blocks.append(re.sub(r'^DATE[^\n]*\n', '', hmm.read_text(encoding='ascii'), flags=re.M))
@@ -112,20 +131,26 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
         database.write_text(''.join(blocks), encoding='ascii')
         run('hmmpress', database)
         (output / 'profiles.json').write_text(json.dumps(profiles, indent=2) + '\n', encoding='ascii')
-        eu_bundle = dict(hmm_sha256=hashlib.sha256(database.read_bytes()).hexdigest(), references=eu_references)
+        hmm_sha256 = hashlib.sha256(database.read_bytes()).hexdigest()
+        eu_bundle = dict(hmm_sha256=hmm_sha256, references=eu_references)
         (output / 'eu-references.json').write_text(json.dumps(eu_bundle, indent=2) + '\n', encoding='ascii')
+        hmmer = re.search(r'HMMER ([\d.]+)', run('hmmpress', '-h'))
+        manifest = dict(coverage=coverage, hmm_sha256=hmm_sha256, anarci_hmm_sha256=ANARCI_SHA256,
+                        hmmer_version=hmmer[1] if hmmer else None, profiles=list(profiles))
+        (output / 'model-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='ascii')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('anarci_hmm', type=Path, help='Pinned ANARCI ALL.hmm')
-    parser.add_argument('uniprot_dir', type=Path, help='Directory with P01857.json, P01861.json and P01834.json')
+    parser.add_argument('uniprot_dir', type=Path, help='Directory with P01857, P01861, P01834 and (by default) P0CG04 and P0DOY2 JSON')
     parser.add_argument('output', type=Path, help='New directory for the HMM database and profile map')
+    parser.add_argument('--coverage', choices=COVERAGES, help='Default: default (κ, λ1, λ2 CL); directory flags retain their historical selection')
     parser.add_argument('--extended-refs', type=Path, help='Directory with P01859, P01860, P0CG04 and P01871 JSON')
     parser.add_argument('--broad-refs', type=Path, help='Directory with pinned λ2 UniProt JSON and RCSB FASTA files')
     args = parser.parse_args()
     try:
-        build(args.anarci_hmm, args.uniprot_dir, args.output, args.extended_refs, args.broad_refs)
+        build(args.anarci_hmm, args.uniprot_dir, args.output, args.extended_refs, args.broad_refs, coverage=args.coverage)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f'Reference profile build failed: {error}\n')
 

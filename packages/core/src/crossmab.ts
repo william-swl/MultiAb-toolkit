@@ -290,5 +290,5 @@ export function describeCrossMabBond({ arm, crossed, bondPositions }: CrossMabDe
   const ch1Chain = crossed ? arm.shortName : arm.longName;
   const clChain = crossed ? arm.longName : arm.shortName;
   const status = { annotated: 'annotated bond', designed: 'proposed bond', removed: 'bond removed from this design', unknown: 'bond evidence unknown' }[arm.bond];
-  return `${ch1Chain} Cys${bondPositions.ch1}${arm.eu === undefined ? '' : ` (EU Cys${arm.eu})`} ↔ ${clChain} Cys${bondPositions.cl} · ${status} · ${arm.source}`;
+  return `${ch1Chain} Cys${bondPositions.ch1} ↔ ${clChain} Cys${bondPositions.cl} · ${status} · ${arm.source}${arm.eu === undefined ? '' : ` (source notation: EU Cys${arm.eu})`}`;
 }

@@ -1,6 +1,8 @@
 import { parseAbml } from './abml-parser.js';
 import { validateAbml } from './abml-validation.js';
-import { serializeAbml } from './abml-serializer.js';
+import { serializePortableAbml } from './abml-serializer.js';
+import { assembleChains } from './chain-sequences.js';
+import type { DomainAnnotationBinding } from './domain-annotations.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
 import { formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
@@ -91,7 +93,8 @@ export function batchInputs(table: BatchTable, mapping: BatchMapping): BatchInpu
   });
 }
 
-export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions): BatchResult {
+export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions,
+  boundNumbering?: ReadonlyMap<number, DomainAnnotationBinding>): BatchResult {
   try {
     if (!input.source.trim()) return { ...input, status: 'error', messages: ['AbML is empty.'] };
     const { molecule, diagnostics } = parseAbml(input.source);
@@ -102,8 +105,8 @@ export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions
     const hasSequenceEvidence = molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
       domains.some(({ commentGroups }) => commentGroups.flat().some(({ key, value }) =>
         key === 'NOTE' && /^@MultiAb:(?:subclass=|lightType=|variableFamily=|kihDisulfide=|dsFv=)/.test(value.trim()))));
-    if (hasSequenceEvidence) messages.push(...reviewAntibodyEngineering(molecule, options?.annotations).map(formatEngineeringReview));
-    return { ...input, status, messages, normalized: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
+    if (hasSequenceEvidence) messages.push(...reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, boundNumbering)).map(formatEngineeringReview));
+    return { ...input, status, messages, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
   } catch (error) {
     return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };
   }

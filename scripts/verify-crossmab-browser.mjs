@@ -13,6 +13,7 @@ const sequences = new Map(truth.split(/\r?\n/).filter((line) => line.startsWith(
 const names = ['VEGF-LC', 'ANG2-LC', 'VEGF-HC', 'ANG2-HC'];
 assert.equal(sequences.size, names.length);
 const fasta = names.map((name, index) => `>Reference ${index + 1}\n${sequences.get(name)}`).join('\n');
+const bondWithSource = /Reference 2 Cys213 ↔ Reference 4 Cys236 · [^<"]+ \(source notation: EU Cys220\)/;
 
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const q = JSON.stringify;
@@ -65,7 +66,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     return image?.naturalWidth > 0 && { svg: decodeURIComponent(image.src.split(',')[1]) };
   })()`), 'reference annotation preview').then(({ svg, error }) => {
     assert.ok(svg, error);
-    assert.match(svg, /Reference 2 Cys213 \(EU Cys220\) ↔ Reference 4 Cys236/);
+    assert.match(svg, bondWithSource);
   });
   await click('Load into Editor');
   const original = await source();
@@ -124,7 +125,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const saved = (await download('multiab.svg')).toString('utf8');
   assert.match(saved, /MultiAb project/);
   assert.match(saved, /&quot;bond&quot;:&quot;designed&quot;/);
-  assert.match(saved, /Reference 2 Cys213 \(EU Cys220\) ↔ Reference 4 Cys236/);
+  assert.match(saved, bondWithSource);
 
   await click('Batch');
   await upload('.batch-main input[aria-label="Table file"]', 'ID,AbML\r\nCrossMab,VHH\r\n', 'crossmab.csv');

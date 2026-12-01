@@ -15,7 +15,6 @@
       },
       "apps/sequence_service/acceptance/fetch_reference_profiles.py": {
         "def download(url):": 1,
-        "def fetch_and_build(output, coverage):": 2,
         "def fetch_uniprot(directory, references):": 2
       },
       "apps/sequence_service/benchmark.py": {
@@ -31,7 +30,6 @@
       "apps/sequence_service/eu_numbering.py": {
         "def alignment_evidence(reference, query):": 2,
         "def alignment_positions(reference, query):": 2,
-        "def annotate_eu(sequence, hit, raw_hits, references, previous=None):": 5,
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 6,
         "def eu_positions(accession, kind, length):": 3,
         "def fc_role(annotation):": 1,
@@ -90,13 +88,11 @@
       },
       "apps/sequence_service/acceptance/fetch_reference_profiles.py": {
         "def download(url):": 1,
-        "def fetch_and_build(output, coverage):": 1,
         "def fetch_uniprot(directory, references):": 1
       },
       "apps/sequence_service/api.py": {
         "def local_scanner():": 1,
-        "def readiness():": 1,
-        "def run_annotation(request: AnnotationRequest):": 1
+        "def readiness():": 1
       },
       "apps/sequence_service/benchmark.py": {
         "def constant_junction_projection(sequence, domains, references):": 1,
@@ -111,7 +107,6 @@
       "apps/sequence_service/eu_numbering.py": {
         "def alignment_evidence(reference, query):": 1,
         "def alignment_positions(reference, query):": 1,
-        "def annotate_eu(sequence, hit, raw_hits, references, previous=None):": 1,
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 1,
         "def eu_positions(accession, kind, length):": 1,
         "def fc_role(annotation):": 1,

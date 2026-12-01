@@ -8,13 +8,13 @@
 
 服务使用 `apps/sequence_service/requirements.txt` 中的 FastAPI 和 Uvicorn，并要求本机有 HMMER 和预先用 `hmmpress` 处理的域模型库。`MULTIAB_HMM_DATABASE` 指向模型库，`MULTIAB_HMM_PROFILES` 指向 HMM 名称到 AbML 域类型的 JSON 对照表。仓库不打包模型权重、私有序列或公开参考数据副本。可用 `MULTIAB_HMMSCAN` 指定可执行程序，`MULTIAB_WEB_ORIGINS` 限制浏览器来源。`GET /healthz` 检查执行文件和已压制索引文件，失败返回 503。扫描失败的日志记录操作和异常类型。注释请求体最多 2,004,096 字节，每进程最多并行两次扫描。服务繁忙时返回 503 和 `Retry-After`，单次请求的初扫和补扫共用 60 秒预算。
 
-若配置的域映射仍含退役 TCR 域，`GET /healthz` 和 `POST /v1/annotate` 会返回 503 并提示重建。安装 HMMER 后，在项目根目录执行以下命令，将输出路径设为已有父目录下的新目录。
+若配置的域映射仍含退役 TCR 域，`GET /healthz` 和 `POST /v1/annotate` 会返回 503 并提示重建。将 HMMER 3.4 放在 `PATH` 中，在项目根目录执行以下命令，将输出路径设为已有父目录下的新目录。
 
 ```bash
-python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/antibody-models" --coverage broad
+python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/antibody-models"
 ```
 
-将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和已启用的 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。数据库的已压制索引和 EU 参考与该次构建配套。
+默认库包含 κ（P01834）、λ1（P0CG04）和 λ2（P0DOY2）三种 CL 模型。`--coverage original` 可重建旧默认库，`extended` 和 `broad` 可重建对应的历史扩展库。`model-manifest.json` 记录覆盖档、模型名称及数据库摘要。将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。已压制索引和 EU 参考与该次构建配套。
 
 从项目根目录运行（假定环境已安装要求中的依赖）：
 
@@ -44,14 +44,26 @@ API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链�
 
 替换以 `reference` 指定的参考为准。默认配套 EU 包中的固定 P01857 模块可在不增加或替换 HMM 的情况下识别与 IgG1 REM 兼容的序列。要求高置信且相邻的 IgG1 CH2–CH3，CH3 有足量定位残基并支持 EU E356/M358。库中其他 IgG 亚类的 CH3 若有实质竞争则不标 REM。若紧邻上游有 CH1（可隔一个 H），还必须支持 EU R214。支持时 API 以 `Y14737`（`IGHG1*03`）报告参考，同时保留 HMM 模型名与域边界，AbML 将 REM 写成域级参考声明。天然差异不再计为参考相对替换。缺失、单个位点或冲突不触发 REM 选择，且不推断样本基因型。
 
-可变域 HMM 命中不提供 Kabat 或 IMGT 编号。导入后可在 Sequences 手工声明已知位点；见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
-
 近似参考并列时返回 `alternate_reference`，替换仍供复核，自动预设暂缓。已有明确位点规则覆盖 YTE、LS、LALA、LALAPG、RF、KIH-knob、KIH-hole、N297A 和 N297G。签名完整匹配时，AbML 输出对应符号、适用的 `MOD` 与编辑器可识别的 `NOTE`。同一域命中 LALAPG 时省去其子集 LALA 的重复标记。浏览器的注释备注也显示相对参考的替换。通用电荷预设仍由用户选择。
 
 已在现有专利样本上核对纳武利尤单抗、帕博利珠单抗的 `S228P`，以及法瑞西单抗双重链的 LALAPG 和各自的 KIH 预设。启用编号后，域顺序回归维持 **7/7** 和 **8/9**。七个分子的序列保留与严格 AbML 往返通过。这个样本范围只支持针对上述已知位点的检查。[纳武利尤单抗文献](https://pubmed.ncbi.nlm.nih.gov/38925680/) · [帕博利珠单抗结构文献](https://pubmed.ncbi.nlm.nih.gov/26595420/) · [VEGF/ANG-2 双抗专利](https://patents.google.com/patent/EP2992012B1/en)
 
 ```bash
 python3 -m unittest apps.sequence_service.test_eu_numbering apps.sequence_service.test_recognize -v
+```
+
+## 域编号与刷新
+
+在 POSIX 环境安装 `requirements.txt` 中固定的 ANARCI，并让工作进程能通过 `PATH` 找到 HMMER 3.4 的 `hmmscan`。`MULTIAB_HMMSCAN` 只为结构域识别指定程序路径。服务对最终 VH、VL 和 VHH ASEQ 尝试生成 Kabat 和 IMGT，并保留插入码、工具版本和未编号的残基数。
+
+全链响应在 `molecules[].domain_annotations` 返回各域的证据。每份 EU、Kabat 或 IMGT 映射都带有该域的 ASEQ 摘要。残基以一基 `domain_position` 记录。全链 EU 映射可附原始输入的 `chain_position`。依赖其他域的 EU 映射同时记录对应域 ID 和摘要。编号失败在该域的 `unavailable` 中说明，其他域仍可返回证据。
+
+刷新使用同一 `POST /v1/annotate`，请求传 `format: "domain"`、`domain_id`、`domain_type` 和 `aseq`。需要链上下文时，`context.domains` 按物理链顺序提供各域的相同三项字段，含当前域一次。服务在 `domain_annotation` 返回新证据。项目 SVG 保存证据供离线恢复。[编号使用说明](antibody-engineering-qa.md#如何使用工程提示)
+
+将 `MULTIAB_NUMBERING_TEST_MODELS` 指向新建的默认库，并用 `PYTHON_BIN` 选中已安装固定依赖的 Python，即可运行发布库回归。
+
+```bash
+MULTIAB_NUMBERING_TEST_MODELS="$workdir/antibody-models" PYTHON_BIN=.venv/bin/python sh scripts/test-sequence-service.sh -v
 ```
 
 ## Mock 验收

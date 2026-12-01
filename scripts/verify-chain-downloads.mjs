@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -132,14 +133,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
   const review = 'details:has(summary)';
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
-  await wait(`!!${engineering}`);
-  await evaluate(`${engineering}.querySelector('summary').click()`);
-  await wait(`${engineering}.open && ${engineering}.textContent.includes('YTE, EU M252Y/S254T/T256E')`);
-  assert.match(await evaluate(`${engineering}.textContent`), /IgG4 hinge.*EU P228/);
+  assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
+  assert.doesNotMatch(await evaluate(`${engineering}?.textContent ?? ''`), /IGG4-HINGE|FCRN-DESIGN|FC-K447/);
   const deletion = '[aria-label="K447del on selected chain"]';
   await wait(`!document.querySelector('${deletion}').disabled`);
   await evaluate(`document.querySelector('${deletion}').click()`);
-  await wait(`document.querySelector('.cs-mutation-notes:last-of-type') && [...document.querySelectorAll('.cs-mutation-notes')].some(node => node.textContent.includes('K447del (EU'))`);
+  const terminalDeletion = 'Domain deletion of K (CH3(3) residue 107; residue deleted; engineered; K447del)';
+  await wait(`[...document.querySelectorAll('.cs-mutation-notes')].some(node => node.textContent.includes(${JSON.stringify(terminalDeletion)}))`);
   await click('Download FASTA');
   await until(async () => (await readdir(directory)).includes('multiab-chains.fasta'), 'FASTA without terminal lysine');
   const afterDeletion = (await readFile(join(directory, 'multiab-chains.fasta'), 'utf8')).trim().split('\n').slice(1).join('');
@@ -147,10 +147,17 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(afterDeletion, beforeDeletion.slice(0, -1));
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
-  const edited = pdfText(join(directory, 'multiab-chains.pdf'));
-  assert.match(edited, /\[FCRN-DESIGN\] Chain 1 YTE, EU M252Y\/S254T\/T256E/);
-  assert.match(edited, /\[FC-K447\] Chain 1\. The terminal EU K447 deletion is a recorded sequence edit/);
-  for (const label of ['K447del (EU; Other residue edit', 'S228P (EU; Disulfide', 'M252Y (EU; FcRn', 'S254T (EU; FcRn', 'T256E (EU; FcRn', 'N297A (EU; Effector function', 'T366W (EU; Other residue edit']) assert.ok(edited.includes(label), label);
+  const edited = pdfText(join(directory, 'multiab-chains.pdf')).replace(/\s+/g, ' ');
+  assert.doesNotMatch(edited, /EU numbering|\[(?:IGG4-HINGE|FCRN-DESIGN|FC-K447)\]|\b[STMNK]\d+(?:[A-Z]|del) \(EU;/);
+  for (const label of [
+    terminalDeletion,
+    'Domain substitution S to P (H(1) residue 10; chain position 10; engineered; S228P)',
+    'Domain substitution M to Y (CH2(2) residue 21; chain position 34; engineered; YTE)',
+    'Domain substitution S to T (CH2(2) residue 23; chain position 36; engineered; YTE)',
+    'Domain substitution T to E (CH2(2) residue 25; chain position 38; engineered; YTE)',
+    'Domain substitution N to A (CH2(2) residue 66; chain position 79; engineered; N297A)',
+    'Domain substitution T to W (CH3(3) residue 26; chain position 148; engineered; KIH-knob)',
+  ]) assert.ok(edited.includes(label), label);
   await unlink(join(directory, 'multiab-chains.fasta'));
   await unlink(join(directory, 'multiab-chains.pdf'));
   await input('[aria-label="AbML source"]', 'VHH(1)|VHH(2)|VHH(3)|VHH(4)|VHH(5)\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;\nASEQ(3)=ACDE;\nASEQ(4)=ACDF;');
@@ -190,42 +197,135 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('All chains');
   await wait(`document.querySelectorAll('.cs-chain').length === 5`);
   await request('Emulation.clearDeviceMetricsOverride');
-  await input('[aria-label="AbML source"]', 'X(3)-VH(1:2)|VL(2:1)\nASEQ(3)=GG;ASEQ(1)=CG;ASEQ(2)=AC;');
-  const numbering = async (domain, source, rows, invalidRows) => {
-    await click(domain);
-    await evaluate(`document.querySelector('details:has([aria-describedby="variable-numbering-row-format"]) > summary').click()`);
-    await input('.cs-replacement input', source);
-    const field = '[aria-describedby="variable-numbering-row-format"]';
-    if (invalidRows) {
-      await input(field, invalidRows);
-      await click('Apply numbering');
-      await wait(`document.querySelector('.cs-replacement [role=alert]')?.textContent.includes('residue mismatch')`);
-      assert.equal(await evaluate("document.querySelector('.cs-numbering')"), null);
-    }
-    await input(field, rows);
-    await click('Apply numbering');
-    await wait(`[...document.querySelectorAll('.cs-numbering')].some(d => d.textContent.includes(${JSON.stringify(source)}))`);
-  };
+  const numberedAbml = 'X(3)-VH(1:2)|VL(2:1)\nASEQ(3)=GG;\nASEQ(1)=CG;\nASEQ(2)=AC;';
+  const legacyNote = '[NOTE:@MultiAb:variableNumbering=v1:Kabat:Legacy:CG:1 44 C,2 44A G]';
+  const sourceField = '[aria-label="AbML source"]';
+  const row = label => `document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)})?.closest('.cs-domain')`;
   const vh = 'Select VH(1) in chain 1';
-  await numbering(vh, 'Reference VH', '1 44 C G\n2 44A G', '1 44 A');
-  await numbering('Select VL(2) in chain 2', 'Reference VL', '2 100 C Q');
+  const heavy = row(vh);
+  const light = row('Select VL(2) in chain 2');
+  const status = expression => `${expression}?.querySelector('.cs-numbering-actions')?.dataset.status`;
+  const evidence = (domain_id, domain_type, aseq, scheme, unnumbered, sites) => ({
+    domain_id, domain_type,
+    variable_numbering: [{
+      scheme, source: 'ANARCI', source_version: 'fixture', aseq_sha256: createHash('sha256').update(aseq).digest('hex'), unnumbered,
+      residues: sites.map(([domain_position, position, insertion, observed]) => ({ domain_position, position, insertion, observed })),
+    }],
+  });
+  const originalHeavy = evidence(1, 'VH', 'CG', 'Kabat', 0, [[1, 44, '', 'C'], [2, 44, 'A', 'G']]);
+  originalHeavy.variable_numbering.push(...evidence(1, 'VH', 'CG', 'IMGT', 0, [[1, 47, '', 'C'], [2, 48, '', 'G']]).variable_numbering);
+  const originalLight = evidence(2, 'VL', 'AC', 'Kabat', 1, [[2, 100, '', 'C']]);
+  const refreshedHeavy = evidence(1, 'VH', 'CA', 'Kabat', 0, [[1, 44, '', 'C'], [2, 44, 'A', 'A']]);
+  const annotationUrl = 'http://127.0.0.1:8000/v1/annotate';
+  const fixtureMolecule = { id: 'Numbering fixture', abml: numberedAbml, pending: [], specificity_note: '', domain_annotations: [originalHeavy, originalLight] };
+  await evaluate(`(() => {
+    const originalFetch = window.fetch;
+    const mock = window.numberingService = { requests: [], offline: false, hold: false };
+    mock.restore = () => { window.fetch = originalFetch; };
+    window.fetch = async (url, options) => {
+      if (String(url) !== ${JSON.stringify(annotationUrl)}) return originalFetch(url, options);
+      const body = JSON.parse(options.body);
+      mock.requests.push({ method: options.method, body });
+      if (mock.offline) throw new TypeError('Numbering service is offline');
+      if (body.format === 'fasta') return Response.json({ molecules: [${JSON.stringify(fixtureMolecule)}] });
+      if (mock.hold) {
+        mock.signal = options.signal;
+        await new Promise(resolve => { mock.release = resolve; });
+      }
+      return Response.json({ domain_annotation: ${JSON.stringify(refreshedHeavy)} });
+    };
+  })()`);
+  const requests = () => evaluate('window.numberingService.requests');
+  await input(sourceField, numberedAbml.replace('VH(1:2)', `VH(1:2)${legacyNote}`));
+  await wait(`${heavy}.querySelector('.cs-warning')?.textContent.includes('legacy manual numbering note')`);
+  assert.equal(await evaluate(status(heavy)), 'not-annotated');
+  assert.equal(await evaluate(status(light)), 'not-annotated');
+  assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
+  assert.deepEqual(await requests(), []);
+
+  await click('Start from sequences');
+  await input('dialog input[type=url]', annotationUrl);
+  await input('dialog [aria-label="Chain 1 sequence"]', 'GGCG');
+  await click('Add chain');
+  await input('dialog [aria-label="Chain 2 sequence"]', 'AC');
+  await click('Annotate sequences');
+  await click('Load into Editor');
+  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  const importRequest = { method: 'POST', body: { format: 'fasta', text: '>Chain 1\nGGCG\n>Chain 2\nAC' } };
+  assert.deepEqual(await requests(), [importRequest]);
+  assert.match(await evaluate(`${heavy}.textContent`), /IMGT numbering \(ANARCI fixture\)/);
+  assert.match(await evaluate(`${heavy}.textContent`), /44A G, domain residue 2, chain residue 4/);
+  assert.match(await evaluate(`${light}.textContent`), /100 C, domain residue 2, chain residue 2/);
+
+  const numberedLabels = () => evaluate(`[${heavy}, ${light}].map(row => [...row.querySelectorAll('.cs-numbering')].map(details => details.textContent))`);
+  const originalLabels = await numberedLabels();
+  await input(sourceField, numberedAbml.replace('VH(1:2)|VL(2:1)', 'VH(1)[NOTE:Review]|VL(2)'));
+  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  assert.deepEqual(await numberedLabels(), originalLabels);
+  await click('Undo');
+  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+
+  const moveDomain = async node => {
+    const location = () => evaluate(`(() => {
+      const rect = document.querySelector('.diagram [data-node="${node}"] [data-glyph]').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    const point = await location();
+    const moved = { x: point.x + 28, y: point.y + 12 };
+    await request('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+    await request('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, ...moved });
+    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...moved });
+    await until(async () => Math.abs((await location()).x - point.x) > 10, `moved ${node}`);
+  };
+  await click('Fit');
+  await moveDomain('c0d1');
+  assert.deepEqual(await numberedLabels(), originalLabels);
+  assert.deepEqual(await requests(), [importRequest]);
+
   await click(vh);
   await wait(`!!document.querySelector('.cs-detail input[type=checkbox]')`);
   await evaluate(`document.querySelector('.cs-detail input[type=checkbox]').click()`);
-  await wait(`${engineering}.textContent.includes('Both specified cysteines are present. Connectivity is unconfirmed.')`);
-  assert.ok(await evaluate(`document.querySelector('.cs-numbering').textContent.includes('44A G, domain residue 2, chain residue 4')`));
-  await input('.cs-domain[data-selected=true] textarea:not([aria-describedby])', 'CA');
-  await click('Apply ASEQ');
-  await wait(`document.querySelector('.cs-warning')?.textContent.includes('different ASEQ')`);
+  const reviewVerified = `${engineering}?.textContent.includes('Both specified cysteines are present. Connectivity is unconfirmed.')`;
+  await wait(reviewVerified);
+  assert.deepEqual(await requests(), [importRequest]);
+  const replaceHeavy = async value => {
+    await input('.cs-domain[data-selected=true] .cs-replacement textarea', value);
+    await click('Apply ASEQ');
+    await wait(`${status(heavy)} === 'stale' && ${status(light)} === 'valid'`);
+    assert.equal(await evaluate(`${heavy}.querySelectorAll('.cs-numbering').length`), 0);
+    assert.match(await evaluate(`${light}.textContent`), /100 C, domain residue 2, chain residue 2/);
+  };
+  await replaceHeavy('CA');
+  await wait(`${engineering}?.textContent.includes('The specified cysteine pair is not verified.')`);
+  assert.deepEqual(await requests(), [importRequest]);
+  await evaluate('window.numberingService.hold = true');
+  await click('Re-annotate');
+  await wait('!!window.numberingService.release');
+  const refreshRequest = { method: 'POST', body: { format: 'domain', domain_id: 1, domain_type: 'VH', aseq: 'CA' } };
+  assert.deepEqual(await requests(), [importRequest, refreshRequest]);
+  await replaceHeavy('CC');
+  assert.equal(await evaluate('window.numberingService.signal.aborted'), true);
+  await evaluate("window.numberingService.hold = false; window.numberingService.release()");
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`), /ASEQ\(1\)=CC;/);
   await click('Undo');
-  await wait(`!document.querySelector('.cs-warning') && ${engineering}.textContent.includes('Both specified cysteines are present')`);
+  await wait(`${status(heavy)} === 'stale' && ${status(light)} === 'valid'`);
+  await click('Re-annotate');
+  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  assert.match(await evaluate(`${heavy}.textContent`), /44A A, domain residue 2, chain residue 4/);
+  await wait(reviewVerified);
+  assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
+  await click('Undo');
+  await wait(`${status(heavy)} === 'stale' && ${status(light)} === 'valid'`);
+  await click('Undo');
+  await wait(`${status(heavy)} === 'valid' && ${reviewVerified}`);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
   await click('Download PDF');
   await click('Download FASTA');
   for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `numbered ${ext} download`);
   const numberingPdf = pdfText(join(directory, 'multiab-chains.pdf'));
-  assert.match(numberingPdf, /Kabat numbering \(Reference VH\)/);
+  assert.match(numberingPdf, /Kabat numbering \(ANARCI fixture\)/);
+  assert.match(numberingPdf, /IMGT numbering \(ANARCI fixture\)/);
   assert.match(numberingPdf, /44A G, domain residue 2, chain residue 4/);
   assert.match(numberingPdf, /\[DSFV-SITES\]/);
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
@@ -233,16 +333,33 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const projectPath = join(directory, 'multiab.svg');
   await until(async () => (await readdir(directory)).includes('multiab.svg'), 'numbered project SVG');
   const project = await readFile(projectPath, 'utf8');
-  assert.match(project, /@MultiAb:variableNumbering=v1:Kabat:/);
+  const metadata = markup => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(markup)}, 'image/svg+xml').querySelector('metadata').textContent)`);
+  const saved = await metadata(project);
+  assert.equal(saved.format, 'MultiAb project');
+  assert.equal(saved.version, 2);
+  assert.match(saved.abml, /ASEQ\(1\)=CG;/);
+  assert.deepEqual(saved.annotations, { domains: [originalHeavy, originalLight] });
+  assert.doesNotMatch(saved.abml, /@MultiAb:variableNumbering|aseq_sha256|ANARCI/);
   assert.doesNotMatch(project, /<line [^>]*><title>.*disulfide bond/);
-  await input('[aria-label="AbML source"]', 'VHH');
+  await input(sourceField, 'VHH');
+  await wait(`!document.querySelector('.cs-numbering')`);
   await evaluate(`(() => {
+    window.numberingService.offline = true;
     const files = new DataTransfer();
     files.items.add(new File([${JSON.stringify(project)}], 'numbered.svg', { type: 'image/svg+xml' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
-  await wait(`document.querySelector('.cs-numbering')?.textContent.includes('44A G, domain residue 2, chain residue 4')`);
-  await wait(`${engineering}.textContent.includes('Both specified cysteines are present')`);
+  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  await wait(reviewVerified);
+  assert.match(await evaluate(`${heavy}.textContent`), /44A G, domain residue 2, chain residue 4/);
+  assert.match(await evaluate(`${heavy}.textContent`), /Kabat numbering \(ANARCI fixture\)/);
+  assert.match(await evaluate(`${light}.textContent`), /100 C, domain residue 2, chain residue 2/);
+  await unlink(projectPath);
+  await click('Export SVG');
+  const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened SVG export');
+  assert.deepEqual(await metadata(reopenedProject), saved);
+  assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
+  await evaluate('window.numberingService.restore()');
 
   // A display-only fixture long enough to span both full-length and domain pages.
   await unlink(join(directory, 'multiab-chains.pdf'));

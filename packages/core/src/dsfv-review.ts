@@ -49,9 +49,7 @@ function checkSite({ segment, chain }: Site, position: number): { label: string;
   const label = `Chain ${chain} ${type} Kabat ${position}`;
   if (!site || !map) return { label: `${label}: no valid exact-site declaration.`, cysteine: false };
   const location = site.chainPosition === null ? 'chain position unresolved' : `chain residue ${site.chainPosition}`;
-  const original = site.original === undefined ? 'original residue not declared'
-    : site.original === 'C' ? 'original residue declared as C; no Cys substitution shown' : `original ${site.original} declared`;
-  return { label: `${label}: ${site.observed} (domain residue ${site.domainPosition}, ${location}; ${original}; source: ${map.source}).`,
+  return { label: `${label}: ${site.observed} (domain residue ${site.domainPosition}, ${location}; original residue not declared; source: ${map.source}).`,
     cysteine: site.observed === 'C' };
 }
 

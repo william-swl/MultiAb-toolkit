@@ -1,0 +1,176 @@
+"""ANARCI adapter, run in a bounded subprocess with its own HMMER children."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import suppress
+from hashlib import sha256
+from importlib import import_module, metadata
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+ANARCI_VERSION = '2026.2.13.2'
+ANARCI_MODEL_SHA256 = '60051f5a838704eb97fe39488f23894aa335ddadd24ad72b241f6e1cea6829ee'
+HMMER_VERSION = '3.4'
+SCHEMES = ('Kabat', 'IMGT')
+VARIABLE_TYPES = frozenset(('VH', 'VL', 'VHH'))
+NUMBERING_SECONDS = 30
+BATCH_SIZE = 24
+RUNTIME_ERROR = 'ANARCI numbering runtime failed.'
+TIMEOUT = 'ANARCI numbering timed out.'
+
+
+def unavailable_maps(reason: str) -> dict:
+    return {'unavailable': [f'{scheme} unavailable: {reason}' for scheme in SCHEMES]}
+
+
+def number_variable_domains(queries: list[tuple[str, str]]) -> list[dict]:
+    """Number distinct (domain type, ASEQ) queries; preserve completed domains on timeout."""
+    if not queries:
+        return []
+    if os.name != 'posix':
+        # Killing the worker must also stop any hmmscan child on timeout.
+        return [unavailable_maps('ANARCI requires a POSIX runtime.') for _ in queries]
+    unique = list(dict.fromkeys(queries))
+    try:
+        with tempfile.TemporaryDirectory(prefix='multiab-anarci-') as folder:
+            work = Path(folder).resolve()
+            input_path, output_path = work / 'input.json', work / 'output.jsonl'
+            input_path.write_text(json.dumps(unique), encoding='ascii')
+            reason = _run_worker(input_path, output_path)
+            completed = _read_completed(output_path)
+    except (OSError, ValueError):
+        return [unavailable_maps(RUNTIME_ERROR) for _ in queries]
+    results = {query: completed.get(index, unavailable_maps(reason)) for index, query in enumerate(unique)}
+    return [results[query] for query in queries]
+
+
+def _run_worker(input_path: Path, output_path: Path) -> str:
+    with subprocess.Popen(
+        [sys.executable, '-I', str(Path(__file__).resolve()), str(input_path), str(output_path)],
+        cwd=input_path.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, 'TMPDIR': str(input_path.parent), 'HMMER_NCPU': '1'},
+        start_new_session=True,
+    ) as process:
+        try:
+            process.wait(timeout=NUMBERING_SECONDS)
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            return TIMEOUT
+    return RUNTIME_ERROR
+
+
+def _read_completed(output_path: Path) -> dict[int, dict]:
+    completed = {}
+    if output_path.is_file():
+        with output_path.open(encoding='ascii') as lines:
+            for line in lines:
+                # A killed worker may leave a partial final line.
+                if not line.endswith('\n'):
+                    break
+                index, result = json.loads(line)
+                completed[index] = result
+    return completed
+
+
+def _load_runtime() -> ModuleType:
+    if metadata.version('anarci') != ANARCI_VERSION:
+        raise ValueError('Unexpected ANARCI version.')
+    engine = import_module('anarci.anarci')
+    database = Path(engine.HMM_path) / 'ALL.hmm'
+    if sha256(database.read_bytes()).hexdigest() != ANARCI_MODEL_SHA256:
+        raise ValueError('Unexpected ANARCI HMM model.')
+    help_text = subprocess.check_output(['hmmscan', '-h'], text=True, stderr=subprocess.DEVNULL, timeout=3)
+    if not re.search(rf'^# HMMER {re.escape(HMMER_VERSION)} \(', help_text, re.MULTILINE):
+        raise ValueError('Unexpected hmmscan version.')
+    return engine
+
+
+def _numbering_map(sequence: str, scheme: str, numbered: tuple[Any, int, int]) -> dict:
+    sites, start, end = numbered  # ANARCI reports zero-based, inclusive start and end.
+    covered = [(position, insertion.strip(), residue) for (position, insertion), residue in sites if residue != '-']
+    if not covered:
+        raise ValueError('The aligned domain cannot be represented in this scheme.')
+    if (not 0 <= start <= end < len(sequence) or end - start + 1 != len(covered)
+            or ''.join(residue for _, _, residue in covered) != sequence[start:end + 1]
+            or len({(position, insertion) for position, insertion, _ in covered}) != len(covered)
+            or any(position < 1 or not re.fullmatch('[A-Z]*', insertion) for position, insertion, _ in covered)):
+        raise ValueError('ANARCI output does not match the submitted ASEQ span.')
+    return dict(scheme=scheme, source='ANARCI', source_version=ANARCI_VERSION,
+                aseq_sha256=sha256(sequence.encode('ascii')).hexdigest(), unnumbered=len(sequence) - len(covered),
+                residues=[dict(domain_position=index, position=position, insertion=insertion, observed=residue)
+                          for index, (position, insertion, residue) in enumerate(covered, start + 1)])
+
+
+def _number_one(engine: ModuleType, item: tuple[str, str], kind: str, alignment: tuple) -> dict:
+    _, vectors, details = alignment
+    if not vectors:
+        return unavailable_maps('ANARCI found no variable-domain hit.')
+    allow = {'K', 'L'} if kind == 'VL' else {'H'}
+    if len(vectors) != 1:
+        return unavailable_maps('ANARCI found multiple hits in the submitted ASEQ.')
+    if details[0]['chain_type'] not in allow:
+        return unavailable_maps('ANARCI hit does not match the submitted domain type.')
+    alignments = [alignment]
+    engine.check_for_j([item], alignments, 'imgt')
+    maps, unavailable = [], []
+    for scheme in SCHEMES:
+        try:
+            numbered, _, _ = engine.number_sequences_from_alignment([item], alignments, scheme.lower(), allow=allow)
+            maps.append(_numbering_map(item[1], scheme, numbered[0][0]))
+        except ValueError as error:
+            unavailable.append(f'{scheme} unavailable: {error}')
+        except Exception:
+            unavailable.append(f'{scheme} unavailable: {RUNTIME_ERROR}')
+    return {**({'variable_numbering': maps} if maps else {}), **({'unavailable': unavailable} if unavailable else {})}
+
+
+def _try_number(engine: ModuleType, item: tuple[str, str], kind: str, alignment: tuple) -> dict:
+    try:
+        return _number_one(engine, item, kind, alignment)
+    except Exception:
+        return unavailable_maps(RUNTIME_ERROR)
+
+
+def _batch_results(engine: ModuleType, queries: list[tuple[str, str]], offset: int) -> Iterator[dict]:
+    items = [(f'domain{index}', sequence) for index, (_, sequence) in enumerate(queries, offset)]
+    try:
+        alignments = engine.run_hmmer(items, ncpu=1)
+        if len(alignments) != len(queries):
+            raise ValueError('ANARCI returned the wrong number of alignments.')
+    except Exception:
+        # If a query triggered a parser failure, recover other queries from the same batch.
+        if len(queries) == 1:
+            yield unavailable_maps(RUNTIME_ERROR)
+        else:
+            midpoint = len(queries) // 2
+            yield from _batch_results(engine, queries[:midpoint], offset)
+            yield from _batch_results(engine, queries[midpoint:], offset + midpoint)
+        return
+    for (kind, _), item, alignment in zip(queries, items, alignments):
+        yield _try_number(engine, item, kind, alignment)
+
+
+def _main(input_path: Path, output_path: Path) -> None:
+    engine = _load_runtime()
+    queries = json.loads(input_path.read_text(encoding='ascii'))
+    with output_path.open('w', encoding='ascii') as output:
+        for offset in range(0, len(queries), BATCH_SIZE):
+            results = _batch_results(engine, queries[offset:offset + BATCH_SIZE], offset)
+            for index, result in enumerate(results, offset):
+                output.write(json.dumps([index, result]) + '\n')
+                output.flush()
+
+
+if __name__ == '__main__':
+    _main(Path(sys.argv[1]), Path(sys.argv[2]))

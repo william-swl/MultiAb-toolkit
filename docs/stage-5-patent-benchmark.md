@@ -235,7 +235,7 @@ python3 -m apps.sequence_service.acceptance.fetch_reference_profiles --coverage 
 
 ```bash
 workdir=$(mktemp -d)
-python3 -I apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hmm" "$uniprot_dir" "$workdir/models"
+python3 -I apps/sequence_service/acceptance/build_reference_profiles.py "$anarci_hmm" "$uniprot_dir" "$workdir/models" --coverage original
 ```
 
 ```bash

@@ -1,10 +1,11 @@
 import { projectJunction } from './junction-annotations.js';
-import { hasUnambiguousReferenceCoordinates, inspectFcSequence, type FcResidueChange } from './fc-sequence.js';
+import { inspectFcSequence, inspectSuppliedFcOwnership, type FcCategory, type FcResidueChange } from './fc-sequence.js';
+import { numberableDomain } from './domain-annotations.js';
+import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, subclassKey } from './sequence-metadata.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { FRAMEWORK_REFERENCES, HEAVY_REFERENCES, LIGHT_REFERENCES, referenceEuPosition } from './sequence-references.js';
+import { FRAMEWORK_REFERENCES, HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
 import type { SequenceReference, SequenceRegion } from './sequence-references.js';
-import { inspectVariableNumbering } from './variable-numbering.js';
 import type { VariableNumbering } from './variable-numbering.js';
 export { getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './sequence-metadata.js';
 export type { HumanSubclass, HumanLightType, SequenceRegion } from './sequence-references.js';
@@ -20,10 +21,12 @@ export interface ChainEuAnnotation {
     readonly observed: string;
   }[];
   readonly unnumbered: number;
+  readonly evidence: BackendEuNumbering;
 }
 
 export interface ChainSequenceSegment {
   readonly eu?: ChainEuAnnotation;
+  readonly numbering?: { readonly status: DomainAnnotationBinding['status'] | 'not-annotated'; readonly warnings: readonly string[] };
   readonly variableNumbering?: { readonly maps: readonly VariableNumbering[]; readonly warnings: readonly string[] };
   readonly domainIndex: number;
   readonly changes: readonly FcResidueChange[];
@@ -67,41 +70,51 @@ function reference(d: AbmlDomain, allowExample = false): SequenceReference | und
     default: return undefined;
   }
 }
-function inspectFabDifferences(s: ChainSequenceSegment): ChainSequenceSegment {
-  const kind = s.domain.type;
-  if ((kind !== 'CH1' && kind !== 'CL') || s.origin !== 'aseq' || !s.sequence || s.domain.split !== undefined || s.mutationWarnings.length) return s;
-  const ref = reference(s.domain);
-  if (!ref) return s;
-  const boundary = s.changes.find(c => c.index === 0);
-  const shift = boundary?.from === '' ? 1 : 0;
-  const seq = s.sequence.slice(shift);
-  if (!hasUnambiguousReferenceCoordinates(ref.sequence,seq,kind)) return s;
-  const changes = [...s.changes];
-  for (let i=0;i<seq.length;i++) if (ref.sequence[i] !== seq[i] && !(boundary && i+shift === 0)) {
-    changes.push({index:i+shift,eu:kind === 'CH1' ? referenceEuPosition(getDomainSubclass(s.domain)!, kind, i) ?? null : null,
-      from:ref.sequence[i]!,to:seq[i]!,presetId:null,category:'other',origin:'observed'});
+// Display categories for presets the backend has already identified, not a numbering fallback.
+const presetSites: Readonly<Record<string, readonly [FcCategory, readonly string[]]>> = {
+  YTE: ['fcrn', ['M252Y', 'S254T', 'T256E']], LS: ['fcrn', ['M428L', 'N434S']],
+  LALA: ['effector', ['L234A', 'L235A']], LALAPG: ['effector', ['L234A', 'L235A', 'P329G']],
+  P329G: ['effector', ['P329G']], FALA: ['effector', ['F234A', 'L235A']],
+  N297A: ['effector', ['N297A']], N297G: ['effector', ['N297G']], N297Q: ['effector', ['N297Q']],
+  S228P: ['disulfide', ['S228P']],
+};
+
+function displayEu(segment: ChainSequenceSegment, evidence: BackendEuNumbering, precedingLength: number | null, terminal: boolean): ChainSequenceSegment {
+  const { reference: accession, reference_version: version } = evidence;
+  const sourceUrl = accession === 'Y14737' ? 'https://www.ebi.ac.uk/ena/browser/view/Y14737'
+    : `https://www.uniprot.org/uniprotkb/${encodeURIComponent(accession)}/entry`;
+  const owned = inspectSuppliedFcOwnership(segment.domain, segment.sequence!, evidence, terminal);
+  const changes: FcResidueChange[] = [...segment.changes, ...owned];
+  for (const site of evidence.substitutions) {
+    const index = site.domain_position - 1;
+    if (changes.some(change => change.index === index)) continue;
+    const presetId = evidence.presets?.find(id => presetSites[id]?.[1].includes(site.name)) ?? null;
+    changes.push({ index, eu: site.eu, from: site.reference, to: site.observed, origin: 'observed',
+      presetId, category: presetId ? presetSites[presetId]![0] : 'other' });
   }
-  return { ...s, changes };
+  return { ...segment, changes, eu: { scheme: 'EU', reference: { accession, sourceUrl, ...(version ? { version } : {}) },
+    residues: evidence.residues.map(site => ({ eu: site.eu, domainPosition: site.domain_position,
+      chainPosition: precedingLength === null ? null : precedingLength + site.domain_position, reference: site.reference, observed: site.observed })),
+    unnumbered: evidence.unnumbered, evidence } };
 }
-function annotateChainEu(segment: ChainSequenceSegment, precedingLength: number | null): ChainSequenceSegment {
-  const { domain, sequence } = segment;
-  const kind = domain.type;
-  const subclass = getDomainSubclass(domain);
-  if (!subclass || !sequence || domain.split !== undefined || segment.mutationWarnings.length ||
-    (kind !== 'CH1' && kind !== 'H' && kind !== 'CH2' && kind !== 'CH3')) return segment;
-  const { sequence: reference, accession, version, sourceUrl } = HEAVY_REFERENCES[subclass][kind];
-  const inserted = segment.changes.some(change => change.junction && change.from === '') ? 1 : 0;
-  const comparable = sequence.slice(inserted);
-  const residues: ChainEuAnnotation['residues'] = hasUnambiguousReferenceCoordinates(reference, comparable, kind)
-    ? Array.from(comparable, (observed, index) => ({
-      eu: referenceEuPosition(subclass, kind, index)!,
-      domainPosition: index + inserted + 1,
-      chainPosition: precedingLength === null ? null : precedingLength + index + inserted + 1,
-      reference: reference[index]!, observed,
-    }))
-    : [];
-  return { ...segment, eu: { scheme: 'EU', reference: { accession, sourceUrl, ...(version ? { version } : {}) },
-    residues, unnumbered: sequence.length - residues.length } };
+
+function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotationBinding | undefined,
+  precedingLength: number | null, partStart: number, terminal: boolean): ChainSequenceSegment {
+  if (!numberableDomain(segment.domain.type)) return segment;
+  const warnings = binding ? [...binding.stale.map(scheme => `${scheme} numbering is stale.`), ...binding.unavailable] : [];
+  if (segment.domain.commentGroups.flat().some(note => note.key === 'NOTE' && note.value.trim().startsWith('@MultiAb:variableNumbering='))) {
+    warnings.push('This domain contains a legacy manual numbering note. It is not active backend evidence.');
+  }
+  const displayable = segment.origin === 'aseq' && segment.sequence !== null;
+  const withEu = displayable && binding?.eu && segment.domain.split === undefined ? displayEu(segment, binding.eu, precedingLength, terminal) : segment;
+  const maps: VariableNumbering[] = displayable ? (binding?.variable_numbering ?? []).map(map => ({
+    scheme: map.scheme, source: `${map.source} ${map.source_version}`, unnumbered: map.unnumbered,
+    residues: map.residues.filter(site => site.domain_position > partStart && site.domain_position <= partStart + (segment.length ?? 0))
+      .map(site => ({ domainPosition: site.domain_position, position: site.position, insertion: site.insertion, observed: site.observed,
+        chainPosition: precedingLength === null ? null : precedingLength + site.domain_position - partStart })),
+  })) : [];
+  return { ...withEu, numbering: { status: binding?.status ?? 'not-annotated', warnings },
+    ...(maps.length ? { variableNumbering: { maps, warnings: [] } } : {}) };
 }
 
 interface Site { chain: number; index: number; domain: AbmlDomain }
@@ -138,7 +151,7 @@ function suppliedSequences(m: AbmlMolecule) {
 
 /** N→C order is exactly that of each physical AbML chain (including crossed constants,
  * tandem/scFv modules and fusions). Pairing/disulfide links do not move or duplicate residues. */
-export function assembleChains(molecule: AbmlMolecule): ChainSequence[] {
+export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<number, DomainAnnotationBinding>): ChainSequence[] {
   const assigned = suppliedSequences(molecule);
   // Cap aggregate placeholder allocation for untrusted LENGTH values; real ASEQs need no expansion.
   let placeholderBudget = 1_000_000;
@@ -147,7 +160,7 @@ export function assembleChains(molecule: AbmlMolecule): ChainSequence[] {
       const base = { domain, domainIndex, regions: [], changes: [], mutationWarnings: [] };
       const provided = assigned.get(`${chainIndex}:${domainIndex}`);
       const terminal = domainIndex === chain.domains.length - 1;
-      if (provided) return { ...base, origin: 'aseq', ...inspectFcSequence(domain, provided, true, terminal), length: provided.length, source: `AbML ASEQ(${domain.id})` };
+      if (provided) return { ...base, origin: 'aseq', sequence: provided, length: provided.length, source: `AbML ASEQ(${domain.id})` };
       const length = declaredLength(domain);
       const unknown = (source: string): ChainSequenceSegment => ({ ...base, origin: 'unknown', length, source, sequence: null });
       if (provided === null || domain.split !== undefined) return unknown('Ambiguous ASEQ or unresolved split boundaries');
@@ -170,11 +183,13 @@ export function assembleChains(molecule: AbmlMolecule): ChainSequence[] {
     });
     let length: number | null = 0;
     const numbered = segments.map((segment, index) => {
-      const resolved = inspectFabDifferences(projectJunction(chain.domains[index - 1], segment));
-      const annotated = annotateChainEu(resolved, length);
-      const numbering = inspectVariableNumbering(resolved.domain, resolved.origin === 'aseq' ? resolved.sequence : null, length);
+      const resolved = projectJunction(chain.domains[index - 1], segment);
+      const { id, split } = resolved.domain;
+      const partStart = split === undefined ? 0 : segments.reduce((total, part) => part.domain.id === id
+        && part.domain.split !== undefined && part.domain.split < split ? total + (part.length ?? 0) : total, 0);
+      const annotated = displayNumbering(resolved, id === undefined ? undefined : numbering?.get(id), length, partStart, index === segments.length - 1);
       length = length === null || resolved.length === null ? null : length + resolved.length;
-      return numbering.maps.length || numbering.warnings.length ? { ...annotated, variableNumbering: numbering } : annotated;
+      return annotated;
     });
     return { chainIndex, segments: numbered, sequence: numbered.length && numbered.every(s => s.sequence !== null) ? numbered.map(s => s.sequence).join('') : null,
       length,

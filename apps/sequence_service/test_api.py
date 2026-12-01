@@ -1,6 +1,17 @@
+from __future__ import annotations
+
 import asyncio
+import csv
+import json
 import logging
+import os
+import re
+import shutil
+import subprocess
 import unittest
+from dataclasses import replace
+from hashlib import sha256
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -8,7 +19,49 @@ from unittest import mock
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from . import api
+from . import api, variable_numbering
+from .domain_annotations import aseq_sha256, normalize_aseq
+from . import recognize
+from .recognize import Hit
+from .test_crossmab import reference_request
+
+ACCEPTANCE = Path(__file__).parent / 'acceptance'
+RELEASE_MODELS = os.environ.get('MULTIAB_NUMBERING_TEST_MODELS')
+
+
+async def _http_post(payload: dict) -> tuple[int, dict]:
+    sent = []
+    scope = {'type': 'http', 'method': 'POST', 'path': '/v1/annotate', 'headers': [(b'content-type', b'application/json')],
+             'scheme': 'http', 'query_string': b'', 'root_path': '', 'server': ('localhost', 80)}
+
+    async def receive() -> dict:
+        return {'type': 'http.request', 'body': json.dumps(payload).encode('utf8'), 'more_body': False}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    await api.app(scope, receive, send)
+    return sent[0]['status'], json.loads(b''.join(message.get('body', b'') for message in sent))
+
+
+def public_sequence(corpus: str, molecule: str, chain: str | None = None) -> str:
+    with (ACCEPTANCE / f'{corpus}.csv').open(encoding='utf8', newline='') as handle:
+        return next(row['Sequence'] for row in csv.DictReader(handle)
+                    if row['ID'] == molecule and (chain is None or row['Chain'] == chain))
+
+
+def final_sequences(abml: str) -> dict[int, str]:
+    return {int(domain_id): sequence for domain_id, sequence in re.findall(r'ASEQ\((\d+)\)=([A-Z]+);', abml)}
+
+
+def _has_pinned_anarci() -> bool:
+    if os.name != 'posix' or not shutil.which('hmmscan'):
+        return False
+    try:
+        return (version('anarci') == variable_numbering.ANARCI_VERSION
+                and f'# HMMER {variable_numbering.HMMER_VERSION} (' in subprocess.check_output(['hmmscan', '-h'], text=True, timeout=3))
+    except (PackageNotFoundError, OSError, subprocess.SubprocessError):
+        return False
 
 
 class FakeScanner:
@@ -135,6 +188,268 @@ class ServiceContractTests(unittest.TestCase):
         options = next(layer.kwargs for layer in api.app.user_middleware if layer.cls.__name__ == 'CORSMiddleware')
         self.assertEqual(sorted(options['allow_methods']), ['GET', 'POST'])
         self.assertNotIn('*', options['allow_origins'])
+
+
+class EvidenceAssertions(unittest.TestCase):
+    def assert_bound_sites(self, evidence: dict, sequence: str) -> None:
+        self.assertEqual(evidence['aseq_sha256'], sha256(sequence.encode('ascii')).hexdigest())
+        self.assertEqual(evidence['unnumbered'], len(sequence) - len(evidence['residues']))
+        positions = [site['domain_position'] for site in evidence['residues']]
+        self.assertEqual(positions, sorted(set(positions)))
+        for site in evidence['residues']:
+            self.assertEqual(site['observed'], sequence[site['domain_position'] - 1])
+
+
+class EvidenceContractTests(EvidenceAssertions):
+    def test_openapi_documents_both_payload_and_response_shapes(self) -> None:
+        schema = api.app.openapi()
+        route = schema['paths']['/v1/annotate']['post']
+        body = route['requestBody']['content']['application/json']['schema']
+        self.assertEqual(set(body['discriminator']['mapping']), {'csv', 'fasta', 'domain'})
+        response = route['responses']['200']['content']['application/json']['schema']
+        self.assertEqual({shape['$ref'].split('/')[-1] for shape in response['anyOf']},
+                         {'ChainAnnotationResponse', 'DomainAnnotationResponse'})
+        evidence = schema['components']['schemas']['DomainAnnotation']['properties']
+        self.assertEqual(set(evidence), {'domain_id', 'domain_type', 'eu', 'variable_numbering', 'unavailable'})
+
+    def test_refresh_validates_schema_and_canonicalizes_ascii_aseq(self) -> None:
+        target = dict(domain_id=123, domain_type='VH', aseq=' aC\tbX\nzj\vu\fo\r')
+        self.assertEqual(normalize_aseq(target['aseq']), 'ACBXZJUO')
+        self.assertEqual(aseq_sha256(normalize_aseq(target['aseq'])),
+                         'd464b8338f9406201d3cec6bbc14269dc0e88ad22dc45d39613d26bcde8c8b70')
+        unavailable = variable_numbering.unavailable_maps('ANARCI found no variable-domain hit.')
+        with mock.patch.object(api, 'number_variable_domains', return_value=[unavailable]) as run, mock.patch.object(api, 'local_scanner') as scanner:
+            status, body = asyncio.run(_http_post(dict(format='domain', **target)))
+        self.assertEqual(status, 200)
+        self.assertEqual(body['domain_annotation'], dict(domain_id=123, domain_type='VH', **unavailable))
+        run.assert_called_once_with([('VH', 'ACBXZJUO')])
+        scanner.assert_not_called()
+        for invalid in (
+            {'aseq': ' '}, {'aseq': 'AA\xa0AA'}, {'aseq': 'A' * (api.MAX_RESIDUES + 1)}, {'aseq': 'AA?A'},
+            {'domain_id': True}, {'domain_id': '123'}, {'domain_id': 0}, {'domain_type': 'VA'},
+            {'context': {'domains': []}}, {'context': {'domains': [target, target]}},
+            {'context': {'domains': [{**target, 'domain_id': 124}]}},
+            {'context': {'domains': [{**target, 'aseq': 'AAAA'}]}},
+            {'context': {'domains': [target, {**target, 'domain_id': 124, 'aseq': 'A' * api.MAX_RESIDUES}]}},
+        ):
+            with self.subTest(invalid=list(invalid)):
+                self.assertEqual(asyncio.run(_http_post({'format': 'domain', **target, **invalid}))[0], 422)
+
+    def test_eu_refresh_uses_ordered_context_and_caller_ids(self) -> None:
+        ch2 = 'ACDEFGHIKLMNPQRSTVWY' * 5 + 'ACDE'
+        ch3 = 'G' + ch2[1:]
+        alternate = 'R' + ch3[1:]
+        original = 'A' + ch3[1:]
+        hit2 = Hit('CH2', 0, len(ch2), 100, 1e-30, 'P01861_CH2', 1, model_span=(0, len(ch2)))
+        hit3 = Hit('CH3', len(ch2), len(ch2 + ch3), 100, 1e-30, 'P01857_CH3', 1, model_span=(0, len(ch3)))
+        scanner = FakeScanner(Path('unused'))
+        scanner.eu_references = {'P01861_CH2': ch2, 'P01857_CH3': original, 'P01861_CH3': alternate}
+        upstream = dict(domain_id=81, domain_type='CH2', aseq=ch2)
+        target = dict(domain_id=72, domain_type='CH3', aseq=ch3)
+        alt_hit = replace(hit3, profile='P01861_CH3', score=96)
+        with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=[[hit2, hit3, alt_hit]]):
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>Fc\n{ch2 + ch3}')))
+            self.assertEqual(status, 200)
+            molecule, = body['molecules']
+            _, annotated = molecule['domain_annotations']
+            status, refreshed = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=[upstream, target]))))
+            self.assertEqual(status, 200)
+            self._check_eu_refresh(molecule, annotated, refreshed['domain_annotation'], upstream, target)
+
+            edited = {**upstream, 'aseq': 'F' + ch2[1:]}
+            changed = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=[edited, target]))))[1]['domain_annotation']
+            self.assertEqual(changed['eu']['aseq_sha256'], annotated['eu']['aseq_sha256'])
+            self.assertEqual(changed['eu']['dependencies'], [dict(domain_id=81, aseq_sha256=aseq_sha256(edited['aseq']))])
+
+            # The caller's target would eat the last residue of the preceding recognized constant domain.
+            mislabeled_target = {**target, 'aseq': ch2[-1] + ch3}
+            mismatched = dict(format='domain', **mislabeled_target, context=dict(domains=[{**upstream, 'aseq': ch2[:-1]}, mislabeled_target]))
+            unavailable = asyncio.run(_http_post(mismatched))[1]['domain_annotation']
+            self.assertIn('could not verify', unavailable['unavailable'][0])
+            self.assertNotIn('eu', unavailable)
+
+    def _check_eu_refresh(self, molecule: dict, original: dict, refreshed: dict, upstream: dict, target: dict) -> None:
+        annotated = original['eu']
+        eu = refreshed['eu']
+        self.assertEqual(refreshed['domain_id'], target['domain_id'])
+        self.assertEqual(annotated['reference'], 'P01861')
+        self.assertEqual(eu['reference'], annotated['reference'])
+        self.assertEqual(eu['alternate_reference'], 'P01857_CH3')
+        self.assertEqual(annotated['dependencies'], [dict(domain_id=1, aseq_sha256=aseq_sha256(upstream['aseq']))])
+        self.assertEqual(eu['dependencies'], [dict(domain_id=81, aseq_sha256=aseq_sha256(upstream['aseq']))])
+        self.assert_bound_sites(eu, target['aseq'])
+        self.assertEqual(eu['residues'], [{key: val for key, val in site.items() if key != 'chain_position'} for site in annotated['residues']])
+        self.assertEqual(eu['substitutions'][0]['domain_position'], 1)
+        legacy = molecule['chains'][0]['domains'][1]['eu']
+        self.assertEqual(legacy['residues'][0]['chain_position'], len(upstream['aseq']) + 1)
+        self.assertNotIn('domain_position', legacy['residues'][0])
+        self.assertNotIn('aseq_sha256', legacy)
+
+    def test_crossmab_binds_canonical_eu_after_final_aseq_replacement(self) -> None:
+        chains, scans = reference_request()
+        sequence = next(chain.sequence for chain in chains if chain.name == 'reference-3')
+        original = sequence[110:208]
+        scanner = FakeScanner(Path('unused'))
+        scanner.eu_references = {'P01857_CH1': original}
+        hits = [[replace(hit, model_span=(0, len(original))) if hit.kind == 'CH1' else hit for hit in chain] for chain in scans]
+        unavailable = variable_numbering.unavailable_maps(variable_numbering.RUNTIME_ERROR)
+        with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=hits), \
+                mock.patch.object(recognize, 'number_variable_domains', side_effect=lambda queries: [unavailable for _ in queries]) as number:
+            status, response = asyncio.run(_http_post(dict(format='fasta', text='\n'.join(f'>{chain.name}\n{chain.sequence}' for chain in chains))))
+        self.assertEqual(status, 200)
+        molecule, = response['molecules']
+        short = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-3')
+        vl, ch1 = short['domains']
+        self.assertEqual(vl['end'], 110)
+        self.assertIn(('VL', sequence[:110]), number.call_args.args[0])
+        records = {record['domain_id']: record for record in molecule['domain_annotations']}
+        self.assertIn('runtime failed', records[vl['id']]['unavailable'][0])
+        eu = records[ch1['id']]['eu']
+        final = final_sequences(molecule['abml'])[ch1['id']]
+        self.assertEqual(final, original + 'EPKSC')
+        self.assert_bound_sites(eu, final)
+        self.assertEqual(eu['unnumbered'], 5)
+        self.assertEqual(eu['residues'][-1]['chain_position'], 208)
+        self.assertNotEqual(eu['aseq_sha256'], aseq_sha256(original))
+        self.assertEqual(ch1['eu']['unnumbered'], 0)
+        self.assertEqual(len(molecule['structure_annotations']['arms']), 2)
+
+    def test_unavailable_reasons_distinguish_context_configuration_and_runtime(self) -> None:
+        item = dict(format='domain', domain_id=1, domain_type='H', aseq='EPKSCDKTHTCPPCPA')
+        for domain, reason in [('H', 'requires ordered chain context'), ('CL', 'does not apply'), ('CH2', 'no EU reference bundle')]:
+            with self.subTest(domain=domain), mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):
+                status, response = asyncio.run(_http_post({**item, 'domain_type': domain}))
+                self.assertEqual(status, 200)
+                self.assertIn(reason, response['domain_annotation']['unavailable'][0])
+        with mock.patch.dict(os.environ, {'PATH': ''}):
+            status, response = asyncio.run(_http_post({**item, 'domain_type': 'VH'}))
+        self.assertEqual(status, 200)
+        record = response['domain_annotation']
+        self.assertNotIn('variable_numbering', record)
+        self.assertTrue(all('runtime failed' in reason for reason in record['unavailable']))
+
+    def test_worker_timeout_preserves_completed_batch_members(self) -> None:
+        completed = variable_numbering.unavailable_maps('completed domain has no hit.')
+
+        def time_out(input_path: Path, output_path: Path) -> str:
+            self.assertEqual(len(json.loads(input_path.read_text())), 2)
+            output_path.write_text(json.dumps([0, completed]) + '\n[1,', encoding='ascii')
+            return variable_numbering.TIMEOUT
+
+        with mock.patch.object(variable_numbering, '_run_worker', side_effect=time_out):
+            first, second, duplicate = variable_numbering.number_variable_domains([('VH', 'ACDE'), ('VL', 'HGKI'), ('VH', 'ACDE')])
+        self.assertEqual(first, completed)
+        self.assertEqual(duplicate, first)
+        self.assertTrue(all('timed out' in reason for reason in second['unavailable']))
+
+    @unittest.skipUnless(_has_pinned_anarci(), 'requires pinned ANARCI and HMMER 3.4 on PATH')
+    def test_real_anarci_insertions_partial_coverage_and_no_hit(self) -> None:
+        # Faricimab VH from the public patent fixture, with a Kabat insertion
+        # loop and an IMGT loop insertion. Add or trim termini only.
+        chains, _ = reference_request()
+        sequence = next(chain.sequence[:129] for chain in chains if chain.name == 'reference-1')
+        for submitted, first, last in (('MMMMMM' + sequence + 'SSSSGGGGSSSS', 7, 135), (sequence[13:-10], 1, 92)):
+            with self.subTest(length=len(submitted)):
+                status, payload = asyncio.run(_http_post(dict(format='domain', domain_id=20, domain_type='VH', aseq=submitted)))
+                self.assertEqual(status, 200)
+                annotation = payload['domain_annotation']
+                self.assertEqual(annotation['domain_id'], 20)
+                self.assertNotIn('unavailable', annotation)
+                kabat, imgt = annotation['variable_numbering']
+                self.assertEqual([kabat['scheme'], imgt['scheme']], ['Kabat', 'IMGT'])
+                self.assertTrue(any(site['insertion'] for site in kabat['residues']))
+                for evidence in (kabat, imgt):
+                    self.assert_bound_sites(evidence, submitted)
+                    self.assertEqual((evidence['source'], evidence['source_version']), ('ANARCI', variable_numbering.ANARCI_VERSION))
+                    self.assertEqual((evidence['residues'][0]['domain_position'], evidence['residues'][-1]['domain_position']), (first, last))
+        no_hit = asyncio.run(_http_post(dict(format='domain', domain_id=20, domain_type='VH', aseq='GHKP' * 8)))[1]['domain_annotation']
+        self.assertNotIn('variable_numbering', no_hit)
+        self.assertTrue(all('no variable-domain hit' in reason for reason in no_hit['unavailable']))
+        vhh = public_sequence('independent-full-chain-v1', 'caplacizumab', 'A')[:128]
+        status, payload = asyncio.run(_http_post(dict(format='domain', domain_id=32, domain_type='VHH', aseq=vhh)))
+        self.assertEqual(status, 200)
+        self.assertEqual([evidence['scheme'] for evidence in payload['domain_annotation']['variable_numbering']], ['Kabat', 'IMGT'])
+        for evidence in payload['domain_annotation']['variable_numbering']:
+            self.assert_bound_sites(evidence, vhh)
+
+
+@unittest.skipUnless(RELEASE_MODELS, 'set MULTIAB_NUMBERING_TEST_MODELS to a freshly built default reference library')
+class DefaultLibraryTests(EvidenceAssertions):
+    def scanner(self) -> api.ProfileScanner:
+        release = Path(RELEASE_MODELS)
+        profiles = json.loads((release / 'profiles.json').read_text())
+        return api.ProfileScanner(release / 'reference.hmm', profiles, eu_reference_path=release / 'eu-references.json')
+
+    def test_default_model_classifies_independent_kappa_lambda1_and_lambda2_chains(self) -> None:
+        scanner = self.scanner()
+        manifest = json.loads((scanner.database.parent / 'model-manifest.json').read_text())
+        self.assertEqual(manifest['coverage'], 'default')
+        self.assertEqual(manifest['hmm_sha256'], sha256(scanner.database.read_bytes()).hexdigest())
+        self.assertEqual(manifest['anarci_hmm_sha256'], variable_numbering.ANARCI_MODEL_SHA256)
+        self.assertEqual(set(manifest['profiles']), set(scanner.profiles))
+        profiles = {'P01834_CL', 'P0CG04_CL', 'P0DOY2_CL'}
+        self.assertEqual({profile for profile, kind in scanner.profiles.items() if kind == 'CL'}, profiles)
+        for suffix in ('h3f', 'h3i', 'h3m', 'h3p'):
+            self.assertGreater(scanner.database.with_suffix(f'.hmm.{suffix}').stat().st_size, 0)
+        # Independently sourced GSRS full-chain entries (provenance in the v2/v4 manifests).
+        samples = (
+            ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL'),
+            ('independent-full-chain-v2', 'avelumab', 'LC', 110, 216, 'human_L', 'P0CG04_CL'),
+            ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL'),
+        )
+        for corpus, molecule, chain, junction, length, variable, constant in samples:
+            with self.subTest(molecule=molecule), mock.patch.object(api, 'local_scanner', return_value=scanner):
+                sequence = public_sequence(corpus, molecule, chain)
+                status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>{chain}\n{sequence}')))
+                self.assertEqual(status, 200)
+                item, = response['molecules']
+                self.assertEqual([(d['type'], d['start'], d['end'], d['profile']) for d in item['chains'][0]['domains']],
+                                 [('VL', 1, junction, variable), ('CL', junction + 1, length, constant)])
+                record, = item['domain_annotations']
+                self.assertEqual([evidence['scheme'] for evidence in record['variable_numbering']], ['Kabat', 'IMGT'])
+                for evidence in record['variable_numbering']:
+                    self.assert_bound_sites(evidence, sequence[:junction])
+
+    def test_release_numbers_a_split_aseq_exactly_once(self) -> None:
+        scanner = self.scanner()
+        sequence = public_sequence('split-structure-truth', 'MGD21 (5NST)')
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, payload = asyncio.run(_http_post(dict(format='fasta', text=f'>heavy\n{sequence}')))
+        self.assertEqual(status, 200)
+        molecule, = payload['molecules']
+        parts = [domain for domain in molecule['chains'][0]['domains'] if domain.get('split')]
+        self.assertEqual([(part['split'], part['start'], part['end']) for part in parts], [(1, 1, 98), (2, 235, 250)])
+        final = sequence[:98] + sequence[234:250]
+        self.assertEqual(final_sequences(molecule['abml'])[parts[0]['id']], final)
+        variable, = [record for record in molecule['domain_annotations'] if record['domain_type'] == 'VH']
+        self.assertEqual(variable['domain_id'], parts[0]['id'])
+        self.assertEqual([map_['scheme'] for map_ in variable['variable_numbering']], ['Kabat', 'IMGT'])
+        for evidence in variable['variable_numbering']:
+            self.assert_bound_sites(evidence, final)
+
+    def test_release_crossmab_hinge_refresh_reuses_numbering_with_new_ids(self) -> None:
+        scanner = self.scanner()
+        chains, _ = reference_request()
+        fasta = '\n'.join(f'>{chain.name}\n{chain.sequence}' for chain in chains)
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, result = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
+            self.assertEqual(status, 200)
+            molecule, = result['molecules']
+            arm = next(arm for arm in molecule['structure_annotations']['arms'] if arm['longName'] == 'reference-2')
+            chain = next(chain for chain in molecule['chains'] if chain['name'] == arm['longName'])
+            old = next(record['eu'] for record in molecule['domain_annotations'] if record['domain_id'] == arm['hinge'])
+            sequences = final_sequences(molecule['abml'])
+            context = [dict(domain_id=100 + d['id'], domain_type=d['type'], aseq=sequences[d['id']]) for d in chain['domains']]
+            target = next(domain for domain in context if domain['domain_type'] == 'H')
+            self.assertEqual(''.join(domain['aseq'] for domain in context), next(c.sequence for c in chains if c.name == arm['longName']))
+            status, response = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=context))))
+        self.assertEqual(status, 200)
+        self.assertEqual(response['domain_annotation']['domain_id'], target['domain_id'])
+        refreshed = response['domain_annotation']['eu']
+        self.assert_bound_sites(refreshed, target['aseq'])
+        self.assertEqual(refreshed['residues'], [{key: val for key, val in site.items() if key != 'chain_position'} for site in old['residues']])
+        self.assertEqual(refreshed['dependencies'], [{**dep, 'domain_id': 100 + dep['domain_id']} for dep in old['dependencies']])
+        self.assertEqual(refreshed['reference_sha256'], old['reference_sha256'])
 
 
 if __name__ == '__main__':

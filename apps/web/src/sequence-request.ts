@@ -1,14 +1,40 @@
-import { readStructureAnnotations } from '@multiab/core';
-import type { StructureAnnotations } from '@multiab/core';
+import { aseqSha256, readDomainAnnotations, readStructureAnnotations } from '@multiab/core';
+import type { DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 
 export const MAX_SEQUENCE_CHAINS = 128;
 const MAX_INPUT = 500_000;
 const MAX_RESIDUES = 2_500;
 const LINE_BREAK = /[\r\n\v\f\u001c-\u001e\u0085\p{Zl}\p{Zp}]/u;
 export const DEFAULT_ANNOTATION_URL = 'http://localhost:8000/v1/annotate';
+const ANNOTATION_ENDPOINT_KEY = 'multiab.annotation-endpoint.v1';
 
 export interface SequenceChain { name: string; sequence: string }
-export interface SequenceMolecule { id: string; abml: string; pending: string[]; specificity_note: string; annotations?: StructureAnnotations }
+export interface SequenceMolecule {
+  id: string; abml: string; pending: string[]; specificity_note: string;
+  annotations?: StructureAnnotations;
+  domainAnnotations?: readonly DomainAnnotation[];
+}
+
+function annotationUrl(endpoint: string): URL {
+  const url = URL.parse(endpoint);
+  const local = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!url || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) {
+    throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
+  }
+  return url;
+}
+
+export function loadAnnotationEndpoint(): string {
+  try {
+    const saved = localStorage.getItem(ANNOTATION_ENDPOINT_KEY);
+    return saved ? annotationUrl(saved).href : DEFAULT_ANNOTATION_URL;
+  } catch { return DEFAULT_ANNOTATION_URL; }
+}
+
+export function rememberAnnotationEndpoint(endpoint: string): void {
+  try { localStorage.setItem(ANNOTATION_ENDPOINT_KEY, annotationUrl(endpoint).href); }
+  catch { console.warn('Could not save the sequence service preference.'); }
+}
 
 export async function readFasta(file: File): Promise<SequenceChain[]> {
   if (file.size > MAX_INPUT * 4 + 3) throw new Error('Choose a FASTA file with at most 500,000 characters.');
@@ -71,30 +97,36 @@ function isMolecule(value: unknown): value is SequenceMolecule {
     value.pending.every((item) => typeof item === 'string') && 'specificity_note' in value && typeof value.specificity_note === 'string';
 }
 
-async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
-  const url = URL.parse(endpoint);
-  const local = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (!url || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) {
-    throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
-  }
-  const timeout = AbortSignal.timeout(75_000);
+async function postAnnotation(input: { text: string; format: 'fasta' | 'csv' } | (DomainAnnotationRequest & { format: 'domain' }),
+  endpoint: string, signal?: AbortSignal): Promise<unknown> {
+  const url = annotationUrl(endpoint);
+  signal?.throwIfAborted();
+  // Full-chain imports can spend up to 60 seconds scanning and 30 more in ANARCI.
+  const timeout = AbortSignal.timeout(input.format === 'domain' ? 75_000 : 105_000);
   const response = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout, body: JSON.stringify({ text, format }),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout, body: JSON.stringify(input),
   });
   if (!response.ok) {
     const detail = errorDetail(await response.json().catch(() => null));
     throw new Error(`Sequence service returned ${response.status}${detail ? `: ${detail}` : ''}`);
   }
-  const body: unknown = await response.json();
+  return response.json();
+}
+
+async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
+  const body = await postAnnotation({ text, format }, endpoint, signal);
   if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules)) {
     throw new Error('The sequence service returned an unreadable molecule list.');
   }
   return body.molecules.map((molecule: unknown) => {
     if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
     const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
+    const domainAnnotations = readDomainAnnotations('domain_annotations' in molecule ? molecule.domain_annotations : undefined);
     const { id, abml, pending, specificity_note } = molecule;
-    return { id, abml, pending, specificity_note, ...(annotations?.arms.length ? { annotations } : {}) };
+    return { id, abml, pending, specificity_note,
+      ...(annotations?.arms.length || annotations?.designedDisulfides?.length ? { annotations } : {}),
+      ...(domainAnnotations?.length ? { domainAnnotations } : {}) };
   });
 }
 
@@ -106,4 +138,25 @@ export async function annotateSequences(chains: readonly SequenceChain[], endpoi
 
 export async function annotateSequenceCsv(text: string, endpoint: string): Promise<SequenceMolecule[]> {
   return requestAnnotation(text, 'csv', endpoint);
+}
+
+export async function annotateDomain(input: DomainAnnotationRequest, endpoint: string, signal: AbortSignal): Promise<DomainAnnotation> {
+  const body = await postAnnotation({ ...input, format: 'domain' }, endpoint, signal);
+  const result = body && typeof body === 'object' && 'domain_annotation' in body
+    ? readDomainAnnotations([body.domain_annotation])?.[0] : undefined;
+  if (!result || result.domain_id !== input.domain_id || result.domain_type !== input.domain_type) {
+    throw new Error('The sequence service did not return the requested domain annotation.');
+  }
+  const digest = await aseqSha256(input.aseq);
+  if ((result.eu && result.eu.aseq_sha256 !== digest) || result.variable_numbering?.some(map => map.aseq_sha256 !== digest)) {
+    throw new Error('The returned numbering does not match the requested ASEQ fingerprint.');
+  }
+  for (const dependency of result.eu?.dependencies ?? []) {
+    const domain = dependency.domain_id === input.domain_id ? input : input.context?.domains.find(item => item.domain_id === dependency.domain_id);
+    if (!domain || dependency.aseq_sha256 !== await aseqSha256(domain.aseq)) {
+      throw new Error('The returned numbering does not match the requested chain context.');
+    }
+  }
+  signal.throwIfAborted();
+  return result;
 }

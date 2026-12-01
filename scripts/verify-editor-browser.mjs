@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBrowser } from './local-browser.mjs';
@@ -435,7 +436,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const view = await evaluate("document.querySelector('[aria-label=\"Chain 2\"] header').textContent");
     assert.ok(view.includes(`${chainLength} aa`), view);
     const geometry = await evaluate("document.querySelector('[aria-label=\"Fab transfer details\"]').textContent");
-    assert.ok(geometry.includes(`Short arm Cys${chainLength} (EU Cys220) ↔ Long arm Cys4`) && geometry.includes(bondStatus), geometry);
+    assert.ok(geometry.includes(`Short arm Cys${chainLength} ↔ Long arm Cys4 · ${bondStatus} bond · Reviewed test record (source notation: EU Cys220)`), geometry);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-residue-change')?.textContent"), 'S');
     assert.match(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-mutation-notes').textContent"), label);
   };
@@ -722,5 +723,44 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await snapshot()).validText === original, 'store supported fallback');
   assert.deepEqual(await snapshot(), { text: legacyText, validText: original, pins: {} });
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 14);
-  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF.');
+
+  const portableAbml = 'X(2)-CH3(5)[NOTE:Retain this]|VH(3:8)|VL(8:3)\nASEQ(2)=GG;\nASEQ(5)=AK;\nASEQ(8)=AC;\nDSEQ(8)=GCTTGT;';
+  const annotatedAbml = portableAbml.replace('CH3(5)[NOTE:Retain this]', 'CH3(5)[NOTE:Retain this][NOTE:@MultiAb:subclass=IgG1]')
+    .replace('VL(8:3)', 'VL(8:3)[NOTE:@MultiAb:variableNumbering=v1:Kabat:Legacy:AC:2 100 C]');
+  const sha256 = value => createHash('sha256').update(value).digest('hex');
+  const euEvidence = {
+    domain_id: 5, domain_type: 'CH3',
+    eu: {
+      scheme: 'EU', source: 'Fixture aligner', source_version: 'fixture-v1', reference: 'P01857', reference_version: 'fixture reference',
+      reference_sha256: sha256('AK'), aseq_sha256: sha256('AK'), unnumbered: 1,
+      residues: [{ domain_position: 2, chain_position: 4, eu: 447, observed: 'K', reference: 'K' }], substitutions: [], deletions: [],
+    },
+  };
+  await insert(source, annotatedAbml);
+  if (!await evaluate("!!document.querySelector('.chain-sequence-panel')")) await button('Sequences');
+  const euNumbering = "document.querySelector('[aria-label=\"Chain 1\"] .cs-numbering')";
+  assert.equal(await evaluate(`!!${euNumbering}`), false);
+  const euProject = { format: 'MultiAb project', version: 2, abml: annotatedAbml, annotations: { domains: [euEvidence] } };
+  await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(euProject)}</metadata></svg>`, 'eu-evidence.svg');
+  await until(() => evaluate(`${euNumbering}?.textContent.includes('447 K, domain residue 2, chain residue 4')`), 'verified EU evidence from SVG');
+  assert.match(await evaluate(`${euNumbering}.textContent`), /EU numbering \(P01857\) · 1 residues unnumbered · Fixture aligner fixture-v1/);
+  assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
+  await insert(source, annotatedAbml.replace('ASEQ(2)=GG;', 'ASEQ(2)=GGG;'));
+  await until(() => evaluate(`${euNumbering}?.textContent.includes('447 K, domain residue 2, chain residue 5')`), 'EU retains its label at the current chain position');
+  await insert(source, annotatedAbml.replace('ASEQ(5)=AK;', 'ASEQ(5)=AA;'));
+  await until(() => evaluate("document.querySelector('[aria-label=\"Chain 1\"] .cs-warning')?.textContent.includes('EU numbering is stale.')"), 'EU evidence stales when its ASEQ changes');
+  assert.equal(await evaluate(`!!${euNumbering}`), false);
+  assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
+
+  await insert(source, annotatedAbml);
+  await until(() => evaluate(`${euNumbering}?.textContent.includes('447 K, domain residue 2, chain residue 4')`), 'verified EU evidence restored');
+  await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', {
+    configurable: true, value: async text => { window.copiedAbml = text; },
+  });`);
+  await button('Copy AbML');
+  await until(() => evaluate('window.copiedAbml'), 'portable AbML copied');
+  assert.equal(await evaluate('window.copiedAbml'), portableAbml);
+  assert.equal(await text(), annotatedAbml);
+  assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
+  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });
