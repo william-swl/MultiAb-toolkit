@@ -48,7 +48,7 @@ export interface DisulfideEndpoint {
 export interface ResidueDisulfide {
   readonly left: DisulfideEndpoint;
   readonly right: DisulfideEndpoint;
-  readonly evidence: 'annotated' | 'predicted';
+  readonly evidence: 'annotated' | 'canonical' | 'predicted';
   readonly source: string;
 }
 
@@ -123,7 +123,7 @@ function isResidueDisulfide(value: unknown): value is ResidueDisulfide {
   if (!value || typeof value !== 'object') return false;
   const bond = value as Partial<Record<keyof ResidueDisulfide, unknown>>;
   return isDisulfideEndpoint(bond.left) && isDisulfideEndpoint(bond.right) && bond.left.domainId !== bond.right.domainId
-    && (bond.evidence === 'predicted' || bond.evidence === 'annotated') && text(bond.source);
+    && (bond.evidence === 'predicted' || bond.evidence === 'annotated' || bond.evidence === 'canonical') && text(bond.source);
 }
 
 export function readStructureAnnotations(value: unknown): StructureAnnotations | undefined {

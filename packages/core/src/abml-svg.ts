@@ -96,10 +96,10 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     return bondLabel(text, position, theme);
   };
   const proposedPairs = new Set(designedDisulfides(molecule, options.annotations).map(({ from, to }) => disulfideKey(from, to)));
-  const evidenceByPair = new Map<string, { annotated: number; predicted: number }>();
+  const evidenceByPair = new Map<string, { annotated: number; canonical: number; predicted: number }>();
   for (const { bond } of residueDisulfideDetails(molecule, options.annotations)) {
     const key = disulfideKey(bond.left.domainId, bond.right.domainId);
-    const counts = evidenceByPair.get(key) ?? { annotated: 0, predicted: 0 };
+    const counts = evidenceByPair.get(key) ?? { annotated: 0, canonical: 0, predicted: 0 };
     counts[bond.evidence]++;
     evidenceByPair.set(key, counts);
   }
@@ -166,8 +166,9 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const key = a.domain.id === undefined || b.domain.id === undefined ? '' : disulfideKey(a.domain.id, b.domain.id);
     const evidence = evidenceByPair.get(key);
     const status = fab?.bond === 'designed' || proposedPairs.has(key) ? 'proposed' : reference ? 'reference'
-      : evidence?.predicted === count ? 'predicted' : fab || evidence?.annotated === count ? 'annotated' : 'declared';
-    const dash = { proposed: '5 3', reference: '7 2', predicted: '6 3', annotated: '', declared: '' }[status];
+      : fab || evidence?.annotated === count ? 'annotated' : evidence?.canonical === count ? 'canonical'
+      : evidence?.predicted === count ? 'predicted' : 'declared';
+    const dash = { proposed: '5 3', reference: '7 2', predicted: '6 3', canonical: '', annotated: '', declared: '' }[status];
     const description = `${a.domain.type} to ${b.domain.type} · ${count} disulfide bond${count === 1 ? '' : 's'} · ${status === 'reference' ? 'template reference' : status}`;
     const referenceFab = typeof reference === 'string' ? ` data-reference-fab="${xml(from)}:${xml(to)}"` : '';
     const armId = fab ? ` data-bond="${fab.ch1}"` : '';

@@ -1012,7 +1012,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 {(selectedResidueBonds.length > 0 || selectedTemplateBonds.length > 0) && <Panel title="Disulfide evidence">
                   <dl className="crossmab-details" aria-label="Disulfide evidence">
                     {selectedResidueBonds.map(({ bond, leftChain, rightChain, leftPosition, rightPosition }) => <div key={`${bond.left.domainId}:${bond.left.position}`}>
-                      <dt>{bond.evidence === 'predicted' ? 'Predicted' : 'Reference annotation'}</dt>
+                      <dt>{{ annotated: 'Reference annotation', canonical: 'Canonical · confirmed', predicted: 'Predicted' }[bond.evidence]}</dt>
                       <dd>Chain {leftChain + 1} Cys{leftPosition} ↔ Chain {rightChain + 1} Cys{rightPosition}</dd>
                       <dd>{bond.source}</dd>
                     </div>)}

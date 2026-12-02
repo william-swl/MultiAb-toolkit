@@ -34,7 +34,7 @@
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。在序列弹窗逐链粘贴、上传 FASTA 或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
-- 什么结果算通过：八个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的 AbML 和二硫键图，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示三条 Fab 键、两条铰链键及一条 CH3 键。对称 IgG 的预测键有独立标记，缺失预期半胱氨酸时提示复核。CVL006 可预览公开拓扑。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
+- 什么结果算通过：八个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的 AbML 和二硫键图，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示三条 Fab 键、两条铰链键及一条 CH3 键。符合经典位点表的对称 IgG 二硫键以实线显示，域详情标明经典构型确定键。缺失预期半胱氨酸时提示复核。CVL006 可预览公开拓扑。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
 
 ## Editor 逐链序列与下载
 

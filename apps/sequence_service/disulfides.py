@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from hashlib import sha256
-from typing import Any
+from typing import Any, NamedTuple
 
 Region = dict[str, Any]
 Site = tuple[str, str, int]
@@ -36,7 +36,23 @@ REFERENCES = (
         ((0, 'H', 456), (1, 'H', 231)), ((0, 'CH3', 581), (1, 'CH3', 351)),
     ), 'Glofitamab · WHO INN List 83 pp. 39–42 (domains, sequences and disulfides)'),
 )
-CANONICAL = {'P01857': ('H', 220), 'Y14737': ('H', 220), 'P01861': ('CH1', 131)}
+
+
+class CanonicalIgG(NamedTuple):
+    subclass: str
+    fab_domain: str
+    fab_eu: int
+    hinge_eu: tuple[int, ...]
+
+
+# Heavy-chain positions use EU numbering. Light-chain sites are offsets from
+# the end of a recognized mature CL (κ ends in Cys, λ ends in Cys–Ser).
+CANONICAL_IGG = {
+    'P01857': CanonicalIgG('IgG1', 'H', 220, (226, 229)),
+    'Y14737': CanonicalIgG('IgG1 REM', 'H', 220, (226, 229)),
+    'P01861': CanonicalIgG('IgG4', 'CH1', 131, (226, 229)),
+}
+CANONICAL_CL = {'P01834_CL': 0, 'P0CG04_CL': 1, 'P0DOY2_CL': 1}
 
 
 def link_domains(partners: dict[int, list[int]], first: int, second: int) -> None:
@@ -98,7 +114,8 @@ def _igg_chains(regions: dict[str, Region]) -> tuple[list[str], list[str]]:
     return heavy, light
 
 
-def _symmetric_igg(sequences: dict[str, str], regions: dict[str, Region]) -> tuple[tuple[ReferenceBond, ...], str] | None:
+def _symmetric_igg(sequences: dict[str, str], regions: dict[str, Region],
+                   pending: list[str]) -> tuple[tuple[ReferenceBond, ...], str] | None:
     heavy, light = _igg_chains(regions)
     if len(sequences) != 4 or len(heavy) != 2 or len(light) != 2:
         return None
@@ -107,31 +124,33 @@ def _symmetric_igg(sequences: dict[str, str], regions: dict[str, Region]) -> tup
     first, second = sorted(heavy)
     first_hinge = regions[first]['domains'][2]
     reference = first_hinge.get('eu', {}).get('reference')
-    if reference not in CANONICAL:
+    canonical = CANONICAL_IGG.get(reference)
+    if canonical is None:
         return None
     bonds = []
-    for position in (226, 229):
+    for position in canonical.hinge_eu:
         a = _eu_site(first, first_hinge, position)
         b = _eu_site(second, regions[second]['domains'][2], position)
         if a and b:
             bonds.append((a, b))
     for long, short in zip((first, second), sorted(light)):
-        fab = _canonical_fab(long, short, sequences[short], regions, CANONICAL[reference])
+        fab = _canonical_fab(long, short, sequences[short], regions, canonical)
         if fab:
             bonds.append(fab)
-    return tuple(bonds), f'Canonical symmetric IgG · {reference} EU cysteine sites'
+    if len(bonds) < len(canonical.hinge_eu) + len(heavy):
+        pending.append('Canonical IgG disulfides require review: one or more expected cysteine pairs could not be resolved.')
+    return tuple(bonds), f'Canonical {canonical.subclass} interchain disulfide table · {reference} EU / mature CL'
 
 
 def _canonical_fab(long: str, short: str, sequence: str, regions: dict[str, Region],
-                   canonical: tuple[str, int]) -> ReferenceBond | None:
-    kind, position = canonical
+                   canonical: CanonicalIgG) -> ReferenceBond | None:
     ch1, hinge = regions[long]['domains'][1:3]
     cl = regions[short]['domains'][1]
-    profile = cl.get('profile')
-    light_position = len(sequence) if profile == 'P01834_CL' else len(sequence) - 1
-    if profile not in {'P01834_CL', 'P0CG04_CL', 'P0DOY2_CL'} or cl['end'] != len(sequence):
+    tail_offset = CANONICAL_CL.get(cl.get('profile'))
+    if tail_offset is None or cl['end'] != len(sequence):
         return None
-    fab_site = _eu_site(long, hinge if kind == 'H' else ch1, position)
+    light_position = cl['end'] - tail_offset
+    fab_site = _eu_site(long, hinge if canonical.fab_domain == 'H' else ch1, canonical.fab_eu)
     if fab_site and sequence[light_position - 1] == 'C':
         return fab_site, (short, 'CL', light_position)
     return None
@@ -159,11 +178,11 @@ def resolve_disulfides(
     partners: dict[int, list[int]], variable_pairs: list[tuple[int, int]], pending: list[str],
 ) -> list[Region]:
     curated = _reference_request(sequences)
-    candidates = curated or _symmetric_igg(sequences, regions)
+    candidates = curated or _symmetric_igg(sequences, regions, pending)
     if not candidates:
         return []
     bonds, source = candidates
-    evidence = 'annotated' if curated else 'predicted'
+    evidence = 'annotated' if curated else 'canonical'
     results = []
     occupied = set()
     for first, second in bonds:
@@ -178,8 +197,4 @@ def resolve_disulfides(
             if pair and pair not in variable_pairs:
                 variable_pairs.append(pair)
         results.append(dict(left=left, right=right, evidence=evidence, source=source))
-    if not curated and len(results) < 4:
-        pending.append('Canonical IgG disulfides require review: one or more expected cysteine pairs could not be resolved.')
-    if results and not curated:
-        pending.append(f'{len(results)} interchain disulfides predicted from canonical IgG cysteine sites.')
     return results

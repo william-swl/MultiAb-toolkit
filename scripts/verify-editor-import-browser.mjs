@@ -102,7 +102,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), original);
   await evaluate('window.galleryAvailable = true');
   await button('Retry annotation');
-  const svgBonds = `(svg) => ['[data-bond]', '[data-disulfide=annotated]:not([data-bond])', '[data-disulfide=predicted]']
+  const svgBonds = `(svg) => ['[data-bond]', '[data-disulfide=annotated]:not([data-bond])', '[data-disulfide=canonical]']
     .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.querySelector('title').textContent)))`;
   const editorBonds = () => evaluate(`(${svgBonds})(document.querySelector('.diagram svg'))`);
   for (const [name, reference] of Object.entries(galleryReferences)) {
@@ -126,6 +126,17 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       const svg = new DOMParser().parseFromString(decodeURIComponent(image.src.split(',')[1]), 'image/svg+xml');
       return (${svgBonds})(svg);
     })()`), bonds, `${name} Gallery preview matches the Editor`);
+    if (galleryBonds[name][2]) {
+      const evidence = await evaluate(`(() => {
+        const bond = document.querySelector('.diagram [data-disulfide="canonical"]');
+        const line = bond.querySelector('[data-bond-line]');
+        const key = bond.dataset.interaction.split(':')[0];
+        document.querySelector('.diagram [data-node="' + key + '"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, detail: 2 }));
+        return line.getAttribute('stroke-dasharray');
+      })()`);
+      assert.equal(evidence, null, `${name} canonical bonds are solid`);
+      await until(() => evaluate(`document.querySelector('[aria-label="Disulfide evidence"]')?.textContent.includes('Canonical · confirmed')`), `${name} confirmed domain evidence`);
+    }
     if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
     if (name === 'Ivonescimab') assert.equal((await source()).split('\n')[0].match(/VH/g)?.length, 4);
     const annotated = await source();
@@ -176,6 +187,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         assert.equal(result.status, 200);
         const { molecules: [molecule] } = await result.json();
         assert.equal(molecule.structure_annotations.disulfides.length, 2, 'Only the hinge bonds remain');
+        assert.ok(molecule.structure_annotations.disulfides.every(({ evidence }) => evidence === 'canonical'));
         assert.match(molecule.pending.join('\n'), /expected cysteine pairs could not be resolved/);
       }
       console.log(`${name}: identical Gallery and import AbML, ${bonds.flat().length} rendered disulfides and verified FASTA.`);
