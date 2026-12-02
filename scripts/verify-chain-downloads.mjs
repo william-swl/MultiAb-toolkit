@@ -15,6 +15,12 @@ function pdfText(path) {
   return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
 }
 
+function verifyCompactPdf(text) {
+  const [sequenceSections, guide] = text.split(/\bSequence guide\b/, 2);
+  assert.doesNotMatch(sequenceSections, /\b(?:Kabat|IMGT|EU) numbering \(|\b(?:IMGT|Kabat) regions:|\b(?:Supplied ASEQ|Reference template|Framework template|Unknown sequence):|\b(?:Domain|Junction) (?:substitution|insertion) /);
+  assert.match(guide, /CDR \(amber\): complementarity-determining region/);
+}
+
 function pdfStructure(pdf) {
   const raw = pdf.toString('latin1');
   const objects = new Map([...raw.matchAll(/^(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj\b/gm)].map(([, id, body]) => [Number(id), body]));
@@ -89,7 +95,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), false);
   const lightSource = 'VL(1)[NOTE:@MultiAb:lightType=kappa]-CL(2)[NOTE:@MultiAb:lightType=lambda]';
   await input('[aria-label="AbML source"]', lightSource);
-  await wait(`document.querySelector('.cs-warning')?.textContent.includes('Light type mismatch')`);
+  const mismatchText = await wait(`document.querySelector('.cs-warning')?.textContent.match(/^Light type mismatch.*/)?.[0]`);
+  const pdfPath = join(directory, 'multiab-chains.pdf');
+  await click('Download PDF');
+  await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'PDF with domain warning');
+  const warningPdf = pdfText(pdfPath).replace(/\s+/g, ' ');
+  assert.ok(warningPdf.includes(mismatchText), 'PDF retains the domain warning');
+  verifyCompactPdf(warningPdf);
+  await unlink(pdfPath);
   await verifyReadOnly();
   assert.equal(await evaluate(`${button('IMGT')}.getAttribute('aria-pressed')`), 'true');
   await click('Select CL(2) in chain 1');
@@ -147,8 +160,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(text, /Chain 1\s+107 aa \/ Template assembly/);
   assert.match(text, /VH\(1\) \/ Residues 1-9 \/ 9 aa/);
   assert.match(text, /CH1\(2\) \/ Residues 10-107 \/ 98 aa/);
-  assert.match(text, /EU numbering \(P01861(?:-1)?\).*Reference template/);
+  const firstDomains = /VH\(1\) \/ Residues 1-9 \/ 9 aa\s+([A-Z\s]+?)\s+CH1\(2\) \/ Residues 10-107 \/ 98 aa\s+([A-Z\s]+?)\s+Chain 2/.exec(text);
+  assert.ok(firstDomains, 'Domain headings are followed directly by their sequences');
+  assert.deepEqual(firstDomains.slice(1).map(sequence => sequence.replace(/\s/g, '')), [chains[0].slice(0, 9), chains[0].slice(9)]);
   assert.match(text, /Chain 2\s+4 aa \/ Supplied sequence/);
+  verifyCompactPdf(text);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
   await input('[aria-label="AbML source"]', 'H(1)-CH2(2)-CH3(3)');
@@ -176,7 +192,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const deletion = preset('K447del');
   await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
-  const terminalDeletion = 'Domain deletion of K (CH3(3) residue 107; residue deleted; engineered; K447del)';
   const terminal = await hover(`${row('Select CH3(3) in chain 1')}.querySelector('.cs-residue:last-child')`);
   assert.match(terminal, /EU 446.*Others.*K447del.*K → — · engineered · deletion/);
   await verifyReadOnly();
@@ -191,25 +206,28 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const edited = pdfText(editedPath).replace(/\s+/g, ' ');
   assert.match(edited, /Residue colors FR Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
   const { contents } = pdfStructure(await readFile(editedPath));
-  const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+) ([\d.]+) ([\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
-    .map(([, red, green, blue]) => [red, green, blue].map(channel => Number(channel) * 255)));
-  const browserColors = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help i')].map(el => getComputedStyle(el).backgroundColor)`);
+  const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
+    .map(([, fill]) => fill));
+  const browserSwatches = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help li')].map(li => ({
+    label: li.textContent, channels: getComputedStyle(li.querySelector('i')).backgroundColor.match(/\\d+/g).map(Number),
+  }))`);
+  const matchesRgb = (pdfColor, channels) => {
+    const pdfChannels = pdfColor.split(' ').map(channel => Number(channel) * 255);
+    return channels.length === 3 && channels.every((channel, i) => Math.abs(channel - pdfChannels[i]) <= 1.3);
+  };
   assert.equal(swatchFills.length, 6);
-  browserColors.forEach((color, i) => {
-    const channels = color.match(/\d+/g).map(Number);
-    assert.ok(channels.length === 3 && channels.every((channel, j) => Math.abs(channel - swatchFills[i][j]) <= 1.3), `PDF color for ${categories[i]} matches browser legend`);
+  browserSwatches.forEach(({ label, channels }, i) => {
+    assert.ok(matchesRgb(swatchFills[i], channels), `PDF color for ${label} matches browser legend`);
   });
-  assert.match(edited, /EU numbering \(P01861(?:-1)?\).*Reference template/);
-  assert.doesNotMatch(edited, /\[(?:IGG4-HINGE|FCRN-DESIGN|FC-K447)\]|\b[STMNK]\d+(?:[A-Z]|del) \(EU;/);
-  for (const label of [
-    terminalDeletion,
-    'Domain substitution S to P (H(1) residue 10; chain position 10; engineered; S228P)',
-    'Domain substitution M to Y (CH2(2) residue 21; chain position 34; engineered; YTE)',
-    'Domain substitution S to T (CH2(2) residue 23; chain position 36; engineered; YTE)',
-    'Domain substitution T to E (CH2(2) residue 25; chain position 38; engineered; YTE)',
-    'Domain substitution N to A (CH2(2) residue 66; chain position 79; engineered; N297A)',
-    'Domain substitution T to W (CH3(3) residue 26; chain position 148; engineered; KIH-knob)',
-  ]) assert.ok(edited.includes(label), label);
+  const coloredResidues = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[^\n]+ Td\n\(([A-Z])\) Tj\nET$/gm)]);
+  for (const [label, residue] of [['Disulfide', 'P'], ['FcRn', 'Y'], ['FcRn', 'T'], ['FcRn', 'E'], ['Effector function', 'A'], ['KiH / Heterodimerization', 'W']]) {
+    const { channels } = browserSwatches[categories.indexOf(label)];
+    assert.ok(coloredResidues.some(([, color, text]) => text === residue && matchesRgb(color, channels)), `PDF residue ${residue} uses the ${label} legend color`);
+  }
+  verifyCompactPdf(edited);
+  assert.doesNotMatch(edited, /\[(?:IGG4-HINGE|FCRN-DESIGN|FC-K447)\]|\b[STMNK]\d+(?:[A-Z]|del) \(EU;|Engineering review/);
+  assert.match(edited, /CH3\(3\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Deletion: K447del Sequence guide/);
+  assert.equal([...edited.matchAll(/\bK447del\b/g)].length, 1);
   await unlink(join(directory, 'multiab-chains.fasta'));
   await unlink(join(directory, 'multiab-chains.pdf'));
   await input('[aria-label="AbML source"]', 'VHH(1)|VHH(2)|VHH(3)|VHH(4)|VHH(5)\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;\nASEQ(3)=ACDE;\nASEQ(4)=ACDF;');
@@ -310,12 +328,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await waitLabels(lightSite, lightLabels);
   const firstHeavy = residue(heavy, 0);
   assert.equal(await evaluate(`${firstHeavy}.dataset.region`), 'CDR1');
-  const regionBackground = () => evaluate(`getComputedStyle(${firstHeavy}).backgroundColor`);
-  const imgtBackground = await regionBackground();
-  assert.notEqual(imgtBackground, 'rgba(0, 0, 0, 0)');
+  const regionBackground = site => evaluate(`getComputedStyle(${site}).backgroundColor`);
+  for (const theme of ['Light theme', 'Dark theme']) {
+    await click(theme);
+    assert.notEqual(await regionBackground(firstHeavy), 'rgba(0, 0, 0, 0)');
+    assert.equal(await regionBackground(heavySite), 'rgba(0, 0, 0, 0)');
+    assert.match(await hover(firstHeavy), /CDR1Kabat 44IMGT 38/);
+  }
   await click('Kabat');
   assert.equal(await evaluate(`${firstHeavy}.dataset.region`), 'FR2');
-  assert.notEqual(await regionBackground(), imgtBackground);
+  assert.equal(await regionBackground(firstHeavy), 'rgba(0, 0, 0, 0)');
   assert.match(await hover(firstHeavy), /FR2Kabat 44IMGT 38/);
   await click('IMGT');
   await verifyReadOnly();
@@ -390,10 +412,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Download FASTA');
   for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `numbered ${ext} download`);
   const numberingPdf = pdfText(join(directory, 'multiab-chains.pdf'));
-  assert.match(numberingPdf, /Kabat numbering \(ANARCI fixture\)/);
-  assert.match(numberingPdf, /IMGT numbering \(ANARCI fixture\)/);
-  assert.match(numberingPdf, /44A G, domain residue 2, chain residue 4/);
-  assert.match(numberingPdf, /\[DSFV-SITES\]/);
+  verifyCompactPdf(numberingPdf);
+  const [sequenceSections, reviewSection] = numberingPdf.replace(/\s+/g, ' ').split(' Engineering review ');
+  assert.doesNotMatch(sequenceSections, /ANARCI fixture|44A G, domain residue 2, chain residue 4/);
+  assert.match(reviewSection, /\[DSFV-SITES\].+Both specified cysteines are present\. Connectivity is unconfirmed\./);
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
   await click('Export SVG');
   const projectPath = join(directory, 'multiab.svg');

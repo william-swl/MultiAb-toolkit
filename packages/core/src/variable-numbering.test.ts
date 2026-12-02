@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
-import { aseqSha256, assembleChains, bindDomainAnnotations, domainAnnotationRequest, parseAbml, readDomainAnnotations, remapDomainAnnotations, retainDomainAnnotations, serializeAbml, serializePortableAbml } from '@multiab/core';
+import { aseqSha256, assembleChains, bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, parseAbml, readDomainAnnotations, remapDomainAnnotations, retainDomainAnnotations, serializeAbml, serializePortableAbml } from '@multiab/core';
 import type { BackendEuNumbering, BackendVariableNumbering, DomainAnnotation } from '@multiab/core';
 import { FRAMEWORK_REFERENCES } from './sequence-references.js';
 import { referenceVariableNumbering, variableRegionsForScheme } from './variable-numbering.js';
@@ -80,6 +80,27 @@ test('matches the reference SHA-256 for normalized ASCII ASEQ including ambiguou
   expect(await aseqSha256(' g\tCxT\r\n')).toBe(sha('GCXT'));
   expect(await aseqSha256(' acD bxZjuo ')).toBe(sha('ACDBXZJUO'));
   await expect(aseqSha256('Sß')).rejects.toThrow('valid ASEQ');
+});
+
+test('matches Web Crypto across SHA-256 block and padding boundaries', async () => {
+  for (const length of [1, 55, 56, 63, 64, 65, 119, 120, 127, 128, 129, 1024]) {
+    const seq = 'ACDEFGHIKLMNPQRSTVWY'.repeat(Math.ceil(length / 19)).slice(0, length);
+    const digest = await aseqSha256(seq);
+    expect(digest).toBe(sha(seq));
+    const map = { ...kabat, aseq_sha256: digest, residues: [], unnumbered: seq.length };
+    const evidence = [{ ...vh, variable_numbering: [map] }];
+    expect(bindDomainAnnotationsSync(mol(`VH(2)ASEQ(2)=${seq};`), evidence).get(2)?.status).toBe('valid');
+  }
+});
+
+test('does not carry a stale scheme or restore evidence by coincidentally returning to its old ASEQ', async () => {
+  const before = mol('VH(2)ASEQ(2)=GCAT;');
+  const after = mol('VH(2)ASEQ(2)=GCXT;');
+  const validImg = { ...imgt, aseq_sha256: sha('GCAT') };
+  const source = [{ ...vh, variable_numbering: [kabat, validImg] }];
+  expect((await bindDomainAnnotations(before, source)).get(2)?.stale).toEqual(['Kabat']);
+  const carried = carryForwardDomainAnnotations(before, after, source);
+  expect(bindDomainAnnotationsSync(after, carried).get(2)?.variable_numbering.map(map => map.scheme)).toEqual(['IMGT']);
 });
 
 test('reads insertions and independent schemes and projects only the current physical chain offset', async () => {

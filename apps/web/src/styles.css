@@ -843,27 +843,29 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   padding: 7px 0; border-top: 1px solid var(--line);
 }
 .preset:first-child { border-top: 0; padding-top: 0; }
-.preset span { display: grid; gap: 1px; }
+.preset-info { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.preset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.preset-name, .fc-mutation-group[data-category] > summary { color: var(--mutation-color, var(--ink)); }
 .preset small { color: var(--faint); font-size: 11px; }
 .preset .toggle { height: 26px; padding: 0 9px; font-size: 11.5px; }
+.preset-button-hint { display: inline-flex; border-radius: 8px; cursor: not-allowed; }
+.preset-button-hint > button:disabled { pointer-events: none; }
 .fc-mutation-group > summary { cursor: pointer; font-size: 12.5px; font-weight: 700; }
 .fc-mutation-group[open] > summary { margin-bottom: 10px; }
 .fc-mutation-group > .preset-list + fieldset, .fc-mutation-group > fieldset + .preset-list,
 .fc-mutation-group > .hint + .preset-list { margin-top: 10px; }
 .fc-group-slot { display: grid; gap: 8px; }
-.preset .fc-partial, .preset .fc-badge, .applied-mutations .fc-badge {
-  width: max-content; padding: 1px 6px; border-radius: 5px; font-weight: 650;
+.preset-head .fc-partial, .preset-head .fc-badge {
+  padding: 1px 6px; border-radius: 5px; font-weight: 650;
   color: var(--ink); background: color-mix(in srgb, var(--accent) 15%, var(--surface));
 }
-.preset .fc-badge[data-warning] { color: var(--warning); background: var(--warning-soft); }
-.preset .fc-restriction { color: var(--warning); }
+.preset-head .fc-badge[data-warning] { color: var(--warning); background: var(--warning-soft); }
 .fc-mutation-group > .cs-junction { margin-block: 10px; }
 .applied-mutations ul, .fc-arm-list { display: grid; gap: 6px; }
 .applied-mutations li, .fc-arm-list li {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;
   padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
 }
-.applied-mutations li > span { display: grid; min-width: 0; }
 .applied-mutations li small { color: var(--faint); }
 .applied-mutations li button, .fc-arm-list li button { min-height: 26px; height: auto; padding: 2px 7px; font-size: 11.5px; }
 

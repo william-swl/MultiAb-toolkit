@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { constantImgtPosition, constantReferenceCoordinateSystem, constantReferencePosition, referenceConstantNumbering } from './constant-numbering.js';
 import { HEAVY_REFERENCES, LIGHT_REFERENCES, referenceEuPosition } from './sequence-references.js';
@@ -76,6 +77,19 @@ test('uses Eu for kappa and official Kabat coordinates for lambda without fabric
   expect(constantImgtPosition('P0CG04', 'CL', 108)).toBe('1.4');
   expect(constantImgtPosition('P0CG04', 'CL', 215)).toBe('127');
   for (const gap of [107, 169, 201, 202, 216]) expect(constantImgtPosition('P0CG04', 'CL', gap)).toBeUndefined();
+});
+
+test('uses the same Kabat and IMGT correspondence for lambda-2 and lambda-1', () => {
+  const lambda2 = referenceConstantNumbering('P0DOY2', 'CL');
+  const lambda1 = referenceConstantNumbering('P0CG04', 'CL');
+  expect(constantReferenceCoordinateSystem('P0DOY2')).toBe('Kabat');
+  expect(lambda2).toHaveLength(106);
+  expect(lambda2.map(({ position, eu, imgt }) => ({ position, eu, imgt })))
+    .toEqual(lambda1.map(({ position, eu, imgt }) => ({ position, eu, imgt })));
+  const sequence = lambda2.map(row => row.reference).join('');
+  expect(createHash('sha256').update(sequence).digest('hex')).toBe('c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88');
+  expect(constantReferencePosition('P0DOY2', 'CL', '1.5')).toBe('107A');
+  expect(constantImgtPosition('P0DOY2', 'CL', 215)).toBe('127');
 });
 
 test('does not supply a constant label for unknown or wrong references or domains', () => {

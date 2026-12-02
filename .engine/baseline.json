@@ -33,8 +33,7 @@
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 6,
         "def fc_role(annotation):": 1,
         "def map_eu(query, hit, references):": 3,
-        "def preset_comments(kind, eu):": 2,
-        "def read_eu_references(path, database, profile_types):": 3
+        "def preset_comments(kind, eu):": 2
       },
       "apps/sequence_service/mock_acceptance.py": {
         "def create_fixture(directory):": 1,
@@ -109,8 +108,7 @@
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 1,
         "def fc_role(annotation):": 1,
         "def map_eu(query, hit, references):": 1,
-        "def preset_comments(kind, eu):": 1,
-        "def read_eu_references(path, database, profile_types):": 1
+        "def preset_comments(kind, eu):": 1
       },
       "apps/sequence_service/mock_acceptance.py": {
         "def create_fixture(directory):": 1,

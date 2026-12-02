@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -22,9 +23,28 @@ EU_MODULES = {
 }
 # IMGT Hu_IGKCnber / Hu_IGLCnber. Eu's light chain is kappa. The lambda
 # table uses Kabat instead, and its first coordinate is 107A.
+LAMBDA_CL_ACCESSIONS = frozenset({'P0CG04', 'P0DOY2'})
 CL_POSITIONS = {
     'P01834': tuple(range(108, 215)),
-    'P0CG04': (*range(107, 169), *range(170, 201), *range(203, 216)),
+    **dict.fromkeys(LAMBDA_CL_ACCESSIONS, (*range(107, 169), *range(170, 201), *range(203, 216))),
+}
+# Mature UniProt CL modules and their pinned SHA-256 digests.
+CL_REFERENCES = {
+    'P01834_CL': (
+        'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQD'
+        'SKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC',
+        'd591c34db571eedb43a8703ef3c4eec2b68b12c0a614bbc8f8a8e7d42febb272',
+    ),
+    'P0CG04_CL': (
+        'GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSK'
+        'QSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS',
+        'bd20a21a242db2b85bd3d1e9eb7985db8c6763865253e5695380047d04279dca',
+    ),
+    'P0DOY2_CL': (
+        'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSK'
+        'QSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS',
+        'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88',
+    ),
 }
 AMINO_ACIDS = frozenset('ACDEFGHIKLMNPQRSTVWY')
 
@@ -61,9 +81,41 @@ def eu_positions(accession: str, kind: str, length: int) -> list[int]:
     return list(positions)
 
 
-def read_eu_references(path, database, profile_types):
+def _cl_consensus(block: bytes) -> bytes:
+    # HMMER3/f match rows have 20 emissions, MAP, CONS, RF, MM, and CS.
+    rows = re.findall(rb'^[ \t]+(\d+[ \t]+[^\r\n]+)', block, re.M)
+    residues = []
+    for index, row in enumerate(rows, 1):
+        fields = row.split()
+        if len(fields) != 26 or int(fields[0]) != index or len(fields[22]) != 1:
+            return b''
+        residues.append(fields[22])
+    return b''.join(residues).upper()
+
+
+def _recover_cl_references(hmm: bytes, missing: set[str]) -> dict[str, str]:
+    if not missing:
+        return {}
+    names = {name.encode('ascii'): name for name in missing}
+    consensus = {}
+    for block in re.split(rb'^//[ \t]*\r?$', hmm, flags=re.M):
+        match = re.search(rb'^NAME[ \t]+(\S+)[ \t]*\r?$', block, re.M)
+        if not match or match[1] not in names:
+            continue
+        name = names[match[1]]
+        consensus[name] = b'' if name in consensus else _cl_consensus(block)
+    recovered = {}
+    for name, observed in consensus.items():
+        sequence, digest = CL_REFERENCES[name]
+        if observed == sequence.encode('ascii') and hashlib.sha256(observed).hexdigest() == digest:
+            recovered[name] = sequence
+    return recovered
+
+
+def read_eu_references(path: Path, database: Path, profile_types: dict[str, str]) -> dict[str, str]:
     bundle = json.loads(path.read_bytes())
-    if not isinstance(bundle, dict) or bundle.get('hmm_sha256') != hashlib.sha256(database.read_bytes()).hexdigest():
+    hmm = database.read_bytes()
+    if not isinstance(bundle, dict) or bundle.get('hmm_sha256') != hashlib.sha256(hmm).hexdigest():
         raise ValueError('EU reference file does not match this HMM database.')
     references = bundle.get('references')
     if not isinstance(references, dict) or not references:
@@ -75,6 +127,8 @@ def read_eu_references(path, database, profile_types):
                 or not re.fullmatch('[ACDEFGHIKLMNPQRSTVWY]{90,120}', sequence)
                 or kind == 'CL' and len(sequence) != len(CL_POSITIONS[accession])):
             raise ValueError(f'Invalid EU reference profile: {name}.')
+    missing = {name for name in CL_REFERENCES if profile_types.get(name) == 'CL' and name not in references}
+    references.update(_recover_cl_references(hmm, missing))
     return references
 
 
@@ -206,7 +260,7 @@ def map_eu(query, hit, references):
         position = positions[index]
         expected = segment[index]
         site = dict(chain_position=i, eu=position, reference=expected, observed=observed)
-        insertion = 'A' if accession == 'P0CG04' and position == 107 else ''
+        insertion = 'A' if accession in LAMBDA_CL_ACCESSIONS and position == 107 else ''
         if insertion:
             site['insertion'] = insertion
         residues.append(site)
@@ -218,7 +272,7 @@ def map_eu(query, hit, references):
                       substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
                                                                    name=f'{segment[i]}{positions[i]}del') for i in deletion_indices],
                       presets=[])
-    if accession == 'P0CG04':
+    if accession in LAMBDA_CL_ACCESSIONS:
         annotation['coordinate_system'] = 'Kabat'
     return annotation
 

@@ -1,11 +1,15 @@
 import hashlib
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from .eu_numbering import PRESET_RULES, alignment_evidence, alignment_positions, eu_positions, map_eu, read_eu_references
+from .eu_numbering import (
+    CL_REFERENCES, PRESET_RULES, alignment_evidence, alignment_positions, eu_positions, map_eu, read_eu_references,
+)
 from .recognize import Chain, Hit, annotate
 
 
@@ -75,7 +79,7 @@ class EuNumberingTests(unittest.TestCase):
 
     def test_cl_reference_positions_keep_kappa_eu_and_label_lambda_kabat(self) -> None:
         for accession, length, first, end, system in (
-            ('P01834', 107, 108, 214, 'EU'), ('P0CG04', 106, 107, 215, 'Kabat'),
+            ('P01834', 107, 108, 214, 'EU'), ('P0CG04', 106, 107, 215, 'Kabat'), ('P0DOY2', 106, 107, 215, 'Kabat'),
         ):
             with self.subTest(accession=accession):
                 reference = ('ACDEFGHIKLMNPQRSTVWY' * 6)[:length]
@@ -321,3 +325,33 @@ class EuNumberingTests(unittest.TestCase):
             database.write_bytes(b'wrong model')
             with self.assertRaisesRegex(ValueError, 'does not match'):
                 read_eu_references(path, database, {'P01857_CH1': 'CH1'})
+
+    @unittest.skipUnless(shutil.which('hmmbuild'), 'HMMER hmmbuild not installed')
+    def test_legacy_bundle_recovers_only_matching_cl_consensus(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            fasta, model = directory / 'profile.fasta', directory / 'profile.hmm'
+            database, path = directory / 'reference.hmm', directory / 'eu-references.json'
+            legacy = {'P01857_CH1': 'A' * 98}
+            expected = {name: sequence for name, (sequence, _) in CL_REFERENCES.items()}
+            profiles = {'P01857_CH1': 'CH1', **dict.fromkeys(expected, 'CL')}
+            blocks = {}
+            for name, sequence in (*expected.items(), ('P0DOY2_CL-altered', 'W' + expected['P0DOY2_CL'][1:])):
+                fasta.write_text(f'>{name}\n{sequence}\n', encoding='ascii')
+                subprocess.run(['hmmbuild', '-n', name, str(model), str(fasta)], check=True, capture_output=True, timeout=15)
+                blocks[name] = model.read_bytes()
+
+            def read_fixture(names: list[str], profile_types: dict[str, str], supplied: dict[str, str]) -> dict[str, str]:
+                hmm = b''.join(blocks[name].replace(b'P0DOY2_CL-altered', b'P0DOY2_CL') for name in names)
+                database.write_bytes(hmm)
+                original = json.dumps(dict(hmm_sha256=hashlib.sha256(hmm).hexdigest(), references=supplied))
+                path.write_text(original, encoding='ascii')
+                references = read_eu_references(path, database, profile_types)
+                self.assertEqual(path.read_text(encoding='ascii'), original)
+                return references
+
+            self.assertEqual(read_fixture(list(expected), profiles, legacy), legacy | expected)
+            self.assertEqual(read_fixture(['P01834_CL', 'P0DOY2_CL-altered'], profiles, legacy),
+                             legacy | {'P01834_CL': expected['P01834_CL']})
+            supplied = legacy | {'P01834_CL': 'A' * 107}
+            self.assertEqual(read_fixture(list(expected), {'P01857_CH1': 'CH1', 'P01834_CL': 'CL'}, supplied), supplied)

@@ -47,10 +47,17 @@ test('template numbering projects across junction insertions without assigning t
   expect(constant?.constantImgt?.get(2)).toBe('1.4');
 });
 
-test('binds and displays imported Cλ Kabat 107A without labelling it as EU', async () => {
+test.each([
+  ['P0CG04', undefined, [[1, '1.5'], [2, '1.4']]],
+  ['P0CG04', 'P0DOY2_CL', [[1, '1.5'], [2, '1.4']]],
+  ['P0DOY2', 'P0CG04_CL', [[1, '1.5'], [2, '1.4']]],
+  ['P0CG04', 'P0DOY2', [[1, '1.5'], [2, '1.4']]],
+  ['P0CG04', 'P01834_CL', []],
+  ['P0CG04', 'P0DOY2_CH1', []],
+] as const)('displays %s Kabat 107A and checks IMGT against alternate %s', async (reference, alternate, imgt) => {
   const hash = createHash('sha256').update('GQ').digest('hex');
-  const lambda = { domain_id: 1, domain_type: 'CL', eu: { scheme: 'EU', coordinate_system: 'Kabat', reference: 'P0CG04',
-    reference_sha256: hash, aseq_sha256: hash, unnumbered: 0, residues: [
+  const lambda = { domain_id: 1, domain_type: 'CL', eu: { scheme: 'EU', coordinate_system: 'Kabat', reference,
+    reference_sha256: hash, aseq_sha256: hash, alternate_reference: alternate, unnumbered: 0, residues: [
       { domain_position: 1, eu: 107, insertion: 'A', reference: 'G', observed: 'G' },
       { domain_position: 2, eu: 108, reference: 'Q', observed: 'Q' },
     ], substitutions: [], deletions: [] } };
@@ -60,7 +67,7 @@ test('binds and displays imported Cλ Kabat 107A without labelling it as EU', as
   const segment = assembleChains(imported, await bindDomainAnnotations(imported, records))[0]!.segments[0]!;
   expect(segment.eu?.coordinateSystem).toBe('Kabat');
   expect(segment.eu?.residues[0]).toEqual({ position: '107A', reference: 'G', observed: 'G', domainPosition: 1, chainPosition: 1 });
-  expect([...segment.constantImgt ?? []]).toEqual([[1, '1.5'], [2, '1.4']]);
+  expect([...segment.constantImgt ?? []]).toEqual(imgt);
   expect(readDomainAnnotations([{ ...lambda, domain_type: 'CH2' }])).toBeUndefined();
 });
 

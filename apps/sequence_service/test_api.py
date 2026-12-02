@@ -277,8 +277,10 @@ class EvidenceContractTests(EvidenceAssertions):
         sequence = next(chain.sequence for chain in chains if chain.name == 'reference-3')
         original = sequence[110:208]
         scanner = FakeScanner(Path('unused'))
-        scanner.eu_references = {'P01857_CH1': original}
-        hits = [[replace(hit, model_span=(0, len(original))) if hit.kind == 'CH1' else hit for hit in chain] for chain in scans]
+        kappa = next(chain.sequence[107:] for chain in chains if chain.name == 'reference-4')
+        scanner.eu_references = {'P01857_CH1': original, 'P01834_CL': kappa}
+        hits = [[replace(hit, model_span=(0, hit.end - hit.start)) if hit.profile in scanner.eu_references else hit
+                 for hit in chain] for chain in scans]
         unavailable = variable_numbering.unavailable_maps(variable_numbering.RUNTIME_ERROR)
         with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=hits), \
                 mock.patch.object(recognize, 'number_variable_domains', side_effect=lambda queries: [unavailable for _ in queries]) as number:
@@ -299,6 +301,12 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(eu['residues'][-1]['chain_position'], 208)
         self.assertNotEqual(eu['aseq_sha256'], aseq_sha256(original))
         self.assertEqual(ch1['eu']['unnumbered'], 0)
+        crossed = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-1')
+        cl = next(domain for domain in crossed['domains'] if domain['type'] == 'CL')
+        cl_eu = records[cl['id']]['eu']
+        self.assert_bound_sites(cl_eu, final_sequences(molecule['abml'])[cl['id']])
+        self.assertEqual(cl_eu['reference'], 'P01834')
+        self.assertEqual([site['eu'] for site in cl_eu['residues']], list(range(108, 215)))
         self.assertEqual(len(molecule['structure_annotations']['arms']), 2)
 
     def test_unavailable_reasons_distinguish_context_configuration_and_runtime(self) -> None:
@@ -363,13 +371,20 @@ class EvidenceContractTests(EvidenceAssertions):
 
 @unittest.skipUnless(RELEASE_MODELS, 'set MULTIAB_NUMBERING_TEST_MODELS to a freshly built default reference library')
 class DefaultLibraryTests(EvidenceAssertions):
-    def scanner(self) -> api.ProfileScanner:
+    def scanner(self, eu_reference_path: Path | None = None) -> api.ProfileScanner:
         release = Path(RELEASE_MODELS)
         profiles = json.loads((release / 'profiles.json').read_text())
-        return api.ProfileScanner(release / 'reference.hmm', profiles, eu_reference_path=release / 'eu-references.json')
+        return api.ProfileScanner(release / 'reference.hmm', profiles,
+                                  eu_reference_path=eu_reference_path or release / 'eu-references.json')
 
     def test_default_model_classifies_independent_kappa_lambda1_and_lambda2_chains(self) -> None:
-        scanner = self.scanner()
+        release = Path(RELEASE_MODELS)
+        bundle = json.loads((release / 'eu-references.json').read_text())
+        bundle['references'] = {name: seq for name, seq in bundle['references'].items() if not name.endswith('_CL')}
+        with TemporaryDirectory() as directory:
+            legacy_path = Path(directory) / 'eu-references.json'
+            legacy_path.write_text(json.dumps(bundle), encoding='ascii')
+            scanner = self.scanner(legacy_path)
         manifest = json.loads((scanner.database.parent / 'model-manifest.json').read_text())
         self.assertEqual(manifest['coverage'], 'default')
         self.assertEqual(manifest['hmm_sha256'], sha256(scanner.database.read_bytes()).hexdigest())
@@ -384,7 +399,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL', (2, 109, 214)),
             ('independent-full-chain-v2', 'dupilumab', 'LC', 112, 219, 'human_K', 'P01834_CL', (1, 108, 214)),
             ('independent-full-chain-v2', 'avelumab', 'LC', 110, 216, 'human_L', 'P0CG04_CL', (1, 107, 215)),
-            ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL', None),
+            ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL', (1, 107, 215)),
         )
         for corpus, molecule, chain, junction, length, variable, constant, positions in samples:
             with self.subTest(molecule=molecule), mock.patch.object(api, 'local_scanner', return_value=scanner):
@@ -400,9 +415,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual([evidence['scheme'] for evidence in vl['variable_numbering']], ['Kabat', 'IMGT'])
                 for evidence in vl['variable_numbering']:
                     self.assert_bound_sites(evidence, sequence[:junction])
-                if positions is None:
-                    self.assertIn('no reliable EU reference mapping', cl['unavailable'][0])
-                    continue
+                self.assertNotIn('unavailable', cl)
                 target = dict(domain_type='CL', domain_id=42, aseq=sequence[junction:])
                 imported = cl['eu']
                 self.assert_bound_sites(imported, target['aseq'])
@@ -413,6 +426,9 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual((first['domain_position'], first['eu'], last['eu']), positions)
                 self.assertEqual(first.get('insertion'), 'A' if light_type == 'lambda' else None)
                 self.assertEqual(imported['unnumbered'], positions[0] - 1)
+                skipped = {169, 201, 202} if light_type == 'lambda' else set()
+                self.assertEqual([site['eu'] for site in imported['residues']],
+                                 [position for position in range(positions[1], positions[2] + 1) if position not in skipped])
                 status, refreshed = asyncio.run(_http_post(dict(format='domain', **target)))
                 self.assertEqual(status, 200)
                 self.assertEqual(refreshed['domain_annotation']['domain_id'], 42)

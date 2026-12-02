@@ -47,7 +47,7 @@
 ## Editor Fc 突变工作流
 
 - 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。序列级预设按亚型限制，电荷对注解可直接添加。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
-- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖 FR 突变与提议键的原子撤销；布局与逐链导出另运行本页的浏览器验收。
+- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、SVG 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮和 AbML 随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
 
 ## Editor FR 二硫键预设
@@ -58,7 +58,7 @@
 ## 后端 EU、Kabat 和 IMGT 编号
 
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
-- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。ASEQ 变化后，该域及依赖它的映射显示过期。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
+- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、项目 SVG 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
 ## IgG1 REM 参考识别
@@ -76,7 +76,7 @@
 
 - 入口：选中接壤的 VH/VL 或 CH1/CL，在 **Editor → Modification → Others** 操作。选择替换恒定域首残基，或在它之前插入一个残基。可重置，也可撤销。两种操作均保持结构域数量。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`。浏览器脚本 `scripts/verify-editor-browser.mjs` 覆盖带来源注释的交叉臂、残基坐标和 SVG 重开。
-- 导入：识别服务需要可变域和恒定域两侧的参考证据才会给出 S 插入或替换的观察记录。原始 ASEQ 保留观察到的残基。序列 PDF 显示相应位置及来源。
+- 导入：识别服务需要可变域和恒定域两侧的参考证据才会给出 S 插入或替换的观察记录。原始 ASEQ 保留观察到的残基。序列面板的残基悬停显示相应位置及来源，序列 PDF 在域序列中以颜色标示变化。
 
 ## 序列注释与批量导入
 

@@ -1,5 +1,5 @@
 import { expect,test } from 'vitest';
-import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, crossMabDetails, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
+import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
 const mol=(s:string)=>parseAbml(s).molecule;
 const ins={kind:'insert',residue:'S'} as const,sub={kind:'substitute',residue:'S'} as const;
 const seg=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[1]!;
@@ -62,4 +62,31 @@ test('fail closed for non-adjacent, split, unsupported, ambiguous or stale ASEQ 
   const m=mol('VH(1)-CH1(2)ASEQ(1)=VD;ASEQ(2)=ABC;'); expect(()=>applyJunctionEdit(m,0,1,{kind:'insert',residue:'GG'})).toThrow();
   const edited=applyJunctionEdit(m,0,1,ins); const manual={...edited,sequences:edited.sequences.map(s=>s.id===2?{...s,value:'NABC'}:s)};
   expect(()=>applyJunctionEdit(manual,0,1,null)).toThrow(/review/); expect(seg(manual).sequence).toBeNull();
+});
+
+
+test('shifts verified CH1 coordinates through Junction insertion, replacement, and reset', async () => {
+  const base = mol('VH(1)-CH1(2)ASEQ(1)=VD;ASEQ(2)=AGTC;');
+  const hash = await aseqSha256('AGTC');
+  const residues = [
+    { domain_position: 1, chain_position: 3, eu: 118, reference: 'A', observed: 'A' },
+    { domain_position: 2, chain_position: 4, eu: 119, reference: 'T', observed: 'G' },
+  ];
+  const records = [{ domain_id: 2, domain_type: 'CH1', eu: { scheme: 'EU' as const, aseq_sha256: hash,
+    reference: 'P01857', reference_sha256: hash, unnumbered: 2, residues,
+    substitutions: [{ ...residues[1]!, name: 'T119G' }], deletions: [] } }];
+  const replaced = applyJunctionEdit(base, 0, 1, sub);
+  const replacement = carryForwardDomainAnnotations(base, replaced, records);
+  const inserted = applyJunctionEdit(replaced, 0, 1, ins);
+  const insertion = carryForwardDomainAnnotations(replaced, inserted, replacement);
+  const eu = (await bindDomainAnnotations(inserted, insertion)).get(2)?.eu;
+  expect(eu?.unnumbered).toBe(3);
+  expect(eu?.residues.map(site => [site.domain_position, site.chain_position, site.observed])).toEqual([[2, undefined, 'A'], [3, undefined, 'G']]);
+  expect(eu?.substitutions).toMatchObject([{ domain_position: 3, name: 'T119G' }]);
+  const restored = applyJunctionEdit(inserted, 0, 1, sub);
+  const recovered = carryForwardDomainAnnotations(inserted, restored, insertion);
+  expect((await bindDomainAnnotations(restored, recovered)).get(2)?.eu?.substitutions.map(site => site.name)).toEqual(['A118S', 'T119G']);
+  const reset = applyJunctionEdit(restored, 0, 1, null);
+  const resetEvidence = carryForwardDomainAnnotations(restored, reset, recovered);
+  expect((await bindDomainAnnotations(reset, resetEvidence)).get(2)?.eu?.substitutions.map(site => site.name)).toEqual(['T119G']);
 });

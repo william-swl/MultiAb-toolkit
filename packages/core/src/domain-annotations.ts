@@ -1,4 +1,8 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
+import { fcRules } from './fc-preset-rules.js';
+import { getJunctionEdit } from './junction-annotations.js';
+import { sha256Ascii } from './sha256-ascii.js';
 import type { VariableNumberingScheme } from './variable-numbering.js';
 
 export interface DomainFingerprint {
@@ -91,7 +95,7 @@ const unique = <T>(values: readonly T[]): boolean => new Set(values).size === va
 
 function isEu(value: unknown): value is BackendEuNumbering {
   return record(value) && value.scheme === 'EU' && sha(value.aseq_sha256) && count(value.unnumbered)
-    && (value.coordinate_system === undefined || (value.coordinate_system === 'Kabat' && value.reference === 'P0CG04'))
+    && (value.coordinate_system === undefined || (value.coordinate_system === 'Kabat' && ['P0CG04', 'P0DOY2'].some(reference => reference === value.reference)))
     && text(value.reference) && sha(value.reference_sha256)
     && [value.source, value.source_version, value.reference_version].every(field => field === undefined || text(field))
     && (value.alternate_reference == null || text(value.alternate_reference))
@@ -207,16 +211,43 @@ export function domainAnnotationRequest(molecule: AbmlMolecule, chainIndex: numb
   return { ...input(target), ...(domains.length > 1 ? { context: { domains } } : {}) };
 }
 
+function annotationDomainIds(records: readonly DomainAnnotation[]): ReadonlySet<number> {
+  return new Set(records.flatMap(item => [item.domain_id, ...item.eu?.dependencies?.map(dependency => dependency.domain_id) ?? []]));
+}
+
 export async function bindDomainAnnotations(molecule: AbmlMolecule, records: readonly DomainAnnotation[] = []): Promise<ReadonlyMap<number, DomainAnnotationBinding>> {
-  const result = new Map<number, DomainAnnotationBinding>();
-  if (!records.length) return result;
+  if (!records.length) return new Map();
   const domains = aseqDomains(molecule);
   const digests = new Map<number, string>();
-  const required = new Set(records.flatMap(item => [item.domain_id, ...item.eu?.dependencies?.map(dependency => dependency.domain_id) ?? []]));
-  await Promise.all([...required].map(async id => {
+  await Promise.all([...annotationDomainIds(records)].map(async id => {
     const domain = domains.get(id);
     if (domain) digests.set(id, await aseqSha256(domain.aseq));
   }));
+  return bindEvidence(domains, digests, records);
+}
+
+function synchronousDigests(domains: ReadonlyMap<number, AseqDomain>, records: readonly DomainAnnotation[],
+  sequenceDigests = new Map<string, string>()): ReadonlyMap<number, string> {
+  const digests = new Map<number, string>();
+  for (const id of annotationDomainIds(records)) {
+    const sequence = domains.get(id)?.aseq;
+    if (!sequence) continue;
+    const digest = sequenceDigests.get(sequence) ?? sha256Ascii(sequence);
+    sequenceDigests.set(sequence, digest);
+    digests.set(id, digest);
+  }
+  return digests;
+}
+
+export function bindDomainAnnotationsSync(molecule: AbmlMolecule, records: readonly DomainAnnotation[] = []): ReadonlyMap<number, DomainAnnotationBinding> {
+  if (!records.length) return new Map();
+  const domains = aseqDomains(molecule);
+  return bindEvidence(domains, synchronousDigests(domains, records), records);
+}
+
+function bindEvidence(domains: ReadonlyMap<number, AseqDomain>, digests: ReadonlyMap<number, string>,
+  records: readonly DomainAnnotation[]): ReadonlyMap<number, DomainAnnotationBinding> {
+  const result = new Map<number, DomainAnnotationBinding>();
   for (const evidence of records) {
     const { domain_id, domain_type } = evidence;
     const current = domains.get(domain_id);
@@ -241,6 +272,148 @@ export async function bindDomainAnnotations(molecule: AbmlMolecule, records: rea
       ...(eu ? { eu } : {}), stale, variable_numbering: maps, unavailable: evidence.unavailable ?? [], evidence });
   }
   return result;
+}
+
+function sameDomainSites(before: AseqDomain, after: AseqDomain): boolean {
+  return before.domain_type === after.domain_type && before.sites.length === after.sites.length
+    && before.sites.every(({ chain, index, domain }, i) => {
+      const next = after.sites[i];
+      return next?.chain === chain && next.index === index && next.domain.split === domain.split;
+    });
+}
+
+function managedPreset(domain: AbmlDomain, id: string): boolean {
+  const preset = ABML_PRESETS.find(preset => preset.id === id);
+  return !!preset && hasAbmlPreset(domain, preset);
+}
+
+function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDomain, digest: string,
+  clearChainPositions: boolean): BackendEuNumbering | undefined {
+  const { aseq: previous } = before;
+  const { aseq: sequence, domain_type: type } = after;
+  const oldDomain = before.sites[0]!.domain;
+  const newDomain = after.sites[0]!.domain;
+  let { residues, deletions } = source;
+  let shift = 0;
+  if (previous.length !== sequence.length) {
+    if (before.sites.length !== 1 || Math.abs(sequence.length - previous.length) !== 1) return undefined;
+    if (type === 'CH3' && !source.coordinate_system) {
+      const terminal = residues.find(site => site.eu === 447);
+      if (previous.length > sequence.length && terminal?.domain_position === previous.length
+        && terminal.reference === 'K' && terminal.observed === 'K'
+        && !deletions.some(site => site.eu === 447)
+        && (previous.slice(0, -1) === sequence || managedPreset(newDomain, 'K447del'))) {
+        residues = residues.filter(site => site !== terminal);
+        deletions = [...deletions, { eu: 447, reference: 'K', name: 'K447del' }];
+      } else if (!terminal && sequence.length > previous.length && sequence.endsWith('K')
+        && residues.some(site => site.eu === 446 && site.domain_position === previous.length && site.reference === 'G')
+        && deletions.some(site => site.eu === 447 && site.reference === 'K' && site.name === 'K447del')
+        && (sequence.slice(0, -1) === previous || managedPreset(oldDomain, 'K447del'))) {
+        residues = [...residues, { domain_position: sequence.length, eu: 447, reference: 'K', observed: 'K' }];
+        deletions = deletions.filter(site => site.eu !== 447);
+      } else return undefined;
+    } else if (type === 'CH1' || type === 'CL') {
+      shift = sequence.length - previous.length;
+      const removing = shift === -1;
+      const withInsertion = removing ? previous : sequence;
+      const withoutInsertion = removing ? sequence : previous;
+      const insertionDomain = removing ? oldDomain : newDomain;
+      if (withInsertion.slice(1) !== withoutInsertion && (getJunctionEdit(insertionDomain)?.kind !== 'insert'
+        || withInsertion.slice(2) !== withoutInsertion.slice(1))) return undefined;
+      if (removing && residues.some(site => site.domain_position === 1)) return undefined;
+    } else return undefined;
+  }
+  if (sequence === previous && !clearChainPositions) return source;
+  residues = residues.map(site => {
+    const { chain_position, ...siteWithoutChainPosition } = site;
+    const domain_position = site.domain_position + shift;
+    return { ...siteWithoutChainPosition, domain_position, observed: sequence[domain_position - 1]!,
+      ...(!clearChainPositions && chain_position !== undefined ? { chain_position } : {}) };
+  });
+  const substitutions = residues.filter(site => site.observed !== site.reference).map(site => ({ ...site,
+    name: `${site.reference}${site.eu}${site.insertion ?? ''}${site.observed}` }));
+  const signature = new Set([...substitutions, ...deletions].map(site => site.name));
+  const presets = fcRules.filter(rule => rule.kind === type
+    && (managedPreset(newDomain, rule.id) || source.presets?.includes(rule.id))
+    && rule.sites.every(({ from, eu, to }) => signature.has(`${from}${eu}${to || 'del'}`))).map(rule => rule.id);
+  return { ...source, aseq_sha256: digest, residues, unnumbered: sequence.length - residues.length, substitutions, deletions,
+    ...(source.presets !== undefined || presets.length ? { presets } : {}) };
+}
+
+/** Reuse verified coordinates after a controlled editor operation on the same domains. */
+export function carryForwardDomainAnnotations(prevMolecule: AbmlMolecule, nextMolecule: AbmlMolecule,
+  records: readonly DomainAnnotation[]): readonly DomainAnnotation[] {
+  if (!records.length) return records;
+  const before = aseqDomains(prevMolecule);
+  const after = aseqDomains(nextMolecule);
+  const hashes = new Map<string, string>();
+  const beforeDigests = synchronousDigests(before, records, hashes);
+  const afterDigests = synchronousDigests(after, records, hashes);
+  const verified = bindEvidence(before, beforeDigests, records);
+  const lengthChangedChains = new Set<number>();
+  for (const [id, prior] of before) {
+    const next = after.get(id);
+    if (next && prior.aseq.length !== next.aseq.length) lengthChangedChains.add(next.sites[0]!.chain);
+  }
+  const carriedEu = new Map<number, BackendEuNumbering>();
+  const carriedVariable = new Map<number, readonly BackendVariableNumbering[]>();
+  for (const [id, binding] of verified) {
+    const prior = before.get(id);
+    const next = after.get(id);
+    const digest = afterDigests.get(id);
+    if (!prior || !next || !digest || !sameDomainSites(prior, next)) continue;
+    if (binding.variable_numbering.length && prior.aseq.length === next.aseq.length) {
+      carriedVariable.set(id, prior.aseq === next.aseq ? binding.variable_numbering : binding.variable_numbering.map(map => ({
+        ...map, aseq_sha256: digest,
+        residues: map.residues.map(site => ({ ...site, observed: next.aseq[site.domain_position - 1]! })),
+      })));
+    }
+    if (binding.eu) {
+      const eu = carryEu(binding.eu, prior, next, digest, lengthChangedChains.has(next.sites[0]!.chain));
+      if (eu) carriedEu.set(id, eu);
+    }
+  }
+
+  // Some reference selections depend on each other. Remove candidates with an unsupported
+  // dependency before updating fingerprints, including when that failure is transitive.
+  let removed: boolean;
+  do {
+    removed = false;
+    for (const [id, eu] of carriedEu) {
+      const chain = after.get(id)?.sites[0]?.chain;
+      if (eu.dependencies?.some(dependency => {
+        const dependencyId = dependency.domain_id;
+        const digest = afterDigests.get(dependencyId);
+        return !digest || after.get(dependencyId)?.sites[0]?.chain !== chain
+          || (digest !== dependency.aseq_sha256 && !carriedEu.has(dependencyId) && !carriedVariable.has(dependencyId));
+      })) {
+        carriedEu.delete(id);
+        removed = true;
+      }
+    }
+  } while (removed);
+
+  const updated = records.map(evidence => {
+    const id = evidence.domain_id;
+    const eu = carriedEu.get(id);
+    const variable = carriedVariable.get(id);
+    return { ...evidence, ...(eu ? { eu: eu.dependencies?.some(dep => dep.aseq_sha256 !== afterDigests.get(dep.domain_id))
+      ? { ...eu, dependencies: eu.dependencies.map(dep => ({ ...dep, aseq_sha256: afterDigests.get(dep.domain_id)! })) } : eu } : {}),
+      ...(variable ? { variable_numbering: evidence.variable_numbering?.map(map => variable.find(next => next.scheme === map.scheme) ?? map) ?? [] } : {}) };
+  });
+
+  const rebound = bindEvidence(after, afterDigests, updated);
+  return retainDomainAnnotations(nextMolecule, updated.map(evidence => {
+    const id = evidence.domain_id;
+    const binding = rebound.get(id);
+    const prior = verified.get(id);
+    const { eu, variable_numbering, ...rest } = evidence;
+    // A controlled edit that happens to match an older fingerprint must not revive an invalid map.
+    const keepEu = eu && (!binding?.eu || prior?.eu);
+    const variable = variable_numbering?.filter(map => !binding?.variable_numbering.includes(map)
+      || prior?.variable_numbering.some(old => old.scheme === map.scheme));
+    return { ...rest, ...(keepEu ? { eu } : {}), ...(variable ? { variable_numbering: variable } : {}) };
+  }));
 }
 
 export function remapDomainAnnotations(records: readonly DomainAnnotation[], ids: ReadonlyMap<number, number>): readonly DomainAnnotation[] {

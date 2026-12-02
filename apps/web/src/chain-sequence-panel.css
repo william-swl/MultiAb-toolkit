@@ -1,10 +1,9 @@
 .chain-sequence-panel {
-  --cs-fr-fill: 12%;
   --cs-cdr-fill: 15%;
   min-width: 0; padding: 12px 16px 16px;
   color: var(--ink); background: var(--surface); text-align: left;
 }
-.app[data-theme='dark'] .chain-sequence-panel { --cs-fr-fill: 16%; --cs-cdr-fill: 20%; }
+.app[data-theme='dark'] .chain-sequence-panel { --cs-cdr-fill: 20%; }
 .chain-sequence-panel .cs-toolbar, .cs-chain > header, .cs-toolbar > div {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
 }
@@ -49,9 +48,6 @@
 .cs-missing { overflow-wrap: anywhere; line-height: 1.5; }
 .cs-sequence { overflow-wrap: anywhere; line-height: 1.75; }
 .cs-sequence code { font-family: var(--mono); font-size: 12px; font-variant-ligatures: none; }
-.cs-residue[data-region^='FR'] {
-  background-color: color-mix(in srgb, var(--muted) var(--cs-fr-fill), transparent);
-}
 .cs-residue[data-region^='CDR'] {
   background-color: color-mix(in srgb, var(--warning) var(--cs-cdr-fill), transparent);
 }

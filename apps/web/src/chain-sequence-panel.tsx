@@ -1,10 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { assembleChains, bindDomainAnnotations, crossMabDetails, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, formatEngineeringReview, FR_PRESET_NAME, getDomainLightType, groupChainSequences, MUTATION_CATEGORIES, reviewAntibodyEngineering, variableRegionsForScheme } from '@multiab/core';
-import type { AbmlMolecule, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment, DomainAnnotation, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
+import { assembleChains, crossMabDetails, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, formatEngineeringReview, FR_PRESET_NAME, getDomainLightType, groupChainSequences, MUTATION_CATEGORIES, reviewAntibodyEngineering, variableRegionsForScheme } from '@multiab/core';
+import type { AbmlMolecule, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { SequenceTextRun } from './chain-sequence-pdf';
 import { downloadBlob } from './export';
-import { euHeading, euLabels, numberingHeading, numberingLabels } from './variable-numbering-controls';
 import './chain-sequence-panel.css';
 
 export type ChainView = 'all' | 'unique';
@@ -13,7 +12,7 @@ export interface ChainSequencePanelProps {
   onViewChange: (view: ChainView) => void;
   molecule: AbmlMolecule;
   annotations?: StructureAnnotations | undefined;
-  domainAnnotations?: readonly DomainAnnotation[] | undefined;
+  bindings?: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
   selected?: { chain: number; index: number } | undefined;
   getFormatSvg: () => string;
   onSelect: (chain: number, index: number) => void;
@@ -22,7 +21,7 @@ export interface ChainSequencePanelProps {
 const originName = { aseq: 'Supplied ASEQ', reference: 'Reference template', framework: 'Framework template', unknown: 'Unknown sequence' };
 const legend = [
   'ASEQ: supplied residues. Reference and framework templates are not molecule-specific evidence.',
-  'FR (neutral): framework region. CDR (amber): complementarity-determining region. X: unknown residue, not a predicted amino acid.',
+  'CDR (amber): complementarity-determining region. X: unknown residue, not a predicted amino acid.',
 ];
 const deltaKey = 'Bold, underlined residues are changed. Numbering labels describe the reference scheme, not the physical position. Deletions can be inspected on the nearest residue.';
 const categories = new Map(MUTATION_CATEGORIES.map(category => [category.id, category]));
@@ -47,18 +46,6 @@ function changeSignature(change: Change, segment: Segment): string | null {
   if (change.eu === null) return null;
   const position = segment.eu?.residues.find(site => site.eu === change.eu)?.position ?? change.eu;
   return `${change.from}${position}${change.to || 'del'}`;
-}
-function changeLabel(c: Change, chain: Chain, segment: Segment) {
-  const position = chain.segments.slice(0, segment.domainIndex).reduce<number | null>((n, s) => n === null || s.length === null ? null : n + s.length, c.index + 1);
-  const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
-  const signature = changeSignature(c, segment);
-  if (signature) {
-    const scheme = segment.eu?.coordinateSystem ?? 'EU';
-    const reference = segment.eu?.reference;
-    return `${signature} (${scheme}; ${categories.get(c.category)?.label}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''}; ${domainName(segment)}; ${location}${reference ? `; ${reference.accession}${reference.version ? ` ${reference.version}` : ''}` : ''})`;
-  }
-  const event = !c.to ? `deletion of ${c.from}` : c.from ? `substitution ${c.from} to ${c.to}` : `insertion of ${c.to}`;
-  return `${c.junction ? 'Junction' : 'Domain'} ${event} (${domainName(segment)} residue ${c.index + 1}; ${location}; ${c.origin}${c.presetId ? `; ${c.presetId}` : ''})`;
 }
 const schemes = ['IMGT', 'Kabat'] as const;
 type Regions = ReturnType<typeof variableRegionsForScheme>;
@@ -104,18 +91,6 @@ const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: 
       data-category={category?.id} data-preset={change?.presetId ?? undefined} style={category ? { color: ink(category) } : undefined}>{residue}</span>;
   });
 });
-
-function pdfRegions(regions: Regions): string {
-  const ranges: string[] = [];
-  for (let index = 0; index < regions.length;) {
-    const region = regions[index];
-    let end = index + 1;
-    while (end < regions.length && regions[end] === region) end++;
-    if (region) ranges.push(`${region} ${index + 1}-${end}`);
-    index = end;
-  }
-  return ranges.join('; ');
-}
 
 function pdfRuns(segment: Segment, projection: Projection): SequenceTextRun[] {
   const sequence = segment.sequence ?? '';
@@ -194,22 +169,7 @@ function ResidueTooltip({ hover, segment, projection }: { hover: Hover; segment:
   </div>;
 }
 
-export function ChainSequencePanel({ molecule, annotations, domainAnnotations, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false }: ChainSequencePanelProps) {
-  const [verification, setVerification] = useState<{ molecule: AbmlMolecule; records: typeof domainAnnotations;
-    bindings?: ReadonlyMap<number, DomainAnnotationBinding>; error?: string }>();
-  useEffect(() => {
-    if (!domainAnnotations?.length) return;
-    let active = true;
-    void bindDomainAnnotations(molecule, domainAnnotations).then(bindings => {
-      if (active) setVerification({ molecule, records: domainAnnotations, bindings });
-    }).catch((error: unknown) => {
-      if (active) setVerification({ molecule, records: domainAnnotations, error: error instanceof Error ? error.message : 'Numbering fingerprint validation failed.' });
-    });
-    return () => { active = false; };
-  }, [molecule, domainAnnotations]);
-  const currentVerification = verification?.molecule === molecule && verification.records === domainAnnotations ? verification : undefined;
-  const bindings = currentVerification?.bindings;
-  const verifying = !!domainAnnotations?.length && !currentVerification;
+export function ChainSequencePanel({ molecule, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
   const engineeringReview = useMemo(() => reviewAntibodyEngineering(molecule, annotations, chains), [molecule, annotations, chains]);
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
@@ -304,7 +264,7 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, v
     }
   }
   async function download(format: 'pdf' | 'fasta'): Promise<void> {
-    if (blocked || busy || (format === 'pdf' && verifying)) return;
+    if (blocked || busy) return;
     setError(''); setBusy(true);
     try {
       if (format === 'fasta') downloadBlob(new Blob([unique ? exportUniqueChainsFasta(groups) : exportChainsFasta(chains)], { type: 'text/plain;charset=utf-8' }), 'multiab-chains.fasta');
@@ -321,21 +281,17 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, v
             const start = offset + 1;
             offset += length;
             const projection = projections[chain.chainIndex]![segment.domainIndex]!;
-            const regions = pdfRegions(projection.regions);
+            const deletions = segment.changes.filter(change => !change.to).map(change =>
+              `Deletion: ${changeSignature(change, segment) ?? change.presetId ?? `${change.from} at domain residue ${change.index + 1}`}`);
             return {
               name: domainName(segment), range: length ? `Residues ${start}-${offset} / ${length} aa` : '0 aa',
-              source: `${originName[segment.origin]}: ${segment.source}`,
-              ...(regions ? { regions: `${scheme} regions: ${regions}` } : {}),
-              notes: [...warnings(chain, segment), ...segment.changes.map(change => changeLabel(change, chain, segment)),
-                ...segment.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
-                ...(segment.eu ? [euHeading(segment.eu), euLabels(segment.eu).join(' · ')] : []),
-              ].filter(Boolean),
+              notes: [...warnings(chain, segment), ...deletions],
               runs: pdfRuns(segment, projection),
             };
           });
           return { name, source, sequence: chain.sequence, domains };
         });
-        const notes = [...legend, 'Bold residues show substitutions or insertions; deletions are listed in domain notes.'];
+        const notes = [...legend, 'Bold colored residues show substitutions and insertions.'];
         if (unique) notes.push('Domain annotations describe the first physical chain in each group.');
         const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
         const pdf = await chainSequencePdf({
@@ -358,7 +314,7 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, v
         {schemes.map(value => <button type="button" key={value} aria-pressed={scheme === value} onClick={() => setScheme(value)}>{value}</button>)}
       </div>
     </div><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>Download FASTA</button>
-      <button type="button" disabled={blocked || busy || verifying} onClick={() => void download('pdf')}>Download PDF</button></div></div>
+      <button type="button" disabled={blocked || busy} onClick={() => void download('pdf')}>Download PDF</button></div></div>
     {!chains.length && <p>Add a chain to see its sequence.</p>}
     {disabled && <p className="cs-warning">Fix the AbML draft to export these sequences.</p>}
     {!!unresolved.length && <p className="cs-warning">Export blocked: unresolved length or sequence for {unresolved.join('; ')}. Choose the relevant subclass or light type, supply an ASEQ, or resolve the domain’s LENGTH.</p>}
@@ -369,7 +325,6 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, v
       </li>)}</ul>
     </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
-    {currentVerification?.error && <p className="cs-warning" role="alert">{currentVerification.error}</p>}
     {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}
     {unique && groups.map((group, index) => {
       const chain = group.representative;

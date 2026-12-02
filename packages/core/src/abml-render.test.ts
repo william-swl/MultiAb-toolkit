@@ -111,6 +111,15 @@ test('draws adjacent Linkers as one dashed connection and follows moved endpoint
   expect(svg.match(/<path data-glyph="L"/g)).toHaveLength(1);
 });
 
+test('keeps the accessible SVG name and domain hover details in interactive mode', () => {
+  const { molecule } = parseAbml('VH[NOTE:Example]-CH1');
+  const interactive = renderAbmlSvg(molecule, { interactive: true });
+  expect(interactive).toMatch(/^<svg [^>]*aria-label="AbML domain schematic"[^>]*>\s*<desc>/);
+  expect(interactive).toMatch(/data-node="c0d0" data-domain-comments="NOTE: Example">\s*<path/);
+  expect(interactive).toContain('data-node="c0d1"><title>Chain 1, CH1</title>');
+  expect(renderAbmlSvg(molecule)).toMatch(/^<svg [^>]*>\s*<title>AbML domain schematic<\/title>/);
+});
+
 test('renders a stable compact light SVG and a distinct dark theme', () => {
   const { molecule } = parseAbml('VHH.a(5)[ANTI:Target A]');
   expect(renderAbmlSvg(molecule)).toMatchSnapshot();

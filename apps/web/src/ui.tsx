@@ -126,15 +126,23 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
       timer = window.setTimeout(() => present(button), button.hasAttribute('data-domain-comments') ? 150 : 450);
     };
     const out = (event: PointerEvent): void => {
-      if (target === control(event.target) && target !== control(event.relatedTarget) && !target?.matches(':focus-visible')) dismiss();
+      if (event.pointerType !== 'touch' && target === control(event.target) && target !== control(event.relatedTarget) && !target?.matches(':focus-visible')) dismiss();
     };
     const focus = (event: FocusEvent): void => {
       const button = control(event.target);
+      if (button === target && button.hasAttribute('data-hint-on-tap') && hint.matches(':popover-open')) return;
       dismiss();
       if (button?.matches(':focus-visible')) {
         target = button;
         present(button);
       }
+    };
+    const tap = (event: PointerEvent): void => {
+      const button = control(event.target);
+      if (event.pointerType !== 'touch' || !button?.hasAttribute('data-hint-on-tap')) return;
+      dismiss();
+      target = button;
+      present(button);
     };
     const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') dismiss(); };
     const listeners = new AbortController();
@@ -142,6 +150,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
     editor.addEventListener('pointerover', over, options);
     editor.addEventListener('pointerout', out, options);
     editor.addEventListener('pointerdown', dismiss, options);
+    editor.addEventListener('pointerup', tap, options);
     editor.addEventListener('focusin', focus, options);
     editor.addEventListener('focusout', dismiss, options);
     editor.addEventListener('keydown', key, options);

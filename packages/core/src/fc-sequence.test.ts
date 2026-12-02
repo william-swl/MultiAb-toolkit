@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { aseqSha256, bindDomainAnnotations } from './domain-annotations.js';
-import type { BackendEuNumbering } from './domain-annotations.js';
+import { aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
+import type { BackendEuNumbering, DomainAnnotation } from './domain-annotations.js';
 import { inspectSuppliedFcOwnership } from './fc-sequence.js';
 import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, parseAbml, reviewFcSubclass, serializeAbml } from './index.js';
 import { referenceEuPosition } from './sequence-references.js';
@@ -272,3 +272,33 @@ test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s supplied K447del requires a
 function serializedLength(m: ReturnType<typeof mol>) {
   return segment(m).domain.commentGroups.flat().find(comment => comment.key === 'LENGTH')?.value;
 }
+
+
+test('stacks and reverses Fc edits with mutually dependent EU evidence', async () => {
+  const ch3 = HEAVY_REFERENCES.IgG1.CH3;
+  let molecule = mol(`${text('CH2')}-${text('CH3').replace('(1)', '(2)')}ASEQ(1)=${ch2};ASEQ(2)=${ch3.sequence};`);
+  const original = molecule;
+  const first = await ch2Evidence(molecule);
+  const second = await fixture(molecule, 2, ch3, contiguousSites(ch3.sequence, 342));
+  let records: readonly DomainAnnotation[] = [
+    { domain_id: 1, domain_type: 'CH2', eu: { ...first.eu, dependencies: [{ domain_id: 2, aseq_sha256: second.eu.aseq_sha256 }] } },
+    { domain_id: 2, domain_type: 'CH3', eu: { ...second.eu, dependencies: [{ domain_id: 1, aseq_sha256: first.eu.aseq_sha256 }] } },
+  ];
+  for (const [id, preset, apply, expected] of [
+    [1, 'YTE', true, ['YTE']], [1, 'LALAPG', true, ['YTE', 'LALAPG']], [2, 'K447del', true, ['K447del']],
+    [2, 'K447del', false, []], [1, 'YTE', false, ['LALAPG']], [1, 'LALAPG', false, []],
+  ] as const) {
+    const bindings = await bindDomainAnnotations(molecule, records);
+    const next = applyFcPreset(molecule, 0, id - 1, preset, apply, bindings.get(id)?.eu);
+    records = carryForwardDomainAnnotations(molecule, next, records);
+    molecule = next;
+    const rebound = await bindDomainAnnotations(molecule, records);
+    expect([...rebound.values()].map(binding => binding.status)).toEqual(['valid', 'valid']);
+    expect(rebound.get(id)?.eu?.presets).toEqual(expected);
+    if (preset === 'K447del') {
+      expect(rebound.get(id)?.eu?.deletions.map(site => site.name)).toEqual(expected);
+      expect(rebound.get(id)?.eu?.residues.at(-1)?.eu).toBe(apply ? 446 : 447);
+    }
+  }
+  expect(serializeAbml(molecule)).toBe(serializeAbml(original));
+});

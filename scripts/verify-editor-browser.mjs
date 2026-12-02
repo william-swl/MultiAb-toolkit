@@ -137,6 +137,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
   })()`);
   const layoutHover = async (element) => request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await layoutPoint(element) });
+  const leavePointer = () => request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   const layoutClick = async (element) => {
     const point = await layoutPoint(element);
     await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
@@ -203,6 +204,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   const preset = (name, scope = 'all Fc') => selector(`${name} on ${scope}`);
   const disabled = (name, scope) => evaluate(`document.querySelector(${JSON.stringify(preset(name, scope))}).disabled`);
+  const entryText = (name, scope) => evaluate(`document.querySelector(${JSON.stringify(preset(name, scope))}).closest('.preset').textContent`);
+  const assertDisabledPresetHint = async (name, scope, reason) => {
+    const control = `document.querySelector(${JSON.stringify(preset(name, scope))})`;
+    assert.equal(await disabled(name, scope), true);
+    const hint = await evaluate(`(${control}).title || (${control}).dataset.hint`);
+    assert.ok(hint.includes(reason), hint);
+    await evaluate(`(${control}).scrollIntoView({ block: 'center' })`);
+    await leavePointer();
+    await layoutHover(control);
+    await layoutHint(hint);
+    await leavePointer();
+  };
   const chooseSubclass = value => choose('Fc preset subclass', value);
   const fabEndpoint = (expectedHeavy) => evaluate(`(() => {
     const line = document.querySelector('.diagram [data-reference-fab] line[data-bond-line]');
@@ -229,7 +242,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await chooseSubclass('IgG4');
   await button('CH35');
   const selectedFcUnit = 'selected Fc unit';
-  assert.equal(await disabled('YTE', selectedFcUnit), true);
+  assert.doesNotMatch(await entryText('YTE', selectedFcUnit), /Verified backend EU numbering/);
+  await assertDisabledPresetHint('YTE', selectedFcUnit, 'Verified backend EU numbering is required to edit a supplied ASEQ.');
   await click(preset('S228P', selectedFcUnit));
   await button('Clear selection');
   const beforeSwitch = await text();
@@ -362,6 +376,25 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const hoverDomain = () => request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverX, y: hoverY });
   const leaveDomain = () => request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   const commentViewBox = await viewBox();
+  assert.equal(await evaluate(`(() => {
+    const svg = document.querySelector('.diagram svg');
+    return !svg.querySelector(':scope > title') && svg.getAttribute('aria-label') === 'AbML domain schematic';
+  })()`), true, 'interactive SVG has an accessible name without a native root tooltip');
+  const plainNode = '.diagram [data-node]:not([data-domain-comments])';
+  const plainPoint = await evaluate(`(() => {
+    for (const node of document.querySelectorAll(${JSON.stringify(plainNode)})) {
+      const glyph = node.querySelector('[data-glyph]');
+      if (!glyph) continue;
+      const { left, top, width, height } = glyph.getBoundingClientRect();
+      const x = Math.round(left + width / 2), y = Math.round(top + height / 2);
+      if (document.elementFromPoint(x, y)?.closest('[data-node]') === node) return { x, y };
+    }
+    return null;
+  })()`);
+  assert.ok(plainPoint, 'an uncommented domain is reachable by pointer');
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...plainPoint });
+  await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(`${plainNode}:hover`)}))`), 'uncommented domain hover');
+  assert.equal(await tooltip(), '');
   await hoverDomain();
   await until(async () => (await tooltip()).includes('NOTE: Unrelated retained text'), 'domain comment tooltip');
   await leaveDomain();
@@ -572,6 +605,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Modification');
   const otherDomain = `${disulfideGroup} select`;
   assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c1d0', 'c1d1']);
+  assert.doesNotMatch(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Add S–S proposes a bond/);
   const chooseCl = () => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(otherDomain)});
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'c1d1');
@@ -662,6 +696,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const savedProjectPath = join(directory, 'multiab.svg');
   const savedProject = await until(() => readFile(savedProjectPath, 'utf8'), 'proposed bond SVG download');
   assert.match(savedProject, /designedDisulfides/);
+  assert.equal(await evaluate(`new DOMParser().parseFromString(${JSON.stringify(savedProject)}, 'image/svg+xml')
+    .documentElement.querySelector(':scope > title')?.textContent`), 'AbML domain schematic');
   await unlink(savedProjectPath);
   await button('Clear canvas');
   await evaluate(`(() => {
@@ -715,7 +751,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(selector('Dark theme'));
   assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#1a1a19"/);
   await click(selector('Export SVG'));
-  const svg = await until(() => readFile(join(directory, 'multiab.svg'), 'utf8'), 'SVG download');
+  const svg = await until(() => readFile(junctionPath, 'utf8'), 'SVG download');
+  await unlink(junctionPath);
   assert.match(svg, /<metadata>.*YTE/);
   assert.match(svg, /fill="#fcfcfb"/);
   await click(selector('Export PNG'));
@@ -836,16 +873,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const project = { format: 'MultiAb project', version: 2, abml: isoAbml, annotations: { domains: [domain] } };
     await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(project)}</metadata></svg>`, `${subclass}.svg`);
     await until(() => evaluate(`document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})?.value === '${subclass}'`), `${subclass} inferred without an AbML subclass note`);
-    const entry = name => evaluate(`document.querySelector(${JSON.stringify(preset(name))}).closest('.preset').textContent`);
-    assert.match(await entry('S228P'), /IgG4 only/);
-    assert.match(await entry('LALA'), /IgG1 only/);
-    assert.match(await entry('LALAPG'), /IgG1 only/);
-    assert.match(await entry('FALA'), /IgG4 only/);
+    assert.match(await entryText('S228P'), /IgG4 only/);
+    assert.match(await entryText('LALA'), /IgG1 only/);
+    assert.match(await entryText('LALAPG'), /IgG1 only/);
+    assert.match(await entryText('FALA'), /IgG4 only/);
     if (subclass === 'IgG1') {
-      assert.equal(await disabled('S228P'), true);
-      assert.match(await entry('S228P'), /current subclass is IgG1/);
+      assert.doesNotMatch(await entryText('S228P'), /current subclass is IgG1/);
+      await assertDisabledPresetHint('S228P', undefined, 'IgG4 only · current subclass is IgG1');
     } else {
-      assert.match(await entry('S228P'), /Imported.*Revert/);
+      assert.match(await entryText('S228P'), /Imported.*Revert/);
       await button('H1');
       assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Imported.*Revert/);
       await click('.applied-mutations [data-mutation="S228P"] button');
@@ -886,5 +922,199 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await proposedBonds(), 0);
   assert.equal(await frResidues(), '');
   console.log('Sequence engineering acceptance passed: subclass fallback and badges, imported S228P reversal, and atomic DSFV sequence/bond Undo/Redo.');
+
+  // Portable evidence makes this an offline test of the same editor path used by imported projects.
+  const numberedAbml = 'VH(1:2)-H(3)-CH2(4)-CH3(5)|VL(2:1)\nASEQ(1)=GAV;\nASEQ(2)=AS;\nASEQ(4)=LLMSTP;\nASEQ(5)=GK;';
+  const variableEvidence = (domain_id, domain_type, sequence, coordinates) => ({
+    domain_id, domain_type,
+    variable_numbering: Object.entries(coordinates).map(([scheme, positions]) => ({
+      scheme, source: 'ANARCI', source_version: 'browser fixture', aseq_sha256: sha256(sequence), unnumbered: 0,
+      residues: positions.map((position, index) => ({ domain_position: index + 1, position, insertion: '', observed: sequence[index] })),
+    })),
+  });
+  const constantEvidence = (domain_id, domain_type, sequence, positions) => ({
+    domain_id, domain_type,
+    eu: {
+      scheme: 'EU', reference: 'P01857', reference_sha256: sha256(sequence), aseq_sha256: sha256(sequence), unnumbered: 0,
+      residues: positions.map((eu, index) => ({ domain_position: index + 1, eu, observed: sequence[index], reference: sequence[index] })),
+      substitutions: [], deletions: [],
+    },
+  });
+  const ch3Evidence = constantEvidence(5, 'CH3', 'GK', [446, 447]);
+  ch3Evidence.eu.dependencies = [{ domain_id: 4, aseq_sha256: sha256('LLMSTP') }];
+  const numberedProject = { format: 'MultiAb project', version: 2, abml: numberedAbml, annotations: { domains: [
+    variableEvidence(1, 'VH', 'GAV', { Kabat: [31, 44, 65], IMGT: [27, 49, 66] }),
+    variableEvidence(2, 'VL', 'AS', { Kabat: [24, 100], IMGT: [27, 119] }),
+    constantEvidence(4, 'CH2', 'LLMSTP', [234, 235, 252, 254, 256, 329]),
+    ch3Evidence,
+  ] } };
+  await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(numberedProject)}</metadata></svg>`, 'numbered-mutations.svg');
+  await until(async () => (await text()) === numberedAbml, 'numbered mutation project imported');
+  const residue = (chain, domain, index) => `.cs-residue[data-chain="${chain}"][data-domain="${domain}"][data-residue="${index}"]`;
+  const cdrSite = residue(0, 0, 0);
+  const heavyFrSite = residue(0, 0, 1);
+  const lightFrSite = residue(1, 0, 1);
+  const yteSite = residue(0, 2, 2);
+  const lalaSite = residue(0, 2, 0);
+  const ch3Anchor = residue(0, 3, 0);
+  const terminalLys = residue(0, 3, 1);
+  const verifyResidue = (site, label, ...expected) => until(async () => {
+    const content = await residueTooltip(site);
+    return content.includes('Numbering: backend annotation') && expected.every(pattern => pattern.test(content));
+  }, label);
+  const sequenceWarnings = () => evaluate("[...document.querySelectorAll('.chain-sequence-panel .cs-warning')].map(warning => warning.textContent).join(' ')");
+  const assertFresh = async () => assert.doesNotMatch(await sequenceWarnings(), /numbering is stale/i);
+  const assertVariableNumbering = async (engineered) => {
+    await verifyResidue(cdrSite, 'CDR1 keeps both numbering schemes', /CDR1/, /Kabat 31/, /IMGT 27/);
+    await verifyResidue(heavyFrSite, 'VH FR2 numbering and residue', /FR2/, /Kabat 44/, /IMGT 49/, engineered ? /^C VH.*A → C/ : /^A VH/);
+    await verifyResidue(lightFrSite, 'VL FR4 numbering and residue', /FR4/, /Kabat 100/, /IMGT 119/, engineered ? /^C VL.*S → C/ : /^S VL/);
+    assert.equal(await frResidues(), engineered ? 'CC' : '');
+    assert.equal(await proposedBonds(), Number(engineered));
+    await assertFresh();
+  };
+  const assertRegionStyles = async () => {
+    const background = site => evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(site)})).backgroundColor`);
+    for (const site of [heavyFrSite, lightFrSite]) assert.equal(await background(site), 'rgba(0, 0, 0, 0)');
+    // Chromium can serialize color-mix in a different format from a plain CSS color.
+    const channels = await evaluate(`(() => {
+      const pixel = document.createElement('canvas').getContext('2d');
+      pixel.fillStyle = getComputedStyle(document.querySelector(${JSON.stringify(cdrSite)})).backgroundColor;
+      pixel.fillRect(0, 0, 1, 1);
+      return [...pixel.getImageData(0, 0, 1, 1).data];
+    })()`);
+    const [red, green, blue, alpha] = channels;
+    assert.ok(red > green && green > blue && alpha > 0 && alpha < 255, `CDR background is translucent amber: ${channels}`);
+    const legend = await evaluate(`document.querySelector('[aria-label="Sequence legend"]').textContent`);
+    assert.match(legend, /CDR \(amber\)/);
+    assert.doesNotMatch(legend, /FR \(neutral\)/);
+  };
+  await assertVariableNumbering(false);
+  await verifyResidue(terminalLys, 'baseline CH3 numbering', /^K CH3/, /EU 447/);
+  await click(fr);
+  await assertVariableNumbering(true);
+  await click(fr);
+  await assertVariableNumbering(false);
+  await button('Undo');
+  await assertVariableNumbering(true);
+  await button('Redo');
+  await assertVariableNumbering(false);
+
+  const assertCh2 = async (withYte, withLalapg) => {
+    await verifyResidue(yteSite, 'CH2 keeps EU 252', /EU 252/, withYte ? /^Y CH2.*M252Y/ : /^M CH2/);
+    await verifyResidue(lalaSite, 'CH2 keeps EU 234', /EU 234/, withLalapg ? /^A CH2.*L234A/ : /^L CH2/);
+    await assertFresh();
+  };
+  await click(preset('YTE'));
+  await assertCh2(true, false);
+  await verifyResidue(terminalLys, 'CH3 numbering survives its CH2 dependency change', /EU 447/);
+  await click(preset('LALAPG'));
+  await assertCh2(true, true);
+  await click(preset('YTE'));
+  await assertCh2(false, true);
+  await button('Undo');
+  await assertCh2(true, true);
+  const beforeDeletion = await snapshot();
+  await click(preset('K447del'));
+  const afterDeletion = await snapshot();
+  const assertDeletion = async () => {
+    assert.match(await text(), /ASEQ\(5\)=G;/);
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(terminalLys)}) === null`), true);
+    await verifyResidue(ch3Anchor, 'terminal deletion is described at its numbered anchor', /EU 446/, /K447del/, /deletion/);
+    await assertCh2(true, true);
+  };
+  await assertDeletion();
+  await button('Undo');
+  assert.deepEqual(await snapshot(), beforeDeletion);
+  await verifyResidue(terminalLys, 'Undo restores the numbered terminal lysine', /^K CH3/, /EU 447/);
+  await button('Redo');
+  assert.deepEqual(await snapshot(), afterDeletion);
+  await assertDeletion();
+  await click(preset('K447del'));
+  assert.match(await text(), /ASEQ\(5\)=GK;/);
+  await verifyResidue(terminalLys, 'removing K447del restores EU 447', /^K CH3/, /EU 447/);
+  await assertCh2(true, true);
+  await button('Undo');
+  await assertDeletion();
+  await click(fr);
+  await assertVariableNumbering(true);
+
+  const assertInline = async (name, ...annotations) => {
+    const row = await evaluate(`(() => {
+      const entry = document.querySelector(${JSON.stringify(preset(name))}).closest('.preset');
+      const label = entry.querySelector('b');
+      const siblings = [...label.parentElement.children].filter(node => ${JSON.stringify(annotations)}.includes(node.textContent.trim()));
+      const bounds = label.getBoundingClientRect();
+      return siblings.map(node => {
+        const rect = node.getBoundingClientRect();
+        return [node.textContent.trim(), rect.left >= bounds.right - 1 && rect.top < bounds.bottom && rect.bottom > bounds.top];
+      });
+    })()`);
+    assert.deepEqual(row, annotations.map(annotation => [annotation, true]), `${name} inline annotations`);
+  };
+  await assertInline('LALAPG', 'CH2', 'IgG1 only');
+  await assertInline('S228P', 'H', 'IgG4 only');
+  await assertInline('K447del', 'CH3');
+  const assertMutationColors = async (appliedCategories) => {
+    const { legend, groups, names, appliedNames } = await evaluate(`(() => {
+      const legend = Object.fromEntries([...document.querySelectorAll('.chain-sequence-panel .cs-color-help li')]
+        .map(item => [item.textContent.trim(), getComputedStyle(item.querySelector('i')).backgroundColor]));
+      const categoryGroups = [...document.querySelectorAll(${JSON.stringify(`${mutationGroups}[data-category]`)})];
+      const groups = categoryGroups.map(group => {
+        const summary = group.querySelector('summary');
+        return [summary.textContent.trim(), getComputedStyle(summary).color];
+      });
+      const names = categoryGroups.flatMap(group => [...group.querySelectorAll('.preset-list .preset b')].map(name =>
+        [group.querySelector('summary').textContent.trim(), name.textContent.trim(), getComputedStyle(name).color]));
+      const appliedNames = Object.fromEntries([...document.querySelectorAll('.applied-mutations [data-mutation]')]
+        .map(item => [item.dataset.mutation, getComputedStyle(item.querySelector('b')).color]));
+      return { legend, groups, names, appliedNames };
+    })()`);
+    assert.equal(groups.length, 6);
+    assert.equal(Object.keys(legend).length, 6);
+    for (const [category, color] of groups) assert.equal(color, legend[category], `${category} heading color`);
+    for (const [category, name, color] of names) assert.equal(color, legend[category], `${name} color`);
+    for (const [name, category] of Object.entries(appliedCategories)) assert.equal(appliedNames[name], legend[category], `applied ${name} color`);
+    return legend;
+  };
+  const themePalettes = [];
+  for (const theme of ['light', 'dark']) {
+    const themeToggle = theme === 'light' ? 'Light theme' : 'Dark theme';
+    if (await evaluate(`document.querySelector('.app').dataset.theme !== '${theme}'`)) await button(themeToggle);
+    await assertRegionStyles();
+    await button('VH1');
+    themePalettes.push(await assertMutationColors({ dsfv: 'FR' }));
+    await button('CH24');
+    await assertMutationColors({ YTE: 'FcRn', LALAPG: 'Effector function' });
+  }
+  assert.notDeepEqual(...themePalettes);
+  await button('Light theme');
+
+  const numberedState = await snapshot();
+  await click(selector('Export SVG'));
+  const numberedSvg = await until(() => readFile(junctionPath, 'utf8'), 'numbered SVG download');
+  await unlink(junctionPath);
+  await button('Clear canvas');
+  await dropSvg(numberedSvg, 'numbered-edits.svg');
+  await until(async () => (await text()) === numberedState.text, 'edited numbered SVG reopened');
+  assert.deepEqual((await snapshot()).domainAnnotations, numberedState.domainAnnotations);
+  await assertVariableNumbering(true);
+  await assertDeletion();
+
+  const manualAbml = numberedState.text.replace('ASEQ(1)=GCV;', 'ASEQ(1)=GQV;').replace('ASEQ(4)=AAYTEG;', 'ASEQ(4)=AAQTEG;');
+  assert.match(manualAbml, /ASEQ\(1\)=GQV;/);
+  assert.match(manualAbml, /ASEQ\(4\)=AAQTEG;/);
+  await evaluate(`document.querySelector(${JSON.stringify(source)}).select()`);
+  await request('Input.insertText', { text: manualAbml });
+  await until(async () => (await text()) === manualAbml, 'hand-edited ASEQ');
+  for (const scheme of ['EU', 'IMGT', 'Kabat']) {
+    await until(async () => (await sequenceWarnings()).includes(`${scheme} numbering is stale`), `${scheme} evidence stales after manual edit`);
+  }
+  assert.doesNotMatch(await residueTooltip(heavyFrSite), /Kabat 44|IMGT 49/);
+  assert.doesNotMatch(await residueTooltip(yteSite), /EU 252/);
+  assert.deepEqual((await snapshot()).domainAnnotations, numberedState.domainAnnotations);
+  await button('Undo');
+  await assertVariableNumbering(true);
+  await assertDeletion();
+  console.log('Numbering polish passed. Controlled FR and Fc edits, dependencies, history, SVG reopen, manual staleness, and mutation and sequence presentation in both themes.');
   console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });

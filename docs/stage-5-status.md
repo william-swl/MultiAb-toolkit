@@ -14,7 +14,7 @@
 python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/antibody-models"
 ```
 
-默认库包含 κ（P01834）、λ1（P0CG04）和 λ2（P0DOY2）三种 CL 模型。`--coverage original` 可重建旧默认库，`extended` 和 `broad` 可重建对应的历史扩展库。`model-manifest.json` 记录覆盖档、模型名称及数据库摘要。将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。已压制索引和 EU 参考与该次构建配套。已有模型仍可启动；要为导入的 CL 提供编号，需用当前脚本重建配套 EU 参考包。
+默认库包含 κ（P01834）、λ1（P0CG04）和 λ2（P0DOY2）三种 CL 模型。`--coverage original` 可重建旧默认库，`extended` 和 `broad` 可重建对应的历史扩展库。`model-manifest.json` 记录覆盖档、模型名称及数据库摘要。将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。已压制索引和 EU 参考与该次构建配套。旧 EU 参考包缺少 CL 条目时，序列服务会从同一套 HMM 模型读取共识序列，并在序列及摘要均与固定参考一致时补齐编号参考。缺少对应 CL 模型时可重建默认库。
 
 从项目根目录运行（假定环境已安装要求中的依赖）：
 

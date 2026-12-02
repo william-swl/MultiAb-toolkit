@@ -7,7 +7,7 @@ import { renderAbmlSvg } from './abml-svg.js';
 import { assembleChains } from './chain-sequences.js';
 import { designedDisulfides } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
-import { bindDomainAnnotations } from './domain-annotations.js';
+import { bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendVariableNumbering, DomainAnnotation } from './domain-annotations.js';
 import { reviewDsFv } from './dsfv-review.js';
 import { applyFrPreset, findFvUnits, frPresetStatus, projectFrSequence, removeFrPreset } from './fr-sequence.js';
@@ -128,6 +128,26 @@ test('edits only verified Kabat positions and can immediately remove managed edi
     ok: false, reason: expect.stringContaining('Stale or conflicting FR ownership'),
   });
   expect(projectFrSequence(manuallyEdited.chains[0]!.domains[0]!, 'GC').changes).toEqual([]);
+});
+
+test('controlled FR apply and removal preserve imported Kabat and IMGT evidence', async () => {
+  const base = supplied('AD', 'AG');
+  const evidence = ([1, 2] as const).map((id, index): DomainAnnotation => {
+    const seq = ['AD', 'AG'][index]!;
+    const kabat = domainEvidence(id, seq);
+    const imgt = domainEvidence(id, seq, 'IMGT').variable_numbering![0]!;
+    return { ...kabat, variable_numbering: [...kabat.variable_numbering!, imgt] };
+  });
+  const [unit] = findFvUnits(base);
+  const applied = good(applyFrPreset(base, undefined, unit!, await bindDomainAnnotations(base, evidence)));
+  const carried = carryForwardDomainAnnotations(base, applied.molecule, evidence);
+  const bindings = await bindDomainAnnotations(applied.molecule, carried);
+  for (const id of [1, 2]) {
+    expect(bindings.get(id)?.status).toBe('valid');
+    expect(bindings.get(id)?.variable_numbering.map(map => map.residues[1]?.observed)).toEqual(['C', 'C']);
+  }
+  const restored = good(removeFrPreset(applied.molecule, applied.annotations, unit!, bindings));
+  expect(carryForwardDomainAnnotations(applied.molecule, restored.molecule, carried)).toEqual(evidence);
 });
 
 test('recognizes imported cysteines and reverts only the intended domains to selected reference residues', async () => {

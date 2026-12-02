@@ -1,6 +1,6 @@
 import { projectJunction } from './junction-annotations.js';
 import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
-import { constantImgtPosition, referenceConstantNumbering } from './constant-numbering.js';
+import { constantImgtPosition, constantReferenceCoordinateSystem, referenceConstantNumbering } from './constant-numbering.js';
 import { projectFrSequence } from './fr-sequence.js';
 import { numberableDomain } from './domain-annotations.js';
 import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
@@ -77,6 +77,19 @@ function reference(d: AbmlDomain, allowExample = false): SequenceReference | und
     default: return undefined;
   }
 }
+function agreesOnConstantImgt(accession: string, alternate: string, domainType: string): boolean {
+  // Backend alternates can be profile names such as P0DOY2_CL.
+  const suffix = `_${domainType}`;
+  const alternateAccession = alternate.endsWith(suffix) ? alternate.slice(0, -suffix.length) : alternate;
+  const primaryRows = referenceConstantNumbering(accession, domainType);
+  const alternateRows = referenceConstantNumbering(alternateAccession, domainType);
+  return primaryRows.length > 0 && primaryRows.length === alternateRows.length
+    && primaryRows.every(({ position, imgt, imgtDomain }, index) => {
+      const row = alternateRows[index]!;
+      return position === row.position && imgt === row.imgt && imgtDomain === row.imgtDomain;
+    });
+}
+
 function displayEu(segment: ChainSequenceSegment, evidence: BackendEuNumbering, precedingLength: number | null, terminal: boolean): ChainSequenceSegment {
   const { reference: accession, reference_version: version } = evidence;
   const sourceUrl = accession === 'Y14737' ? 'https://www.ebi.ac.uk/ena/browser/view/Y14737'
@@ -94,9 +107,11 @@ function displayEu(segment: ChainSequenceSegment, evidence: BackendEuNumbering, 
     if (site.name === 'K447del' && terminal) observed(site.eu, segment.sequence!.length, site.reference, '', site.name);
   }
   const constantImgt = new Map<number, string>();
+  const { alternate_reference: alternate } = evidence;
+  const showImgt = !alternate || agreesOnConstantImgt(accession, alternate, segment.domain.type);
   const residues = evidence.residues.map(site => {
     const position = `${site.eu}${site.insertion ?? ''}`;
-    if (!evidence.alternate_reference) {
+    if (showImgt) {
       const imgt = constantImgtPosition(accession, segment.domain.type, position);
       if (imgt) constantImgt.set(site.domain_position, imgt);
     }
@@ -130,7 +145,8 @@ function displayReferenceNumbering(segment: ChainSequenceSegment, ref: SequenceR
       domainPosition, observed, chainPosition: chainOffset === null ? null : chainOffset + domainPosition }];
   });
   return { ...segment, constantImgt, eu: { scheme: 'EU', reference: { accession: ref.accession, ...(ref.version ? { version: ref.version } : {}), sourceUrl: ref.sourceUrl },
-    ...(ref.accession === 'P0CG04' ? { coordinateSystem: 'Kabat' } : {}), residues, unnumbered: segment.sequence.length - residues.length } };
+    ...(constantReferenceCoordinateSystem(ref.accession) === 'Kabat' ? { coordinateSystem: 'Kabat' } : {}),
+    residues, unnumbered: segment.sequence.length - residues.length } };
 }
 
 function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotationBinding | undefined,

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
 
+from .eu_numbering import LAMBDA_CL_ACCESSIONS
 from .variable_numbering import VARIABLE_TYPES
 
 EU_TYPES = frozenset(('CH1', 'H', 'CH2', 'CH3', 'CL'))
@@ -71,7 +72,7 @@ def bind_eu(eu: dict, span: DomainSpan, dependencies: list[dict], *, keep_chain_
     residues = [_project_site(site, span, keep_chain_positions) for site in eu['residues']]
     substitutions = [_project_site(site, span, keep_chain_positions) for site in eu['substitutions']]
     positions = {site['domain_position']: site for site in residues}
-    lambda_kabat = span.domain_type == 'CL' and eu.get('reference') == 'P0CG04'
+    lambda_kabat = span.domain_type == 'CL' and eu.get('reference') in LAMBDA_CL_ACCESSIONS
     if (not residues or len(positions) != len(residues) or sorted(positions) != list(positions)
             or lambda_kabat != (eu.get('coordinate_system') == 'Kabat')
             or any(site.get('insertion') != ('A' if lambda_kabat and site['eu'] == 107 else None) for site in residues)

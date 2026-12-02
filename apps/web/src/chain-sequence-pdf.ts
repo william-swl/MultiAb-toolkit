@@ -15,8 +15,7 @@ export interface SequenceTextRun {
 export interface PdfSequenceDomain {
   readonly name: string;
   readonly range: string;
-  readonly source: string;
-  readonly regions?: string;
+  readonly source?: string;
   readonly notes: readonly string[];
   readonly runs: readonly SequenceTextRun[];
 }
@@ -135,9 +134,11 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     y += 14;
 
     const domainLeadHeight = (domain: PdfSequenceDomain): number => {
+      const headingAndResidues = 14 + 14;
+      if (!domain.source) return headingAndResidues;
       doc.setFont('helvetica', 'normal').setFontSize(9);
       const sourceLines: string[] = doc.splitTextToSize(printable(domain.source), width);
-      return 14 + sourceLines.length * 13 + 14;
+      return headingAndResidues + sourceLines.length * 13;
     };
     const first = chain.domains[0];
     space(16 + (first ? domainLeadHeight(first) : 0));
@@ -149,9 +150,8 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
       bookmark(domain.name, details);
       context = `${chain.name} / ${domain.name}`;
       paragraph(`${domain.name} / ${domain.range}`, 10, true);
-      paragraph(domain.source, 9, false, muted);
+      if (domain.source) paragraph(domain.source, 9, false, muted);
       residues(domain.runs);
-      if (domain.regions) paragraph(domain.regions, 9, false, muted);
       for (const note of domain.notes) paragraph(note);
       y += 10;
     }
