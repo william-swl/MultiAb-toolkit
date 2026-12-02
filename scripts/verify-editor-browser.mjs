@@ -210,9 +210,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.equal(await disabled(name, scope), true);
     const hint = await evaluate(`(${control}).title || (${control}).dataset.hint`);
     assert.ok(hint.includes(reason), hint);
-    await evaluate(`(${control}).scrollIntoView({ block: 'center' })`);
+    const target = `((${control}).closest('.preset-button-hint') ?? (${control}))`;
     await leavePointer();
-    await layoutHover(control);
+    await evaluate(`${target}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    await until(async () => {
+      const point = await layoutPoint(target);
+      return evaluate(`${target}.contains(document.elementFromPoint(${point.x}, ${point.y}))`);
+    }, 'disabled preset hint target is reachable by pointer');
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    await layoutHover(target);
     await layoutHint(hint);
     await leavePointer();
   };
@@ -266,7 +272,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const name of ['YTE', 'LALAPG', 'KiH', 'KiH disulfide', 'RF']) await click(preset(name));
   assert.equal(await selection(), null);
   const presetChains = (abml, name) => abml.split('\n')[0].split('|').flatMap((chain, index) =>
-    chain.includes(`@MultiAb:fcEdit:v1:IgG1:${name}:`) ? [index + 1] : []);
+    ['v1', 'v2'].some(version => chain.includes(`@MultiAb:fcEdit:${version}:IgG1:${name}:`)) ? [index + 1] : []);
   const assertPresetChains = async (expected) => {
     const abml = await text();
     for (const [name, chains] of Object.entries(expected)) assert.deepEqual(presetChains(abml, name), chains, name);
@@ -464,24 +470,24 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Sequences');
   await button('Add domains');
   await dock('CH1');
-  await until(async () => (await text()) === 'VH(1)-CH1', 'dock inserts after the selection');
-  assert.equal(await selectedChip(), 'CH1');
+  await until(async () => (await text()) === 'VH(1)-CH1(2)', 'dock inserts after the selection with a new ID');
+  assert.equal(await selectedChip(), 'CH12');
   await dock('VL', true);
-  await until(async () => (await text()) === 'VH(1)-VL-CH1', 'shift-click inserts before');
-  assert.equal(await selectedChip(), 'VL');
+  await until(async () => (await text()) === 'VH(1)-VL(3)-CH1(2)', 'shift-click inserts before');
+  assert.equal(await selectedChip(), 'VL3');
   await key('ArrowLeft');
   assert.equal(await selectedChip(), 'VH1');
   await key('Delete');
-  await until(async () => (await text()) === 'VL-CH1', 'Delete removes the selected domain');
+  await until(async () => (await text()) === 'VL(3)-CH1(2)', 'Delete removes the selected domain');
   assert.equal(await selectedChip(), null);
   await key('ArrowRight');
-  assert.equal(await selectedChip(), 'VL');
+  assert.equal(await selectedChip(), 'VL3');
   await evaluate(`(() => {
     const toolbar = document.querySelector('[aria-label="Zoom in"]');
     toolbar.focus();
     toolbar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
   })()`);
-  assert.equal(await text(), 'VL-CH1');
+  assert.equal(await text(), 'VL(3)-CH1(2)');
   await key('Escape');
   assert.equal(await selectedChip(), null);
   const helpLabel = 'Help: keyboard shortcuts and sequence colors';
@@ -493,7 +499,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), helpLabel);
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
   await dock('VHH');
-  await until(async () => (await text()) === 'VL-CH1|VHH', 'no selection starts a new chain');
+  await until(async () => (await text()) === 'VL(3)-CH1(2)|VHH(4)', 'no selection starts a new chain');
   assert.equal(await evaluate("document.querySelector('.dock button[data-glyph-chip] [data-glyph=variable]') !== null"), true);
 
   const snapshot = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))");
@@ -897,29 +903,29 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const scfv = 'VH(1:2)-L[LENGTH:3]-VL(2:1)';
   await insert(source, scfv);
   const fr = '.fc-mutation-group[data-category=fr] [data-mutation=dsfv] button';
-  const proposedBonds = () => evaluate(`document.querySelectorAll('.diagram [data-disulfide="proposed"] [data-bond-line]').length`);
+  const frBonds = () => evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line]:not([stroke-dasharray])').length`);
   const frResidues = () => evaluate(`Array.from(document.querySelectorAll('.cs-residue-change[data-category="fr"]'), site => site.textContent).join('')`);
   await click(fr);
   const engineered = await text();
   assert.match(engineered, /NOTE:DSFV-H44C/);
   assert.match(engineered, /NOTE:DSFV-L100C/);
   assert.equal(await frResidues(), 'CC');
-  assert.equal(await proposedBonds(), 1);
+  assert.equal(await frBonds(), 1);
   await button('Undo');
   assert.equal(await text(), scfv);
-  assert.equal(await proposedBonds(), 0);
+  assert.equal(await frBonds(), 0);
   assert.equal(await frResidues(), '');
   await button('Redo');
   assert.equal(await text(), engineered);
-  assert.equal(await proposedBonds(), 1);
+  assert.equal(await frBonds(), 1);
   await button('VH1');
   await click('.applied-mutations [data-mutation=dsfv] button');
   assert.equal(await frResidues(), 'C');
-  assert.equal(await proposedBonds(), 0);
+  assert.equal(await frBonds(), 0);
   await button('Undo');
-  assert.equal(await proposedBonds(), 1);
+  assert.equal(await frBonds(), 1);
   await click(fr);
-  assert.equal(await proposedBonds(), 0);
+  assert.equal(await frBonds(), 0);
   assert.equal(await frResidues(), '');
   console.log('Sequence engineering acceptance passed: subclass fallback and badges, imported S228P reversal, and atomic DSFV sequence/bond Undo/Redo.');
 
@@ -969,7 +975,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await verifyResidue(heavyFrSite, 'VH FR2 numbering and residue', /FR2/, /Kabat 44/, /IMGT 49/, engineered ? /^C VH.*A → C/ : /^A VH/);
     await verifyResidue(lightFrSite, 'VL FR4 numbering and residue', /FR4/, /Kabat 100/, /IMGT 119/, engineered ? /^C VL.*S → C/ : /^S VL/);
     assert.equal(await frResidues(), engineered ? 'CC' : '');
-    assert.equal(await proposedBonds(), Number(engineered));
+    assert.equal(await frBonds(), Number(engineered));
     await assertFresh();
   };
   const assertRegionStyles = async () => {
@@ -1116,5 +1122,81 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertVariableNumbering(true);
   await assertDeletion();
   console.log('Numbering polish passed. Controlled FR and Fc edits, dependencies, history, SVG reopen, manual staleness, and mutation and sequence presentation in both themes.');
+  const synchronizedSource = 'VH(1)|VH(2)|VL(3)\nASEQ(1)=GAV;\nASEQ(2)=GAV;\nASEQ(3)=AS;';
+  await button('Clear canvas');
+  await insert(source, synchronizedSource, true);
+  await button('Unique');
+  const firstUnique = '.cs-unique-chain:first-of-type';
+  const uniqueCount = () => evaluate(`document.querySelectorAll('.cs-unique-chain').length`);
+  assert.equal(await uniqueCount(), 2);
+  await evaluate(`document.querySelector('.cs-unique-chain header').scrollIntoView({ block: 'center' })`);
+  await leavePointer();
+  await layoutHover(`document.querySelector('.cs-unique-chain header')`);
+  const highlighted = () => evaluate(`[...document.querySelectorAll('.diagram [data-node][data-chain-highlight]')].map(node => node.dataset.chain)`);
+  await until(async () => (await highlighted()).join(',') === '0,1', 'Unique hover highlights both physical chains');
+  assert.equal(await evaluate(`document.querySelectorAll('.chain-list li[data-highlighted]').length`), 2);
+  await leavePointer();
+  await until(async () => !(await highlighted()).length, 'leaving Unique clears the canvas highlight');
+
+  const panelControl = async (scope, label) => {
+    const action = `([...document.querySelectorAll(${JSON.stringify(`${scope} button`)} )].find(el => el.textContent.trim() === ${JSON.stringify(label)} && !el.disabled))`;
+    await until(() => evaluate(`Boolean(${action})`), `${label} within ${scope}`);
+    await evaluate(`${action}.click()`);
+  };
+  await evaluate(`(() => {
+    const originalFetch = window.fetch;
+    window.sequenceEditCalls = [];
+    window.fetch = (url, options) => {
+      if (!String(url).endsWith('/v1/annotate')) return originalFetch(url, options);
+      const input = JSON.parse(options.body);
+      if (input.format !== 'domain') return originalFetch(url, options);
+      window.sequenceEditCalls.push(input);
+      const evidence = ${JSON.stringify(variableEvidence(1, 'VH', 'GQV', { Kabat: [31, 44, 65], IMGT: [27, 49, 66] }))};
+      return Promise.resolve(new Response(JSON.stringify({ domain_annotation: evidence }), { headers: { 'Content-Type': 'application/json' } }));
+    };
+  })()`);
+  await panelControl(firstUnique, 'Edit');
+  const editorField = '.cs-inline-edit textarea';
+  await insert(editorField, 'g qv');
+  await panelControl(firstUnique, 'Confirm');
+  await until(async () => (await snapshot()).domainAnnotations?.length === 2, 'automatic numbering fills both edited domains');
+  assert.equal(await evaluate('window.sequenceEditCalls.length'), 1);
+  assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
+  assert.match(await text(), /ASEQ\(1\)=GQV;\s+ASEQ\(2\)=GQV;/);
+  await button('Undo');
+  assert.equal(await text(), synchronizedSource);
+  assert.equal((await snapshot()).domainAnnotations, undefined);
+  await button('Redo');
+  assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
+
+  await panelControl(firstUnique, '+ Add domain');
+  await panelControl(firstUnique, 'Confirm add');
+  const withLinkers = await text();
+  assert.match(withLinkers, /VH\(1\)-L\(4\)\[LENGTH:15\]\|VH\(2\)-L\(5\)\[LENGTH:15\]/);
+  assert.match(withLinkers, /ASEQ\(4\)=GGGGSGGGGSGGGGS;\s+ASEQ\(5\)=GGGGSGGGGSGGGGS;/);
+  await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Edit');
+  await panelControl(firstUnique, '×4');
+  await panelControl(firstUnique, 'Confirm');
+  assert.match(await text(), /ASEQ\(4\)=GGGGSGGGGSGGGGSGGGGS;\s+ASEQ\(5\)=GGGGSGGGGSGGGGSGGGGS;/);
+  const resizedLinkers = await text();
+  await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Delete');
+  await panelControl(firstUnique, 'Confirm delete');
+  assert.doesNotMatch(await text(), /ASEQ\([45]\)=/);
+  await button('Undo');
+  assert.equal(await text(), resizedLinkers);
+  await button('All chains');
+  const firstChain = '.cs-chain[aria-label="Chain 1"]';
+  await panelControl(`${firstChain} .cs-domain:nth-last-child(1)`, 'Edit');
+  await panelControl(firstChain, 'Custom');
+  await insert(editorField, 'EAAAK');
+  await panelControl(firstChain, 'Confirm');
+  assert.match(await text(), /ASEQ\(4\)=EAAAK;\s+ASEQ\(5\)=GGGGSGGGGSGGGGSGGGGS;/);
+  await button('Unique');
+  assert.equal(await uniqueCount(), 3);
+  await insert(source, 'X(1)-X(2)|X(3)-X(4)\nASEQ(1)=AC;\nASEQ(2)=DE;\nASEQ(3)=A;\nASEQ(4)=CDE;', true);
+  assert.equal(await uniqueCount(), 1);
+  assert.match(await evaluate(`document.querySelector('.cs-unique-chain').textContent`), /different domain boundaries/i);
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.cs-unique-chain button')).filter(button => ['Edit', 'Delete', '+ Add domain'].includes(button.textContent.trim())).every(button => button.disabled)`), true);
+  console.log('Sequence editing passed. Unique hover, linked edits with deduplicated numbering and one-step Undo, linker defaults and editing, synchronized deletion, physical-chain regrouping, and mismatched-boundary protection.');
   console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });

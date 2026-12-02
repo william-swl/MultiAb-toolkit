@@ -69,15 +69,18 @@ function AppliedMutation({ mutation, molecule, selection, euByDomain, canEdit, o
   }
 
   const { entry, local, partner, hasPartner, canSwap, localState, partnerState } = mutation;
-  const imported = localState === 'imported' || partnerState === 'imported';
+  const imported = mutation.pairImported ?? (localState === 'imported' || partnerState === 'imported');
   return <li data-mutation={entry.id} style={mutationColor(fcPresetCategory(entry.presets[0]))}>
     <div className="preset-info"><div className="preset-head">
-      <b className="preset-name">{local ? presetName(local) : `${presetName(partner!)} (on partner chain)`}</b>
-      {local && partner && <small>Partner · {presetName(partner)}</small>}{imported && <ImportedBadge/>}
+      <b className="preset-name">{entry.parts ? entry.name : local ? presetName(local) : `${presetName(partner!)} (on partner chain)`}</b>
+      {entry.domainLabel && <small>{entry.domainLabel}</small>}
+      {local && partner && !entry.parts && <small>Partner · {presetName(partner)}</small>}{imported && <ImportedBadge/>}
     </div></div>
     <div className="row wrap">
-      {local && action(localState === 'imported' ? 'Revert' : 'Remove', mutation.removeReason,
+      {local && action(`${localState === 'imported' ? 'Revert' : 'Remove'}${entry.parts ? ' domain' : ''}`, mutation.removeReason,
         () => removeDomainFcMutation(molecule, selection, mutation, 'single', euByDomain))}
+      {mutation.canRemoveChain && action(mutation.chainImported ? 'Revert chain' : 'Remove chain', mutation.removeChainReason,
+        () => removeDomainFcMutation(molecule, selection, mutation, 'chain', euByDomain))}
       {hasPartner && action(imported ? 'Revert pair' : 'Remove pair', mutation.removePairReason,
         () => removeDomainFcMutation(molecule, selection, mutation, 'pair', euByDomain))}
       {canSwap && action('Swap', mutation.swapReason, () => swapDomainFcMutation(molecule, selection, mutation, euByDomain))}
@@ -180,16 +183,17 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
           const state = plan?.state ?? 'none';
           const label = state === 'all' ? (plan?.imported ? 'Revert' : 'Remove') : state === 'partial' ? 'Apply remaining' : selectedChain === undefined ? 'Apply all' : 'Apply';
           const unpaired = plan?.standaloneChains.map(chain => `Chain ${chain + 1} is unpaired.`).join(' ');
-          const hint = reason || unpaired || `${label} ${entry.name} on ${scope}`;
+          const hint = reason || [plan?.overrideNote, unpaired].filter(Boolean).join(' ') || `${label} ${entry.name} on ${scope}`;
           const revert = plan?.revertMolecule;
           return <li className="preset" key={entry.id}>
             <div className="preset-info">
               <div className="preset-head"><b className="preset-name">{entry.name}</b>
-                <small>{entry.domain}{entry.annotationOnly ? ' · annotation only' : ''}</small>
+                <small>{entry.domainLabel ?? entry.domain}{entry.annotationOnly ? ' · annotation only' : ''}</small>
                 {restricted && <small className="fc-badge" data-warning={mismatch || undefined}>{badge}</small>}
                 {plan?.imported && <ImportedBadge/>}{state === 'partial' && <small className="fc-partial">Partial</small>}
               </div>
               {inlineReason && <small>{inlineReason}</small>}
+              {!reason && plan?.overrideNote && <small>{plan.overrideNote}</small>}
               {!reason && unpaired && (entry.presets[1] || entry.id === 'RF') && <small>{unpaired}</small>}
             </div>
             <div className="row wrap"><PresetButton className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}

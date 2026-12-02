@@ -4,8 +4,8 @@ export type FcDomainKind = 'CH2' | 'CH3' | 'H';
 export const isFc = (kind: string): kind is FcDomainKind => kind === 'CH2' || kind === 'CH3' || kind === 'H';
 function rule(id:string, kind:FcDomainKind, category:MutationCategory, ...changes:string[]) {
   return { id, kind, category, sites: changes.map(s => {
-    const deletion = s.endsWith('del');
-    return { from: s[0]!, eu: Number(s.slice(1, deletion ? -3 : -1)), to: deletion ? '' : s.at(-1)! };
+    const [, from, eu, to] = /^([A-Z/]+)(\d+)([A-Z]|del)$/.exec(s)!;
+    return { from: from!, eu: Number(eu), to: to === 'del' ? '' : to! };
   }) };
 }
 // Reference-relative signatures and offsets mirror apps/sequence_service/eu_numbering.py.
@@ -15,6 +15,9 @@ export const fcRules = [rule('YTE','CH2','fcrn','M252Y','S254T','T256E'), rule('
   rule('N297A','CH2','effector','N297A'), rule('N297G','CH2','effector','N297G'),
   rule('N297Q','CH2','effector','N297Q'), rule('P329G','CH2','effector','P329G'),
   rule('FALA','CH2','effector','F234A','L235A'), rule('K447del','CH3','other','K447del'), rule('RF','CH3','other','H435R','Y436F'),
+  rule('IHH-AAA-CH2','CH2','fcrn','I253A','H310A'), rule('IHH-AAA-CH3','CH3','fcrn','H435A'),
+  rule('DDKK-pos','CH3','kih','D/E356K','D399K'), rule('DDKK-neg','CH3','kih','K392D','K/R409D'),
+  rule('ARTIG-pos','CH3','kih','D/E356K'), rule('ARTIG-neg','CH3','kih','K439E'),
   rule('KIH-knob','CH3','kih','T366W'), rule('KIH-hole','CH3','kih','T366S','L368A','Y407V'),
   rule('KIH-S354C','CH3','disulfide','S354C'), rule('KIH-Y349C','CH3','disulfide','Y349C'), rule('S228P','H','disulfide','S228P')];
 export type FcRule = typeof fcRules[number];

@@ -27,6 +27,12 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'KIH-hole', name: 'KIH hole', domain: 'CH3', flag: '@', scope: 'selected' },
   { id: 'KIH-S354C', name: 'S354C', domain: 'CH3', flag: '*', scope: 'selected' },
   { id: 'KIH-Y349C', name: 'Y349C', domain: 'CH3', flag: '*', scope: 'selected' },
+  { id: 'IHH-AAA-CH2', name: 'IHH-AAA (CH2)', domain: 'CH2', flag: '*', scope: 'fc' },
+  { id: 'IHH-AAA-CH3', name: 'IHH-AAA (CH3)', domain: 'CH3', flag: '*', scope: 'fc' },
+  { id: 'DDKK-pos', name: 'DD–KK (+)', domain: 'CH3', flag: '+', scope: 'selected' },
+  { id: 'DDKK-neg', name: 'DD–KK (−)', domain: 'CH3', flag: '_', scope: 'selected' },
+  { id: 'ARTIG-pos', name: 'ART-Ig (+)', domain: 'CH3', flag: '+', scope: 'selected' },
+  { id: 'ARTIG-neg', name: 'ART-Ig (−)', domain: 'CH3', flag: '_', scope: 'selected' },
   { id: 'charge-positive', name: 'Positive charge', domain: 'CH3', flag: '+', scope: 'selected' },
   { id: 'charge-negative', name: 'Negative charge', domain: 'CH3', flag: '_', scope: 'selected' },
   { id: 'N297A', name: 'N297A', domain: 'CH2', flag: '!', scope: 'fc' },
@@ -36,7 +42,12 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
 
 const flagMarker = '@MultiAb:flag';
 const presetMarker = '@MultiAb:preset';
-const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'], ['charge-positive', 'charge-negative'], ['LALA', 'LALAPG'], ['N297A', 'N297G', 'N297Q']];
+const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'],
+  ['charge-positive', 'charge-negative', 'DDKK-pos', 'DDKK-neg', 'ARTIG-pos', 'ARTIG-neg'],
+  ['LALA', 'LALAPG'], ['N297A', 'N297G', 'N297Q']];
+
+export const areExclusiveAbmlPresets = (a: string, b: string): boolean =>
+  a !== b && exclusive.some(ids => ids.includes(a) && ids.includes(b));
 
 function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
   if (comment.key !== 'NOTE') return undefined;

@@ -19,7 +19,10 @@ from typing import Any, ClassVar
 from .crossmab import describe_reference_arm
 from .disulfides import resolve_disulfides
 from .domain_annotations import EuProvenance, import_domain_annotations
-from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references, select_rem_references
+from .eu_numbering import (
+    AMINO_ACIDS, CH3_TAIL_ANCHORS, annotate_eu, annotate_hinge_eu, extend_ch3_tail_eu, ihh_aaa_domains,
+    preset_comments, read_eu_references, select_rem_references,
+)
 from .variable_numbering import number_variable_domains
 
 MAX_INPUT = 500_000
@@ -40,7 +43,7 @@ REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}')
 # IgG1/IgG4 Fc end in SLSLS followed by P or L and the secreted-chain GK tail.
 # Recognize the clipped forms too, provided the shared anchor is in the CH3 hit.
 CH3_TAIL_ANCHOR = 'SLSLS'
-CH3_TAIL = re.compile(CH3_TAIL_ANCHOR + r'[PL](?:GK?)?\Z')
+CH3_TAIL = re.compile(CH3_TAIL_ANCHOR + r'[PL](?:G([A-Z])?)?\Z')
 
 
 @dataclass(frozen=True)
@@ -586,11 +589,18 @@ def has_short_fab_linker(sequence, hits):
     return [kind for kind, _, _ in gap_parts(tether, first_constant, light)] == ['H', 'L']
 
 
-def has_ch3_tail(sequence, hit):
-    if hit.kind != 'CH3' or not 1 <= len(sequence) - hit.end <= 3:
+def has_ch3_tail(sequence: str, hit: Hit, end: int, references: dict[str, str]) -> bool:
+    if hit.kind != 'CH3' or not hit.high_confidence or not 1 <= end - hit.end <= 3:
         return False
-    tail = CH3_TAIL.search(sequence, hit.start)
-    return tail is not None and tail.start() + len(CH3_TAIL_ANCHOR) <= hit.end
+    accession = hit.profile.partition('_')[0]
+    supported = accession in CH3_TAIL_ANCHORS and hit.profile in references
+    if end != len(sequence) and not (supported and sequence[hit.end:end] == 'GK'):
+        return False
+    tail = CH3_TAIL.search(sequence, hit.start, end)
+    if tail is None or tail.start() + len(CH3_TAIL_ANCHOR) > hit.end:
+        return False
+    last = tail[1]
+    return last in (None, 'K') or (supported and last in AMINO_ACIDS)
 
 
 FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
@@ -776,16 +786,23 @@ def _reference_length(comments: str, replacement: tuple[str, int | None] | None)
     return re.sub(r'\[LENGTH:\d+\]', f'[LENGTH:{replacement[1]}]', comments, count=1)
 
 
-def rem_token(token: tuple[str, int, str], ids: set[int], ch3_annotations: dict[int, dict]) -> tuple[str, int, str]:
-    prefix, domain_id, comments = token
-    if domain_id not in ids:
-        return token
-    if domain_id in ch3_annotations:
-        eu = ch3_annotations[domain_id]
-        eu['presets'].clear()
-        flags, comments = preset_comments('CH3', eu)
-        prefix = 'CH3' + flags
-    return prefix, domain_id, comments
+def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tuple[str, int, str]],
+                             evidence: EuProvenance) -> None:
+    ihh_ids = ihh_aaa_domains(domains)
+    for index, domain in enumerate(domains):
+        kind, domain_id = domain['type'], domain['id']
+        eu = domain.get('eu')
+        if kind not in {'CH2', 'CH3'} or eu is None:
+            continue
+        if kind == 'CH3':
+            start, end = domain['start'], domain['end']
+            extend_ch3_tail_eu(eu, sequence[start - 1:end], start, end == len(sequence))
+            mapped_start, mapped_end = evidence.spans[domain_id]
+            if eu['residues']:
+                evidence.spans[domain_id] = (mapped_start, max(mapped_end, eu['residues'][-1]['chain_position']))
+        flags, comments = preset_comments(kind, eu, ihh_aaa=domain_id in ihh_ids)
+        prefix, _, existing = tokens[index]
+        tokens[index] = (kind + flags + prefix[len(kind):], domain_id, existing + comments)
 
 
 HEAVY_SUBCLASSES = {'P01857': 'IgG1', 'Y14737': 'IgG1 REM', 'P01861': 'IgG4'}
@@ -839,20 +856,19 @@ def _usable_hinge_reference(accession: str, left: Hit | ReferenceSplitPart | Non
 
 def _annotate_hit_eu(chain: Chain, hit: Hit | ReferenceSplitPart, previous: Hit | ReferenceSplitPart | None,
                      domain: dict, raw_hits: list[Hit], references: dict[str, str], evidence: EuProvenance,
-                     hit_ids: dict[Hit | ReferenceSplitPart, int], gap_ids: range) -> tuple[str, str]:
+                     hit_ids: dict[Hit | ReferenceSplitPart, int], gap_ids: range) -> None:
     if not isinstance(hit, Hit) or hit.profile not in references:
-        return '', ''
+        return
     context_hits: list[Hit | ReferenceSplitPart] = []
     eu = annotate_eu(chain.sequence, hit, raw_hits, references, previous, context_hits=context_hits)
     if eu is None:
-        return '', ''
+        return
     domain_id = domain['id']
     eu['unnumbered'] += (hit.start + 1 - domain['start']) + (domain['end'] - hit.end)
     domain['eu'] = eu
     evidence.spans[domain_id] = (hit.start + 1, hit.end)
     if context_hits:
         evidence.depend(domain_id, [*(hit_ids[anchor] for anchor in context_hits), *gap_ids])
-    return preset_comments(hit.kind, eu)
 
 
 def _hinge_context(domain_id: int, previous: Hit | ReferenceSplitPart | None,
@@ -988,10 +1004,12 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     position = stop
                 if hit:
                     terminal_extension = None
-                    if hit is hits[-1] and hit.high_confidence and has_ch3_tail(chain.sequence, hit):
-                        end = length
-                        terminal_extension = dict(start=hit.end + 1, end=end, confidence='tentative')
-                        pending.append(f'{chain.name}: tentative CH3 terminal extension at residues {hit.end + 1}–{end}.')
+                    next_start = bounds[index + 1][0] if index + 1 < len(bounds) else length
+                    if isinstance(hit, Hit) and has_ch3_tail(chain.sequence, hit, next_start, eu_references):
+                        end = next_start
+                        if end == length:
+                            terminal_extension = dict(start=hit.end + 1, end=end, confidence='tentative')
+                            pending.append(f'{chain.name}: tentative CH3 terminal extension at residues {hit.end + 1}–{end}.')
                     seq = chain.sequence[start:end]
                     split_index = split.index(hit) + 1 if split and hit in split else None
                     if split_index == 1:
@@ -1002,9 +1020,10 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if not split_index and (light_type := _recognized_light_type(hit, raw_hits)):
                         light_types[domain_id] = light_type
                     domain = _hit_region(hit, domain_id, start, end)
-                    flags, comments = _annotate_hit_eu(chain, hit, previous, domain, raw_hits, eu_references, eu_evidence,
-                                                       hit_ids, range(gap_start_id, next_id))
+                    _annotate_hit_eu(chain, hit, previous, domain, raw_hits, eu_references, eu_evidence,
+                                     hit_ids, range(gap_start_id, next_id))
                     hit_ids[hit] = domain_id
+                    comments = ''
                     if index in fab_junctions:
                         note = fab_junctions[index]
                         domain['junction_observation'] = note
@@ -1015,7 +1034,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         domain['split'] = split_index
                         split_suffix = f"'{split_index}"
                         comments += f'[LENGTH:{len(seq)}]'
-                    tokens.append((f'{hit.kind}{flags}{split_suffix}', domain_id, comments))
+                    tokens.append((f'{hit.kind}{split_suffix}', domain_id, comments))
                     if (start, end) != (hit.start, hit.end) and not terminal_extension:
                         domain['junction_adjustment'] = dict(alignment_start=hit.start + 1, alignment_end=hit.end,
                                                              confidence='tentative')
@@ -1038,11 +1057,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 previous = hit
             for hinge_id, anchors in hinge_contexts:
                 eu_evidence.depend(hinge_id, (hit_ids[anchor] for anchor in anchors))
-            rem_ids = select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies)
-            if rem_ids:
-                rem_ch3 = {domain['id']: domain['eu'] for domain in domains if domain['id'] in rem_ids and domain['type'] == 'CH3'}
-                tokens = [rem_token(token, rem_ids, rem_ch3) for token in tokens]
+            if select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies):
                 pending.append(f'{chain.name}: IgG1 constant regions are compatible with REM (ENA Y14737 / IGHG1*03).')
+            _finalize_fc_annotations(chain.sequence, domains, tokens, eu_evidence)
             for domain in domains:
                 eu = domain.get('eu')
                 if eu and eu.get('alternate_reference'):

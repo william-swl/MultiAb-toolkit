@@ -104,9 +104,13 @@ test('draws adjacent Linkers as one dashed connection and follows moved endpoint
   const [start, a, b, end] = moved.nodes;
   const svg = renderAbmlSvg(molecule, { layout: moved, interactive: true });
   const coordinates = [`M${start!.x + start!.width / 2} ${start!.y + start!.height}`, ...[a!, b!].map(node => `L${node.x + node.width / 2} ${node.y + node.height / 2}`), `L${end!.x + end!.width / 2} ${end!.y}`].join('');
-  expect(svg).toContain(`data-linker="c0d0:c0d3" d="${coordinates}"`);
+  expect(svg).toContain(`data-linker="c0d0:c0d3" data-chain="0" d="${coordinates}"`);
+  expect(svg).toContain('data-linker="c2d0:c2d1" data-chain="2"');
   expect(svg.match(/data-linker="[^"]+"[^>]+stroke-dasharray="5 3"/g)).toHaveLength(2);
   expect(svg.match(/<title>Chain backbone<\/title>/g)).toHaveLength(1);
+  expect(svg).toMatch(/<line [^>]+data-chain="0"><title>Chain backbone<\/title>/);
+  expect(svg).toContain('data-node="c1d0" data-chain="1"');
+  expect(renderAbmlSvg(molecule, { interactive: false })).not.toContain('data-chain=');
   expect(svg).toMatch(/data-node="c0d1"[^>]*><title>[^<]+<\/title>\s*<rect[^>]*fill="transparent"/);
   expect(svg.match(/<path data-glyph="L"/g)).toHaveLength(1);
 });
@@ -115,8 +119,8 @@ test('keeps the accessible SVG name and domain hover details in interactive mode
   const { molecule } = parseAbml('VH[NOTE:Example]-CH1');
   const interactive = renderAbmlSvg(molecule, { interactive: true });
   expect(interactive).toMatch(/^<svg [^>]*aria-label="AbML domain schematic"[^>]*>\s*<desc>/);
-  expect(interactive).toMatch(/data-node="c0d0" data-domain-comments="NOTE: Example">\s*<path/);
-  expect(interactive).toContain('data-node="c0d1"><title>Chain 1, CH1</title>');
+  expect(interactive).toMatch(/data-node="c0d0" data-chain="0" data-domain-comments="NOTE: Example">\s*<path/);
+  expect(interactive).toContain('data-node="c0d1" data-chain="0"><title>Chain 1, CH1</title>');
   expect(renderAbmlSvg(molecule)).toMatch(/^<svg [^>]*>\s*<title>AbML domain schematic<\/title>/);
 });
 

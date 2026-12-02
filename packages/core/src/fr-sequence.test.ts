@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
 import { ABML_PRESETS, setAbmlPreset, visibleAbmlComments } from './abml-presets.js';
 import { serializeAbml } from './abml-serializer.js';
+import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
 import { assembleChains } from './chain-sequences.js';
 import { designedDisulfides } from './crossmab.js';
@@ -27,7 +28,7 @@ const fixtures = [
   { source: 'VH(1:2)-CH1-H-CH2-CH3|VL(2:1)-CL|VH(3:4)-CH1-H-CH2-CH3|VL(4:3)-CL', count: 2, light: 'Q' },
 ];
 
-test.each(fixtures)('projects only the selected framework Fv and commits one proposed bond: $source', ({ source, count, light }) => {
+test.each(fixtures)('projects only the selected framework Fv and commits one declared bond: $source', ({ source, count, light }) => {
   const base = molecule(source);
   const units = findFvUnits(base);
   expect(units).toHaveLength(count);
@@ -36,8 +37,11 @@ test.each(fixtures)('projects only the selected framework Fv and commits one pro
   const applied = good(applyFrPreset(base, undefined, unit));
   expect(frPresetStatus(applied.molecule, unit).status).toBe('applied');
   expect(applied.molecule.sequences).toEqual([]);
-  expect(designedDisulfides(applied.molecule, applied.annotations)).toEqual([{ from: 1, to: 2, createdPair: false }]);
-  expect(renderAbmlSvg(applied.molecule, { annotations: applied.annotations })).toContain('data-disulfide="proposed"');
+  expect(designedDisulfides(applied.molecule, applied.annotations)).toEqual([]);
+  expect(summarizeAbml(applied.molecule, applied.annotations).disulfideCount).toBe(1);
+  const svg = renderAbmlSvg(applied.molecule, { annotations: applied.annotations });
+  expect(svg).toContain('data-disulfide="declared"');
+  expect(svg).not.toMatch(/data-disulfide="proposed"|S–S\?/);
   const chains = assembleChains(applied.molecule);
   const changes = [unit.vh, unit.vl].flatMap(({ chain, index }) => chains[chain]!.segments[index]!.changes);
   expect(changes).toEqual([
@@ -164,6 +168,31 @@ test('recognizes imported cysteines and reverts only the intended domains to sel
   const pairRevert = good(removeFrPreset(base, undefined, unit!, bindings));
   expect(pairRevert.molecule.sequences.map(record => record.value)).toEqual(['AG', 'AG']);
   expect(pairRevert.annotations).toBeUndefined();
+});
+
+test('drops the legacy FR proposed sidecar on removal', () => {
+  const base = molecule(single);
+  const [unit] = findFvUnits(base);
+  const applied = good(applyFrPreset(base, undefined, unit!));
+  const oldProject: StructureAnnotations = { version: 1, arms: [], designedDisulfides: [{ from: 1, to: 2, createdPair: false }] };
+  const removed = good(removeFrPreset(applied.molecule, oldProject, unit!));
+  expect(removed.annotations).toBeUndefined();
+  expect(serializeAbml(removed.molecule)).toBe(serializeAbml(base));
+});
+
+test.each([undefined, 2])('reverting imported FR cysteines clears their declared bond (selected %s)', async target => {
+  const base = molecule('VH*(1:2){1}[NOTE:DSFV-H44C; @MultiAb:flag]|VL*(2:1){1}[NOTE:@MultiAb:lightType=lambda][NOTE:DSFV-L100C; @MultiAb:flag]\nASEQ(1)=AC;ASEQ(2)=AC;');
+  const [unit] = findFvUnits(base);
+  const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 2, sequence: 'AC' }, right: { domainId: 2, position: 2, sequence: 'AC' }, source: 'canonical',
+  }] };
+  const removed = good(removeFrPreset(base, annotations, unit!, bindings, target));
+  expect(removed.annotations).toBeUndefined();
+  expect(summarizeAbml(removed.molecule).disulfideCount).toBe(0);
+  expect(removed.molecule.chains[0]?.domains[0]?.partners).toEqual([2]);
+  expect(removed.molecule.chains[1]?.domains[0]?.modifiers).not.toContain('*');
+  expect(removed.molecule.sequences.map(record => record.value)).toEqual([target ? 'AC' : 'AG', 'AG']);
 });
 
 test('keeps a previously imported cysteine when removing an edit that only replaced its partner', async () => {

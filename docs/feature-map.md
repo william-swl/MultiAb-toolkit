@@ -38,26 +38,28 @@
 
 ## Editor 逐链序列与下载
 
-- 入口：**Editor → Sequences**。**All chains** 按 N→C 顺序查看每条物理链，包括重复链，点击结构域可查看来源。重链可选 IgG1、IgG1 REM（IGHG1*03）或 IgG4。VL 和 CL 分别设置 κ/λ，证据明确的同一 Fab 出现类型不一致时给出提示。选中可变域并使用 **Apply ASEQ** 可保存任意长度的实际序列。
-- 验证命令：`test`。逐链组装测试检查 IgG1 与 IgG4 分泌型参考序列的校验和、FR/CDR 边界、交叉链顺序和拆分域。
+- 入口：**Editor → Sequences → All chains / Unique**。两种视图都按 N→C 展开结构域；未拆分的域可用 **Edit** 保存 ASEQ，也可新增或确认删除域。All chains 只修改当前物理链，Unique 同步修改同组且域边界一致的链。悬停 Unique 卡片会在画布和 Chains 列表同时高亮组内物理链。重链可选 IgG1、IgG1 REM（IGHG1*03）或 IgG4，VL 和 CL 可分别设置 κ/λ。
+- 保存 ASEQ 时分配缺少的域 ID，对可编号域请求后端编号并重算 Unique。编号服务不可用时仍保留序列；成功回填编号不会增加 Undo 步。新 Linker 默认 `(G₄S)₃`（15 aa），可按重复次数调整或改用自定义序列。
+- 验证命令：`test`、`fc-workflow`。逐链组装测试核对参考序列、FR/CDR 边界与拆分域。浏览器测试校验 Unique 高亮、同步改写与单次编号请求、原子撤销、Linker 默认值和长度、同步删除，以及 All chains 单独编辑后的重新分组。
 - 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。各链先列总长度及全长序列，再按 N→C 列出每个域的链内残基范围、来源及配色。PDF 大纲可跳转到 Format、各条链、全长序列、域明细和每个域，序列说明和工程提示各有章节。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
 - 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器下载 FASTA 和 PDF，核对全长序列、分页、图中的虚线和书签坐标。macOS 使用 Swift PDFKit 读取 PDF 文本，Linux 使用 `pdftotext`。
 - 结构图通过特异性色相及 VH/VL 深浅识别可变域。只读序列面板、Help 和序列 PDF 与 Modification 共用六类残基配色。CrossMab 是结构操作，不计入残基配色。PDF 保留 K447del 的删除标注，界面在相邻残基的悬停详情中显示整项删除。
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。序列级预设按亚型限制，电荷对注解可直接添加。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。序列级预设按亚型限制。DD–KK 和 ART-Ig 电荷对修改两条 CH3 的序列，`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
 - 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、SVG 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。逐链导出另运行本页的浏览器验收。
-- 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮和 AbML 随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
+- 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
 
 ## Editor FR 二硫键预设
 
 - 入口：**Editor → Modification → FR**。对互相配对且不与其他域竞争的 VH–VL 使用 `VH (H44C)-VL (L100C)`。选中任一端可在 **Applied mutations** 移除单侧或成对移除。导入序列需要当前 ASEQ 与后端精确 Kabat 坐标匹配。
-- 验证命令：`fc-workflow`、`test`。测试核对序列与提议二硫键一起提交和撤销；既有的人工或参考键不由预设移除。
+- 验证命令：`fc-workflow`、`test`。测试核对预设以实线绘制声明的 S–S 键，序列与键一起提交和撤销；明确归属其他残基的二硫键不由该预设移除。实线是项目中的连接声明，不代表实验确认。
 
 ## 后端 EU、Kabat 和 IMGT 编号
 
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
+- CH3 在验证的 EU 445 锚点之后补编 EU 446/447；物理链末端缺少 K447 时可识别为 `K447del` 并 Revert 补回赖氨酸，融合链内部的 CH3 不自动标记缺失。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、项目 SVG 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 

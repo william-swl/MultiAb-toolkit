@@ -105,6 +105,34 @@ export function recordNumberingResult(history: History, target: NumberingTarget,
   return record(history, { ...snapshot, domainAnnotations });
 }
 
+interface NumberingResult {
+  readonly target: NumberingTarget;
+  readonly annotation: DomainAnnotation;
+}
+
+export function attachAutomaticNumbering(history: History, results: readonly NumberingResult[]): History {
+  function attach(snapshot: EditorSnapshot, entries: readonly NumberingResult[]): { snapshot: EditorSnapshot; matched: NumberingResult[] } {
+    if (snapshot.text !== snapshot.validText) return { snapshot, matched: [] };
+    const molecule = parseAbml(snapshot.validText).molecule;
+    const matched = entries.filter(({ target, annotation }) => annotation.domain_id === target.input.domain_id
+      && annotation.domain_type === target.input.domain_type && matchesNumberingTarget(molecule, target));
+    const previous = snapshot.domainAnnotations ?? [];
+    const additions = matched.filter(({ annotation }) => !previous.some(item => item.domain_id === annotation.domain_id));
+    return { snapshot: additions.length ? { ...snapshot, domainAnnotations: [...previous, ...additions.map(({ annotation }) => annotation)] } : snapshot, matched };
+  }
+  const present = attach(history.present, results);
+  if (present.snapshot === history.present) return history;
+  // Carry evidence back across unrelated edits, stopping at the first incompatible snapshot per target.
+  const past = [...history.past];
+  let entries = present.matched;
+  for (let i = past.length - 1; i >= 0 && entries.length; i--) {
+    const next = attach(past[i]!, entries);
+    past[i] = next.snapshot;
+    entries = next.matched;
+  }
+  return { ...history, past, present: present.snapshot };
+}
+
 export function travel(history: History, direction: 'undo' | 'redo'): History {
   if (direction === 'undo') {
     const previous = history.past.at(-1);

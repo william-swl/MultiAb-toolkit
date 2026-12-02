@@ -1,3 +1,5 @@
+import { insertAbmlDomains } from './abml-edit.js';
+import type { DomainAddress, DomainInsertionResult } from './abml-edit.js';
 import { projectJunction } from './junction-annotations.js';
 import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
 import { constantImgtPosition, constantReferenceCoordinateSystem, referenceConstantNumbering } from './constant-numbering.js';
@@ -257,6 +259,41 @@ export interface ChainSequenceGroup {
   readonly chains: readonly ChainSequence[];
   readonly representative: ChainSequence;
   readonly isTemplate: boolean;
+}
+
+/** Complete sequence identity alone does not establish one-to-one editing addresses. */
+export function haveMatchingChainDomainStructure(chains: readonly ChainSequence[]): boolean {
+  if (chains.length < 2) return true;
+  function structure(chain: ChainSequence) {
+    const splitStarts = new Map<number, number>();
+    return chain.segments.map(({ domain: { type, split, id }, length }, index) => {
+      let splitStart: number | undefined;
+      if (split !== undefined && id !== undefined) {
+        splitStart = splitStarts.get(id) ?? index;
+        splitStarts.set(id, splitStart);
+      }
+      return { type, split, splitStart, length };
+    });
+  }
+  const [first, ...rest] = chains;
+  const reference = structure(first!);
+  return rest.every(chain => chain.segments.length === reference.length && structure(chain).every(({ type, split, splitStart, length }, index) => {
+    const expected = reference[index]!;
+    return type === expected.type && split === expected.split && splitStart === expected.splitStart && length === expected.length;
+  }));
+}
+
+/** Reject accidental full-sequence matches with incompatible domain boundaries. */
+export function insertDomainAcrossChains(molecule: AbmlMolecule, targets: readonly DomainAddress[], mode: 'before' | 'after', type: AbmlDomain['type']): DomainInsertionResult {
+  if (targets.length > 1) {
+    const chains = new Set(targets.map(({ chain }) => chain));
+    const sameIndex = targets.every(({ index }) => index === targets[0]!.index);
+    if (chains.size !== targets.length || !sameIndex
+      || !haveMatchingChainDomainStructure(assembleChains(molecule).filter(({ chainIndex }) => chains.has(chainIndex)))) {
+      throw new Error('These chains have different domain boundaries or positions. Insert domains individually in All chains.');
+    }
+  }
+  return insertAbmlDomains(molecule, targets, type, mode);
 }
 
 /** Group resolved chains by their complete sequence, in first-occurrence order. */

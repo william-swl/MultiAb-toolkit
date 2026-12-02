@@ -174,6 +174,63 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       await button('Load into Editor');
       assert.equal(await source(), annotated, `${name} sequence import matches Gallery AbML`);
       assert.deepEqual(await editorBonds(), bonds, `${name} sequence import matches Gallery bonds`);
+      if (name === 'Faricimab') {
+        await button('Modification');
+        const action = preset => `document.querySelector('[aria-label="' + ${quote(`${preset} on all Fc`)} + '"]')`;
+        const presetLabel = preset => evaluate(`${action(preset)}?.textContent.trim()`);
+        const clickPreset = async (preset, label) => {
+          assert.equal(await presetLabel(preset), label);
+          await button(`${preset} on all Fc`);
+        };
+        const aseq = async () => (await source()).match(/^ASEQ\(.+$/gm);
+        const baseline = await aseq();
+        await clickPreset('KiH disulfide', 'Revert');
+        assert.equal((await editorBonds()).flat().length, bonds.flat().length - 1);
+        await clickPreset('KiH disulfide', 'Apply all');
+        assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line]:not([stroke-dasharray])').length`), 1);
+        assert.deepEqual(await aseq(), baseline);
+        await button('Undo');
+        await button('Undo');
+        assert.equal(await source(), annotated);
+
+        await clickPreset('RF', 'Apply all');
+        assert.notDeepEqual(await aseq(), baseline);
+        await clickPreset('RF', 'Remove');
+        assert.deepEqual(await aseq(), baseline, 'Removing RF restores the imported H435A');
+        await button('Undo');
+        await button('Undo');
+        assert.equal(await source(), annotated);
+        await clickPreset('IHH-AAA', 'Revert');
+        assert.notDeepEqual(await aseq(), baseline);
+        await button('Undo');
+        assert.equal(await source(), annotated);
+        await clickPreset('K447del', 'Apply all');
+        const clipped = await aseq();
+        assert.deepEqual(clipped, baseline.map(line => line.replace(/GK;$/, 'G;')));
+        await button('Undo');
+        assert.equal(await source(), annotated);
+
+        const clippedFasta = galleryRequest.text.split('\n').map((line, index, lines) =>
+          index > 0 && lines[index - 1].endsWith('-HC') ? line.replace(/GK$/, 'G') : line).join('\n');
+        assert.notEqual(clippedFasta, galleryRequest.text);
+        await button('Start from sequences');
+        await upload(clippedFasta);
+        await button('Annotate sequences');
+        await waitForPreview();
+        await button('Load into Editor');
+        assert.match(await source(), /NOTE:K447del/);
+        const suppliedChains = () => evaluate(`[...document.querySelectorAll('.cs-chain')].map(chain => [...chain.querySelectorAll('.cs-sequence code')].map(domain => domain.textContent).join(''))`);
+        const fastaChains = text => text.split('\n').filter(line => !line.startsWith('>'));
+        await button('Sequences');
+        assert.deepEqual(await suppliedChains(), fastaChains(clippedFasta));
+        await clickPreset('K447del', 'Revert');
+        assert.deepEqual(await suppliedChains(), fastaChains(galleryRequest.text), 'Reverting imported K447del restores both terminal lysines');
+        await button('Sequences');
+        await button('Undo');
+        await button('Undo');
+        assert.equal(await source(), annotated);
+        console.log('Faricimab Fc acceptance passed: imported KiH bond, IHH-AAA, RF overwrite/restoration and K447del apply/reimport/revert.');
+      }
       if (name === 'Bimekizumab') {
         const records = galleryRequest.text.split('\n');
         for (const line of [3, 7]) {
@@ -195,7 +252,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.equal(await source(), original);
     }
   }
-  assert.equal(await evaluate('window.galleryCalls.length'), 17, 'Only sequence-backed entries call the service');
+  assert.equal(await evaluate('window.galleryCalls.length'), 18, 'Only sequence-backed entries and the clipped Faricimab reimport call the service');
 
   const primaryControl = (scope, name) => `[...document.querySelectorAll(${quote(`${scope} button`)})].find(item => item.textContent.trim() === ${quote(name)})`;
   const moveToPrimary = async (scope, name) => {

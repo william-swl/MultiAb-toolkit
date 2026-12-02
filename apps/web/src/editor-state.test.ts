@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { assess, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { assess, attachAutomaticNumbering, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import type { History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)\nASEQ(3)=AC;\nASEQ(8)=GI;\nASEQ(9)=RS;';
@@ -74,6 +74,22 @@ test('matches the current domain and submitted context before merging a refresh'
   const unrelated = history(abml.replace('VH(3)', 'VH(3)[NOTE:Keep this]').replace('ASEQ(3)=AC;', 'ASEQ(3)=AD;'));
   expect(recordNumberingResult(unrelated, target, { ...annotation, domain_id: 9 })).toBe(unrelated);
   expect(recordNumberingResult(unrelated, target, annotation).present).toEqual({ ...unrelated.present, domainAnnotations: [annotation] });
+});
+
+test('automatic numbering follows its edit through unrelated history without creating an Undo step', () => {
+  const original: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
+  const editedText = abml.replace('ASEQ(8)=GI;', 'ASEQ(8)=GL;');
+  const edited = record(original, { ...original.present, text: editedText, validText: editedText });
+  const unrelated = record(edited, { ...edited.present, pins: { c0d0: { x: 1, y: 2 } } });
+  const input = domainAnnotationRequest(assess(editedText).molecule, 1, 0)!;
+  const results = [{ target: { chain: 1, index: 0, input }, annotation: { domain_id: 8, domain_type: 'CH2' } }];
+  expect(attachAutomaticNumbering(original, results)).toBe(original);
+  const numbered = attachAutomaticNumbering(unrelated, results);
+  expect(numbered.present.domainAnnotations).toEqual([results[0]!.annotation]);
+  const previousEdit = travel(numbered, 'undo');
+  expect(previousEdit.present.domainAnnotations).toEqual(numbered.present.domainAnnotations);
+  expect(travel(previousEdit, 'undo').present).toBe(original.present);
+  expect(travel(previousEdit, 'redo')).toEqual(numbered);
 });
 
 test('relax repositions an unpinned neighbor without moving the pin', () => {

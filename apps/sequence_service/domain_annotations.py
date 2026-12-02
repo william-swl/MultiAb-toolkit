@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
 
-from .eu_numbering import LAMBDA_CL_ACCESSIONS
+from .eu_numbering import LAMBDA_CL_ACCESSIONS, extend_ch3_tail_eu, preset_comments
 from .variable_numbering import VARIABLE_TYPES
 
 EU_TYPES = frozenset(('CH1', 'H', 'CH2', 'CH3', 'CL'))
@@ -179,7 +179,19 @@ def _refresh_evidence(eu: dict, target: DomainSpan, region: dict) -> dict:
                      for key in ('residues', 'substitutions')}}
 
 
-def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imported: dict[str, Any]) -> dict:
+def _refresh_ch3_tail(eu: dict, target: DomainSpan, is_chain_terminal: bool) -> dict:
+    # The submitted context can end before the actual chain does.
+    effective = {**eu, **{key: eu[key].copy() for key in ('residues', 'substitutions', 'deletions')}}
+    if not is_chain_terminal and any(site['name'] == 'K447del' for site in effective['deletions']):
+        effective['residues'] = [site for site in effective['residues'] if site['eu'] != 446]
+        effective['deletions'] = [site for site in effective['deletions'] if site['name'] != 'K447del']
+    extend_ch3_tail_eu(effective, target.aseq, target.start, is_chain_terminal)
+    preset_comments('CH3', effective, ihh_aaa='IHH-AAA-CH3' in eu['presets'])
+    return effective
+
+
+def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imported: dict[str, Any], *,
+               is_chain_terminal: bool = True) -> dict:
     record = identity(target.domain_id, target.domain_type)
     regions = imported['chains'][0]['domains']
     matched = [region for region in regions if _compatible_extent(target, region, sequence)]
@@ -193,6 +205,8 @@ def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imp
     try:
         dependencies = _refresh_dependencies(eu, target, regions, context, sequence)
         effective = _refresh_evidence(eu, target, region)
+        if target.domain_type == 'CH3':
+            effective = _refresh_ch3_tail(effective, target, is_chain_terminal and target.end == len(sequence))
         return {**record, 'eu': bind_eu(effective, target, dependencies, keep_chain_positions=False)}
     except (KeyError, ValueError):
         return eu_unavailable(record, 'the mapping or its dependencies cannot be verified for the submitted ASEQ and chain context.')

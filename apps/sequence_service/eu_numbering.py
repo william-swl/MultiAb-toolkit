@@ -54,8 +54,12 @@ PRESET_RULES = {
         ('YTE', '*', 'ENHANCEFCRN', ('M252Y', 'S254T', 'T256E')),
         ('LALAPG', '*', 'NOFCGR', ('L234A', 'L235A', 'P329G')),
         ('LALA', '*', 'NOFCGR', ('L234A', 'L235A')),
+        ('P329G', '*', None, ('P329G',)),
+        ('FALA', '*', None, ('F234A', 'L235A')),
         ('N297A', '!', None, ('N297A',)),
         ('N297G', '!', None, ('N297G',)),
+        ('N297Q', '!', None, ('N297Q',)),
+        ('IHH-AAA-CH2', '*', None, ('I253A', 'H310A')),
     ),
     'CH3': (
         ('LS', '*', 'ENHANCEFCRN', ('M428L', 'N434S')),
@@ -64,9 +68,16 @@ PRESET_RULES = {
         ('KIH-hole', '@', None, ('T366S', 'L368A', 'Y407V')),
         ('KIH-S354C', '*', None, ('S354C',)),
         ('KIH-Y349C', '*', None, ('Y349C',)),
+        ('IHH-AAA-CH3', '*', None, ('H435A',)),
+        ('K447del', '*', None, ('K447del',)),
+        ('DDKK-pos', '+', None, ('D356K/E356K', 'D399K')),
+        ('DDKK-neg', '_', None, ('K392D', 'K409D/R409D')),
+        ('ARTIG-pos', '+', None, ('D356K/E356K',)),
+        ('ARTIG-neg', '_', None, ('K439E',)),
     ),
 }
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
+CH3_TAIL_ANCHORS = {'P01857': 'P', 'Y14737': 'P', 'P01861': 'L'}
 
 
 def eu_positions(accession: str, kind: str, length: int) -> list[int]:
@@ -403,11 +414,54 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
     return selected
 
 
-def preset_comments(kind, eu):
+def extend_ch3_tail_eu(eu: dict, domain_seq: str, domain_start: int, is_chain_terminal: bool) -> None:
+    """Number a secretion tail immediately after verified EU 445 (one-based domain start)."""
+    anchor = CH3_TAIL_ANCHORS.get(eu['reference'])
+    if not anchor or eu.get('alternate_reference') or not eu['residues']:
+        return
+    last = eu['residues'][-1]
+    offset = last['chain_position'] - domain_start
+    if (last['eu'] != 445 or last['reference'] != anchor or last['observed'] != anchor
+            or not 0 <= offset < len(domain_seq) or domain_seq[offset] != anchor):
+        return
+    tail = domain_seq[offset + 1:]
+    deleted = tail == 'G' and is_chain_terminal
+    if not deleted and not (len(tail) == 2 and tail[0] == 'G' and tail[1] in AMINO_ACIDS):
+        return
+    for index, (expected, observed) in enumerate(zip('GK', tail), 1):
+        position = 445 + index
+        site = dict(chain_position=last['chain_position'] + index, eu=position, reference=expected, observed=observed)
+        eu['residues'].append(site)
+        if observed != expected:
+            eu['substitutions'].append(dict(site, name=f'{expected}{position}{observed}'))
+    if deleted:
+        eu['deletions'].append(dict(eu=447, reference='K', name='K447del'))
+    eu['unnumbered'] = len(domain_seq) - len(eu['residues'])
+
+
+def _matches_signature(eu: dict, signature: tuple[str, ...]) -> bool:
+    observed = {change['name'] for change in (*eu['substitutions'], *eu['deletions'])}
+    return all(any(option in observed for option in site.split('/')) for site in signature)
+
+
+def ihh_aaa_domains(domains: list[dict]) -> set[int]:
+    """Find complete IHH-AAA signatures in adjacent Fc domains of one physical chain."""
+    selected = set()
+    for ch2, ch3 in zip(domains, domains[1:]):
+        if (ch2['type'], ch3['type']) != ('CH2', 'CH3') or ch2['end'] + 1 != ch3['start']:
+            continue
+        if all((eu := domain.get('eu')) and eu['reference'] in CH3_TAIL_ANCHORS
+               and not eu.get('alternate_reference') and _matches_signature(eu, signature)
+               for domain, signature in ((ch2, ('I253A', 'H310A')), (ch3, ('H435A',)))):
+            selected.update((ch2['id'], ch3['id']))
+    return selected
+
+
+def preset_comments(kind: str, eu: dict, *, ihh_aaa: bool = False) -> tuple[str, str]:
     # Ambiguous subclass references permit only a consensus KIH pairing role.
-    observed = {substitution['name'] for substitution in eu['substitutions']}
     flags = ''
     groups = []
+    presets = []
     rules = (('S228P', '*', 'STABILIZATION', ('S228P',)),) if kind == 'H' and eu['reference'] == 'P01861' else PRESET_RULES.get(kind, ())
     for identifier, flag, term, signature in rules:
         if identifier in KIH_ROLE_PRESETS:
@@ -415,12 +469,18 @@ def preset_comments(kind, eu):
                 continue
         elif eu.get('alternate_reference'):
             continue
-        if not observed.issuperset(signature) or (identifier == 'LALA' and 'LALAPG' in eu['presets']):
+        if identifier.startswith('IHH-AAA-') and not ihh_aaa:
+            continue
+        # Prefer complete DD–KK signatures over overlapping ART-Ig signatures.
+        if flag in '+_' and (eu['reference'] not in CH3_TAIL_ANCHORS or '+' in flags or '_' in flags):
+            continue
+        if not _matches_signature(eu, signature) or (identifier in {'LALA', 'P329G'} and 'LALAPG' in presets):
             continue
         ownership = 'preset' if flag in flags else 'flag'
         if ownership == 'flag':
             flags += flag
-        eu['presets'].append(identifier)
+        presets.append(identifier)
         mod = f'MOD:{term}, ' if term else ''
         groups.append(f'[{mod}NOTE:{identifier}; @MultiAb:{ownership}]')
-    return ''.join(flag for flag in '>@!*' if flag in flags), ''.join(groups)
+    eu['presets'] = presets
+    return ''.join(flag for flag in '>@+_!*' if flag in flags), ''.join(groups)

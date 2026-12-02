@@ -296,15 +296,14 @@ function pairBondCounts(molecule: AbmlMolecule, unit: FvUnit): readonly [number,
   return [vh.disulfides[vh.partners.indexOf(unit.vl.id)] ?? 0, vl.disulfides[vl.partners.indexOf(unit.vh.id)] ?? 0];
 }
 
-/** Add or clear the bond on the already verified reciprocal pair, without
- * re-numbering domains or altering unrelated structure annotations. */
-function editBond(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit, enabled: boolean) {
-  const other = annotations?.designedDisulfides?.filter(bond => !samePair(bond.from, bond.to, unit)) ?? [];
-  const designs = enabled ? [...other, { from: unit.vh.id, to: unit.vl.id, createdPair: false }] : other;
-  const next = setAbmlPair(molecule, unit.vh.id, unit.vl.id, enabled ? 1 : 0);
-  return { molecule: next, annotations: designs.length || annotations?.arms.length || annotations?.disulfides?.length
-    ? { version: 1 as const, arms: annotations?.arms ?? [], ...(designs.length ? { designedDisulfides: designs } : {}),
-      ...(annotations?.disulfides ? { disulfides: annotations.disulfides } : {}) } : undefined };
+function clearBond(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit,
+  matchesEndpoint: (bond: NonNullable<StructureAnnotations['disulfides']>[number]) => boolean) {
+  const designs = annotations?.designedDisulfides?.filter(bond => !samePair(bond.from, bond.to, unit)) ?? [];
+  const bonds = annotations?.disulfides?.filter(bond => !matchesEndpoint(bond)) ?? [];
+  return { molecule: setAbmlPair(molecule, unit.vh.id, unit.vl.id, 0),
+    annotations: designs.length || bonds.length || annotations?.arms.length
+      ? { version: 1 as const, arms: annotations?.arms ?? [], ...(designs.length ? { designedDisulfides: designs } : {}),
+        ...(bonds.length ? { disulfides: bonds } : {}) } : undefined };
 }
 
 export function applyFrPreset(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit, bindings?: Bindings): FrEditResult {
@@ -327,7 +326,7 @@ export function applyFrPreset(molecule: AbmlMolecule, annotations: StructureAnno
         ...(newSequence ? { oldSequence: sequence, newSequence } : {}) });
     }
     const staged = stageEdits(molecule, annotations, edits);
-    return { ok: true, ...(addsBond ? editBond(staged.molecule, staged.annotations, unit, true) : staged) };
+    return { ok: true, ...staged, molecule: addsBond ? setAbmlPair(staged.molecule, unit.vh.id, unit.vl.id, 1) : staged.molecule };
   } catch (error) { return { ok: false, reason: (error as Error).message }; }
 }
 
@@ -336,28 +335,42 @@ export function removeFrPreset(molecule: AbmlMolecule, annotations: StructureAnn
     requireUnit(molecule, unit);
     if (domainId !== undefined && domainId !== unit.vh.id && domainId !== unit.vl.id) throw Error('Select a domain in this VH–VL pair.');
     const byKind = [['VH', unit.vh], ['VL', unit.vl]] as const;
+    const reverted = new Map<number, ResolvedEndpoint>();
     const edits = new Map<number, Edit>();
     for (const [kind, address] of byKind) {
       if (domainId !== undefined && domainId !== address.id) continue;
-      const { domain, status, mark, framework, sequence, index, from, reason } = resolveEndpoint(molecule, address, kind, bindings, true);
+      const endpoint = resolveEndpoint(molecule, address, kind, bindings, true);
+      const { domain, status, mark, framework, sequence, index, from, reason } = endpoint;
       if (status === 'available') continue;
       if (!from) throw Error(reason ?? `Could not determine the ${kind} reference residue.`);
       const preset = ABML_PRESETS.find(p => p.id === roles[kind].presetId)!;
-      const base = mark?.annotation ? setAbmlPreset(domain, preset, false) : domain;
+      const base = mark?.annotation || status === 'imported' ? setAbmlPreset(domain, preset, false) : domain;
       const newSequence = framework || sequence[index] === from ? undefined : substitution(sequence, index, from);
+      if (from !== 'C') reverted.set(address.id, endpoint);
       edits.set(address.id, { domain: setMark(base, mark), ...(newSequence ? { oldSequence: sequence, newSequence } : {}) });
     }
     if (!edits.size) return { ok: true, molecule, annotations };
     const endpoints = byKind.map(([, address]) => ({ address, domain: molecule.chains[address.chain]!.domains[address.index]! }));
     const marks = endpoints.map(({ domain }) => readMark(domain));
-    const removesBond = marks.every(mark => mark?.bond) && pairBondCounts(molecule, unit).every(count => count === 1)
-      && annotations?.designedDisulfides?.some(bond => !bond.createdPair && samePair(bond.from, bond.to, unit))
-      && !annotations.disulfides?.some(bond => samePair(bond.left.domainId, bond.right.domainId, unit));
-    endpoints.forEach(({ address, domain }, index) => {
+    const pairRecords = annotations?.disulfides?.filter(({ left, right }) => samePair(left.domainId, right.domainId, unit)) ?? [];
+    const matchesReverted = ({ left, right }: (typeof pairRecords)[number]) => [left, right].some(site => {
+      const endpoint = reverted.get(site.domainId);
+      return endpoint?.status === 'imported' && site.position === endpoint.index + 1 && site.sequence === endpoint.sequence;
+    });
+    const imported = [...reverted.values()].some(endpoint => endpoint.status === 'imported');
+    const previouslyPaired = () => byKind.every(([kind, address]) => {
+      try { return resolveEndpoint(molecule, address, kind, bindings, true).status !== 'available'; }
+      catch { return false; }
+    });
+    const counts = pairBondCounts(molecule, unit);
+    const removesBond = Math.max(...counts) === 1 && reverted.size > 0 && (pairRecords.length === 0
+      ? marks.every(mark => mark?.bond) || (imported && previouslyPaired())
+      : imported && pairRecords.every(matchesReverted));
+    if (removesBond) endpoints.forEach(({ address, domain }, index) => {
       const mark = marks[index];
       if (mark?.bond && !edits.has(address.id)) edits.set(address.id, { domain: setMark(domain, mark, { ...mark, bond: false }) });
     });
     const staged = stageEdits(molecule, annotations, edits);
-    return { ok: true, ...(removesBond ? editBond(staged.molecule, staged.annotations, unit, false) : staged) };
+    return { ok: true, ...(removesBond ? clearBond(staged.molecule, staged.annotations, unit, ({ left, right }) => samePair(left.domainId, right.domainId, unit)) : staged) };
   } catch (error) { return { ok: false, reason: (error as Error).message }; }
 }

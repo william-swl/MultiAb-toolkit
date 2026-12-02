@@ -114,6 +114,7 @@ class ChainContext(BaseModel):
 class DomainAnnotationRequest(SubmittedDomain):
     format: Literal['domain']
     context: Union[ChainContext, None] = None
+    is_chain_terminal: bool | None = None
 
     @model_validator(mode='after')
     def validate_target(self) -> 'DomainAnnotationRequest':
@@ -262,7 +263,7 @@ def _annotate_domain(request: DomainAnnotationRequest) -> dict:
         if not scanner.eu_references:
             return eu_unavailable(record, 'no EU reference bundle is configured.')
         imported, = annotate(chains, scanner.scan(chains), scanner.eu_references)
-        return refresh_eu(target, spans, sequence, imported)
+        return refresh_eu(target, spans, sequence, imported, is_chain_terminal=request.is_chain_terminal is not False)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         scanner_unavailable('domain EU annotation', error)
         return eu_unavailable(record, 'local profile scan failed.')

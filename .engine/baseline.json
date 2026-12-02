@@ -32,8 +32,7 @@
         "def alignment_positions(reference, query):": 2,
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 6,
         "def fc_role(annotation):": 1,
-        "def map_eu(query, hit, references):": 3,
-        "def preset_comments(kind, eu):": 2
+        "def map_eu(query, hit, references):": 3
       },
       "apps/sequence_service/mock_acceptance.py": {
         "def create_fixture(directory):": 1,
@@ -49,7 +48,6 @@
         "def fc_chain_names(pair):": 1,
         "def gap_kind(sequence, left, right):": 3,
         "def gap_parts(sequence, left, right):": 3,
-        "def has_ch3_tail(sequence, hit):": 2,
         "def has_short_fab_linker(sequence, hits):": 2,
         "def hinge_prefix_match(sequence):": 1,
         "def infer_common_light_pairs(chains, sequences):": 2,
@@ -107,8 +105,7 @@
         "def alignment_positions(reference, query):": 1,
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 1,
         "def fc_role(annotation):": 1,
-        "def map_eu(query, hit, references):": 1,
-        "def preset_comments(kind, eu):": 1
+        "def map_eu(query, hit, references):": 1
       },
       "apps/sequence_service/mock_acceptance.py": {
         "def create_fixture(directory):": 1,
@@ -123,7 +120,6 @@
         "def fc_chain_names(pair):": 1,
         "def gap_kind(sequence, left, right):": 1,
         "def gap_parts(sequence, left, right):": 1,
-        "def has_ch3_tail(sequence, hit):": 1,
         "def has_short_fab_linker(sequence, hits):": 1,
         "def high_confidence(self):": 1,
         "def hinge_prefix_match(sequence):": 1,

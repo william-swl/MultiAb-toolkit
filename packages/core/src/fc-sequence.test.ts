@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendEuNumbering, DomainAnnotation } from './domain-annotations.js';
 import { inspectSuppliedFcOwnership } from './fc-sequence.js';
-import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, parseAbml, reviewFcSubclass, serializeAbml } from './index.js';
+import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, parseAbml, planFcMutationAction, reviewFcSubclass, serializeAbml } from './index.js';
 import { referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
@@ -159,13 +159,24 @@ test('refuses absent, incomplete, incompatible, or stale site evidence and DSEQ 
   const changed = supplied(set(ch2, 50, 'X'));
   expect((await bindDomainAnnotations(changed, records)).get(1)?.status).toBe('stale');
   expect(() => applyFcPreset(changed, 0, 0, 'LALA', true, eu)).toThrow(/Stale/);
-  const conflicting = supplied(set(ch2, 2, 'Y'));
-  const { eu: conflict } = await ch2Evidence(conflicting);
-  expect(() => applyFcPreset(conflicting, 0, 0, 'LALA', true, conflict)).toThrow(/Conflicting residue at EU 234/);
   const dseq = mol(`${text('CH2')}\nASEQ(1)=${ch2};DSEQ(1)=AAA;`);
   expect(() => applyFcPreset(dseq, 0, 0, 'LALA', true, eu)).toThrow(/conflicting DSEQ/);
   expect(() => applyFcPreset(mol(text('H')), 0, 0, 'S228P', true)).toThrow(/incompatible/);
   expect(() => applyFcPreset(mol(text('CH3')), 0, 0, 'charge-negative', true)).toThrow(/No supported/);
+});
+
+test('v2 restores actual overwritten residues and v1 still restores reference residues', async () => {
+  const original = supplied(set(ch2, 2, 'Y'));
+  const { eu } = await ch2Evidence(original);
+  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'LALA', true, eu)));
+  expect(serializeAbml(edited)).toContain('@MultiAb:fcEdit:v2:IgG1:LALA:aseq:11:1:YL');
+  const { eu: editedEu } = await ch2Evidence(edited);
+  expect(inspectSuppliedFcOwnership(segment(edited).domain, edited.sequences[0]!.value, editedEu, true)).toMatchObject([
+    { eu: 234, from: 'Y', to: 'A' }, { eu: 235, from: 'L', to: 'A' },
+  ]);
+  expect(serializeAbml(applyFcPreset(edited, 0, 0, 'LALA', false, editedEu))).toBe(serializeAbml(original));
+  const legacy = mol(serializeAbml(edited).replace('v2:IgG1:LALA:aseq:11:1:YL', 'v1:IgG1:LALA:aseq:11:1'));
+  expect(serializeAbml(applyFcPreset(legacy, 0, 0, 'LALA', false, editedEu))).toBe(serializeAbml(supplied(ch2)));
 });
 
 test('switches rival supplied edits atomically using the current domain map', async () => {
@@ -264,6 +275,15 @@ test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s supplied K447del requires a
   expect(serializeAbml(applyFcPreset(clipped, 0, 0, 'K447del', false, clippedEvidence.eu))).toBe(serializeAbml(original));
   expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true, noDeletion.eu)).toThrow('Lys447 is absent');
   expect(applyFcPreset(clipped, 0, 0, 'K447del', false, noDeletion.eu)).toBe(clipped);
+  const imported = planFcMutationAction(clipped, 'K447del', { chain: 0, index: 0 }, new Map([[1, clippedEvidence.eu]]));
+  expect(imported).toMatchObject({ state: 'all', imported: true });
+  const rebound = await bindDomainAnnotations(imported.molecule!, carryForwardDomainAnnotations(clipped, imported.molecule!, clippedEvidence.records));
+  expect(rebound.get(1)?.eu?.residues.at(-1)).toMatchObject({ eu: 447, observed: 'K' });
+  expect(rebound.get(1)?.eu?.deletions).toEqual([]);
+  const substitute = withAseq(reference.sequence.slice(0, -1) + 'R');
+  const substituteEvidence = await fixture(substitute, 1, reference, sites);
+  expect(() => applyFcPreset(substitute, 0, 0, 'K447del', true, substituteEvidence.eu)).toThrow(/requires terminal lysine/);
+  expect(applyFcPreset(substitute, 0, 0, 'K447del', false, substituteEvidence.eu)).toBe(substitute);
   const trailing = withAseq(reference.sequence + 'A');
   const trailingEvidence = await fixture(trailing, 1, reference, sites);
   expect(() => applyFcPreset(trailing, 0, 0, 'K447del', true, trailingEvidence.eu)).toThrow('Lys447 is absent');

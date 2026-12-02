@@ -1,4 +1,4 @@
-import { newAbmlComment } from './abml-edit.js';
+import { newAbmlComment } from './abml-model.js';
 import type { AbmlDomain } from './abml-model.js';
 import { HUMAN_SUBCLASSES } from './sequence-references.js';
 import type { HumanLightType, HumanSubclass } from './sequence-references.js';

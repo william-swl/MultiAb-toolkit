@@ -255,6 +255,43 @@ class EvidenceContractTests(EvidenceAssertions):
             self.assertIn('could not verify', unavailable['unavailable'][0])
             self.assertNotIn('eu', unavailable)
 
+    def test_domain_refresh_binds_ch3_tail_and_honors_chain_terminality(self) -> None:
+        profile = 'P01861_CH3'
+        reference = ('GQPREPQVYTLPPSQEEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSRLTVDKSRWQE'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSL')
+        hit = Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+        scanner = FakeScanner(Path('unused'))
+        scanner.eu_references = {profile: reference}
+        for suffix, terminal, with_context, last, deleted in (
+            ('GK', None, False, (447, 'K'), False),
+            ('G', None, False, (446, 'G'), True),
+            ('G', False, False, (445, 'L'), False),
+            ('GK', False, False, (447, 'K'), False),
+            ('GR', True, False, (447, 'R'), False),
+            ('GK', None, True, (447, 'K'), False),
+            ('G', True, True, (445, 'L'), False),
+        ):
+            with self.subTest(suffix=suffix, terminal=terminal, with_context=with_context):
+                sequence = reference + suffix
+                target = dict(domain_id=72, domain_type='CH3', aseq=sequence)
+                request = dict(format='domain', **target)
+                if terminal is not None:
+                    request['is_chain_terminal'] = terminal
+                if with_context:
+                    request['context'] = dict(domains=[target, dict(domain_id=73, domain_type='X', aseq='MHHHHHH')])
+                with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=[[hit]]):
+                    status, body = asyncio.run(_http_post(request))
+                self.assertEqual(status, 200)
+                record = body['domain_annotation']
+                self.assertEqual(record['domain_id'], 72)
+                eu = record['eu']
+                self.assert_bound_sites(eu, sequence)
+                self.assertEqual((eu['residues'][-1]['eu'], eu['residues'][-1]['observed']), last)
+                self.assertNotIn('chain_position', eu['residues'][-1])
+                self.assertEqual(eu['deletions'], [dict(eu=447, reference='K', name='K447del')] if deleted else [])
+                self.assertEqual(eu['presets'], ['K447del'] if deleted else [])
+                self.assertEqual(eu['unnumbered'], int(last[0] == 445))
+
     def _check_eu_refresh(self, molecule: dict, original: dict, refreshed: dict, upstream: dict, target: dict) -> None:
         annotated = original['eu']
         eu = refreshed['eu']
@@ -376,6 +413,26 @@ class DefaultLibraryTests(EvidenceAssertions):
         profiles = json.loads((release / 'profiles.json').read_text())
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
+
+    def test_faricimab_import_recognizes_ihh_aaa_and_ch3_terminal_lysine(self) -> None:
+        name = 'faricimab'
+        retained = public_sequence('patent-holdout-truth', name, 'ANG2-HC')
+        clipped = public_sequence('patent-holdout-truth', name, 'VEGF-HC')[:-1]
+        with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>retained\n{retained}\n>clipped\n{clipped}')))
+        self.assertEqual(status, 200)
+        molecule, = body['molecules']
+        sequences = final_sequences(molecule['abml'])
+        evidence = {record['domain_id']: record for record in molecule['domain_annotations']}
+        for chain, lysine in zip(molecule['chains'], (True, False)):
+            with self.subTest(chain=chain['name']):
+                ch2, ch3 = [evidence[domain['id']] for domain in chain['domains'] if domain['type'] in {'CH2', 'CH3'}]
+                self.assertIn('IHH-AAA-CH2', ch2['eu']['presets'])
+                eu = ch3['eu']
+                self.assertIn('IHH-AAA-CH3', eu['presets'])
+                self.assertEqual('K447del' in eu['presets'], not lysine)
+                self.assertEqual(eu['residues'][-1]['eu'], 447 if lysine else 446)
+                self.assert_bound_sites(eu, sequences[ch3['domain_id']])
 
     def test_default_model_classifies_independent_kappa_lambda1_and_lambda2_chains(self) -> None:
         release = Path(RELEASE_MODELS)

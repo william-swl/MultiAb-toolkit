@@ -505,6 +505,51 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertNotIn('terminal_extension', domains[0])
                     self.assertIn(f'ASEQ(1)={aligned};', molecule['abml'])
 
+    def test_ch3_eu_tail_uses_physical_chain_end_and_verified_anchor(self) -> None:
+        profile = 'P01857_CH3'
+        reference = ('QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        hit = Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+        payload = 'ACDEFGHIKLMNPQRSTVWY' * 5
+        for suffix, fused, expected, changes in (
+            ('GK', False, [445, 446, 447], []),
+            ('G', False, [443, 444, 445, 446], ['K447del']),
+            ('GR', False, [445, 446, 447], ['K447R']),
+            ('GK', True, [445, 446, 447], []),
+            ('G', True, [443, 444, 445], []),
+            ('GKHHHH', False, [443, 444, 445], []),
+        ):
+            with self.subTest(suffix=suffix, fused=fused):
+                sequence = reference + suffix
+                hits = [hit]
+                if fused:
+                    hits.append(Hit('VH', len(sequence), len(sequence) + len(payload), 100, 1e-30, 'human_H', 1))
+                    sequence += payload
+                result, = annotate(read_chains(f'>heavy\n{sequence}', 'fasta'), [hits], {profile: reference})
+                region = result['chains'][0]['domains'][0]
+                eu = result['domain_annotations'][0]['eu']
+                end_sites = eu['residues'][-len(expected):]
+                self.assertEqual([site['eu'] for site in end_sites], expected)
+                self.assertEqual(end_sites[-1]['domain_position'], region['end'])
+                self.assertEqual(eu['unnumbered'], 0)
+                self.assertEqual([change['name'] for change in eu['deletions'] + eu['substitutions']], changes)
+                deleted = 'K447del' in changes
+                self.assertEqual('K447del' in eu['presets'], deleted)
+                self.assertEqual('CH3*(1)[NOTE:K447del; @MultiAb:flag]' in result['abml'], deleted)
+
+    def test_ch3_tail_without_numbered_eu_445_does_not_report_deletion(self) -> None:
+        profile = 'P01857_CH3'
+        reference = ('QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        aligned = len(reference) - 1
+        hit = Hit('CH3', 0, aligned, 100, 1e-30, profile, 1, model_span=(0, aligned))
+        result, = annotate(read_chains(f'>heavy\n{reference}G', 'fasta'), [[hit]], {profile: reference})
+        eu = result['domain_annotations'][0]['eu']
+        self.assertEqual(eu['residues'][-1]['eu'], 444)
+        self.assertEqual(eu['unnumbered'], 2)
+        self.assertEqual(eu['deletions'], [])
+        self.assertNotIn('K447del', result['abml'])
+
     def test_offline_truth_can_exceed_request_limit(self):
         source = ' ID, Chain, Sequence, Domains\n' + ''.join(f'组,{index},acde,{"VH" if index == 61 else "X"}\n' for index in range(130))
         chains, truth = read_truth(io.StringIO(source))

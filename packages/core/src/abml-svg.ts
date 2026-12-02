@@ -103,6 +103,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     counts[bond.evidence]++;
     evidenceByPair.set(key, counts);
   }
+  const chainTag = (chain: number) => options.interactive ? ` data-chain="${chain}"` : '';
   const linkerEdges = layout.edges.filter(({ kind, from, to }) => kind === 'backbone'
     && (nodes.get(from)?.domain.type === 'L' || nodes.get(to)?.domain.type === 'L'));
   const nextLink = new Map(linkerEdges.map(({ from, to }) => [from, to]));
@@ -130,7 +131,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     }
     points.push(domainAnchor(end, end.domain.type === 'L' ? 'end' : 'start'));
     const stroke = selectedLinker ? theme.selected : theme.text;
-    svg.push(`<path data-linker="${xml(from)}:${xml(end.key)}" d="${pathData(points)}" data-glyph="L" fill="none" stroke="${stroke}" stroke-width="${selectedLinker ? 5.7 : 3.2}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3"><title>Linker</title></path>`);
+    svg.push(`<path data-linker="${xml(from)}:${xml(end.key)}"${chainTag(start.chain)} d="${pathData(points)}" data-glyph="L" fill="none" stroke="${stroke}" stroke-width="${selectedLinker ? 5.7 : 3.2}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3"><title>Linker</title></path>`);
   }
   for (const { from, to, kind, disulfides, reference } of layout.edges) {
     const a = nodes.get(from);
@@ -158,9 +159,10 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       const attributes = `stroke="${kind === 'backbone' ? theme.outline : theme.muted}" stroke-width="${kind === 'backbone' ? 3 : 2.2}" stroke-linecap="round"`
         + (kind === 'interaction' ? ' stroke-dasharray="1 5"' : '');
       const title = `<title>${kind === 'backbone' ? 'Chain backbone' : 'Domain interaction'}</title>`;
+      const chain = kind === 'backbone' && a.chain === b.chain ? chainTag(a.chain) : '';
       svg.push(points.length === 2
-        ? `<line x1="${start[0]}" y1="${start[1]}" x2="${end[0]}" y2="${end[1]}" ${attributes}${interaction}>${title}</line>`
-        : `<path d="${pathData(points)}" fill="none" stroke-linejoin="round" ${attributes}${interaction}>${title}</path>`);
+        ? `<line x1="${start[0]}" y1="${start[1]}" x2="${end[0]}" y2="${end[1]}" ${attributes}${interaction}${chain}>${title}</line>`
+        : `<path d="${pathData(points)}" fill="none" stroke-linejoin="round" ${attributes}${interaction}${chain}>${title}</path>`);
       continue;
     }
     const key = a.domain.id === undefined || b.domain.id === undefined ? '' : disulfideKey(a.domain.id, b.domain.id);
@@ -192,7 +194,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const hover = hoverComments.length ? ` data-domain-comments="${hoverComments.map(({ key, value }) => xml(`${key}: ${value.trim()}`)).join('&#10;')}"` : '';
     const joint = modifiers.find((value): value is '>' | '@' => value === '>' || value === '@');
     const details = [description, ...(options.interactive ? [] : domainComments.map(({ key, value }) => `${key}: ${value}`))].join(' · ');
-    svg.push(`<g data-node="${xml(node.key)}"${hover}>${hover ? '' : `<title>${xml(details)}</title>`}`);
+    svg.push(`<g data-node="${xml(node.key)}"${chainTag(node.chain)}${hover}>${hover ? '' : `<title>${xml(details)}</title>`}`);
     const slot = specificity === undefined ? undefined : slots.get(specificity);
     if (linkedNodes.has(node.key)) {
       if (options.interactive) svg.push(`<rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`);

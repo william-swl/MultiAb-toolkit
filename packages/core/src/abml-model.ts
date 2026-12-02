@@ -29,6 +29,12 @@ export interface AbmlComment {
   readonly span: AbmlSpan;
 }
 
+export const NEW_SPAN: AbmlSpan = { start: 0, end: 0 };
+
+export function newAbmlComment(key: AbmlCommentKey, value: string): AbmlComment {
+  return { key, value, span: NEW_SPAN };
+}
+
 export interface AbmlDomain {
   readonly type: AbmlDomainType;
   readonly modifiers: readonly AbmlModifier[];

@@ -235,7 +235,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Unique');
   await wait(`document.querySelectorAll('.cs-unique-chain').length === 4`);
   assert.match(await evaluate(`document.querySelector('.cs-unique-chain').textContent`), /Chains 1, 3 \/ 2 copies/);
-  assert.equal(await evaluate(`document.querySelectorAll('.cs-unique-chain button').length`), 3);
+  assert.equal(await evaluate(`document.querySelectorAll('.cs-unique-chain button[aria-label^="Copy unique sequence"]').length`), 3);
   await request('Browser.grantPermissions', { origin: base.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
   await request('Page.bringToFront');
   await request('Emulation.setFocusEmulationEnabled', { enabled: true });

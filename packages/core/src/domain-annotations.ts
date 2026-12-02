@@ -66,6 +66,7 @@ export interface DomainAnnotationInput {
 
 export interface DomainAnnotationRequest extends DomainAnnotationInput {
   readonly context?: { readonly domains: readonly DomainAnnotationInput[] };
+  readonly is_chain_terminal?: boolean;
 }
 
 export interface DomainAnnotationBinding {
@@ -208,7 +209,8 @@ export function domainAnnotationRequest(molecule: AbmlMolecule, chainIndex: numb
   while (get(first - 1)) first--;
   while (get(last + 1)) last++;
   const domains = Array.from({ length: last - first + 1 }, (_, offset) => input(get(first + offset)!));
-  return { ...input(target), ...(domains.length > 1 ? { context: { domains } } : {}) };
+  return { ...input(target), ...(domains.length > 1 ? { context: { domains } } : {}),
+    ...(target.domain_type === 'CH3' ? { is_chain_terminal: domainIndex === chain.domains.length - 1 } : {}) };
 }
 
 function annotationDomainIds(records: readonly DomainAnnotation[]): ReadonlySet<number> {
@@ -335,7 +337,7 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
   const signature = new Set([...substitutions, ...deletions].map(site => site.name));
   const presets = fcRules.filter(rule => rule.kind === type
     && (managedPreset(newDomain, rule.id) || source.presets?.includes(rule.id))
-    && rule.sites.every(({ from, eu, to }) => signature.has(`${from}${eu}${to || 'del'}`))).map(rule => rule.id);
+    && rule.sites.every(({ from, eu, to }) => from.split('/').some(residue => signature.has(`${residue}${eu}${to || 'del'}`)))).map(rule => rule.id);
   return { ...source, aseq_sha256: digest, residues, unnumbered: sequence.length - residues.length, substitutions, deletions,
     ...(source.presets !== undefined || presets.length ? { presets } : {}) };
 }
