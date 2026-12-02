@@ -1,0 +1,222 @@
+# 前后端架构、序列结构域检测与编号说明
+
+本文档基于当前代码仓实现，完整说明 MultiAb Toolkit 中**后端与前端的职责划分**、**前后端信息传递与数据契约**，以及**后端结构域（Domain）检测、切分、装配推理与残基编号**的具体机制。
+
+---
+
+## 1. 总体架构与职责划分
+
+系统采用**“后端权威计算 + 前端只读校验与交互渲染”**的分层架构：
+
+```text
+用户输入（逐链粘贴 / FASTA / 批量 CSV / 单域刷新）
+        │
+        ▼  POST /v1/annotate (format: fasta | csv | domain)
+┌───────────────────────────────────────────────────────────────────┐
+│ Python 序列注释服务 (apps/sequence_service/)                        │
+│  1. HMMER hmmscan 全链扫描 → 域切分、边界/铰链/接头/拆分域/未知区   │
+│  2. eu_numbering.py        → 恒定域 & 铰链 EU 编号、REM 切换、预设  │
+│  3. recognize.py           → Fab / CrossMab / scFv / Fc 配对推理   │
+│  4. variable_numbering.py  → ANARCI 子进程生成 Kabat & IMGT 编号    │
+│  5. domain_annotations.py  → 绑定 domain_id + aseq_sha256 与依赖    │
+└───────────────────────────────────────────────────────────────────┘
+        │
+        ▼  返回 AbML 蓝图 + 结构化 JSON（domain_annotations / structure_annotations / pending）
+┌───────────────────────────────────────────────────────────────────┐
+│ 浏览器前端 & 核心包 (apps/web/ + packages/core/)                    │
+│  1. 解析、校验、排版并渲染 AbML 为交互式 SVG / PNG / PDF            │
+│  2. bindDomainAnnotations() 校对 domain_id、ASEQ 指纹与上下文依赖   │
+│  3. 展示编号、工程审查提示；ASEQ 改动后标为 stale 并支持单域刷新     │
+│  4. 导出两档产物：便携纯 AbML 与可离线恢复的 v2 项目 SVG             │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+### 1.1 后端负责什么（`apps/sequence_service/`）
+
+| 模块 | 文件 | 核心职责 |
+|---|---|---|
+| **HTTP API 与并发控制** | [`api.py`](../apps/sequence_service/api.py) | 提供 `GET /healthz` 就绪检查与 `POST /v1/annotate`（支持全链 `fasta`/`csv` 与单域刷新 `domain`）；限制请求体 ≤ 2,004,096 字节、单进程最多 2 路并发扫描、拒绝含退役 TCR 域的旧模型库。 |
+| **结构域识别与装配推理** | [`recognize.py`](../apps/sequence_service/recognize.py) | 调用 `hmmscan` 扫全链，完成重叠消歧、边界微调、铰链/接头/未知区/拆分域识别、Fab/CrossMab/Fc/共轻链/scFv 配对推理、特异性分组与最终 AbML 生成。 |
+| **恒定域与铰链 EU 编号** | [`eu_numbering.py`](../apps/sequence_service/eu_numbering.py) | 将高置信恒定域与已识别铰链比对到固定 UniProt 参考，输出 EU 坐标、替换、内部缺失、IgG1 REM（`Y14737`）参考切换及 Fc/铰链工程预设签名。 |
+| **可变域 Kabat / IMGT 编号** | [`variable_numbering.py`](../apps/sequence_service/variable_numbering.py) | 在独立 POSIX 子进程中调用固定版本 ANARCI，为最终 `VH`/`VL`/`VHH` 的 `ASEQ` 生成 Kabat 与 IMGT 编号及插入码。 |
+| **域级证据绑定与单域刷新** | [`domain_annotations.py`](../apps/sequence_service/domain_annotations.py) | 计算标准化 `ASEQ` 的 SHA-256 指纹，把 EU 与可变域编号绑定到最终 AbML 的 `domain_id`，记录跨域上下文依赖，并处理编辑器的单域重注请求。 |
+| **参考结构核对** | [`crossmab.py`](../apps/sequence_service/crossmab.py) | 对严格匹配已收录参考（如 Faricimab）的双抗臂，补充带来源的上铰链归属与残基级二硫键结构注释。 |
+| **可复现模型库构建** | [`fetch_reference_profiles.py`](../apps/sequence_service/acceptance/fetch_reference_profiles.py)<br>[`build_reference_profiles.py`](../apps/sequence_service/acceptance/build_reference_profiles.py) | 从钉死 SHA-256 的 ANARCI wheel、UniProt JSON、RCSB FASTA 本地构建并压制 `reference.hmm`、`profiles.json`、`eu-references.json` 与 `model-manifest.json`。 |
+
+### 1.2 前端与核心包负责什么（`apps/web/` + `packages/core/`）
+
+- **AbML 解析、校验、编辑与渲染**（`packages/core/src/abml-*.ts`）：解析 AbML 1.3 语法、拦截退役 TCR 域、确定性布局与 SVG/PNG/PDF 渲染、画布拖拽固定与撤销/重做历史。
+- **后端证据的只读消费与失效校验**（[`domain-annotations.ts`](../packages/core/src/domain-annotations.ts)、[`chain-sequences.ts`](../packages/core/src/chain-sequences.ts)）：
+  - **前端不承担残基重新编号**（移除了浏览器端本地 EU 生成和手工可变域编号写入路径）；
+  - 通过 `bindDomainAnnotations()` 校对 `domain_id`、`domain_type`、`aseq_sha256`、逐残基一致性和 EU 上下文依赖，将每个域的状态判定为 `valid`、`stale`、`unavailable` 或 `not-annotated`；
+  - 仅在 `ASEQ` 有效且编号通过校验时展示 EU/Kabat/IMGT 坐标及依赖位点的工程审查结论；上游插入残基时，前端仅动态重算当前展示用的物理链位置，不令下游未改域的编号失效。
+- **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
+- **纯前端离线模板模式**：在未连接后端、用户从内置抗体模板起步时，可按域级 `@MultiAb:subclass` / `@MultiAb:lightType` 展示参考模板序列与 Fc 预设投影；一旦涉及实际 `ASEQ` 的残基编号，仍以服务端证据为准。
+
+### 1.3 本地启动
+
+在项目根目录的 `.venv` 中安装 `apps/sequence_service/requirements.txt` 里的依赖。将下列变量设在启动器继承的环境中，并把 `model_dir` 改为本地已构建的模型目录。
+
+```bash
+model_dir=/path/to/antibody-models
+export MULTIAB_HMM_DATABASE="$model_dir/reference.hmm"
+export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
+export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
+```
+
+让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8000` 启动服务，与前端默认地址 `http://localhost:8000/v1/annotate` 的端口一致。可访问 `http://127.0.0.1:8000/healthz` 检查结构域扫描所需的程序和模型索引。
+
+---
+
+## 2. 前后端信息传递与数据契约
+
+前后端通过统一入口 `POST /v1/annotate` 通信，按请求体的 `format` 字段区分为**全链导入**和**单域刷新**两条路径（[`api.py`](../apps/sequence_service/api.py#L270-L285)、[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L100-L162)）。
+
+### 2.1 AbML 与 JSON 的职责边界
+
+| 载体 | 定位 | 承载内容 | 不承载内容 |
+|---|---|---|---|
+| **AbML** | 可编辑、可复制、可跨工具交换的分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、`ASEQ(id)`、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、轻量域级声明（如 `IgG1 REM`、交界观察） | 逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
+| **JSON** | 机器消费的权威计算结果与证据账本 | `domain_annotations`（每域的 EU / Kabat / IMGT 逐残基映射、指纹、依赖与不可用原因）、`chains`（域扫描坐标、置信度、profile、边界调整）、`pending`（待复核项）、`*_pair_candidates`、`structure_annotations`（参考二硫键） | — |
+
+### 2.2 全链导入（`format: "fasta" | "csv"`）
+
+- **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 分组以 `csv` 格式发送。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
+- **后端响应**：返回 `{ molecules: [...] }`，每个分子包含：
+  - `id`、`abml`、`pending`、`specificity_note`
+  - `chains`（逐链域坐标、置信度、HMM 命中信息）
+  - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
+  - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable`）
+  - `structure_annotations`（可选，仅匹配已收录参考结构时返回）
+- **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 严格结构校验后，将 `abml`、`pending`、`specificity_note`、`annotations` 与 `domainAnnotations` 一并写入编辑器快照和撤销历史。
+
+### 2.3 单域刷新（`format: "domain"`）
+
+当用户修改了某个域的 `ASEQ`（或打开缺少编号的旧项目）并点击 **Annotate domain / Re-annotate** 时：
+
+1. **请求构造**（[`domain-annotations.ts`](../packages/core/src/domain-annotations.ts#L180-L201)）：
+   - 发送 `{ format: "domain", domain_id, domain_type, aseq, context? }`。
+   - 对可变域（`VH`/`VL`/`VHH`）或拆分域，只发目标域本身；
+   - 对恒定域与铰链（`CH1`/`H`/`CH2`/`CH3`），自动附带物理链上**连续且未拆分且均有 `ASEQ` 的相邻域**作为 `context.domains`（不猜测缺失序列），以便后端完成铰链对齐与 CH2/CH3/CH1 联动的 REM 判定。
+2. **后端处理**（[`api.py`](../apps/sequence_service/api.py#L243-L266)）：
+   - 可变域直接调用 `number_variable_domains()`；
+   - 恒定域/铰链将 `context.domains` 拼接为临时链，复用与全链导入完全相同的 `hmmscan` + `annotate()` 管线，再由 `refresh_eu()` 核对目标区间与依赖后返回 `{ domain_annotation }`；
+   - 对不支持编号的域类型或缺少链上下文的铰链，返回带具体原因的 `unavailable`。
+3. **防乱序与写回校验**（[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L143-L162)、[`editor-state.ts`](../apps/web/src/editor-state.ts#L93-L106)）：
+   - 收到响应后，前端先核对 `domain_id`、`domain_type`、响应中的 `aseq_sha256` 及每个 `dependency` 的指纹与本次请求一致；
+   - 写回历史前，再次调用 `matchesNumberingTarget()` 确认当前画布仍处于有效文本状态且目标域与上下文未被用户继续改动、撤销或切换项目，防止迟到响应覆盖最新编辑。
+
+### 2.4 跨语言指纹、依赖校验与两档导出
+
+- **统一指纹规则**（[`domain_annotations.py`](../apps/sequence_service/domain_annotations.py#L19-L28)、[`domain-annotations.ts`](../packages/core/src/domain-annotations.ts#L124-L137)）：去除 ASCII 空白（`\t\n\v\f\r `）→ 校验合法氨基酸字符并转大写（保留模糊残基原字母）→ 计算 UTF-8/ASCII 字节的小写十六进制 SHA-256。
+- **域级依赖失效**：若某域的 EU 编号依赖其他域（例如 REM 判定依赖相邻 `CH2`/`CH3`/`CH1`），`eu.dependencies` 记录相关域的 `{ domain_id, aseq_sha256 }`。只要任一依赖域被修改、删除或移出同一条链，对应 EU 映射即变为 `stale`，而其他独立证据继续有效；删除域时会通过 `retainDomainAnnotations()` 标记 `missing_dependency: true`，防止后续 ID 复用时误复活旧证据。
+- **两档导出**：
+  - **复制 / 导出纯 AbML**（[`abml-serializer.ts`](../packages/core/src/abml-serializer.ts#L41-L51) 的 `serializePortableAbml()`）：剥离所有 `@MultiAb:` 私有注释与所有权标记，输出兼容 `abYdraw` 的标准纯文本 AbML。
+  - **导出项目 SVG（v2）**（[`editor-state.ts`](../apps/web/src/editor-state.ts#L44-L67)）：将 `{ format: "MultiAb project", version: 2, abml, annotations: { structure, domains } }` 写入 SVG `<metadata>`，支持离线重开完整恢复结构注释与逐域编号（同时向后兼容纯文本 AbML 与 v1 结构注释 SVG）。
+
+---
+
+## 3. 后端如何检测和切分结构域（Domain）
+
+### 3.1 模型库构建与覆盖档位
+
+模型库不直接提交进 Git，而是通过 [`fetch_reference_profiles.py`](../apps/sequence_service/acceptance/fetch_reference_profiles.py) 和 [`build_reference_profiles.py`](../apps/sequence_service/acceptance/build_reference_profiles.py) 从**固定版本 + SHA-256 校验**的公开源在本地构建，输出 `reference.hmm`（经 `hmmpress` 建索引）、`profiles.json`、`eu-references.json`（含 `hmm_sha256` 强绑定）和 `model-manifest.json`（记录覆盖档、HMMER 版本、库摘要和 profile 列表）：
+
+| 覆盖档（`--coverage`） | 包含的模型 |
+|---|---|
+| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`） |
+| **`original`** | 历史基准档：不含 λ1/λ2 CL（仅 κ CL），用于复现早期评测 |
+| **`extended`** | 在基础库上增加 IgG2（`P01859`）、IgG3（`P01860`）、λ1（`P0CG04`）、IgM（`P01871` CH1–CH4） |
+| **`broad`** | 在 `extended` 上增加 λ2（`P0DOY2`）及基于 3 条 RCSB 骆驼科结构（`1MEL_1`、`3K1K_2`、`4KRL_1`）用 `alpaca_H` 引导比对构建的 `rcsb_camelid_VHH` |
+
+> 若 `profiles.json` 仍含退役 TCR 域（`VA`/`CA`/`VB`/`CB`/`VG`/`CG`/`VD`/`CD`），`GET /healthz` 和 `POST /v1/annotate` 的全链导入（`fasta` / `csv`）会返回 `503`，并提示重建模型库。需扫描模型库的单域 EU 刷新遇到该配置错误时，返回 `200`，并在 `domain_annotation.unavailable` 中说明本地扫描失败。单域可变域刷新直接调用 ANARCI。
+
+### 3.2 `hmmscan` 扫描、初筛与局部补扫
+
+1. **全链初扫**（[`recognize.py`](../apps/sequence_service/recognize.py#L194-L235)）：把整批链写成临时 FASTA，调用 `hmmscan --cpu 1 --domtblout`，单次请求初扫与补扫共享 **60 秒**总预算。
+2. **候选门槛与置信度**：
+   - 普通候选初筛：`E-value ≤ 10⁻³` 且模型覆盖率 `coverage ≥ 55%`；
+   - 高置信度（`high`）：`E-value ≤ 10⁻⁸` 且 `coverage ≥ 80%`（覆盖率指对齐长度占参考模型长度的比例）。
+3. **拆分域局部补扫**：若某条链上存在 `0.25 ≤ coverage < 0.8` 且 `E-value ≤ 10⁻⁵` 的部分可变域命中跨越到高置信锚点域之外，程序会切出锚点间的侧翼序列再次调用 `hmmscan`，以捕获被插入片段劈开的拆分可变域第二段。
+
+### 3.3 重叠消歧与整链分段
+
+`hmmscan` 命中后，[`recognize.py`](../apps/sequence_service/recognize.py#L245-L937) 按以下顺序把整条链切分为完整、无缝的区段：
+
+1. **贪心去重叠**：按 `score` 从高到低选择互不重叠的命中，再恢复 N→C 顺序；若不同域类型重叠且分差接近，采纳高分者并将竞争候选写入 `pending`。
+2. **拆分域识别**：
+   - 通用规则：同一可变域模型的两段部分命中覆盖互补位置，且中间夹有高置信其他域；
+   - 参考规则：对已收录的 **MGD21**（`PDB 5NST entity 2` 前 250 aa，校验 `MGD21_MODULE_SHA256`），按公开结构标注输出 `'1` / `'2` 拆分 VH 并记录 `split_reference`。
+   - 拆分域两段共用一个 `domain_id` 和拼接后的唯一 `ASEQ(id)`，各自用 `[LENGTH:...]` 记录物理段长。
+3. **边界微调（`junction_adjustment`）**：
+   - 链首最多 2 个残基若被高置信可变域的 HMM 包络覆盖，则并入该域；
+   - 高置信可变域与恒定域之间若差 1–2 个残基，查看 HMM 包络及已知 FR4 / 恒定域首端参考（如 κ VL–CL、Fab 交界），有支持才调整并保留原始比对坐标；若观察到已知 Fab 交界 `S` 插入/替换，写入 `junction_observation` 与 `@MultiAb:junction=observed:v1:...`。
+4. **间隙归类（`H`、`L`、`X`）**：
+   - **铰链（`H`）**：识别 `CH1`/`CL` 与 `CH2` 之间、`VHH` 之后、`CH1` 后链末端（≥7 aa 前缀）、受体–Fc 中相邻 CH2/CH3 之前、或紧跟 Gly/Ser 接头之后的已知 IgG 铰链（标为 `tentative`）；
+   - **接头（`L`）**：符合长度、富 Gly/Ser 组成及上下文条件的内部区段（标为 `tentative`）；
+   - **未知区段（`X`）**：证据不足则保留为 `X`，保留原始序列，有弱命中时附 `candidate` 供复核；
+   - **CH3 末端延伸（`terminal_extension`）**：最后一个高置信 `CH3` 若含 `SLSLS` 锚点且至链尾匹配 `SLSLS[PL](GK?)?`，将短分泌型尾段并入该 `CH3` 的 `ASEQ` 并单独报告 `terminal_extension`。
+
+### 3.4 亚类/轻链区分与链间装配推理
+
+- **IgG1/2/3/4 与 κ/λ 区分**：由各自独立的 HMM profile 竞争打分（如 `P01857_CH*` vs `P01861_CH*`、`human_K` vs `human_L`、`P01834_CL` vs `P0CG04_CL`/`P0DOY2_CL`）；CH3 近似平局时可借紧邻高置信 CH2 消歧，同时保留 `alternate_reference` 告警。
+- **配对推理**（宁缺毋滥，不按链名或顺序猜配对）：
+  - **常规 Fab / CrossMab 交换 Fab**：跨链寻找唯一互补的 `VH–CH1` + `VL–CL` 或 `VH–CL` + `VL–CH1`；
+  - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争；
+  - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
+  - **共轻链**：特定三链输入中，两条不同 VH 的常规重链搭配唯一高置信 `VL–CL` 轻链；
+  - **参考结构核对**：[`crossmab.py`](../apps/sequence_service/crossmab.py) 对完整序列与边界均吻合已收录参考（如 Faricimab）的臂，补充上铰链转移与残基级二硫键 `structure_annotations`。
+
+---
+
+## 4. 后端如何给结构域编号（Numbering）
+
+后端按域类型分两条管线独立生成残基编号，并最终统一收敛到 `molecules[].domain_annotations`（或单域刷新的 `domain_annotation`）。
+
+### 4.1 恒定域与铰链：EU 编号（[`eu_numbering.py`](../apps/sequence_service/eu_numbering.py)）
+
+适用域：`CH1`、`H`、`CH2`、`CH3`（需配置 `MULTIAB_EU_REFERENCE` 指向与 `reference.hmm` 摘要一致的 `eu-references.json`）。
+
+1. **截取参考片段**：对高置信 `CH1`/`CH2`/`CH3` 命中，按 `hmmscan` 给出的 `model_span` 切出对应 UniProt 参考子串；铰链 `H` 则按铰链识别阶段建立的偏移与 `HINGE_POSITIONS`（IgG1/2/4）对齐。
+2. **全最优路径无歧义比对（`alignment_evidence`）**：
+   - 使用 Needleman-Wunsch 全局比对（匹配 +3、错配 -2、空位 -4），并回溯**所有**最优路径；
+   - 仅当某残基在所有最优路径中映射到**唯一**参考位点时才赋予 EU 编号，歧义位点与插入位点记入 `unnumbered`；
+   - 要求一致性 ≥ 75%、与参考段长度差 ≤ 16；仅当内部缺失两端均有锚定且所有最优路径一致时才写入 `deletions`。
+3. **EU 坐标换算**：按 `EU_MODULES` 映射起始位点（`CH1` 从 118 起；`P01857`/`P01860` 为 CH2=232、CH3=342；`P01859` IgG2 为 CH2=231 且跳过 E233、CH3=342；`P01861` IgG4 为 CH2=232、CH3=341）。
+4. **IgG1 KDL（`P01857`）到 REM（`Y14737` / `IGHG1*03`）的链级切换**：
+   - `select_rem_references()` 检查相邻高置信 `P01857` `CH2–CH3`（CH2 无歧义）：若 `CH3` 覆盖 ≥ 80%、同时观测到 `356E` 与 `358M`，且在区分位点上相对 IgG2/3/4 均领先 ≥ 2 位（`favors_rem()`），则将该 Fc 模块（及紧邻 IgG1 铰链、以及满足 `214R` 的紧邻 `CH1`）的参考切换为 `Y14737`，重算 `substitutions` 避免将天然等位基因差异误报为工程突变，并在 AbML 写入 `[NOTE:@MultiAb:subclass=IgG1 REM]`，同时在 `EuProvenance` 中记录这些域的相互依赖。
+5. **工程预设签名匹配（`preset_comments`）**：
+   - 依据 EU 替换自动识别 `YTE`、`LALAPG`、`LALA`（命中 LALAPG 时省略重复 LALA）、`N297A`、`N297G`、`LS`、`RF`、`KIH-knob`、`KIH-hole` 以及 IgG4 铰链 `S228P`；若存在 `alternate_reference` 歧义，仅允许所有候选一致支持的 KIH 预设通过。
+6. **绑定到最终 `ASEQ`（[`domain_annotations.py`](../apps/sequence_service/domain_annotations.py#L70-L106)）**：
+   - `bind_eu()` 将原始 `chain_position` 投影为 1-based `domain_position`，逐残基校验与最终 `ASEQ` 完全匹配，附上 `aseq_sha256`、`source: "MultiAb HMMER"`、`source_version: "1"` 与 `dependencies`。
+
+### 4.2 可变域：Kabat 与 IMGT 编号（[`variable_numbering.py`](../apps/sequence_service/variable_numbering.py)）
+
+适用域：最终 AbML 中的 `VH`、`VL`、`VHH`（使用各域的最终 `ASEQ`，拆分域使用拼接后的完整 `ASEQ`）。
+
+1. **严格锁定的隔离运行环境**：
+   - 必须在 POSIX 环境下运行，通过 `subprocess.Popen(..., start_new_session=True)` 启动独立子进程执行编号，超时预算 **30 秒**；超时时用 `os.killpg(..., SIGKILL)` 整组清理子进程及其派生的 `hmmscan`，并保留此前已写入 `output.jsonl` 的已完成域结果。
+   - 子进程启动时严格校验三项版本与完整性：`anarci == 2026.2.13.2`、`ALL.hmm` SHA-256 匹配固定值、以及 `PATH` 中的 `hmmscan` 为 `HMMER 3.4`。
+2. **去重、分批与二分容错**：
+   - 同一批请求中相同的 `(domain_type, aseq)` 先去重再编号；每批最多 **24** 条，强制 `HMMER_NCPU=1`。
+   - 若整批解析出现异常，通过递归二分（`_batch_results`）隔离异常序列，确保单条失败不吞掉同批其他域的结果。
+3. **双体系编号与逐残基强校验**：
+   - 调用 ANARCI 的 `run_hmmer()` → `check_for_j(..., 'imgt')` → 分别以 `kabat` 和 `imgt` 执行 `number_sequences_from_alignment()`；
+   - 要求仅命中 **1** 个可变域且链型匹配（`VL` 仅允许 `K`/`L`，`VH`/`VHH` 仅允许 `H`）；
+   - `_numbering_map()` 强制校验编号覆盖子串与提交 `ASEQ` 逐残基一致、编号+插入码（如 `100A`、`112B`）全局唯一，最终输出带 `domain_position`、`position`、`insertion`、`observed`、`unnumbered`、`aseq_sha256`、`source: "ANARCI"` 和 `source_version: "2026.2.13.2"` 的结果。
+   - 若某方案不可用，在 `unavailable` 中返回明确原因，不影响同域另一方案或其他域的结果。
+
+---
+
+## 5. 前端如何绑定、校验与展示编号
+
+1. **绑定与四态判定**（[`domain-annotations.ts`](../packages/core/src/domain-annotations.ts#L203-L237)）：
+   - `bindDomainAnnotations(molecule, records)` 在浏览器中通过 Web Crypto（SHA-256）计算相关 `ASEQ` 域的指纹。每份映射分别校验域 ID、域类型、序列指纹、残基坐标、观察值和未编号残基数。EU 映射还要求依赖域与目标域在同一条链上，且依赖域的指纹匹配。
+     - **`valid`**：至少一份映射通过校验，且已有映射均未过期。可变域只有 Kabat 或 IMGT 其中一种可用时，域仍可为 `valid`。
+     - **`stale`**：任一已有映射未通过校验，例如用户改动了 `ASEQ` 或删改了依赖域。前端保留旧证据供追溯，撤下过期映射的编号与依赖其位点的审查结论，仍可使用同域通过校验的其他映射。
+     - **`unavailable`**：有后端记录，但没有可用或过期的映射。例如后端报告运行受限。
+     - **`not-annotated`**：尚无后端编号记录（如手工新建域或旧纯文本 AbML）。
+2. **历史手工 NOTE 兼容**（[`chain-sequences.ts`](../packages/core/src/chain-sequences.ts#L105-L107)）：
+   - 若旧文件里仍残留 `@MultiAb:variableNumbering=` 手工注释，前端不再将其作为有效服务端证据使用，而是给出明确提示，引导用户通过后端刷新升级为可验证编号。
+3. **不触发重注的纯编辑操作**：
+   - 调整画布布局/固定位置、增删配对线、修改普通文本注释不会改变 `ASEQ` 指纹，编号与证据完整保留，**零网络请求**。
