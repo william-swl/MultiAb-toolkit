@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
-const endpoint = loopbackEndpoint(process.env.MULTIAB_CROSSMAB_URL ?? 'http://localhost:8000/v1/annotate');
+const endpoint = loopbackEndpoint(process.env.MULTIAB_CROSSMAB_URL ?? 'http://localhost:8274/v1/annotate');
 const truth = await readFile(new URL('../apps/sequence_service/acceptance/patent-holdout-truth.csv', import.meta.url), 'utf8');
 const sequences = new Map(truth.split(/\r?\n/).filter((line) => line.startsWith('faricimab,')).map((line) => {
   const [, name, sequence] = line.split(',');

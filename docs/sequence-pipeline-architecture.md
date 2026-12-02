@@ -64,7 +64,9 @@ export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
 export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 ```
 
-让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8000` 启动服务，与前端默认地址 `http://localhost:8000/v1/annotate` 的端口一致。可访问 `http://127.0.0.1:8000/healthz` 检查结构域扫描所需的程序和模型索引。
+让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8274` 启动服务，与前端默认地址 `http://localhost:8274/v1/annotate` 的端口一致。可访问 `http://127.0.0.1:8274/healthz` 检查结构域扫描所需的程序和模型索引。
+
+如果浏览器已保存旧地址，在 **Editor → Start from sequences → Sequence service URL** 中改用 `http://localhost:8274/v1/annotate`，并确认该地址。Batch 也可在 **Sequence service URL** 中指定新地址。
 
 ---
 

@@ -216,7 +216,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   originalHeavy.variable_numbering.push(...evidence(1, 'VH', 'CG', 'IMGT', 0, [[1, 47, '', 'C'], [2, 48, '', 'G']]).variable_numbering);
   const originalLight = evidence(2, 'VL', 'AC', 'Kabat', 1, [[2, 100, '', 'C']]);
   const refreshedHeavy = evidence(1, 'VH', 'CA', 'Kabat', 0, [[1, 44, '', 'C'], [2, 44, 'A', 'A']]);
-  const annotationUrl = 'http://127.0.0.1:8000/v1/annotate';
+  const annotationUrl = 'http://127.0.0.1:8274/v1/annotate';
   const fixtureMolecule = { id: 'Numbering fixture', abml: numberedAbml, pending: [], specificity_note: '', domain_annotations: [originalHeavy, originalLight] };
   await evaluate(`(() => {
     const originalFetch = window.fetch;

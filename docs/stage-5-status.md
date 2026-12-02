@@ -19,7 +19,7 @@ python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/a
 从项目根目录运行（假定环境已安装要求中的依赖）：
 
 ```bash
-python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
+python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 ```
 
 在 **Editor → Start from sequences** 逐链粘贴氨基酸序列，或上传多链 FASTA。每行对应一个物理链拷贝，所有行组成一个分子。点击 **Annotate sequences** 会将序列发送到配置的服务。复核构型和待确认项后，点击 **Load into Editor** 将一个 AbML 分子载入画布。批量序列 CSV 可通过 API 提交。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。链首最多 2 个残基若被高置信度可变域的包络覆盖，则并入该域。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
@@ -37,7 +37,7 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
 使用[参考构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py)重建模型后，将 `MULTIAB_EU_REFERENCE` 设为同目录下 `eu-references.json` 的路径。程序会校验该文件与 HMM 数据库的 SHA-256 对应关系。未设置时，服务继续提供原有域注释。原模型覆盖 IgG1/IgG4，扩展模型同时支持 IgG2/IgG3。
 
 ```bash
-MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" MULTIAB_EU_REFERENCE="$workdir/models/eu-references.json" python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8000
+MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" MULTIAB_EU_REFERENCE="$workdir/models/eu-references.json" python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 ```
 
 API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。仅在两端均有稳定编号且所有最优比对均支持时，`deletions` 报告内部缺失。IgG3 长铰链、IgG1 REM 之外的其他同种异型和 EU 插入编号仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)

@@ -5,7 +5,7 @@ export const MAX_SEQUENCE_CHAINS = 128;
 const MAX_INPUT = 500_000;
 const MAX_RESIDUES = 2_500;
 const LINE_BREAK = /[\r\n\v\f\u001c-\u001e\u0085\p{Zl}\p{Zp}]/u;
-export const DEFAULT_ANNOTATION_URL = 'http://localhost:8000/v1/annotate';
+export const DEFAULT_ANNOTATION_URL = 'http://localhost:8274/v1/annotate';
 const ANNOTATION_ENDPOINT_KEY = 'multiab.annotation-endpoint.v1';
 
 export interface SequenceChain { name: string; sequence: string }

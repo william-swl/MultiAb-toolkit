@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { annotateBatchSequences, sequenceBatchColumns } from './batch-sequences';
 
-const endpoint = 'http://localhost:8000/v1/annotate';
+const endpoint = 'http://localhost:8274/v1/annotate';
 const columns = [0, 1, 2];
 const headers = ['ID', 'Chain', 'Sequence'];
 const response = (...ids: string[]): Response => Response.json({

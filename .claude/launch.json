@@ -7,10 +7,10 @@
       "runtimeExecutable": "/usr/bin/env",
       "runtimeArgs": [
         "-u", "MULTIAB_HMMSCAN",
-        "./.venv/bin/python", "-m", "uvicorn", "apps.sequence_service.api:app", "--host", "127.0.0.1", "--port", "8000"
+        "./.venv/bin/python", "-m", "uvicorn", "apps.sequence_service.api:app", "--host", "127.0.0.1", "--port", "8274"
       ],
-      "port": 8000,
-      "url": "http://127.0.0.1:8000"
+      "port": 8274,
+      "url": "http://127.0.0.1:8274"
     },
     { "name": "multiab-sequence-mock", "runtimeExecutable": "./.venv/bin/python", "runtimeArgs": ["-m", "apps.sequence_service.mock_acceptance", "--serve", "8001"], "port": 8001, "url": "http://127.0.0.1:8001" }
   ]

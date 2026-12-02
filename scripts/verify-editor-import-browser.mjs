@@ -196,7 +196,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     window.annotationCalls = [];
     window.annotationMode = 'single';
     window.fetch = async (url, options) => {
-      if (String(url) !== 'http://localhost:8000/v1/annotate') return fallback(url, options);
+      if (String(url) !== 'http://localhost:8274/v1/annotate') return fallback(url, options);
       window.annotationCalls.push(JSON.parse(options.body));
       if (window.annotationMode === 'network-error') throw new TypeError('Network error');
       if (window.annotationMode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
