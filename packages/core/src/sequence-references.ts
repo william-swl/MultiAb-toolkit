@@ -66,10 +66,10 @@ export const LIGHT_REFERENCES: Readonly<Record<HumanLightType, SequenceReference
   lambda: constant('P0CG04', 'IGLC1 example; entry 108, SV 1', 1, 'GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSKQSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS'),
 };
 
-// RCSB deposited polymer sequences, not consensus/germline predictions. The deposited
-// variable region was aligned to the human H/K/L ANARCI IMGT profile; replace occupied
-// IMGT 27–38, 56–65 and 105–117 (including insertions) with X, retaining FR4.
-function framework(entry: string, entity: number, label: string, parts: [string, number, string, number, string, number, string], scheme = 'IMGT'): SequenceReference {
+// RCSB deposited polymer sequences, not consensus/germline predictions. Number the
+// deposited variable domains with ANARCI and replace occupied IMGT 27–38, 56–65 and
+// 105–117 (including insertions) with X, retaining FR4.
+function framework(entry: string, entity: number, label: string, parts: [string, number, string, number, string, number, string]): SequenceReference {
   const names: readonly SequenceRegionName[] = ['FR1', 'CDR1', 'FR2', 'CDR2', 'FR3', 'CDR3', 'FR4'];
   let sequence = '';
   const regions = parts.map((part, index) => {
@@ -78,10 +78,10 @@ function framework(entry: string, entity: number, label: string, parts: [string,
     return { name: names[index]!, start, end: sequence.length };
   });
   return { sequence, regions, accession: `${entry}_${entity}`, sourceUrl: `https://www.rcsb.org/structure/${entry}`,
-    source: `${label}, PDB ${entry} entity ${entity}, example framework with ${scheme} CDRs masked` };
+    source: `${label}, PDB ${entry} entity ${entity}, example framework with IMGT CDRs masked` };
 }
 export const FRAMEWORK_REFERENCES = {
-  VHH: framework('3K1K', 2, 'Dromedary enhancer VHH', ['QVQLVESGGALVQPGGSLRLSCAAS', 10, 'WYRQAPGKEREWVAG', 10, 'EDSVKGRFTISRDDARNTVYLQMNSLKPEDTAVYYC', 8, 'WGQGTQVTVSS'], 'illustrative'),
+  VHH: framework('3K1K', 2, 'Dromedary enhancer VHH', ['QVQLVESGGALVQPGGSLRLSCAAS', 8, 'MRWYRQAPGKEREWVAG', 8, 'SYEDSVKGRFTISRDDARNTVYLQMNSLKPEDTAVYYC', 8, 'WGQGTQVTVSS']),
   VH: framework('3WD5', 3, 'Human adalimumab VH', ['EVQLVESGGGLVQPGRSLRLSCAAS', 8, 'MHWVRQAPGKGLEWVSA', 8, 'DYADSVEGRFTISRDNAKNSLYLDMNSLRAEDTAVYYC', 14, 'WGQGTLVTVSS']),
   kappa: framework('3WD5', 2, 'Human adalimumab Vκ', ['DIQMTQSPSSLSASVGDRVTITCRAS', 6, 'LAWYQQKPGKAPKLLIY', 3, 'TLQSGVPSRFSGSGSGTDFTLTISSLQPEDVATYYC', 9, 'FGQGTKVEIK']),
   lambda: framework('1LIL', 1, 'Human CLE Vλ', ['YEVTQPPSLSVSPGQTARITCSGE', 6, 'VCWYQQRPGQSPVVVIY', 3, 'RRPSGIPERFSGSSSGNTATLTISGTQTLDEADYYC', 10, 'FGGGTKLTVL']),

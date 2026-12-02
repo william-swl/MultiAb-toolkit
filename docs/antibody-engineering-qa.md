@@ -38,16 +38,16 @@
 
 ## 如何使用工程提示
 
-在 **Editor → Sequences → Engineering review** 展开提示。序列 PDF 和 Batch 报告沿用同一规则。物理链位置按 N→C 计算。EU 来自后端恒定区参考映射。启用默认 EU 参考包时，满足多位点证据的 IgG1 片段可自动选用 REM（Y14737），表示序列与该参考相符。可变区编号由后端 ANARCI 生成。Protein L 的家族声明独立于编号。
+在 **Editor → Sequences → Engineering review** 展开提示。序列 PDF 和 Batch 报告沿用同一规则。物理链位置按 N→C 计算。供给序列的恒定区坐标来自已绑定的后端映射；参考模板使用独立的静态编号。Cλ 对照表使用 Kabat 而非 EU。启用默认 EU 参考包时，满足多位点证据的 IgG1 片段可自动选用 REM（Y14737），表示序列与该参考相符。可变区编号由后端 ANARCI 生成。Protein L 的家族声明独立于编号。
 
-选中有 ASEQ 的 VH、VL 或 VHH，即可查看后端返回的 Kabat 和 IMGT 标签及来源。插入码会原样显示，例如 Kabat `44A`。链上游长度未知时，链位置显示为未解析。修改 ASEQ 后可点击 **Re-annotate**，撤销到原序列时可恢复原绑定。项目 SVG 保存编号证据和序列。复制纯 AbML 时保留标准 AbML 域、配对引用、序列和注释。
+在 **Sequences** 悬停可变域残基，即可查看 Kabat 和 IMGT 标签及来源。插入码会原样显示，例如 Kabat `44A`。链上游长度未知时，链位置显示为未解析。修改 ASEQ 后可在 **Info → Domain** 点击 **Re-annotate**，撤销到原序列时可恢复原绑定。项目 SVG 保存编号证据和序列。复制纯 AbML 时保留标准 AbML 域、配对引用、序列和注释。
 
 | 复核问题 | 当前行为 |
 |---|---|
 | Protein A 与 Protein L | RF 需要可定位的 EU R435/F436，并显示另一物理链的 H435/Y436 和已声明的 VH3。Protein L 在 VL 域读取可变区证据。已从可靠来源获得家族时，可在 AbML 对应域使用 `[NOTE:@MultiAb:variableFamily=IGHV3]` 或 `[NOTE:@MultiAb:variableFamily=IGKV1]`。缺少或冲突的家族证据显示未判定。[Protein A 配体比较](https://doi.org/10.1002/btpr.2622) · [Protein L 与人 Vκ](https://doi.org/10.1016/S0021-9258%2818%2945867-X) |
 | KiH 与 IgG4 铰链 | 选定带额外二硫键的 KiH 设计时，可在对应 CH3 写 `[NOTE:@MultiAb:kihDisulfide=S354C/Y349C]`，让提示核对两条不同链的位点。普通 KiH 无需该声明。IgG4 显示 EU S228 或 P228，产品里的铰链连接需要实测证据。[普通 KiH](https://doi.org/10.1093/protein/9.7.617) · [增强 KiH](https://doi.org/10.1038/nbt0798-677) · [IgG4 铰链](https://doi.org/10.3389/fimmu.2014.00520) |
 | YTE、LS 与效应目标 | 只有 EU 序列签名可确认时才说明 FcRn 设计用途。AbML 的 `MOD:ENHANCEADCC` 表示需要复核的声明目标。ADCC、热稳定性和半衰期仍以具体构建体的测定为准。[YTE 研究](https://doi.org/10.1074/jbc.M604292200) · [LS 研究](https://doi.org/10.1038/nbt.1601) |
-| dsFv 位点 | 在 Sequences 选中 VH，勾选 **Review dsFv Kabat VH44 / VL100**，或在对应 VH 加 `[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]`。需要唯一且双向引用的 VH/VL 对及两处精确 Kabat 标签。`44A` 或 IMGT `44` 不能替代 Kabat `44`。报告由后端定位的实际残基，标明原始残基是否有声明。两个 Cys 对应位点时仍需验证是否成键。[编号来源](https://patents.justia.com/patent/6558672) |
+| dsFv 位点 | 可在 **Modification → FR** 应用并管理预设；如只需审查，在对应 VH 加 `[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]`。需要唯一且双向引用的 VH/VL 对及两处精确 Kabat 标签。`44A` 或 IMGT `44` 不能替代 Kabat `44`。报告由后端定位的实际残基，标明原始残基是否有声明。预设添加的是提议键；两个 Cys 对应位点并不证明已成键。[编号来源](https://patents.justia.com/patent/6558672) |
 | 末端、接头和候选位点 | 区分 K447 在链末端、位于融合链内部、在供给序列中缺失或已记录删除。只在供给的成熟 N 端 Q/E 提示焦谷氨酸候选。显示 VH–VL 或 VL–VH 的链顺序和连接肽长度。候选 sequon、Asn/Asp 基序和可定位的额外参考 Cys 在同一条供给链上扫描。模板、未知残基或跨链组合不提供候选基序证据。位置示例每种规则每条链列 20 处，多余的报告数量。软件保留输入序列。[短 linker 研究](https://doi.org/10.1073/pnas.90.14.6444) · [Asn/Asp 风险](https://doi.org/10.1371/journal.pone.0100736) |
 
 T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经证实的家族、`NPT`、掩码、跨链伪基序和内置末端候选。序列导出核对提示和 FASTA，Batch PDF 另核对 Fab 键线的真实矢量坐标。[核心回归](../packages/core/src/engineering-review.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)

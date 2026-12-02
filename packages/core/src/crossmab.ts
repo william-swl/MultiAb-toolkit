@@ -152,7 +152,9 @@ export function designedDisulfides(molecule: AbmlMolecule, annotations?: Structu
   return designs.filter(({ from, to }) => {
     const a = sites.get(from);
     const b = sites.get(to);
-    if (!a || !b || a.chain === b.chain || ambiguous.has(from) || ambiguous.has(to)) return false;
+    if (!a || !b || from === to || ambiguous.has(from) || ambiguous.has(to)) return false;
+    const fvPair = (a.domain.type === 'VH' && b.domain.type === 'VL') || (a.domain.type === 'VL' && b.domain.type === 'VH');
+    if (a.chain === b.chain && (!fvPair || !a.domain.partners.includes(to) || !b.domain.partners.includes(from))) return false;
     const aCount = a.domain.disulfides[a.domain.partners.indexOf(to)];
     const bCount = b.domain.disulfides[b.domain.partners.indexOf(from)];
     return Math.max(aCount ?? 0, bCount ?? 0) === 1 && (aCount === undefined || bCount === undefined || aCount === bCount);

@@ -1,24 +1,36 @@
 import { useMemo } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { ABML_PRESETS, FC_MUTATION_GROUPS, HUMAN_SUBCLASSES, fcReferenceSubclass, findFcUnits, listDomainFcMutations,
+import { ABML_PRESETS, FC_MUTATION_GROUPS, FR_PRESET_NAME, HUMAN_SUBCLASSES, MUTATION_CATEGORIES, applyFrPreset, findFvUnits,
+  frPresetStatus, fvUnitUnavailableReason, removeFrPreset, fcReferenceSubclass, findFcUnits, listDomainFcMutations,
   planFcMutationAction, removeDomainFcMutation, swapDomainFcMutation } from '@multiab/core';
-import type { AbmlMolecule, AppliedDomainMutation, BackendEuNumbering, DomainAddress, HumanSubclass } from '@multiab/core';
+import type { AbmlMolecule, AppliedDomainMutation, BackendEuNumbering, DomainAddress, DomainAnnotationBinding,
+  FvUnit, HumanSubclass, StructureAnnotations } from '@multiab/core';
 import { Panel } from './ui';
 
 interface FcMutationPanelProps {
   molecule: AbmlMolecule;
   selection: DomainAddress | undefined;
   euByDomain: ReadonlyMap<number, BackendEuNumbering> | undefined;
+  bindings: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
+  annotations: StructureAnnotations | undefined;
   canEdit: boolean;
   onEdit: (molecule: AbmlMolecule) => void;
+  onFrEdit: (molecule: AbmlMolecule, structure: StructureAnnotations | undefined) => void;
   onSubclass: (chains: readonly number[], subclass: HumanSubclass | null) => void;
   disulfide: ReactNode;
   crossMab: ReactNode;
   otherModifiers: ReactNode;
+  junction: ReactNode;
 }
+
+const fixAbml = 'Fix the AbML errors first.';
 
 function presetName(id: string): string {
   return ABML_PRESETS.find(preset => preset.id === id)?.name ?? id;
+}
+
+function ImportedBadge(): ReactElement {
+  return <small className="fc-badge">Imported</small>;
 }
 
 function AppliedMutation({ mutation, molecule, selection, euByDomain, canEdit, onEdit }: {
@@ -29,44 +41,81 @@ function AppliedMutation({ mutation, molecule, selection, euByDomain, canEdit, o
   canEdit: boolean;
   onEdit: FcMutationPanelProps['onEdit'];
 }): ReactElement {
-  function action(label: string, change: () => AbmlMolecule): ReactElement {
+  function action(label: string, unavailable: string | undefined, change: () => AbmlMolecule): ReactElement {
     let next: AbmlMolecule | undefined;
-    let reason = canEdit ? undefined : 'Fix the AbML errors first.';
-    if (canEdit) {
+    let reason = canEdit ? unavailable : fixAbml;
+    if (!reason) {
       try { next = change(); }
       catch (error) { reason = error instanceof Error ? error.message : String(error); }
     }
     return <button type="button" disabled={!next} data-hint={reason} title={reason} onClick={() => next && onEdit(next)}>{label}</button>;
   }
 
-  const { entry, local, partner, hasPartner, canSwap } = mutation;
+  const { entry, local, partner, hasPartner, canSwap, localState, partnerState } = mutation;
+  const imported = localState === 'imported' || partnerState === 'imported';
   return <li data-mutation={entry.id}>
     <span><b>{local ? presetName(local) : `${presetName(partner!)} (on partner chain)`}</b>
-      {local && partner && <small>Partner · {presetName(partner)}</small>}</span>
+      {local && partner && <small>Partner · {presetName(partner)}</small>}{imported && <ImportedBadge/>}</span>
     <div className="row wrap">
-      {local && action('Remove', () => removeDomainFcMutation(molecule, selection, mutation, 'single', euByDomain))}
-      {hasPartner && action('Remove pair', () => removeDomainFcMutation(molecule, selection, mutation, 'pair', euByDomain))}
-      {canSwap && action('Swap', () => swapDomainFcMutation(molecule, selection, mutation, euByDomain))}
+      {local && action(localState === 'imported' ? 'Revert' : 'Remove', mutation.removeReason,
+        () => removeDomainFcMutation(molecule, selection, mutation, 'single', euByDomain))}
+      {hasPartner && action(imported ? 'Revert pair' : 'Remove pair', mutation.removePairReason,
+        () => removeDomainFcMutation(molecule, selection, mutation, 'pair', euByDomain))}
+      {canSwap && action('Swap', mutation.swapReason, () => swapDomainFcMutation(molecule, selection, mutation, euByDomain))}
     </div>
   </li>;
 }
 
-export function FcMutationPanel({ molecule, selection, euByDomain, canEdit, onEdit, onSubclass,
-  disulfide, crossMab, otherModifiers }: FcMutationPanelProps): ReactElement {
+type FrProps = Pick<FcMutationPanelProps, 'molecule' | 'annotations' | 'bindings' | 'canEdit' | 'onFrEdit'>;
+function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canEdit, onFrEdit }: FrProps & {
+  unit: FvUnit; appliedDomain?: number;
+}): ReactElement {
+  const state = frPresetStatus(molecule, unit, bindings);
+  const hasImported = state.endpoints.some(site => site.status === 'imported');
+  const complete = state.endpoints.length === 2 && state.endpoints.every(site => site.status === 'applied' || site.status === 'imported');
+  const partial = !complete && state.status === 'partial';
+  const local = state.endpoints.find(site => site.id === appliedDomain);
+  function button(label: string, operation: 'apply' | 'remove', id?: number, primary = false): ReactElement {
+    const result = !canEdit ? { ok: false as const, reason: fixAbml } : operation === 'apply'
+      ? applyFrPreset(molecule, annotations, unit, bindings) : removeFrPreset(molecule, annotations, unit, bindings, id);
+    return <button type="button" className={primary ? 'toggle' : undefined}
+      aria-pressed={primary ? (partial ? 'mixed' : complete) : undefined}
+      disabled={!result.ok} data-hint={result.ok ? undefined : result.reason} title={result.ok ? undefined : result.reason}
+      onClick={() => { if (result.ok) onFrEdit(result.molecule, result.annotations); }}>{label}</button>;
+  }
+  return <li className="preset" data-mutation="dsfv"><span><b>{FR_PRESET_NAME}</b>
+    <small>VH {unit.vh.id} · VL {unit.vl.id}</small>
+    {hasImported && <ImportedBadge/>}{partial && <small className="fc-partial">Partial</small>}
+    {state.reason && <small>{state.reason}</small>}
+  </span><div className="row wrap">
+    {appliedDomain === undefined
+      ? button(complete ? (hasImported ? 'Revert' : 'Remove') : partial ? 'Apply remaining' : 'Apply', complete ? 'remove' : 'apply', undefined, true)
+      : (local?.status === 'applied' || local?.status === 'imported') && button(local.status === 'imported' ? 'Revert' : 'Remove', 'remove', appliedDomain)}
+    {(appliedDomain !== undefined || partial) && button(hasImported ? 'Revert pair' : 'Remove pair', 'remove')}
+  </div></li>;
+}
+
+export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
+  const { molecule, selection, euByDomain, canEdit, onEdit, onSubclass, disulfide, crossMab, otherModifiers, junction } = props;
   const units = useMemo(() => findFcUnits(molecule), [molecule]);
+  const fvUnits = useMemo(() => findFvUnits(molecule), [molecule]);
   const chains = [...new Set(units.flatMap(({ chains: [a, b] }) => b === undefined ? [a] : [a, b]))];
   const selectedChain = selection && chains.includes(selection.chain) ? selection.chain : undefined;
   const scope = selectedChain === undefined ? 'all Fc' : 'selected Fc unit';
   const selectedUnits = units.filter(unit => unit.chains.includes(selectedChain));
   const otherChain = selectedUnits.length === 1 ? selectedUnits[0]?.chains.find(chain => chain !== selectedChain) : undefined;
   const referenceChains = selectedChain === undefined ? chains : [selectedChain];
-  const subclass = fcReferenceSubclass(molecule, referenceChains);
+  const subclass = fcReferenceSubclass(molecule, referenceChains, euByDomain);
   const selectedDomain = selection && molecule.chains[selection.chain]?.domains[selection.index];
-  const hasAppliedSection = selection && selectedDomain && selectedDomain.split === undefined
-    && ['H', 'CH2', 'CH3'].includes(selectedDomain.type);
-  const applied = hasAppliedSection ? listDomainFcMutations(molecule, selection) : [];
-  const plans = useMemo(() => FC_MUTATION_GROUPS.map(group => group.entries.map(entry =>
-    ({ entry, plan: canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain) : undefined }))),
+  const selectedVariable = selectedDomain?.type === 'VH' || selectedDomain?.type === 'VL';
+  const selectedFv = selectedVariable ? fvUnits.find(unit => [unit.vh.id, unit.vl.id].some(id => id === selectedDomain.id)) : undefined;
+  const visibleFv = selectedVariable ? (selectedFv ? [selectedFv] : []) : fvUnits;
+  const selectedFrStatus = selectedFv && frPresetStatus(molecule, selectedFv, props.bindings);
+  const hasFr = selectedFrStatus?.endpoints.some(site => site.status === 'applied' || site.status === 'imported');
+  const hasAppliedFc = selection && selectedDomain && selectedDomain.split === undefined && ['H', 'CH2', 'CH3'].includes(selectedDomain.type);
+  const applied = hasAppliedFc ? listDomainFcMutations(molecule, selection, euByDomain) : [];
+  const plans = useMemo(() => new Map(FC_MUTATION_GROUPS.map(group => [group.id, group.entries.map(entry =>
+    ({ entry, plan: canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain) : undefined }))])),
     [molecule, selection, euByDomain, canEdit]);
 
   return <>
@@ -79,31 +128,47 @@ export function FcMutationPanel({ molecule, selection, euByDomain, canEdit, onEd
         {HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}
       </select></label>
     </Panel>
-    {hasAppliedSection && <Panel title="Applied Fc mutations" className="applied-mutations">
-      {applied.length ? <ul>{applied.map(mutation => <AppliedMutation key={mutation.entry.id} mutation={mutation}
-        molecule={molecule} selection={selection} euByDomain={euByDomain} canEdit={canEdit} onEdit={onEdit}/>)}</ul>
-        : <p className="hint">No applied Fc mutations on this domain or its partner.</p>}
+    {(hasAppliedFc || selectedVariable) && <Panel title="Applied mutations" className="applied-mutations">
+      {applied.length || hasFr ? <ul>{hasAppliedFc && applied.map(mutation => <AppliedMutation key={mutation.entry.id} mutation={mutation}
+        molecule={molecule} selection={selection} euByDomain={euByDomain} canEdit={canEdit} onEdit={onEdit}/>)}
+        {hasFr && selectedFv && selectedDomain?.id !== undefined && <FrMutation {...props} unit={selectedFv} appliedDomain={selectedDomain.id}/>}</ul>
+        : <p className="hint">No applied mutations on this domain or its partner.</p>}
     </Panel>}
-    {FC_MUTATION_GROUPS.map((group, index) => <details open className="panel-section fc-mutation-group" key={group.name}>
-      <summary>{group.name}</summary>
-      {group.name === 'Disulfide' && disulfide}
-      {group.name === 'CrossMab' && crossMab}
-      {group.entries.length > 0 && <ul className="preset-list">{plans[index]?.map(({ entry, plan }) => {
-        const next = plan?.molecule;
-        const reason = plan?.reason ?? (!canEdit ? 'Fix the AbML errors first.' : undefined);
-        const state = plan?.state ?? 'none';
-        const label = state === 'all' ? 'Remove' : state === 'partial' ? 'Apply remaining' : selectedChain === undefined ? 'Apply all' : 'Apply';
-        const unpaired = plan?.standaloneChains.map(chain => `Chain ${chain + 1} is unpaired.`).join(' ');
-        const hint = reason || unpaired || `${label} ${entry.name} on ${scope}`;
-        return <li className="preset" key={entry.id}><span><b>{entry.name}</b>
-          <small>{entry.domain}{entry.annotationOnly ? ' · annotation only' : ''}</small>
-          {state === 'partial' && <small className="fc-partial">Partial</small>}
-          {reason && <small>{reason}</small>}
-          {!reason && unpaired && (entry.presets[1] || entry.id === 'RF') && <small>{unpaired}</small>}
-        </span><button type="button" className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
-          aria-label={`${entry.name} on ${scope}`} disabled={!next} data-hint={hint} title={hint} onClick={() => next && onEdit(next)}>{label}</button></li>;
-      })}</ul>}
-      {group.name === 'Others' && otherModifiers}
-    </details>)}
+    {MUTATION_CATEGORIES.map(({ id, label: groupName }) => <div className="fc-group-slot" key={id}>
+      {id === 'other' && <details open className="panel-section fc-mutation-group"><summary>CrossMab</summary>{crossMab}</details>}
+      <details open className="panel-section fc-mutation-group" data-category={id}>
+        <summary>{groupName}</summary>
+        {id === 'fr' && <ul className="preset-list">
+          {visibleFv.length ? visibleFv.map(unit => <FrMutation key={`${unit.vh.id}:${unit.vl.id}`} {...props} unit={unit}/>)
+            : <li className="preset"><span><b>{FR_PRESET_NAME}</b><small>{fvUnitUnavailableReason(molecule, selectedVariable ? selectedDomain.id : undefined)}</small></span>
+              <button type="button" className="toggle" disabled>Apply</button></li>}
+        </ul>}
+        {id === 'disulfide' && disulfide}
+        {!!plans.get(id)?.length && <ul className="preset-list">{plans.get(id)?.map(({ entry, plan }) => {
+          const next = plan?.molecule;
+          const restricted = entry.supportedSubclasses;
+          const mismatch = restricted && subclass && subclass !== 'mixed' && !restricted.includes(subclass);
+          const badge = restricted?.includes('IgG4') ? 'IgG4 only' : 'IgG1 only';
+          const reason = (mismatch ? `${badge} · current subclass is ${subclass}` : plan?.reason) ?? (!canEdit ? fixAbml : undefined);
+          const state = plan?.state ?? 'none';
+          const label = state === 'all' ? (plan?.imported ? 'Revert' : 'Remove') : state === 'partial' ? 'Apply remaining' : selectedChain === undefined ? 'Apply all' : 'Apply';
+          const unpaired = plan?.standaloneChains.map(chain => `Chain ${chain + 1} is unpaired.`).join(' ');
+          const hint = reason || unpaired || `${label} ${entry.name} on ${scope}`;
+          const revert = plan?.revertMolecule;
+          return <li className="preset" key={entry.id}><span><b>{entry.name}</b>
+            <small>{entry.domain}{entry.annotationOnly ? ' · annotation only' : ''}</small>
+            {restricted && <small className="fc-badge" data-warning={mismatch || undefined}>{badge}</small>}
+            {plan?.imported && <ImportedBadge/>}{state === 'partial' && <small className="fc-partial">Partial</small>}
+            {reason && <small className={mismatch ? 'fc-restriction' : undefined}>{reason}</small>}
+            {!reason && unpaired && (entry.presets[1] || entry.id === 'RF') && <small>{unpaired}</small>}
+          </span><div className="row wrap"><button type="button" className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
+            aria-label={`${entry.name} on ${scope}`} disabled={!next || Boolean(mismatch)} data-hint={hint} title={hint} onClick={() => next && onEdit(next)}>{label}</button>
+            {state === 'partial' && plan?.imported && <button type="button" disabled={!revert || Boolean(mismatch)}
+              data-hint={plan.revertReason} title={plan.revertReason} onClick={() => revert && onEdit(revert)}>Revert</button>}
+          </div></li>;
+        })}</ul>}
+        {id === 'other' && <>{junction}{otherModifiers}</>}
+      </details>
+    </div>)}
   </>;
 }

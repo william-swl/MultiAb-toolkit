@@ -10,7 +10,7 @@ from typing import Any
 
 from .variable_numbering import VARIABLE_TYPES
 
-EU_TYPES = frozenset(('CH1', 'H', 'CH2', 'CH3'))
+EU_TYPES = frozenset(('CH1', 'H', 'CH2', 'CH3', 'CL'))
 NUMBERABLE_TYPES = VARIABLE_TYPES | EU_TYPES
 EU_SOURCE = 'MultiAb HMMER'
 EU_SOURCE_VERSION = '1'
@@ -71,7 +71,10 @@ def bind_eu(eu: dict, span: DomainSpan, dependencies: list[dict], *, keep_chain_
     residues = [_project_site(site, span, keep_chain_positions) for site in eu['residues']]
     substitutions = [_project_site(site, span, keep_chain_positions) for site in eu['substitutions']]
     positions = {site['domain_position']: site for site in residues}
+    lambda_kabat = span.domain_type == 'CL' and eu.get('reference') == 'P0CG04'
     if (not residues or len(positions) != len(residues) or sorted(positions) != list(positions)
+            or lambda_kabat != (eu.get('coordinate_system') == 'Kabat')
+            or any(site.get('insertion') != ('A' if lambda_kabat and site['eu'] == 107 else None) for site in residues)
             or len({site['eu'] for site in residues}) != len(residues)
             or any(positions.get(site['domain_position']) != {k: v for k, v in site.items() if k != 'name'}
                    for site in substitutions)):

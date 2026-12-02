@@ -112,7 +112,7 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
                 if name in profiles:
                     continue
                 fragment = sequence[first - 1:last]
-                if accession in {'P01857', 'P01859', 'P01860', 'P01861'}:
+                if accession in {'P01857', 'P01859', 'P01860', 'P01861', 'P01834', 'P0CG04'}:
                     eu_references[name] = fragment
                 fasta.write_text(f'>{name}\n{fragment}\n', encoding='ascii')
                 run('hmmbuild', '--cpu', '1', '--seed', '42', '-n', name, hmm, fasta)

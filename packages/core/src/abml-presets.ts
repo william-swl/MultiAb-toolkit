@@ -12,6 +12,8 @@ export interface AbmlPreset {
 }
 
 export const ABML_PRESETS: readonly AbmlPreset[] = [
+  { id: 'DSFV-H44C', name: 'VH H44C (Kabat)', domain: 'VH', flag: '*', scope: 'selected' },
+  { id: 'DSFV-L100C', name: 'VL L100C (Kabat)', domain: 'VL', flag: '*', scope: 'selected' },
   { id: 'YTE', name: 'YTE', domain: 'CH2', flag: '*', term: 'ENHANCEFCRN', scope: 'fc' },
   { id: 'LS', name: 'LS', domain: 'CH3', flag: '*', term: 'ENHANCEFCRN', scope: 'fc' },
   { id: 'LALA', name: 'LALA', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
@@ -51,7 +53,7 @@ function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
 
 export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
   return domain.commentGroups.flat().filter(({ key, value }) => key !== 'NOTE' ||
-    (value.trim() !== REFERENCE_FAB_NOTE && !['@MultiAb:variableNumbering=', '@MultiAb:fcEdit:', '@MultiAb:kihDisulfide=']
+    (value.trim() !== REFERENCE_FAB_NOTE && !['@MultiAb:variableNumbering=', '@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:kihDisulfide=']
       .some(prefix => value.trim().startsWith(prefix)))).map((comment) => {
     const managed = parsePresetNote(comment, domain.type);
     if (!managed) return comment;

@@ -303,7 +303,8 @@ class EvidenceContractTests(EvidenceAssertions):
 
     def test_unavailable_reasons_distinguish_context_configuration_and_runtime(self) -> None:
         item = dict(format='domain', domain_id=1, domain_type='H', aseq='EPKSCDKTHTCPPCPA')
-        for domain, reason in [('H', 'requires ordered chain context'), ('CL', 'does not apply'), ('CH2', 'no EU reference bundle')]:
+        for domain, reason in [('H', 'requires ordered chain context'), ('X', 'does not apply'),
+                               ('CL', 'no EU reference bundle'), ('CH2', 'no EU reference bundle')]:
             with self.subTest(domain=domain), mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):
                 status, response = asyncio.run(_http_post({**item, 'domain_type': domain}))
                 self.assertEqual(status, 200)
@@ -380,11 +381,12 @@ class DefaultLibraryTests(EvidenceAssertions):
             self.assertGreater(scanner.database.with_suffix(f'.hmm.{suffix}').stat().st_size, 0)
         # Independently sourced GSRS full-chain entries (provenance in the v2/v4 manifests).
         samples = (
-            ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL'),
-            ('independent-full-chain-v2', 'avelumab', 'LC', 110, 216, 'human_L', 'P0CG04_CL'),
-            ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL'),
+            ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL', (2, 109, 214)),
+            ('independent-full-chain-v2', 'dupilumab', 'LC', 112, 219, 'human_K', 'P01834_CL', (1, 108, 214)),
+            ('independent-full-chain-v2', 'avelumab', 'LC', 110, 216, 'human_L', 'P0CG04_CL', (1, 107, 215)),
+            ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL', None),
         )
-        for corpus, molecule, chain, junction, length, variable, constant in samples:
+        for corpus, molecule, chain, junction, length, variable, constant, positions in samples:
             with self.subTest(molecule=molecule), mock.patch.object(api, 'local_scanner', return_value=scanner):
                 sequence = public_sequence(corpus, molecule, chain)
                 status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>{chain}\n{sequence}')))
@@ -392,10 +394,63 @@ class DefaultLibraryTests(EvidenceAssertions):
                 item, = response['molecules']
                 self.assertEqual([(d['type'], d['start'], d['end'], d['profile']) for d in item['chains'][0]['domains']],
                                  [('VL', 1, junction, variable), ('CL', junction + 1, length, constant)])
-                record, = item['domain_annotations']
-                self.assertEqual([evidence['scheme'] for evidence in record['variable_numbering']], ['Kabat', 'IMGT'])
-                for evidence in record['variable_numbering']:
+                vl, cl = item['domain_annotations']
+                light_type = 'kappa' if variable == 'human_K' else 'lambda'
+                self.assertEqual(item['abml'].count(f'[NOTE:@MultiAb:lightType={light_type}]'), 2)
+                self.assertEqual([evidence['scheme'] for evidence in vl['variable_numbering']], ['Kabat', 'IMGT'])
+                for evidence in vl['variable_numbering']:
                     self.assert_bound_sites(evidence, sequence[:junction])
+                if positions is None:
+                    self.assertIn('no reliable EU reference mapping', cl['unavailable'][0])
+                    continue
+                target = dict(domain_type='CL', domain_id=42, aseq=sequence[junction:])
+                imported = cl['eu']
+                self.assert_bound_sites(imported, target['aseq'])
+                self.assertEqual(imported.get('coordinate_system', 'EU'),
+                                 'EU' if light_type == 'kappa' else 'Kabat')
+                self.assertEqual(imported['reference'], constant.partition('_')[0])
+                first, *_, last = imported['residues']
+                self.assertEqual((first['domain_position'], first['eu'], last['eu']), positions)
+                self.assertEqual(first.get('insertion'), 'A' if light_type == 'lambda' else None)
+                self.assertEqual(imported['unnumbered'], positions[0] - 1)
+                status, refreshed = asyncio.run(_http_post(dict(format='domain', **target)))
+                self.assertEqual(status, 200)
+                self.assertEqual(refreshed['domain_annotation']['domain_id'], 42)
+                eu = refreshed['domain_annotation']['eu']
+                self.assert_bound_sites(eu, target['aseq'])
+                self.assertEqual(eu['reference_sha256'], imported['reference_sha256'])
+                self.assertEqual(eu['residues'], [{key: val for key, val in site.items() if key != 'chain_position'}
+                                                  for site in imported['residues']])
+
+    def test_release_igg4_hinge_import_and_refresh_agree_with_igg4_subclass_metadata(self) -> None:
+        scanner = self.scanner()
+        sequence = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{sequence}')))
+            self.assertEqual(status, 200)
+            molecule, = response['molecules']
+            self.assertEqual(molecule['abml'].count('[NOTE:@MultiAb:subclass=IgG4]'), 4)
+            hinge_record = next(record for record in molecule['domain_annotations'] if record['domain_type'] == 'H')
+            imported = hinge_record['eu']
+            domains = molecule['chains'][0]['domains']
+            asequences = final_sequences(molecule['abml'])
+            context = [dict(domain_id=100 + d['id'], domain_type=d['type'], aseq=asequences[d['id']]) for d in domains]
+            hinge_index = next(i for i, domain in enumerate(context) if domain['domain_type'] == 'H')
+            target = context[hinge_index]
+            status, refreshed = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=context))))
+            fc_status, fc_only = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=context[hinge_index:]))))
+        self.assertEqual(status, 200)
+        self.assertEqual(fc_status, 200)
+        eu = refreshed['domain_annotation']['eu']
+        self.assertEqual(fc_only['domain_annotation']['eu']['residues'], eu['residues'])
+        self.assertEqual(refreshed['domain_annotation']['domain_id'], target['domain_id'])
+        self.assert_bound_sites(eu, target['aseq'])
+        self.assertEqual(eu['reference'], 'P01861')
+        self.assertEqual(eu['presets'], ['S228P'])
+        self.assertEqual(eu['substitutions'], [dict(domain_position=10, eu=228, reference='S', observed='P', name='S228P')])
+        self.assertEqual(eu['residues'], [{key: val for key, val in site.items() if key != 'chain_position'}
+                                         for site in imported['residues']])
+        self.assertEqual(eu['dependencies'], [{**dep, 'domain_id': 100 + dep['domain_id']} for dep in imported['dependencies']])
 
     def test_release_numbers_a_split_aseq_exactly_once(self) -> None:
         scanner = self.scanner()

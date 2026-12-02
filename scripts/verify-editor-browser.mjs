@@ -111,7 +111,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Modification');
   const mutationGroups = '[role=tabpanel]:not([hidden]) .fc-mutation-group';
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(`${mutationGroups} > summary`)}), item => item.textContent.trim())`),
-    ['Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'CrossMab', 'Others']);
+    ['FR', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'CrossMab', 'Others']);
   await button('Hide source panel');
   await button('Hide inspector');
   for (const [label, panel] of [['Show source panel', '.source-panel'], ['Show inspector', '.inspector']]) {
@@ -123,7 +123,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Legend');
   assert.match(await evaluate("document.querySelector('.diagram-legend:not([hidden])').textContent"), /Proposed disulfide/);
   await button('Modification');
-  const disulfideGroup = `${mutationGroups}:first-of-type`;
+  const disulfideGroup = `${mutationGroups}[data-category=disulfide]`;
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Select a domain to edit its disulfide/);
   const layoutTrigger = '.layout-menu > summary';
   const layoutOpen = () => evaluate("document.querySelector('.layout-menu').open");
@@ -274,9 +274,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const highlights = () => evaluate(`Object.fromEntries([...document.querySelectorAll('.cs-chain')]
     .filter(chain => ['Chain 1', 'Chain 3'].includes(chain.getAttribute('aria-label')))
     .map(chain => [chain.getAttribute('aria-label'), [...chain.querySelectorAll('.cs-residue-change')]
-      .map(node => [node.dataset.category, node.textContent, node.title])]))`);
+      .map(node => [node.dataset.category, node.textContent, node.dataset.preset])]))`);
   const mutationHighlights = async (id, category) => Object.fromEntries(Object.entries(await highlights()).map(([chain, residues]) =>
-    [chain, residues.filter(([color, , title]) => color === category && title.endsWith(`; ${id})`)).map(([, residue]) => residue).join('')]));
+    [chain, residues.filter(([color, , presetId]) => color === category && presetId === id).map(([, residue]) => residue).join('')]));
   const assertHighlights = async (id, category, chain1, chain3) => {
     assert.deepEqual(await mutationHighlights(id, category), { 'Chain 1': chain1, 'Chain 3': chain3 }, id);
   };
@@ -299,8 +299,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await button('Redo');
     assert.deepEqual(await state(), after);
   };
-  await assertHighlights('KIH-knob', 'other', 'W', '');
-  await assertHighlights('KIH-hole', 'other', '', 'SAV');
+  await assertHighlights('KIH-knob', 'kih', 'W', '');
+  await assertHighlights('KIH-hole', 'kih', '', 'SAV');
   await assertHighlights('KIH-S354C', 'disulfide', 'C', '');
   await assertHighlights('KIH-Y349C', 'disulfide', '', 'C');
   await assertHighlights('RF', 'other', '', 'RF');
@@ -311,8 +311,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }
   await editApplied('KiH', 'Swap');
   await assertPresetChains({ 'KIH-knob': [3], 'KIH-hole': [1] });
-  await assertHighlights('KIH-knob', 'other', '', 'W');
-  await assertHighlights('KIH-hole', 'other', 'SAV', '');
+  await assertHighlights('KIH-knob', 'kih', '', 'W');
+  await assertHighlights('KIH-hole', 'kih', 'SAV', '');
   await button('CH35');
   await editApplied('RF', 'Swap');
   await assertPresetChains({ RF: [1] });
@@ -325,8 +325,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('CH35');
   await editApplied('KiH', 'Remove pair');
   await assertPresetChains({ 'KIH-knob': [], 'KIH-hole': [] });
-  await assertHighlights('KIH-knob', 'other', '', '');
-  await assertHighlights('KIH-hole', 'other', '', '');
+  await assertHighlights('KIH-knob', 'kih', '', '');
+  await assertHighlights('KIH-hole', 'kih', '', '');
   for (let i = 0; i < 4; i++) await button('Undo');
   assert.deepEqual(await state(), beforeAppliedEdits);
   await button('Sequences');
@@ -378,24 +378,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await leaveDomain();
 
   const beforeSequenceEdits = await text();
-  const leaveField = async () => {
-    const { x, y } = await evaluate(`(() => {
-      const rect = [...document.querySelectorAll('button')].find((item) => item.textContent === 'Fit').getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    })()`);
-    await request('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-    await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-  };
   await button('CH312');
-  await insert(selector('Domain ASEQ'), '12*');
-  await leaveField();
-  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('letters only')"), 'invalid sequence notice');
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), '');
-  assert.doesNotMatch(await text(), /12\*/);
-  await insert(selector('Domain ASEQ'), 'acde');
-  await leaveField();
+  assert.equal(await evaluate(`!!document.querySelector('[aria-label="Domain ASEQ"]')`), false);
+  assert.doesNotMatch(await evaluate(`document.querySelector('.inspector [role=tabpanel]:not([hidden])').textContent`), /Amino-acid sequence/);
+  await button('VL13');
+  await choose('Light chain type', 'lambda');
+  assert.match(await text(), /@MultiAb:lightType=lambda/);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Light chain type'))}).value`), 'lambda');
+  await insert(source, beforeSequenceEdits + '\nASEQ(12)=ACDE;');
   assert.match(await text(), /ASEQ\(12\)=ACDE;/);
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain ASEQ'))}).value`), 'ACDE');
 
   await button('VH8');
   await click('.domain-actions > summary');
@@ -464,7 +455,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(selector(helpLabel));
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), 'Close help');
   const help = await evaluate("document.querySelector('[role=dialog][aria-label=\"Editor help\"]').textContent");
-  for (const section of ['Keyboard shortcuts', 'Residue colors', 'Disulfide', 'FcRn', 'Effector function', 'Other residue edit']) assert.ok(help.includes(section), section);
+  for (const section of ['Keyboard shortcuts', 'Residue colors', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'Others']) assert.ok(help.includes(section), section);
   await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), helpLabel);
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
@@ -484,6 +475,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await text()) === curated, 'curated CrossMab project');
   await button('CH17');
   await button('Sequences');
+  const residueTooltip = query => evaluate(`(() => {
+    const residue = document.querySelector(${JSON.stringify(query)});
+    if (!residue) return '';
+    residue.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    return true;
+  })()`).then(() => evaluate(`document.querySelector('.cs-residue-tooltip')?.textContent ?? ''`));
+  await button('Modification');
+  assert.equal(await evaluate(`!!document.querySelector('.fc-mutation-group[data-category=other] .cs-junction')`), true);
   const assertJunction = async (seq, chainLength, label, bondStatus) => {
     assert.ok((await text()).split('\n').includes(`ASEQ(7)=${seq};`));
     assert.ok((await text()).includes(`[LENGTH:${seq.length}]`));
@@ -494,14 +493,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const geometry = await evaluate("document.querySelector('[aria-label=\"Fab transfer details\"]').textContent");
     assert.ok(geometry.includes(`Short arm Cys${chainLength} ↔ Long arm Cys4 · ${bondStatus} bond · Reviewed test record (source notation: EU Cys220)`), geometry);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-residue-change')?.textContent"), 'S');
-    assert.match(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-mutation-notes').textContent"), label);
+    assert.match(await residueTooltip('[aria-label="Chain 2"] .cs-residue-change'), label);
   };
   await button('Apply junction edit');
-  await assertJunction('SDC', 5, /substitution A to S/, 'proposed');
+  await assertJunction('SDC', 5, /Junction editA → S/, 'proposed');
   const subState = await snapshot();
   await evaluate("(() => { const field = document.querySelector('.cs-junction select'); field.value = 'insert'; field.dispatchEvent(new Event('change', {bubbles:true})); })()");
   await button('Apply junction edit');
-  await assertJunction('SADC', 6, /insertion of S/, 'proposed');
+  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'proposed');
   const insertedState = await snapshot();
   await button('Undo');
   assert.deepEqual(await snapshot(), subState);
@@ -516,10 +515,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await text()) === insertedState.text, 'junction project reopened');
   assert.deepEqual((await snapshot()).annotations, insertedState.annotations);
   await button('CH17');
-  await assertJunction('SADC', 6, /insertion of S/, 'proposed');
+  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'proposed');
   await button('Reset junction edit');
   assert.match(await text(), /ASEQ\(7\)=ADC;/);
   assert.doesNotMatch(await text(), /@MultiAb:junction/);
+  await button('Info');
   await button('Sequences');
   const noTransfer = curated.replace('ASEQ(2)=AC;', 'ASEQ(2)=APTECS;').replace('ASEQ(3)=CD;', 'ASEQ(3)=ESKYGPPCPSCPA;');
   await insert(source, noTransfer);
@@ -794,22 +794,25 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   await insert(source, annotatedAbml);
   if (!await evaluate("!!document.querySelector('.chain-sequence-panel')")) await button('Sequences');
-  const euNumbering = "document.querySelector('[aria-label=\"Chain 1\"] .cs-numbering')";
-  assert.equal(await evaluate(`!!${euNumbering}`), false);
+  const euResidue = '.cs-residue[data-chain="0"][data-domain="1"][data-residue="1"]';
+  assert.doesNotMatch(await residueTooltip(euResidue), /EU 447/);
   const euProject = { format: 'MultiAb project', version: 2, abml: annotatedAbml, annotations: { domains: [euEvidence] } };
   await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(euProject)}</metadata></svg>`, 'eu-evidence.svg');
-  await until(() => evaluate(`${euNumbering}?.textContent.includes('447 K, domain residue 2, chain residue 4')`), 'verified EU evidence from SVG');
-  assert.match(await evaluate(`${euNumbering}.textContent`), /EU numbering \(P01857\) · 1 residues unnumbered · Fixture aligner fixture-v1/);
+  const verifiedEu = chainPosition => until(async () => {
+    const label = await residueTooltip(euResidue);
+    return label.includes('EU 447') && label.includes('IMGT') && label.includes(`Chain 1, residue ${chainPosition}`) && label.includes('backend annotation');
+  }, `verified EU evidence at chain position ${chainPosition}`);
+  await verifiedEu(4);
   assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
   await insert(source, annotatedAbml.replace('ASEQ(2)=GG;', 'ASEQ(2)=GGG;'));
-  await until(() => evaluate(`${euNumbering}?.textContent.includes('447 K, domain residue 2, chain residue 5')`), 'EU retains its label at the current chain position');
+  await verifiedEu(5);
   await insert(source, annotatedAbml.replace('ASEQ(5)=AK;', 'ASEQ(5)=AA;'));
-  await until(() => evaluate("document.querySelector('[aria-label=\"Chain 1\"] .cs-warning')?.textContent.includes('EU numbering is stale.')"), 'EU evidence stales when its ASEQ changes');
-  assert.equal(await evaluate(`!!${euNumbering}`), false);
+  await until(() => evaluate(`document.querySelector('[aria-label="Chain 1"] .cs-warning')?.textContent.includes('EU numbering is stale.')`), 'EU evidence stales when its ASEQ changes');
+  assert.doesNotMatch(await residueTooltip(euResidue), /EU 447/);
   assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
 
   await insert(source, annotatedAbml);
-  await until(() => evaluate(`${euNumbering}?.textContent.includes('447 K, domain residue 2, chain residue 4')`), 'verified EU evidence restored');
+  await verifiedEu(4);
   await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', {
     configurable: true, value: async text => { window.copiedAbml = text; },
   });`);
@@ -818,5 +821,70 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate('window.copiedAbml'), portableAbml);
   assert.equal(await text(), annotatedAbml);
   assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
+  await button('Modification');
+  for (const [reference, subclass, aseq, observed] of [
+    ['P01857', 'IgG1', 'EPKSCDKTHTCPPCPA', 'P'],
+    ['P01861', 'IgG4', 'ESKYGPPCPPCPA', 'P'],
+  ]) {
+    const isoAbml = `H(1)-CH2(2)\nASEQ(1)=${aseq};`;
+    const position = subclass === 'IgG4' ? 10 : 13;
+    const site = { domain_position: position, eu: 228, observed, reference: subclass === 'IgG4' ? 'S' : observed };
+    const substitutions = subclass === 'IgG4' ? [{ ...site, name: 'S228P' }] : [];
+    const domain = { domain_id: 1, domain_type: 'H', eu: { scheme: 'EU', reference, reference_sha256: sha256(aseq),
+      aseq_sha256: sha256(aseq), unnumbered: aseq.length - 1, residues: [site], substitutions, deletions: [],
+      presets: substitutions.map(change => change.name) } };
+    const project = { format: 'MultiAb project', version: 2, abml: isoAbml, annotations: { domains: [domain] } };
+    await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(project)}</metadata></svg>`, `${subclass}.svg`);
+    await until(() => evaluate(`document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})?.value === '${subclass}'`), `${subclass} inferred without an AbML subclass note`);
+    const entry = name => evaluate(`document.querySelector(${JSON.stringify(preset(name))}).closest('.preset').textContent`);
+    assert.match(await entry('S228P'), /IgG4 only/);
+    assert.match(await entry('LALA'), /IgG1 only/);
+    assert.match(await entry('LALAPG'), /IgG1 only/);
+    assert.match(await entry('FALA'), /IgG4 only/);
+    if (subclass === 'IgG1') {
+      assert.equal(await disabled('S228P'), true);
+      assert.match(await entry('S228P'), /current subclass is IgG1/);
+    } else {
+      assert.match(await entry('S228P'), /Imported.*Revert/);
+      await button('H1');
+      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Imported.*Revert/);
+      await click('.applied-mutations [data-mutation="S228P"] button');
+      assert.match(await text(), /ASEQ\(1\)=ESKYGPPCPSCPA;/);
+      await button('Undo');
+      assert.equal(await text(), isoAbml);
+      await button('Redo');
+      assert.match(await text(), /ASEQ\(1\)=ESKYGPPCPSCPA;/);
+    }
+  }
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /KiH disulfide/);
+
+  const scfv = 'VH(1:2)-L[LENGTH:3]-VL(2:1)';
+  await insert(source, scfv);
+  const fr = '.fc-mutation-group[data-category=fr] [data-mutation=dsfv] button';
+  const proposedBonds = () => evaluate(`document.querySelectorAll('.diagram [data-disulfide="proposed"] [data-bond-line]').length`);
+  const frResidues = () => evaluate(`Array.from(document.querySelectorAll('.cs-residue-change[data-category="fr"]'), site => site.textContent).join('')`);
+  await click(fr);
+  const engineered = await text();
+  assert.match(engineered, /NOTE:DSFV-H44C/);
+  assert.match(engineered, /NOTE:DSFV-L100C/);
+  assert.equal(await frResidues(), 'CC');
+  assert.equal(await proposedBonds(), 1);
+  await button('Undo');
+  assert.equal(await text(), scfv);
+  assert.equal(await proposedBonds(), 0);
+  assert.equal(await frResidues(), '');
+  await button('Redo');
+  assert.equal(await text(), engineered);
+  assert.equal(await proposedBonds(), 1);
+  await button('VH1');
+  await click('.applied-mutations [data-mutation=dsfv] button');
+  assert.equal(await frResidues(), 'C');
+  assert.equal(await proposedBonds(), 0);
+  await button('Undo');
+  assert.equal(await proposedBonds(), 1);
+  await click(fr);
+  assert.equal(await proposedBonds(), 0);
+  assert.equal(await frResidues(), '');
+  console.log('Sequence engineering acceptance passed: subclass fallback and badges, imported S228P reversal, and atomic DSFV sequence/bond Undo/Redo.');
   console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });

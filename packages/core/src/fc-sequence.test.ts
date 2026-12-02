@@ -3,6 +3,7 @@ import { aseqSha256, bindDomainAnnotations } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
 import { inspectSuppliedFcOwnership } from './fc-sequence.js';
 import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, parseAbml, reviewFcSubclass, serializeAbml } from './index.js';
+import { referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
 const mol = (s: string) => parseAbml(s).molecule;
@@ -40,7 +41,7 @@ test.each<FrozenCase>([
   ['IgG1', 'CH2', 'P329G', '97:PG', 'effector'], ['IgG4', 'CH2', 'FALA', '2:FA 3:LA', 'effector'],
   ['IgG1', 'CH3', 'RF', '93:HR 94:YF', 'other'], ['IgG1', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'],
   ['IgG1 REM', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'], ['IgG4', 'CH3', 'LS', '87:ML 93:NS', 'fcrn'],
-  ['IgG1', 'CH3', 'KIH-knob', '24:TW', 'other'], ['IgG1', 'CH3', 'KIH-hole', '24:TS 26:LA 65:YV', 'other'],
+  ['IgG1', 'CH3', 'KIH-knob', '24:TW', 'kih'], ['IgG1', 'CH3', 'KIH-hole', '24:TS 26:LA 65:YV', 'kih'],
   ['IgG1', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
   ['IgG1 REM', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1 REM', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
   ['IgG4', 'CH3', 'KIH-S354C', '13:SC', 'disulfide'], ['IgG4', 'CH3', 'KIH-Y349C', '8:YC', 'disulfide'],
@@ -49,8 +50,11 @@ test.each<FrozenCase>([
   const original = mol(text(kind, sc));
   const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, id, true)));
   const seg = segment(edited);
-  expect(seg.eu).toBeUndefined();
+  expect(seg.eu?.residues).toHaveLength(seg.sequence!.length);
   expect(seg.changes.map(change => `${change.index}:${change.from}${change.to}`).join(' ')).toBe(signature);
+  for (const change of seg.changes) expect(seg.eu?.residues[change.index]).toMatchObject({
+    eu: referenceEuPosition(sc, kind, change.index), observed: change.to, reference: change.from,
+  });
   expect(seg.changes.every(change => change.eu === null && change.origin === 'engineered' && change.category === category && seg.sequence![change.index] === change.to)).toBe(true);
   const expected = signature.split(' ').reduce((sequence, site) => set(sequence, Number(site.split(':')[0]), site.at(-1)!), HEAVY_REFERENCES[sc][kind].sequence);
   expect(seg.sequence).toBe(expected);
@@ -80,11 +84,11 @@ test('uses backend EU and current chain coordinates independently for the suppli
   const [unknown, hinge, template] = assembleChains(original, verified.bindings)[0]!.segments;
   expect(hinge!.eu).toMatchObject({ scheme: 'EU', reference: { accession: 'P01861-1' }, unnumbered: 11 });
   expect(hinge!.eu!.residues).toEqual([
-    { eu: 224, domainPosition: 6, chainPosition: 10, reference: 'P', observed: 'P' },
-    { eu: 228, domainPosition: 10, chainPosition: 14, reference: 'S', observed: 'P' },
+    { eu: 224, position: '224', domainPosition: 6, chainPosition: 10, reference: 'P', observed: 'P' },
+    { eu: 228, position: '228', domainPosition: 10, chainPosition: 14, reference: 'S', observed: 'P' },
   ]);
   expect(hinge!.changes).toMatchObject([{ eu: 228, origin: 'observed' }]);
-  expect(template!.eu).toBeUndefined();
+  expect(template!.eu?.residues[0]).toMatchObject({ eu: 232, domainPosition: 1, chainPosition: 18 });
   expect(unknown!.eu).toBeUndefined();
   expect(() => applyFcPreset(original, 0, 2, 'LALA', true)).toThrow(/incompatible/);
   expect(() => applyFcPreset(original, 0, 1, 'S241P', true, verified.eu)).toThrow(/No supported/);
@@ -256,8 +260,10 @@ test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s supplied K447del requires a
   expect(() => applyFcPreset(edited, 0, 0, 'K447del', false, noAnchor.eu)).toThrow(/Stale.*ownership/);
   const clipped = withAseq(reference.sequence.slice(0, -1));
   const clippedEvidence = await fixture(clipped, 1, reference, sites.slice(0, 1), deletion);
-  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true, clippedEvidence.eu)).toThrow('Lys447 is absent');
-  expect(applyFcPreset(clipped, 0, 0, 'K447del', false, clippedEvidence.eu)).toBe(clipped);
+  expect(applyFcPreset(clipped, 0, 0, 'K447del', true, clippedEvidence.eu)).toBe(clipped);
+  expect(serializeAbml(applyFcPreset(clipped, 0, 0, 'K447del', false, clippedEvidence.eu))).toBe(serializeAbml(original));
+  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true, noDeletion.eu)).toThrow('Lys447 is absent');
+  expect(applyFcPreset(clipped, 0, 0, 'K447del', false, noDeletion.eu)).toBe(clipped);
   const trailing = withAseq(reference.sequence + 'A');
   const trailingEvidence = await fixture(trailing, 1, reference, sites);
   expect(() => applyFcPreset(trailing, 0, 0, 'K447del', true, trailingEvidence.eu)).toThrow('Lys447 is absent');

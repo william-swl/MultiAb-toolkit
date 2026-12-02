@@ -58,7 +58,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
     }
 
     const terminal = index === chain.segments.length - 1;
-    if (domain.type === 'CH3' && eu?.residues.length) {
+    if (domain.type === 'CH3' && eu?.evidence && eu.residues.length) {
       const lys = eu.residues.find(site => site.eu === 447 && site.observed === 'K');
       const evidence = `${origin === 'aseq' ? 'supplied sequence' : 'template'} against ${eu.reference.accession}`;
       if (lys && lys.domainPosition === length) {

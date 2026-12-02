@@ -4,11 +4,13 @@ import { adjustAbmlLength, newAbmlComment } from './abml-edit.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
-import { getDomainSubclass, setDomainSubclass } from './sequence-metadata.js';
+import { getDomainSubclass, hasMetadata, setDomainSubclass, subclassKey } from './sequence-metadata.js';
 import { HEAVY_REFERENCES, HUMAN_SUBCLASSES, referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
-export type FcCategory = 'disulfide' | 'fcrn' | 'effector' | 'other';
+import type { MutationCategory } from './mutation-categories.js';
+
+export type FcCategory = MutationCategory;
 export interface FcResidueChange {
   readonly junction?: true;
   readonly index: number; readonly eu: number | null; readonly from: string; readonly to: string;
@@ -29,7 +31,7 @@ const rules = [rule('YTE','CH2','fcrn','M252Y','S254T','T256E'), rule('LS','CH3'
   rule('N297A','CH2','effector','N297A'), rule('N297G','CH2','effector','N297G'),
   rule('N297Q','CH2','effector','N297Q'), rule('P329G','CH2','effector','P329G'),
   rule('FALA','CH2','effector','F234A','L235A'), rule('K447del','CH3','other','K447del'), rule('RF','CH3','other','H435R','Y436F'),
-  rule('KIH-knob','CH3','other','T366W'), rule('KIH-hole','CH3','other','T366S','L368A','Y407V'),
+  rule('KIH-knob','CH3','kih','T366W'), rule('KIH-hole','CH3','kih','T366S','L368A','Y407V'),
   rule('KIH-S354C','CH3','disulfide','S354C'), rule('KIH-Y349C','CH3','disulfide','Y349C'), rule('S228P','H','disulfide','S228P')];
 type Rule = typeof rules[number];
 function coordinates(r:Rule, sc:HumanSubclass) {
@@ -38,6 +40,41 @@ function coordinates(r:Rule, sc:HumanSubclass) {
   const indexes = r.sites.map(s => positions.indexOf(s.eu));
   return indexes.every((i,j) => ref[i] === r.sites[j]!.from && (r.sites[j]!.to !== '' || i === ref.length - 1)) ? indexes : null;
 }
+export function fcPresetCategory(presetId: string, siteName?: string): MutationCategory | undefined {
+  if (siteName === undefined && (presetId === 'charge-positive' || presetId === 'charge-negative')) return 'kih';
+  return rules.find(rule => rule.id === presetId && (siteName === undefined
+    || rule.sites.some(({ from, eu, to }) => `${from}${eu}${to || 'del'}` === siteName)))?.category;
+}
+
+export function fcPresetSupportedSubclasses(presetId: string): readonly HumanSubclass[] {
+  const rule = rules.find(rule => rule.id === presetId);
+  return rule ? HUMAN_SUBCLASSES.filter(sc => coordinates(rule, sc)) : HUMAN_SUBCLASSES;
+}
+
+function euReferenceSubclass(reference: string | undefined): HumanSubclass | undefined {
+  if (reference === 'P01857' || reference === 'P01857-1') return 'IgG1';
+  if (reference === 'Y14737') return 'IgG1 REM';
+  if (reference === 'P01861' || reference === 'P01861-1') return 'IgG4';
+  return undefined;
+}
+
+function subclassForDomain(d: AbmlDomain, eu: BackendEuNumbering | undefined): HumanSubclass | null {
+  if (hasMetadata(d, subclassKey)) return getDomainSubclass(d);
+  return eu && !eu.alternate_reference ? euReferenceSubclass(eu.reference) ?? null : null;
+}
+
+export function inferredDomainSubclass(d: AbmlDomain, euByDomain?: ReadonlyMap<number, BackendEuNumbering>): HumanSubclass | null {
+  return subclassForDomain(d, d.id === undefined || d.split !== undefined ? undefined : euByDomain?.get(d.id));
+}
+
+function verifyEuReference(sc: HumanSubclass, eu: BackendEuNumbering | undefined) {
+  if (!eu) return;
+  const referenceSubclass = euReferenceSubclass(eu.reference);
+  if (referenceSubclass !== sc) {
+    throw Error(`Sequence EU reference is ${referenceSubclass ? `${referenceSubclass} (${eu.reference})` : eu.reference}, not ${sc}.`);
+  }
+}
+
 const prefix = '@MultiAb:fcEdit:v1:';
 interface Mark { rule:Rule; sc:HumanSubclass; mode:'aseq'|'ref'; owned:number[]; annotation:boolean; raw:string }
 function marks(d:AbmlDomain) {
@@ -143,10 +180,11 @@ function suppliedCoordinates(sequence: string, eu: BackendEuNumbering | undefine
 
 /** Attribute changes only when the bound backend map proves the current managed signature. */
 export function inspectSuppliedFcOwnership(d: AbmlDomain, sequence: string, eu: BackendEuNumbering | undefined, terminal: boolean): readonly FcResidueChange[] {
-  const sc = getDomainSubclass(d);
+  const sc = subclassForDomain(d, eu);
   const { list, invalid } = marks(d);
   if (!eu || !sc || d.split !== undefined || !list.length || invalid) return [];
   try {
+    verifyEuReference(sc, eu);
     const owned = ownedCoordinates(list, sc, true, sequence, suppliedCoordinates(sequence, eu), terminal);
     return Array.from(owned).flatMap(([mark, coords]) => mark.owned.map(j => ({
       index: coords[j]!, ...mark.rule.sites[j]!, presetId: mark.rule.id, category: mark.rule.category, origin: 'engineered' as const,
@@ -165,8 +203,36 @@ function residueSource(m: AbmlMolecule, d: AbmlDomain, sc: HumanSubclass, kind: 
   if (!sequence) throw Error('Invalid supplied ASEQ');
   const lengths = d.commentGroups.flat().filter(c => c.key === 'LENGTH');
   if (lengths.length && (lengths.length !== 1 || !/^\d+$/.test(lengths[0]!.value.trim()) || Number(lengths[0]!.value) !== sequence.length)) throw Error('Conflicting domain LENGTH');
+  if (supplied) verifyEuReference(sc, eu);
   const resolve: ResolveCoordinates = supplied ? suppliedCoordinates(sequence, eu) : rule => coordinates(rule, sc);
   return { sequence, supplied, resolve };
+}
+
+function importedCoordinates(r: Rule, eu: BackendEuNumbering | undefined, sequence: string, resolve: ResolveCoordinates,
+  owned: ReadonlyMap<Mark, readonly number[]>, terminal: boolean): readonly number[] | null {
+  if (!eu || eu.alternate_reference || (r.id === 'K447del' && !terminal)) return null;
+  const coords = resolve(r, true);
+  if (!coords || coords.some((i, j) => (sequence[i] ?? '') !== r.sites[j]!.to)) return null;
+  // A second signature can include the same sites (e.g. LALA inside LALAPG).
+  // Never revert those sites independently of an existing managed transaction.
+  if ([...owned.values()].some(sites => sites.some(i => coords.includes(i)))) return null;
+  return coords;
+}
+
+export function hasImportedFcPreset(m: AbmlMolecule, chain: number, index: number, id: string, eu?: BackendEuNumbering): boolean {
+  const d = m.chains[chain]?.domains[index];
+  const r = rules.find(rule => rule.id === id && rule.kind === d?.type);
+  if (!r || !d || !eu) return false;
+  const sc = subclassForDomain(d, eu);
+  const { list, invalid } = marks(d);
+  if (!sc || !coordinates(r, sc) || invalid) return false;
+  try {
+    const { sequence, supplied, resolve } = residueSource(m, d, sc, r.kind, eu);
+    const terminal = index === m.chains[chain]!.domains.length - 1;
+    return supplied && Boolean(importedCoordinates(r, eu, sequence, resolve, ownedCoordinates(list, sc, true, sequence, resolve, terminal), terminal));
+  } catch {
+    return false;
+  }
 }
 
 function ensureEditable(m: AbmlMolecule, d: AbmlDomain) {
@@ -185,22 +251,51 @@ function replaceEdit(m: AbmlMolecule, chain: number, index: number, d: AbmlDomai
 }
 
 /** Immutable one-domain transaction. Supplied ASEQ edits require an already bound backend map. */
-export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: number, presetId: string, enabled: boolean, eu?: BackendEuNumbering): AbmlMolecule {
+export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: number, presetId: string, enabled: boolean,
+  eu?: BackendEuNumbering, replaceImportedId?: string): AbmlMolecule {
   const d = m.chains[chainIndex]?.domains[domainIndex];
   const r = rules.find(r => r.id === presetId && r.kind === d?.type);
   if (!r || !d) throw Error('No supported residue-level rule for this preset and domain');
-  const sc = getDomainSubclass(d), mk = marks(d);
+  const sc = subclassForDomain(d, eu), mk = marks(d);
   if (!sc || mk.invalid) throw Error('Select a supported subclass and resolve Fc edit metadata first');
-  if (!coordinates(r, sc)) throw Error(`Reference residues for ${r.id} are incompatible with ${sc}`);
+  if (!coordinates(r, sc)) {
+    const label = fcPresetSupportedSubclasses(r.id).includes('IgG4') ? 'IgG4' : 'IgG1';
+    throw Error(`${label} only (current: ${sc}) — incompatible reference residues for ${r.id}.`);
+  }
   const terminal = domainIndex === m.chains[chainIndex]!.domains.length - 1;
   if (r.id === 'K447del' && enabled && !terminal) throw Error('K447del requires a C-terminal CH3 domain');
   const { sequence, supplied, resolve } = residueSource(m, d, sc, r.kind, eu);
   const owned = ownedCoordinates(mk.list, sc, supplied, sequence, resolve, terminal || (!enabled && r.id === 'K447del'));
   const mark = mk.list.find(e => e.rule.id === presetId);
-  if (Boolean(mark) === enabled) return m;
+  const imported = supplied && importedCoordinates(r, eu, sequence, resolve, owned, terminal);
+  if (enabled && (mark || imported) && !replaceImportedId) return m;
+  if (!enabled && !mark && !imported) return m;
   ensureEditable(m, d);
   const chars = Array.from(sequence);
-  if (mark) return replaceEdit(m, chainIndex, domainIndex, resetMark(d, mark, owned.get(mark)!, chars, supplied), sequence, chars, supplied);
+  let domain = d;
+  function resetImported(rule: Rule, coords: readonly number[]) {
+    for (const [j, i] of coords.entries()) chars[i] = rule.sites[j]!.from;
+    for (const candidate of rules) {
+      if (candidate.kind !== rule.kind || !candidate.sites.some(site => rule.sites.some(other => other.eu === site.eu))) continue;
+      const preset = ABML_PRESETS.find(p => p.id === candidate.id)!;
+      if (!hasAbmlPreset(domain, preset)) continue;
+      const actual = importedCoordinates(candidate, eu, sequence, resolve, owned, terminal);
+      if (candidate.id === rule.id || actual?.some((i, j) => (chars[i] ?? '') !== candidate.sites[j]!.to)) {
+        domain = setAbmlPreset(domain, preset, false);
+      }
+    }
+  }
+  if (!enabled) {
+    if (mark) domain = resetMark(d, mark, owned.get(mark)!, chars, supplied);
+    else if (imported) resetImported(r, imported);
+    return replaceEdit(m, chainIndex, domainIndex, domain, sequence, chars, supplied);
+  }
+  if (replaceImportedId) {
+    const previous = rules.find(rule => rule.id === replaceImportedId && rule.kind === r.kind && rule.id !== r.id);
+    const previousCoords = previous && supplied && importedCoordinates(previous, eu, sequence, resolve, owned, terminal);
+    if (!previous || !previousCoords) throw Error(`Cannot verify imported ${replaceImportedId} for replacement.`);
+    resetImported(previous, previousCoords);
+  }
 
   const coords = resolve(r, false);
   if (!coords) throw Error(r.id === 'K447del' ? 'EU Lys447 is absent or not verified at the end of the supplied CH3 sequence' : `Backend EU numbering does not verify all reference residues for ${r.id}`);
@@ -209,9 +304,16 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   const disulfideRoles = ['KIH-S354C', 'KIH-Y349C'];
   const conflicts = (a: Rule): boolean => a.id !== r.id && a.kind === r.kind && (
     (disulfideRoles.includes(a.id) && disulfideRoles.includes(r.id)) || a.sites.some(s => r.sites.some(t => s.eu === t.eu)));
-  let domain = d;
   for (const [rival, positions] of owned) if (conflicts(rival.rule)) domain = resetMark(domain, rival, positions, chars, supplied);
-  for (const a of rules.filter(conflicts)) if (hasAbmlPreset(domain, ABML_PRESETS.find(p => p.id === a.id)!)) throw Error(`Conflicting annotation: ${a.id}`);
+  for (const other of rules.filter(conflicts)) {
+    if (!hasAbmlPreset(domain, ABML_PRESETS.find(p => p.id === other.id)!)) continue;
+    // A verified imported subset (e.g. LALA/P329G before LALAPG) agrees with the
+    // requested edit and is not a conflicting annotation. Its residues remain unowned.
+    const compatible = other.sites.every(site => r.sites.some(next => site.eu === next.eu && site.from === next.from && site.to === next.to));
+    if (!compatible || !supplied || !importedCoordinates(other, eu, sequence, resolve, owned, terminal)) {
+      throw Error(`Conflicting annotation: ${other.id}`);
+    }
+  }
   const bits = coords.map((i, j) => {
     const { from, to, eu } = r.sites[j]!;
     if (chars[i] !== from && chars[i] !== to) throw Error(`Conflicting residue at EU ${eu}`);
@@ -219,6 +321,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
     chars[i] = to;
     return changed ? '1' : '0';
   });
+  if (supplied && !bits.includes('1')) throw Error(`The supplied ASEQ already has ${r.id} but its imported state cannot be verified unambiguously.`);
   const preset = ABML_PRESETS.find(p => p.id === presetId)!, annotation = !hasAbmlPreset(domain, preset);
   const next = annotation ? setAbmlPreset(domain, preset, true) : domain;
   const raw = `${prefix}${sc}:${r.id}:${supplied ? 'aseq' : 'ref'}:${bits.join('')}:${annotation ? '1' : '0'}`;
@@ -233,8 +336,12 @@ export function reviewFcSubclass(molecule: AbmlMolecule, chainIndex: number, sub
   const chain = m.chains[chainIndex];
   if (!chain) throw Error('Unknown chain');
   for (const [i, original] of chain.domains.entries()) {
-    const sc = getDomainSubclass(original);
-    if ((!isFc(original.type) && original.type !== 'CH1') || sc === subclass) continue;
+    const sc = inferredDomainSubclass(original, euByDomainId);
+    if ((!isFc(original.type) && original.type !== 'CH1') || getDomainSubclass(original) === subclass) continue;
+    if (sc === subclass) {
+      m = replace(m, chainIndex, i, setDomainSubclass(original, subclass));
+      continue;
+    }
     if (original.type === 'CH1' && getJunctionEdit(original) && !m.sequences.some(s => s.kind === 'ASEQ' && s.id === original.id)) {
       conflicts.push(`Junction on CH1 (${i+1}) uses the previous subclass reference`);
       m = resetJunctionEdit(m, chainIndex, i, original);

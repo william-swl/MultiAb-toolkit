@@ -15,12 +15,15 @@ interface EuResidue {
   readonly domain_position: number;
   readonly chain_position?: number;
   readonly eu: number;
+  readonly insertion?: 'A';
   readonly observed: string;
   readonly reference: string;
 }
 
 export interface BackendEuNumbering extends AseqEvidence {
   readonly scheme: 'EU';
+  /** Lambda uses the integer positions of its published Kabat chart, not Eu. */
+  readonly coordinate_system?: 'Kabat';
   readonly source?: string;
   readonly source_version?: string;
   readonly reference: string;
@@ -28,7 +31,7 @@ export interface BackendEuNumbering extends AseqEvidence {
   readonly reference_sha256: string;
   readonly residues: readonly EuResidue[];
   readonly substitutions: readonly (EuResidue & { readonly name: string })[];
-  readonly deletions: readonly { readonly eu: number; readonly reference: string; readonly name: string }[];
+  readonly deletions: readonly { readonly eu: number; readonly insertion?: 'A'; readonly reference: string; readonly name: string }[];
   readonly presets?: readonly string[];
   readonly alternate_reference?: string | null;
   readonly dependencies?: readonly DomainFingerprint[];
@@ -78,14 +81,17 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 const sha = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const aa = (value: unknown): boolean => typeof value === 'string' && /^[ACDEFGHIKLMNPQRSTVWYBXZJUO]$/.test(value);
 const strings = (value: unknown): boolean => Array.isArray(value) && value.every(text);
+const euCoordinate = (value: RecordValue): boolean => positive(value.eu)
+  && (value.insertion === undefined || (value.eu === 107 && value.insertion === 'A'));
 const euSite = (value: unknown): boolean => record(value) && positive(value.domain_position)
-  && (value.chain_position === undefined || positive(value.chain_position)) && positive(value.eu) && aa(value.reference) && aa(value.observed);
-const euDeletion = (value: unknown): boolean => record(value) && positive(value.eu) && aa(value.reference) && text(value.name);
+  && (value.chain_position === undefined || positive(value.chain_position)) && euCoordinate(value) && aa(value.reference) && aa(value.observed);
+const euDeletion = (value: unknown): boolean => record(value) && euCoordinate(value) && aa(value.reference) && text(value.name);
 const fingerprint = (value: unknown): boolean => record(value) && positive(value.domain_id) && sha(value.aseq_sha256);
 const unique = <T>(values: readonly T[]): boolean => new Set(values).size === values.length;
 
 function isEu(value: unknown): value is BackendEuNumbering {
   return record(value) && value.scheme === 'EU' && sha(value.aseq_sha256) && count(value.unnumbered)
+    && (value.coordinate_system === undefined || (value.coordinate_system === 'Kabat' && value.reference === 'P0CG04'))
     && text(value.reference) && sha(value.reference_sha256)
     && [value.source, value.source_version, value.reference_version].every(field => field === undefined || text(field))
     && (value.alternate_reference == null || text(value.alternate_reference))
@@ -93,6 +99,7 @@ function isEu(value: unknown): value is BackendEuNumbering {
     && Array.isArray(value.residues) && value.residues.every(euSite)
     && Array.isArray(value.substitutions) && value.substitutions.every(site => record(site) && euSite(site) && text(site.name))
     && Array.isArray(value.deletions) && value.deletions.every(euDeletion)
+    && (value.coordinate_system === 'Kabat' || [...value.residues, ...value.substitutions, ...value.deletions].every(site => site.insertion === undefined))
     && (value.dependencies === undefined || (Array.isArray(value.dependencies) && value.dependencies.every(fingerprint)));
 }
 
@@ -105,7 +112,7 @@ function isVariable(value: unknown): value is BackendVariableNumbering {
 
 function isAnnotation(value: unknown): value is DomainAnnotation {
   return record(value) && positive(value.domain_id) && numberableDomain(value.domain_type)
-    && (value.eu === undefined || isEu(value.eu))
+    && (value.eu === undefined || (isEu(value.eu) && (value.eu.coordinate_system !== 'Kabat' || value.domain_type === 'CL')))
     && (value.unavailable === undefined || strings(value.unavailable))
     && (value.missing_dependency === undefined || value.missing_dependency === true)
     && (value.variable_numbering === undefined || (Array.isArray(value.variable_numbering)
@@ -118,7 +125,7 @@ export function readDomainAnnotations(value: unknown): readonly DomainAnnotation
 }
 
 export function numberableDomain(type: unknown): boolean {
-  return typeof type === 'string' && ['VH', 'VL', 'VHH', 'CH1', 'H', 'CH2', 'CH3'].includes(type);
+  return typeof type === 'string' && ['VH', 'VL', 'VHH', 'CH1', 'H', 'CH2', 'CH3', 'CL'].includes(type);
 }
 
 export function normalizeAseq(value: string): string | undefined {
@@ -224,9 +231,9 @@ export async function bindDomainAnnotations(molecule: AbmlMolecule, records: rea
       else stale.push(map.scheme);
     }
     const source = evidence.eu;
-    const eu = source && !evidence.missing_dependency && matches(source) && unique(source.residues.map(site => site.eu))
+    const eu = source && !evidence.missing_dependency && matches(source) && unique(source.residues.map(site => `${site.eu}${site.insertion ?? ''}`))
       && source.substitutions.every(site => source.residues.some(residue => residue.domain_position === site.domain_position
-        && residue.eu === site.eu && residue.reference === site.reference && residue.observed === site.observed))
+        && residue.eu === site.eu && residue.insertion === site.insertion && residue.reference === site.reference && residue.observed === site.observed))
       && source.dependencies?.every(dependency => digests.get(dependency.domain_id) === dependency.aseq_sha256
         && domains.get(dependency.domain_id)?.sites[0]?.chain === current?.sites[0]?.chain) !== false ? source : undefined;
     if (source && !eu) stale.push('EU');

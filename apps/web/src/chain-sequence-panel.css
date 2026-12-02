@@ -1,8 +1,11 @@
 .chain-sequence-panel {
+  --cs-fr-fill: 12%;
+  --cs-cdr-fill: 15%;
   min-width: 0; padding: 12px 16px 16px;
   color: var(--ink); background: var(--surface); text-align: left;
 }
-.chain-sequence-panel .cs-toolbar, .cs-chain > header, .cs-choices, .cs-toolbar > div {
+.app[data-theme='dark'] .chain-sequence-panel { --cs-fr-fill: 16%; --cs-cdr-fill: 20%; }
+.chain-sequence-panel .cs-toolbar, .cs-chain > header, .cs-toolbar > div {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
 }
 .chain-sequence-panel .cs-toolbar, .cs-chain > header { justify-content: space-between; }
@@ -12,7 +15,7 @@
   background: var(--surface-glass); backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
-.cs-toolbar p, .cs-chain > header span, .cs-choices label, .cs-source, .cs-missing, .cs-legend {
+.cs-chain > header span, .cs-missing, .cs-legend {
   font-size: 12px; color: var(--muted);
 }
 .cs-chain {
@@ -24,8 +27,6 @@
   display: inline; margin: 0 8px 0 0;
   font-size: 13.5px; font-weight: 700; letter-spacing: -.01em;
 }
-.cs-choices label { display: inline-flex; align-items: center; gap: 5px; }
-.cs-choices select { height: 26px; }
 .cs-domain {
   display: grid; grid-template-columns: minmax(56px, max-content) minmax(0, 1fr);
   gap: 10px; align-items: start;
@@ -45,30 +46,31 @@
   font-family: var(--mono); font-size: 11.5px; font-weight: 650;
 }
 .cs-detail { min-width: 0; }
-.cs-source, .cs-missing { overflow-wrap: anywhere; line-height: 1.5; }
-.cs-source strong { color: var(--ink); font-weight: 650; }
-.cs-source a { color: var(--accent); text-underline-offset: 2px; }
-.cs-sequence { margin-top: 4px; overflow-wrap: anywhere; line-height: 1.6; }
-.cs-sequence code { font-size: 12px; font-variant-ligatures: none; }
-.cs-region {
-  display: inline-block; vertical-align: top; max-width: 100%;
-  margin: 2px 6px 2px 0; padding: 2px 5px 1px;
-  border-top: 2px solid var(--line-strong);
-  border-radius: 0 0 5px 5px;
-  background: color-mix(in srgb, var(--field) 70%, transparent);
+.cs-missing { overflow-wrap: anywhere; line-height: 1.5; }
+.cs-sequence { overflow-wrap: anywhere; line-height: 1.75; }
+.cs-sequence code { font-family: var(--mono); font-size: 12px; font-variant-ligatures: none; }
+.cs-residue[data-region^='FR'] {
+  background-color: color-mix(in srgb, var(--muted) var(--cs-fr-fill), transparent);
 }
-.cs-region small { display: block; font-family: var(--mono); font-size: 10px; color: var(--faint); }
-.cs-region[data-cdr='true'] {
-  border-top: 2px solid var(--warning);
-  background: var(--warning-soft);
-  color: var(--warning);
+.cs-residue[data-region^='CDR'] {
+  background-color: color-mix(in srgb, var(--warning) var(--cs-cdr-fill), transparent);
 }
-.cs-region[data-cdr='true'] small { color: inherit; font-weight: 650; }
+.cs-residue:hover { outline: 1px solid var(--muted); }
 
-.cs-replacement { display: grid; gap: 6px; justify-items: start; margin-top: 10px; font-size: 12px; }
-.cs-replacement label { width: min(100%, 68ch); }
-.cs-replacement textarea { display: block; width: 100%; margin-top: 5px; font-family: var(--mono); }
-.cs-replacement [role='alert'], .cs-warning { color: var(--warning); }
+.cs-residue-tooltip {
+  position: fixed; z-index: 25; top: -9999px; left: 0;
+  box-sizing: border-box; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: hidden;
+  padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 6px 18px #0003;
+  font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; user-select: none;
+}
+.cs-tooltip-heading > strong { font-family: var(--mono); font-size: 13px; margin-inline-end: 3px; }
+.cs-tooltip-labels { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 3px; }
+.cs-tooltip-provenance { color: var(--muted); font-size: 11px; }
+.cs-tooltip-change { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; border-top: 1px solid var(--line); margin-top: 5px; padding-top: 5px; }
+.cs-tooltip-category { display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; background: var(--hover); padding: 1px 4px; }
+.cs-tooltip-category i { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+
 .cs-warning {
   background: var(--warning-soft);
   border-inline-start: 3px solid var(--warning);
@@ -83,8 +85,7 @@
 }
 
 .cs-residue-change { font-weight: 750; text-decoration: underline; text-underline-offset: 2px; }
-.cs-mutation-notes, .cs-color-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
-.cs-mutation-notes { margin-top: 5px; }
+.cs-color-help { color: var(--muted); font-size: 12px; line-height: 1.55; }
 .cs-color-help { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .cs-color-help ul { display: flex; flex-wrap: wrap; gap: 3px 14px; list-style: none; padding: 0; margin: 4px 0; }
 .cs-color-help li { display: inline-flex; gap: 6px; align-items: center; }
@@ -92,16 +93,11 @@
 .shortcuts:has(.cs-color-help) { max-height: min(70vh, 620px); overflow: auto; }
 
 .cs-junction {
-  margin-top: 10px; padding: 10px 12px;
+  min-inline-size: 0; margin-top: 10px; padding: 10px 12px;
   border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--field); font-size: 12px;
 }
 .cs-junction legend { padding: 0 6px; font-weight: 700; color: var(--ink); }
-.cs-junction summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
-.cs-numbering ul { margin-bottom: 0; padding-inline-start: 20px; }
-.cs-numbering-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; font-size: 12px; color: var(--muted); }
-.cs-numbering-actions[data-status='stale'] { color: var(--warning); }
-.cs-replacement input { display: block; width: 100%; margin-top: 5px; }
 .cs-junction-fields, .cs-junction-actions {
   display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-top: 8px;
 }
@@ -109,7 +105,5 @@
 .cs-junction-fields select { max-width: 100%; }
 .cs-junction-fields input { width: 5.5ch; font-family: var(--mono); }
 
-.cs-light-type { display: inline-flex; align-items: center; gap: 5px; margin-block: 4px; font-size: 12px; color: var(--muted); }
-.cs-light-type select { height: 26px; }
 .cs-copy-status { margin: 0 0 8px; font-size: 12px; color: var(--accent); font-weight: 550; }
 .cs-unique-chain { padding-bottom: 10px; }

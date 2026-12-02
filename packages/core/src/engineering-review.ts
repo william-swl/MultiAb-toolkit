@@ -124,7 +124,7 @@ function kiHReview(molecule: AbmlMolecule, ch3: readonly LocatedSegment[]): Engi
 
 function hingeReview(hinges: readonly LocatedSegment[]): EngineeringReview[] {
   return hinges.flatMap(({ segment, chain }) => {
-    if (getDomainSubclass(segment.domain) !== 'IgG4') return [];
+    if (!segment.eu?.evidence || getDomainSubclass(segment.domain) !== 'IgG4') return [];
     const residue = euResidue(segment, 228);
     if (residue !== 'S' && residue !== 'P') return [];
     const note = residue === 'P' ? 'EU P228 replaces the reference serine with proline. The hinge disulfide count requires connectivity evidence.'
@@ -138,8 +138,10 @@ function fcRnReview(sites: readonly LocatedSegment[], enhanceAdcc: boolean): Eng
   const reviews: EngineeringReview[] = [];
   for (const { segment, chain } of sites) {
     for (const id of ['YTE', 'LS'] as const) {
-      if (!segment.changes.some(change => change.presetId === id) || !segment.eu?.residues.length) continue;
-      const sites = segment.changes.filter(change => change.presetId === id).map(({ from, eu, to }) => `${from}${eu}${to}`).join('/');
+      if (!segment.eu?.evidence) continue;
+      const sites = segment.changes.filter(change => change.presetId === id && change.eu !== null)
+        .map(({ from, eu, to }) => `${from}${eu}${to}`).join('/');
+      if (!sites) continue;
       const effector = enhanceAdcc ? ' An enhanced ADCC goal is declared. Measure effector activity in this construct.' : '';
       reviews.push({ code: 'FCRN-DESIGN', chains: [chain], sourceUrl: referenceUrls[id],
         message: `Chain ${chain} ${id}, EU ${sites} (${evidence(segment)}). This signature is used to modify FcRn binding. ADCC, thermal stability, and half-life require construct-specific evidence.${effector}` });

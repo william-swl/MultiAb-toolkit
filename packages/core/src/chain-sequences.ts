@@ -1,31 +1,38 @@
 import { projectJunction } from './junction-annotations.js';
-import { inspectFcSequence, inspectSuppliedFcOwnership, type FcCategory, type FcResidueChange } from './fc-sequence.js';
+import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
+import { constantImgtPosition, referenceConstantNumbering } from './constant-numbering.js';
+import { projectFrSequence } from './fr-sequence.js';
 import { numberableDomain } from './domain-annotations.js';
 import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, subclassKey } from './sequence-metadata.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { FRAMEWORK_REFERENCES, HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
 import type { SequenceReference, SequenceRegion } from './sequence-references.js';
+import { referenceVariableNumbering } from './variable-numbering.js';
 import type { VariableNumbering } from './variable-numbering.js';
 export { getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './sequence-metadata.js';
 export type { HumanSubclass, HumanLightType, SequenceRegion } from './sequence-references.js';
 
 export interface ChainEuAnnotation {
   readonly scheme: 'EU';
+  readonly coordinateSystem?: 'Kabat';
   readonly reference: Pick<SequenceReference, 'accession' | 'version' | 'sourceUrl'>;
   readonly residues: readonly {
-    readonly eu: number;
+    readonly position: string;
+    readonly eu?: number;
     readonly domainPosition: number;
     readonly chainPosition: number | null;
     readonly reference: string;
     readonly observed: string;
   }[];
   readonly unnumbered: number;
-  readonly evidence: BackendEuNumbering;
+  readonly evidence?: BackendEuNumbering;
 }
 
 export interface ChainSequenceSegment {
   readonly eu?: ChainEuAnnotation;
+  /** IMGT C-domain or hinge positions keyed by 1-based domain index. */
+  readonly constantImgt?: ReadonlyMap<number, string>;
   readonly numbering?: { readonly status: DomainAnnotationBinding['status'] | 'not-annotated'; readonly warnings: readonly string[] };
   readonly variableNumbering?: { readonly maps: readonly VariableNumbering[]; readonly warnings: readonly string[] };
   readonly domainIndex: number;
@@ -70,32 +77,60 @@ function reference(d: AbmlDomain, allowExample = false): SequenceReference | und
     default: return undefined;
   }
 }
-// Display categories for presets the backend has already identified, not a numbering fallback.
-const presetSites: Readonly<Record<string, readonly [FcCategory, readonly string[]]>> = {
-  YTE: ['fcrn', ['M252Y', 'S254T', 'T256E']], LS: ['fcrn', ['M428L', 'N434S']],
-  LALA: ['effector', ['L234A', 'L235A']], LALAPG: ['effector', ['L234A', 'L235A', 'P329G']],
-  P329G: ['effector', ['P329G']], FALA: ['effector', ['F234A', 'L235A']],
-  N297A: ['effector', ['N297A']], N297G: ['effector', ['N297G']], N297Q: ['effector', ['N297Q']],
-  S228P: ['disulfide', ['S228P']], 'KIH-S354C': ['disulfide', ['S354C']], 'KIH-Y349C': ['disulfide', ['Y349C']],
-};
-
 function displayEu(segment: ChainSequenceSegment, evidence: BackendEuNumbering, precedingLength: number | null, terminal: boolean): ChainSequenceSegment {
   const { reference: accession, reference_version: version } = evidence;
   const sourceUrl = accession === 'Y14737' ? 'https://www.ebi.ac.uk/ena/browser/view/Y14737'
     : `https://www.uniprot.org/uniprotkb/${encodeURIComponent(accession)}/entry`;
   const owned = inspectSuppliedFcOwnership(segment.domain, segment.sequence!, evidence, terminal);
   const changes: FcResidueChange[] = [...segment.changes, ...owned];
-  for (const site of evidence.substitutions) {
-    const index = site.domain_position - 1;
-    if (changes.some(change => change.index === index)) continue;
-    const presetId = evidence.presets?.find(id => presetSites[id]?.[1].includes(site.name)) ?? null;
-    changes.push({ index, eu: site.eu, from: site.reference, to: site.observed, origin: 'observed',
-      presetId, category: presetId ? presetSites[presetId]![0] : 'other' });
+  function observed(eu: number, index: number, from: string, to: string, name: string): void {
+    if (changes.some(change => change.index === index && change.to === to)) return;
+    const presetId = evidence.presets?.find(id => fcPresetCategory(id, name)) ?? (name === 'K447del' ? name : null);
+    changes.push({ index, eu: evidence.coordinate_system ? null : eu, from, to, origin: 'observed', presetId,
+      category: (presetId && fcPresetCategory(presetId, name)) || 'other' });
   }
-  return { ...segment, changes, eu: { scheme: 'EU', reference: { accession, sourceUrl, ...(version ? { version } : {}) },
-    residues: evidence.residues.map(site => ({ eu: site.eu, domainPosition: site.domain_position,
-      chainPosition: precedingLength === null ? null : precedingLength + site.domain_position, reference: site.reference, observed: site.observed })),
-    unnumbered: evidence.unnumbered, evidence } };
+  for (const site of evidence.substitutions) observed(site.eu, site.domain_position - 1, site.reference, site.observed, site.name);
+  for (const site of evidence.deletions) {
+    if (site.name === 'K447del' && terminal) observed(site.eu, segment.sequence!.length, site.reference, '', site.name);
+  }
+  const constantImgt = new Map<number, string>();
+  const residues = evidence.residues.map(site => {
+    const position = `${site.eu}${site.insertion ?? ''}`;
+    if (!evidence.alternate_reference) {
+      const imgt = constantImgtPosition(accession, segment.domain.type, position);
+      if (imgt) constantImgt.set(site.domain_position, imgt);
+    }
+    return { ...(site.insertion ? {} : { eu: site.eu }), position, domainPosition: site.domain_position,
+      chainPosition: precedingLength === null ? null : precedingLength + site.domain_position, reference: site.reference, observed: site.observed };
+  });
+  return { ...segment, changes, constantImgt, eu: { scheme: 'EU', reference: { accession, sourceUrl, ...(version ? { version } : {}) },
+    ...(evidence.coordinate_system ? { coordinateSystem: evidence.coordinate_system } : {}), residues, unnumbered: evidence.unnumbered, evidence } };
+}
+
+function displayReferenceNumbering(segment: ChainSequenceSegment, ref: SequenceReference, chainOffset: number | null): ChainSequenceSegment {
+  if (segment.sequence === null) return segment;
+  if (segment.origin === 'framework') {
+    const maps = referenceVariableNumbering(ref.accession ?? '', ref.sequence, chainOffset).map(map => ({
+      ...map, residues: map.residues.map(site => ({ ...site, observed: segment.sequence![site.domainPosition - 1] ?? site.observed })),
+    }));
+    return maps.length ? { ...segment, variableNumbering: { maps, warnings: [] } } : segment;
+  }
+  if (segment.origin !== 'reference' || !ref.accession) return segment;
+  const rows = referenceConstantNumbering(ref.accession, segment.domain.type);
+  if (rows.length !== ref.sequence.length || rows.some((row, index) => row.reference !== ref.sequence[index])) return segment;
+  const added = segment.changes.some(change => change.junction && change.from === '') ? 1 : 0;
+  const constantImgt = new Map<number, string>();
+  const residues = rows.flatMap((row, index) => {
+    const domainPosition = index + 1 + added;
+    const observed = segment.sequence![domainPosition - 1];
+    if (!observed) return [];
+    constantImgt.set(domainPosition, row.imgt);
+    if (row.position === undefined) return [];
+    return [{ ...(row.eu === undefined ? {} : { eu: row.eu }), position: row.position, reference: row.reference,
+      domainPosition, observed, chainPosition: chainOffset === null ? null : chainOffset + domainPosition }];
+  });
+  return { ...segment, constantImgt, eu: { scheme: 'EU', reference: { accession: ref.accession, ...(ref.version ? { version: ref.version } : {}), sourceUrl: ref.sourceUrl },
+    ...(ref.accession === 'P0CG04' ? { coordinateSystem: 'Kabat' } : {}), residues, unnumbered: segment.sequence.length - residues.length } };
 }
 
 function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotationBinding | undefined,
@@ -160,7 +195,10 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       const base = { domain, domainIndex, regions: [], changes: [], mutationWarnings: [] };
       const provided = assigned.get(`${chainIndex}:${domainIndex}`);
       const terminal = domainIndex === chain.domains.length - 1;
-      if (provided) return { ...base, origin: 'aseq', sequence: provided, length: provided.length, source: `AbML ASEQ(${domain.id})` };
+      if (provided) {
+        const inspected = projectFrSequence(domain, provided, undefined, domain.id === undefined ? undefined : numbering?.get(domain.id));
+        return { ...base, ...inspected, origin: 'aseq', length: provided.length, source: `AbML ASEQ(${domain.id})` };
+      }
       const length = declaredLength(domain);
       const unknown = (source: string): ChainSequenceSegment => ({ ...base, origin: 'unknown', length, source, sequence: null });
       if (provided === null || domain.split !== undefined) return unknown('Ambiguous ASEQ or unresolved split boundaries');
@@ -168,7 +206,7 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       const ref = explicit ?? reference(domain, true);
       if (ref) {
         if (domain.commentGroups.flat().some(c => c.key === 'LENGTH') && length !== ref.sequence.length) return unknown('Declared LENGTH does not match reference');
-        const inspected = inspectFcSequence(domain, ref.sequence, false, terminal);
+        const inspected = ref.regions.length ? projectFrSequence(domain, ref.sequence, ref) : inspectFcSequence(domain, ref.sequence, false, terminal);
         return { ...base, ...ref, ...inspected, source: explicit ? ref.source : `Default example · ${ref.source}`, sequence: inspected.mutationWarnings.length ? null : inspected.sequence, length: inspected.sequence.length, origin: ref.regions.length ? 'framework' : 'reference' };
       }
       if (domain.type === 'VL' || domain.type === 'CL') return unknown('Missing or unsupported human light chain type');
@@ -187,7 +225,9 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       const { id, split } = resolved.domain;
       const partStart = split === undefined ? 0 : segments.reduce((total, part) => part.domain.id === id
         && part.domain.split !== undefined && part.domain.split < split ? total + (part.length ?? 0) : total, 0);
-      const annotated = displayNumbering(resolved, id === undefined ? undefined : numbering?.get(id), length, partStart, index === segments.length - 1);
+      const ref = resolved.origin === 'reference' || resolved.origin === 'framework' ? reference(resolved.domain, true) : undefined;
+      const annotated = ref ? displayReferenceNumbering(resolved, ref, length)
+        : displayNumbering(resolved, id === undefined ? undefined : numbering?.get(id), length, partStart, index === segments.length - 1);
       length = length === null || resolved.length === null ? null : length + resolved.length;
       return annotated;
     });

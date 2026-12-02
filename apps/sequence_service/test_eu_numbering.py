@@ -59,6 +59,51 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(eu['residues'][-1]['chain_position'], len(sequence) - 2)
         self.assertEqual(eu['substitutions'], [])
         self.assertEqual(eu['presets'], [])
+        self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG1]'), 1)
+
+    def test_light_metadata_requires_unambiguous_high_confidence_type(self) -> None:
+        sequence = 'ACDEFGHIKLMNPQRSTVWY' * 5
+        variable = Hit('VL', 0, len(sequence), 100, 1e-30, 'human_K', 1)
+        lambda_hit = replace(variable, profile='human_L', score=96)
+        for hits, expected in (([variable], 'kappa'), ([lambda_hit], 'lambda'),
+                               ([variable, lambda_hit], None), ([replace(variable, evalue=1e-5)], None)):
+            with self.subTest(hits=hits):
+                result, = annotate([Chain('m', 'test', sequence)], [hits])
+                self.assertEqual(result['abml'].count('@MultiAb:lightType='), int(expected is not None))
+                if expected:
+                    self.assertIn(f'[NOTE:@MultiAb:lightType={expected}]', result['abml'])
+
+    def test_cl_reference_positions_keep_kappa_eu_and_label_lambda_kabat(self) -> None:
+        for accession, length, first, end, system in (
+            ('P01834', 107, 108, 214, 'EU'), ('P0CG04', 106, 107, 215, 'Kabat'),
+        ):
+            with self.subTest(accession=accession):
+                reference = ('ACDEFGHIKLMNPQRSTVWY' * 6)[:length]
+                profile = f'{accession}_CL'
+                hit = Hit('CL', 0, length, 100, 1e-30, profile, 1, model_span=(0, length))
+                result, = annotate([Chain('m', 'test', reference)], [[hit]], {profile: reference})
+                record, = result['domain_annotations']
+                eu = record['eu']
+                self.assertEqual(eu.get('coordinate_system', 'EU'), system)
+                self.assertEqual((eu['residues'][0]['domain_position'], eu['residues'][0]['eu']), (1, first))
+                self.assertEqual(eu['residues'][-1]['eu'], end)
+                self.assertEqual(eu['unnumbered'], 0)
+                if system == 'Kabat':
+                    self.assertEqual(eu['residues'][0]['insertion'], 'A')
+                    self.assertFalse({169, 201, 202} & {site['eu'] for site in eu['residues']})
+
+    def test_lambda_107a_preserves_insertion_in_substitution_and_ignores_ambiguous_residue(self) -> None:
+        reference = 'G' + ('ACDEFGHIKLMNPQRSTVWY' * 6)[:105]
+        profile = 'P0CG04_CL'
+        hit = Hit('CL', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+        for observed, names in (('W', ['G107AW']), ('X', [])):
+            with self.subTest(observed=observed):
+                result, = annotate([Chain('m', 'test', observed + reference[1:])], [[hit]], {profile: reference})
+                record, = result['domain_annotations']
+                eu = record['eu']
+                self.assertEqual(eu['residues'][0], dict(domain_position=1, chain_position=1, eu=107,
+                                                         insertion='A', observed=observed, reference='G'))
+                self.assertEqual([site['name'] for site in eu['substitutions']], names)
 
     def test_all_supported_presets_require_complete_reference_relative_signatures(self):
         for kind, rules in PRESET_RULES.items():
@@ -138,21 +183,48 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(eu['presets'], ['KIH-knob'])
         self.assertEqual({item['name'] for item in eu['substitutions']}, {'H435R', 'Y436F', 'T366W', 'S354C', 'Y349C'})
         self.assertIn('CH3>(1)', result['abml'])
+        self.assertNotIn('@MultiAb:subclass=', result['abml'])
         self.assertIn('EU reference ambiguous', ' '.join(result['pending']))
 
-    def test_igg4_hinge_substitution_uses_eu_numbering(self):
+    def test_igg4_hinge_substitution_uses_eu_numbering(self) -> None:
         constant = ('ACDEFGHIKLMNPQRSTVWY' * 6)[:109]
-        sequence = 'ACDEESKYGPPCPPCPA' + constant
         model = 'P01861_CH2'
-        hits = [Hit('CH1', 0, 4, 50, 1e-20, 'left', 1),
-                Hit('CH2', 17, len(sequence), 50, 1e-20, model, 1, model_span=(0, 109))]
-        result, = annotate([Chain('m', 'test', sequence)], [hits], {model: constant})
-        hinge = result['chains'][0]['domains'][1]
-        self.assertEqual(hinge['type'], 'H')
-        self.assertEqual([item['name'] for item in hinge['eu']['substitutions']], ['S228P'])
-        self.assertEqual(hinge['eu']['presets'], ['S228P'])
-        self.assertIn('[MOD:STABILIZATION, NOTE:S228P;', result['abml'])
-        self.assertEqual(hinge['eu']['substitutions'][0]['chain_position'], 14)
+        for observed in ('S', 'P'):
+            with self.subTest(observed=observed):
+                sequence = f'ACDEESKYGPPCP{observed}CPA' + constant
+                hits = [Hit('CH1', 0, 4, 50, 1e-20, 'P01861_CH1', 1, model_span=(0, 4)),
+                        Hit('CH2', 17, len(sequence), 50, 1e-20, model, 1, model_span=(0, 109))]
+                result, = annotate([Chain('m', 'test', sequence)], [hits], {'P01861_CH1': 'ACDE', model: constant})
+                self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG4]'), 3)
+                record = next(record for record in result['domain_annotations'] if record['domain_type'] == 'H')
+                eu = record['eu']
+                anchor = next(site for site in eu['residues'] if site['eu'] == 228)
+                self.assertEqual(anchor, dict(domain_position=10, chain_position=14, eu=228, reference='S', observed=observed))
+                expected = ['S228P'] if observed == 'P' else []
+                self.assertEqual([item['name'] for item in eu['substitutions']], expected)
+                self.assertEqual(eu['presets'], expected)
+                self.assertEqual('[MOD:STABILIZATION, NOTE:S228P;' in result['abml'], bool(expected))
+
+    def test_igg4_hinge_keeps_eu_when_a_different_ch2_profile_supplies_the_start(self) -> None:
+        sequence = 'ACDEESKYGPPCPPCPAPEFLGGPS'
+        ch1 = Hit('CH1', 0, 4, 100, 1e-20, 'P01857_CH1', 1)
+        selected = Hit('CH2', 20, len(sequence), 100, 1e-20, 'P01861_CH2', 1, model_span=(3, 8))
+        alternate = replace(selected, start=17, score=97, profile='P01857_CH2', model_span=(0, 8))
+        result, = annotate([Chain('m', 'test', sequence)], [[ch1, selected, alternate]], {selected.profile: 'PEFLGGPS'})
+        _, hinge, ch2 = result['chains'][0]['domains']
+        self.assertEqual((hinge['type'], hinge['end'], ch2['start']), ('H', 17, 18))
+        self.assertEqual(hinge['eu']['substitutions'], [dict(chain_position=14, eu=228, reference='S', observed='P', name='S228P')])
+
+    def test_terminal_igg4_hinge_retains_eu_228_when_present(self) -> None:
+        ch1 = Hit('CH1', 0, 4, 100, 1e-20, 'P01861_CH1', 1, model_span=(0, 4))
+        for sequence, expected in (('ACDEESKYGPPCP', None), ('ACDEESKYGPPCPP', 'P')):
+            with self.subTest(sequence=sequence):
+                result, = annotate([Chain('m', 'test', sequence)], [[ch1]], {ch1.profile: 'ACDE'})
+                _, hinge = result['domain_annotations']
+                eu = hinge['eu']
+                positions = {site['eu']: site['observed'] for site in eu['residues']}
+                self.assertEqual(positions.get(228), expected)
+                self.assertEqual(eu['dependencies'], [dict(domain_id=1, aseq_sha256=hashlib.sha256(b'ACDE').hexdigest())])
 
     def test_numbering_uses_supported_hinge_offset(self):
         hinge = 'EPKSCDKTHTCPPCPA'
@@ -218,6 +290,8 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual('[NOTE:@MultiAb:subclass=IgG1 REM]' in result['abml'], expected)
                 self.assertEqual([site['name'] for site in eu['substitutions']], substitutions)
                 if expected:
+                    self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG1 REM]'), len(domains))
+                    self.assertNotIn('[NOTE:@MultiAb:subclass=IgG1]', result['abml'])
                     self.assertTrue(all(domain['eu']['reference'] == 'Y14737' for domain in domains))
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')
                     self.assertEqual(eu['residues'][14], dict(chain_position=end + 15, eu=356, reference='E', observed='E'))

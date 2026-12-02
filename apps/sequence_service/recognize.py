@@ -471,9 +471,15 @@ def fusion_hinge_parts(prefix: str, hits: list[Hit]) -> list[tuple[str, tuple[st
                     continue
                 for offset in range(min(core, len(reference) - 10) + 1):
                     size = len(reference) - offset
-                    if prefix.endswith(reference[offset:]):
+                    suffix = reference[offset:]
+                    # S228P is the supported IgG4 hinge variant; do not relax
+                    # the fusion boundary search to generic approximate matches.
+                    if prefix.endswith(suffix) or (accession == 'P01861' and prefix.endswith(suffix.replace('CPSCP', 'CPPCP'))):
+                        hinge = ('H', (accession, reference, offset, 0), size)
                         if len(prefix) > size:
-                            return [('X', None, len(prefix) - size), ('H', (accession, reference, offset, 0), size)]
+                            return [('X', None, len(prefix) - size), hinge]
+                        if accession == 'P01861' and offset == 0:
+                            return [hinge]
                         break
     return [('X', None, len(prefix))]
 
@@ -779,7 +785,56 @@ def rem_token(token: tuple[str, int, str], ids: set[int], ch3_annotations: dict[
         eu['presets'].clear()
         flags, comments = preset_comments('CH3', eu)
         prefix = 'CH3' + flags
-    return prefix, domain_id, comments + '[NOTE:@MultiAb:subclass=IgG1 REM]'
+    return prefix, domain_id, comments
+
+
+HEAVY_SUBCLASSES = {'P01857': 'IgG1', 'Y14737': 'IgG1 REM', 'P01861': 'IgG4'}
+LIGHT_PROFILES = {'human_K': 'kappa', 'human_L': 'lambda', 'P01834_CL': 'kappa',
+                  'P0CG04_CL': 'lambda', 'P0DOY2_CL': 'lambda'}
+
+
+def _recognized_light_type(hit: Hit | ReferenceSplitPart, raw_hits: list[Hit]) -> str | None:
+    light_type = LIGHT_PROFILES.get(hit.profile)
+    if hit.kind not in {'VL', 'CL'} or not light_type or not hit.high_confidence:
+        return None
+    for candidate in raw_hits:
+        competing_type = LIGHT_PROFILES.get(candidate.profile)
+        if (candidate.kind == hit.kind and competing_type and competing_type != light_type
+                and candidate.high_confidence and not candidate.split_only and hit.score - candidate.score <= 6
+                and 5 * (min(hit.end, candidate.end) - max(hit.start, candidate.start)) >= 4 * (hit.end - hit.start)):
+            return None
+    return light_type
+
+
+def _reference_metadata(molecule: dict, light_types: dict[int, str]) -> dict[int, str]:
+    notes = {domain_id: f'[NOTE:@MultiAb:lightType={value}]' for domain_id, value in light_types.items()}
+    for record in molecule['domain_annotations']:
+        eu = record.get('eu')
+        if not eu or eu.get('alternate_reference'):
+            continue
+        domain_id = record['domain_id']
+        if record['domain_type'] == 'CL':
+            light_type = LIGHT_PROFILES.get(eu['profile'])
+            if light_type:
+                notes[domain_id] = f'[NOTE:@MultiAb:lightType={light_type}]'
+        else:
+            subclass = HEAVY_SUBCLASSES.get(eu['reference'])
+            if subclass:
+                notes[domain_id] = f'[NOTE:@MultiAb:subclass={subclass}]'
+    return notes
+
+
+def _usable_hinge_reference(accession: str, left: Hit | ReferenceSplitPart | None,
+                            right: Hit | ReferenceSplitPart | None, references: dict[str, str]) -> bool:
+    if right is None:
+        # A recognized terminal IgG4 hinge fragment can be anchored by CH1 alone.
+        return (accession == 'P01861' and left is not None and left.high_confidence
+                and left.profile == 'P01861_CH1' and left.profile in references)
+    if right.kind != 'CH2' or not right.high_confidence or f'{accession}_CH2' not in references:
+        return False
+    # In the alternate-start path the complete CH2 can be from a different
+    # subclass. The recognized IgG4 hinge motif still determines its own EU sites.
+    return accession == 'P01861' or right.profile == f'{accession}_CH2'
 
 
 def _annotate_hit_eu(chain: Chain, hit: Hit | ReferenceSplitPart, previous: Hit | ReferenceSplitPart | None,
@@ -801,9 +856,10 @@ def _annotate_hit_eu(chain: Chain, hit: Hit | ReferenceSplitPart, previous: Hit 
 
 
 def _hinge_context(domain_id: int, previous: Hit | ReferenceSplitPart | None,
-                   next_hit: Hit | ReferenceSplitPart, hits: list[Hit | ReferenceSplitPart]) -> tuple[int, list[Hit | ReferenceSplitPart]]:
+                   next_hit: Hit | ReferenceSplitPart | None, hits: list[Hit | ReferenceSplitPart]) -> tuple[int, list[Hit | ReferenceSplitPart]]:
     # A fusion hinge at the start of the chain needs an abutting CH2/CH3.
-    return domain_id, [previous, next_hit] if previous else [next_hit, *hits[1:2]]
+    anchors = [previous, next_hit] if previous else hits[:2]
+    return domain_id, [anchor for anchor in anchors if anchor is not None]
 
 
 def _publish_domain_annotations(molecule: dict, physical_sequences: dict[str, str], final_sequences: dict[int, str],
@@ -827,6 +883,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         pending = ['Stoichiometry is not inferred; each input record represents one chain.']
         next_id = 1
         variable_sequences = {}
+        light_types: dict[int, str] = {}
         constructs, annotated = [], []
         records: dict[int, str] = {}
         eu_evidence = EuProvenance()
@@ -917,7 +974,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     elif kind == 'H':
                         pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{stop}.')
                         accession, reference, reference_offset, query_offset = hinge_reference
-                        if hit is not None and (alternate_ch2 or hit).profile == f'{accession}_CH2' and (alternate_ch2 or hit).profile in eu_references:
+                        if _usable_hinge_reference(accession, previous, alternate_ch2 or hit, eu_references):
                             eu = annotate_hinge_eu(seq, position + 1, accession, reference, reference_offset, query_offset)
                             if eu:
                                 region['eu'] = eu
@@ -942,6 +999,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     domain_id = split_id if split_index else next_id
                     if hit.kind in VARIABLE:
                         variable_sequences[domain_id] = (hit.kind, split_sequence if split_index else seq)
+                    if not split_index and (light_type := _recognized_light_type(hit, raw_hits)):
+                        light_types[domain_id] = light_type
                     domain = _hit_region(hit, domain_id, start, end)
                     flags, comments = _annotate_hit_eu(chain, hit, previous, domain, raw_hits, eu_references, eu_evidence,
                                                        hit_ids, range(gap_start_id, next_id))
@@ -1029,11 +1088,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         disulfides = resolve_disulfides(sequences, regions, final_sequences, partners, variable_pairs, pending)
         labels = specificity_labels(variable_sequences, variable_pairs, partners)
         references = _bond_references(partners, disulfides)
-        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
-                                f'{_reference_length(comments, replacements.get(domain_id))}'
-                                for prefix, domain_id, comments in tokens if domain_id not in dropped) for tokens in constructs)
-        records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in final_sequences.items())
-        annotated_molecule = dict(id=molecule, abml=abml + '\n' + records_text, chains=annotated, pending=pending,
+        annotated_molecule = dict(id=molecule, chains=annotated, pending=pending,
                                   fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
                                   common_light_pair_candidates=common_light_pairs,
                                   specificity_note='Labels group matching variable sequences or paired arms. A shared light chain has no arm label. Antigen specificity is unconfirmed.')
@@ -1042,6 +1097,12 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             if disulfides:
                 annotated_molecule['structure_annotations']['disulfides'] = disulfides
         _publish_domain_annotations(annotated_molecule, sequences, final_sequences, eu_evidence, eu_references, trace)
+        notes = _reference_metadata(annotated_molecule, light_types)
+        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
+                                f'{_reference_length(comments, replacements.get(domain_id))}{notes.get(domain_id, "")}'
+                                for prefix, domain_id, comments in tokens if domain_id not in dropped) for tokens in constructs)
+        records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in final_sequences.items())
+        annotated_molecule['abml'] = abml + '\n' + records_text
         response.append(annotated_molecule)
     return response
 

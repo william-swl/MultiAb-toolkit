@@ -850,10 +850,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .fc-mutation-group[open] > summary { margin-bottom: 10px; }
 .fc-mutation-group > .preset-list + fieldset, .fc-mutation-group > fieldset + .preset-list,
 .fc-mutation-group > .hint + .preset-list { margin-top: 10px; }
-.preset .fc-partial {
-  width: max-content; padding: 1px 6px; border-radius: 5px;
+.fc-group-slot { display: grid; gap: 8px; }
+.preset .fc-partial, .preset .fc-badge, .applied-mutations .fc-badge {
+  width: max-content; padding: 1px 6px; border-radius: 5px; font-weight: 650;
   color: var(--ink); background: color-mix(in srgb, var(--accent) 15%, var(--surface));
 }
+.preset .fc-badge[data-warning] { color: var(--warning); background: var(--warning-soft); }
+.preset .fc-restriction { color: var(--warning); }
+.fc-mutation-group > .cs-junction { margin-block: 10px; }
 .applied-mutations ul, .fc-arm-list { display: grid; gap: 6px; }
 .applied-mutations li, .fc-arm-list li {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;

@@ -42,17 +42,22 @@
 - 验证命令：`test`。逐链组装测试检查 IgG1 与 IgG4 分泌型参考序列的校验和、FR/CDR 边界、交叉链顺序和拆分域。
 - 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。各链先列总长度及全长序列，再按 N→C 列出每个域的链内残基范围、来源及配色。PDF 大纲可跳转到 Format、各条链、全长序列、域明细和每个域，序列说明和工程提示各有章节。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
 - 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器下载 FASTA 和 PDF，核对全长序列、分页、图中的虚线和书签坐标。macOS 使用 Swift PDFKit 读取 PDF 文本，Linux 使用 `pdftotext`。
-- 结构图通过特异性色相及 VH/VL 深浅识别可变域。序列面板、Help 和序列 PDF 使用相同的四类残基含义，PDF 保留 K447del 的删除标注。
+- 结构图通过特异性色相及 VH/VL 深浅识别可变域。只读序列面板、Help 和序列 PDF 与 Modification 共用六类残基配色。CrossMab 是结构操作，不计入残基配色。PDF 保留 K447del 的删除标注，界面在相邻残基的悬停详情中显示整项删除。
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。选择 **Reference subclass** 后可进行序列级编辑，电荷对注解可直接添加。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied Fc mutations** 提供单域移除、成对移除和不对称预设对调。**CrossMab** 可交换或还原已识别的 Fab 臂。
-- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。E03 运行 `node scripts/verify-crossmab-browser.mjs` 和 `node scripts/verify-chain-downloads.mjs`，配置见本页 CrossMab 与逐链序列下载。
+- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。序列级预设按亚型限制，电荷对注解可直接添加。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖 FR 突变与提议键的原子撤销；布局与逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮和 AbML 随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
+
+## Editor FR 二硫键预设
+
+- 入口：**Editor → Modification → FR**。对互相配对且不与其他域竞争的 VH–VL 使用 `VH (H44C)-VL (L100C)`。选中任一端可在 **Applied mutations** 移除单侧或成对移除。导入序列需要当前 ASEQ 与后端精确 Kabat 坐标匹配。
+- 验证命令：`fc-workflow`、`test`。测试核对序列与提议二硫键一起提交和撤销；既有的人工或参考键不由预设移除。
 
 ## 后端 EU、Kabat 和 IMGT 编号
 
-- 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。**Editor → Sequences** 显示后端提供的坐标及来源。选中有 ASEQ 的域后，可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
+- 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。ASEQ 变化后，该域及依赖它的映射显示过期。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、项目 SVG 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
@@ -65,11 +70,11 @@
 
 - 入口：**Editor → Sequences → Engineering review**，以及序列 PDF、带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
 - 验证命令：`engineering-review`。浏览器运行 `scripts/verify-chain-downloads.mjs` 和 `scripts/verify-batch-browser.mjs`，检查面板、FASTA 和下载报告。
-- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链及已声明的 VH 家族解读。Protein L 使用可变域声明。显式选择的 dsFv 只核查成对的精确 Kabat 位点，不改残基、不添加连线。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
+- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链及已声明的 VH 家族解读。Protein L 使用可变域声明。已有的 dsFv 审查注释仍只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
 
 ## 可变域与恒定域交界编辑
 
-- 入口：在 **Editor → Sequences** 选中接壤的 VH/VL 或 CH1/CL。选择替换恒定域首残基，或在它之前插入一个残基。可重置，也可撤销。两种操作均保持结构域数量。
+- 入口：选中接壤的 VH/VL 或 CH1/CL，在 **Editor → Modification → Others** 操作。选择替换恒定域首残基，或在它之前插入一个残基。可重置，也可撤销。两种操作均保持结构域数量。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`。浏览器脚本 `scripts/verify-editor-browser.mjs` 覆盖带来源注释的交叉臂、残基坐标和 SVG 重开。
 - 导入：识别服务需要可变域和恒定域两侧的参考证据才会给出 S 插入或替换的观察记录。原始 ASEQ 保留观察到的残基。序列 PDF 显示相应位置及来源。
 

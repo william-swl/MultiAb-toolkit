@@ -1,10 +1,17 @@
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
+import { MUTATION_CATEGORIES } from '@multiab/core';
 import { addPdfOutline } from './pdf-outline';
 import type { PdfBookmark } from './pdf-outline';
 
 /** Runs remain selectable text, including residues drawn in different colors. */
-export interface SequenceTextRun { readonly text: string; readonly color?: string; readonly bold?: boolean }
+type MutationCategoryId = (typeof MUTATION_CATEGORIES)[number]['id'];
+const mutationColors = new Map(MUTATION_CATEGORIES.map(({ id, light }) => [id, light]));
+export interface SequenceTextRun {
+  readonly text: string;
+  readonly color?: string;
+  readonly category?: MutationCategoryId;
+}
 export interface PdfSequenceDomain {
   readonly name: string;
   readonly range: string;
@@ -24,7 +31,6 @@ interface SequenceReport {
   readonly formatCaption: string;
   readonly chains: readonly PdfSequenceChain[];
   readonly legend: readonly string[];
-  readonly swatches: readonly SequenceTextRun[];
   readonly review: readonly string[];
 }
 
@@ -81,7 +87,8 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
       for (let i = 0; i < run.text.length;) {
         if (column === 0) space(lineHeight);
         const count = Math.min(columns - column, run.text.length - i);
-        doc.setFont('courier', run.bold ? 'bold' : 'normal').setFontSize(size).setTextColor(run.color ?? ink)
+        const color = run.category ? mutationColors.get(run.category) : run.color;
+        doc.setFont('courier', run.category ? 'bold' : 'normal').setFontSize(size).setTextColor(color ?? ink)
           .text(run.text.slice(i, i + count), margin + cellWidth * column, y, { baseline: 'top' });
         i += count;
         column += count;
@@ -157,21 +164,20 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   bookmark(context);
   paragraph(context, 15, true);
   for (const note of report.legend) paragraph(note);
-  if (report.swatches.length) {
-    y += 6;
-    space(15);
-    let x = margin;
-    for (const swatch of report.swatches) {
-      doc.setFont('helvetica', 'normal').setFontSize(9);
-      const slot = doc.getTextWidth(swatch.text) + 25;
-      if (x + slot > right) { x = margin; y += 15; space(15); }
-      doc.setFillColor(swatch.color ?? ink).rect(x, y + 1, 7, 7, 'F');
-      doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
-      doc.text(swatch.text, x + 11, y, { baseline: 'top' });
-      x += slot;
-    }
-    y += 15;
+  y += 6;
+  space(30);
+  paragraph('Residue colors', 9, true);
+  let x = margin;
+  for (const { label, light } of MUTATION_CATEGORIES) {
+    doc.setFont('helvetica', 'normal').setFontSize(9);
+    const slot = doc.getTextWidth(label) + 25;
+    if (x + slot > right) { x = margin; y += 15; space(15); }
+    doc.setFillColor(light).rect(x, y + 1, 7, 7, 'F');
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
+    doc.text(label, x + 11, y, { baseline: 'top' });
+    x += slot;
   }
+  y += 15;
   if (report.review.length) {
     context = '';
     space(54);

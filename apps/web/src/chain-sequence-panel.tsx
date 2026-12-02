@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { assembleChains, bindDomainAnnotations, crossMabDetails, hasDsFvReview, HUMAN_SUBCLASSES, canEditJunction, getJunctionEdit, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, groupChainSequences, getDomainLightType, getDomainSubclass, formatEngineeringReview, reviewAntibodyEngineering } from '@multiab/core';
-import type { AbmlMolecule, ChainSequenceGroup, DomainAnnotation, DomainAnnotationBinding, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
+import { assembleChains, bindDomainAnnotations, crossMabDetails, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, formatEngineeringReview, FR_PRESET_NAME, getDomainLightType, groupChainSequences, MUTATION_CATEGORIES, reviewAntibodyEngineering, variableRegionsForScheme } from '@multiab/core';
+import type { AbmlMolecule, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment, DomainAnnotation, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
+import type { SequenceTextRun } from './chain-sequence-pdf';
 import { downloadBlob } from './export';
 import { euHeading, euLabels, numberingHeading, numberingLabels } from './variable-numbering-controls';
 import './chain-sequence-panel.css';
 
-type Segment = ReturnType<typeof assembleChains>[number]['segments'][number];
-type Chain = ReturnType<typeof assembleChains>[number];
-type JunctionValue = { kind: 'insert' | 'substitute'; residue: string };
 export type ChainView = 'all' | 'unique';
 export interface ChainSequencePanelProps {
   view: ChainView;
@@ -15,36 +14,25 @@ export interface ChainSequencePanelProps {
   molecule: AbmlMolecule;
   annotations?: StructureAnnotations | undefined;
   domainAnnotations?: readonly DomainAnnotation[] | undefined;
-  refreshingDomain?: number | undefined;
   selected?: { chain: number; index: number } | undefined;
   getFormatSvg: () => string;
   onSelect: (chain: number, index: number) => void;
-  onReplaceVariable: (chain: number, index: number, aseq: string) => void;
-  onRefreshNumbering: (chain: number, index: number) => void;
-  onDsFvReview: (chain: number, index: number, enabled: boolean) => void;
-  onJunctionEdit: (chain: number, constantIndex: number, edit: JunctionValue | null) => void;
-  onSubclass: (chain: number, subclass: HumanSubclass | null) => void;
-  onLightType: (chain: number, index: number, type: HumanLightType | null) => void;
   disabled?: boolean;
 }
 const originName = { aseq: 'Supplied ASEQ', reference: 'Reference template', framework: 'Framework template', unknown: 'Unknown sequence' };
 const legend = [
   'ASEQ: supplied residues. Reference and framework templates are not molecule-specific evidence.',
-  'FR: framework region. CDR (amber): complementarity-determining region. X: unknown residue, not a predicted amino acid.',
+  'FR (neutral): framework region. CDR (amber): complementarity-determining region. X: unknown residue, not a predicted amino acid.',
 ];
-const palette = {
-  disulfide: { name: 'Disulfide', light: '#184F95', dark: '#3987E5' },
-  fcrn: { name: 'FcRn', light: '#B54A20', dark: '#D95926' },
-  effector: { name: 'Effector function', light: '#6250D6', dark: '#9085E9' },
-  other: { name: 'Other residue edit', light: '#008300', dark: '#25AF38' },
-} as const;
-const deltaKey = 'Only changed residues are highlighted. EU numbers refer to the constant-region reference, not the chain position. Junction edits instead use the physical chain position when known.';
-const ink = (p: (typeof palette)[keyof typeof palette]) => `light-dark(${p.light}, ${p.dark})`;
+const deltaKey = 'Bold, underlined residues are changed. Numbering labels describe the reference scheme, not the physical position. Deletions can be inspected on the nearest residue.';
+const categories = new Map(MUTATION_CATEGORIES.map(category => [category.id, category]));
+const ink = (p: (typeof MUTATION_CATEGORIES)[number]) => `light-dark(${p.light}, ${p.dark})`;
 export function SequenceColorHelp() {
-  return <div className="cs-color-help"><strong>Residue colors</strong><ul>{Object.entries(palette).map(([key,p]) =>
-    <li key={key}><i aria-hidden="true" style={{ backgroundColor: ink(p) }} />{p.name}</li>)}</ul><p>{deltaKey}</p></div>;
+  return <div className="cs-color-help"><strong>Residue colors</strong><ul>{MUTATION_CATEGORIES.map(category =>
+    <li key={category.id}><i aria-hidden="true" style={{ backgroundColor: ink(category) }} />{category.label}</li>)}</ul><p>{deltaKey}</p></div>;
 }
 const variable = (s: Segment) => ['VH', 'VL', 'VHH'].includes(s.domain.type);
+const constant = (s: Segment) => ['CH1', 'H', 'CH2', 'CH3', 'CL'].includes(s.domain.type);
 const domainName = (s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : ` part ${s.domain.split}`}`;
 const chainSource = (isTemplate: boolean): string => isTemplate ? 'Template assembly' : 'Supplied sequence';
 function groupMembers(group: ChainSequenceGroup): string {
@@ -55,86 +43,158 @@ function groupHeading(group: ChainSequenceGroup, index: number): string {
   return `${sequence ? `Unique ${index + 1}` : 'Unresolved'} / ${groupMembers(group)} / ${length === null ? 'Length unknown' : `${length} aa`} / ${chainSource(group.isTemplate)}`;
 }
 type Change = Segment['changes'][number];
+function changeSignature(change: Change, segment: Segment): string | null {
+  if (change.eu === null) return null;
+  const position = segment.eu?.residues.find(site => site.eu === change.eu)?.position ?? change.eu;
+  return `${change.from}${position}${change.to || 'del'}`;
+}
 function changeLabel(c: Change, chain: Chain, segment: Segment) {
   const position = chain.segments.slice(0, segment.domainIndex).reduce<number | null>((n, s) => n === null || s.length === null ? null : n + s.length, c.index + 1);
-  if (c.eu !== null) {
-    const signature = `${c.from}${c.eu}${c.to || 'del'}`;
+  const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
+  const signature = changeSignature(c, segment);
+  if (signature) {
+    const scheme = segment.eu?.coordinateSystem ?? 'EU';
     const reference = segment.eu?.reference;
-    const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
-    return `${signature} (EU; ${palette[c.category].name}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''}; ${domainName(segment)}; ${location}${reference ? `; ${reference.accession}${reference.version ? ` ${reference.version}` : ''}` : ''})`;
+    return `${signature} (${scheme}; ${categories.get(c.category)?.label}; ${c.origin}${c.presetId && c.presetId !== signature ? `; ${c.presetId}` : ''}; ${domainName(segment)}; ${location}${reference ? `; ${reference.accession}${reference.version ? ` ${reference.version}` : ''}` : ''})`;
   }
   const event = !c.to ? `deletion of ${c.from}` : c.from ? `substitution ${c.from} to ${c.to}` : `insertion of ${c.to}`;
-  const location = !c.to ? 'residue deleted' : position === null ? 'chain position unresolved' : `chain position ${position}`;
   return `${c.junction ? 'Junction' : 'Domain'} ${event} (${domainName(segment)} residue ${c.index + 1}; ${location}; ${c.origin}${c.presetId ? `; ${c.presetId}` : ''})`;
 }
-/** Merge domain-local annotation boundaries without making a DOM node per residue. */
-function pieces(s: Segment) {
-  const seq = s.sequence ?? '';
-  type Run = { text: string; change?: Change };
-  const groups: { name: string; runs: Run[] }[] = [];
-  const changes = s.changes.filter(change => change.to).sort((a,b) => a.index - b.index);
-  function group(name: string, start: number, end: number) {
-    const runs: Run[] = []; let pos = start;
-    for (const c of changes) {
-      if (c.index < pos || c.index >= end) continue;
-      if (c.index > pos) runs.push({ text: seq.slice(pos, c.index) });
-      runs.push({ text: seq[c.index]!, change: c }); pos = c.index + 1;
+const schemes = ['IMGT', 'Kabat'] as const;
+type Regions = ReturnType<typeof variableRegionsForScheme>;
+
+function projectResidues(chain: Chain, scheme: VariableNumberingScheme) {
+  let chainOffset: number | null = 0;
+  return chain.segments.map(segment => {
+    const { id, split } = segment.domain;
+    const partOffset = split === undefined ? 0 : chain.segments.reduce((offset, part) =>
+      part.domain.id === id && part.domain.split !== undefined && part.domain.split < split ? offset + (part.length ?? 0) : offset, 0);
+    const maps = new Map(segment.variableNumbering?.maps.map(map => [map.scheme, map]));
+    const selectedMap = maps.get(scheme);
+    // Numbering describes the full domain even when AbML splits it into physical parts.
+    const localMap: VariableNumbering | undefined = selectedMap && (partOffset ? { ...selectedMap,
+      residues: selectedMap.residues.map(site => ({ ...site, domainPosition: site.domainPosition - partOffset })),
+    } : selectedMap);
+    const length = segment.sequence?.length ?? 0;
+    const regions: Regions = localMap ? variableRegionsForScheme(segment.domain.type, length, localMap) : [];
+    const changes = new Map<number, Change[]>();
+    for (const change of segment.changes) {
+      // A deletion has no glyph. Inspect it on the next surviving residue, or the last one for K447del.
+      const index = change.to ? change.index : Math.min(change.index, length - 1);
+      const entries = changes.get(index);
+      if (entries) entries.push(change);
+      else changes.set(index, [change]);
     }
-    if (pos < end) runs.push({ text: seq.slice(pos,end) });
-    groups.push({ name, runs });
-  }
-  let start = 0;
-  for (const r of s.regions) {
-    if (r.start > start) group('', start, r.start);
-    group(r.name, r.start, r.end); start = r.end;
-  }
-  if (start < seq.length) group('', start, seq.length);
-  return groups;
+    const projection = { chainOffset, partOffset, maps, regions, changes };
+    chainOffset = chainOffset === null || segment.length === null ? null : chainOffset + segment.length;
+    return projection;
+  });
 }
-function commonChoice<T extends string>(choices: (T | null)[]): T | '' | 'mixed' {
-  return choices.every(v => v === choices[0]) ? (choices[0] ?? '') : 'mixed';
-}
-function Replacement({ segment, disabled, save }: { segment: Segment; disabled: boolean; save: (s: string) => void }) {
-  const initial = segment.origin === 'aseq' ? segment.sequence ?? '' : '';
-  const [text, setText] = useState(initial);
-  const clean = text.replace(/\s/g, '').toUpperCase();
-  const invalid = /[^ACDEFGHIKLMNPQRSTVWYX]/.test(clean);
-  return <form className="cs-replacement" onSubmit={e => { e.preventDefault(); if (!disabled && clean && !invalid && clean !== initial) save(clean); }}>
-    <label>Replacement variable ASEQ<textarea rows={2} value={text} spellCheck={false} disabled={disabled}
-      placeholder="Enter amino acid letters" aria-invalid={invalid} onChange={e => setText(e.target.value)} /></label>
-    {invalid && <span role="alert">Use the 20 standard amino acid letters or X, without a FASTA header.</span>}
-    <button type="submit" disabled={disabled || !clean || invalid || clean === initial}>Apply ASEQ</button>
-  </form>;
+type Projection = ReturnType<typeof projectResidues>[number];
+
+const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: { chain: number; segment: Segment; projection: Projection }) {
+  // A LENGTH-only placeholder can contain up to a million Xs and has no individual annotation.
+  if (segment.origin === 'unknown') return segment.sequence;
+  return (segment.sequence ?? '').split('').map((residue, index) => {
+    const region = projection.regions[index];
+    const change = projection.changes.get(index)?.find(change => change.to);
+    const category = change && categories.get(change.category);
+    return <span key={index} className={category ? 'cs-residue cs-residue-change' : 'cs-residue'}
+      data-chain={chain} data-domain={segment.domainIndex} data-residue={index} data-region={region ?? undefined}
+      data-category={category?.id} data-preset={change?.presetId ?? undefined} style={category ? { color: ink(category) } : undefined}>{residue}</span>;
+  });
+});
+
+function pdfRegions(regions: Regions): string {
+  const ranges: string[] = [];
+  for (let index = 0; index < regions.length;) {
+    const region = regions[index];
+    let end = index + 1;
+    while (end < regions.length && regions[end] === region) end++;
+    if (region) ranges.push(`${region} ${index + 1}-${end}`);
+    index = end;
+  }
+  return ranges.join('; ');
 }
 
-function JunctionControls({ chain, constant, neighbor, molecule, disabled, save, selectNeighbor }: {
-  chain: Chain; constant: Segment; neighbor: Segment | undefined; molecule: AbmlMolecule; disabled: boolean;
-  save: (v: JunctionValue | null) => void; selectNeighbor: () => void;
-}) {
-  const current = getJunctionEdit(constant.domain);
-  const [kind, setKind] = useState<JunctionValue['kind']>(current?.kind ?? 'substitute');
-  const [residue, setResidue] = useState(current?.residue ?? 'S');
-  const valid = /^[ACDEFGHIKLMNPQRSTVWY]$/.test(residue);
-  const allowed = canEditJunction(molecule, chain.chainIndex, constant.domainIndex);
-  const unchanged = current?.kind === kind && current.residue === residue;
-  const boundary = constant.changes.find(c => c.junction);
-  const first = boundary ? (boundary.from || constant.sequence?.[1]) : constant.sequence?.[0];
-  const blocked = disabled || !allowed || !valid || unchanged || (kind === 'substitute' && residue === first);
-  return <fieldset className="cs-junction"><legend>Variable–constant junction</legend>
-    <p>Chain {chain.chainIndex + 1}: {neighbor ? domainName(neighbor) : 'No preceding domain'} → {domainName(constant)}. Target: first residue of {domainName(constant)}{first ? ` (${first} before editing)` : ''}.</p>
-    {neighbor && <button className="link" type="button" onClick={selectNeighbor}>Select other junction domain</button>}
-    {!allowed && <p className="cs-missing">This boundary cannot be edited. Check its adjacency, the constant sequence source and any warnings.</p>}
-    <div className="cs-junction-fields"><label>Junction operation<select value={kind} disabled={disabled || !allowed}
-      onChange={e => setKind(e.target.value as JunctionValue['kind'])}><option value="substitute">Replace first constant residue (same length)</option><option value="insert">Insert before first constant residue (+1 aa)</option></select></label>
-    <label>Junction residue<input value={residue} autoCapitalize="characters" autoComplete="off" spellCheck={false} disabled={disabled || !allowed}
-      aria-invalid={!valid} onChange={e => setResidue(e.target.value.toUpperCase())} /></label></div>
-    {!valid && <p className="cs-warning">Enter exactly one standard amino acid letter; X is not allowed.</p>}
-    <div className="cs-junction-actions"><button type="button" disabled={blocked} onClick={() => save({ kind, residue })}>Apply junction edit</button>
-    <button type="button" disabled={disabled || !current} onClick={() => save(null)}>Reset junction edit</button></div>
-  </fieldset>;
+function pdfRuns(segment: Segment, projection: Projection): SequenceTextRun[] {
+  const sequence = segment.sequence ?? '';
+  if (segment.origin === 'unknown') return [{ text: sequence }];
+  const runs: SequenceTextRun[] = [];
+  for (let start = 0; start < sequence.length;) {
+    const category = projection.changes.get(start)?.find(change => change.to)?.category;
+    const cdr = projection.regions[start]?.startsWith('CDR') ?? false;
+    let end = start + 1;
+    while (end < sequence.length && (projection.regions[end]?.startsWith('CDR') ?? false) === cdr &&
+      projection.changes.get(end)?.find(change => change.to)?.category === category) end++;
+    runs.push(category ? { text: sequence.slice(start, end), category } : { text: sequence.slice(start, end), color: cdr ? '#8a4800' : '#243744' });
+    start = end;
+  }
+  return runs;
 }
 
-export function ChainSequencePanel({ molecule, annotations, domainAnnotations, refreshingDomain, view, onViewChange, selected, getFormatSvg, onSelect, onReplaceVariable, onRefreshNumbering, onDsFvReview, onSubclass, onLightType, onJunctionEdit, disabled = false }: ChainSequencePanelProps) {
+type Hover = { anchor: HTMLElement; chain: number; domain: number; index: number };
+
+function readHover(e: MouseEvent<HTMLElement>): Hover | null {
+  if (!(e.target instanceof HTMLElement)) return null;
+  const anchor = e.target.closest<HTMLElement>('.cs-residue');
+  if (!anchor) return null;
+  return { anchor, chain: Number(anchor.dataset.chain), domain: Number(anchor.dataset.domain), index: Number(anchor.dataset.residue) };
+}
+
+function ResidueTooltip({ hover, segment, projection }: { hover: Hover; segment: Segment; projection: Projection }) {
+  const { index, anchor, chain } = hover;
+  const tooltip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = tooltip.current;
+    if (!element) return;
+    const gap = 8;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const target = anchor.getBoundingClientRect();
+    const { width, height } = element.getBoundingClientRect();
+    const left = Math.max(gap, Math.min(target.left, clientWidth - width - gap));
+    const below = target.bottom + gap;
+    const above = target.top - height - gap;
+    const top = Math.max(gap, below + height <= clientHeight - gap ? below : above);
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
+  }, [anchor, segment, projection]);
+  const domainPosition = projection.partOffset + index + 1;
+  const chainPosition = projection.chainOffset === null ? null : projection.chainOffset + index + 1;
+  const region = projection.regions[index];
+  const eu = segment.eu;
+  const constantLabel = eu?.coordinateSystem ?? 'EU';
+  const numbered = (scheme: VariableNumberingScheme) => {
+    const site = projection.maps.get(scheme)?.residues.find(site => site.domainPosition === domainPosition);
+    return site ? `${site.position}${site.insertion}` : '—';
+  };
+  const labels = variable(segment) ? [ ['Kabat', numbered('Kabat')], ['IMGT', numbered('IMGT')] ] : constant(segment) ? [
+    ['IMGT', segment.constantImgt?.get(index + 1) ?? '—'],
+    [constantLabel, eu?.residues.find(site => site.domainPosition === index + 1)?.position ?? '—'],
+  ] : [];
+  const hasNumbering = labels.some(([, label]) => label !== '—');
+  const provenance = !hasNumbering ? null : segment.origin === 'aseq' ? 'Numbering: backend annotation'
+    : `Numbering: ${originName[segment.origin].toLowerCase()}`;
+  return <div className="cs-residue-tooltip" role="tooltip" ref={tooltip}>
+    <div className="cs-tooltip-heading"><strong>{segment.sequence?.[index]}</strong> {domainName(segment)} · Domain {domainPosition} · Chain {chain + 1}{chainPosition === null ? ' (position unknown)' : `, residue ${chainPosition}`}</div>
+    {(region || labels.length > 0) && <div className="cs-tooltip-labels">
+      {region && <strong>{region}</strong>}{labels.map(([scheme, label]) => <span key={scheme}>{scheme} <strong>{label}</strong></span>)}
+    </div>}
+    {provenance && <div className="cs-tooltip-provenance">{provenance}</div>}
+    {projection.changes.get(index)?.map((change, i) => {
+      const category = categories.get(change.category);
+      const signature = changeSignature(change, segment);
+      const name = change.category === 'fr' ? FR_PRESET_NAME : change.presetId ?? signature ?? (change.junction ? 'Junction edit' : 'Residue edit');
+      return <div className="cs-tooltip-change" key={i}>
+        {category && <span className="cs-tooltip-category"><i aria-hidden="true" style={{ backgroundColor: ink(category) }} />{category.label}</span>}
+        <strong>{name}{signature && name !== signature ? ` (${signature})` : ''}</strong>
+        <span>{change.from || '—'} → {change.to || '—'} · {change.origin}{change.to ? '' : ' · deletion'}</span>
+      </div>;
+    })}
+  </div>;
+}
+
+export function ChainSequencePanel({ molecule, annotations, domainAnnotations, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false }: ChainSequencePanelProps) {
   const [verification, setVerification] = useState<{ molecule: AbmlMolecule; records: typeof domainAnnotations;
     bindings?: ReadonlyMap<number, DomainAnnotationBinding>; error?: string }>();
   useEffect(() => {
@@ -151,7 +211,7 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, r
   const bindings = currentVerification?.bindings;
   const verifying = !!domainAnnotations?.length && !currentVerification;
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
-  const engineeringReview = useMemo(() => disabled ? [] : reviewAntibodyEngineering(molecule, annotations, chains), [disabled, molecule, annotations, chains]);
+  const engineeringReview = useMemo(() => reviewAntibodyEngineering(molecule, annotations, chains), [molecule, annotations, chains]);
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
     const warnings = new Map<string, string>();
@@ -195,6 +255,34 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, r
     }
     return warnings;
   }, [chains, molecule, annotations]);
+  const [scheme, setScheme] = useState<VariableNumberingScheme>('IMGT');
+  const projections = useMemo(() => chains.map(chain => projectResidues(chain, scheme)), [chains, scheme]);
+  const [hover, setHover] = useState<Hover | null>(null);
+  useEffect(() => { setHover(null); }, [chains, view, scheme]);
+  useEffect(() => {
+    if (!hover) return;
+    const dismiss = () => setHover(null);
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [hover !== null]);
+  const hoveredSegment = hover ? chains[hover.chain]?.segments[hover.domain] : undefined;
+  const hoveredProjection = hover ? projections[hover.chain]?.[hover.domain] : undefined;
+  function onMouseOver(event: MouseEvent<HTMLElement>): void {
+    const target = readHover(event);
+    setHover(current => current?.anchor === target?.anchor ? current : target);
+  }
+  function warnings(chain: Chain, segment: Segment): string[] {
+    return [lightWarnings.get(`${chain.chainIndex}:${segment.domainIndex}`), ...segment.mutationWarnings,
+      ...segment.numbering?.warnings ?? [], ...segment.variableNumbering?.warnings ?? [],
+    ].filter((note): note is string => !!note);
+  }
   const unique = view === 'unique';
   const groups = useMemo(() => groupChainSequences(chains), [chains]);
   const [copied, setCopied] = useState('');
@@ -232,26 +320,27 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, r
             const length = segment.sequence?.length ?? 0;
             const start = offset + 1;
             offset += length;
+            const projection = projections[chain.chainIndex]![segment.domainIndex]!;
+            const regions = pdfRegions(projection.regions);
             return {
               name: domainName(segment), range: length ? `Residues ${start}-${offset} / ${length} aa` : '0 aa',
               source: `${originName[segment.origin]}: ${segment.source}`,
-              regions: segment.regions.map(region => `${region.name} ${region.start + 1}-${region.end}`).join('; '),
-              notes: [...segment.mutationWarnings, ...segment.changes.map(change => changeLabel(change, chain, segment)), lightWarnings.get(`${chain.chainIndex}:${segment.domainIndex}`),
-                ...segment.numbering?.warnings ?? [], ...segment.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
+              ...(regions ? { regions: `${scheme} regions: ${regions}` } : {}),
+              notes: [...warnings(chain, segment), ...segment.changes.map(change => changeLabel(change, chain, segment)),
+                ...segment.variableNumbering?.maps.flatMap(map => [numberingHeading(map), numberingLabels(map).join(' · ')]) ?? [],
                 ...(segment.eu ? [euHeading(segment.eu), euLabels(segment.eu).join(' · ')] : []),
-              ].filter((note): note is string => !!note),
-              runs: pieces(segment).flatMap(piece => piece.runs.map(run => ({ text: run.text,
-                color: run.change ? palette[run.change.category].light : piece.name.startsWith('CDR') ? '#8a4800' : '#243744', bold: Boolean(run.change) }))),
+              ].filter(Boolean),
+              runs: pdfRuns(segment, projection),
             };
           });
           return { name, source, sequence: chain.sequence, domains };
         });
-        const notes = [...legend, deltaKey];
+        const notes = [...legend, 'Bold residues show substitutions or insertions; deletions are listed in domain notes.'];
         if (unique) notes.push('Domain annotations describe the first physical chain in each group.');
         const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
         const pdf = await chainSequencePdf({
           formatSvg: getFormatSvg(), formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
-          chains: pdfChains, legend: notes, swatches: Object.values(palette).map(p => ({ text: p.name, color: p.light })),
+          chains: pdfChains, legend: notes,
           review: [...truncationWarnings, ...engineeringReview.map(formatEngineeringReview)],
         });
         downloadBlob(pdf, 'multiab-chains.pdf');
@@ -259,14 +348,19 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, r
     } catch (e) { setError(e instanceof Error ? e.message : 'Sequence export failed.'); }
     finally { setBusy(false); }
   }
-  return <section className="chain-sequence-panel" aria-label="Chain sequences">
-    <div className="cs-toolbar"><div className="segmented small" role="group" aria-label="Chain sequence view">
-      <button type="button" aria-pressed={!unique} onClick={() => onViewChange('all')}>All chains</button>
-      <button type="button" aria-pressed={unique} onClick={() => onViewChange('unique')}>Unique</button>
+  return <section className="chain-sequence-panel" aria-label="Chain sequences" onMouseOver={onMouseOver} onMouseLeave={() => setHover(null)}>
+    <div className="cs-toolbar"><div>
+      <div className="segmented small" role="group" aria-label="Chain sequence view">
+        <button type="button" aria-pressed={!unique} onClick={() => onViewChange('all')}>All chains</button>
+        <button type="button" aria-pressed={unique} onClick={() => onViewChange('unique')}>Unique</button>
+      </div>
+      <div className="segmented small" role="group" aria-label="Variable region numbering">
+        {schemes.map(value => <button type="button" key={value} aria-pressed={scheme === value} onClick={() => setScheme(value)}>{value}</button>)}
+      </div>
     </div><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>Download FASTA</button>
       <button type="button" disabled={blocked || busy || verifying} onClick={() => void download('pdf')}>Download PDF</button></div></div>
     {!chains.length && <p>Add a chain to see its sequence.</p>}
-    {disabled && <p className="cs-warning">Fix the AbML draft to edit or export these sequences.</p>}
+    {disabled && <p className="cs-warning">Fix the AbML draft to export these sequences.</p>}
     {!!unresolved.length && <p className="cs-warning">Export blocked: unresolved length or sequence for {unresolved.join('; ')}. Choose the relevant subclass or light type, supply an ASEQ, or resolve the domain’s LENGTH.</p>}
     {truncationWarnings.map(message => <p className="cs-warning" key={message}>{message}</p>)}
     {!!engineeringReview.length && <details className="cs-legend"><summary>Engineering review ({engineeringReview.length})</summary>
@@ -278,73 +372,36 @@ export function ChainSequencePanel({ molecule, annotations, domainAnnotations, r
     {currentVerification?.error && <p className="cs-warning" role="alert">{currentVerification.error}</p>}
     {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}
     {unique && groups.map((group, index) => {
-      const { sequence } = group.representative;
+      const chain = group.representative;
+      const { sequence, length, chainIndex } = chain;
       const copyable = sequence && !group.isTemplate && /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence);
-      return <section className="cs-chain cs-unique-chain" key={group.representative.chainIndex} aria-label={groupHeading(group, index)}>
-        <header><div><h3>{sequence ? `Unique ${index + 1}` : 'Unresolved'}</h3><span>{groupMembers(group)} · {group.representative.length ?? 'Unknown length'}{group.representative.length === null ? '' : ' aa'} · {group.isTemplate ? 'Template assembly' : 'Supplied sequence'}</span></div>
+      return <section className="cs-chain cs-unique-chain" key={chainIndex} aria-label={groupHeading(group, index)}>
+        <header><div><h3>{sequence ? `Unique ${index + 1}` : 'Unresolved'}</h3><span>{groupMembers(group)} · {length === null ? 'Unknown length' : `${length} aa`} · {chainSource(group.isTemplate)}</span></div>
           {copyable && <button type="button" disabled={disabled} aria-label={`Copy unique sequence ${index + 1}`} onClick={() => void copySequence(sequence, index)}>Copy sequence</button>}</header>
-        {sequence ? <div className="cs-sequence"><code>{sequence}</code></div> : <p className="cs-missing">Unresolved chain sequence.</p>}
+        {sequence ? <div className="cs-sequence"><code>{chain.segments.map(segment => <ResidueSpans key={segment.domainIndex}
+          chain={chainIndex} segment={segment} projection={projections[chainIndex]![segment.domainIndex]!} />)}</code></div>
+          : <p className="cs-missing">Unresolved chain sequence.</p>}
+        {group.chains.flatMap(member => member.segments.flatMap(segment => warnings(member, segment).map((warning, i) =>
+          <p className="cs-warning" key={`${member.chainIndex}:${segment.domainIndex}:${i}`}>{warning}</p>)))}
       </section>;
     })}
-    {!unique && chains.map(c => {
-      const heavy = c.segments.filter(s => ['H', 'CH1', 'CH2', 'CH3'].includes(s.domain.type));
-      const subclass = commonChoice(heavy.map(s => getDomainSubclass(s.domain)));
-      return <section className="cs-chain" key={c.chainIndex} aria-label={`Chain ${c.chainIndex + 1}`}>
-        <header><div><h3>Chain {c.chainIndex + 1}</h3><span>{c.length === null ? 'Length unknown' : `${c.length} aa`} · {c.isTemplate ? 'Template assembly' : 'Supplied sequence'}</span></div>
-          <div className="cs-choices">{!!heavy.length && <label>Subclass<select disabled={disabled} value={subclass} onChange={e => onSubclass(c.chainIndex, (e.target.value || null) as HumanSubclass | null)}>
-            <option value="">Default example (IgG1)</option>{subclass === 'mixed' && <option value="mixed" disabled>Mixed</option>}{HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}</select></label>}
-          </div></header>
-        {c.segments.map(s => {
-          const warning = lightWarnings.get(`${c.chainIndex}:${s.domainIndex}`);
-          const active = selected?.chain === c.chainIndex && selected.index === s.domainIndex;
-          const isConstant = (d?: Segment) => d?.domain.type === 'CL' || d?.domain.type === 'CH1';
-          const isVariableNeighbor = (d?: Segment) => d?.domain.type === 'VL' || d?.domain.type === 'VH';
-          const target = !active ? undefined : isConstant(s) ? s : isVariableNeighbor(s) ? c.segments[s.domainIndex + 1] : undefined;
-          const neighbor = target && c.segments[target.domainIndex - 1];
-          return <div key={s.domainIndex} className="cs-domain" data-selected={active} ref={active ? selectedRow : undefined}>
-            <button type="button" className="cs-domain-select" aria-pressed={active} aria-label={`Select ${domainName(s)} in chain ${c.chainIndex + 1}`} onClick={() => onSelect(c.chainIndex, s.domainIndex)}>{domainName(s)}</button>
-            <div className="cs-detail"><p className="cs-source"><strong>{originName[s.origin]}</strong> · {s.source} · {s.length === null ? 'Length unknown' : `${s.length} aa`}
-              {s.sourceUrl && /^https:\/\//.test(s.sourceUrl) && <> · <a href={s.sourceUrl} target="_blank" rel="noreferrer">{s.sourceUrl.includes('uniprot.org/') ? `UniProt ${s.accession ?? 'entry'}` : 'View reference'}</a></>}</p>
-              {(s.domain.type === 'VL' || s.domain.type === 'CL') && <label className="cs-light-type">{domainName(s)} type<select
-                aria-label={`${domainName(s)} type in chain ${c.chainIndex + 1}`} disabled={disabled} value={getDomainLightType(s.domain) ?? ''}
-                onChange={e => onLightType(c.chainIndex, s.domainIndex, (e.target.value || null) as HumanLightType | null)}>
-                <option value="">{s.origin === 'aseq' ? 'Unspecified' : 'Unspecified (kappa example)'}</option><option value="kappa">Kappa</option><option value="lambda">Lambda</option>
-              </select></label>}
-              {s.sequence !== null ? <div className="cs-sequence">{pieces(s).map((p,i) => <span key={i} className={p.name ? 'cs-region' : undefined} data-cdr={p.name.startsWith('CDR')}>
-                {p.name && <small>{p.name}</small>}<code>{p.runs.map((run,j) => run.change ? <strong key={j} className="cs-residue-change" data-category={run.change.category} style={{ color: ink(palette[run.change.category]) }} title={changeLabel(run.change,c,s)}>{run.text}</strong> : run.text)}</code></span>)}</div> : <p className="cs-missing">Sequence unavailable; no residues assumed.</p>}
-              {!!s.changes.length && <p className="cs-mutation-notes">{s.changes.map(change => changeLabel(change,c,s)).join(' · ')}</p>}
-              {warning && <p className="cs-warning" role="status">{warning}</p>}
-              {s.mutationWarnings.map((msg,i) => <p key={i} className="cs-warning">{msg}</p>)}
-              {s.numbering?.warnings.map((message, index) => <p key={index} className="cs-warning">{message}</p>)}
-              {s.eu && <details className="cs-junction cs-numbering"><summary>{euHeading(s.eu)}</summary>
-                <ul>{euLabels(s.eu).map((label, index) => <li key={index}>{label}</li>)}</ul>
-              </details>}
-              {s.variableNumbering?.maps.map(map => <details className="cs-junction cs-numbering" key={map.scheme}>
-                <summary>{numberingHeading(map)}</summary>
-                <ul>{numberingLabels(map).map(label => <li key={label}>{label}</li>)}</ul>
-              </details>)}
-              {active && variable(s) && s.domain.split !== undefined && <p className="cs-missing">Split parts share one ASEQ. Edit the full record in the inspector.</p>}
-              {active && variable(s) && s.domain.split === undefined && <Replacement key={`${s.origin}:${s.sequence ?? ''}`} segment={s} disabled={disabled} save={value => onReplaceVariable(c.chainIndex, s.domainIndex, value)} />}
-              {s.numbering && (s.origin === 'aseq' || s.numbering.status === 'stale') && <div className="cs-numbering-actions" data-status={verifying ? 'checking' : s.numbering.status}>
-                <span role="status">{verifying ? 'Checking numbering fingerprint…' : {
-                  valid: 'Numbering verified against ASEQ', stale: 'Numbering stale', unavailable: 'Numbering unavailable',
-                  'not-annotated': 'Not annotated',
-                }[s.numbering.status]}</span>{s.origin === 'aseq' && s.numbering.status !== 'valid' && <button type="button"
-                  disabled={disabled || verifying || refreshingDomain !== undefined} onClick={() => onRefreshNumbering(c.chainIndex, s.domainIndex)}>
-                  {refreshingDomain === s.domain.id && refreshingDomain !== undefined ? 'Annotating…' : s.numbering.status === 'not-annotated' ? 'Annotate domain' : 'Re-annotate'}</button>}
-              </div>}
-              {active && s.domain.type === 'VH' && s.domain.split === undefined && <label className="cs-light-type"><input
-                type="checkbox" checked={hasDsFvReview(s.domain)} disabled={disabled}
-                onChange={e => onDsFvReview(c.chainIndex, s.domainIndex, e.target.checked)} />Review dsFv Kabat VH44 / VL100</label>}
-              {target && isConstant(target) && (isVariableNeighbor(neighbor) || getJunctionEdit(target.domain)) &&
-                <JunctionControls key={`${target.domainIndex}:${JSON.stringify(getJunctionEdit(target.domain))}`} chain={c} constant={target} neighbor={neighbor} molecule={molecule}
-                  disabled={disabled} save={value => onJunctionEdit(c.chainIndex, target.domainIndex, value)}
-                  selectNeighbor={() => onSelect(c.chainIndex, s === target ? target.domainIndex - 1 : target.domainIndex)} />}
-            </div>
-          </div>;
-        })}
-      </section>;
-    })}
+    {!unique && chains.map(chain => <section className="cs-chain" key={chain.chainIndex} aria-label={`Chain ${chain.chainIndex + 1}`}>
+      <header><div><h3>Chain {chain.chainIndex + 1}</h3><span>{chain.length === null ? 'Length unknown' : `${chain.length} aa`} · {chainSource(chain.isTemplate)}</span></div></header>
+      {chain.segments.map(segment => {
+        const active = selected?.chain === chain.chainIndex && selected.index === segment.domainIndex;
+        return <div key={segment.domainIndex} className="cs-domain" data-selected={active} ref={active ? selectedRow : undefined}>
+          <button type="button" className="cs-domain-select" aria-pressed={active} aria-label={`Select ${domainName(segment)} in chain ${chain.chainIndex + 1}`}
+            onClick={() => onSelect(chain.chainIndex, segment.domainIndex)}>{domainName(segment)}</button>
+          <div className="cs-detail">
+            {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans chain={chain.chainIndex} segment={segment}
+              projection={projections[chain.chainIndex]![segment.domainIndex]!} /></code></div>
+              : <p className="cs-missing">Sequence unavailable: {segment.source}.</p>}
+            {warnings(chain, segment).map((warning, i) => <p key={i} className="cs-warning">{warning}</p>)}
+          </div>
+        </div>;
+      })}
+    </section>)}
+    {hover && hoveredSegment && hoveredProjection && <ResidueTooltip hover={hover} segment={hoveredSegment} projection={hoveredProjection} />}
     <aside className="cs-legend" aria-label="Sequence legend"><strong>Legend</strong>{legend.map(l => <p key={l}>{l}</p>)}<SequenceColorHelp /></aside>
   </section>;
 }

@@ -33,13 +33,13 @@ function pdfStructure(pdf) {
     }
     return result;
   }
-  const formatStream = objects.get(reference(pages[0]?.[1], 'Contents'));
-  const stream = /\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/.exec(formatStream);
-  const start = stream.index + stream[0].length;
-  return {
-    outline: children(objects.get(reference(catalog, 'Outlines'))),
-    format: inflateSync(Buffer.from(formatStream.slice(start, start + Number(stream[1])), 'latin1')).toString('latin1'),
-  };
+  const contents = pages.map(([, page]) => {
+    const body = objects.get(reference(page, 'Contents'));
+    const stream = /\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/.exec(body);
+    const start = stream.index + stream[0].length;
+    return inflateSync(Buffer.from(body.slice(start, start + Number(stream[1])), 'latin1')).toString('latin1');
+  });
+  return { outline: children(objects.get(reference(catalog, 'Outlines'))), format: contents[0], contents };
 }
 
 await withBrowser(async ({ request, evaluate, until, directory, base }) => {
@@ -54,6 +54,31 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await wait(`!!${button(name)} && !${button(name)}.disabled`);
     await evaluate(`${button(name)}.click()`);
   };
+  const sourceField = '[aria-label="AbML source"]';
+  const sourceValue = () => evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`);
+  const row = label => `document.querySelector(${JSON.stringify(`.cs-domain-select[aria-label="${label}"]`)})?.closest('.cs-domain')`;
+  const residue = (domainRow, index) => `${domainRow}?.querySelector('.cs-residue[data-residue="${index}"]')`;
+  const tooltipText = `document.querySelector('.cs-residue-tooltip[role="tooltip"]')?.textContent`;
+  const hover = (expression, expected = /./) => until(async () => {
+    if (!await evaluate(`!!(${expression})`)) return false;
+    await evaluate(`(${expression}).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    const tooltip = await evaluate(tooltipText);
+    return tooltip && expected.test(tooltip) && tooltip;
+  }, `${expression} tooltip matching ${expected}`);
+  const select = async (expression, value) => {
+    await wait(`!!(${expression}) && !(${expression}).disabled`);
+    await evaluate(`(() => {
+      const control = ${expression};
+      control.value = ${JSON.stringify(value)};
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  };
+  const choose = (name, value) => select(`document.querySelector(${JSON.stringify(`[aria-label="${name}"]`)})`, value);
+  const removed = '.chain-sequence-panel :is(select, textarea, input, .cs-source, .cs-mutation-notes, .cs-numbering, .cs-numbering-actions, .cs-junction)';
+  const verifyReadOnly = async () => {
+    assert.equal(await evaluate(`document.querySelectorAll(${JSON.stringify(removed)}).length`), 0);
+    assert.doesNotMatch(await evaluate("document.querySelector('.chain-sequence-panel').textContent"), /Supplied ASEQ|Numbering verified against ASEQ/);
+  };
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
@@ -65,13 +90,31 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const lightSource = 'VL(1)[NOTE:@MultiAb:lightType=kappa]-CL(2)[NOTE:@MultiAb:lightType=lambda]';
   await input('[aria-label="AbML source"]', lightSource);
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('Light type mismatch')`);
-  await evaluate(`(() => {
-    const select = document.querySelector('[aria-label="CL(2) type in chain 1"]');
-    select.value = 'kappa';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+  await verifyReadOnly();
+  assert.equal(await evaluate(`${button('IMGT')}.getAttribute('aria-pressed')`), 'true');
+  await click('Select CL(2) in chain 1');
+  await click('Info');
+  const lightType = `[...document.querySelectorAll('[role="tabpanel"]:not([hidden]) label')].find(label => label.textContent.startsWith('Light chain type'))?.querySelector('select')`;
+  await wait(`${lightType}?.value === 'lambda'`);
+  const lambda = await hover(residue(row('Select CL(2) in chain 1'), 0));
+  assert.match(lambda, /CL\(2\) · Domain 1 · Chain 1, residue \d+.*IMGT [\d.]+Kabat 10[78][A-Z]?/);
+  await select(lightType, 'kappa');
+  await wait(`!document.querySelector('.cs-warning') && ${lightType}?.value === 'kappa'`);
+  const constantSite = residue(row('Select CL(2) in chain 1'), 0);
+  await evaluate(`(${constantSite}).scrollIntoView({ block: 'center' })`);
+  const siteCenter = await evaluate(`(() => {
+    const rect = (${constantSite}).getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   })()`);
-  await wait(`!document.querySelector('.cs-warning') && document.querySelector('[aria-label="CL(2) type in chain 1"]').value === 'kappa'`);
-  assert.equal(await evaluate(`document.querySelector('[aria-label="VL(1) type in chain 1"]').value`), 'kappa');
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...siteCenter });
+  assert.match(await wait(tooltipText), /IMGT [\d.]+EU 108/);
+  assert.equal(await evaluate(`(() => {
+    const tooltips = document.querySelectorAll('.cs-residue-tooltip');
+    const rect = tooltips[0].getBoundingClientRect();
+    return tooltips.length === 1 && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  })()`), true);
+  await click('Select VL(1) in chain 1');
+  assert.equal(await evaluate(`${lightType}?.value`), 'kappa');
   const crossed = 'VH(1:3)-CL(2:4)[NOTE:@MultiAb:lightType=lambda]|VL(3:1)[NOTE:@MultiAb:lightType=kappa]-CH1(4:2)';
   await input('[aria-label="AbML source"]', crossed);
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('VL(3) on chain 2 is kappa')`);
@@ -80,17 +123,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await input('[aria-label="AbML source"]', 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=unsupported]|VHH(3) ASEQ(3)=GGGG;');
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('chain 1, CH1')`);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
-  await evaluate(`document.querySelector('.cs-domain-select').click()`);
-  await wait(`!!document.querySelector('.cs-replacement textarea')`);
-  await input('.cs-replacement textarea', 'ACDEFGHIK');
-  await click('Apply ASEQ');
-  for (const [choice, accession] of [['IgG1', 'P01857'], ['IgG1 REM', 'Y14737'], ['IgG4', 'P01861']]) {
-    await evaluate(`(() => {
-      const select = document.querySelector('.cs-chain select');
-      select.value = '${choice}';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-    await wait(`document.querySelector('.cs-chain').textContent.includes('${accession}')`);
+  const firstConstant = residue(row('Select CH1(2) in chain 1'), 0);
+  for (const [subclass, first] of [['IgG1', 'A'], ['IgG1 REM', 'A'], ['IgG4', 'A']]) {
+    await input(sourceField, `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;`);
+    assert.match(await hover(firstConstant), new RegExp(`^${first} CH1.*IMGT [\\d.]+EU 118.*reference template`));
   }
   const chains = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
   assert.ok(chains[0].startsWith('ACDEFGHIK'));
@@ -111,16 +147,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(text, /Chain 1\s+107 aa \/ Template assembly/);
   assert.match(text, /VH\(1\) \/ Residues 1-9 \/ 9 aa/);
   assert.match(text, /CH1\(2\) \/ Residues 10-107 \/ 98 aa/);
+  assert.match(text, /EU numbering \(P01861(?:-1)?\).*Reference template/);
   assert.match(text, /Chain 2\s+4 aa \/ Supplied sequence/);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
   await input('[aria-label="AbML source"]', 'H(1)-CH2(2)-CH3(3)');
   await click('Modification');
-  const choose = (name, value) => evaluate(`(() => {
-    const select = document.querySelector('[aria-label="${name}"]');
-    select.value = '${value}';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
   await click('Select CH3(3) in chain 1');
   await choose('Fc preset subclass', 'IgG4');
   const preset = name => `[aria-label="${name} on selected Fc unit"]`;
@@ -130,7 +162,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await evaluate(`document.querySelector('${selector}').click()`);
   }
   const highlights = await evaluate(`[...document.querySelectorAll('.cs-residue-change')].map(n => [n.dataset.category, n.textContent])`);
-  assert.deepEqual(highlights, [['disulfide', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['other', 'W']]);
+  assert.deepEqual(highlights, [['disulfide', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['kih', 'W']]);
+  const mutatedHinge = await hover(`document.querySelector('.cs-residue-change[data-category="disulfide"]')`);
+  assert.match(mutatedHinge, /IMGT H\d+EU 228.*Disulfide.*S228P.*S → P · engineered/);
+  const categories = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help li')].map(li => li.textContent)`);
+  assert.deepEqual(categories, ['FR', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'Others']);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories);
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
   const review = 'details:has(summary)';
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
@@ -140,7 +177,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
   const terminalDeletion = 'Domain deletion of K (CH3(3) residue 107; residue deleted; engineered; K447del)';
-  await wait(`[...document.querySelectorAll('.cs-mutation-notes')].some(node => node.textContent.includes(${JSON.stringify(terminalDeletion)}))`);
+  const terminal = await hover(`${row('Select CH3(3) in chain 1')}.querySelector('.cs-residue:last-child')`);
+  assert.match(terminal, /EU 446.*Others.*K447del.*K → — · engineered · deletion/);
+  await verifyReadOnly();
   await click('Download FASTA');
   await until(async () => (await readdir(directory)).includes('multiab-chains.fasta'), 'FASTA without terminal lysine');
   const afterDeletion = (await readFile(join(directory, 'multiab-chains.fasta'), 'utf8')).trim().split('\n').slice(1).join('');
@@ -148,8 +187,20 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(afterDeletion, beforeDeletion.slice(0, -1));
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
-  const edited = pdfText(join(directory, 'multiab-chains.pdf')).replace(/\s+/g, ' ');
-  assert.doesNotMatch(edited, /EU numbering|\[(?:IGG4-HINGE|FCRN-DESIGN|FC-K447)\]|\b[STMNK]\d+(?:[A-Z]|del) \(EU;/);
+  const editedPath = join(directory, 'multiab-chains.pdf');
+  const edited = pdfText(editedPath).replace(/\s+/g, ' ');
+  assert.match(edited, /Residue colors FR Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
+  const { contents } = pdfStructure(await readFile(editedPath));
+  const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+) ([\d.]+) ([\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
+    .map(([, red, green, blue]) => [red, green, blue].map(channel => Number(channel) * 255)));
+  const browserColors = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help i')].map(el => getComputedStyle(el).backgroundColor)`);
+  assert.equal(swatchFills.length, 6);
+  browserColors.forEach((color, i) => {
+    const channels = color.match(/\d+/g).map(Number);
+    assert.ok(channels.length === 3 && channels.every((channel, j) => Math.abs(channel - swatchFills[i][j]) <= 1.3), `PDF color for ${categories[i]} matches browser legend`);
+  });
+  assert.match(edited, /EU numbering \(P01861(?:-1)?\).*Reference template/);
+  assert.doesNotMatch(edited, /\[(?:IGG4-HINGE|FCRN-DESIGN|FC-K447)\]|\b[STMNK]\d+(?:[A-Z]|del) \(EU;/);
   for (const label of [
     terminalDeletion,
     'Domain substitution S to P (H(1) residue 10; chain position 10; engineered; S228P)',
@@ -200,12 +251,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Emulation.clearDeviceMetricsOverride');
   const numberedAbml = 'X(3)-VH(1:2)|VL(2:1)\nASEQ(3)=GG;\nASEQ(1)=CG;\nASEQ(2)=AC;';
   const legacyNote = '[NOTE:@MultiAb:variableNumbering=v1:Kabat:Legacy:CG:1 44 C,2 44A G]';
-  const sourceField = '[aria-label="AbML source"]';
-  const row = label => `document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)})?.closest('.cs-domain')`;
   const vh = 'Select VH(1) in chain 1';
   const heavy = row(vh);
   const light = row('Select VL(2) in chain 2');
-  const status = expression => `${expression}?.querySelector('.cs-numbering-actions')?.dataset.status`;
+  const staleHeavy = `${heavy}?.querySelector('.cs-warning')?.textContent.includes('numbering is stale')`;
+  const heavySite = residue(heavy, 1), lightSite = residue(light, 1);
+  const waitLabels = hover;
   const evidence = (domain_id, domain_type, aseq, scheme, unnumbered, sites) => ({
     domain_id, domain_type,
     variable_numbering: [{
@@ -214,7 +265,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     }],
   });
   const originalHeavy = evidence(1, 'VH', 'CG', 'Kabat', 0, [[1, 44, '', 'C'], [2, 44, 'A', 'G']]);
-  originalHeavy.variable_numbering.push(...evidence(1, 'VH', 'CG', 'IMGT', 0, [[1, 47, '', 'C'], [2, 48, '', 'G']]).variable_numbering);
+  originalHeavy.variable_numbering.push(...evidence(1, 'VH', 'CG', 'IMGT', 0, [[1, 38, '', 'C'], [2, 48, '', 'G']]).variable_numbering);
   const originalLight = evidence(2, 'VL', 'AC', 'Kabat', 1, [[2, 100, '', 'C']]);
   const refreshedHeavy = evidence(1, 'VH', 'CA', 'Kabat', 0, [[1, 44, '', 'C'], [2, 44, 'A', 'A']]);
   const annotationUrl = 'http://127.0.0.1:8274/v1/annotate';
@@ -239,9 +290,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const requests = () => evaluate('window.numberingService.requests');
   await input(sourceField, numberedAbml.replace('VH(1:2)', `VH(1:2)${legacyNote}`));
   await wait(`${heavy}.querySelector('.cs-warning')?.textContent.includes('legacy manual numbering note')`);
-  assert.equal(await evaluate(status(heavy)), 'not-annotated');
-  assert.equal(await evaluate(status(light)), 'not-annotated');
-  assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
+  assert.match(await hover(heavySite), /Kabat —IMGT —/);
+  assert.match(await hover(lightSite), /Kabat —IMGT —/);
+  await verifyReadOnly();
   assert.deepEqual(await requests(), []);
 
   await click('Start from sequences');
@@ -251,20 +302,30 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await input('dialog [aria-label="Chain 2 sequence"]', 'AC');
   await click('Annotate sequences');
   await click('Load into Editor');
-  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  const heavyLabels = /G VH\(1\) · Domain 2 · Chain 1, residue 4.*FR2Kabat 44AIMGT 48.*backend annotation/;
+  const lightLabels = /C VL\(2\) · Domain 2 · Chain 2, residue 2.*Kabat 100IMGT —/;
   const importRequest = { method: 'POST', body: { format: 'fasta', text: '>Chain 1\nGGCG\n>Chain 2\nAC' } };
   assert.deepEqual(await requests(), [importRequest]);
-  assert.match(await evaluate(`${heavy}.textContent`), /IMGT numbering \(ANARCI fixture\)/);
-  assert.match(await evaluate(`${heavy}.textContent`), /44A G, domain residue 2, chain residue 4/);
-  assert.match(await evaluate(`${light}.textContent`), /100 C, domain residue 2, chain residue 2/);
+  await waitLabels(heavySite, heavyLabels);
+  await waitLabels(lightSite, lightLabels);
+  const firstHeavy = residue(heavy, 0);
+  assert.equal(await evaluate(`${firstHeavy}.dataset.region`), 'CDR1');
+  const regionBackground = () => evaluate(`getComputedStyle(${firstHeavy}).backgroundColor`);
+  const imgtBackground = await regionBackground();
+  assert.notEqual(imgtBackground, 'rgba(0, 0, 0, 0)');
+  await click('Kabat');
+  assert.equal(await evaluate(`${firstHeavy}.dataset.region`), 'FR2');
+  assert.notEqual(await regionBackground(), imgtBackground);
+  assert.match(await hover(firstHeavy), /FR2Kabat 44IMGT 38/);
+  await click('IMGT');
+  await verifyReadOnly();
 
-  const numberedLabels = () => evaluate(`[${heavy}, ${light}].map(row => [...row.querySelectorAll('.cs-numbering')].map(details => details.textContent))`);
-  const originalLabels = await numberedLabels();
   await input(sourceField, numberedAbml.replace('VH(1:2)|VL(2:1)', 'VH(1)[NOTE:Review]|VL(2)'));
-  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
-  assert.deepEqual(await numberedLabels(), originalLabels);
+  await waitLabels(heavySite, heavyLabels);
+  await waitLabels(lightSite, lightLabels);
   await click('Undo');
-  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  await waitLabels(heavySite, heavyLabels);
+  await waitLabels(lightSite, lightLabels);
 
   const moveDomain = async node => {
     const location = () => evaluate(`(() => {
@@ -280,21 +341,21 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   await click('Fit');
   await moveDomain('c0d1');
-  assert.deepEqual(await numberedLabels(), originalLabels);
+  await waitLabels(heavySite, heavyLabels);
+  await waitLabels(lightSite, lightLabels);
   assert.deepEqual(await requests(), [importRequest]);
 
-  await click(vh);
-  await wait(`!!document.querySelector('.cs-detail input[type=checkbox]')`);
-  await evaluate(`document.querySelector('.cs-detail input[type=checkbox]').click()`);
+  await input(sourceField, numberedAbml.replace('VH(1:2)', 'VH(1:2)[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]'));
   const reviewVerified = `${engineering}?.textContent.includes('Both specified cysteines are present. Connectivity is unconfirmed.')`;
   await wait(reviewVerified);
   assert.deepEqual(await requests(), [importRequest]);
+  await click(vh);
+  await click('Info');
   const replaceHeavy = async value => {
-    await input('.cs-domain[data-selected=true] .cs-replacement textarea', value);
-    await click('Apply ASEQ');
-    await wait(`${status(heavy)} === 'stale' && ${status(light)} === 'valid'`);
-    assert.equal(await evaluate(`${heavy}.querySelectorAll('.cs-numbering').length`), 0);
-    assert.match(await evaluate(`${light}.textContent`), /100 C, domain residue 2, chain residue 2/);
+    await input(sourceField, (await sourceValue()).replace(/ASEQ\(1\)=[A-Z]+;/, `ASEQ(1)=${value};`));
+    await wait(staleHeavy);
+    await waitLabels(heavySite, /Kabat —IMGT —/);
+    await waitLabels(lightSite, lightLabels);
   };
   await replaceHeavy('CA');
   await wait(`${engineering}?.textContent.includes('The specified cysteine pair is not verified.')`);
@@ -309,16 +370,20 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await evaluate("window.numberingService.hold = false; window.numberingService.release()");
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`), /ASEQ\(1\)=CC;/);
   await click('Undo');
-  await wait(`${status(heavy)} === 'stale' && ${status(light)} === 'valid'`);
+  await wait(staleHeavy);
+  await waitLabels(lightSite, lightLabels);
+  await click(vh);
   await click('Re-annotate');
-  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
-  assert.match(await evaluate(`${heavy}.textContent`), /44A A, domain residue 2, chain residue 4/);
+  await waitLabels(heavySite, /A VH\(1\) · Domain 2 · Chain 1, residue 4.*Kabat 44AIMGT —/);
+  await waitLabels(lightSite, lightLabels);
   await wait(reviewVerified);
   assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
   await click('Undo');
-  await wait(`${status(heavy)} === 'stale' && ${status(light)} === 'valid'`);
+  await wait(staleHeavy);
+  await waitLabels(lightSite, lightLabels);
   await click('Undo');
-  await wait(`${status(heavy)} === 'valid' && ${reviewVerified}`);
+  await waitLabels(heavySite, heavyLabels);
+  await wait(reviewVerified);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
   await click('Download PDF');
@@ -343,18 +408,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(saved.abml, /@MultiAb:variableNumbering|aseq_sha256|ANARCI/);
   assert.doesNotMatch(project, /<line [^>]*><title>.*disulfide bond/);
   await input(sourceField, 'VHH');
-  await wait(`!document.querySelector('.cs-numbering')`);
+  await wait(`!(${heavy})`);
   await evaluate(`(() => {
     window.numberingService.offline = true;
     const files = new DataTransfer();
     files.items.add(new File([${JSON.stringify(project)}], 'numbered.svg', { type: 'image/svg+xml' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
-  await wait(`${status(heavy)} === 'valid' && ${status(light)} === 'valid'`);
+  await waitLabels(heavySite, heavyLabels);
+  await waitLabels(lightSite, lightLabels);
   await wait(reviewVerified);
-  assert.match(await evaluate(`${heavy}.textContent`), /44A G, domain residue 2, chain residue 4/);
-  assert.match(await evaluate(`${heavy}.textContent`), /Kabat numbering \(ANARCI fixture\)/);
-  assert.match(await evaluate(`${light}.textContent`), /100 C, domain residue 2, chain residue 2/);
   await unlink(projectPath);
   await click('Export SVG');
   const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened SVG export');
@@ -424,11 +487,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await input('dialog .sequence-chains li textarea', sequence);
     await click('Annotate sequences');
     await click('Load into Editor');
-    await wait(`document.querySelector('.cs-chain select')?.value === 'IgG1 REM'`);
+    await click('Modification');
+    await wait(`document.querySelector('[aria-label="Fc preset subclass"]')?.value === 'IgG1 REM'`);
     assert.equal(await evaluate("[...document.querySelectorAll('.cs-sequence code')].map(el => el.textContent).join('')"), sequence);
     assert.equal(await evaluate("document.querySelectorAll('.cs-residue-change').length"), 0);
     assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(2\)\[NOTE:@MultiAb:subclass=IgG1 REM\]/);
     console.log('REM browser acceptance passed: real HMM annotation, reference choice, exact supplied residues and no false mutation highlights.');
   }
-  console.log('Sequence browser acceptance passed: chain views, clipboard, reference selectors, Fc edits, Kabat numbering, dsFv review, SVG reopening, FASTA and PDF.');
+  console.log('Sequence browser acceptance passed: chain views, clipboard, migrated reference selectors, Fc edits, Kabat/IMGT and constant numbering hover, dsFv review, SVG reopening, FASTA and PDF.');
 });

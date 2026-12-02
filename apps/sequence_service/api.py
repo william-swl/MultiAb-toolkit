@@ -134,6 +134,7 @@ class EuResidue(BaseModel):
     domain_position: int
     chain_position: Union[int, None] = None
     eu: int
+    insertion: Union[Literal['A'], None] = None
     observed: str
     reference: str
 
@@ -153,6 +154,7 @@ class EuAnnotation(BaseModel):
 
     aseq_sha256: str
     scheme: Literal['EU']
+    coordinate_system: Union[Literal['Kabat'], None] = None
     reference: str
     reference_sha256: str
     residues: list[EuResidue]

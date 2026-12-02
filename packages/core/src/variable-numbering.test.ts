@@ -2,6 +2,9 @@ import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
 import { aseqSha256, assembleChains, bindDomainAnnotations, domainAnnotationRequest, parseAbml, readDomainAnnotations, remapDomainAnnotations, retainDomainAnnotations, serializeAbml, serializePortableAbml } from '@multiab/core';
 import type { BackendEuNumbering, BackendVariableNumbering, DomainAnnotation } from '@multiab/core';
+import { FRAMEWORK_REFERENCES } from './sequence-references.js';
+import { referenceVariableNumbering, variableRegionsForScheme } from './variable-numbering.js';
+import type { VariableNumbering, VariableNumberingScheme } from './variable-numbering.js';
 
 const sha = (value: string): string => createHash('sha256').update(value, 'ascii').digest('hex');
 const mol = (source: string): ReturnType<typeof parseAbml>['molecule'] => parseAbml(source).molecule;
@@ -12,6 +15,62 @@ const imgt: BackendVariableNumbering = { ...kabat, scheme: 'IMGT', unnumbered: 3
   residues: [{ domain_position: 2, position: 112, insertion: 'B', observed: 'C' }] };
 
 const vh: DomainAnnotation = { domain_id: 2, domain_type: 'VH', variable_numbering: [kabat, imgt] };
+
+function regionMap(scheme: VariableNumberingScheme, coordinates: readonly (number | readonly [number, string])[]): VariableNumbering {
+  return {
+    scheme, source: 'test', unnumbered: 1,
+    residues: coordinates.map((coordinate, i) => ({
+      domainPosition: i + 1, chainPosition: i + 21, observed: 'X',
+      position: typeof coordinate === 'number' ? coordinate : coordinate[0],
+      insertion: typeof coordinate === 'number' ? '' : coordinate[1],
+    })),
+  };
+}
+
+test.each([
+  ['VH', 'Kabat', [30, 31, [35, 'A'], [35, 'B'], 36, 49, 50, [52, 'A'], 65, 66, 94, 95, [100, 'A'], 102, 103, 113, 114],
+    ['FR1', 'CDR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', null, null]],
+  ['VHH', 'Kabat', [30, 31, 102, 103], ['FR1', 'CDR1', 'CDR3', 'FR4', null]],
+  ['VL', 'Kabat', [23, 24, 34, 35, 49, 50, 56, 57, 88, 89, [95, 'A'], 97, 98, 107, 108],
+    ['FR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', null, null]],
+  ...(['VH', 'VL', 'VHH'] as const).map(domain => [domain, 'IMGT', [26, 27, 38, 39, 55, 56, 65, 66, 104, 105, [112, 'A'], 117, 118, 128, 129],
+    ['FR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', null, null]] as const),
+] as const)('assigns exact FR and CDR bounds for %s %s', (domain, scheme, coordinates, expected) => {
+  expect(variableRegionsForScheme(domain, expected.length, regionMap(scheme, coordinates))).toEqual(expected);
+});
+
+// SHA-256 of separately generated space-separated ANARCI labels in physical order, including insertions.
+test.each([
+  ['VH', 'VH', '74917eb8f14bcdb63bcb605b69527975f8c218829701b11d3a4017f6040488dc', 'bf34613aaf35f0b5d6053458b81e7b97071e012ba5556b8ed20b97c76f19fe40'],
+  ['kappa', 'VL', '37055b0341cacf7ea807ad5432a554e067ebaed9367248fd0ef2d63a074d0a24', '896a11c92865e75baa6e5ed4d5fe6119f8a50dc99487896fad4c86d813fca92f'],
+  ['lambda', 'VL', '424ac95e7ee946e786030149d18390aec8dbd4bcbb9048d78f1c7c9e6b1e5a1c', 'c5af95557663ccb169ab994a13dfa10b1c4bdcc3b4525cf69c1347388a9ebc47'],
+  ['VHH', 'VHH', '6d99686e04bc2c9bcf92e7c50ece861b8e3dc2effe4a6d27e5a6f1abbe5a4902', 'c5450e62d97e9c0834549304542c67192eca912c2a18705595fdf69151709902'],
+] as const)('covers every %s template residue with exact ANARCI Kabat and IMGT labels', (key, domain, kabatSha, imgtSha) => {
+  const { accession, sequence, regions } = FRAMEWORK_REFERENCES[key];
+  const maps = referenceVariableNumbering(accession, sequence, 17);
+  expect(maps.map(map => map.scheme)).toEqual(['Kabat', 'IMGT']);
+  expect(maps.map(map => sha(map.residues.map(site => `${site.position}${site.insertion}`).join(' ')))).toEqual([kabatSha, imgtSha]);
+  for (const map of maps) {
+    expect(map.unnumbered).toBe(0);
+    expect(map.residues.map(site => site.observed).join('')).toBe(sequence);
+    expect(map.residues.map(site => site.chainPosition)).toEqual(Array.from(sequence, (_, i) => i + 18));
+  }
+  expect(variableRegionsForScheme(domain, sequence.length, maps[1])).toEqual(
+    regions.flatMap(({ name, start, end }) => Array.from({ length: end - start }, () => name)),
+  );
+  expect(maps[0]?.residues.find(site => site.position === (key === 'VH' ? 44 : 100) && !site.insertion)?.observed)
+    .toBe({ VH: 'G', kappa: 'Q', lambda: 'G', VHH: undefined }[key]);
+});
+
+test('does not number unknown, truncated or unsupported domains by inference', () => {
+  const { accession, sequence } = FRAMEWORK_REFERENCES.VH;
+  expect(referenceVariableNumbering('unknown', sequence)).toEqual([]);
+  expect(referenceVariableNumbering(accession, sequence.slice(1))).toEqual([]);
+  expect(variableRegionsForScheme('CH1', 1, regionMap('Kabat', [31]))).toEqual([null]);
+  expect(variableRegionsForScheme('VH', 2, undefined)).toEqual([null, null]);
+  const edited = sequence.replace(/^E/, 'A');
+  expect(referenceVariableNumbering(accession, edited)[0]?.residues[0]).toMatchObject({ observed: 'A', chainPosition: null });
+});
 async function chains(source: string, records: readonly DomainAnnotation[] = [vh]): Promise<ReturnType<typeof assembleChains>> {
   const molecule = mol(source);
   return assembleChains(molecule, await bindDomainAnnotations(molecule, records));
@@ -79,7 +138,7 @@ test('tracks EU dependencies through edits, deletion and ID remap', async () => 
   const deleted = retainDomainAnnotations(mol('CH1(2)\nASEQ(2)=RS;'), records);
   expect((await chains(source, deleted))[0]?.segments[1]?.numbering?.status).toBe('stale');
   const remapped = remapDomainAnnotations(records, new Map([[1, 11], [2, 12]]));
-  expect((await chains('CH2(11)-CH1(12)\nASEQ(11)=GG;ASEQ(12)=RS;', remapped))[0]?.segments[1]?.eu?.evidence.dependencies)
+  expect((await chains('CH2(11)-CH1(12)\nASEQ(11)=GG;ASEQ(12)=RS;', remapped))[0]?.segments[1]?.eu?.evidence?.dependencies)
     .toEqual([{ domain_id: 11, aseq_sha256: sha('GG') }]);
   const orphan = remapDomainAnnotations(records, new Map([[2, 12]]));
   expect(readDomainAnnotations(orphan)).toEqual(orphan);

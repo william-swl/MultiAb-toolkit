@@ -100,10 +100,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   };
   await click('VHH1');
+  assert.equal(await evaluate(`!!document.querySelector('div:not([hidden]) > .app [aria-label="Domain ASEQ"]')`), false);
   const setSequence = (value) => evaluate(`(() => {
-    const field = document.querySelector('div:not([hidden]) > .app [aria-label="Domain ASEQ"]');
+    const field = document.querySelector('div:not([hidden]) > .app [aria-label="AbML source"]');
     field.focus();
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify('VHH.c(1)\nASEQ(1)=' + value + ';')});
     field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await setSequence('ACDE');
@@ -284,11 +285,17 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Annotate and render');
     await click('trastuzumab');
     await click('Sequences');
-    const schemeHeadings = () => evaluate(`Array.from(document.querySelectorAll('div:not([hidden]) > .app .cs-numbering summary'), node => node.textContent)`);
-    await until(async () => {
-      const headings = await schemeHeadings();
-      return ['Kabat numbering (ANARCI', 'IMGT numbering (ANARCI', 'EU numbering'].every(prefix => headings.some(label => label.startsWith(prefix)));
-    }, 'verified backend EU, Kabat and IMGT');
+    const hover = async type => {
+      await evaluate(`(() => {
+        const editor = document.querySelector('div:not([hidden]) > .app');
+        const domain = editor.querySelector('[aria-label^="Select ${type}("]')?.closest('.cs-domain');
+        const site = domain?.querySelector('.cs-residue[data-residue="10"]');
+        site?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      })()`);
+      return evaluate(`document.querySelector('div:not([hidden]) > .app .cs-residue-tooltip')?.textContent ?? ''`);
+    };
+    await until(async () => /Kabat \d+[A-Z]*IMGT \d+[A-Z]*.*backend annotation/.test(await hover('VH')), 'verified backend Kabat and IMGT tooltip');
+    await until(async () => /IMGT [\d.]+EU \d+.*backend annotation/.test(await hover('CH1')), 'verified backend EU and IMGT C-domain tooltip');
 
     const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
     await rename(join(directory, 'multiab.svg'), join(directory, 'previous-row.svg'));

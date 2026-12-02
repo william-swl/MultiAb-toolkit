@@ -1,4 +1,4 @@
-"""Reference-relative EU annotation of existing human IgG constant domains."""
+"""Reference-relative numbering of existing human antibody constant domains."""
 
 from __future__ import annotations
 
@@ -19,6 +19,12 @@ EU_MODULES = {
     'P01861': (232, 341),
     # Optional explicit REM profile. This never substitutes for an IgG1 HMM hit.
     'Y14737': (232, 342),
+}
+# IMGT Hu_IGKCnber / Hu_IGLCnber. Eu's light chain is kappa. The lambda
+# table uses Kabat instead, and its first coordinate is 107A.
+CL_POSITIONS = {
+    'P01834': tuple(range(108, 215)),
+    'P0CG04': (*range(107, 169), *range(170, 201), *range(203, 216)),
 }
 AMINO_ACIDS = frozenset('ACDEFGHIKLMNPQRSTVWY')
 
@@ -43,7 +49,9 @@ PRESET_RULES = {
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 
 
-def eu_positions(accession, kind, length):
+def eu_positions(accession: str, kind: str, length: int) -> list[int]:
+    if kind == 'CL':
+        return list(CL_POSITIONS[accession][:length])
     ch2, ch3 = EU_MODULES[accession]
     first = {'CH1': 118, 'CH2': ch2, 'CH3': ch3}[kind]
     positions = range(first, first + length)
@@ -62,8 +70,10 @@ def read_eu_references(path, database, profile_types):
         raise ValueError('EU reference file requires a non-empty reference map.')
     for name, sequence in references.items():
         accession, _, kind = name.partition('_')
-        if (accession not in EU_MODULES or kind not in {'CH1', 'CH2', 'CH3'} or profile_types.get(name) != kind
-                or not isinstance(sequence, str) or not re.fullmatch('[ACDEFGHIKLMNPQRSTVWY]{90,120}', sequence)):
+        supported = accession in CL_POSITIONS if kind == 'CL' else accession in EU_MODULES and kind in {'CH1', 'CH2', 'CH3'}
+        if (not supported or profile_types.get(name) != kind or not isinstance(sequence, str)
+                or not re.fullmatch('[ACDEFGHIKLMNPQRSTVWY]{90,120}', sequence)
+                or kind == 'CL' and len(sequence) != len(CL_POSITIONS[accession])):
             raise ValueError(f'Invalid EU reference profile: {name}.')
     return references
 
@@ -177,7 +187,9 @@ def fc_role(annotation):
 def map_eu(query, hit, references):
     reference = references[hit.profile]
     first, last = hit.model_span
-    if not (0 <= first < last <= len(reference)) or abs(len(query) - (last - first)) > 16:
+    accession = hit.profile.partition('_')[0]
+    reference_positions = eu_positions(accession, hit.kind, len(reference))
+    if not (0 <= first < last <= len(reference_positions) == len(reference)) or abs(len(query) - (last - first)) > 16:
         return None
     segment = reference[first:last]
     mapping, deletion_indices = alignment_evidence(segment, query)
@@ -185,8 +197,7 @@ def map_eu(query, hit, references):
     if identical / max(len(segment), len(query)) < 0.75:
         return None
 
-    accession = hit.profile.partition('_')[0]
-    positions = eu_positions(accession, hit.kind, len(reference))[first:last]
+    positions = reference_positions[first:last]
     residues = []
     substitutions = []
     for i, (index, observed) in enumerate(zip(mapping, query), hit.start + 1):
@@ -194,15 +205,22 @@ def map_eu(query, hit, references):
             continue
         position = positions[index]
         expected = segment[index]
-        residues.append(dict(chain_position=i, eu=position, reference=expected, observed=observed))
+        site = dict(chain_position=i, eu=position, reference=expected, observed=observed)
+        insertion = 'A' if accession == 'P0CG04' and position == 107 else ''
+        if insertion:
+            site['insertion'] = insertion
+        residues.append(site)
         if observed != expected and observed in AMINO_ACIDS:
-            substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
-                                      name=f'{expected}{position}{observed}'))
-    return dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
-                profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
-                substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
-                                                             name=f'{segment[i]}{positions[i]}del') for i in deletion_indices],
-                presets=[])
+            substitutions.append(dict(site, name=f'{expected}{position}{insertion}{observed}'))
+    # Only internal deletions are represented, so the leading 107A cannot be one.
+    annotation = dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
+                      profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
+                      substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
+                                                                   name=f'{segment[i]}{positions[i]}del') for i in deletion_indices],
+                      presets=[])
+    if accession == 'P0CG04':
+        annotation['coordinate_system'] = 'Kabat'
+    return annotation
 
 
 HINGE_POSITIONS = {

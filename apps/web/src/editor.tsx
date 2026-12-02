@@ -1,16 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, reviewFcSubclassBatch, applyJunctionEdit, readStructureAnnotations,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, assembleChains, setDomainLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, readStructureAnnotations,
   NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, isIsolatedAbmlSplit,
   annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, setDsFvReview, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  bindDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlSequenceKind, BackendEuNumbering, ChainRole, CrossMabDetails, DiagramNode, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAnnotation, DomainAnnotationBinding, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
 import { FcMutationPanel } from './fc-mutation-panel';
+import { JunctionControls } from './junction-controls';
 import type { EditorSnapshot, NumberingTarget, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
@@ -93,7 +94,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [refreshingDomain, setRefreshingDomain] = useState<number>();
   const numberingGeneration = useRef(0);
   const pendingNumbering = useRef<{ controller: AbortController; target: NumberingTarget } | undefined>(undefined);
-  const [boundEu, setBoundEu] = useState<{ molecule: AbmlMolecule; records: readonly DomainAnnotation[]; maps: ReadonlyMap<number, BackendEuNumbering> }>();
+  const [boundNumbering, setBoundNumbering] = useState<{ molecule: AbmlMolecule; records: readonly DomainAnnotation[]; bindings: ReadonlyMap<number, DomainAnnotationBinding> }>();
   const [selected, setSelected] = useState<string>();
   const [insertMode, setInsertMode] = useState<InsertMode>('after');
   const [display, setDisplay] = useState({ Labels: true, Comments: true, Glycans: true });
@@ -176,14 +177,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const current = useMemo(() => assess(text), [text]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
-  const euByDomain = boundEu?.molecule === displayModel && boundEu.records === domainAnnotations ? boundEu.maps : undefined;
+  const bindings = boundNumbering?.molecule === displayModel && boundNumbering.records === domainAnnotations ? boundNumbering.bindings : undefined;
+  const euByDomain = useMemo(() => bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])), [bindings]);
   useEffect(() => {
-    if (!domainAnnotations?.some(item => item.eu)) return;
+    if (!domainAnnotations?.length) return;
     let obsolete = false;
-    void bindDomainAnnotations(displayModel, domainAnnotations).then((bindings) => {
-      if (obsolete) return;
-      const maps = new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
-      setBoundEu({ molecule: displayModel, records: domainAnnotations, maps });
+    void bindDomainAnnotations(displayModel, domainAnnotations).then(bindings => {
+      if (!obsolete) setBoundNumbering({ molecule: displayModel, records: domainAnnotations, bindings });
     }).catch(() => { if (!obsolete) console.warn('Could not bind numbering evidence to the editor project.'); });
     return () => { obsolete = true; };
   }, [displayModel, domainAnnotations]);
@@ -416,27 +416,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     if (edit((molecule) => deleteAbmlDomain(molecule, active), false)) select(undefined);
   }
 
-  function setSequenceAt(chain: number, index: number, kind: AbmlSequenceKind, value: string): boolean {
-    const target = current.molecule.chains[chain]?.domains[index];
-    if (!target) return false;
-    const residues = value.replace(/\s/g, '').toUpperCase();
-    const currentValue = current.molecule.sequences.find((item) => item.id === target.id && item.kind === kind)?.value ?? '';
-    if (currentValue === residues) return true;
-    if (!/^[A-Z]*$/.test(residues)) { setNotice('Sequence records accept letters only.'); return false; }
-    return edit((raw) => {
-      const molecule = numberAbmlForEditing(raw);
-      const id = molecule.chains[chain]?.domains[index]?.id;
-      if (id === undefined) return molecule;
-      const sequences = molecule.sequences.filter((item) => item.id !== id || item.kind !== kind);
-      if (residues) sequences.push({ id, kind, value: residues, span: NEW_SPAN });
-      return { ...molecule, sequences };
-    });
-  }
-
-  function setSequence(kind: AbmlSequenceKind, value: string): boolean {
-    return !!active && setSequenceAt(active.chain, active.index, kind, value);
-  }
-
   function setFcSubclass(chains: readonly number[], subclass: HumanSubclass | null): void {
     if (!canEdit) return;
     try {
@@ -445,10 +424,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const warnings = chains.flatMap(chain => fabSubclassBondWarnings(review.molecule, chain));
       if (edit(() => review.molecule) && warnings.length) setNotice(warnings.join(' '));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not change subclass.'); }
-  }
-
-  function setChainSubclass(chain: number, subclass: HumanSubclass | null): void {
-    setFcSubclass([chain], subclass);
   }
 
   type JunctionChange = Parameters<typeof applyJunctionEdit>[3];
@@ -732,6 +707,16 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
   const chosen = active?.domain;
+  const numberingTarget = active && domainAnnotationRequest(displayModel, active.chain, active.index);
+  const numberingBinding = numberingTarget && bindings?.get(numberingTarget.domain_id);
+  const junctionChain = useMemo(() => active && inspectorTab === 'modification' ? assembleChains(displayModel)[active.chain] : undefined,
+    [active, displayModel, inspectorTab]);
+  const junctionIndex = active && chosen && (chosen.type === 'VH' || chosen.type === 'VL' ? active.index + 1 : active.index);
+  const junctionConstant = junctionIndex === undefined ? undefined : junctionChain?.segments[junctionIndex];
+  const junctionNeighbor = junctionConstant && junctionChain?.segments[junctionConstant.domainIndex - 1];
+  const junctionVisible = junctionConstant && junctionNeighbor && junctionConstant.domain.split === undefined && junctionNeighbor.domain.split === undefined
+    && (junctionConstant.domain.type === 'CH1' || junctionConstant.domain.type === 'CL')
+    && (junctionNeighbor.domain.type === 'VH' || junctionNeighbor.domain.type === 'VL');
   const errors = current.diagnostics.filter(({ severity }) => severity === 'error').length;
   const warnings = current.diagnostics.filter(({ severity }) => severity === 'warning').length;
   const chainRoles = new Map(frame.nodes.map(({ chain, role }) => [chain, role]));
@@ -895,12 +880,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
           <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace" hidden={!chainsOpen}>
             {chainsOpen && <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} domainAnnotations={domainAnnotations} selected={active} disabled={!canEdit}
               getFormatSvg={sequenceFormatSvg}
-              onSelect={(chain, index) => select(`c${chain}d${index}`)} onJunctionEdit={changeJunction}
-              onSubclass={setChainSubclass} onLightType={setLightType}
-              onDsFvReview={(chain, index, enabled) => edit(molecule => updateAbmlDomains(molecule,
-                (domain, at) => at.chain === chain && at.index === index ? setDsFvReview(domain, enabled) : domain))}
-              onRefreshNumbering={(chain, index) => void refreshNumbering(chain, index)} refreshingDomain={refreshingDomain}
-              onReplaceVariable={(chain, index, value) => setSequenceAt(chain, index, 'ASEQ', value)}/>}
+              onSelect={(chain, index) => select(`c${chain}d${index}`)}/>}
           </section>
           <section className="dock" id={`${panelId}-palette`} aria-label="Domain palette" hidden={!paletteOpen}>
             <div className="dock-head">
@@ -978,6 +958,15 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                     if (!/^[a-z]*$/.test(value)) { setNotice('Specificity must contain letters only.'); return; }
                     editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true);
                   }}/></label>
+                  {(chosen.type === 'VL' || chosen.type === 'CL') && chosen.split === undefined &&
+                    <label className="field">Light chain type<select aria-label="Light chain type" value={getDomainLightType(chosen) ?? ''} onChange={event => {
+                      const value = event.target.value;
+                      setLightType(active.chain, active.index, value === 'kappa' || value === 'lambda' ? value : null);
+                    }}><option value="">Unspecified</option><option value="kappa">Kappa</option><option value="lambda">Lambda</option></select></label>}
+                  {numberingTarget && <button type="button" disabled={refreshingDomain === numberingTarget.domain_id}
+                    onClick={() => void refreshNumbering(active.chain, active.index)}>
+                    {refreshingDomain === numberingTarget.domain_id ? 'Annotating…' : numberingBinding ? 'Re-annotate' : 'Annotate domain'}
+                  </button>}
                 </Panel>
                 {(selectedResidueBonds.length > 0 || selectedTemplateBonds.length > 0) && <Panel title="Disulfide evidence">
                   <dl className="crossmab-details" aria-label="Disulfide evidence">
@@ -1010,9 +999,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 </Panel>
                 {(chosen.type === 'CH1' || chosen.type === 'CL') && chosen.id !== undefined &&
                   <CrossMabPanel key={chosen.id} details={activeArm} onExchange={exchangeArm} onAnnotate={annotateArm}/>}
-                <Panel title="Amino-acid sequence" help="This field stores the amino-acid sequence for the selected domain ID. Click outside the field to save the edit.">
-                  <SequenceField key={active.key} kind="ASEQ" value={current.molecule.sequences.find(({ kind, id }) => kind === 'ASEQ' && id === chosen.id)?.value ?? ''} onCommit={(value) => setSequence('ASEQ', value)}/>
-                </Panel>
               </fieldset> : <><Panel title="Summary">
                 <dl className="summary">
                   <div><dt>Chains</dt><dd>{summary.chainCount}</dd></div>
@@ -1034,7 +1020,14 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             </div>
             <div role="tabpanel" id={`${panelId}-modification-panel`} aria-labelledby={`${panelId}-modification-tab`} hidden={inspectorTab !== 'modification'}>
               {inspectorTab === 'modification' && <FcMutationPanel molecule={displayModel} selection={active} euByDomain={euByDomain}
+                annotations={annotations} bindings={bindings} onFrEdit={(next, structure) => commitText(serializeAbml(next), true, false, structure ?? null)}
                 canEdit={canEdit} onEdit={next => edit(() => next)} onSubclass={setFcSubclass}
+                junction={junctionVisible && junctionChain && junctionConstant && junctionNeighbor
+                  ? <JunctionControls key={`${junctionChain.chainIndex}:${junctionConstant.domainIndex}:${JSON.stringify(getJunctionEdit(junctionConstant.domain))}`}
+                    chain={junctionChain} constant={junctionConstant} neighbor={junctionNeighbor} molecule={displayModel} disabled={!canEdit}
+                    save={value => changeJunction(junctionChain.chainIndex, junctionConstant.domainIndex, value)}
+                    selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
+                  : <p className="hint">Select a variable–constant boundary to edit its junction.</p>}
                 disulfide={<>
                   <p className="hint">Add S–S proposes a bond; ordinary pairing only records domain association. Export SVG to preserve proposal status.</p>
                   {bondTargets.length ? <fieldset disabled={!canEdit}>
@@ -1104,13 +1097,4 @@ function EditorTabs<T extends string>({ id, label, tabs, names, active, onSelect
 
 function addressLabel(node: DiagramNode, includePosition = false): string {
   return `Chain ${node.chain + 1}, ${node.domain.type}${node.domain.id === undefined ? '' : ` (${node.domain.id})`}${includePosition ? `, position ${node.index + 1}` : ''}`;
-}
-
-function SequenceField({ kind, value, onCommit }: { kind: AbmlSequenceKind; value: string; onCommit: (value: string) => boolean }) {
-  const [draft, setDraft] = useState(value);
-  const latest = useRef(value);
-  useEffect(() => { latest.current = value; setDraft(value); }, [value]);
-  return <textarea aria-label={`Domain ${kind}`} rows={2} spellCheck={false} value={draft} onChange={(event) => { latest.current = event.target.value; setDraft(event.target.value); }} onBlur={() => {
-    if (!onCommit(latest.current)) { latest.current = value; setDraft(value); }
-  }}/>;
 }

@@ -14,7 +14,7 @@
 python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/antibody-models"
 ```
 
-默认库包含 κ（P01834）、λ1（P0CG04）和 λ2（P0DOY2）三种 CL 模型。`--coverage original` 可重建旧默认库，`extended` 和 `broad` 可重建对应的历史扩展库。`model-manifest.json` 记录覆盖档、模型名称及数据库摘要。将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。已压制索引和 EU 参考与该次构建配套。
+默认库包含 κ（P01834）、λ1（P0CG04）和 λ2（P0DOY2）三种 CL 模型。`--coverage original` 可重建旧默认库，`extended` 和 `broad` 可重建对应的历史扩展库。`model-manifest.json` 记录覆盖档、模型名称及数据库摘要。将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。已压制索引和 EU 参考与该次构建配套。已有模型仍可启动；要为导入的 CL 提供编号，需用当前脚本重建配套 EU 参考包。
 
 从项目根目录运行（假定环境已安装要求中的依赖）：
 
@@ -40,7 +40,9 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" MULTIAB_EU_REFERENCE="$workdir/models/eu-references.json" python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 ```
 
-API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。仅在两端均有稳定编号且所有最优比对均支持时，`deletions` 报告内部缺失。IgG3 长铰链、IgG1 REM 之外的其他同种异型和 EU 插入编号仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
+API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号，包括 IgG4 的 EU 228。无歧义的 IgG1、IgG1 REM、IgG4 及 κ/λ 来源会写入域级 AbML 参考声明。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。仅在两端均有稳定编号且所有最优比对均支持时，`deletions` 报告内部缺失。IgG3 长铰链、IgG1 REM 之外的其他同种异型和 EU 插入编号仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
+
+新版参考包也返回 Cκ（P01834）的 EU 和 Cλ1（P0CG04）的 Kabat 坐标。Cλ1 沿用 `eu` 响应容器，但以 `coordinate_system: "Kabat"` 区分；对齐确认的 107A 表示为 `eu: 107, insertion: "A"`。不会从 λ2 参考猜测 λ1 的编号。
 
 替换以 `reference` 指定的参考为准。默认配套 EU 包中的固定 P01857 模块可在不增加或替换 HMM 的情况下识别与 IgG1 REM 兼容的序列。要求高置信且相邻的 IgG1 CH2–CH3，CH3 有足量定位残基并支持 EU E356/M358。库中其他 IgG 亚类的 CH3 若有实质竞争则不标 REM。若紧邻上游有 CH1（可隔一个 H），还必须支持 EU R214。支持时 API 以 `Y14737`（`IGHG1*03`）报告参考，同时保留 HMM 模型名与域边界，AbML 将 REM 写成域级参考声明。天然差异不再计为参考相对替换。缺失、单个位点或冲突不触发 REM 选择，且不推断样本基因型。
 

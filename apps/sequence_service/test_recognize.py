@@ -121,6 +121,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             (receptor, 'DKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
             (receptor, 'EPKSCDKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
             (receptor, 'ESKYGPPCPSCPA', 'P01861_CH2', 0, 0, True),
+            (receptor, 'ESKYGPPCPPCPA', 'P01861_CH2', 0, 0, True),
             (receptor, 'DKTHTCAPCPA', 'P01857_CH2', 0, 0, False),
             (receptor, 'DKTHTCPPCPA', 'P01861_CH2', 0, 0, False),
             (receptor, 'DKTHTCPPCPA', 'P01857_CH2', 1, 0, False),
@@ -270,6 +271,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                 if expected == 'H':
                     self.assertEqual(regions[1]['eu']['residues'][0], dict(chain_position=5, eu=216, reference='E', observed='E'))
                     self.assertEqual(regions[1]['eu']['residues'][-1], dict(chain_position=16, eu=230, reference='P', observed='P'))
+                    self.assertEqual(regions[1]['eu']['presets'], ['S228P'])
+                    self.assertEqual(regions[1]['eu']['substitutions'][0]['eu'], 228)
                 eu = regions[2]['eu']
                 self.assertEqual(eu['residues'][0]['chain_position'], 21)
                 self.assertEqual(eu['unnumbered'], 4 if expected == 'H' else 0)

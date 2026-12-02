@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
 import { serializeAbml } from './abml-serializer.js';
+import { bindDomainAnnotations, readDomainAnnotations } from './domain-annotations.js';
+import { applyJunctionEdit } from './junction-sequence.js';
 import { assembleChains, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
 const molecule = (s: string) => parseAbml(s).molecule;
 const chains = (s: string) => assembleChains(molecule(s));
@@ -29,6 +31,37 @@ test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3W
     if (i % 2) expect(part).toBe('X'.repeat(cdrLengths[(i-1)/2]!)); else expect(part).toMatch(/^[ACDEFGHIKLMNPQRSTVWY]+$/);
   }
   expect(next).toBe(s.length);
+});
+
+test('template numbering projects across junction insertions without assigning the new residue a reference position', () => {
+  const model = molecule('VH(1)-CH1(2)[NOTE:@MultiAb:subclass=IgG1]');
+  const original = assembleChains(model)[0]!;
+  const edited = assembleChains(applyJunctionEdit(model, 0, 1, { kind: 'insert', residue: 'S' }))[0]!;
+  const [variable, constant] = edited.segments;
+  expect(variable!.variableNumbering?.maps.map(map => map.scheme)).toEqual(expect.arrayContaining(['Kabat', 'IMGT']));
+  expect(constant?.sequence).toBe('S' + original.segments[1]?.sequence);
+  expect(constant?.eu?.evidence).toBeUndefined();
+  expect(constant?.eu?.unnumbered).toBe(1);
+  expect(constant?.eu?.residues[0]).toMatchObject({ position: '118', domainPosition: 2, chainPosition: variable!.length! + 2 });
+  expect(constant?.constantImgt?.get(1)).toBeUndefined();
+  expect(constant?.constantImgt?.get(2)).toBe('1.4');
+});
+
+test('binds and displays imported Cλ Kabat 107A without labelling it as EU', async () => {
+  const hash = createHash('sha256').update('GQ').digest('hex');
+  const lambda = { domain_id: 1, domain_type: 'CL', eu: { scheme: 'EU', coordinate_system: 'Kabat', reference: 'P0CG04',
+    reference_sha256: hash, aseq_sha256: hash, unnumbered: 0, residues: [
+      { domain_position: 1, eu: 107, insertion: 'A', reference: 'G', observed: 'G' },
+      { domain_position: 2, eu: 108, reference: 'Q', observed: 'Q' },
+    ], substitutions: [], deletions: [] } };
+  const imported = molecule('CL(1)\nASEQ(1)=GQ;');
+  const records = readDomainAnnotations([lambda]);
+  expect(records).toBeDefined();
+  const segment = assembleChains(imported, await bindDomainAnnotations(imported, records))[0]!.segments[0]!;
+  expect(segment.eu?.coordinateSystem).toBe('Kabat');
+  expect(segment.eu?.residues[0]).toEqual({ position: '107A', reference: 'G', observed: 'G', domainPosition: 1, chainPosition: 1 });
+  expect([...segment.constantImgt ?? []]).toEqual([[1, '1.5'], [2, '1.4']]);
+  expect(readDomainAnnotations([{ ...lambda, domain_type: 'CH2' }])).toBeUndefined();
 });
 
 test('metadata is immutable, domain-scoped, serializable, and separate from manual notes', () => {
