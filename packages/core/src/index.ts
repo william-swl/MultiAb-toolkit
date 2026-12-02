@@ -8,6 +8,7 @@ export { formatEngineeringReview, reviewAntibodyEngineering } from './engineerin
 export { hasDsFvReview, setDsFvReview } from './dsfv-review.js';
 export type { EngineeringReview } from './engineering-review.js';
 export * from './fc-sequence.js';
+export * from './fc-engineering.js';
 export { getJunctionEdit, canEditJunction, applyJunctionEdit } from './junction-sequence.js';
 export type { JunctionEdit } from './junction-sequence.js';
 export * from './sequence-references.js';

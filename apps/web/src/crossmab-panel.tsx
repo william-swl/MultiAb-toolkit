@@ -1,15 +1,41 @@
 import { useState } from 'react';
+import type { ReactElement } from 'react';
 import { describeCrossMabBond } from '@multiab/core';
 import type { CrossMabBoundaryOptions, CrossMabDetails } from '@multiab/core';
 import { Panel } from './ui';
 
-export function CrossMabPanel({ details, onExchange, onAnnotate }: {
+function CrossMabExchange({ details, disabled, onExchange }: {
+  details: CrossMabDetails;
+  disabled?: boolean;
+  onExchange: (details: CrossMabDetails) => void;
+}): ReactElement | null {
+  if (!details.canExchange) return null;
+  return <button type="button" disabled={disabled} onClick={() => onExchange(details)}>
+    {details.crossed ? 'Restore conventional Fab' : 'Create CrossMab arm'}
+  </button>;
+}
+
+export function CrossMabArmList({ arms, disabled, onExchange }: {
+  arms: readonly CrossMabDetails[];
+  disabled: boolean;
+  onExchange: (details: CrossMabDetails) => void;
+}): ReactElement {
+  if (!arms.length) return <p className="hint">No Fab arms with recognized boundaries.</p>;
+  return <ul className="fc-arm-list">{arms.map(details => <li key={`${details.arm.ch1}:${details.arm.cl}`}>
+    <span>Chains {details.ch1.chain + 1} and {details.cl.chain + 1} · {details.crossed ? 'CrossMab' : 'Conventional Fab'}</span>
+    {details.canExchange ? <CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
+      : <small className="hint">Exchange unavailable for these boundaries.</small>}
+  </li>)}</ul>;
+}
+
+export function CrossMabPanel({ details, onExchange, onAnnotate, showExchange = true }: {
   details: CrossMabDetails | undefined;
   onExchange: (details: CrossMabDetails) => void;
   onAnnotate: (upper: string | null, source: string, options: CrossMabBoundaryOptions) => boolean;
-}) {
+  showExchange?: boolean;
+}): ReactElement {
   const [open, setOpen] = useState(false);
-  const { arm, crossed, upperEnd, upperAtChainEnd, canExchange } = details ?? {};
+  const { arm, crossed, upperEnd, upperAtChainEnd } = details ?? {};
   const ch1End = upperEnd === undefined || arm?.upper === null ? undefined : upperEnd - (arm?.upper?.length ?? 0);
   return <Panel title={crossed ? 'CrossMab arm' : details ? 'Conventional Fab arm' : 'Fab hinge transfer'}>
     {details && arm ? <dl className="crossmab-details" aria-label="Fab transfer details">
@@ -19,7 +45,7 @@ export function CrossMabPanel({ details, onExchange, onAnnotate }: {
       </>}</dd></div>
       <div><dt>Fab disulfide</dt><dd>{describeCrossMabBond(details)}</dd></div>
     </dl> : <p className="hint">Upper-hinge transfer and residue-level disulfide are unknown.</p>}
-    {details && canExchange && <button type="button" onClick={() => onExchange(details)}>{crossed ? 'Restore conventional Fab' : 'Create CrossMab arm'}</button>}
+    {showExchange && details && <CrossMabExchange details={details} onExchange={onExchange}/>}
     <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open}>{arm ? 'Edit annotation' : 'Record boundary and bond'}</button>
     {open && <BoundaryForm details={details} save={(upper, source, options) => {
       if (onAnnotate(upper, source, options)) setOpen(false);

@@ -42,7 +42,13 @@
 - 验证命令：`test`。逐链组装测试检查 IgG1 与 IgG4 分泌型参考序列的校验和、FR/CDR 边界、交叉链顺序和拆分域。
 - 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。各链先列总长度及全长序列，再按 N→C 列出每个域的链内残基范围、来源及配色。PDF 大纲可跳转到 Format、各条链、全长序列、域明细和每个域，序列说明和工程提示各有章节。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
 - 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器下载 FASTA 和 PDF，核对全长序列、分页、图中的虚线和书签坐标。macOS 使用 Swift PDFKit 读取 PDF 文本，Linux 使用 `pdftotext`。
-- 配色与 Fc 编辑：结构图通过特异性色相及 VH/VL 深浅识别可变域。**Modification** 按物理链应用预设。更换亚型时先复核冲突。K447del 只移除所选链末端已定位的 Lys447，PDF 保留删除标注。另有 N297Q、P329G 和 IgG4 F234A/L235A。序列面板、Help 和序列 PDF 使用相同的四类残基含义。`node scripts/verify-editor-browser.mjs` 覆盖不对称编辑、冲突取消及保留手工注释。
+- 结构图通过特异性色相及 VH/VL 深浅识别可变域。序列面板、Help 和序列 PDF 使用相同的四类残基含义，PDF 保留 K447del 的删除标注。
+
+## Editor Fc 突变工作流
+
+- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。选择 **Reference subclass** 后可进行序列级编辑，电荷对注解可直接添加。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied Fc mutations** 提供单域移除、成对移除和不对称预设对调。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。E03 运行 `node scripts/verify-crossmab-browser.mjs` 和 `node scripts/verify-chain-downloads.mjs`，配置见本页 CrossMab 与逐链序列下载。
+- 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮和 AbML 随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
 
 ## 后端 EU、Kabat 和 IMGT 编号
 

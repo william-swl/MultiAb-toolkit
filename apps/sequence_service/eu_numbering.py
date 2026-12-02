@@ -36,8 +36,11 @@ PRESET_RULES = {
         ('RF', '*', 'NOPROTEINA', ('H435R', 'Y436F')),
         ('KIH-knob', '>', None, ('T366W',)),
         ('KIH-hole', '@', None, ('T366S', 'L368A', 'Y407V')),
+        ('KIH-S354C', '*', None, ('S354C',)),
+        ('KIH-Y349C', '*', None, ('Y349C',)),
     ),
 }
+KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 
 
 def eu_positions(accession, kind, length):
@@ -165,7 +168,7 @@ def fc_role(annotation):
         return None
     changes = {substitution['name'] for substitution in annotation['substitutions']}
     roles = [name for name, _, _, signature in PRESET_RULES['CH3']
-             if name.startswith('KIH-') and changes.issuperset(signature)]
+             if name in KIH_ROLE_PRESETS and changes.issuperset(signature)]
     if annotation['reference'] == 'P01857':
         roles.extend(f'cFAE-{change}' for change in ('F405L', 'K409R') if change in changes)
     return roles[0] if len(roles) == 1 else None
@@ -329,15 +332,16 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
 
 
 def preset_comments(kind, eu):
-    # Ambiguous subclass references permit only a consensus KIH preset.
+    # Ambiguous subclass references permit only a consensus KIH pairing role.
     observed = {substitution['name'] for substitution in eu['substitutions']}
     flags = ''
     groups = []
     rules = (('S228P', '*', 'STABILIZATION', ('S228P',)),) if kind == 'H' and eu['reference'] == 'P01861' else PRESET_RULES.get(kind, ())
     for identifier, flag, term, signature in rules:
-        if identifier.startswith('KIH-') and eu.get('pairing_role') != identifier:
-            continue
-        if eu.get('alternate_reference') and not identifier.startswith('KIH-'):
+        if identifier in KIH_ROLE_PRESETS:
+            if eu.get('pairing_role') != identifier:
+                continue
+        elif eu.get('alternate_reference'):
             continue
         if not observed.issuperset(signature) or (identifier == 'LALA' and 'LALAPG' in eu['presets']):
             continue

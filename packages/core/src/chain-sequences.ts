@@ -76,7 +76,7 @@ const presetSites: Readonly<Record<string, readonly [FcCategory, readonly string
   LALA: ['effector', ['L234A', 'L235A']], LALAPG: ['effector', ['L234A', 'L235A', 'P329G']],
   P329G: ['effector', ['P329G']], FALA: ['effector', ['F234A', 'L235A']],
   N297A: ['effector', ['N297A']], N297G: ['effector', ['N297G']], N297Q: ['effector', ['N297Q']],
-  S228P: ['disulfide', ['S228P']],
+  S228P: ['disulfide', ['S228P']], 'KIH-S354C': ['disulfide', ['S354C']], 'KIH-Y349C': ['disulfide', ['Y349C']],
 };
 
 function displayEu(segment: ChainSequenceSegment, evidence: BackendEuNumbering, precedingLength: number | null, terminal: boolean): ChainSequenceSegment {

@@ -41,6 +41,9 @@ test.each<FrozenCase>([
   ['IgG1', 'CH3', 'RF', '93:HR 94:YF', 'other'], ['IgG1', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'],
   ['IgG1 REM', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'], ['IgG4', 'CH3', 'LS', '87:ML 93:NS', 'fcrn'],
   ['IgG1', 'CH3', 'KIH-knob', '24:TW', 'other'], ['IgG1', 'CH3', 'KIH-hole', '24:TS 26:LA 65:YV', 'other'],
+  ['IgG1', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
+  ['IgG1 REM', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1 REM', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
+  ['IgG4', 'CH3', 'KIH-S354C', '13:SC', 'disulfide'], ['IgG4', 'CH3', 'KIH-Y349C', '8:YC', 'disulfide'],
   ['IgG4', 'H', 'S228P', '9:SP', 'disulfide'],
 ])('%s %s %s edits exactly the specified template offsets (%s)', (sc, kind, id, signature, category) => {
   const original = mol(text(kind, sc));
@@ -52,6 +55,22 @@ test.each<FrozenCase>([
   const expected = signature.split(' ').reduce((sequence, site) => set(sequence, Number(site.split(':')[0]), site.at(-1)!), HEAVY_REFERENCES[sc][kind].sequence);
   expect(seg.sequence).toBe(expected);
   expect(serializeAbml(applyFcPreset(edited, 0, 0, id, false))).toBe(serializeAbml(original));
+});
+
+test.each<HumanSubclass>(['IgG1', 'IgG1 REM', 'IgG4'])('swaps supplied %s KiH disulfide roles with one verified EU map', async subclass => {
+  const reference = HEAVY_REFERENCES[subclass].CH3;
+  const sites = contiguousSites(reference.sequence, subclass === 'IgG4' ? 341 : 342);
+  const original = mol(`${text('CH3', subclass)}\nASEQ(1)=${reference.sequence};`);
+  const initial = await fixture(original, 1, reference, sites);
+  const knob = applyFcPreset(original, 0, 0, 'KIH-S354C', true, initial.eu);
+  const knobEvidence = await fixture(knob, 1, reference, sites);
+  expect(assembleChains(knob, knobEvidence.bindings)[0]?.segments[0]?.changes)
+    .toMatchObject([{ eu: 354, presetId: 'KIH-S354C', category: 'disulfide' }]);
+  const hole = applyFcPreset(knob, 0, 0, 'KIH-Y349C', true, knobEvidence.eu);
+  const holeEvidence = await fixture(hole, 1, reference, sites);
+  expect(assembleChains(hole, holeEvidence.bindings)[0]?.segments[0]?.changes)
+    .toMatchObject([{ eu: 349, presetId: 'KIH-Y349C', category: 'disulfide' }]);
+  expect(serializeAbml(applyFcPreset(hole, 0, 0, 'KIH-Y349C', false, holeEvidence.eu))).toBe(serializeAbml(original));
 });
 
 test('uses backend EU and current chain coordinates independently for the supplied IgG4 hinge', async () => {

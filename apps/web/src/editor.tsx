@@ -1,15 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, HUMAN_SUBCLASSES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, applyFcPreset, hasFcPresetEdit, reviewFcSubclass, applyJunctionEdit, readStructureAnnotations,
-  NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, hasAbmlPreset, isIsolatedAbmlSplit,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, setDomainLightType, getDomainLightType, getJunctionEdit, getDomainSubclass, reviewFcSubclassBatch, applyJunctionEdit, readStructureAnnotations,
+  NEW_SPAN, autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, isIsolatedAbmlSplit,
   annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, setDsFvReview, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, setAbmlPreset, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  bindDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, setDsFvReview, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlPreset, AbmlSequenceKind, BackendEuNumbering, ChainRole, CrossMabDetails, DiagramNode, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, AbmlSequenceKind, BackendEuNumbering, ChainRole, CrossMabDetails, DiagramNode, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
-import { CrossMabPanel } from './crossmab-panel';
+import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
+import { FcMutationPanel } from './fc-mutation-panel';
 import type { EditorSnapshot, NumberingTarget, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
@@ -436,14 +437,18 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     return !!active && setSequenceAt(active.chain, active.index, kind, value);
   }
 
-  function setChainSubclass(chain: number, subclass: HumanSubclass | null): void {
+  function setFcSubclass(chains: readonly number[], subclass: HumanSubclass | null): void {
     if (!canEdit) return;
     try {
-      const review = reviewFcSubclass(current.molecule, chain, subclass, euByDomain);
-      if (review.conflicts.length && !window.confirm(`Chain ${chain + 1}: changing subclass to ${subclass ?? 'unspecified'} conflicts with these managed edits:\n\n${review.conflicts.join('\n')}\n\nRemove the conflicting edits and change subclass? Cancel to keep this chain unchanged.`)) return;
-      const warnings = fabSubclassBondWarnings(review.molecule, chain);
+      const review = reviewFcSubclassBatch(current.molecule, chains, subclass, euByDomain);
+      if (review.conflicts.length && !window.confirm(`Changing reference subclass to ${subclass ?? 'unspecified'} conflicts with these managed edits:\n\n${review.conflicts.join('\n')}\n\nRemove the conflicting edits and change subclass?`)) return;
+      const warnings = chains.flatMap(chain => fabSubclassBondWarnings(review.molecule, chain));
       if (edit(() => review.molecule) && warnings.length) setNotice(warnings.join(' '));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not change subclass.'); }
+  }
+
+  function setChainSubclass(chain: number, subclass: HumanSubclass | null): void {
+    setFcSubclass([chain], subclass);
   }
 
   type JunctionChange = Parameters<typeof applyJunctionEdit>[3];
@@ -737,41 +742,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     : effectiveInsert === 'chain' ? 'Click a domain type to start a new chain.'
       : `Click a type to insert it ${effectiveInsert} ${chosen?.type ?? 'the selection'}. Shift-click inserts before.`;
 
-  const fcChains = displayModel.chains.flatMap(({ domains }, chain) => domains.some(d => d.type === 'CH2' || d.type === 'CH3') ? [chain] : []);
-  const fcChain = active && fcChains.includes(active.chain) ? active.chain : undefined;
-  const heavyDomains = fcChain === undefined ? [] : displayModel.chains[fcChain]!.domains.filter(d => ['CH1', 'H', 'CH2', 'CH3'].includes(d.type));
-  const subclasses = new Set(heavyDomains.map(getDomainSubclass));
-  const subclass = subclasses.size > 1 ? 'mixed' : [...subclasses][0] ?? '';
-
-  const presetOptions = useMemo(() => ABML_PRESETS.map(preset => {
-    const targets = fcChain === undefined ? [] : frame.nodes.filter(n => n.chain === fcChain && n.domain.type === preset.domain);
-    const target = targets.length === 1 ? targets[0] : targets.find(n => n.key === active?.key);
-    const descriptive = preset.id.startsWith('charge-');
-    const enabled = !!target && (descriptive ? hasAbmlPreset(target.domain, preset) : hasFcPresetEdit(target.domain, preset.id));
-    let reason = !canEdit ? 'Fix the AbML errors first.' : fcChain === undefined ? 'Choose an Fc chain.'
-      : !target ? targets.length ? `Select a specific ${preset.domain} on this chain.` : `No ${preset.domain} on this chain.`
-      : !descriptive && (!subclass || subclass === 'mixed') ? 'Choose a reference subclass for this chain.' : '';
-    let next: AbmlMolecule | undefined;
-    if (!reason && target) {
-      try {
-        const eu = target.domain.id === undefined ? undefined : euByDomain?.get(target.domain.id);
-        next = descriptive ? updateAbmlDomains(current.molecule, (domain, address) => address.chain === target.chain && address.index === target.index
-          ? setAbmlPreset(domain, preset, !enabled) : domain) : applyFcPreset(current.molecule, target.chain, target.index, preset.id, !enabled, eu);
-      } catch (error) { reason = error instanceof Error ? error.message : 'Preset is incompatible with this domain.'; }
-    }
-    return { preset, enabled, next, reason, descriptive };
-  }), [active, fcChain, subclass, frame.nodes, canEdit, current.molecule, euByDomain]);
-
-  function presetList(presets: readonly AbmlPreset[]) {
-    return <ul className="preset-list">{presetOptions.filter(o => presets.includes(o.preset)).map(({ preset, enabled, next, reason, descriptive }) =>
-      <li key={preset.id} className="preset"><span><b>{preset.name}</b><small>{preset.domain}{descriptive ? ' · annotation only' : ''}</small>
-        {reason && fcChain !== undefined && <small>{reason}</small>}</span>
-        <button type="button" className="toggle" aria-pressed={enabled} aria-label={`${preset.name} on selected chain`}
-          disabled={!next} data-hint={reason || `${enabled ? 'Remove' : 'Apply'} ${preset.name} on chain ${(fcChain ?? 0) + 1}`}
-          onClick={() => next && edit(() => next)}>{enabled ? 'Remove' : 'Apply'}</button>
-      </li>)}</ul>;
-  }
-
   function modifierButtons(flags: readonly AbmlModifier[]) {
     return chosen && <div className="modifiers" role="group" aria-label="Domain modifiers">{flags.map((flag) => <button type="button" key={flag}
       className="toggle" aria-label={`Modifier ${flag}`} data-hint={MODIFIER_NAMES[flag]} aria-pressed={chosen.modifiers.includes(flag)}
@@ -1043,7 +1013,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 <Panel title="Amino-acid sequence" help="This field stores the amino-acid sequence for the selected domain ID. Click outside the field to save the edit.">
                   <SequenceField key={active.key} kind="ASEQ" value={current.molecule.sequences.find(({ kind, id }) => kind === 'ASEQ' && id === chosen.id)?.value ?? ''} onCommit={(value) => setSequence('ASEQ', value)}/>
                 </Panel>
-              </fieldset> : <Panel title="Summary">
+              </fieldset> : <><Panel title="Summary">
                 <dl className="summary">
                   <div><dt>Chains</dt><dd>{summary.chainCount}</dd></div>
                   <div><dt>Domains</dt><dd>{summary.domainCount}</dd></div>
@@ -1058,50 +1028,40 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                   <button type="button" disabled={!canEdit || !displayModel.chains.length} onClick={() => edit((molecule) => autoPairAbml(numberAbmlForEditing(molecule), false))} data-hint="Pair complementary domains without creating disulfides">Auto-pair</button>
                 </div>
                 <p className="hint">Select a domain on the diagram or in the chain list to edit it.</p>
-              </Panel>}
+              </Panel>{arms.length > 0 && <Panel title="Fab arms">
+                <CrossMabArmList arms={arms} disabled={!canEdit} onExchange={exchangeArm}/>
+              </Panel>}</>}
             </div>
             <div role="tabpanel" id={`${panelId}-modification-panel`} aria-labelledby={`${panelId}-modification-tab`} hidden={inspectorTab !== 'modification'}>
-              <Panel title="Disulfide" help="Add S–S marks a proposed bond between domains on two chains. Ordinary pairing describes domain association. Use export SVG to keep proposal status when reopening the project.">
-                {bondTargets.length ? <fieldset disabled={!canEdit}>
-                  <label className="field">Other domain<select value={bondTarget?.key ?? ''} onChange={(event) => setPartner(event.target.value)}>
-                    <option value="">Choose a domain on another chain</option>
-                    {bondTargets.map((node) => <option key={node.key} value={node.key}>{addressLabel(node, true)}</option>)}
-                  </select></label>
-                  <div className="row end bond-action">
-                    {bondStatus && <span className="hint" role="status">{bondStatus}</span>}
-                    <button type="button" className={bondStatus ? '' : 'primary'} disabled={!bondTarget}
-                      data-hint={!bondTarget ? 'Choose a domain on another chain' : bondStatus ? 'Remove the disulfide between these domains' : 'Add a proposed disulfide between these domains'}
-                      onClick={() => changeDisulfide(!bondStatus)}>{bondStatus ? 'Remove S–S' : 'Add S–S'}</button>
-                  </div>
-                </fieldset> : <p className="hint">{!chosen ? 'Select a domain to edit its disulfide.' : chosen.split !== undefined
-                  ? 'Select an unsplit domain to edit its disulfide.' : 'Add an unsplit domain on another chain.'}</p>}
-              </Panel>
-              <Panel title="Fc function presets" className="presets" help="Choose an Fc chain and its reference subclass. Presets change only validated sites on that chain. For supplied ASEQ, other residues are preserved.">
-                <label className="field">Fc chain<select aria-label="Fc preset chain" value={fcChain ?? ''} disabled={!canEdit}
-                  onChange={e => select(e.target.value === '' ? undefined : frame.nodes.find(n => n.chain === Number(e.target.value) && (n.domain.type === 'CH2' || n.domain.type === 'CH3'))?.key)}>
-                  <option value="">Choose an Fc chain</option>{fcChains.map(c => <option key={c} value={c}>Chain {c + 1}</option>)}
-                </select></label>
-                <label className="field">Reference subclass<select aria-label="Fc preset subclass" value={subclass} disabled={!canEdit || fcChain === undefined}
-                  onChange={e => fcChain !== undefined && setChainSubclass(fcChain, (e.target.value || null) as HumanSubclass | null)}>
-                  <option value="">Not specified</option>{subclass === 'mixed' && <option disabled value="mixed">Mixed</option>}{HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}
-                </select></label>
-                {presetList(ABML_PRESETS.filter(({ id }) => ['YTE', 'LS', 'LALA', 'LALAPG', 'P329G', 'FALA', 'K447del', 'S228P', 'RF'].includes(id)))}
-              </Panel>
-              <Panel title="Fc assembly" className="presets">
-                {presetList(ABML_PRESETS.filter(({ flag }) => ['>', '@', '+', '_'].includes(flag)))}
-                {chosen && <fieldset disabled={!canEdit}>{modifierButtons(['>', '@', '+', '_'])}</fieldset>}
-              </Panel>
-              <Panel title="Glycosylation" className="presets">
-                {presetList(ABML_PRESETS.filter(({ flag }) => flag === '!'))}
-                {chosen?.type === 'CH2' && <fieldset disabled={!canEdit}>{modifierButtons(['!'])}</fieldset>}
-              </Panel>
-              <Panel title="Other modifiers">
-                <fieldset className="row wrap" disabled={!canEdit}>
-                  {modifierButtons(['^', '*'])}
+              {inspectorTab === 'modification' && <FcMutationPanel molecule={displayModel} selection={active} euByDomain={euByDomain}
+                canEdit={canEdit} onEdit={next => edit(() => next)} onSubclass={setFcSubclass}
+                disulfide={<>
+                  <p className="hint">Add S–S proposes a bond; ordinary pairing only records domain association. Export SVG to preserve proposal status.</p>
+                  {bondTargets.length ? <fieldset disabled={!canEdit}>
+                    <label className="field">Other domain<select value={bondTarget?.key ?? ''} onChange={(event) => setPartner(event.target.value)}>
+                      <option value="">Choose a domain on another chain</option>
+                      {bondTargets.map((node) => <option key={node.key} value={node.key}>{addressLabel(node, true)}</option>)}
+                    </select></label>
+                    <div className="row end bond-action">
+                      {bondStatus && <span className="hint" role="status">{bondStatus}</span>}
+                      <button type="button" className={bondStatus ? '' : 'primary'} disabled={!bondTarget}
+                        data-hint={!bondTarget ? 'Choose a domain on another chain' : bondStatus ? 'Remove the disulfide between these domains' : 'Add a proposed disulfide between these domains'}
+                        onClick={() => changeDisulfide(!bondStatus)}>{bondStatus ? 'Remove S–S' : 'Add S–S'}</button>
+                    </div>
+                  </fieldset> : <p className="hint">{!chosen ? 'Select a domain to edit its disulfide.' : chosen.split !== undefined
+                    ? 'Select an unsplit domain to edit its disulfide.' : 'Add an unsplit domain on another chain.'}</p>}
+                </>}
+                crossMab={<>
+                  <CrossMabArmList arms={arms} disabled={!canEdit} onExchange={exchangeArm}/>
+                  {chosen && (chosen.type === 'CH1' || chosen.type === 'CL') && chosen.id !== undefined &&
+                    <fieldset disabled={!canEdit}><CrossMabPanel key={chosen.id} details={activeArm} onExchange={exchangeArm}
+                      onAnnotate={annotateArm} showExchange={false}/></fieldset>}
+                </>}
+                otherModifiers={<fieldset className="row wrap" disabled={!canEdit}>
+                  {modifierButtons(['^', '*', '>', '@', '+', '_', '!'])}
                   <button type="button" className="toggle" aria-pressed={displayModel.adc} disabled={!displayModel.chains.length}
                     onClick={() => edit((molecule) => ({ ...molecule, adc: !molecule.adc }))} data-hint="Mark the molecule as a nonspecific ADC">ADC</button>
-                </fieldset>
-              </Panel>
+                </fieldset>}/>}
             </div>
             <div className="diagram-legend" role="tabpanel" id={`${panelId}-legend-panel`} aria-labelledby={`${panelId}-legend-tab`} hidden={inspectorTab !== 'legend'}
               dangerouslySetInnerHTML={{ __html: legend }}/>

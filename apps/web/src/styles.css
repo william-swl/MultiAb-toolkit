@@ -846,6 +846,22 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .preset span { display: grid; gap: 1px; }
 .preset small { color: var(--faint); font-size: 11px; }
 .preset .toggle { height: 26px; padding: 0 9px; font-size: 11.5px; }
+.fc-mutation-group > summary { cursor: pointer; font-size: 12.5px; font-weight: 700; }
+.fc-mutation-group[open] > summary { margin-bottom: 10px; }
+.fc-mutation-group > .preset-list + fieldset, .fc-mutation-group > fieldset + .preset-list,
+.fc-mutation-group > .hint + .preset-list { margin-top: 10px; }
+.preset .fc-partial {
+  width: max-content; padding: 1px 6px; border-radius: 5px;
+  color: var(--ink); background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+.applied-mutations ul, .fc-arm-list { display: grid; gap: 6px; }
+.applied-mutations li, .fc-arm-list li {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;
+  padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+}
+.applied-mutations li > span { display: grid; min-width: 0; }
+.applied-mutations li small { color: var(--faint); }
+.applied-mutations li button, .fc-arm-list li button { min-height: 26px; height: auto; padding: 2px 7px; font-size: 11.5px; }
 
 /* Batch Workspace */
 .batch-app {

@@ -18,8 +18,12 @@ const bondWithSource = /Reference 2 Cys213 ↔ Reference 4 Cys236 · [^<"]+ \(so
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const q = JSON.stringify;
   const source = () => evaluate(`document.querySelector('div:not([hidden]) > .app [aria-label="AbML source"]').value`);
-  const click = (label) => until(() => evaluate(`(() => {
-    const element = Array.from(document.querySelectorAll('button')).find((button) => button.offsetWidth && !button.disabled &&
+  const click = (label, arm) => until(() => evaluate(`(() => {
+    const arm = ${q(arm ?? '')};
+    const group = [...document.querySelectorAll('[role=tabpanel]:not([hidden]) .fc-mutation-group > summary')]
+      .find(heading => heading.textContent.trim() === 'CrossMab')?.parentElement;
+    const row = arm ? [...(group?.querySelectorAll('li') ?? [])].find(item => item.textContent.includes(arm)) : document;
+    const element = [...(row?.querySelectorAll('button') ?? [])].find(button => button.offsetWidth && !button.disabled &&
       !button.closest('fieldset[disabled]') && (button.textContent.trim() === ${q(label)} || button.getAttribute('aria-label') === ${q(label)}));
     if (!element) return false;
     element.click();
@@ -70,6 +74,32 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   });
   await click('Load into Editor');
   const original = await source();
+  const parts = original.split('\n');
+  const chainText = parts[0].split('|');
+
+  // E03: exchange the Ang-2 Fab from Modification with no selected domain.
+  const assertUnselected = async () => assert.equal(await evaluate(`Boolean(document.querySelector('.inspector [aria-label="Clear selection"]'))`), false);
+  await click('Modification');
+  await assertUnselected();
+  await click('Restore conventional Fab', 'Chains 2 and 4');
+  const [restoredTopology, ...restoredRecords] = (await source()).split('\n');
+  const restored = restoredTopology.split('|');
+  assert.deepEqual(restoredRecords, parts.slice(1));
+  assert.equal(restored[0], chainText[0]);
+  assert.equal(restored[2], chainText[2]);
+  assert.match(restored[1], /-CL/);
+  assert.match(restored[3], /-CH1[^-]*-H/);
+  await click('Clear selection');
+  await assertUnselected();
+  await click('Create CrossMab arm', 'Chains 4 and 2');
+  assert.equal(await source(), original);
+  await click('Undo');
+  assert.equal(await source(), [restoredTopology, ...restoredRecords].join('\n'));
+  await click('Redo');
+  assert.equal(await source(), original);
+  console.log('E03 CrossMab controls passed. Create and restore without selecting a domain.');
+  await click('Info');
+
   const fcBonds = () => evaluate(`[...document.querySelectorAll('div:not([hidden]) > .app .diagram [data-disulfide=annotated]:not([data-bond])')]
     .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))`);
   const originalFcBonds = await fcBonds();
@@ -84,9 +114,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await selectDomain('c3d4');
   await waitText(evidence, 'Cys365');
   assert.match(await evaluate(`document.querySelector(${q(evidence)}).textContent`), /Cys360/);
-  const parts = original.split('\n');
   const records = new Map(parts.slice(1).map((record) => /^ASEQ\((\d+)\)=([A-Z]+);$/.exec(record)).filter(Boolean).map((match) => match.slice(1)));
-  const chainText = parts[0].split('|');
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
   const crossArm = 'div:not([hidden]) > .app [aria-label="Fab transfer details"]';

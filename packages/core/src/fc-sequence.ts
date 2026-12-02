@@ -29,7 +29,8 @@ const rules = [rule('YTE','CH2','fcrn','M252Y','S254T','T256E'), rule('LS','CH3'
   rule('N297A','CH2','effector','N297A'), rule('N297G','CH2','effector','N297G'),
   rule('N297Q','CH2','effector','N297Q'), rule('P329G','CH2','effector','P329G'),
   rule('FALA','CH2','effector','F234A','L235A'), rule('K447del','CH3','other','K447del'), rule('RF','CH3','other','H435R','Y436F'),
-  rule('KIH-knob','CH3','other','T366W'), rule('KIH-hole','CH3','other','T366S','L368A','Y407V'), rule('S228P','H','disulfide','S228P')];
+  rule('KIH-knob','CH3','other','T366W'), rule('KIH-hole','CH3','other','T366S','L368A','Y407V'),
+  rule('KIH-S354C','CH3','disulfide','S354C'), rule('KIH-Y349C','CH3','disulfide','Y349C'), rule('S228P','H','disulfide','S228P')];
 type Rule = typeof rules[number];
 function coordinates(r:Rule, sc:HumanSubclass) {
   const ref = HEAVY_REFERENCES[sc][r.kind].sequence;
@@ -205,10 +206,12 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   if (!coords) throw Error(r.id === 'K447del' ? 'EU Lys447 is absent or not verified at the end of the supplied CH3 sequence' : `Backend EU numbering does not verify all reference residues for ${r.id}`);
   // Work from the original verified coordinates throughout the transaction. Rival substitutions
   // do not shift positions, so they can be reset locally without reusing a map against edited ASEQ.
-  const overlaps = (a: Rule) => a.id !== r.id && a.kind === r.kind && a.sites.some(s => r.sites.some(t => s.eu === t.eu));
+  const disulfideRoles = ['KIH-S354C', 'KIH-Y349C'];
+  const conflicts = (a: Rule): boolean => a.id !== r.id && a.kind === r.kind && (
+    (disulfideRoles.includes(a.id) && disulfideRoles.includes(r.id)) || a.sites.some(s => r.sites.some(t => s.eu === t.eu)));
   let domain = d;
-  for (const [rival, positions] of owned) if (overlaps(rival.rule)) domain = resetMark(domain, rival, positions, chars, supplied);
-  for (const a of rules.filter(overlaps)) if (hasAbmlPreset(domain, ABML_PRESETS.find(p => p.id === a.id)!)) throw Error(`Conflicting annotation: ${a.id}`);
+  for (const [rival, positions] of owned) if (conflicts(rival.rule)) domain = resetMark(domain, rival, positions, chars, supplied);
+  for (const a of rules.filter(conflicts)) if (hasAbmlPreset(domain, ABML_PRESETS.find(p => p.id === a.id)!)) throw Error(`Conflicting annotation: ${a.id}`);
   const bits = coords.map((i, j) => {
     const { from, to, eu } = r.sites[j]!;
     if (chars[i] !== from && chars[i] !== to) throw Error(`Conflicting residue at EU ${eu}`);

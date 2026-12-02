@@ -23,6 +23,8 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'RF', name: 'RF', domain: 'CH3', flag: '*', term: 'NOPROTEINA', scope: 'selected' },
   { id: 'KIH-knob', name: 'KIH knob', domain: 'CH3', flag: '>', scope: 'selected' },
   { id: 'KIH-hole', name: 'KIH hole', domain: 'CH3', flag: '@', scope: 'selected' },
+  { id: 'KIH-S354C', name: 'S354C', domain: 'CH3', flag: '*', scope: 'selected' },
+  { id: 'KIH-Y349C', name: 'Y349C', domain: 'CH3', flag: '*', scope: 'selected' },
   { id: 'charge-positive', name: 'Positive charge', domain: 'CH3', flag: '+', scope: 'selected' },
   { id: 'charge-negative', name: 'Negative charge', domain: 'CH3', flag: '_', scope: 'selected' },
   { id: 'N297A', name: 'N297A', domain: 'CH2', flag: '!', scope: 'fc' },
@@ -32,7 +34,7 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
 
 const flagMarker = '@MultiAb:flag';
 const presetMarker = '@MultiAb:preset';
-const exclusive = [['KIH-knob', 'KIH-hole'], ['charge-positive', 'charge-negative'], ['LALA', 'LALAPG'], ['N297A', 'N297G', 'N297Q']];
+const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'], ['charge-positive', 'charge-negative'], ['LALA', 'LALAPG'], ['N297A', 'N297G', 'N297Q']];
 
 function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
   if (comment.key !== 'NOTE') return undefined;
@@ -49,7 +51,8 @@ function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
 
 export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
   return domain.commentGroups.flat().filter(({ key, value }) => key !== 'NOTE' ||
-    (value.trim() !== REFERENCE_FAB_NOTE && !value.trim().startsWith('@MultiAb:variableNumbering='))).map((comment) => {
+    (value.trim() !== REFERENCE_FAB_NOTE && !['@MultiAb:variableNumbering=', '@MultiAb:fcEdit:', '@MultiAb:kihDisulfide=']
+      .some(prefix => value.trim().startsWith(prefix)))).map((comment) => {
     const managed = parsePresetNote(comment, domain.type);
     if (!managed) return comment;
     const value = managed.parts.filter((_, index) => index !== managed.markerIndex).join(';').trim();

@@ -109,8 +109,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Light theme');
 
   await button('Modification');
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[role=tabpanel]:not([hidden]) .panel-section h3')].map(item => item.textContent)"),
-    ['Disulfide', 'Fc function presets', 'Fc assembly', 'Glycosylation', 'Other modifiers']);
+  const mutationGroups = '[role=tabpanel]:not([hidden]) .fc-mutation-group';
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(`${mutationGroups} > summary`)}), item => item.textContent.trim())`),
+    ['Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'CrossMab', 'Others']);
   await button('Hide source panel');
   await button('Hide inspector');
   for (const [label, panel] of [['Show source panel', '.source-panel'], ['Show inspector', '.inspector']]) {
@@ -122,9 +123,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Legend');
   assert.match(await evaluate("document.querySelector('.diagram-legend:not([hidden])').textContent"), /Proposed disulfide/);
   await button('Modification');
-  await button('About Disulfide');
-  assert.match(await evaluate("document.querySelector('.inspector [role=tabpanel]:not([hidden]) .help-note:not([hidden])').textContent"), /Ordinary pairing/);
-  await button('About Disulfide');
+  const disulfideGroup = `${mutationGroups}:first-of-type`;
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Select a domain to edit its disulfide/);
   const layoutTrigger = '.layout-menu > summary';
   const layoutOpen = () => evaluate("document.querySelector('.layout-menu').open");
   const layoutOption = (name) => `[...document.querySelectorAll('.layout-options button')].find(item => item.textContent === ${JSON.stringify(name)})`;
@@ -201,9 +201,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     field.value = ${JSON.stringify(value)};
     field.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  const preset = name => selector(`${name} on selected chain`);
-  const disabled = name => evaluate(`document.querySelector(${JSON.stringify(preset(name))}).disabled`);
-  const chooseChain = chain => choose('Fc preset chain', String(chain - 1));
+  const preset = (name, scope = 'all Fc') => selector(`${name} on ${scope}`);
+  const disabled = (name, scope) => evaluate(`document.querySelector(${JSON.stringify(preset(name, scope))}).disabled`);
   const chooseSubclass = value => choose('Fc preset subclass', value);
   const fabEndpoint = (expectedHeavy) => evaluate(`(() => {
     const line = document.querySelector('.diagram [data-reference-fab] line[data-bond-line]');
@@ -215,7 +214,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   assert.equal(await disabled('YTE'), true);
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-reference-fab] line[data-bond-line]').length"), 0);
-  await chooseChain(1);
+  assert.equal(await selection(), null);
   await chooseSubclass('IgG1');
   await until(() => fabEndpoint('c0d2'), 'IgG1 reference bond visibly attached to the hinge');
   await chooseSubclass('IgG4');
@@ -226,11 +225,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   // Real ASEQ is not a mutable reference; manual comments never belong to a managed preset.
   const conflictFixture = original.replace('H(3:10)', 'H(3:10)[NOTE:Manual hinge note]') + '\nASEQ(4)=ACDE;';
   await insert(source, conflictFixture);
-  await chooseChain(1);
   assert.equal(await disabled('YTE'), true);
   await chooseSubclass('IgG4');
-  assert.equal(await disabled('YTE'), true);
-  await click(preset('S228P'));
+  await button('CH35');
+  const selectedFcUnit = 'selected Fc unit';
+  assert.equal(await disabled('YTE', selectedFcUnit), true);
+  await click(preset('S228P', selectedFcUnit));
+  await button('Clear selection');
   const beforeSwitch = await text();
   await evaluate(`window.originalConfirm = window.confirm; window.confirm = message => { window.switchReview = message; return false; }`);
   await chooseSubclass('IgG1');
@@ -243,46 +244,101 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await text(), /ASEQ\(4\)=ACDE;/);
   await evaluate('window.confirm = window.originalConfirm; delete window.originalConfirm');
   await insert(source, original);
-  for (const chain of [1, 3]) {
-    await chooseChain(chain);
-    await chooseSubclass('IgG1');
-    await click(preset('YTE'));
-    await click(preset('LALAPG'));
-    if (chain === 1) assert.doesNotMatch((await text()).split('|')[2], /YTE|LALAPG/);
+
+  // E01: apply presets to the paired heavy chains without selecting a domain.
+  assert.equal(await selection(), null);
+  assert.equal(await disabled('YTE'), true);
+  await chooseSubclass('IgG1');
+  for (const name of ['YTE', 'LALAPG', 'KiH', 'KiH disulfide', 'RF']) await click(preset(name));
+  assert.equal(await selection(), null);
+  const presetChains = (abml, name) => abml.split('\n')[0].split('|').flatMap((chain, index) =>
+    chain.includes(`@MultiAb:fcEdit:v1:IgG1:${name}:`) ? [index + 1] : []);
+  const assertPresetChains = async (expected) => {
+    const abml = await text();
+    for (const [name, chains] of Object.entries(expected)) assert.deepEqual(presetChains(abml, name), chains, name);
+  };
+  await assertPresetChains({ YTE: [1, 3], LALAPG: [1, 3], 'KIH-knob': [1], 'KIH-hole': [3], 'KIH-S354C': [1], 'KIH-Y349C': [3], RF: [3] });
+  assert.match((await text()).split('|')[2], /NOPROTEINA/);
+  assert.doesNotMatch((await text()).split('|')[0], /NOPROTEINA/);
+  assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
+  await click(preset('YTE'));
+  assert.doesNotMatch(await text(), /YTE|ENHANCEFCRN/);
+  await assertPresetChains({ LALAPG: [1, 3] });
+  assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
+  await click(preset('YTE'));
+  await assertPresetChains({ YTE: [1, 3] });
+  console.log('E01 passed. Six mutation groups and all-Fc preset placement in AbML.');
+
+  // E02: drive the selected CH3's applied controls and check each history step.
+  await button('Sequences');
+  const highlights = () => evaluate(`Object.fromEntries([...document.querySelectorAll('.cs-chain')]
+    .filter(chain => ['Chain 1', 'Chain 3'].includes(chain.getAttribute('aria-label')))
+    .map(chain => [chain.getAttribute('aria-label'), [...chain.querySelectorAll('.cs-residue-change')]
+      .map(node => [node.dataset.category, node.textContent, node.title])]))`);
+  const mutationHighlights = async (id, category) => Object.fromEntries(Object.entries(await highlights()).map(([chain, residues]) =>
+    [chain, residues.filter(([color, , title]) => color === category && title.endsWith(`; ${id})`)).map(([, residue]) => residue).join('')]));
+  const assertHighlights = async (id, category, chain1, chain3) => {
+    assert.deepEqual(await mutationHighlights(id, category), { 'Chain 1': chain1, 'Chain 3': chain3 }, id);
+  };
+  const state = async () => ({ abml: await text(), highlights: await highlights() });
+  const applied = id => `.applied-mutations [data-mutation=${JSON.stringify(id)}]`;
+  const editApplied = async (id, action) => {
+    const before = await state();
+    await evaluate(`(() => {
+      const control = [...document.querySelectorAll(${JSON.stringify(`${applied(id)} button`)})]
+        .find(button => button.textContent.trim() === ${JSON.stringify(action)} && button.getClientRects().length);
+      if (!control) throw new Error(${JSON.stringify(`Missing ${action} for ${id}`)});
+      if (control.disabled) throw new Error(${JSON.stringify(`${action} for ${id} is disabled`)} + ': ' + control.title);
+      control.click();
+    })()`);
+    const after = await state();
+    assert.notEqual(after.abml, before.abml);
+    assert.notDeepEqual(after.highlights, before.highlights);
+    await button('Undo');
+    assert.deepEqual(await state(), before);
+    await button('Redo');
+    assert.deepEqual(await state(), after);
+  };
+  await assertHighlights('KIH-knob', 'other', 'W', '');
+  await assertHighlights('KIH-hole', 'other', '', 'SAV');
+  await assertHighlights('KIH-S354C', 'disulfide', 'C', '');
+  await assertHighlights('KIH-Y349C', 'disulfide', '', 'C');
+  await assertHighlights('RF', 'other', '', 'RF');
+  const beforeAppliedEdits = await state();
+  await button('CH35');
+  for (const name of ['KiH', 'KiH disulfide', 'RF']) {
+    assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(applied(name))})?.getClientRects().length)`), true, name);
   }
+  await editApplied('KiH', 'Swap');
+  await assertPresetChains({ 'KIH-knob': [3], 'KIH-hole': [1] });
+  await assertHighlights('KIH-knob', 'other', '', 'W');
+  await assertHighlights('KIH-hole', 'other', 'SAV', '');
+  await button('CH35');
+  await editApplied('RF', 'Swap');
+  await assertPresetChains({ RF: [1] });
+  await assertHighlights('RF', 'other', 'RF', '');
+  await button('CH35');
+  await editApplied('KiH disulfide', 'Remove');
+  await assertPresetChains({ 'KIH-S354C': [], 'KIH-Y349C': [3] });
+  await assertHighlights('KIH-S354C', 'disulfide', '', '');
+  await assertHighlights('KIH-Y349C', 'disulfide', '', 'C');
+  await button('CH35');
+  await editApplied('KiH', 'Remove pair');
+  await assertPresetChains({ 'KIH-knob': [], 'KIH-hole': [] });
+  await assertHighlights('KIH-knob', 'other', '', '');
+  await assertHighlights('KIH-hole', 'other', '', '');
+  for (let i = 0; i < 4; i++) await button('Undo');
+  assert.deepEqual(await state(), beforeAppliedEdits);
+  await button('Sequences');
+  console.log('E02 passed. Applied mutations, single and pair actions, Undo/Redo, and sequence highlights.');
+
   await button('Info');
   await button('VH8');
   await insert(selector('Specificity'), 'b', true);
   await button('VL13');
   await insert(selector('Specificity'), 'b', true);
-  await button('CH35');
-  await button('Modification');
-  await click(preset('KIH knob'));
-  await click(preset('RF'));
-  await button('CH312');
-  await click(preset('KIH hole'));
   assert.match(await text(), /VH\.b\(8:13\)/);
   assert.match(await text(), /VL\.b\(13:8\)/);
-  assert.match(await text(), /CH3>\*\(5:12\).*NOPROTEINA/);
-  assert.match(await text(), /CH3@\(12:5\)/);
-  const presetChains = (abml, name) => abml.split('\n')[0].split('|').flatMap((c, i) => c.includes(name) ? [i + 1] : []);
-  assert.deepEqual(presetChains(await text(), 'LALAPG'), [1, 3]);
-  assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
-  assert.deepEqual(presetChains(await text(), 'KIH-knob'), [1]);
-  assert.deepEqual(presetChains(await text(), 'KIH-hole'), [3]);
-  await button('Clear selection');
-  assert.equal(await disabled('YTE'), true);
-  await chooseChain(1);
-  await click(preset('YTE'));
-  assert.deepEqual(presetChains(await text(), 'YTE'), [3]);
-  await chooseChain(3);
-  await click(preset('YTE'));
-  assert.doesNotMatch(await text(), /YTE|ENHANCEFCRN/);
-  assert.deepEqual(presetChains(await text(), 'LALAPG'), [1, 3]);
-  assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
-  for (const chain of [1, 3]) { await chooseChain(chain); await click(preset('YTE')); }
-
-  await button('Info');
   await button('CH312');
   assert.equal(await evaluate("document.querySelector('.annotation-form').closest('section').querySelector('h3').textContent"), 'Comments');
   await insert(selector('Comment value'), 'Unrelated retained text');
@@ -514,7 +570,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await text(), /\{\d+\}/);
   await button('CH116');
   await button('Modification');
-  const otherDomain = '.inspector [role=tabpanel]:not([hidden]) .panel-section:first-child select';
+  const otherDomain = `${disulfideGroup} select`;
   assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c1d0', 'c1d1']);
   const chooseCl = () => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(otherDomain)});

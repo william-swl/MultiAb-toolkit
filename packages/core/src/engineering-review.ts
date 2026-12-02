@@ -6,6 +6,9 @@ import { crossMabDetails } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
 import { reviewChainLiabilities } from './sequence-liabilities.js';
 import { reviewDsFv } from './dsfv-review.js';
+import { findFcUnits } from './fc-engineering.js';
+import { hasFcPresetEdit } from './fc-sequence.js';
+import { referenceEuPosition } from './sequence-references.js';
 import type { EngineeringReview } from './sequence-liabilities.js';
 
 export type { EngineeringReview } from './sequence-liabilities.js';
@@ -83,18 +86,40 @@ function proteinLReview({ chain, segment }: LocatedSegment): EngineeringReview {
   return { code: 'PROTEIN-L', chains: [chain], message: `Chain ${chain} VL. ${message}`, sourceUrl: referenceUrls.proteinL };
 }
 
-function kiHReview(ch3: readonly LocatedSegment[]): EngineeringReview[] {
-  const requested = ch3.filter(({ segment }) => uniqueNote(segment, '@MultiAb:kihDisulfide=') === 'S354C/Y349C');
-  if (!requested.length) return [];
-  const knobs = ch3.filter(({ segment }) => euResidue(segment, 366) === 'W' && euResidue(segment, 354) === 'C');
-  const holes = ch3.filter(({ segment }) => euResidue(segment, 366) === 'S' && euResidue(segment, 368) === 'A' &&
-    euResidue(segment, 407) === 'V' && euResidue(segment, 349) === 'C');
-  const pair = knobs.length === 1 && holes.length === 1 && knobs[0]!.chain !== holes[0]!.chain &&
-    requested.every(site => site === knobs[0] || site === holes[0]);
-  const chains = [...new Set([...(pair ? [...knobs, ...holes] : requested)].map(site => site.chain))];
-  const message = pair ? 'Both cysteine sites of the selected KiH design are present on distinct chains. Connectivity is unconfirmed.'
-    : 'The selected KiH disulfide design lacks a uniquely resolved S354C knob and Y349C hole on distinct chains.';
-  return [{ code: 'KIH-DISULFIDE', chains, message, sourceUrl: referenceUrls.enhancedKiH }];
+function kiHResidue(segment: ChainSequenceSegment, position: number): string | undefined {
+  if (segment.origin === 'aseq') return euResidue(segment, position);
+  const subclass = getDomainSubclass(segment.domain);
+  if (!subclass || segment.mutationWarnings.length) return undefined;
+  const index = Array.from(segment.sequence ?? '').findIndex((_, i) => referenceEuPosition(subclass, 'CH3', i) === position);
+  return segment.sequence?.[index];
+}
+
+function kiHReview(molecule: AbmlMolecule, ch3: readonly LocatedSegment[]): EngineeringReview[] {
+  const legacy = ch3.filter(({ segment }) => uniqueNote(segment, '@MultiAb:kihDisulfide=') === 'S354C/Y349C');
+  const presets = ABML_PRESETS.filter(preset => preset.id === 'KIH-S354C' || preset.id === 'KIH-Y349C');
+  const requested = ch3.filter(({ segment }) => presets.some(preset => hasFcPresetEdit(segment.domain, preset.id)
+    || hasAbmlPreset(segment.domain, preset)));
+  if (!legacy.length && !requested.length) return [];
+  const scopes = findFcUnits(molecule).map(unit => ch3.filter(site => unit.chains.includes(site.chain - 1)));
+  // Legacy notes predate managed pairing; preserve their unique-chain fallback when no pair was recorded.
+  const unpairedLegacy = legacy.filter(site => !scopes.some(scope => scope.includes(site) && scope.some(other => other.chain !== site.chain)));
+  const scopedLegacy = legacy.filter(site => !unpairedLegacy.includes(site));
+  const checks: { scope: readonly LocatedSegment[]; requests: readonly LocatedSegment[] }[] =
+    scopes.map(scope => ({ scope, requests: [...requested, ...scopedLegacy] }));
+  if (unpairedLegacy.length) checks.push({ scope: ch3, requests: unpairedLegacy });
+  return checks.flatMap(({ scope, requests }) => {
+    const marked = requests.filter(site => scope.includes(site));
+    if (!marked.length) return [];
+    const knobs = scope.filter(({ segment }) => kiHResidue(segment, 366) === 'W' && kiHResidue(segment, 354) === 'C');
+    const holes = scope.filter(({ segment }) => kiHResidue(segment, 366) === 'S' && kiHResidue(segment, 368) === 'A'
+      && kiHResidue(segment, 407) === 'V' && kiHResidue(segment, 349) === 'C');
+    const pair = knobs.length === 1 && holes.length === 1 && knobs[0]!.chain !== holes[0]!.chain
+      && marked.every(site => site === knobs[0] || site === holes[0]);
+    const chains = [...new Set((pair ? [...knobs, ...holes] : marked).map(site => site.chain))].sort((a, b) => a - b);
+    const message = pair ? 'Both cysteine sites of the selected KiH design are present on distinct chains. Connectivity is unconfirmed.'
+      : 'The selected KiH disulfide design lacks a uniquely resolved S354C knob and Y349C hole on distinct chains.';
+    return [{ code: 'KIH-DISULFIDE', chains, message, sourceUrl: referenceUrls.enhancedKiH }];
+  });
 }
 
 function hingeReview(hinges: readonly LocatedSegment[]): EngineeringReview[] {
@@ -140,7 +165,7 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
       bonded.set(chain, positions);
     }
   }
-  return [...proteinAReview(ch3, byKind('VH')), ...byKind('VL').map(proteinLReview), ...kiHReview(ch3), ...hingeReview(byKind('H')),
+  return [...proteinAReview(ch3, byKind('VH')), ...byKind('VL').map(proteinLReview), ...kiHReview(molecule, ch3), ...hingeReview(byKind('H')),
     ...fcRnReview([...byKind('CH2'), ...ch3], enhancedAdcc), ...reviewDsFv(chains),
     ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex)))];
 }

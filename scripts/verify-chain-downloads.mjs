@@ -121,11 +121,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     select.value = '${value}';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await choose('Fc preset chain', '0');
+  await click('Select CH3(3) in chain 1');
   await choose('Fc preset subclass', 'IgG4');
-  for (const name of ['S228P', 'YTE', 'N297A', 'KIH knob']) {
-    const selector = `[aria-label="${name} on selected chain"]`;
-    await wait(`!document.querySelector('${selector}').disabled`);
+  const preset = name => `[aria-label="${name} on selected Fc unit"]`;
+  for (const name of ['S228P', 'YTE', 'N297A', 'KiH']) {
+    const selector = preset(name);
+    await wait(`document.querySelector('${selector}')?.disabled === false`);
     await evaluate(`document.querySelector('${selector}').click()`);
   }
   const highlights = await evaluate(`[...document.querySelectorAll('.cs-residue-change')].map(n => [n.dataset.category, n.textContent])`);
@@ -135,8 +136,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
   assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
   assert.doesNotMatch(await evaluate(`${engineering}?.textContent ?? ''`), /IGG4-HINGE|FCRN-DESIGN|FC-K447/);
-  const deletion = '[aria-label="K447del on selected chain"]';
-  await wait(`!document.querySelector('${deletion}').disabled`);
+  const deletion = preset('K447del');
+  await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
   const terminalDeletion = 'Domain deletion of K (CH3(3) residue 107; residue deleted; engineered; K447del)';
   await wait(`[...document.querySelectorAll('.cs-mutation-notes')].some(node => node.textContent.includes(${JSON.stringify(terminalDeletion)}))`);

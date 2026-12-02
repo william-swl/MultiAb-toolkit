@@ -79,19 +79,43 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertEqual(eu['presets'], [identifier])
                     self.assertEqual({item['name'] for item in eu['substitutions']}, set(signature))
                     self.assertTrue(result['abml'].startswith(f'{kind}{flag}(1)['))
-                    self.assertIn(f'NOTE:{identifier}; @MultiAb:flag', result['abml'])
-                    if term:
-                        self.assertIn(f'MOD:{term}', result['abml'])
+                    mod = f'MOD:{term}, ' if term else ''
+                    self.assertIn(f'[{mod}NOTE:{identifier}; @MultiAb:flag]', result['abml'])
+                    expected_role = identifier if identifier in ('KIH-knob', 'KIH-hole') else None
+                    self.assertEqual(eu.get('pairing_role'), expected_role)
                     weak, = annotate([Chain('m', 'test', ''.join(query))], [[replace(hit, evalue=1e-5)]], refs)
                     self.assertNotIn('eu', weak['chains'][0]['domains'][0])
                     query[positions.index(int(signature[-1][1:-1]))] = signature[-1][0]
                     partial, = annotate([Chain('m', 'test', ''.join(query))], [[hit]], refs)
                     self.assertNotIn(identifier, partial['chains'][0]['domains'][0]['eu']['presets'])
 
+    def test_kih_disulfide_presets_preserve_roles_and_share_the_generic_flag(self) -> None:
+        profile = 'P01857_CH3'
+        reference = ('QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        hit = Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+        positions = eu_positions('P01857', 'CH3', len(reference))
+        for role, role_flag, role_changes, disulfide in (
+            ('KIH-knob', '>', {366: 'W'}, 'S354C'),
+            ('KIH-hole', '@', {366: 'S', 368: 'A', 407: 'V'}, 'Y349C'),
+        ):
+            with self.subTest(role=role, disulfide=disulfide):
+                changes = {**role_changes, int(disulfide[1:-1]): 'C', 435: 'R', 436: 'F'}
+                sequence = ''.join(changes.get(position, aa) for position, aa in zip(positions, reference))
+                result, = annotate([Chain('m', 'test', sequence)], [[hit]], {profile: reference})
+                eu = result['chains'][0]['domains'][0]['eu']
+                preset = f'KIH-{disulfide}'
+                self.assertEqual(eu['pairing_role'], role)
+                self.assertEqual(eu['presets'], ['RF', role, preset])
+                self.assertIn(disulfide, {item['name'] for item in eu['substitutions']})
+                self.assertTrue(result['abml'].startswith(f'CH3{role_flag}*(1)['))
+                self.assertIn('[MOD:NOPROTEINA, NOTE:RF; @MultiAb:flag]', result['abml'])
+                self.assertIn(f'[NOTE:{preset}; @MultiAb:preset]', result['abml'])
+
     def test_ambiguous_subclass_allows_only_consensus_kih_preset(self):
         positions = eu_positions('P01857', 'CH3', 104)
         reference = list(('ACDEFGHIKLMNPQRSTVWY' * 6)[:104])
-        for position, residue in [(366, 'T'), (435, 'H'), (436, 'Y')]:
+        for position, residue in [(349, 'Y'), (354, 'S'), (366, 'T'), (435, 'H'), (436, 'Y')]:
             reference[positions.index(position)] = residue
         other = reference.copy()
         other[positions.index(435)] = 'R'
@@ -104,11 +128,15 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(eu['reference'], 'P01860')
         self.assertEqual(eu['substitutions'], [])
         self.assertEqual(eu['presets'], [])
+        other[positions.index(349)] = 'C'
+        other[positions.index(354)] = 'C'
         other[positions.index(366)] = 'W'
         result, = annotate([Chain('m', 'test', ''.join(other))], [[hit, competing]], sources)
         eu = result['chains'][0]['domains'][0]['eu']
         self.assertEqual(eu['alternate_reference'], competing.profile)
+        self.assertEqual(eu['pairing_role'], 'KIH-knob')
         self.assertEqual(eu['presets'], ['KIH-knob'])
+        self.assertEqual({item['name'] for item in eu['substitutions']}, {'H435R', 'Y436F', 'T366W', 'S354C', 'Y349C'})
         self.assertIn('CH3>(1)', result['abml'])
         self.assertIn('EU reference ambiguous', ' '.join(result['pending']))
 
