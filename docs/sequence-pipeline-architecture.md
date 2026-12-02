@@ -55,7 +55,9 @@
 
 ### 1.3 本地启动
 
-在项目根目录的 `.venv` 中安装 `apps/sequence_service/requirements.txt` 里的依赖。将下列变量设在启动器继承的环境中，并把 `model_dir` 改为本地已构建的模型目录。
+安装 Python 3.12，并让 `PATH` 找到 HMMER 3.4 的 `hmmscan`。在项目根目录运行 `sh scripts/setup-sequence-service.sh`，创建或更新 `.venv`、安装固定依赖并验证 Kabat 和 IMGT。如果已有 `.venv` 使用其他 Python 版本，请先移到备份位置。CI 使用同一初始化脚本。
+
+将下列变量设在启动器继承的环境中，并把 `model_dir` 改为本地已构建的模型目录。
 
 ```bash
 model_dir=/path/to/antibody-models

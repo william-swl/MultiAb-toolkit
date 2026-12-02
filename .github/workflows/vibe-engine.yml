@@ -33,9 +33,23 @@ jobs:
       - name: Install sequence service and HMMER
         run: |
           sudo apt-get update
-          sudo apt-get install --yes hmmer poppler-utils
-          python -m venv "$RUNNER_TEMP/multiab-sequence"
-          "$RUNNER_TEMP/multiab-sequence/bin/python" -m pip install -r apps/sequence_service/requirements.txt
+          sudo apt-get install --yes poppler-utils
+          hmmer_download=$(mktemp -d "$RUNNER_TEMP/hmmer-download.XXXXXX")
+          hmmer_source=$(mktemp -d "$RUNNER_TEMP/hmmer-source.XXXXXX")
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            https://eddylab.org/software/hmmer/hmmer-3.4.tar.gz --output "$hmmer_download/hmmer-3.4.tar.gz"
+          printf '%s  %s\n' 'ca70d94fd0cf271bd7063423aabb116d42de533117343a9b27a65c17ff06fbf3' \
+            "$hmmer_download/hmmer-3.4.tar.gz" | sha256sum --check
+          tar -xzf "$hmmer_download/hmmer-3.4.tar.gz" -C "$hmmer_source"
+          (
+            cd "$hmmer_source/hmmer-3.4"
+            ./configure --prefix="$RUNNER_TEMP/hmmer"
+            make -j2
+            make install
+          )
+          export PATH="$RUNNER_TEMP/hmmer/bin:$PATH"
+          printf '%s\n' "$RUNNER_TEMP/hmmer/bin" >> "$GITHUB_PATH"
+          sh scripts/setup-sequence-service.sh "$RUNNER_TEMP/multiab-sequence"
       - run: vibe-engine doctor
       - run: vibe-engine check --gate ci
         env:

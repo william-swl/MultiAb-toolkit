@@ -6,12 +6,9 @@ import json
 import logging
 import os
 import re
-import shutil
-import subprocess
 import unittest
 from dataclasses import replace
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -52,16 +49,6 @@ def public_sequence(corpus: str, molecule: str, chain: str | None = None) -> str
 
 def final_sequences(abml: str) -> dict[int, str]:
     return {int(domain_id): sequence for domain_id, sequence in re.findall(r'ASEQ\((\d+)\)=([A-Z]+);', abml)}
-
-
-def _has_pinned_anarci() -> bool:
-    if os.name != 'posix' or not shutil.which('hmmscan'):
-        return False
-    try:
-        return (version('anarci') == variable_numbering.ANARCI_VERSION
-                and f'# HMMER {variable_numbering.HMMER_VERSION} (' in subprocess.check_output(['hmmscan', '-h'], text=True, timeout=3))
-    except (PackageNotFoundError, OSError, subprocess.SubprocessError):
-        return False
 
 
 class FakeScanner:
@@ -342,8 +329,8 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(duplicate, first)
         self.assertTrue(all('timed out' in reason for reason in second['unavailable']))
 
-    @unittest.skipUnless(_has_pinned_anarci(), 'requires pinned ANARCI and HMMER 3.4 on PATH')
     def test_real_anarci_insertions_partial_coverage_and_no_hit(self) -> None:
+        variable_numbering._load_runtime()
         # Faricimab VH from the public patent fixture, with a Kabat insertion
         # loop and an IMGT loop insertion. Add or trim termini only.
         chains, _ = reference_request()
