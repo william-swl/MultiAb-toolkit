@@ -66,22 +66,33 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     return image?.naturalWidth > 0 && { svg: decodeURIComponent(image.src.split(',')[1]) };
   })()`), 'reference annotation preview').then(({ svg, error }) => {
     assert.ok(svg, error);
-    assert.match(svg, bondWithSource);
+    assert.doesNotMatch(svg, /Cys\d+/);
   });
   await click('Load into Editor');
   const original = await source();
+  const fcBonds = () => evaluate(`[...document.querySelectorAll('div:not([hidden]) > .app .diagram [data-disulfide=annotated]:not([data-bond])')]
+    .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))`);
+  const originalFcBonds = await fcBonds();
+  assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);
+  assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label="Disulfide evidence"]'))`), false);
+  const selectDomain = (key) => evaluate(`document.querySelector('.diagram [data-node="' + ${q(key)} + '"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, detail: 2 }))`);
+  await selectDomain('c2d2');
+  const evidence = '[aria-label="Disulfide evidence"]';
+  await waitText(evidence, 'Cys232');
+  const hingeEvidence = await evaluate(`document.querySelector(${q(evidence)}).textContent`);
+  for (const position of [232, 242, 235, 245]) assert.match(hingeEvidence, new RegExp(`Cys${position}`));
+  await selectDomain('c3d4');
+  await waitText(evidence, 'Cys365');
+  assert.match(await evaluate(`document.querySelector(${q(evidence)}).textContent`), /Cys360/);
   const parts = original.split('\n');
   const records = new Map(parts.slice(1).map((record) => /^ASEQ\((\d+)\)=([A-Z]+);$/.exec(record)).filter(Boolean).map((match) => match.slice(1)));
   const chainText = parts[0].split('|');
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
-  const crossedBond = '.diagram [data-bond][aria-label*="Cys213"]';
   const crossArm = 'div:not([hidden]) > .app [aria-label="Fab transfer details"]';
-  await evaluate(`document.querySelector(${q(crossedBond)}).focus()`);
-  assert.match(await evaluate(`document.activeElement.getAttribute('aria-label')`), /Cys213 .*Cys236/);
-  await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await selectDomain('c1d1');
   await waitText(crossArm, '209–213 · chain end');
+  assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
   assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d1"] [data-part]').textContent.includes('EPKSC')`), true);
   await click('Comments');
   await click('Fit');
@@ -102,10 +113,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), original);
   await click('Redo');
   assert.deepEqual((await source()).split('\n')[0].split('|'), conventional);
-  await evaluate(`(() => {
-    const mark = document.querySelector('.diagram [data-bond][aria-label*="Reference 4 Cys"] path');
-    mark.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-  })()`);
+  await selectDomain('c3d1');
   await click('Create CrossMab arm');
   await waitText(crossArm, '209–213 · chain end');
   assert.equal(await source(), original);
@@ -125,7 +133,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const saved = (await download('multiab.svg')).toString('utf8');
   assert.match(saved, /MultiAb project/);
   assert.match(saved, /&quot;bond&quot;:&quot;designed&quot;/);
-  assert.match(saved, bondWithSource);
+  assert.match(saved, /&quot;chainPosition&quot;:365/);
 
   await click('Batch');
   await upload('.batch-main input[aria-label="Table file"]', 'ID,AbML\r\nCrossMab,VHH\r\n', 'crossmab.csv');
@@ -133,8 +141,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('CrossMab');
   await dropSvg(saved);
   await until(() => evaluate(`document.querySelectorAll('div:not([hidden]) > .app .diagram [data-bond]').length === 2`), 'project SVG reopened in batch row');
+  assert.deepEqual(await fcBonds(), originalFcBonds);
   await click('Save row');
-  await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('Reference 2 Cys213')`), 'batch thumbnail kept exact Cys endpoints');
+  await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');
   await click('Download batch PDF');
   const pdf = await download('multiab-batch.pdf');
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
@@ -143,5 +152,5 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdfText = pdf.toString('latin1');
   assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 4);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, Cys213 ↔ Cys236, one-arm exchange, history, Tidy, reload, SVG reopen, 375 px dark mode, batch thumbnail and four-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, history, Tidy, reload, SVG reopen, 375 px dark mode, batch thumbnail and four-page linked PDF.');
 });

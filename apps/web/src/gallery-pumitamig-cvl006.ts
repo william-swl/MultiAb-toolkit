@@ -1,5 +1,4 @@
 const igg1 = '[NOTE:@MultiAb:subclass=IgG1]';
-const kappa = '[NOTE:@MultiAb:lightType=kappa]';
 
 // NIH GSRS QEA2EG9S3E mature sequences with WHO List 94 domain assignments.
 // Fc slices follow the editor's EU reference. They include CHS Gly452 in CH3;
@@ -17,16 +16,6 @@ const pumitamigLight = [
   'DIQMTQSPSSLSASVGDRVTITCSASQDISNYLNWYQQKPGKAPKVLIYFTSSLHSGVPSRFSGSGSGTDFTLTISSLQPEDFATYYCQQYSTVPWTFGQGTKVEIK',
   'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC',
 ];
-const lala = '[MOD:NOFCGR,NOTE:LALA (EU L234A/L235A)][NOTE:N-glycosylation at Asn303 (EU Asn297)]';
-const pdL1Vh = '[ANTI:PD-L1][NOTE:@MultiAb:standaloneVH][NOTE:IMGT W113K and M118Q relative to IGHJ3*01]';
-const pumitamigTopology = [
-  `VH.a(1:8)[ANTI:VEGF-A]-CH1(2)${igg1}-H(3:12,9){2,1}${igg1}-CH2*(4:13)${igg1}${lala}-CH3(5:14)${igg1}-L(6)[LENGTH:11]-VH.b(7)${pdL1Vh}`,
-  `VL.a(8:1)${kappa}-CL(9:3){1}${kappa}`,
-  `VH.a(10:17)[ANTI:VEGF-A]-CH1(11)${igg1}-H(12:3,18){2,1}${igg1}-CH2*(13:4)${igg1}${lala}-CH3(14:5)${igg1}-L(15)[LENGTH:11]-VH.b(16)${pdL1Vh}`,
-  `VL.a(17:10)${kappa}-CL(18:12){1}${kappa}`,
-].join('|');
-const pumitamigArm = [...pumitamigHeavy, ...pumitamigLight];
-
 export const PUMITAMIG = {
   name: 'Pumitamig',
   target: 'VEGF-A and PD-L1 (CD274). Also known as BNT327, PM8002 and BMS-986545.',
@@ -43,7 +32,8 @@ export const PUMITAMIG = {
     { label: 'WHO Recommended INN List 94, pp. 968–969 (domain boundaries and structure)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl94.pdf#page=160' },
     { label: 'FDA UNII QEA2EG9S3E (identity and aliases)', url: 'https://precision.fda.gov/uniisearch/srs/unii/QEA2EG9S3E' },
   ],
-  abml: [pumitamigTopology, ...[...pumitamigArm, ...pumitamigArm].map((sequence, i) => `ASEQ(${i + 1})=${sequence};`)].join('\n'),
+  chains: [pumitamigHeavy, pumitamigLight, pumitamigHeavy, pumitamigLight]
+    .map((parts, index) => ({ name: `Chain-${index + 1}`, sequence: parts.join('') })),
 } as const;
 
 export const CVL006 = {
@@ -60,7 +50,7 @@ export const CVL006 = {
     { label: 'Wang et al., Antibody Therapeutics (2025), Fig. 1A and Results (format and intact Fc)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12202206/' },
   ],
   // No ASEQs: do not substitute parental bevacizumab or infer the VHH/linker sequence.
-  abml: [
+  topology: [
     `VH.a(1:8)[ANTI:VEGF]-CH1(2:9)${igg1}-H(3:12)${igg1}-CH2(4:13)${igg1}-CH3(5:14)${igg1}`,
     `VHH.b(6)[ANTI:PD-L1]-L(7)[NOTE:Flexible linker; sequence and length unknown]-VL.a(8:1)-CL(9:2)`,
     `VH.a(10:17)[ANTI:VEGF]-CH1(11:18)${igg1}-H(12:3)${igg1}-CH2(13:4)${igg1}-CH3(14:5)${igg1}`,

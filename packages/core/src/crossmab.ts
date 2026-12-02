@@ -1,6 +1,7 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { newAbmlComment, numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
+import { assembleChains } from './chain-sequences.js';
 
 export interface CrossMabArm {
   readonly ch1: number;
@@ -36,10 +37,26 @@ export interface DesignedDisulfide {
   readonly createdPair: boolean;
 }
 
+export interface DisulfideEndpoint {
+  readonly domainId: number;
+  readonly position: number;
+  readonly sequence: string;
+  readonly chain: string;
+  readonly chainPosition: number;
+}
+
+export interface ResidueDisulfide {
+  readonly left: DisulfideEndpoint;
+  readonly right: DisulfideEndpoint;
+  readonly evidence: 'annotated' | 'predicted';
+  readonly source: string;
+}
+
 export interface StructureAnnotations {
   readonly version: 1;
   readonly arms: readonly CrossMabArm[];
   readonly designedDisulfides?: readonly DesignedDisulfide[];
+  readonly disulfides?: readonly ResidueDisulfide[];
 }
 
 interface Site {
@@ -95,16 +112,31 @@ function isDesignedDisulfide(value: unknown): value is DesignedDisulfide {
   return positive(value.from) && positive(value.to) && value.from !== value.to && typeof value.createdPair === 'boolean';
 }
 
+function isDisulfideEndpoint(value: unknown): value is DisulfideEndpoint {
+  if (!value || typeof value !== 'object') return false;
+  const site = value as Partial<Record<keyof DisulfideEndpoint, unknown>>;
+  return positive(site.domainId) && positive(site.position) && positive(site.chainPosition)
+    && text(site.chain) && residues(site.sequence) && site.sequence[site.position - 1] === 'C';
+}
+
+function isResidueDisulfide(value: unknown): value is ResidueDisulfide {
+  if (!value || typeof value !== 'object') return false;
+  const bond = value as Partial<Record<keyof ResidueDisulfide, unknown>>;
+  return isDisulfideEndpoint(bond.left) && isDisulfideEndpoint(bond.right) && bond.left.domainId !== bond.right.domainId
+    && (bond.evidence === 'predicted' || bond.evidence === 'annotated') && text(bond.source);
+}
+
 export function readStructureAnnotations(value: unknown): StructureAnnotations | undefined {
   if (!value || typeof value !== 'object' || !('version' in value) || value.version !== 1 || !('arms' in value)
       || !Array.isArray(value.arms) || value.arms.length > 64 || !value.arms.every(isArm)) return undefined;
   const ids = value.arms.flatMap(({ ch1, cl, hinge }) => [ch1, cl, hinge]);
   if (new Set(ids).size !== ids.length) return undefined;
   const designed = 'designedDisulfides' in value ? value.designedDisulfides : undefined;
-  if (designed === undefined) return { version: 1, arms: value.arms };
-  if (!Array.isArray(designed) || designed.length > 4096 || !designed.every(isDesignedDisulfide)) return undefined;
-  if (new Set(designed.map(({ from, to }) => disulfideKey(from, to))).size !== designed.length) return undefined;
-  return { version: 1, arms: value.arms, designedDisulfides: designed };
+  if (designed !== undefined && (!Array.isArray(designed) || designed.length > 4096 || !designed.every(isDesignedDisulfide)
+      || new Set(designed.map(({ from, to }) => disulfideKey(from, to))).size !== designed.length)) return undefined;
+  const bonds = 'disulfides' in value ? value.disulfides : undefined;
+  if (bonds !== undefined && (!Array.isArray(bonds) || bonds.length > 4096 || !bonds.every(isResidueDisulfide))) return undefined;
+  return { version: 1, arms: value.arms, ...(designed ? { designedDisulfides: designed } : {}), ...(bonds ? { disulfides: bonds } : {}) };
 }
 
 export function designedDisulfides(molecule: AbmlMolecule, annotations?: StructureAnnotations): readonly DesignedDisulfide[] {
@@ -176,13 +208,52 @@ export function crossMabDetails(molecule: AbmlMolecule, annotations?: StructureA
   });
 }
 
+export interface ResidueDisulfideDetail {
+  readonly bond: ResidueDisulfide;
+  readonly leftPosition: number;
+  readonly rightPosition: number;
+  readonly leftChain: number;
+  readonly rightChain: number;
+}
+
+export function residueDisulfideDetails(molecule: AbmlMolecule, annotations?: StructureAnnotations): ResidueDisulfideDetail[] {
+  if (!annotations?.disulfides?.length) return [];
+  const sites = new Map<number, { domain: AbmlDomain; chain: number; start: number | null; sequence: string | null } | null>();
+  for (const { chainIndex, segments } of assembleChains(molecule)) {
+    let offset: number | null = 0;
+    for (const { domain, sequence, origin, length } of segments) {
+      if (domain.id !== undefined) sites.set(domain.id, sites.has(domain.id) || domain.split !== undefined ? null : {
+        domain, chain: chainIndex, start: offset, sequence: origin === 'aseq' ? sequence : null,
+      });
+      offset = offset === null || length === null ? null : offset + length;
+    }
+  }
+  const used = new Set<string>();
+  return annotations.disulfides.flatMap(bond => {
+    const left = sites.get(bond.left.domainId);
+    const right = sites.get(bond.right.domainId);
+    if (!left || !right || left.chain === right.chain || left.sequence !== bond.left.sequence || right.sequence !== bond.right.sequence
+      || left.start === null || right.start === null) return [];
+    const link = left.domain.partners.indexOf(bond.right.domainId);
+    const reverse = right.domain.partners.indexOf(bond.left.domainId);
+    if (!((left.domain.disulfides[link] ?? 0) > 0 && (right.domain.disulfides[reverse] ?? 0) > 0)) return [];
+    const keys = [bond.left, bond.right].map(site => `${site.domainId}:${site.position}`);
+    if (keys.some(key => used.has(key))) return [];
+    keys.forEach(key => used.add(key));
+    return [{ bond, leftPosition: left.start + bond.left.position, rightPosition: right.start + bond.right.position,
+      leftChain: left.chain, rightChain: right.chain }];
+  });
+}
+
 export function validatedStructureAnnotations(molecule: AbmlMolecule, annotations?: StructureAnnotations): StructureAnnotations | undefined {
   if (!annotations) return undefined;
   const arms = crossMabDetails(molecule, annotations).map(({ arm }) => arm);
   const designs = designedDisulfides(molecule, annotations);
-  if (!arms.length && !designs.length) return undefined;
-  if (arms.length === annotations.arms.length && designs.length === (annotations.designedDisulfides?.length ?? 0)) return annotations;
-  return { version: 1, arms, ...(designs.length ? { designedDisulfides: designs } : {}) };
+  const bonds = residueDisulfideDetails(molecule, annotations).map(({ bond }) => bond);
+  if (!arms.length && !designs.length && !bonds.length) return undefined;
+  if (arms.length === annotations.arms.length && designs.length === (annotations.designedDisulfides?.length ?? 0)
+      && bonds.length === (annotations.disulfides?.length ?? 0)) return annotations;
+  return { version: 1, arms, ...(designs.length ? { designedDisulfides: designs } : {}), ...(bonds.length ? { disulfides: bonds } : {}) };
 }
 
 export function editAbmlDisulfide(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined,
@@ -208,6 +279,7 @@ export function editAbmlDisulfide(molecule: AbmlMolecule, annotations: Structure
   if (enabled && !arm) nextDesigns.push({ from, to, createdPair: aIndex < 0 && bIndex < 0 });
   const next = setAbmlPair(numbered, from, to, arm ? 0 : enabled ? 1 : existing?.createdPair ? null : 0);
   const nextAnnotations: StructureAnnotations = {
+    ...(annotations?.disulfides ? { disulfides: annotations.disulfides } : {}),
     version: 1,
     arms: arms.map((entry) => entry === arm ? { ...entry, bond: enabled ? 'designed' : 'removed' } : entry),
     ...(nextDesigns.length ? { designedDisulfides: nextDesigns } : {}),

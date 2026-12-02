@@ -14,9 +14,10 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from .crossmab import describe_reference_arm
+from .disulfides import resolve_disulfides
 from .domain_annotations import EuProvenance, import_domain_annotations
 from .eu_numbering import annotate_eu, annotate_hinge_eu, preset_comments, read_eu_references, select_rem_references
 from .variable_numbering import number_variable_domains
@@ -74,6 +75,13 @@ class Hit:
 # 5NST entity 2, residues 1–250. The published VH/JH labels bind both
 # boundaries to this exact module, independently of the constant region or tag.
 MGD21_SPLIT_SOURCE = 'MGD21 · PDB 5NST entity 2; doi:10.7554/eLife.27311.004, Fig. 1 supplement 1B'
+# WHO INN List 83, pp. 94–95. Exact modules disambiguate VHH from a VH profile.
+REFERENCE_VHH = frozenset((
+    '68bdf5ef5837ea625d486599029768a784d83e84d7d6187ffe4cfbc59e7b5bee',
+    '0e1a078ee828ac810bd6b4913d1846a271b197036619f5a7e096fdf47c5fac3d',
+    'd56aa56b15e4b755d63c85795e49692afe9b246cc2f81a4d7101c617c9c2e077',
+))
+
 MGD21_MODULE_SHA256 = 'e1d29d8b8ee3c57090661a39143d655a8ecb82c8dd2af6fe06642d47a0833bce'
 
 
@@ -85,6 +93,11 @@ class ReferenceSplitPart:
     kind: ClassVar[str] = 'VH'
     profile: ClassVar[str | None] = None
     high_confidence: ClassVar[bool] = False
+
+
+def reference_vhh_modules(sequence: str, hits: list[Hit]) -> list[Hit]:
+    return [replace(hit, kind='VHH') if hit.kind == 'VH' and hit.high_confidence
+            and sha256(sequence[hit.start:hit.end].encode('ascii')).hexdigest() in REFERENCE_VHH else hit for hit in hits]
 
 
 def _reference_split_parts(sequence: str, hits: list[Hit]) -> tuple[ReferenceSplitPart, ReferenceSplitPart] | None:
@@ -737,6 +750,20 @@ def specificity_labels(variable_sequences, variable_pairs, partners):
     return labels
 
 
+def _bond_references(partners: dict[int, list[int]], bonds: list[dict[str, Any]]) -> dict[int, str]:
+    counts: dict[tuple[int, int], int] = {}
+    for bond in bonds:
+        a, b = bond['left']['domainId'], bond['right']['domainId']
+        for pair in ((a, b), (b, a)):
+            counts[pair] = counts.get(pair, 0) + 1
+    references = {}
+    for domain, peers in partners.items():
+        suffix = [counts.get((domain, peer), 0) for peer in peers]
+        count_text = '{' + ','.join(map(str, suffix)) + '}' if any(suffix) else ''
+        references[domain] = f'({domain}:{",".join(map(str, peers))}){count_text}'
+    return references
+
+
 def _reference_length(comments: str, replacement: tuple[str, int | None] | None) -> str:
     if replacement is None or replacement[1] is None:
         return comments
@@ -814,6 +841,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 if revised != hits:
                     pending.append(f'{chain.name}: tandem VHH assignments supported by matching profiles and linkers.')
                     hits = revised
+                hits = reference_vhh_modules(chain.sequence, hits)
             split_id = None
             split_sequence = ''
             if split:
@@ -986,8 +1014,6 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending, arms)
         if trace is not None:
             trace[molecule] = {'partners': partners}
-        labels = specificity_labels(variable_sequences, variable_pairs, partners)
-        references = {domain_id: f'{domain_id}:' + ','.join(map(str, paired)) for domain_id, paired in partners.items()}
         sequences = {chain.name: chain.sequence for chain, _ in items}
         regions = {chain['name']: chain for chain in annotated}
         replacements, dropped = {}, set()
@@ -998,18 +1024,23 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 structural_arms.append(arm)
             elif pair['evidence'] == 'crossed_fab_modules':
                 pending.append(f'{pair["heavy"]} / {pair["light"]}: upper-hinge transfer boundary and residue-level disulfide are unconfirmed.')
-        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}({references.get(domain_id, domain_id)})'
-                                f'{_reference_length(comments, replacements.get(domain_id))}'
-                                for prefix, domain_id, comments in tokens if domain_id not in dropped) for tokens in constructs)
         final_sequences = {domain_id: replacements.get(domain_id, (sequence, None))[0]
                            for domain_id, sequence in records.items() if domain_id not in dropped}
+        disulfides = resolve_disulfides(sequences, regions, final_sequences, partners, variable_pairs, pending)
+        labels = specificity_labels(variable_sequences, variable_pairs, partners)
+        references = _bond_references(partners, disulfides)
+        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
+                                f'{_reference_length(comments, replacements.get(domain_id))}'
+                                for prefix, domain_id, comments in tokens if domain_id not in dropped) for tokens in constructs)
         records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in final_sequences.items())
         annotated_molecule = dict(id=molecule, abml=abml + '\n' + records_text, chains=annotated, pending=pending,
                                   fab_pair_candidates=pairs, fc_pair_candidates=fc_pairs,
                                   common_light_pair_candidates=common_light_pairs,
                                   specificity_note='Labels group matching variable sequences or paired arms. A shared light chain has no arm label. Antigen specificity is unconfirmed.')
-        if structural_arms:
+        if structural_arms or disulfides:
             annotated_molecule['structure_annotations'] = dict(version=1, arms=structural_arms)
+            if disulfides:
+                annotated_molecule['structure_annotations']['disulfides'] = disulfides
         _publish_domain_annotations(annotated_molecule, sequences, final_sequences, eu_evidence, eu_references, trace)
         response.append(annotated_molecule)
     return response

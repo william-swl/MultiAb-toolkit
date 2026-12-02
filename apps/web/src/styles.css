@@ -689,7 +689,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .diagram [data-node]:hover {
   filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--accent) 34%, rgb(15 23 42 / .22)));
 }
-.diagram [data-bond], .diagram [data-part] { cursor: pointer; }
+.diagram [data-part] { cursor: pointer; }
 .diagram [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .empty {

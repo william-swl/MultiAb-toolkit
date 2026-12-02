@@ -70,11 +70,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
   // The compact fixture has lane centers at x=63/157. H begins at y=129;
   // CH1 and CL span y=72..106. PDF operators use these intrinsic coordinates.
-  const igg1Path = /63(?:\.0*)? 133(?:\.0*)? m\s+157(?:\.0*)? 102(?:\.0*)? l\s+S/;
-  const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 102(?:\.0*)? l\s+S/;
+  const igg1Path = /63(?:\.0*)? 137(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
+  const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
   const igg1Page = streams.find(stream => stream.includes('(IgG1) Tj') && stream.includes('(Row 2 - pass) Tj'));
   const igg4Page = streams.find(stream => stream.includes('(IgG4) Tj') && stream.includes('(Row 3 - pass) Tj'));
-  assert.match(igg1Page ?? '', igg1Path, 'IgG1 detail PDF line must go from the upper hinge to CL');
+  assert.match(igg1Page ?? '', igg1Path, 'IgG1 detail PDF line must go from the hinge domain to CL');
   assert.match(igg4Page ?? '', igg4Path, 'IgG4 detail PDF line must go from CH1 to CL');
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
   await upload(csv, 'mixed.csv');

@@ -69,17 +69,27 @@ jobs:
           MULTIAB_TEST_URL: http://127.0.0.1:5173
           MULTIAB_TEST_PDF: ${{ runner.temp }}/multiab-batch.pdf
           MULTIAB_SEQUENCE_TEST_URL: http://127.0.0.1:8001/v1/annotate
+          MULTIAB_GALLERY_TEST_URL: http://127.0.0.1:8002/v1/annotate
         run: |
           export CHROMIUM_BIN=$(command -v google-chrome)
+          model_dir="$RUNNER_TEMP/gallery-models"
+          "$PYTHON_BIN" -m apps.sequence_service.acceptance.fetch_reference_profiles "$model_dir"
+          export MULTIAB_HMM_DATABASE="$model_dir/reference.hmm"
+          export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
+          export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
+          "$PYTHON_BIN" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8002 > "$RUNNER_TEMP/multiab-gallery.log" 2>&1 &
+          gallery_pid=$!
           npm run dev --workspace @multiab/web -- --host 127.0.0.1 --strictPort > "$RUNNER_TEMP/multiab-web.log" 2>&1 &
           web_pid=$!
           "$PYTHON_BIN" -m apps.sequence_service.mock_acceptance --serve 8001 > "$RUNNER_TEMP/multiab-service.log" 2>&1 &
           service_pid=$!
-          trap 'kill "$web_pid" "$service_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$web_pid" "$service_pid" "$gallery_pid" 2>/dev/null || true' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$MULTIAB_TEST_URL" > /dev/null
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8001/healthz
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8002/healthz
           node scripts/verify-editor-browser.mjs
           node scripts/verify-editor-import-browser.mjs
+          MULTIAB_CROSSMAB_URL="$MULTIAB_GALLERY_TEST_URL" node scripts/verify-crossmab-browser.mjs
           node scripts/verify-chain-downloads.mjs
           node scripts/verify-batch-browser.mjs
           python3 scripts/verify-batch-pdf.py "$MULTIAB_TEST_PDF"

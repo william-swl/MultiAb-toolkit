@@ -206,7 +206,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const chooseChain = chain => choose('Fc preset chain', String(chain - 1));
   const chooseSubclass = value => choose('Fc preset subclass', value);
   const fabEndpoint = (expectedHeavy) => evaluate(`(() => {
-    const line = document.querySelector('.diagram line[data-reference-fab]');
+    const line = document.querySelector('.diagram [data-reference-fab] line[data-bond-line]');
     const heavy = document.querySelector('.diagram [data-node="' + ${JSON.stringify(expectedHeavy)} + '"] [data-glyph]').getBBox();
     const light = document.querySelector('.diagram [data-node="c1d1"] [data-glyph]').getBBox();
     const inside = (x, y, box) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
@@ -214,7 +214,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       && inside(line.x2.baseVal.value, line.y2.baseVal.value, light);
   })()`);
   assert.equal(await disabled('YTE'), true);
-  assert.equal(await evaluate("document.querySelectorAll('.diagram line[data-reference-fab]').length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-reference-fab] line[data-bond-line]').length"), 0);
   await chooseChain(1);
   await chooseSubclass('IgG1');
   await until(() => fabEndpoint('c0d2'), 'IgG1 reference bond visibly attached to the hinge');

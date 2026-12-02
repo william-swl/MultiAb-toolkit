@@ -1,50 +1,25 @@
-import type { StructureAnnotations } from '@multiab/core';
+import type { SequenceChain } from './sequence-request';
 import { FARICIMAB } from './gallery-faricimab';
 import { GLOFITAMAB, IVONESCIMAB } from './gallery-glofitamab-ivonescimab';
 import { CVL006, PUMITAMIG } from './gallery-pumitamig-cvl006';
 
-interface GalleryEntry {
+interface GalleryMetadata {
   readonly name: string;
   readonly target: string;
   readonly format: string;
   readonly sequenceSummary: string;
   readonly modifications: readonly string[];
   readonly sources: readonly { label: string; url: string }[];
-  readonly abml: string;
-  readonly annotations?: StructureAnnotations;
 }
 
-// The WHO module end positions are 1-based inclusive, which are also the exclusive slice offsets.
-function splitAt(sequence: string, ends: readonly number[]): string[] {
-  return [...ends, sequence.length].map((end, i) => sequence.slice(ends[i - 1] ?? 0, end));
-}
+export type GalleryEntry = GalleryMetadata & (
+  { readonly chains: readonly SequenceChain[]; readonly topology?: never }
+  | { readonly topology: string; readonly chains?: never }
+);
 
-function withSequences(topology: string, sequences: readonly string[]): string {
-  return [topology, ...sequences.map((sequence, i) => `ASEQ(${i + 1})=${sequence};`)].join('\n');
+function iggChains(heavy: string, light: string): SequenceChain[] {
+  return [heavy, light, heavy, light].map((sequence, index) => ({ name: `Chain-${index + 1}`, sequence }));
 }
-
-function igg(
-  heavy: string, light: string, heavyEnds: readonly [number, number, number, number], lightEnd: number,
-  { hinge = '', ch2 = '', vh = '', vl = '', lightBondsToHinge = false }: {
-    hinge?: string; ch2?: string; vh?: string; vl?: string; lightBondsToHinge?: boolean;
-  },
-): string {
-  const arm = (h: number, other: number) => {
-    const lightBond = h + 7;
-    const ch1 = lightBondsToHinge ? `(${h + 2})` : `(${h + 2}:${lightBond}){1}`;
-    const hingeBonds = lightBondsToHinge ? `(${h + 3}:${other + 3},${lightBond}){2,1}` : `(${h + 3}:${other + 3}){2}`;
-    const cl = `(${lightBond}:${h + (lightBondsToHinge ? 3 : 2)}){1}`;
-    return [
-      `VH.a(${h + 1}:${h + 6})${vh}-CH1${ch1}-H${hinge ? '*' : ''}${hingeBonds}${hinge}-CH2(${h + 4}:${other + 4})${ch2}-CH3(${h + 5}:${other + 5})`,
-      `VL.a(${h + 6}:${h + 1})[NOTE:@MultiAb:lightType=kappa]${vl}-CL${cl}[NOTE:@MultiAb:lightType=kappa]`,
-    ];
-  };
-  // Fold the short WHO CHS tail into the CH3 module; it stays part of the same mature chain.
-  const armSequences = [...splitAt(heavy, heavyEnds), ...splitAt(light, [lightEnd])];
-  return withSequences([...arm(0, 7), ...arm(7, 0)].join('|'), [...armSequences, ...armSequences]);
-}
-
-const STABILIZED_HINGE = '[MOD:STABILIZATION,NOTE:S228P; EU numbering]';
 
 // Mature primary sequences as published in the linked records, not germline templates.
 const DUPILUMAB_HC = 'EVQLVESGGGLEQPGGSLRLSCAGSGFTFRDYAMTWVRQAPGKGLEWVSSISGSGGNTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAKDR' +
@@ -93,9 +68,7 @@ export const GALLERY: readonly GalleryEntry[] = [
       { label: 'NIH GSRS 420K487FSG (protein subunits)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/4b7918f4-d7dd-4e8c-b9a9-ee7dbfef91a6' },
       { label: 'FDA BLA 761055 chemistry review', url: 'https://www.accessdata.fda.gov/drugsatfda_docs/nda/2017/761055Orig1s000ChemR.pdf' },
     ],
-    abml: igg(DUPILUMAB_HC, DUPILUMAB_LC, [125, 223, 235, 345], 112, {
-      hinge: STABILIZED_HINGE, ch2: '[NOTE:N-glycosylation at Asn297 (EU)]',
-    }),
+    chains: iggChains(DUPILUMAB_HC, DUPILUMAB_LC),
   },
   {
     name: 'Abdakibart',
@@ -111,9 +84,7 @@ export const GALLERY: readonly GalleryEntry[] = [
       { label: 'WHO Recommended INN List 95, p. 16 (domain ranges and disulfides)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl95.pdf#page=2' },
       { label: 'NIH GSRS FJZ68XPT4U (protein subunits, glycosylation and terminal processing)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/1042067d-ba74-4068-9d3b-9b8a57de7ede' },
     ],
-    abml: igg(ABDAKIBART_HC, ABDAKIBART_LC, [120, 218, 230, 340], 107, {
-      vh: '[NOTE:IMGT R120Q relative to IGHJ2*01]', hinge: STABILIZED_HINGE, ch2: '[NOTE:N-glycosylation at Asn297]',
-    }),
+    chains: iggChains(ABDAKIBART_HC, ABDAKIBART_LC),
   },
   {
     name: 'Bimekizumab',
@@ -133,9 +104,7 @@ export const GALLERY: readonly GalleryEntry[] = [
       { label: 'NIH GSRS 09495UIM6V (protein subunits)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/36c330b7-cf8b-4832-84ac-e21a63dfe18b' },
       { label: 'Bimzelx Canadian product monograph, p. 16', url: 'https://pdf.hres.ca/dpd_pm/00064702.PDF#page=16' },
     ],
-    abml: igg(BIMEKIZUMAB_HC, BIMEKIZUMAB_LC, [125, 223, 238, 348], 107, {
-      vl: '[NOTE:Kabat VL affinity maturation sites 30 54 56 60 72]', ch2: '[NOTE:N-glycosylation at Asn297 (EU)]', lightBondsToHinge: true,
-    }),
+    chains: iggChains(BIMEKIZUMAB_HC, BIMEKIZUMAB_LC),
   },
   {
     name: 'Sonelokimab',
@@ -151,10 +120,7 @@ export const GALLERY: readonly GalleryEntry[] = [
       { label: 'NIH GSRS LEN0OCZ4SH (protein subunit)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/7d9c6fb7-bef8-436b-a041-d63fdd279f1a' },
       { label: 'FDA UNII LEN0OCZ4SH', url: 'https://precision.fda.gov/uniisearch/srs/unii/LEN0OCZ4SH' },
     ],
-    abml: withSequences(
-      'VHH.a(1)[NOTE:IL-17F]-L(2)[LENGTH:9]-VHH.b(3)[NOTE:Human serum albumin][NOTE:IMGT W118S relative to IGHJ4*01]-L(4)[LENGTH:9]-VHH.c(5)[NOTE:IL-17A and IL-17F]',
-      splitAt(SONELOKIMAB_CHAIN, [123, 132, 247, 256]),
-    ),
+    chains: [{ name: 'Chain-1', sequence: SONELOKIMAB_CHAIN }],
   },
   FARICIMAB,
   GLOFITAMAB,

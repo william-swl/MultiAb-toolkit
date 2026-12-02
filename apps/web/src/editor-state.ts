@@ -42,7 +42,7 @@ export function loadHistory(): History {
 }
 
 export function svgMetadata(text: string, annotations?: StructureAnnotations, domainAnnotations?: readonly DomainAnnotation[]): string {
-  const structure = annotations?.arms.length || annotations?.designedDisulfides?.length ? annotations : undefined;
+  const structure = annotations?.arms.length || annotations?.designedDisulfides?.length || annotations?.disulfides?.length ? annotations : undefined;
   const domains = domainAnnotations?.length ? domainAnnotations : undefined;
   return structure || domains
     ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: text, annotations: { structure, domains } }) : text;

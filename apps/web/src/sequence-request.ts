@@ -125,7 +125,7 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
     const domainAnnotations = readDomainAnnotations('domain_annotations' in molecule ? molecule.domain_annotations : undefined);
     const { id, abml, pending, specificity_note } = molecule;
     return { id, abml, pending, specificity_note,
-      ...(annotations?.arms.length || annotations?.designedDisulfides?.length ? { annotations } : {}),
+      ...(annotations?.arms.length || annotations?.designedDisulfides?.length || annotations?.disulfides?.length ? { annotations } : {}),
       ...(domainAnnotations?.length ? { domainAnnotations } : {}) };
   });
 }

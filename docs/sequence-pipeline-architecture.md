@@ -91,7 +91,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
   - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable`）
-  - `structure_annotations`（可选，仅匹配已收录参考结构时返回）
+  - `structure_annotations`（可选）包含参考 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。Faricimab 和 Glofitamab 的实物链序列匹配公开参考时，标记为 `annotated`。符合条件的对称 IgG1、IgG1 REM、IgG4 通过 EU 位点和半胱氨酸校验生成 `predicted`，缺失预期位点时写入 `pending`。CH3 配对本身不产生二硫键。
+- **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。CVL006 仅提供公开拓扑，因缺少可核实的完整链序列而直接显示拓扑。
 - **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 严格结构校验后，将 `abml`、`pending`、`specificity_note`、`annotations` 与 `domainAnnotations` 一并写入编辑器快照和撤销历史。
 
 ### 2.3 单域刷新（`format: "domain"`）

@@ -5,7 +5,7 @@ import type { StructureAnnotations } from '@multiab/core';
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
   'ASEQ(1)=AAAA;', 'ASEQ(2)=DKKV;', 'ASEQ(3)=EPKSCDKT;', 'ASEQ(6)=LLLL;', 'ASEQ(7)=GEC;'].join('\n');
 
-test('keeps the hinge suffix with CH1 during one-arm exchange and moves both Cys endpoints', () => {
+test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the bond to the moved upper hinge', () => {
   const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
   const annotations: StructureAnnotations = { version: 1, arms: [arm] };
   const abml = serializeAbml(molecule);
@@ -18,11 +18,16 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and moves both Cys
   expect(swappedText.split('\n').slice(1)).toEqual(abml.split('\n').slice(1));
   const next = parseAbml(swappedText).molecule;
   expect(crossMabDetails(next, annotations)[0]).toMatchObject({ crossed: true, ch1: { chain: 1 }, cl: { chain: 0 }, upperEnd: 13, clEnd: 7 });
-  const svg = renderAbmlSvg(next, { annotations });
+  const layout = layoutAbml(next);
+  const svg = renderAbmlSvg(next, { annotations, layout });
   expect(svg).toContain('data-node="c1d1"');
   expect(svg).toContain('data-part="upper-hinge"');
-  expect(svg).toContain('Chain 2 Cys13 ↔ Chain 1 Cys7');
-  expect(svg.match(/<g data-bond="2">[^]*?<\/g>/)?.[0]?.match(/<circle /g)).toHaveLength(2);
+  expect(svg).not.toMatch(/Cys\d+/);
+  const bond = svg.match(/<g data-bond="2"[^>]*><title>[^<]*<\/title><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)?.slice(1).map(Number);
+  const cl = layout.nodes.find(({ key }) => key === 'c0d1')!;
+  const ch1 = layout.nodes.find(({ key }) => key === 'c1d1')!;
+  expect(bond).toEqual([cl.x + cl.width / 2, cl.y + cl.height / 2, ch1.x + ch1.width / 2, ch1.y + ch1.height + 11]);
+  expect(bond?.[1]).not.toBe(bond?.[3]);
   expect(renderAbmlSvg(next)).not.toContain('data-bond');
 });
 
@@ -52,7 +57,7 @@ test('holds a known IgG4 CH1–CL-only transfer apart from any disulfide evidenc
   expect(exchangeCrossMabArm(igg4Boundary, unresolved!)).toBe(igg4Boundary);
 });
 
-test('places individually declared IgG4/λ cysteines inside their glyphs despite terminal Ser and a tag', () => {
+test('keeps individually declared IgG4/λ cysteines in evidence while drawing a domain bond', () => {
   const tagged = igg4Boundary.replace('CL(2:7)-H(3)', 'CL(2:7)-L(9)-H(3)') + '\nASEQ(9)=GSC;';
   const base = annotateCrossMabArm(parseAbml(tagged).molecule, 7, '', 'Explicit Cys positions', { endpoints: { ch1: 6, cl: 5 } });
   const raw = base.molecule;
@@ -60,13 +65,8 @@ test('places individually declared IgG4/λ cysteines inside their glyphs despite
   expect(crossMabDetails(raw, annotations)[0]).toMatchObject({ canExchange: false, bondPositions: { ch1: 10, cl: 9 } });
   const layout = layoutAbml(raw);
   const svg = renderAbmlSvg(raw, { annotations, layout });
-  const bond = svg.match(/<g data-bond="7">[^]*?d="M([^ ]+) ([^L]+)L([^ ]+) ([^"]+)"/)?.slice(1).map(Number);
-  for (const [end, key, offset] of [[0, 'c1d1', 5 / 11], [2, 'c0d1', 4 / 5]] as const) {
-    const glyph = layout.nodes.find(node => node.key === key)!;
-    expect(bond?.[end]).toBe(glyph.x + glyph.width / 2);
-    expect(bond?.[end + 1]).toBeCloseTo(glyph.y + 4 + (glyph.height - 8) * offset);
-  }
-  expect(svg).toContain('Chain 2 Cys10 ↔ Chain 1 Cys9');
+  expect(svg).toMatch(/<g data-bond="7"[^>]*data-bond-count="1"/);
+  expect(svg).not.toMatch(/Cys\d+/);
   expect(() => annotateCrossMabArm(base.molecule, 7, '', 'Swapped position', { endpoints: { ch1: 6, cl: 6 } })).toThrow(/cysteine/);
 });
 
@@ -147,6 +147,6 @@ test('preserves glyph identity and encoding in monochrome and with glycan suppre
     expect(svg).toContain(`data-glyph="${type}"`);
   }
   expect(svg).not.toContain('data-glyph="glycan"');
-  expect(svg).toContain('domain-level annotation');
+  expect(svg).toContain('data-disulfide="declared"');
   expect(svg).toContain('stroke-dasharray="5 3"');
 });

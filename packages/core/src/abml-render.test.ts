@@ -4,17 +4,17 @@ import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, diagramNodeBoxes, fab
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
 function referenceFabLine(svg: string, heavy: string, light: string): number[] | undefined {
-  return svg.match(new RegExp(`<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"[^>]*data-reference-fab="${heavy}:${light}"`))?.slice(1).map(Number);
+  return svg.match(new RegExp(`data-reference-fab="${heavy}:${light}"[^>]*>[^<]*<title>[^<]*</title><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"`))?.slice(1).map(Number);
 }
 
 test.each([
-  ['IgG1', 'c0d2', 'Cys220', 4], ['IgG4', 'c0d1', 'Cys131', 17],
-] as const)('places both %s reference Fab bond lines on the actual glyphed domains', (subclass, heavyKey, cys, offset) => {
+  ['IgG1', 'c0d2'], ['IgG4', 'c0d1'],
+] as const)('places both %s reference Fab bond lines on the actual glyphed domains', (subclass, heavyKey) => {
   const initial = parseAbml(defaultIgG).molecule;
   // The generic template describes interactions, not an observed bond map.
   const first = reviewFcSubclass(initial, 0, subclass).molecule;
   const firstSvg = renderAbmlSvg(first);
-  expect(firstSvg).toContain(cys);
+  expect(firstSvg).not.toMatch(/Cys\d+/);
   expect(firstSvg.match(/data-reference-fab=/g)).toHaveLength(1);
   expect(summarizeAbml(initial)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 0 });
   expect(summarizeAbml(first)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 1 });
@@ -26,7 +26,7 @@ test.each([
     const a = layout.nodes.find(({ key }) => key === hc)!;
     const b = layout.nodes.find(({ key }) => key === lc)!;
     // Independent checks use diagram boxes and the glyph's intended attachment region.
-    expect(referenceFabLine(svg, hc!, lc!)).toEqual([a.x + a.width / 2, a.y + offset, b.x + b.width / 2, b.y + b.height - 4]);
+    expect(referenceFabLine(svg, hc!, lc!)).toEqual([a.x + a.width / 2, a.y + a.height / 2, b.x + b.width / 2, b.y + b.height / 2]);
   }
 });
 
@@ -59,16 +59,29 @@ test.each(['IgG1', 'IgG1 REM'] as const)('reviews %s Fab truncation without proj
 
 test.each([
   ['IgG1', 'kappa', 107], ['IgG1', 'lambda', 105], ['IgG4', 'kappa', 107], ['IgG4', 'lambda', 105],
-] as const)('places the %s template bond on the %s CL reference site', (subclass, light, site) => {
+] as const)('keeps the %s / %s template bond schematic while retaining its reference coordinates', (subclass, light, site) => {
   const source = defaultIgG.replace('CL(7:2)', `CL(7:2)[NOTE:@MultiAb:lightType=${light}]`);
   const { molecule } = reviewFcSubclass(parseAbml(source).molecule, 0, subclass);
   const layout = layoutAbml(molecule);
   const cl = layout.nodes.find(node => node.key === 'c1d1')!;
-  const expectedOffset = light === 'lambda' ? 104 / 105 * (cl.height - 8) : cl.height - 8;
   const svg = renderAbmlSvg(molecule, { layout });
   const line = referenceFabLine(svg, subclass === 'IgG4' ? 'c0d1' : 'c0d2', 'c1d1');
-  expect(svg).toContain(`CL Cys at domain position ${site}`);
-  expect(line?.[3]).toBeCloseTo(cl.y + 4 + expectedOffset);
+  expect(svg).not.toMatch(/Cys\d+/);
+  expect(line?.[3]).toBe(cl.y + cl.height / 2);
+  expect(layout.edges.find(({ to, reference }) => to === cl.key && typeof reference === 'string')?.lightSite?.position).toBe(site);
+});
+
+test.each([1, 2, 3])('draws %i separate tracks with spacing around the domain centers', count => {
+  const { molecule } = parseAbml(`H(1:2){${count}}|H(2:1){${count}}`);
+  const layout = layoutAbml(molecule);
+  const svg = renderAbmlSvg(molecule, { layout });
+  const lines = [...svg.matchAll(/<line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)]
+    .map(match => match.slice(1).map(Number));
+  expect(lines).toHaveLength(count);
+  expect(lines.every(([, y1, , y2]) => y1 === y2)).toBe(true);
+  const heights = lines.map(line => line[1]!).sort((a, b) => a - b);
+  expect(heights.slice(1).map((height, i) => height - heights[i]!)).toEqual(Array(count - 1).fill(5));
+  expect((heights[0]! + heights.at(-1)!) / 2).toBe(layout.nodes[0]!.y + layout.nodes[0]!.height / 2);
 });
 
 test('ships 48 distinct construction strings', () => {

@@ -39,6 +39,12 @@ function symmetric(heavyLength, lightLength, heavyHash, lightHash) {
   return [...arm, ...arm];
 }
 
+const galleryEndpoint = loopbackEndpoint(process.env.MULTIAB_GALLERY_TEST_URL ?? 'http://127.0.0.1:8274/v1/annotate');
+const galleryBonds = {
+  Dupilumab: [0, 0, 4], Abdakibart: [0, 0, 4], Bimekizumab: [0, 0, 4], Sonelokimab: [0, 0, 0],
+  Faricimab: [2, 3, 0], Glofitamab: [0, 6, 0], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
+};
+
 const response = { molecules: [{
   id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;',
   pending: ['Review chain assignment'], specificity_note: 'Antigen specificity is unconfirmed.',
@@ -77,11 +83,30 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const original = await source();
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification', 'Legend']);
+  await evaluate(`(() => {
+    const fetch = window.fetch.bind(window);
+    window.galleryCalls = [];
+    window.galleryAvailable = false;
+    window.fetch = (url, options) => {
+      if (String(url) !== 'http://localhost:8274/v1/annotate') return fetch(url, options);
+      window.galleryCalls.push(JSON.parse(options.body));
+      if (!window.galleryAvailable) return Promise.reject(new TypeError('Network error'));
+      return fetch(${quote(galleryEndpoint)}, options);
+    };
+  })()`);
   await button('Library');
   await evaluate(`document.querySelector('[data-tab=library]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));`);
   await until(() => evaluate(`document.activeElement?.dataset.tab === 'gallery' && document.activeElement.getAttribute('aria-selected') === 'true'`), 'gallery keyboard navigation');
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
+  await until(() => evaluate(`document.querySelector('.gallery-detail [role=alert]')?.textContent.includes('Could not reach')`), 'Gallery service failure');
+  assert.equal(await source(), original);
+  await evaluate('window.galleryAvailable = true');
+  await button('Retry annotation');
+  const svgBonds = `(svg) => ['[data-bond]', '[data-disulfide=annotated]:not([data-bond])', '[data-disulfide=predicted]']
+    .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.querySelector('title').textContent)))`;
+  const editorBonds = () => evaluate(`(${svgBonds})(document.querySelector('.diagram svg'))`);
   for (const [name, reference] of Object.entries(galleryReferences)) {
+    await button('Gallery');
     await button(name);
     await until(() => evaluate(`(() => {
       const image = document.querySelector('.gallery-detail img');
@@ -93,32 +118,19 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Open in Editor');
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await source(), original);
-    if (name === 'Faricimab') {
-      assert.equal(await evaluate(`Boolean(document.querySelector('.diagram [data-bond][aria-label*="Cys213"][aria-label*="Cys236"]'))`), true);
-    }
-    if (name === 'Faricimab' || name === 'Glofitamab') {
-      const geometry = await evaluate(`(() => {
-        const image = document.querySelector('.gallery-detail img');
-        const gallery = new DOMParser().parseFromString(decodeURIComponent(image.src.split(',')[1]), 'image/svg+xml');
-        const editor = document.querySelector('.diagram svg');
-        return [gallery, editor].map(svg => {
-          const glyph = (key) => svg.querySelector('[data-node="' + key + '"] [data-glyph=constant]');
-          const num = (element, name) => Number(element.getAttribute(name));
-          const bondCount = [...svg.querySelectorAll('[data-interaction] > title')].filter(title => title.textContent.includes('disulfide bond(s)')).length;
-          const endsOnCL = [['2', 'c1d1'], ['14', 'c2d1']].map(([id, key]) => {
-            const point = svg.querySelector('[data-bond="' + id + '"] circle:nth-of-type(2)');
-            const cl = glyph(key);
-            return point && num(point, 'cx') === num(cl, 'x') + num(cl, 'width') / 2
-              && num(point, 'cy') === num(cl, 'y') + num(cl, 'height');
-          });
-          const aligned = ['c0d8', 'c1d3'].every(key => Boolean(glyph(key))) && num(glyph('c0d8'), 'y') === num(glyph('c1d3'), 'y');
-          return { bondCount, endsOnCL, aligned };
-        });
-      })()`);
-      assert.deepEqual(geometry[0], geometry[1]);
-      if (name === 'Faricimab') assert.deepEqual(geometry[0], { bondCount: 2, endsOnCL: [true, true], aligned: false });
-      else assert.deepEqual(geometry[0], { bondCount: 5, endsOnCL: [null, null], aligned: true });
-    }
+    assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
+    const bonds = await editorBonds();
+    assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
+    assert.deepEqual(await evaluate(`(() => {
+      const image = document.querySelector('.gallery-detail img');
+      const svg = new DOMParser().parseFromString(decodeURIComponent(image.src.split(',')[1]), 'image/svg+xml');
+      return (${svgBonds})(svg);
+    })()`), bonds, `${name} Gallery preview matches the Editor`);
+    if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
+    if (name === 'Ivonescimab') assert.equal((await source()).split('\n')[0].match(/VH/g)?.length, 4);
+    const annotated = await source();
+    const callsBeforeExport = await evaluate('window.galleryCalls.length');
+    const galleryRequest = reference && await evaluate('window.galleryCalls.at(-1)');
     await button('Sequences');
     if (reference) {
       await button('Download FASTA');
@@ -141,7 +153,37 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Sequences');
     await button('Undo');
     assert.equal(await source(), original);
+    assert.equal(await evaluate('window.galleryCalls.length'), callsBeforeExport);
+    if (reference) {
+      await button('Start from sequences');
+      await upload(galleryRequest.text);
+      await button('Annotate sequences');
+      await waitForPreview();
+      assert.deepEqual(await evaluate('window.galleryCalls.at(-1)'), galleryRequest);
+      await button('Load into Editor');
+      assert.equal(await source(), annotated, `${name} sequence import matches Gallery AbML`);
+      assert.deepEqual(await editorBonds(), bonds, `${name} sequence import matches Gallery bonds`);
+      if (name === 'Bimekizumab') {
+        const records = galleryRequest.text.split('\n');
+        for (const line of [3, 7]) {
+          assert.match(records[line], /C$/);
+          records[line] = records[line].replace(/C$/, 'S');
+        }
+        const result = await fetch(galleryEndpoint, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, redirect: 'error',
+          signal: AbortSignal.timeout(30_000), body: JSON.stringify({ format: 'fasta', text: records.join('\n') }),
+        });
+        assert.equal(result.status, 200);
+        const { molecules: [molecule] } = await result.json();
+        assert.equal(molecule.structure_annotations.disulfides.length, 2, 'Only the hinge bonds remain');
+        assert.match(molecule.pending.join('\n'), /expected cysteine pairs could not be resolved/);
+      }
+      console.log(`${name}: identical Gallery and import AbML, ${bonds.flat().length} rendered disulfides and verified FASTA.`);
+      await button('Undo');
+      assert.equal(await source(), original);
+    }
   }
+  assert.equal(await evaluate('window.galleryCalls.length'), 17, 'Only sequence-backed entries call the service');
 
   const primaryControl = (scope, name) => `[...document.querySelectorAll(${quote(`${scope} button`)})].find(item => item.textContent.trim() === ${quote(name)})`;
   const moveToPrimary = async (scope, name) => {

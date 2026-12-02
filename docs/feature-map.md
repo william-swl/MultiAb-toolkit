@@ -12,7 +12,7 @@
 
 ## 确定性渲染与工作台
 
-- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。Linker 用连续虚线连接相邻域。
+- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。Linker 用连续虚线连接相邻域。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
 - 什么结果算通过：48 个库构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役域的 AbML 或项目 SVG 时，诊断指出域名并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。糖链计入 CH2 下方净空与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查默认 IgG 切换 IgG1/IgG4 及撤销后的实际键线端点。通用 IgG 未选亚型时只显示域配对；模板键标为 `S–S ref.`，与声明键分开汇总。
 
@@ -33,8 +33,8 @@
 ## Editor 的抗体 Gallery 和序列导入
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。在序列弹窗逐链粘贴、上传 FASTA 或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。
-- 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 Web 地址和 `CHROMIUM_BIN`。
-- 什么结果算通过：Gallery 条目均可预览并载入 Editor。提供完整公开成熟链参考的条目可下载逐链一致的 FASTA。条目列出来源、覆盖范围及已知末端加工状态。Faricimab 两条 Fab 键都从 CH1 上铰链连到 CL 本体，CH3 键以审评报告为依据。Glofitamab 对齐两条 Fc 链，五组链间二硫键均不穿过第三域。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
+- 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
+- 什么结果算通过：八个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的 AbML 和二硫键图，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示三条 Fab 键、两条铰链键及一条 CH3 键。对称 IgG 的预测键有独立标记，缺失预期半胱氨酸时提示复核。CVL006 可预览公开拓扑。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
 
 ## Editor 逐链序列与下载
 
@@ -76,7 +76,7 @@
 
 普通 IgG1/IgG4 的轻重链连接、重链间键数、CrossMab 交换边界及 RF/VH3 的解读，见[抗体工程问答](antibody-engineering-qa.md)。拟实施的改动和验收顺序见[IgG1 / IgG4 专项开发计划](igg1-igg4-engineering-plan.md)。
 
-- 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、上铰链或 S–S 键。检查器可交换选中臂或录入带来源的边界。**Export SVG** 保存带版本的项目注释，将该 SVG 拖入画布可重开。
+- 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、CL 或上铰链。检查器可交换选中臂或录入带来源的边界。**Export SVG** 保存带版本的项目注释，将该 SVG 拖入画布可重开。
 - 验证命令：`crossmab-reference`。浏览器验收运行 `node scripts/verify-crossmab-browser.mjs`，需配置 `CHROMIUM_BIN`、本地 `MULTIAB_TEST_URL` 和启用 HMMER 的 `MULTIAB_CROSSMAB_URL`。
-- 什么结果算通过：重排并改名的四条对照链仍保留原始残基，Ang‑2 短链 209–213 与长链 Cys236 的归属正确。交换只作用于所选臂，撤销及 SVG 重开恢复边界和键。Batch 保存后将相同锚点写入缩略图和 PDF。不同参考序列即使共享同一铰链基序，也仅提示边界待复核。
+- 什么结果算通过：重排并改名的四条对照链仍保留原始残基，Ang‑2 短链 209–213 与长链 Cys236 的归属正确。交换只作用于所选臂，撤销及 SVG 重开恢复边界和键。CH1 随上铰链置换后，键线连接上铰链和 CL，可倾斜。Batch 缩略图和 PDF 沿用域级键线。不同参考序列即使共享同一铰链基序，也仅提示边界待复核。
 - 证据：`.engine/evidence/crossmab-reference-*.json` 和浏览器命令输出。模型及分阶段验收见 [CrossMab 开发计划](crossmab-domain-plan.md)。

@@ -29,24 +29,6 @@ const IVONESCIMAB_VEGFA_LC = 'DIQMTQSPSSLSASVGDRVTITCSASQDISNYLNWYQQKPGKAPKVLIYF
   'GTKVEIKRTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQG' +
   'LSSPVTKSFNRGEC';
 
-// WHO domain ends are 1-based inclusive, which are also the exclusive slice offsets.
-// The hinge/CH2 and CH2/CH3 splits use the editor's EU reference boundaries.
-// The short CHS tail is included in the adjacent CH3 module on each heavy chain.
-function splitAt(sequence: string, ends: readonly number[]): string[] {
-  return [...ends, sequence.length].map((end, i) => sequence.slice(ends[i - 1] ?? 0, end));
-}
-
-function withSequences(topology: readonly string[], sequences: readonly string[]): string {
-  return [topology.join('|'), ...sequences.map((sequence, i) => `ASEQ(${i + 1})=${sequence};`)].join('\n');
-}
-
-const IGG1 = '[NOTE:@MultiAb:subclass=IgG1]';
-const KAPPA = '[NOTE:@MultiAb:lightType=kappa]';
-const LAMBDA = '[NOTE:@MultiAb:lightType=lambda]';
-const LALAPG = '[MOD:NOFCGR,NOTE:L234A/L235A/P329G (EU); N-glycosylated Asn297 (EU)]';
-const LALA = '[MOD:NOFCGR,NOTE:L234A/L235A (EU); N-glycosylated Asn297 (EU)]';
-
-const glofitamabCd20Light = splitAt(GLOFITAMAB_CD20_LC, [112]);
 export const GLOFITAMAB = {
   name: 'Glofitamab',
   target: 'CD20 (MS4A1) and CD3ε (CD3E), with two binding sites for CD20 and one for CD3ε.',
@@ -63,22 +45,10 @@ export const GLOFITAMAB = {
     { label: 'WHO Recommended INN List 83, pp. 39–42 (domains, sequences and disulfides)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl83.pdf#page=39' },
     { label: 'NIH GSRS 06P3KLK2J8 (protein subunits and terminal processing)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/2bd1ceb4-58d1-447e-8788-59e6ea3f2bb9' },
   ],
-  abml: withSequences([
-    `VH.a(1:16)[ANTI:CD20]-CH1(2)${IGG1}-H(3:17){1}${IGG1}-L(4)[LENGTH:10]-VL.b(5:20)${LAMBDA}-L(6)[LENGTH:2]-CH1(7)${IGG1}-H(8:13,21){2,1}${IGG1}-CH2*(9:14)${IGG1}${LALAPG}-CH3>(10:15){1}${IGG1}`,
-    `VH.a(11:18)[ANTI:CD20]-CH1(12)${IGG1}-H(13:8,19){2,1}${IGG1}-CH2*(14:9)${IGG1}${LALAPG}-CH3@(15:10){1}${IGG1}`,
-    `VL.a(16:1)${KAPPA}-CL(17:3){1}${KAPPA}`,
-    `VL.a(18:11)${KAPPA}-CL(19:13){1}${KAPPA}`,
-    `VH.b(20:5)[ANTI:CD3ε]-CL(21:8){1}${KAPPA}`,
-  ], [
-    ...splitAt(GLOFITAMAB_TANDEM_HC, [119, 217, 223, 233, 342, 344, 442, 458, 568]),
-    ...splitAt(GLOFITAMAB_CD20_HC, [119, 217, 233, 343]),
-    ...glofitamabCd20Light, ...glofitamabCd20Light,
-    ...splitAt(GLOFITAMAB_CD3_SHORT, [125]),
-  ]),
+  chains: [GLOFITAMAB_TANDEM_HC, GLOFITAMAB_CD20_HC, GLOFITAMAB_CD20_LC, GLOFITAMAB_CD20_LC, GLOFITAMAB_CD3_SHORT]
+    .map((sequence, index) => ({ name: `Chain-${index + 1}`, sequence })),
 } as const;
 
-const ivonescimabHeavy = splitAt(IVONESCIMAB_FUSION_HC, [123, 221, 237, 347, 453, 473, 591, 611]);
-const ivonescimabLight = splitAt(IVONESCIMAB_VEGFA_LC, [107]);
 export const IVONESCIMAB = {
   name: 'Ivonescimab',
   target: 'VEGF-A (VEGFA) and PD-1 (PDCD1), with two binding sites for each target.',
@@ -92,10 +62,6 @@ export const IVONESCIMAB = {
     { label: 'WHO Recommended INN List 87, pp. 141–142 (domains and disulfides)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl87.pdf#page=87' },
     { label: 'NIH GSRS Y0O332CU66 (protein subunits and glycosylation)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/89670cec-5b93-4522-aec9-f72cae800dd5' },
   ],
-  abml: withSequences([
-    `VH.a(1:19)[ANTI:VEGF-A]-CH1(2)${IGG1}-H(3:12,20){2,1}${IGG1}-CH2*(4:13)${IGG1}${LALA}-CH3(5:14)${IGG1}-L(6)[LENGTH:20]-VH.b(7:9)[ANTI:PD-1]-L(8)[LENGTH:20]-VL.b(9:7)${KAPPA}`,
-    `VH.a(10:21)[ANTI:VEGF-A]-CH1(11)${IGG1}-H(12:3,22){2,1}${IGG1}-CH2*(13:4)${IGG1}${LALA}-CH3(14:5)${IGG1}-L(15)[LENGTH:20]-VH.b(16:18)[ANTI:PD-1]-L(17)[LENGTH:20]-VL.b(18:16)${KAPPA}`,
-    `VL.a(19:1)${KAPPA}-CL(20:3){1}${KAPPA}`,
-    `VL.a(21:10)${KAPPA}-CL(22:12){1}${KAPPA}`,
-  ], [...ivonescimabHeavy, ...ivonescimabHeavy, ...ivonescimabLight, ...ivonescimabLight]),
+  chains: [IVONESCIMAB_FUSION_HC, IVONESCIMAB_FUSION_HC, IVONESCIMAB_VEGFA_LC, IVONESCIMAB_VEGFA_LC]
+    .map((sequence, index) => ({ name: `Chain-${index + 1}`, sequence })),
 } as const;
