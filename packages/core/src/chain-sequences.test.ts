@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
 import { serializeAbml } from './abml-serializer.js';
 import { bindDomainAnnotations, readDomainAnnotations } from './domain-annotations.js';
+import { findFvUnits, removeFrPreset } from './fr-sequence.js';
 import { applyJunctionEdit } from './junction-sequence.js';
 import { assembleChains, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
 const molecule = (s: string) => parseAbml(s).molecule;
@@ -20,7 +21,7 @@ test.each([
   expect(createHash('sha256').update(chain!.sequence!).digest('hex')).toBe(digest);
 });
 
-test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3WD5_2', [6,3,9]], ['VL[NOTE:@MultiAb:lightType=lambda]', '1LIL_1', [6,3,10]]] as const)('masks exactly the three IMGT CDRs of %s', (input, accession, cdrLengths) => {
+test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3WD5_2', [6,3,9]], ['VL[NOTE:@MultiAb:lightType=lambda]', 'WO2025128706A1_4', [6,3,11]]] as const)('masks exactly the three IMGT CDRs of %s', (input, accession, cdrLengths) => {
   const s = chains(input)[0]!.segments[0]!;
   expect(s.accession).toBe(accession);
   expect(s.regions.map(r => r.name)).toEqual(['FR1','CDR1','FR2','CDR2','FR3','CDR3','FR4']);
@@ -138,4 +139,38 @@ test('groups complete sequences in occurrence order, keeping unresolved chains s
   expect(() => exportUniqueChainsFasta(grouped)).toThrow('Chain 4 contains unresolved segments');
   expect(exportUniqueChainsFasta(grouped.filter(group => group.representative.sequence))).toBe(
     '>unique_1 copies=2 chains=1,3\nACDE\n>unique_2 copies=1 chains=2\nACDF\n>unique_3 copies=1 chains=6 TEMPLATE\nACDX\n');
+});
+
+
+test('the default lambda template has only its canonical cysteines and an exact Kabat 100', () => {
+  const segment = chains('VL[NOTE:@MultiAb:lightType=lambda]')[0]!.segments[0]!;
+  const maps = segment.variableNumbering?.maps;
+  expect(maps?.find(map => map.scheme === 'IMGT')?.residues.filter(site => site.observed === 'C').map(site => site.position)).toEqual([23, 104]);
+  expect(maps?.find(map => map.scheme === 'Kabat')?.residues.find(site => site.position === 100 && !site.insertion)?.observed).toBe('G');
+});
+
+test.each([['IgG1', 'IgG4', 109, 1], ['IgG4', 'IgG1', 110, 0], ['IgG1 REM', 'IgG4', 109, 1]])(
+  'tiles EU G341 once in a %s CH2 and %s CH3 template', (ch2, ch3, leftLength, rightGlycines) => {
+    const chain = chains(`CH2[NOTE:@MultiAb:subclass=${ch2}]-CH3[NOTE:@MultiAb:subclass=${ch3}]`)[0]!;
+    const [left, right] = chain.segments;
+    expect(chain.sequence).toContain('ISKAKGQPRE');
+    expect(left?.length).toBe(leftLength);
+    expect(right?.sequence?.startsWith('G')).toBe(Boolean(rightGlycines));
+    const g341 = chain.segments.flatMap(segment => segment.eu?.residues.filter(site => site.eu === 341) ?? []);
+    expect(g341).toEqual([expect.objectContaining({ observed: 'G', chainPosition: 110 })]);
+    expect(right?.eu?.residues.find(site => site.eu === 342)?.chainPosition).toBe(111);
+  });
+
+
+test('preserves the sequence and coordinates of a saved 1LIL lambda FR edit', () => {
+  const model = molecule('VH(1:2)|VL(2:1)[NOTE:@MultiAb:lightType=lambda][NOTE:@MultiAb:frEdit:v1:VL:ref:G:0:0:99:1LIL_1]');
+  const original = assembleChains(model)[1]?.segments[0];
+  expect(original).toMatchObject({ accession: '1LIL_1', length: 106, mutationWarnings: [] });
+  expect(original?.sequence?.[98]).toBe('C');
+  const edited = removeFrPreset(model, undefined, findFvUnits(model)[0]!, undefined, 2);
+  expect(edited.ok).toBe(true);
+  if (!edited.ok) return;
+  const restored = assembleChains(edited.molecule)[1]?.segments[0];
+  expect(restored).toMatchObject({ accession: '1LIL_1', length: 106, mutationWarnings: [] });
+  expect(restored?.sequence).toBe(original?.sequence?.slice(0, 98) + 'G' + original?.sequence?.slice(99));
 });

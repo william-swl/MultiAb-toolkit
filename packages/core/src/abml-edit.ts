@@ -1,4 +1,7 @@
-import { NEW_SPAN, newAbmlComment } from './abml-model.js';
+import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
+import { fcRules } from './fc-preset-rules.js';
+import type { BackendEuNumbering } from './domain-annotations.js';
+import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, setDomainLightType, setDomainSubclass, subclassKey } from './sequence-metadata.js';
 
@@ -49,10 +52,48 @@ export function normalizeDomainAseq(sequence: string): string {
   return residues.toUpperCase();
 }
 
-const sequenceEditPrefixes = ['@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:junction='];
+const sequenceEditPrefixes = ['@MultiAb:variableFamily=', '@MultiAb:variableNumbering=', '@MultiAb:junction='];
+const typeEditPrefixes = [...sequenceEditPrefixes, '@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:kihDisulfide=',
+  '@MultiAb:dsFv=', '@MultiAb:referenceFab'];
+
+function stripChangedSequenceMetadata(domain: AbmlDomain, before: string | undefined, after: string,
+  eu: BackendEuNumbering | undefined): AbmlDomain {
+  const invalidPresets = new Set<string>();
+  for (const preset of ABML_PRESETS) {
+    const rule = fcRules.find(item => item.id === preset.id);
+    const dsFv = preset.id.startsWith('DSFV-');
+    if ((!rule && !dsFv) || !hasAbmlPreset(domain, preset)) continue;
+    const verified = before?.length === after.length && rule?.sites.every(({ eu: position, to }) => {
+      if (!to) {
+        const anchor = eu?.residues.find(site => site.eu === position - 1 && site.domain_position === after.length);
+        return anchor?.observed === 'G' && after.endsWith('G') && eu?.deletions.some(site => site.eu === position);
+      }
+      const site = eu?.residues.find(item => item.eu === position && item.observed === to);
+      return site && after[site.domain_position - 1] === to;
+    });
+    if (verified) continue;
+    invalidPresets.add(preset.id);
+    domain = setAbmlPreset(domain, preset, false);
+    if (preset.flag !== '*' && !ABML_PRESETS.some(other => other.flag === preset.flag && hasAbmlPreset(domain, other))) {
+      domain = { ...domain, modifiers: domain.modifiers.filter(flag => flag !== preset.flag) };
+    }
+  }
+  const commentGroups = domain.commentGroups.map(group => group.filter(({ key, value }) => {
+    if (key !== 'NOTE') return true;
+    const note = value.trim();
+    if (sequenceEditPrefixes.some(prefix => note.startsWith(prefix))) return false;
+    if (note.startsWith('@MultiAb:frEdit:')) return false;
+    if (note.startsWith('@MultiAb:fcEdit:')) {
+      const preset = ABML_PRESETS.find(item => item.id === note.split(':')[4]);
+      return preset !== undefined && hasAbmlPreset(domain, preset) && !invalidPresets.has(preset.id) && note.split(':')[5] === 'aseq';
+    }
+    return true;
+  })).filter(group => group.length);
+  return { ...domain, commentGroups };
+}
 
 /** Replace the explicit sequence without applying or reverting a controlled edit. */
-export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAddress[], sequence: string): { molecule: AbmlMolecule; domainIds: number[] } {
+export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAddress[], sequence: string, euByDomain?: ReadonlyMap<number, BackendEuNumbering>): { molecule: AbmlMolecule; domainIds: number[] } {
   if (!targets.length) return { molecule, domainIds: [] };
   const value = normalizeDomainAseq(sequence);
   const allocateId = domainIdAllocator(molecule);
@@ -76,22 +117,56 @@ export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAd
     if (existing.some(record => record.kind === 'DSEQ')) throw new Error(`Remove the conflicting DSEQ(${id}) before editing this domain sequence.`);
     if (existing.length > 1) throw new Error(`Resolve duplicate ASEQ(${id}) records before editing this domain sequence.`);
     const previous = existing[0];
-    const changed = previous?.value.toUpperCase() !== value;
+    const before = previous?.value.toUpperCase();
+    const updated = before === value ? domain : stripChangedSequenceMetadata(domain, before, value, euByDomain?.get(id));
     let hasLength = false;
-    const commentGroups = domain.commentGroups.map(group => group.flatMap(comment => {
-      if (changed && comment.key === 'NOTE' && sequenceEditPrefixes.some(prefix => comment.value.trim().startsWith(prefix))) return [];
+    const commentGroups = updated.commentGroups.map(group => group.flatMap(comment => {
       if (comment.key !== 'LENGTH') return [comment];
       if (hasLength) return [];
       hasLength = true;
       return [{ ...comment, value: String(value.length) }];
     })).filter(group => group.length > 0);
     if (domain.type === 'L' && !hasLength) commentGroups.push([newAbmlComment('LENGTH', String(value.length))]);
-    updates.set(addressKey(address), { ...domain, id, commentGroups });
+    updates.set(addressKey(address), { ...updated, id, commentGroups });
     edited.set(id, { kind: 'ASEQ', id, value, span: previous?.span ?? NEW_SPAN });
   }
   const sequences = molecule.sequences.map(record => edited.get(record.id) ?? record);
   for (const [id, record] of edited) if (!records.has(id)) sequences.push(record);
   return { molecule: { ...updateAbmlDomains(molecule, (domain, at) => updates.get(addressKey(at)) ?? domain), sequences }, domainIds: [...edited.keys()] };
+}
+
+/** Change the identity of a domain and remove data tied to its previous type. */
+export function setAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress, type: AbmlDomainType): AbmlMolecule {
+  const domain = molecule.chains[address.chain]?.domains[address.index];
+  if (!domain || domain.type === type) return molecule;
+  const id = domain.id;
+  const peers = molecule.chains.flatMap(chain => chain.domains).filter(candidate =>
+    candidate.id !== undefined && candidate.id !== id && (domain.partners.includes(candidate.id) || (id !== undefined && candidate.partners.includes(id))));
+  for (const peer of peers) if (id !== undefined) {
+    const pair = [type, peer.type].sort().join(':');
+    if (!['VH:VL', 'CH1:CL', 'CL:H', 'H:H', 'CH3:CH3'].includes(pair)) molecule = setAbmlPair(molecule, id, peer.id!, null);
+    else if (domain.disulfides[domain.partners.indexOf(peer.id!)] || peer.disulfides[peer.partners.indexOf(id)]) {
+      molecule = setAbmlPair(molecule, id, peer.id!, 0);
+    }
+  }
+  const updated = updateAbmlDomainGroup(molecule, address, part => {
+    for (const preset of ABML_PRESETS) part = setAbmlPreset(part, preset, false);
+    const { specificity, ...rest } = part;
+    const keepSpecificity = supportsDomainSpecificity(type) && supportsDomainSpecificity(part.type);
+    const commentGroups = part.commentGroups.map(group => group.filter(({ key, value }) => {
+      if (key === 'LENGTH') return false;
+      if (key === 'ANTI') return keepSpecificity;
+      if (key !== 'NOTE') return true;
+      const note = value.trim();
+      if (typeEditPrefixes.some(prefix => note.startsWith(prefix))) return false;
+      if (note.startsWith(lightTypeKey)) return type === 'VL' || type === 'CL';
+      if (note.startsWith(subclassKey)) return ['CH1', 'H', 'CH2', 'CH3'].includes(type);
+      return true;
+    })).filter(group => group.length);
+    return { ...rest, type, ...(keepSpecificity && specificity ? { specificity } : {}), commentGroups,
+      modifiers: part.modifiers.filter(flag => isDomainModifierAllowed(type, flag)) };
+  });
+  return { ...updated, sequences: updated.sequences.filter(record => record.id !== id) };
 }
 
 export function createAbmlDomain(type: AbmlDomainType): AbmlDomain {
@@ -112,7 +187,7 @@ export function numberAbmlForEditing(molecule: AbmlMolecule): AbmlMolecule {
   });
 }
 
-const heavyConstantTypes = new Set<AbmlDomainType>(['CH1', 'H', 'CH2', 'CH3', 'CH4', 'CH5', 'CHS']);
+const iggConstantTypes = new Set<AbmlDomainType>(['CH1', 'H', 'CH2', 'CH3']);
 const lightTypes = new Set<AbmlDomainType>(['VL', 'CL']);
 
 function inheritedMetadata<T>(domains: readonly AbmlDomain[], types: ReadonlySet<AbmlDomainType>, key: string, read: (domain: AbmlDomain) => T | null): T | null {
@@ -130,8 +205,8 @@ export function insertAbmlDomains(molecule: AbmlMolecule, targets: readonly Doma
     if (type === 'L') {
       domain = { ...domain, commentGroups: [[newAbmlComment('LENGTH', String(DEFAULT_LINKER_SEQUENCE.length))]] };
       sequences.push({ kind: 'ASEQ', id, value: DEFAULT_LINKER_SEQUENCE, span: NEW_SPAN });
-    } else if (heavyConstantTypes.has(type)) {
-      const subclass = inheritedMetadata(domains, heavyConstantTypes, subclassKey, getDomainSubclass);
+    } else if (iggConstantTypes.has(type)) {
+      const subclass = inheritedMetadata(domains, iggConstantTypes, subclassKey, getDomainSubclass);
       if (subclass !== null) domain = setDomainSubclass(domain, subclass);
     } else if (lightTypes.has(type)) {
       const lightType = inheritedMetadata(domains, lightTypes, lightTypeKey, getDomainLightType);
@@ -284,6 +359,11 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
     return id === undefined ? [] : [{ ...sequence, id }];
   })];
   let result: AbmlMolecule = { ...molecule, chains: [...molecule.chains, { ...chain, domains }], sequences };
+  const asymmetric = chain.domains.some(domain => domain.modifiers.some(flag => ['>', '@', '+', '_'].includes(flag)) ||
+    domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && /\b(?:S354C|Y349C)\b/.test(value)) ||
+    (domain.type === 'CH3' && domain.id !== undefined && molecule.sequences.some(({ kind, id, value }) =>
+      kind === 'ASEQ' && id === domain.id && /PQVCT|TLPPCR/i.test(value))));
+  if (asymmetric) return result;
   for (const domain of chain.domains) {
     if (domain.id !== undefined && ['H', 'CH2', 'CH3'].includes(domain.type) && domain.partners.length === 0) {
       const id = copied.get(domain.id);
@@ -297,6 +377,7 @@ const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL
 
 export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false): AbmlMolecule {
   const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) => domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 ? [] : [{ id: domain.id, domain, chain }]));
+  const byId = new Map(domains.map(candidate => [candidate.id, candidate]));
   const potentials = new Map<number, number[]>();
   for (const a of domains) {
     const candidates = domains.filter((b) => a.id !== b.id && b.domain.type === complementary[a.domain.type] &&
@@ -305,13 +386,26 @@ export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false):
     potentials.set(a.id, candidates.map(({ id }) => id));
   }
   let result = molecule;
-  for (const { id, domain } of domains) {
+  for (const { id, domain, chain } of domains) {
     const peers = potentials.get(id) ?? [];
     const peer = peers[0];
     const reverse = peer === undefined ? undefined : potentials.get(peer);
     if (peers.length === 1 && peer !== undefined && id < peer && reverse?.length === 1 && reverse[0] === id) {
-      const count = domain.type === 'H' ? 2 : ['CH1', 'CL'].includes(domain.type) ? 1 : 0;
-      result = setAbmlPair(result, id, peer, includeDisulfides ? count : 0);
+      const other = byId.get(peer)!;
+      const heavy = domain.type === 'CH1' ? { id, domain, chain }
+        : other.domain.type === 'CH1' ? other : undefined;
+      const subclass = chain !== other.chain && heavy ? getDomainSubclass(heavy.domain) : null;
+      const count = includeDisulfides ? domain.type === 'H' ? 2 : subclass === 'IgG4' ? 1 : 0 : 0;
+      result = setAbmlPair(result, id, peer, count);
+      if (includeDisulfides && heavy && (subclass === 'IgG1' || subclass === 'IgG1 REM')) {
+        const chainDomains = molecule.chains[heavy.chain]!.domains;
+        const hinge = chainDomains[chainDomains.indexOf(heavy.domain) + 1];
+        if (hinge?.type === 'H' && hinge.id !== undefined) {
+          const explicit = molecule.sequences.find(seq => seq.id === hinge.id && seq.kind === 'ASEQ');
+          if (explicit && !/^EPKSC/i.test(explicit.value)) continue;
+          result = setAbmlPair(result, hinge.id, heavy.id === id ? peer : id, 1);
+        }
+      }
     }
   }
   return result;

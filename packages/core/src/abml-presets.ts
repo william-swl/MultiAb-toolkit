@@ -1,6 +1,5 @@
-import { REFERENCE_FAB_NOTE } from './abml-model.js';
+import { newAbmlComment, REFERENCE_FAB_NOTE } from './abml-model.js';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier } from './abml-model.js';
-import { newAbmlComment } from './abml-edit.js';
 
 export interface AbmlPreset {
   readonly id: string;
@@ -21,7 +20,7 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'P329G', name: 'P329G', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'FALA', name: 'F234A/L235A', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'K447del', name: 'K447del', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'fc' },
-  { id: 'S228P', name: 'S228P', domain: 'H', flag: '*', term: 'STABILIZATION', scope: 'selected' },
+  { id: 'S228P', name: 'S228P', domain: 'H', flag: '*', term: 'STABILIZATION', scope: 'fc' },
   { id: 'RF', name: 'RF', domain: 'CH3', flag: '*', term: 'NOPROTEINA', scope: 'selected' },
   { id: 'KIH-knob', name: 'KIH knob', domain: 'CH3', flag: '>', scope: 'selected' },
   { id: 'KIH-hole', name: 'KIH hole', domain: 'CH3', flag: '@', scope: 'selected' },
@@ -64,7 +63,7 @@ function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
 
 export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
   return domain.commentGroups.flat().filter(({ key, value }) => key !== 'NOTE' ||
-    (value.trim() !== REFERENCE_FAB_NOTE && !['@MultiAb:variableNumbering=', '@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:kihDisulfide=']
+    (value.trim() !== REFERENCE_FAB_NOTE && !['@MultiAb:variableNumbering=', '@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:kihDisulfide=', '@MultiAb:referenceFabBond=', '@MultiAb:splitVhhTemplate']
       .some(prefix => value.trim().startsWith(prefix)))).map((comment) => {
     const managed = parsePresetNote(comment, domain.type);
     if (!managed) return comment;

@@ -148,6 +148,7 @@ class EuDeletion(BaseModel):
     eu: int
     reference: str
     name: str
+    canonical_gap: Literal[True] | None = None
 
 
 class EuAnnotation(BaseModel):
@@ -263,7 +264,7 @@ def _annotate_domain(request: DomainAnnotationRequest) -> dict:
         if not scanner.eu_references:
             return eu_unavailable(record, 'no EU reference bundle is configured.')
         imported, = annotate(chains, scanner.scan(chains), scanner.eu_references)
-        return refresh_eu(target, spans, sequence, imported, is_chain_terminal=request.is_chain_terminal is not False)
+        return refresh_eu(target, spans, sequence, imported)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         scanner_unavailable('domain EU annotation', error)
         return eu_unavailable(record, 'local profile scan failed.')

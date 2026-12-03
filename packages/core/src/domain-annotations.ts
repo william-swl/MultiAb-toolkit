@@ -1,7 +1,7 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
 import { fcRules } from './fc-preset-rules.js';
-import { getJunctionEdit } from './junction-annotations.js';
+import { getJunctionEdit, junctionSpan } from './junction-annotations.js';
 import { sha256Ascii } from './sha256-ascii.js';
 import type { VariableNumberingScheme } from './variable-numbering.js';
 
@@ -35,7 +35,7 @@ export interface BackendEuNumbering extends AseqEvidence {
   readonly reference_sha256: string;
   readonly residues: readonly EuResidue[];
   readonly substitutions: readonly (EuResidue & { readonly name: string })[];
-  readonly deletions: readonly { readonly eu: number; readonly insertion?: 'A'; readonly reference: string; readonly name: string }[];
+  readonly deletions: readonly { readonly eu: number; readonly insertion?: 'A'; readonly reference: string; readonly name: string; readonly canonical_gap?: true }[];
   readonly presets?: readonly string[];
   readonly alternate_reference?: string | null;
   readonly dependencies?: readonly DomainFingerprint[];
@@ -90,7 +90,8 @@ const euCoordinate = (value: RecordValue): boolean => positive(value.eu)
   && (value.insertion === undefined || (value.eu === 107 && value.insertion === 'A'));
 const euSite = (value: unknown): boolean => record(value) && positive(value.domain_position)
   && (value.chain_position === undefined || positive(value.chain_position)) && euCoordinate(value) && aa(value.reference) && aa(value.observed);
-const euDeletion = (value: unknown): boolean => record(value) && euCoordinate(value) && aa(value.reference) && text(value.name);
+const euDeletion = (value: unknown): boolean => record(value) && euCoordinate(value) && aa(value.reference) && text(value.name)
+  && (value.canonical_gap === undefined || value.canonical_gap === true);
 const fingerprint = (value: unknown): boolean => record(value) && positive(value.domain_id) && sha(value.aseq_sha256);
 const unique = <T>(values: readonly T[]): boolean => new Set(values).size === values.length;
 
@@ -297,7 +298,21 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
   const newDomain = after.sites[0]!.domain;
   let { residues, deletions } = source;
   let shift = 0;
-  if (previous.length !== sequence.length) {
+  if (sequence !== previous && (type === 'CH1' || type === 'CL')) {
+    const oldEdit = getJunctionEdit(oldDomain);
+    const newEdit = getJunctionEdit(newDomain);
+    if (!oldEdit && !newEdit || before.sites.length !== 1) return undefined;
+    const oldSpan = junctionSpan(oldEdit);
+    const newSpan = junctionSpan(newEdit);
+    const cut = Math.max(oldSpan.removed, newSpan.removed);
+    const beforePrefix = cut + oldSpan.added.length - oldSpan.removed;
+    const afterPrefix = cut + newSpan.added.length - newSpan.removed;
+    if (previous.slice(beforePrefix) !== sequence.slice(afterPrefix)) return undefined;
+    shift = afterPrefix - beforePrefix;
+    // Loss of a numbered residue needs a fresh alignment rather than an invented deletion record.
+    if (residues.some(site => site.domain_position <= (oldEdit?.kind === 'insert' ? oldSpan.added.length : 0)
+      || site.domain_position + shift <= 0)) return undefined;
+  } else if (previous.length !== sequence.length) {
     if (before.sites.length !== 1 || Math.abs(sequence.length - previous.length) !== 1) return undefined;
     if (type === 'CH3' && !source.coordinate_system) {
       const terminal = residues.find(site => site.eu === 447);
@@ -314,16 +329,13 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
         residues = [...residues, { domain_position: sequence.length, eu: 447, reference: 'K', observed: 'K' }];
         deletions = deletions.filter(site => site.eu !== 447);
       } else return undefined;
-    } else if (type === 'CH1' || type === 'CL') {
-      shift = sequence.length - previous.length;
-      const removing = shift === -1;
-      const withInsertion = removing ? previous : sequence;
-      const withoutInsertion = removing ? sequence : previous;
-      const insertionDomain = removing ? oldDomain : newDomain;
-      if (withInsertion.slice(1) !== withoutInsertion && (getJunctionEdit(insertionDomain)?.kind !== 'insert'
-        || withInsertion.slice(2) !== withoutInsertion.slice(1))) return undefined;
-      if (removing && residues.some(site => site.domain_position === 1)) return undefined;
     } else return undefined;
+  } else if (sequence !== previous) {
+    // Keep coordinates only for known Fc substitutions, not arbitrary equal-length ASEQ edits.
+    const supported = new Set(residues.filter(site => fcRules.some(rule => rule.kind === type && rule.sites.some(ruleSite =>
+      ruleSite.eu === site.eu && (ruleSite.to === previous[site.domain_position - 1] || ruleSite.to === sequence[site.domain_position - 1])))
+    ).map(site => site.domain_position - 1));
+    if (Array.from(previous).some((aa, i) => aa !== sequence[i] && !supported.has(i))) return undefined;
   }
   if (sequence === previous && !clearChainPositions) return source;
   residues = residues.map(site => {
@@ -364,7 +376,15 @@ export function carryForwardDomainAnnotations(prevMolecule: AbmlMolecule, nextMo
     const next = after.get(id);
     const digest = afterDigests.get(id);
     if (!prior || !next || !digest || !sameDomainSites(prior, next)) continue;
-    if (binding.variable_numbering.length && prior.aseq.length === next.aseq.length) {
+    const changed = Array.from(prior.aseq).flatMap((residue, index) => residue !== next.aseq[index] ? [index] : []);
+    const kabat = prior.domain_type === 'VH' ? 44 : prior.domain_type === 'VL' ? 100 : undefined;
+    const site = binding.variable_numbering.find(map => map.scheme === 'Kabat')?.residues.find(residue =>
+      residue.position === kabat && !residue.insertion && residue.domain_position === (changed[0] ?? -1) + 1);
+    const owned = [prior, next].some(candidate => candidate.sites[0]!.domain.commentGroups.flat().some(comment =>
+      comment.key === 'NOTE' && comment.value.startsWith('@MultiAb:frEdit:v1:')));
+    const controlledFr = prior.aseq.length === next.aseq.length && changed.length === 1 && !!site && owned
+      && (site.observed === 'C' || next.aseq[changed[0]!] === 'C');
+    if (binding.variable_numbering.length && (prior.aseq === next.aseq || controlledFr)) {
       carriedVariable.set(id, prior.aseq === next.aseq ? binding.variable_numbering : binding.variable_numbering.map(map => ({
         ...map, aseq_sha256: digest,
         residues: map.residues.map(site => ({ ...site, observed: next.aseq[site.domain_position - 1]! })),

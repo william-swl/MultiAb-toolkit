@@ -255,7 +255,7 @@ class EvidenceContractTests(EvidenceAssertions):
             self.assertIn('could not verify', unavailable['unavailable'][0])
             self.assertNotIn('eu', unavailable)
 
-    def test_domain_refresh_binds_ch3_tail_and_honors_chain_terminality(self) -> None:
+    def test_domain_refresh_binds_ch3_tail_with_or_without_a_fusion(self) -> None:
         profile = 'P01861_CH3'
         reference = ('GQPREPQVYTLPPSQEEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSRLTVDKSRWQE'
                      'GNVFSCSVMHEALHNHYTQKSLSLSL')
@@ -265,11 +265,11 @@ class EvidenceContractTests(EvidenceAssertions):
         for suffix, terminal, with_context, last, deleted in (
             ('GK', None, False, (447, 'K'), False),
             ('G', None, False, (446, 'G'), True),
-            ('G', False, False, (445, 'L'), False),
+            ('G', False, False, (446, 'G'), True),
             ('GK', False, False, (447, 'K'), False),
             ('GR', True, False, (447, 'R'), False),
             ('GK', None, True, (447, 'K'), False),
-            ('G', True, True, (445, 'L'), False),
+            ('G', False, True, (446, 'G'), True),
         ):
             with self.subTest(suffix=suffix, terminal=terminal, with_context=with_context):
                 sequence = reference + suffix
@@ -510,6 +510,58 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(set(bonds.values()), {'canonical'})
                 self.assertCountEqual([sorted(position for _, position in pair) for pair in bonds],
                                       [[139, 219], [139, 219], [231, 231], [234, 234]])
+
+    def test_hmm_clipped_igg1_pva_gap_remains_part_of_ch2(self) -> None:
+        heavy = public_sequence('independent-full-chain-v2', 'avelumab', 'HC')
+        scanner = self.scanner()
+        for prefix, changes in (('PELLGPS', set()), ('PPVAGPS', {'E233P', 'L234V', 'L235A'})):
+            with self.subTest(prefix=prefix), mock.patch.object(api, 'local_scanner', return_value=scanner):
+                self.assertIn('PELLGGPS', heavy)
+                edited = heavy.replace('PELLGGPS', prefix, 1)
+                status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{edited}')))
+                self.assertEqual(status, 200)
+                item, = response['molecules']
+                record = next(record for record in item['domain_annotations'] if record['domain_type'] == 'CH2')
+                self.assertTrue(final_sequences(item['abml'])[record['domain_id']].startswith(prefix))
+                eu = record['eu']
+                self.assertEqual({site['name'] for site in eu['substitutions'] if 233 <= site['eu'] <= 235}, changes)
+                self.assertEqual(eu['deletions'], [dict(eu=236, reference='G', name='G236del', canonical_gap=True)])
+
+    def test_lambda_fab_connects_c214_to_igg1_or_igg4(self) -> None:
+        light = public_sequence('independent-full-chain-v2', 'avelumab', 'LC')
+        for name, heavy_end in (('avelumab', 220), ('dupilumab', 131)):
+            with self.subTest(name=name), mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+                heavy = public_sequence('independent-full-chain-v2', name, 'HC')
+                status, payload = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{heavy}\n>LC\n{light}')))
+                self.assertEqual(status, 200)
+                molecule, = payload['molecules']
+                bond, = molecule['structure_annotations']['disulfides']
+                evidence = {record['domain_id']: record['eu'] for record in molecule['domain_annotations'] if 'eu' in record}
+                endpoints = {site['chain']: site for site in (bond['left'], bond['right'])}
+                for chain, position in (('HC', heavy_end), ('LC', 214)):
+                    endpoint = endpoints[chain]
+                    site, = (item for item in evidence[endpoint['domainId']]['residues'] if item['domain_position'] == endpoint['position'])
+                    self.assertEqual((site['eu'], site['observed']), (position, 'C'))
+
+    def test_symmetric_rem_copies_keep_four_canonical_bonds_with_e356k(self) -> None:
+        scanner = self.scanner()
+        source_heavy = public_sequence('independent-full-chain-v2', 'avelumab', 'HC')
+        variable, *_ = sorted(scanner.scan([api.Chain('m', 'HC', source_heavy)])[0], key=lambda hit: (hit.start, -hit.score))
+        references = scanner.eu_references
+        ch1, ch2, ch3 = (references[f'P01857_{kind}'] for kind in ('CH1', 'CH2', 'CH3'))
+        ch1 = ch1[:-2] + 'R' + ch1[-1]
+        light = public_sequence('independent-full-chain-v2', 'avelumab', 'LC')
+        for residue in ('E', 'K'):
+            with self.subTest(eu_356=residue), mock.patch.object(api, 'local_scanner', return_value=scanner):
+                rem = ch3[:14] + residue + ch3[15:16] + 'M' + ch3[17:]
+                heavy = source_heavy[:variable.end] + ch1 + 'EPKSCDKTHTCPPCPA' + ch2 + rem + 'GK'
+                text = f'>HC1\n{heavy}\n>LC1\n{light}\n>HC2\n{heavy}\n>LC2\n{light}'
+                status, payload = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                self.assertEqual(status, 200)
+                molecule, = payload['molecules']
+                self.assertEqual(list(bond_sites(molecule).values()), ['canonical'] * 4)
+                self.assertEqual([record['eu']['reference'] for record in molecule['domain_annotations']
+                                  if record['domain_type'] in {'CH1', 'H', 'CH2', 'CH3'}], ['Y14737'] * 8)
 
     def test_default_model_classifies_independent_kappa_lambda1_and_lambda2_chains(self) -> None:
         release = Path(RELEASE_MODELS)

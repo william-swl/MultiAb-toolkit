@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { aseqSha256 } from '@multiab/core';
 import type { DomainAnnotation, DomainAnnotationRequest } from '@multiab/core';
-import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, loadAnnotationEndpoint, readFasta, rememberAnnotationEndpoint } from './sequence-request';
+import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, loadAnnotationEndpoint, readFasta, rememberAnnotationEndpoint, symmetricIggChains } from './sequence-request';
 
 const chains = [{ name: 'HC 1', sequence: 'acd\ne' }, { name: 'LC 1', sequence: 'FGHI' }];
 const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Review pairing'], specificity_note: 'Unconfirmed' };
@@ -133,4 +133,13 @@ test('uses a confirmed endpoint across reloads and falls back from an invalid st
   expect(loadAnnotationEndpoint()).toBe(endpoint);
   value = 'https://user@example.com/v1/annotate';
   expect(loadAnnotationEndpoint()).toBe(DEFAULT_ANNOTATION_URL);
+});
+
+test('symmetric IgG creates unique explicit chain copies and strips final translation stops only', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ molecules: [molecule] }));
+  vi.stubGlobal('fetch', fetch);
+  const pair = [{ name: 'HC', sequence: 'ACDE *' }, { name: 'HC (copy 2)', sequence: 'FGHI*' }];
+  await annotateSequences(symmetricIggChains(pair), DEFAULT_ANNOTATION_URL, signal());
+  expect(JSON.parse(fetch.mock.calls[0]![1].body).text).toBe('>HC\nACDE\n>HC (copy 2)\nFGHI\n>HC (copy 3)\nACDE\n>HC (copy 2) (copy 2)\nFGHI');
+  await expect(annotateSequences([{ name: 'HC', sequence: 'AC*DE' }], DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow('valid amino-acid sequence');
 });

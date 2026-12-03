@@ -3,7 +3,9 @@ import re
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock, patch
 
+from . import recognize
 from .domain_annotations import aseq_sha256
 from .recognize import Chain, Hit, annotate, read_chains
 
@@ -131,6 +133,37 @@ class CrossMabReferenceTests(unittest.TestCase):
         self.assertNotIn('fragments', result['chains'][1])
         self.assertFalse(result['structure_annotations']['arms'])
         self.assert_residue_coverage(chains, result)
+
+
+class IntrachainDisulfideTests(unittest.TestCase):
+    def test_ds_scfv_annotation_round_trip_uses_exact_kabat_sites(self) -> None:
+        heavy, light = 'A' * 43 + 'C' + 'A' * 66, 'A' * 99 + 'C' + 'A' * 10
+        linker = 'GGGGS' * 3
+        chains = read_chains(f'>chain\n{heavy}{linker}{light}', 'fasta')
+        scanner = Mock(eu_references={})
+        scanner.scan.return_value = [[Hit('VH', 0, len(heavy), 50, 1e-20, 'human_H', .95),
+                                      Hit('VL', len(heavy + linker), len(chains[0].sequence), 50, 1e-20, 'human_K', .95)]]
+
+        def maps(queries: list[tuple[str, str]], insertion: str) -> list[dict]:
+            return [{'variable_numbering': [{'scheme': 'Kabat', 'residues': [dict(domain_position=position,
+                       position=position, insertion=insertion if kind == 'VL' else '', observed=sequence[position - 1])]}]}
+                    for kind, sequence in queries for position in [44 if kind == 'VH' else 100]]
+
+        for insertion in ('', 'A'):
+            with patch.object(recognize, 'number_variable_domains', side_effect=lambda queries, insertion=insertion: maps(queries, insertion)):
+                molecule, = recognize.annotate_chains(chains, scanner)
+            domains = molecule['chains'][0]['domains']
+            self.assertEqual([domain['type'] for domain in domains], ['VH', 'L', 'VL'])
+            if insertion:
+                self.assertNotIn('structure_annotations', molecule)
+                self.assertNotIn('{1}', molecule['abml'])
+            else:
+                bond, = molecule['structure_annotations']['disulfides']
+                self.assertEqual((bond['left']['chain'], bond['right']['chain']), ('chain', 'chain'))
+                self.assertEqual((bond['left']['position'], bond['right']['position']), (44, 100))
+                self.assertEqual((bond['left']['chainPosition'], bond['right']['chainPosition']), (44, 225))
+                self.assertEqual(bond['evidence'], 'predicted')
+                self.assertEqual(molecule['abml'].splitlines()[0].count('{1}'), 2)
 
 
 if __name__ == '__main__':

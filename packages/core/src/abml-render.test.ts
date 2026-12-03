@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
@@ -184,8 +184,8 @@ test('includes the CH2 pendant in collision geometry without treating its own at
   }
 });
 
-test('keeps the base Fab S–S label clear of both domain bodies', () => {
-  const { molecule } = parseAbml(ABML_LIBRARY.find(({ id }) => id === 'fab-base')!.abml);
+test('keeps a deliberately declared Fab S–S label clear of both domain bodies', () => {
+  const { molecule } = parseAbml('VH.a(1:3)-CH1(2:4){1}|VL.a(3:1)-CL(4:2){1}');
   const layout = layoutAbml(molecule);
   const svg = renderAbmlSvg(molecule, { layout });
   const match = svg.match(/data-bond-label="S–S"[^>]*><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
@@ -269,4 +269,37 @@ test('changes neither layout nor comment-free SVG when AbML sequences and notes 
   }
   expect(renderAbmlSvg(molecules[1]!)).toContain('>NOTE: YTE</text>');
   expect(renderAbmlSvg(molecules[1]!)).not.toContain('@MultiAb:');
+});
+
+
+test('warns when a tandem IgG1 Fab has no adjacent hinge and keeps its declared bond', () => {
+  const { molecule } = parseAbml(`VH-CH1(1:2){1}[NOTE:@MultiAb:subclass=IgG1]-L-VH-CH1-H|VL-CL(2:1){1}\nASEQ(1)=${HEAVY_REFERENCES.IgG1.CH1.sequence};`);
+  expect(fabTruncationWarnings(molecule, 0)[0]).toContain('without an adjacent hinge');
+  expect(fabSubclassBondWarnings(molecule, 0)[0]).toContain('heavy endpoint differs');
+  expect(summarizeAbml(molecule).disulfideCount).toBe(1);
+});
+
+test('library Fab declares no undefined subclass bond; IgG4 selection installs one and clearing removes it', () => {
+  const { molecule } = parseAbml(ABML_LIBRARY.find(entry => entry.id === 'fab-base')!.abml);
+  expect(summarizeAbml(molecule).disulfideCount).toBe(0);
+  const igg4 = reviewFcSubclass(molecule, 0, 'IgG4').molecule;
+  expect(summarizeAbml(igg4).disulfideCount).toBe(1);
+  expect(serializeAbml(igg4)).toContain('CH1(2:4){1}');
+  expect(summarizeAbml(reviewFcSubclass(igg4, 0, null).molecule).disulfideCount).toBe(0);
+});
+
+test('split library templates export masked placeholders and asymmetric templates include payloads', () => {
+  for (const entry of ABML_LIBRARY.filter(entry => entry.id.endsWith('-split-appendage'))) {
+    const { molecule } = parseAbml(entry.abml);
+    const chains = assembleChains(molecule);
+    expect(exportChainsFasta(chains)).toContain('TEMPLATE');
+    const split = chains[0]!.segments.filter(s => s.domain.split !== undefined);
+    expect(split.map(s => s.origin)).toEqual(['framework', 'framework']);
+    expect(split.every(s => (s.length ?? 0) > 0)).toBe(true);
+  }
+  for (const entry of ABML_LIBRARY.filter(entry => entry.id.endsWith('-asymmetric'))) {
+    const { molecule } = parseAbml(entry.abml);
+    expect(validateAbml(molecule)).toEqual([]);
+    expect(entry.abml).toContain('C[TYPE:SMCC]-X[TYPE:PAYLOAD]');
+  }
 });

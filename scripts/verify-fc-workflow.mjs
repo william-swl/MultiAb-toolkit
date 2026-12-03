@@ -17,9 +17,11 @@ try {
   await server.listen();
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw Error('Could not bind the editor verification server.');
-  const script = fileURLToPath(new URL('./verify-editor-browser.mjs', import.meta.url));
+  const symmetricIgg = process.argv.includes('--symmetric-igg-only');
+  const script = fileURLToPath(new URL(symmetricIgg ? './verify-editor-import-browser.mjs' : './verify-editor-browser.mjs', import.meta.url));
+  const args = symmetricIgg ? [script, '--symmetric-igg-only'] : [script];
   await new Promise((fulfill, reject) => {
-    const child = spawn(process.execPath, [script], {
+    const child = spawn(process.execPath, args, {
       env: { ...process.env, CHROMIUM_BIN: chrome, MULTIAB_TEST_URL: `http://127.0.0.1:${address.port}` }, stdio: 'inherit',
     });
     child.once('error', reject);

@@ -1,7 +1,9 @@
 import { numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
+import { newAbmlComment } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
+import type { StructureAnnotations } from './crossmab.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
 import { applyFcPreset, fcPresetCategory, fcPresetSupportedSubclasses, hasFcPresetEdit, hasImportedFcPreset,
@@ -68,6 +70,7 @@ export interface AppliedDomainMutation {
   readonly hasPartner: boolean;
   readonly canSwap: boolean;
   readonly removeReason?: string;
+  readonly removeWarning?: string;
   readonly removePairReason?: string;
   readonly swapReason?: string;
   readonly canRemoveChain?: boolean;
@@ -86,6 +89,8 @@ export interface FcMutationAction {
   readonly revertMolecule?: AbmlMolecule;
   readonly revertReason?: string;
   readonly overrideNote?: string;
+  readonly warnings?: readonly string[];
+  readonly withoutIhhCh2?: AbmlMolecule;
   readonly standaloneChains: readonly number[];
 }
 
@@ -142,7 +147,7 @@ function targetsOn(molecule: AbmlMolecule, chain: number, kind: FcMutationEntry[
     ? [{ domain, address: { chain, index } }] : []);
 }
 
-function planTargets(molecule: AbmlMolecule, unit: FcUnit, kind: FcMutationEntry['domain'], terminal: boolean, selection?: DomainAddress): Target[] {
+function planTargets(molecule: AbmlMolecule, unit: FcUnit, kind: FcMutationEntry['domain'], selection?: DomainAddress): Target[] {
   const chains = unit.chains.filter((chain): chain is number => chain !== undefined);
   const selected = selection && targetAt(molecule, selection);
   const explicit = selected?.domain.type === kind ? selected : undefined;
@@ -153,9 +158,6 @@ function planTargets(molecule: AbmlMolecule, unit: FcUnit, kind: FcMutationEntry
       const partners = candidates.filter(({ domain }) => linked(explicit.domain, domain));
       if (partners.length) candidates = partners;
     }
-    if (terminal && candidates.length > 1) {
-      candidates = candidates.filter(({ address }) => address.index === molecule.chains[chain]!.domains.length - 1);
-    }
     if (candidates.length === 1) return candidates[0]!;
     throw Error(candidates.length ? `Select a specific ${kind} on chain ${chain + 1} to resolve multiple targets.`
       : `Chain ${chain + 1} has no eligible ${kind} target.`);
@@ -165,11 +167,18 @@ function planTargets(molecule: AbmlMolecule, unit: FcUnit, kind: FcMutationEntry
 type GetState = (target: Target, id: string) => FcPresetState | undefined;
 
 function getPresetState(molecule: AbmlMolecule, euByDomain?: EuByDomain): GetState {
-  return ({ domain, address: { chain, index } }, id) => {
+  function state({ domain, address: { chain, index } }: Target, id: string): FcPresetState | undefined {
     if (hasFcPresetEdit(domain, id)) return 'sequence';
     if (domain.id !== undefined && hasImportedFcPreset(molecule, chain, index, id, euByDomain?.get(domain.id))) return 'imported';
     const preset = ABML_PRESETS.find(item => item.id === id)!;
     return hasAbmlPreset(domain, preset) ? 'annotation' : undefined;
+  }
+  return (target, id) => {
+    if (id === 'LALA' || id === 'P329G') {
+      const combined = state(target, 'LALAPG');
+      if (combined === 'sequence' || combined === 'imported') return undefined;
+    }
+    return state(target, id);
   };
 }
 
@@ -220,8 +229,49 @@ function assignments(targets: readonly Target[], entry: FcMutationEntry, state: 
   return targets.map((target, index) => [target, index === primarySide ? primary : secondary]);
 }
 
+function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
+  const chain = target.address.chain;
+  const has = (kind: FcMutationEntry['domain'], preset: string) => targetsOn(molecule, chain, kind).some(site => {
+    const layer = state(site, preset);
+    return layer === 'sequence' || layer === 'imported';
+  });
+  const warnings: string[] = [];
+  const ihh = id.startsWith('IHH-AAA-');
+  if (ihh && (has('CH2', 'YTE') || has('CH3', 'LS')) ||
+    (id === 'YTE' || id === 'LS') && (has('CH2', 'IHH-AAA-CH2') || has('CH3', 'IHH-AAA-CH3'))) {
+    warnings.push(`Chain ${chain + 1}: YTE or LS is combined with IHH-AAA. Their opposing effects on FcRn binding make the net effect on half-life uncertain.`);
+  }
+  if (id === 'YTE' && has('CH3', 'LS') || id === 'LS' && has('CH2', 'YTE')) {
+    warnings.push(`Chain ${chain + 1}: YTE and LS both alter FcRn binding. The combination may not extend half-life beyond either design alone.`);
+  }
+  return warnings;
+}
+
+function rfOverwrite(molecule: AbmlMolecule, result: AbmlMolecule, targets: readonly Target[], euByDomain?: EuByDomain) {
+  const state = getPresetState(molecule, euByDomain);
+  const warnings: string[] = [];
+  let withoutIhhCh2 = result;
+  let canRemoveAll = true;
+  for (const target of targets) {
+    const prior = state(target, 'IHH-AAA-CH3');
+    if (prior !== 'sequence' && prior !== 'imported') continue;
+    const chain = target.address.chain;
+    const ch2 = targetsOn(molecule, chain, 'CH2').filter(site => {
+      const layer = state(site, 'IHH-AAA-CH2');
+      return layer === 'sequence' || layer === 'imported';
+    });
+    warnings.push(`Chain ${chain + 1}: RF replaces IHH-AAA H435A with H435R.${ch2.length
+      ? ' I253A/H310A will remain in CH2 and may still reduce FcRn binding.' : ' This disrupts the IHH-AAA FcRn-silencing design.'}`);
+    if (ch2.length === 1) {
+      try { withoutIhhCh2 = setPreset(withoutIhhCh2, ch2[0]!, 'IHH-AAA-CH2', false, state(ch2[0]!, 'IHH-AAA-CH2')!, euByDomain); }
+      catch { canRemoveAll = false; }
+    } else if (ch2.length > 1) canRemoveAll = false;
+  }
+  return { warnings, ...(canRemoveAll && withoutIhhCh2 !== result ? { withoutIhhCh2 } : {}) };
+}
+
 export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string, selection?: DomainAddress,
-  euByDomain?: EuByDomain): FcMutationAction {
+  euByDomain?: EuByDomain, annotations?: StructureAnnotations): FcMutationAction {
   const entry = entries.find(item => item.id === mutationId);
   const all = findFcUnits(molecule);
   const selected = all.filter(unit => unit.chains.includes(selection?.chain));
@@ -241,8 +291,8 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     const pairs: Target[][] = [];
     const edits: [Target, string][] = units.flatMap(unit => {
       if (entry.parts) return entry.parts.flatMap(({ domain, preset }) =>
-        planTargets(molecule, unit, domain, false, scope).map((target): [Target, string] => [target, preset]));
-      const targets = planTargets(molecule, unit, entry.domain, entry.id === 'K447del', scope);
+        planTargets(molecule, unit, domain, scope).map((target): [Target, string] => [target, preset]));
+      const targets = planTargets(molecule, unit, entry.domain, scope);
       if (entry.id === 'KiH disulfide') pairs.push(targets);
       return assignments(targets, entry, stateOf, scope);
     });
@@ -257,14 +307,15 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       let result = molecule;
       for (const [target, id] of targets) {
         try {
-          result = setPreset(result, target, id, enabled, layer, euByDomain, undefined, notes => {
+          const replace = enabled && id === 'P329G' && stateOf(target, 'LALAPG') === 'imported' ? 'LALAPG' : undefined;
+          result = setPreset(result, target, id, enabled, layer, euByDomain, replace, notes => {
             overrideNotes.push(`Chain ${target.address.chain + 1} · ${notes.join(', ')}`);
           });
         } catch (error) {
           throw Error(`Chain ${target.address.chain + 1} · ${errorMessage(error)}`);
         }
       }
-      return syncKiHDisulfideBond(molecule, result, pairs, euByDomain);
+      return syncKiHDisulfideBond(molecule, result, pairs, euByDomain, annotations);
     };
     if (state === 'partial' && imported) {
       try { revert = { revertMolecule: stage(active, false) }; }
@@ -274,8 +325,19 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       const subclass = fcReferenceSubclass(molecule, chains, euByDomain);
       if (!subclass || subclass === 'mixed') throw Error('Choose a common reference subclass for all Fc chains.');
     }
-    const result = state === 'all' ? stage(active, false) : stage(edits.filter(edit => !active.includes(edit)), true);
+    const additions = edits.filter(edit => !active.includes(edit));
+    const result = state === 'all' ? stage(active, false) : stage(additions, true);
+    const rf = entry.id === 'RF' ? rfOverwrite(molecule, result, additions.map(([target]) => target), euByDomain) : undefined;
+    const warnings = new Set(additions.flatMap(([target, id]) => {
+      const combined = id === 'P329G' && stateOf(target, 'LALAPG');
+      return combined === 'sequence' || combined === 'imported'
+        ? [`Chain ${target.address.chain + 1}: LALAPG already includes P329G. Switching to P329G alone removes L234A/L235A.`]
+        : fcRnWarnings(molecule, target, id, stateOf);
+    }));
+    rf?.warnings.forEach(warning => warnings.add(warning));
     return { state, imported, molecule: result, ...revert, standaloneChains,
+      ...(warnings.size ? { warnings: [...warnings] } : {}),
+      ...(rf?.withoutIhhCh2 ? { withoutIhhCh2: rf.withoutIhhCh2 } : {}),
       ...(overrideNotes.length ? { overrideNote: `Overrides existing residues: ${overrideNotes.join('; ')}.` } : {}) };
   } catch (error) {
     return { state, imported, reason: errorMessage(error), ...revert, standaloneChains };
@@ -295,7 +357,8 @@ const kihDisulfideIds = ['KIH-S354C', 'KIH-Y349C'] as const;
 
 /** Imported coordinates are bound to the input, not the edited sequence. Check
  * that a previously verified Cys still survives at its substitution-only offset. */
-function syncKiHDisulfideBond(before: AbmlMolecule, after: AbmlMolecule, pairs: readonly (readonly Target[])[], euByDomain?: EuByDomain): AbmlMolecule {
+function syncKiHDisulfideBond(before: AbmlMolecule, after: AbmlMolecule, pairs: readonly (readonly Target[])[],
+  euByDomain?: EuByDomain, annotations?: StructureAnnotations): AbmlMolecule {
   if (!pairs.length || before === after) return after;
   const state = getPresetState(before, euByDomain);
   for (const [left, right] of pairs) {
@@ -314,23 +377,53 @@ function syncKiHDisulfideBond(before: AbmlMolecule, after: AbmlMolecule, pairs: 
       const seq = current.sequences.find(record => record.kind === 'ASEQ' && record.id === domainId)?.value;
       return !!euSite && !!seq && normalizeAseq(seq)?.[euSite.domain_position - 1] === 'C';
     });
-    const complements = (molecule: AbmlMolecule) => {
-      const a = role(left, molecule), b = role(right, molecule);
-      return !!a && !!b && a !== b;
-    };
-    const wasPaired = complements(before), isPaired = complements(after);
+    const leftBefore = role(left, before), rightBefore = role(right, before);
+    const leftAfter = role(left, after), rightAfter = role(right, after);
+    const wasPaired = !!leftBefore && !!rightBefore && leftBefore !== rightBefore;
+    const isPaired = !!leftAfter && !!rightAfter && leftAfter !== rightAfter;
     if (!wasPaired && !isPaired) continue;
     let a = targetAt(after, left.address)!.domain, b = targetAt(after, right.address)!.domain;
     const count = Math.max(a.disulfides[a.partners.indexOf(b.id ?? 0)] ?? 0, b.disulfides[b.partners.indexOf(a.id ?? 0)] ?? 0);
-    const next = isPaired && count === 0 ? 1 : wasPaired && !isPaired && count > 0 ? count - 1 : count;
-    if (next === count) continue;
+    const marker = (peer: number | undefined) => `@MultiAb:kihDisulfide=owned:${peer}`;
+    const owns = (domain: AbmlDomain, peer: AbmlDomain) => peer.id !== undefined && domain.commentGroups.some(group =>
+      group.some(comment => comment.key === 'NOTE' && comment.value === marker(peer.id)));
+    const wasOwned = owns(a, b) || owns(b, a);
+    const supplied = (id: number) => before.sequences.find(s => s.kind === 'ASEQ' && s.id === id)?.value;
+    const pairRecords = annotations?.disulfides?.flatMap(({ left: first, right: second }) => {
+      if (normalizeAseq(supplied(first.domainId) ?? '') !== first.sequence || normalizeAseq(supplied(second.domainId) ?? '') !== second.sequence) return [];
+      if (first.domainId === a.id && second.domainId === b.id) return [[first, second] as const];
+      if (second.domainId === a.id && first.domainId === b.id) return [[second, first] as const];
+      return [];
+    }) ?? [];
+    const position = (id: number, roleId: string) => euByDomain?.get(id)?.residues
+      .find(site => site.eu === (roleId === 'KIH-S354C' ? 354 : 349))?.domain_position;
+    // Explicit residue links take precedence over inferring ownership from the imported signature and count.
+    const verifiedImport = wasPaired && state(left, leftBefore) === 'imported' && state(right, rightBefore) === 'imported'
+      && (count > pairRecords.length || pairRecords.some(([first, second]) =>
+        first.position === position(first.domainId, leftBefore) && second.position === position(second.domainId, rightBefore)));
+    const add = isPaired && !wasPaired && count === 0;
+    const remove = wasPaired && !isPaired && (wasOwned || verifiedImport);
+    const recordOwnership = isPaired && !wasOwned && (add || verifiedImport && count > 0);
+    if (!add && !remove && !recordOwnership) continue;
     // Fc units may be paired at the hinge even if the CH3 domains do not have IDs yet.
     if (a.id === undefined || b.id === undefined) {
       after = numberAbmlForEditing(after);
       a = targetAt(after, left.address)!.domain;
       b = targetAt(after, right.address)!.domain;
     }
-    after = setAbmlPair(after, a.id!, b.id!, next);
+    if (add || remove && count > 0) after = setAbmlPair(after, a.id!, b.id!, add ? 1 : count - 1);
+    if (recordOwnership || remove && wasOwned) {
+      const first = Math.min(a.id!, b.id!);
+      const second = Math.max(a.id!, b.id!);
+      after = updateAbmlDomains(after, domain => {
+        if (recordOwnership && domain.id === first) return { ...domain,
+          commentGroups: [...domain.commentGroups, [newAbmlComment('NOTE', marker(second))]] };
+        const peer = domain.id === first ? second : domain.id === second ? first : undefined;
+        if (!remove || peer === undefined || !domain.commentGroups.some(group => group.some(c => c.key === 'NOTE' && c.value === marker(peer)))) return domain;
+        return { ...domain, commentGroups: domain.commentGroups.map(group =>
+          group.filter(c => c.key !== 'NOTE' || c.value !== marker(peer))).filter(group => group.length) };
+      });
+    }
   }
   return after;
 }
@@ -355,10 +448,11 @@ function chainParts(molecule: AbmlMolecule, target: Target, entry: FcMutationEnt
 }
 
 function planTargetsForParts(molecule: AbmlMolecule, unit: FcUnit, entry: FcMutationEntry, selection: DomainAddress): Target[] {
-  return entry.parts!.flatMap(({ domain }) => planTargets(molecule, unit, domain, false, selection));
+  return entry.parts!.flatMap(({ domain }) => planTargets(molecule, unit, domain, selection));
 }
 
-export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAddress, euByDomain?: EuByDomain): AppliedDomainMutation[] {
+export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAddress, euByDomain?: EuByDomain,
+  annotations?: StructureAnnotations): AppliedDomainMutation[] {
   const target = targetAt(molecule, address);
   if (!target) return [];
   const state = getPresetState(molecule, euByDomain);
@@ -384,11 +478,18 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
     const mutation: AppliedDomainMutation = { entry, local, partner, hasPartner: Boolean(other), localState, partnerState,
       canRemoveChain, chainImported, pairImported,
       canSwap: Boolean(other && !entry.annotationOnly && (entry.presets[1] || entry.id === 'RF') && local !== partner) };
-    const removeReason = local ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'single', euByDomain)) : undefined;
-    const removePairReason = other ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'pair', euByDomain)) : undefined;
-    const removeChainReason = canRemoveChain ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'chain', euByDomain)) : undefined;
-    const swapReason = mutation.canSwap ? disabledReason(() => swapDomainFcMutation(molecule, address, mutation, euByDomain)) : undefined;
-    return [{ ...mutation, ...(removeReason ? { removeReason } : {}), ...(removePairReason ? { removePairReason } : {}),
+    const removeReason = local ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'single', euByDomain, annotations)) : undefined;
+    const removePairReason = other ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'pair', euByDomain, annotations)) : undefined;
+    const removeChainReason = canRemoveChain ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'chain', euByDomain, annotations)) : undefined;
+    const swapReason = mutation.canSwap ? disabledReason(() => swapDomainFcMutation(molecule, address, mutation, euByDomain, annotations)) : undefined;
+    const removeWarning = local && partner && localState !== 'annotation' && partnerState !== 'annotation'
+      ? entry.id === 'S228P' ? 'Removing S228P from one chain leaves an asymmetric IgG4 hinge and may increase Fab-arm exchange.'
+        : entry.id === 'KiH disulfide' && local !== partner
+          ? 'Removing one KiH cysteine breaks the engineered CH3 disulfide and leaves an unpaired cysteine that may form an unintended bond.'
+          : undefined
+      : undefined;
+    return [{ ...mutation, ...(removeWarning ? { removeWarning } : {}),
+      ...(removeReason ? { removeReason } : {}), ...(removePairReason ? { removePairReason } : {}),
       ...(removeChainReason ? { removeChainReason } : {}), ...(swapReason ? { swapReason } : {}) }];
   });
 }
@@ -407,7 +508,7 @@ function requireVerifiedRole(molecule: AbmlMolecule, target: Target, entry: FcMu
 }
 
 export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAddress, mutation: AppliedDomainMutation,
-  mode: 'single' | 'chain' | 'pair', euByDomain?: EuByDomain): AbmlMolecule {
+  mode: 'single' | 'chain' | 'pair', euByDomain?: EuByDomain, annotations?: StructureAnnotations): AbmlMolecule {
   const { entry } = mutation;
   const local = targetAt(molecule, address);
   if (!local || !matchesDomain(entry, local)) throw Error('The selected Fc domain is unavailable.');
@@ -428,7 +529,7 @@ export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAd
       next = setPreset(next, target, id, false, layer, euByDomain);
     }
   }
-  return entry.id === 'KiH disulfide' && partner ? syncKiHDisulfideBond(molecule, next, [[local, partner]], euByDomain) : next;
+  return entry.id === 'KiH disulfide' && partner ? syncKiHDisulfideBond(molecule, next, [[local, partner]], euByDomain, annotations) : next;
 }
 
 function planTargetsForPartsOrPair(molecule: AbmlMolecule, local: Target, partner: Target, entry: FcMutationEntry): Target[] {
@@ -436,7 +537,12 @@ function planTargetsForPartsOrPair(molecule: AbmlMolecule, local: Target, partne
 }
 
 export function swapDomainFcMutation(molecule: AbmlMolecule, address: DomainAddress, mutation: AppliedDomainMutation,
-  euByDomain?: EuByDomain): AbmlMolecule {
+  euByDomain?: EuByDomain, annotations?: StructureAnnotations): AbmlMolecule {
+  return planDomainFcMutationSwap(molecule, address, mutation, euByDomain, annotations).molecule;
+}
+
+export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: DomainAddress, mutation: AppliedDomainMutation,
+  euByDomain?: EuByDomain, annotations?: StructureAnnotations): { molecule: AbmlMolecule; warnings: readonly string[]; withoutIhhCh2?: AbmlMolecule } {
   const { entry } = mutation;
   const local = targetAt(molecule, address);
   if (!local || local.domain.type !== entry.domain) throw Error('The selected Fc domain is unavailable.');
@@ -447,20 +553,55 @@ export function swapDomainFcMutation(molecule: AbmlMolecule, address: DomainAddr
   const partnerId = appliedPreset(partner, entry, state);
   requireCurrentImport(localId ? state(local, localId) : undefined, mutation.localState);
   requireCurrentImport(partnerId ? state(partner, partnerId) : undefined, mutation.partnerState);
-  if (localId === partnerId) return molecule;
-  const before = molecule;
-  const roles: [Target, string | undefined, string | undefined, Target][] = [
-    [local, localId, partnerId, partner], [partner, partnerId, localId, local],
-  ];
-  for (const [target, oldId, newId, source] of roles) {
-    const oldLayer = oldId && state(target, oldId);
-    const newLayer = newId && state(source, newId);
-    if (oldLayer) requireVerifiedRole(molecule, target, entry, oldLayer);
-    const replaceResidues = oldLayer && oldLayer !== 'annotation' && newLayer && newLayer !== 'annotation';
-    // Replace competing roles in one transaction; each EU map binds the original ASEQ only.
-    if (oldId && oldLayer && !replaceResidues) molecule = setPreset(molecule, target, oldId, false, oldLayer, euByDomain);
-    if (newId && newLayer) molecule = setPreset(molecule, target, newId, true, newLayer, euByDomain,
-      replaceResidues && oldLayer === 'imported' ? oldId : undefined);
+  if (localId === partnerId) return { molecule, warnings: [] };
+  let next = molecule;
+  let maps = euByDomain;
+  const warnings: string[] = [];
+  const rfTargets: Target[] = [];
+  function swapRoles(roleEntry: FcMutationEntry, a?: string, b?: string) {
+    const roles = [[local!, a, b, partner!], [partner!, b, a, local!]] as const;
+    const beforeRoles = next;
+    for (const [target, oldId, newId, source] of roles) {
+      const oldLayer = oldId && state(target, oldId);
+      const newLayer = newId && state(source, newId);
+      if (oldLayer) requireVerifiedRole(molecule, target, roleEntry, oldLayer);
+      const replaceResidues = oldLayer && oldLayer !== 'annotation' && newLayer && newLayer !== 'annotation';
+      if (oldId && oldLayer && !replaceResidues) next = setPreset(next, target, oldId, false, oldLayer, maps);
+      if (newId && newLayer) next = setPreset(next, target, newId, true, newLayer, maps,
+        replaceResidues && oldLayer === 'imported' ? oldId : undefined);
+      if (newId === 'RF' && newLayer !== 'annotation') rfTargets.push(target);
+    }
+    // Every changed CH3 map was just verified by setPreset. These swaps only substitute,
+    // so later steps can reuse the same domain positions inside this transaction.
+    if (maps && next.sequences !== beforeRoles.sequences) {
+      const updated = new Map(maps);
+      for (const target of [local!, partner!]) {
+        const id = target.domain.id;
+        const prior = beforeRoles.sequences.find(s => s.kind === 'ASEQ' && s.id === id);
+        const current = next.sequences.find(s => s.kind === 'ASEQ' && s.id === id);
+        const map = id !== undefined ? updated.get(id) : undefined;
+        if (map && prior && current && prior.value !== current.value) {
+          const sequence = normalizeAseq(current.value)!;
+          updated.set(id!, { ...map, residues: map.residues.map(site => ({ ...site, observed: sequence[site.domain_position - 1]! })) });
+        }
+      }
+      maps = updated;
+    }
   }
-  return entry.id === 'KiH disulfide' ? syncKiHDisulfideBond(before, molecule, [[local, partner]], euByDomain) : molecule;
+  swapRoles(entry, localId, partnerId);
+  if (entry.id === 'KiH') {
+    const disulfide = entries.find(item => item.id === 'KiH disulfide')!;
+    const a = appliedPreset(local, disulfide, state), b = appliedPreset(partner, disulfide, state);
+    if (a !== b) swapRoles(disulfide, a, b);
+    const rf = entries.find(item => item.id === 'RF')!;
+    const leftRf = appliedPreset(local, rf, state), rightRf = appliedPreset(partner, rf, state);
+    const oldHole = holeSide([local, partner], state);
+    if (leftRf !== rightRf && (oldHole === 0 ? leftRf : oldHole === 1 && rightRf)) {
+      swapRoles(rf, leftRf, rightRf);
+      warnings.push('RF will move from the former Hole chain to the new Hole chain. This moves the Protein A binding modification with the Hole role.');
+    }
+  }
+  if (entry.id === 'KiH' || entry.id === 'KiH disulfide') next = syncKiHDisulfideBond(molecule, next, [[local, partner]], euByDomain, annotations);
+  const rf = rfOverwrite(molecule, next, rfTargets, euByDomain);
+  return { ...rf, molecule: next, warnings: [...warnings, ...rf.warnings] };
 }

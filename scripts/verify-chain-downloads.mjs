@@ -194,7 +194,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const review = 'details:has(summary)';
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
   assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
-  assert.doesNotMatch(await evaluate(`${engineering}?.textContent ?? ''`), /IGG4-HINGE|FCRN-DESIGN|FC-K447/);
+  const templateReview = await evaluate(`${engineering}?.textContent ?? ''`);
+  assert.match(templateReview, /IGG4-HINGE.*EU P228/);
+  assert.match(templateReview, /FCRN-DESIGN.*YTE/);
   const deletion = preset('K447del');
   await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
@@ -231,7 +233,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.ok(coloredResidues.some(([, color, text]) => text === residue && matchesRgb(color, channels)), `PDF residue ${residue} uses the ${label} legend color`);
   }
   verifyCompactPdf(edited);
-  assert.doesNotMatch(edited, /\[(?:IGG4-HINGE|FCRN-DESIGN|FC-K447)\]|\b[STMNK]\d+(?:[A-Z]|del) \(EU;|Engineering review/);
+  assert.match(edited, /\[IGG4-HINGE\].*EU P228/);
+  assert.match(edited, /\[FCRN-DESIGN\].*YTE/);
+  assert.doesNotMatch(edited, /\b[STMNK]\d+(?:[A-Z]|del) \(EU;/);
   assert.match(edited, /CH3\(3\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Deletion: K447del Sequence guide/);
   assert.equal([...edited.matchAll(/\bK447del\b/g)].length, 1);
   await unlink(join(directory, 'multiab-chains.fasta'));
@@ -374,7 +378,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await requests(), [importRequest]);
 
   await input(sourceField, numberedAbml.replace('VH(1:2)', 'VH(1:2)[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]'));
-  const reviewVerified = `${engineering}?.textContent.includes('Both specified cysteines are present. Connectivity is unconfirmed.')`;
+  const reviewVerified = `/Both specified cysteines are present\\..*Connectivity is unconfirmed\\./i.test(${engineering}?.textContent ?? '')`;
   await wait(reviewVerified);
   assert.deepEqual(await requests(), [importRequest]);
   await click(vh);
@@ -421,7 +425,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   verifyCompactPdf(numberingPdf);
   const [sequenceSections, reviewSection] = numberingPdf.replace(/\s+/g, ' ').split(' Engineering review ');
   assert.doesNotMatch(sequenceSections, /ANARCI fixture|44A G, domain residue 2, chain residue 4/);
-  assert.match(reviewSection, /\[DSFV-SITES\].+Both specified cysteines are present\. Connectivity is unconfirmed\./);
+  assert.match(reviewSection, /\[DSFV-SITES\].+Both specified cysteines are present\..*[Cc]onnectivity is unconfirmed\./);
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
   await click('Export SVG');
   const projectPath = join(directory, 'multiab.svg');
@@ -518,6 +522,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('Load into Editor');
     await click('Modification');
     await wait(`document.querySelector('[aria-label="Fc preset subclass"]')?.value === 'IgG1 REM'`);
+    if (await evaluate(`document.querySelector('[aria-label="Sequences"]')?.getAttribute('aria-expanded') === 'false'`)) {
+      await click('Sequences');
+    }
+    await wait("document.querySelector('.cs-sequence code') !== null");
     assert.equal(await evaluate("[...document.querySelectorAll('.cs-sequence code')].map(el => el.textContent).join('')"), sequence);
     assert.equal(await evaluate("document.querySelectorAll('.cs-residue-change').length"), 0);
     assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(2\)\[NOTE:@MultiAb:subclass=IgG1 REM\]/);

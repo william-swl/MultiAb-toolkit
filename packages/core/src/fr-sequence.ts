@@ -1,4 +1,4 @@
-import { newAbmlComment, setAbmlPair } from './abml-edit.js';
+import { adjustAbmlLength, newAbmlComment, setAbmlPair } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
@@ -6,8 +6,9 @@ import type { StructureAnnotations } from './crossmab.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 import type { MutationCategory } from './mutation-categories.js';
-import { getDomainLightType, hasMetadata, lightTypeKey } from './sequence-metadata.js';
-import { FRAMEWORK_REFERENCES } from './sequence-references.js';
+import { getDomainLightType, hasMetadata, lightTypeKey, setDomainLightType } from './sequence-metadata.js';
+import type { HumanLightType } from './sequence-references.js';
+import { FRAMEWORK_REFERENCES, LEGACY_LAMBDA_FRAMEWORK } from './sequence-references.js';
 import type { SequenceReference } from './sequence-references.js';
 import { referenceVariableNumbering } from './variable-numbering.js';
 
@@ -94,11 +95,24 @@ function setMark(domain: AbmlDomain, old: FrMark | undefined, edit?: Omit<FrMark
   return { ...domain, commentGroups };
 }
 
+export function lambdaFrameworkFor(domain: AbmlDomain): SequenceReference {
+  const lengths = domain.commentGroups.flat().filter(({ key }) => key === 'LENGTH');
+  if (lengths.length === 1 && lengths[0]?.value.trim() === String(LEGACY_LAMBDA_FRAMEWORK.sequence.length)) return LEGACY_LAMBDA_FRAMEWORK;
+  try {
+    const mark = readMark(domain);
+    if (mark?.mode === 'ref' && mark.signature === LEGACY_LAMBDA_FRAMEWORK.accession) return LEGACY_LAMBDA_FRAMEWORK;
+  } catch {
+    // The sequence projector reports malformed edit metadata.
+    return FRAMEWORK_REFERENCES.lambda;
+  }
+  return FRAMEWORK_REFERENCES.lambda;
+}
+
 function frameworkFor(domain: AbmlDomain): SequenceReference | undefined {
   if (domain.type === 'VH') return FRAMEWORK_REFERENCES.VH;
   if (domain.type !== 'VL') return undefined;
   const light = getDomainLightType(domain);
-  return light ? FRAMEWORK_REFERENCES[light] : !hasMetadata(domain, lightTypeKey) ? FRAMEWORK_REFERENCES.kappa : undefined;
+  return light === 'lambda' ? lambdaFrameworkFor(domain) : light ? FRAMEWORK_REFERENCES[light] : !hasMetadata(domain, lightTypeKey) ? FRAMEWORK_REFERENCES.kappa : undefined;
 }
 
 function frameworkIndex(reference: SequenceReference, kind: Role): number {
@@ -126,13 +140,26 @@ function suppliedIndex(domain: AbmlDomain, kind: Role, sequence: string, binding
   return site === undefined ? undefined : site.domain_position - 1;
 }
 
-function importedFrom(domain: AbmlDomain, kind: Role): string | undefined {
-  // ANARCI supplies coordinates, not the molecule's pre-engineering sequence. For a
-  // preexisting C, use the matching bundled framework only when the role/type is known.
-  if (kind === 'VL' && !getDomainLightType(domain)) return undefined;
-  const reference = frameworkFor(domain);
-  if (!reference) return undefined;
-  return reference.sequence[frameworkIndex(reference, kind)];
+export function importedFrRestoreOptions(domain: AbmlDomain): readonly string[] {
+  if (domain.type === 'VH') return ['G'];
+  if (domain.type !== 'VL') return [];
+  const light = getDomainLightType(domain);
+  if (light === 'lambda') return ['G', 'T', 'S'];
+  if (light === 'kappa') return ['Q', 'P', 'G'];
+  return ['Q', 'G', 'P', 'T', 'S'];
+}
+
+export function changeFrLightType(domain: AbmlDomain, light: HumanLightType | null): AbmlDomain {
+  const updated = setDomainLightType(domain, light);
+  const mark = domain.type === 'VL' ? readMark(domain) : undefined;
+  if (mark?.mode !== 'ref') return updated;
+  const previous = frameworkFor(domain);
+  const next = frameworkFor(updated);
+  if (!previous || !next) throw Error('Select a supported VL framework for the managed FR edit.');
+  checkMark(mark, previous.sequence, 'VL', previous);
+  const index = frameworkIndex(next, 'VL');
+  const resized = adjustAbmlLength(updated, previous.sequence.length, next.sequence.length);
+  return setMark(resized, mark, { ...mark, index, from: next.sequence[index]!, signature: next.accession });
 }
 
 function substitution(sequence: string, index: number, residue: string): string {
@@ -168,8 +195,8 @@ export function projectFrSequence(domain: AbmlDomain, sequence: string, framewor
     if (mark) checkMark(mark, sequence, kind, framework);
     const index = mark?.index ?? (framework ? undefined : suppliedIndex(domain, kind, sequence, binding));
     if (index === undefined || (!mark && sequence[index] !== 'C')) return result;
-    const from = mark?.from === 'C' || !mark ? importedFrom(domain, kind) : mark.from;
-    if (!from) return result;
+    // Imported numbering identifies the cysteine, but its original residue is unknown.
+    const from = mark?.from === 'C' || !mark ? '' : mark.from;
     const origin = mark && mark.from !== 'C' ? 'engineered' : 'observed';
     return { ...result, sequence: framework ? substitution(sequence, index, 'C') : sequence,
       changes: [{ index, eu: null, kabat: roles[kind].position, from, to: 'C', presetId: roles[kind].presetId, category, origin }] };
@@ -218,7 +245,7 @@ function resolveEndpoint(molecule: AbmlMolecule, address: FvAddress, kind: Role,
   // Reference changes don't rewrite ASEQ. Permit deleting a known old projection
   // (not reapplying it onto a new framework) if the selector has since changed.
   if (allowOldFramework && !aseq.length && mark?.mode === 'ref' && mark.signature !== selectedFramework?.accession) {
-    const previous = (kind === 'VH' ? [FRAMEWORK_REFERENCES.VH] : [FRAMEWORK_REFERENCES.kappa, FRAMEWORK_REFERENCES.lambda])
+    const previous = (kind === 'VH' ? [FRAMEWORK_REFERENCES.VH] : [FRAMEWORK_REFERENCES.kappa, FRAMEWORK_REFERENCES.lambda, LEGACY_LAMBDA_FRAMEWORK])
       .find(ref => ref.accession === mark.signature);
     if (previous) {
       checkMark(mark, previous.sequence, kind, previous);
@@ -243,9 +270,7 @@ function resolveEndpoint(molecule: AbmlMolecule, address: FvAddress, kind: Role,
   const observed = sequence[index];
   if (!observed || !aminoAcid.test(observed)) throw Error(`Unknown residue at ${kind} Kabat ${roles[kind].position}.`);
   if (observed !== 'C') return { ...base, status: 'available', from: observed, index };
-  const from = importedFrom(domain, kind);
-  return { ...base, status: 'imported', from, index,
-    ...(from ? {} : { reason: 'Select kappa or lambda before reverting an imported VL cysteine.' }) };
+  return { ...base, status: 'imported', from: undefined, index };
 }
 
 export function frPresetStatus(molecule: AbmlMolecule, unit: FvUnit, bindings?: Bindings): FrPresetStatus {
@@ -329,7 +354,8 @@ export function applyFrPreset(molecule: AbmlMolecule, annotations: StructureAnno
   } catch (error) { return { ok: false, reason: (error as Error).message }; }
 }
 
-export function removeFrPreset(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit, bindings?: Bindings, domainId?: number): FrEditResult {
+export function removeFrPreset(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit,
+  bindings?: Bindings, domainId?: number, restore: Readonly<Record<number, string>> = {}): FrEditResult {
   try {
     requireUnit(molecule, unit);
     if (domainId !== undefined && domainId !== unit.vh.id && domainId !== unit.vl.id) throw Error('Select a domain in this VH–VL pair.');
@@ -339,14 +365,20 @@ export function removeFrPreset(molecule: AbmlMolecule, annotations: StructureAnn
     for (const [kind, address] of byKind) {
       if (domainId !== undefined && domainId !== address.id) continue;
       const endpoint = resolveEndpoint(molecule, address, kind, bindings, true);
-      const { domain, status, mark, framework, sequence, index, from, reason } = endpoint;
+      const { domain, status, mark, framework, sequence, index } = endpoint;
       if (status === 'available') continue;
-      if (!from) throw Error(reason ?? `Could not determine the ${kind} reference residue.`);
+      const from = status === 'imported' ? restore[address.id] : endpoint.from;
+      if (!from || (status === 'imported' && !importedFrRestoreOptions(domain).includes(from))) {
+        throw Error(`Choose a restoration residue for imported ${kind} ${address.id}.`);
+      }
       const preset = ABML_PRESETS.find(p => p.id === roles[kind].presetId)!;
       const base = mark?.annotation || status === 'imported' ? setAbmlPreset(domain, preset, false) : domain;
       const newSequence = framework || sequence[index] === from ? undefined : substitution(sequence, index, from);
       if (from !== 'C') reverted.set(address.id, endpoint);
-      edits.set(address.id, { domain: setMark(base, mark), ...(newSequence ? { oldSequence: sequence, newSequence } : {}) });
+      const cleared = setMark(base, mark);
+      const preserveLegacy = framework === LEGACY_LAMBDA_FRAMEWORK && getDomainLightType(cleared) === 'lambda' && lambdaFrameworkFor(cleared) !== framework;
+      const restored = preserveLegacy ? { ...cleared, commentGroups: [...cleared.commentGroups, [newAbmlComment('LENGTH', String(sequence.length))]] } : cleared;
+      edits.set(address.id, { domain: restored, ...(newSequence ? { oldSequence: sequence, newSequence } : {}) });
     }
     if (!edits.size) return { ok: true, molecule, annotations };
     const endpoints = byKind.map(([, address]) => ({ address, domain: molecule.chains[address.chain]!.domains[address.index]! }));

@@ -16,7 +16,7 @@ export interface EditorProject {
 }
 
 export function canSetFcSubclass({ provenance }: EditorProject): boolean {
-  return provenance?.source === 'abml-paste' && provenance.backendAnnotation === undefined;
+  return provenance?.backendAnnotation === undefined;
 }
 
 function readProvenance(value: unknown, annotations?: StructureAnnotations, domains?: readonly DomainAnnotation[]): EditorProvenance | undefined {

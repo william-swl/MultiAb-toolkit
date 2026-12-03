@@ -151,3 +151,14 @@ describe('parser recovery and syntax boundaries', () => {
     }
   });
 });
+
+test('DSEQ accepts IUPAC DNA only and unusual antibody topology remains warning-only', () => {
+  const valid = parseAbml('CH3(1:2)-VH(2:1)|CH2(3:4){1}|CH2(4:3){1}\nDSEQ(1)=acgtrykmswbdhvn;');
+  expect(validateAbml(valid.molecule).map(({ code, severity }) => [code, severity])).toEqual(expect.arrayContaining([
+    ['unusual-domain-order', 'warning'], ['unusual-domain-pair', 'warning'],
+  ]));
+  expect(validateAbml(valid.molecule).every(({ severity }) => severity === 'warning')).toBe(true);
+  expect(validateAbml(parseAbml('VH(1)\nDSEQ(1)=ACGUZ;').molecule)).toEqual([
+    expect.objectContaining({ code: 'invalid-sequence', severity: 'error' }),
+  ]);
+});

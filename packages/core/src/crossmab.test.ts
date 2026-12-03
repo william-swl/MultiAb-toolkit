@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { annotateCrossMabArm, assembleChains, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
+import { annotateCrossMabArm, assembleChains, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { StructureAnnotations } from '@multiab/core';
 
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
@@ -100,7 +100,7 @@ test('edits one generic disulfide and preserves ordinary pairing and existing do
     expect(bond).not.toContain('stroke-dasharray');
     expect(summarizeAbml(molecule, annotations).disulfideCount).toBe(1);
     expect(editAbmlDisulfide(molecule, annotations, b, a, true).molecule).toBe(molecule);
-    expect(editAbmlDisulfide(molecule, annotations, a, { chain: 0, index: 1 }, true).molecule).toBe(molecule);
+    expect(editAbmlDisulfide(molecule, annotations, a, a, true).molecule).toBe(molecule);
     const removed = editAbmlDisulfide(molecule, annotations, b, a, false);
     expect(serializeAbml(removed.molecule)).toBe('CH1(12:30)-H(1)|CL(30:12)');
     expect(removed.annotations).toBeUndefined();
@@ -157,7 +157,7 @@ test('rejects overlapping ownership, unsupported versions and stale sequence ref
   expect(readStructureAnnotations({ version: 1, arms: [arm, { ...arm, ch1: 9 }] })).toBeUndefined();
   const edited = parseAbml(serializeAbml(molecule).replace('DKKVEPKSC;', 'DKKVEPKST;')).molecule;
   expect(crossMabDetails(edited, { version: 1, arms: [arm] })).toEqual([]);
-  expect(() => annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKS', 'Reviewed sample')).toThrow(/ending in C/);
+  expect(() => annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKS', 'Reviewed sample')).toThrow(/cysteine offsets/);
 });
 
 test('preserves glyph identity and encoding in monochrome and with glycan suppressed', () => {
@@ -171,4 +171,61 @@ test('preserves glyph identity and encoding in monochrome and with glycan suppre
   const linker = svg.match(/<path data-linker="[^"]+"[^>]+>/)?.[0];
   expect(linker).toMatch(/d="M[^C]+C[^"]+"/);
   expect(linker).not.toContain('stroke-dasharray');
+});
+
+
+test('transfers the declared IgG1 Fab bond and CH1 length to a lambda CrossMab', () => {
+  const raw = parseAbml(source.replace('CH1(2:7)', 'CH1(2:7)[LENGTH:4]').replace('H(3)', 'H(3:7){1}')
+    .replace('CL(7:2)', 'CL(7:2,3){0,1}').replace('GEC;', 'APTECS;')).molecule;
+  const { molecule, arm } = annotateCrossMabArm(raw, 2, 'EPKSC', 'Local fixture');
+  expect(arm.endpoints).toEqual({ ch1: 9, cl: 5 });
+  expect(serializeAbml(molecule)).toMatch(/CH1\(2:7\)\{1\}\[LENGTH:9\]-H\(3\)\[LENGTH:3\]/);
+  expect(summarizeAbml(molecule).disulfideCount).toBe(1);
+});
+
+test('uses verified IgG4 EU Cys131 without transferring the upper hinge', async () => {
+  const { aseqSha256 } = await import('@multiab/core');
+  const raw = parseAbml(igg4Boundary).molecule;
+  const sequence = raw.sequences.find(record => record.id === 7)!.value;
+  const hash = await aseqSha256(sequence);
+  const result = annotateCrossMabArm(raw, 7, '', 'Reviewed IgG4', { ch1Eu: {
+    scheme: 'EU', reference: 'P01861', reference_sha256: hash, aseq_sha256: hash, unnumbered: sequence.length - 1,
+    residues: [{ domain_position: 6, eu: 131, observed: 'C', reference: 'C' }], substitutions: [], deletions: [],
+  } });
+  expect(result.arm).toMatchObject({ upper: '', bond: 'annotated', eu: 131, endpoints: { ch1: 6, cl: 5 } });
+  expect(result.molecule).toBe(raw);
+});
+
+test('assigns a tandem Fab hinge only to the adjacent inner arm', () => {
+  const tandem = source.replace('VH(1)-CH1(2:7)', 'VH(9)-CH1(10:12)-L(13)-VH(1)-CH1(2:7)')
+    .replace('|VHH(8)', '|VL(11)-CL(12:10)') + '\nASEQ(9)=AA;ASEQ(10)=DKKV;ASEQ(11)=LL;ASEQ(12)=GEC;ASEQ(13)=GS;';
+  const raw = parseAbml(tandem).molecule;
+  expect(() => annotateCrossMabArm(raw, 10, 'EPKSC', 'Outer Fab')).toThrow(/numbered hinge/);
+  expect(annotateCrossMabArm(raw, 2, 'EPKSC', 'Inner Fab').arm.hinge).toBe(3);
+});
+
+test('round trips intrachain residue evidence and allows H–H count changes', () => {
+  const a = { chain: 0, index: 0 };
+  const b = { chain: 0, index: 2 };
+  const raw = parseAbml('VH(1:3)-L(2)-VL(3:1)ASEQ(1)=AC;ASEQ(2)=GG;ASEQ(3)=CA;').molecule;
+  const bonded = editAbmlDisulfide(raw, undefined, a, b, true).molecule;
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 },
+    right: { domainId: 3, position: 1, sequence: 'CA', chain: 'A', chainPosition: 5 }, evidence: 'predicted', source: 'fixture',
+  }] };
+  const opened = parseAbml(serializeAbml(bonded)).molecule;
+  expect(residueDisulfideDetails(opened, readStructureAnnotations(JSON.parse(JSON.stringify(annotations))))[0])
+    .toMatchObject({ leftChain: 0, rightChain: 0, leftPosition: 2, rightPosition: 5 });
+  expect(serializeAbml(editAbmlDisulfide(opened, annotations, a, b, false).molecule)).toBe(serializeAbml(raw));
+  const hinge = parseAbml('H(1)|H(2)').molecule;
+  const other = { chain: 1, index: 0 };
+  const two = editAbmlDisulfide(hinge, undefined, a, other, true).molecule;
+  expect(serializeAbml(two)).toBe('H(1:2){2}|H(2:1){2}');
+  expect(serializeAbml(editAbmlDisulfide(two, undefined, a, other, true, 3).molecule)).toContain('{3}');
+});
+
+test('distinguishes a variable crossover and warns when both Fab arms are crossed', () => {
+  const molecule = parseAbml('VL(1)-CH1_(2:7)-H(3)-CH2(4)-CH3(5)|VH(6)-CL+(7:2)|VH(8)-CL(9:14)-H(10)-CH2(11)-CH3(12)|VL(13)-CH1(14:9)').molecule;
+  expect(fabCrossoverTopology(molecule).map(arm => arm.kind)).toEqual(['CrossMab VH–VL', 'CrossMab CH1–CL']);
+  expect(reviewAntibodyEngineering(molecule).map(review => review.code)).toEqual(expect.arrayContaining(['CROSSMAB-SYMMETRY', 'CROSSMAB-FC-PAIRING']));
 });

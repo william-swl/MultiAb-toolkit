@@ -1,3 +1,4 @@
+import { isDomainModifierAllowed } from './abml-model.js';
 import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDiagnostic, AbmlDomain, AbmlMolecule, AbmlSpan } from './abml-model.js';
 
@@ -12,7 +13,7 @@ const modTerms = new Set([
   'NOPROTEINA', 'NOOX', 'NOADCC', 'NOCDC', 'NOADCP', 'NOADCCCDC', 'NOGLYCOS',
   'NOADE', 'NOAGG', 'NOPROT', 'REMCYS', 'STABILIZATION', 'AFFINITY', 'OTHER',
 ]);
-const extraTypes = new Set(['ZIPPER', 'FUSION', 'OTHER']);
+const extraTypes = new Set(['ZIPPER', 'FUSION', 'PAYLOAD', 'OTHER']);
 const chemicalTypes = new Set(['OPDM', 'SPDP', 'SMCC', 'OTHER']);
 
 // Preserve mode also supports syntax examples that reference domains outside the snippet.
@@ -47,7 +48,9 @@ export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
   }
   for (const sequence of molecule.sequences) {
     if (sequence.kind !== 'ASEQ' && sequence.kind !== 'DSEQ') report('invalid-sequence-kind', 'Expected ASEQ or DSEQ', sequence.span);
-    if (!/^[a-z]+$/i.test(sequence.value)) report('invalid-sequence', 'Sequence must contain letters only', sequence.span);
+    if (sequence.kind === 'DSEQ') {
+      if (!/^[ACGTRYKMSWBDHVN]+$/i.test(sequence.value)) report('invalid-sequence', 'DSEQ must use IUPAC DNA bases', sequence.span);
+    } else if (!/^[a-z]+$/i.test(sequence.value)) report('invalid-sequence', 'Sequence must contain letters only', sequence.span);
     if (!integer(sequence.id, 1)) report('invalid-sequence-id', 'Sequence ID must be a positive safe integer', sequence.span);
   }
   return diagnostics;
@@ -61,8 +64,13 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
 
   const ids = new Map<number, { chain: number; parts: AbmlDomain[]; splits: Set<number> }>();
   for (const [chain, entry] of molecule.chains.entries()) {
-    for (const domain of entry.domains) {
+    for (const [index, domain] of entry.domains.entries()) {
       const { id, split, type, span } = domain;
+      if (type === 'VH' && entry.domains[index + 1]?.type === 'CH1' && index >= 1 && entry.domains[index - 1]?.type === 'CH3') {
+        report('unusual-domain-order', 'A Fab follows CH3 directly. Review the position of VH–CH1 and any connecting linker.', span, 'warning');
+      } else if (type === 'VH' && index === 1 && entry.domains[0]?.type === 'CH3') {
+        report('unusual-domain-order', 'A chain begins with CH3 immediately followed by VH. Review the domain order.', span, 'warning');
+      }
       if (split !== undefined && id === undefined) report('unnumbered-split', 'Split domains require an explicit ID', span);
       if (id === undefined) continue;
       const group = ids.get(id);
@@ -92,7 +100,11 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
       if ((flags.has('>') && flags.has('@')) || (flags.has('+') && flags.has('_'))) {
         report('conflicting-modifiers', 'Conflicting modification symbols', span);
       }
-      if (flags.has('!') && type !== 'CH2') report('invalid-glycan-modifier', '! is only valid on CH2', span);
+      for (const flag of flags) {
+        if (isDomainModifierAllowed(type, flag)) continue;
+        if (flag === '!') report('invalid-glycan-modifier', '! is only valid on CH2', span);
+        else report('invalid-domain-modifier', `${flag} cannot be used on ${type}`, span);
+      }
       if (disulfides.length > 0 && disulfides.length !== partners.length) {
         report('disulfide-count', 'The number of disulfide values must match the partner list', span);
       }
@@ -103,6 +115,11 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         else if (partner === id) report('self-partner', `Domain ${id} cannot pair with itself`, span);
         else if (id !== undefined && !reverse.has(id)) report('one-way-pair', `Partner ${partner} does not refer back to ${id}`, span, 'warning');
         const count = disulfides[index];
+        const peerType = ids.get(partner)?.parts[0]?.type;
+        if ((type === 'VH' && peerType === 'CH3') || (type === 'CH3' && peerType === 'VH') ||
+            (type === 'CH2' && peerType === 'CH2' && (count ?? 0) > 0)) {
+          report('unusual-domain-pair', `Review the ${type}–${peerType} ${count ? 'disulfide' : 'pairing'}.`, span, 'warning');
+        }
         if (id !== undefined && id !== partner && count !== undefined) {
           const pair = `${Math.min(id, partner)}:${Math.max(id, partner)}`;
           const prior = bonds.get(pair);

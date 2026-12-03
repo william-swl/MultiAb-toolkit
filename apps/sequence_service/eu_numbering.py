@@ -77,6 +77,8 @@ PRESET_RULES = {
     ),
 }
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
+IGG1_LOWER_HINGE_REFERENCE = 'PELLGGPS'
+IGG1_CANONICAL_GAP_PREFIXES = ('PELLGPS', 'PPVAGPS')
 CH3_TAIL_ANCHORS = {'P01857': 'P', 'Y14737': 'P', 'P01861': 'L'}
 
 
@@ -87,8 +89,8 @@ def eu_positions(accession: str, kind: str, length: int) -> list[int]:
     first = {'CH1': 118, 'CH2': ch2, 'CH3': ch3}[kind]
     positions = range(first, first + length)
     if accession == 'P01859' and kind == 'CH2':
-        # IGHG2 lacks the residue corresponding to IgG1 E233.
-        return [position + (position >= 233) for position in positions]
+        # Engineering EU convention: the IgG2 lower hinge lacks G236.
+        return [position + (position >= 236) for position in positions]
     return list(positions)
 
 
@@ -143,7 +145,7 @@ def read_eu_references(path: Path, database: Path, profile_types: dict[str, str]
     return references
 
 
-def alignment_evidence(reference, query):
+def alignment_evidence(reference: str, query: str) -> tuple[list[int | None], list[int]]:
     """Find invariant residue mappings and deletions across optimal alignments."""
     if reference == query:
         return list(range(len(query))), []
@@ -185,7 +187,7 @@ def alignment_evidence(reference, query):
     return mapping, deletions
 
 
-def alignment_positions(reference, query):
+def alignment_positions(reference: str, query: str) -> list[int | None]:
     return alignment_evidence(reference, query)[0]
 
 
@@ -257,12 +259,22 @@ def map_eu(query, hit, references):
     if not (0 <= first < last <= len(reference_positions) == len(reference)) or abs(len(query) - (last - first)) > 16:
         return None
     segment = reference[first:last]
-    mapping, deletion_indices = alignment_evidence(segment, query)
+    positions = reference_positions[first:last]
+    canonical_gap = (hit.kind == 'CH2' and accession in {'P01857', 'Y14737'}
+                     and positions[:8] == list(range(232, 240)) and segment.startswith(IGG1_LOWER_HINGE_REFERENCE)
+                     and query.startswith(IGG1_CANONICAL_GAP_PREFIXES))
+    if canonical_gap:
+        # Both edited motifs retain the P232 and G237–S239 anchors. In the
+        # adjacent GG repeat, the conventional deletion is the first G.
+        suffix, deletions = alignment_evidence(segment[8:], query[7:])
+        mapping = [0, 1, 2, 3, 5, 6, 7, *(i + 8 if i is not None else None for i in suffix)]
+        deletion_indices = [4, *(i + 8 for i in deletions)]
+    else:
+        mapping, deletion_indices = alignment_evidence(segment, query)
     identical = sum(index is not None and segment[index] == residue for index, residue in zip(mapping, query))
     if identical / max(len(segment), len(query)) < 0.75:
         return None
 
-    positions = reference_positions[first:last]
     residues = []
     substitutions = []
     for i, (index, observed) in enumerate(zip(mapping, query), hit.start + 1):
@@ -281,7 +293,9 @@ def map_eu(query, hit, references):
     annotation = dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
                       profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
                       substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
-                                                                   name=f'{segment[i]}{positions[i]}del') for i in deletion_indices],
+                                                                   name=f'{segment[i]}{positions[i]}del',
+                                                                   **({'canonical_gap': True} if canonical_gap and i == 4 else {}))
+                                                          for i in deletion_indices],
                       presets=[])
     if accession in LAMBDA_CL_ACCESSIONS:
         annotation['coordinate_system'] = 'Kabat'
@@ -334,7 +348,7 @@ def rem_reference_sequence(domain: dict[str, Any], references: dict[str, str]) -
 
 
 def observed_eu(domain: dict[str, Any]) -> dict[int, str]:
-    return {site['eu']: site['observed'] for site in domain['eu']['residues'] if site['observed'] in AMINO_ACIDS}
+    return {site['eu']: site['observed'] for site in domain.get('eu', {}).get('residues', ()) if site['observed'] in AMINO_ACIDS}
 
 
 def favors_rem(observed: dict[int, str], reference: str, references: dict[str, str]) -> bool:
@@ -388,8 +402,12 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
         if not ch2_reference or not ch3_reference or ch2['eu']['alternate_reference']:
             continue
         observed = observed_eu(ch3)
+        ch1_index = index - (2 if index and domains[index - 1]['type'] == 'H' else 1)
+        has_rem_ch1 = (ch1_index >= 0 and domains[ch1_index]['type'] == 'CH1'
+                       and observed_eu(domains[ch1_index]).get(214) == 'R')
+        rem_356 = observed.get(356) == 'E' or (has_rem_ch1 and observed.get(356) == 'K')
         if (len(observed) < 0.8 * len(ch3_reference)
-                or any(observed.get(site) != residue for site, residue in REM_MODULES['CH3'][1].items())
+                or not rem_356 or observed.get(358) != 'M'
                 or not favors_rem(observed, ch3_reference, references)):
             continue
         modules = [(ch2, ch2_reference), (ch3, ch3_reference)]
@@ -414,7 +432,7 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
     return selected
 
 
-def extend_ch3_tail_eu(eu: dict, domain_seq: str, domain_start: int, is_chain_terminal: bool) -> None:
+def extend_ch3_tail_eu(eu: dict, domain_seq: str, domain_start: int) -> None:
     """Number a secretion tail immediately after verified EU 445 (one-based domain start)."""
     anchor = CH3_TAIL_ANCHORS.get(eu['reference'])
     if not anchor or eu.get('alternate_reference') or not eu['residues']:
@@ -425,7 +443,7 @@ def extend_ch3_tail_eu(eu: dict, domain_seq: str, domain_start: int, is_chain_te
             or not 0 <= offset < len(domain_seq) or domain_seq[offset] != anchor):
         return
     tail = domain_seq[offset + 1:]
-    deleted = tail == 'G' and is_chain_terminal
+    deleted = tail == 'G'
     if not deleted and not (len(tail) == 2 and tail[0] == 'G' and tail[1] in AMINO_ACIDS):
         return
     for index, (expected, observed) in enumerate(zip('GK', tail), 1):

@@ -101,7 +101,7 @@ test('a provenance-only change is recorded and survives project export and local
   const before: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
   const pasted = record(before, { ...before.present, provenance: { source: 'abml-paste' } });
   expect(canSetFcSubclass(pasted.present)).toBe(true);
-  expect(canSetFcSubclass(travel(pasted, 'undo').present)).toBe(false);
+  expect(canSetFcSubclass(travel(pasted, 'undo').present)).toBe(true);
   expect(travel(travel(pasted, 'undo'), 'redo')).toEqual(pasted);
   for (const provenance of [pasted.present.provenance, { source: 'sequences', backendAnnotation: 'whole-chain' } as const]) {
     const present = { ...pasted.present, provenance };
@@ -113,7 +113,7 @@ test('a provenance-only change is recorded and survives project export and local
   }
   const invalidProvenance = JSON.stringify({ format: 'MultiAb project', version: 2, abml, annotations: {},
     provenance: { source: 'abml-paste', backendAnnotation: 'unrecognized' } });
-  expect(canSetFcSubclass(readSvgMetadata(invalidProvenance))).toBe(false);
+  expect(canSetFcSubclass(readSvgMetadata(invalidProvenance))).toBe(true);
 });
 
 async function validEvidence(domain_id: number, domain_type: string, sequence: string): Promise<DomainAnnotation> {

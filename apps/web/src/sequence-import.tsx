@@ -1,13 +1,28 @@
+import { findFcUnits } from '@multiab/core';
+import type { AbmlMolecule } from '@multiab/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
-import { annotateSequences, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { annotateSequences, MAX_SEQUENCE_CHAINS, readFasta, symmetricIggChains } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { StructurePreview } from './structure-preview';
 
 type DraftChain = SequenceChain & { key: number };
 const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
+
+function isHalfIgg(molecule: AbmlMolecule): boolean {
+  if (molecule.chains.length !== 2) return false;
+  const units = findFcUnits(molecule);
+  const heavyIndex = units[0]?.chains[0];
+  if (units.length !== 1 || units[0]?.chains.length !== 1 || heavyIndex === undefined) return false;
+  const heavy = molecule.chains[heavyIndex]!.domains;
+  const light = molecule.chains[1 - heavyIndex]!.domains;
+  return ['VH-CH1-H-CH2-CH3', 'VH-CH1-CH2-CH3'].includes(heavy.map(({ type }) => type).join('-')) &&
+    light.map(({ type }) => type).join('-') === 'VL-CL' && heavy.every(({ modifiers, commentGroups }) =>
+      !modifiers.some(flag => ['>', '@', '+', '_'].includes(flag)) &&
+      !commentGroups.flat().some(({ key, value }) => key === 'NOTE' && /\b(?:S354C|Y349C)\b/.test(value)));
+}
 
 export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed }: {
   theme: 'light' | 'dark'; initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
@@ -22,7 +37,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
   const [endpoint, setEndpoint] = useState(initialEndpoint);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[] }>();
+  const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[]; halfIgg: boolean }>();
 
   useEffect(() => {
     const modal = dialog.current;
@@ -58,23 +73,31 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
     } finally { setBusy(false); }
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    void annotate(chains);
+  }
+
+  async function annotate(input: readonly DraftChain[], assemble = false) {
     if (busy) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setMessage('');
-    setResult(undefined);
+    if (!assemble) setResult(undefined);
     try {
-      const molecule = await annotateSequences(chains, endpoint, controller.signal);
+      const molecule = await annotateSequences(input, endpoint, controller.signal);
       if (controller.signal.aborted) return;
       const { molecule: parsed, diagnostics } = assess(molecule.abml);
       if (!parsed.chains.length || diagnostics.some(({ severity }) => severity === 'error')) {
         throw new Error('The sequence service returned invalid AbML. The Editor has not changed.');
       }
       onEndpointConfirmed(endpoint);
-      setResult({ molecule, notes: [...molecule.pending, molecule.specificity_note, ...diagnostics.map(({ message }) => message)].filter(Boolean) });
+      if (assemble) {
+        if (parsed.chains.length !== input.length) throw new Error('The sequence service did not return four chain copies.');
+        setChains([...input]);
+      }
+      setResult({ molecule, halfIgg: isHalfIgg(parsed), notes: [...molecule.pending, molecule.specificity_note, ...diagnostics.map(({ message }) => message)].filter(Boolean) });
     } catch (error) {
       if (controller.signal.aborted) return;
       const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'The sequence service timed out. Try again.'
@@ -89,7 +112,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
 
   return <dialog className="sequence-dialog" ref={dialog} aria-labelledby={title} onClose={onClose}>
     <header><h2 id={title}>Start from sequences</h2><p className="hint">Enter one row per chain copy. All chains form one molecule.</p></header>
-    <form onSubmit={(event) => void submit(event)}>
+    <form onSubmit={submit}>
       <fieldset disabled={busy}>
         <button type="button" data-hint="Replace the chain list with the four Faricimab reference chains"
           onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })))}>Use Faricimab example</button>
@@ -128,6 +151,11 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
       {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label="Annotation preview">
         <h3>Review the inferred format</h3>
         <p className="hint">Chain copy counts are based on the input rows, not inferred.</p>
+        {result.halfIgg && <>
+          <p className="hint">One heavy chain and one light chain were found. This preview shows a half-antibody.</p>
+          <button type="button" disabled={busy} onClick={() => void annotate(symmetricIggChains(chains)
+            .map((chain, index) => ({ ...chain, key: chains[index]?.key ?? nextKey.current++ })), true)}>Assemble symmetric IgG (×2 copies)</button>
+        </>}
         <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} theme={theme} label="Inferred antibody format"/>
         {result.notes.length > 0 && <ul>{result.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
       </section>}
@@ -135,7 +163,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
         <button type="button" data-hint="Close the import without changing the canvas" onClick={() => dialog.current?.close()}>Cancel</button>
         <button type="submit" className={result ? undefined : 'primary'} disabled={busy}
           data-hint="Send the entered chains to the sequence service">{busy ? 'Working…' : 'Annotate sequences'}</button>
-        {result && <button type="button" className="primary" data-hint="Load the reviewed result into the canvas" onClick={() => {
+        {result && <button type="button" disabled={busy} className="primary" data-hint="Load the reviewed result into the canvas" onClick={() => {
           onLoad(result.molecule);
           dialog.current?.close();
         }}>Load into Editor</button>}

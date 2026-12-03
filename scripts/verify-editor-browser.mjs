@@ -35,6 +35,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return handled;
   })()`);
   const selector = (name) => `[aria-label=${JSON.stringify(name)}]`;
+  const mutationWarning = async (pattern, action = 'Continue') => {
+    const dialog = 'dialog[open]';
+    await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(dialog)}))`), 'mutation confirmation');
+    assert.match(await evaluate(`document.querySelector(${JSON.stringify(dialog)}).textContent`), pattern);
+    await button(action);
+    await until(() => evaluate(`!document.querySelector(${JSON.stringify(dialog)})`), 'mutation confirmation dismissed');
+  };
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   await until(() => evaluate(`Boolean(document.querySelector(${JSON.stringify(source)}))`), 'editor mount');
@@ -232,9 +239,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       const point = await layoutPoint(target);
       return evaluate(`${target}.contains(document.elementFromPoint(${point.x}, ${point.y}))`);
     }, 'disabled preset hint target is reachable by pointer');
-    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    await layoutHover(target);
-    await layoutHint(hint);
+    const shown = await evaluate(`(() => {
+      ${target}.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+      return document.querySelector('.button-hint:popover-open')?.textContent;
+    })()`);
+    assert.equal(shown, hint.length > 112 ? `${hint.slice(0, 109).trimEnd()}…` : hint);
+    await layoutKey('Escape', 27);
     await leavePointer();
   };
   const subclassField = `document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})`;
@@ -245,19 +255,20 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await disabled('YTE'), true);
   assert.deepEqual(await renderedBondLines(), []);
   assert.equal(await selection(), null);
-  assert.equal(await subclassLocked(), true);
-  assert.match(await evaluate(`document.getElementById(${subclassField}.getAttribute('aria-describedby')).textContent`), /input source determines/);
-  await chooseSubclass('IgG1'); // A synthetic change on a disabled select must not edit the document either.
+  assert.equal(await subclassLocked(), false);
+  await chooseSubclass('IgG1');
+  assert.match(await text(), /@MultiAb:subclass=IgG1/);
+  await button('Undo');
   assert.equal(await text(), original);
   assert.equal(await paste('BROKEN'), false);
   await button('Undo');
-  assert.equal(await subclassLocked(), true);
+  assert.equal(await subclassLocked(), false);
   assert.equal(await paste(' ', false), false);
-  assert.equal(await subclassLocked(), true);
+  assert.equal(await subclassLocked(), false);
   assert.equal(await paste(original), true);
   assert.equal(await subclassLocked(), false);
   await button('Undo');
-  assert.equal(await subclassLocked(), true);
+  assert.equal(await subclassLocked(), false);
   await button('Redo');
   assert.equal(await subclassLocked(), false);
   assert.equal(await paste(' ', false), false);
@@ -272,6 +283,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'Undo restores the IgG1 subclass');
   assert.deepEqual(await renderedBondLines(), genericBonds);
+  await button('CH35');
+  await chooseSubclass('IgG4');
+  const pairedSubclass = (await text()).split('|');
+  assert.match(pairedSubclass[0], /@MultiAb:subclass=IgG4/);
+  assert.match(pairedSubclass[2], /@MultiAb:subclass=IgG4/);
+  await button('Clear selection');
   await insert(source, original);
   // Real ASEQ is not a mutable reference; manual comments never belong to a managed preset.
   const conflictFixture = original.replace('H(3:10)', 'H(3:10)[NOTE:Manual hinge note]') + '\nASEQ(4)=ACDE;';
@@ -283,6 +300,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await entryText('YTE', selectedFcUnit), /Verified backend EU numbering/);
   await assertDisabledPresetHint('YTE', selectedFcUnit, 'Verified backend EU numbering is required to edit a supplied ASEQ.');
   await click(preset('S228P', selectedFcUnit));
+  await button('H3');
+  const beforeHingeRemoval = await text();
+  await click('.applied-mutations [data-mutation="S228P"] button');
+  await mutationWarning(/asymmetric IgG4 hinge.*Fab-arm exchange/, 'Cancel');
+  assert.equal(await text(), beforeHingeRemoval);
   await button('Clear selection');
   const beforeSwitch = await text();
   await evaluate(`window.originalConfirm = window.confirm; window.confirm = message => { window.switchReview = message; return false; }`);
@@ -319,7 +341,30 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
   await click(preset('YTE'));
   await assertPresetChains({ YTE: [1, 3] });
-  console.log('E01 passed. Six mutation groups and all-Fc preset placement in AbML.');
+  const beforeWarnings = await text();
+  await click(preset('P329G'));
+  await mutationWarning(/LALAPG already includes P329G.*removes L234A\/L235A/, 'Cancel');
+  assert.equal(await text(), beforeWarnings);
+  await click(preset('P329G'));
+  await mutationWarning(/LALAPG already includes P329G/);
+  await assertPresetChains({ LALAPG: [], P329G: [1, 3] });
+  await button('Undo');
+  assert.equal(await text(), beforeWarnings);
+  await click(preset('LS'));
+  await mutationWarning(/YTE and LS.*half-life/, 'Cancel');
+  assert.equal(await text(), beforeWarnings);
+  await click(preset('IHH-AAA'));
+  await mutationWarning(/opposing effects.*half-life/, 'Cancel');
+  assert.equal(await text(), beforeWarnings);
+  await click(preset('RF'));
+  await click(preset('IHH-AAA'));
+  await mutationWarning(/opposing effects.*half-life/);
+  await click(preset('RF'));
+  await mutationWarning(/I253A\/H310A will remain/, 'Continue and remove CH2 I253A/H310A');
+  await assertPresetChains({ RF: [3], 'IHH-AAA-CH2': [1], 'IHH-AAA-CH3': [1] });
+  for (let i = 0; i < 3; i++) await button('Undo');
+  assert.equal(await text(), beforeWarnings);
+  console.log('E01 passed. All-Fc preset placement, warning cancellation, and RF CH2 cleanup.');
 
   // E02: drive the selected CH3's applied controls and check each history step.
   await button('Sequences');
@@ -334,7 +379,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   const state = async () => ({ abml: await text(), highlights: await highlights() });
   const applied = id => `.applied-mutations [data-mutation=${JSON.stringify(id)}]`;
-  const editApplied = async (id, action) => {
+  const editApplied = async (id, action, warning) => {
     const before = await state();
     await evaluate(`(() => {
       const control = [...document.querySelectorAll(${JSON.stringify(`${applied(id)} button`)})]
@@ -343,6 +388,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       if (control.disabled) throw new Error(${JSON.stringify(`${action} for ${id} is disabled`)} + ': ' + control.title);
       control.click();
     })()`);
+    if (warning) {
+      assert.deepEqual(await state(), before);
+      await mutationWarning(warning);
+    }
     const after = await state();
     assert.notEqual(after.abml, before.abml);
     assert.notDeepEqual(after.highlights, before.highlights);
@@ -361,19 +410,22 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const name of ['KiH', 'KiH disulfide', 'RF']) {
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(applied(name))})?.getClientRects().length)`), true, name);
   }
-  await editApplied('KiH', 'Swap');
-  await assertPresetChains({ 'KIH-knob': [3], 'KIH-hole': [1] });
+  await editApplied('KiH', 'Swap', /RF will move from the former Hole chain/);
+  await assertPresetChains({ 'KIH-knob': [3], 'KIH-hole': [1], 'KIH-S354C': [3], 'KIH-Y349C': [1], RF: [1] });
   await assertHighlights('KIH-knob', 'kih', '', 'W');
   await assertHighlights('KIH-hole', 'kih', 'SAV', '');
-  await button('CH35');
-  await editApplied('RF', 'Swap');
-  await assertPresetChains({ RF: [1] });
+  await assertHighlights('KIH-S354C', 'disulfide', '', 'C');
+  await assertHighlights('KIH-Y349C', 'disulfide', 'C', '');
   await assertHighlights('RF', 'other', 'RF', '');
   await button('CH35');
-  await editApplied('KiH disulfide', 'Remove');
-  await assertPresetChains({ 'KIH-S354C': [], 'KIH-Y349C': [3] });
-  await assertHighlights('KIH-S354C', 'disulfide', '', '');
-  await assertHighlights('KIH-Y349C', 'disulfide', '', 'C');
+  await editApplied('RF', 'Swap');
+  await assertPresetChains({ RF: [3] });
+  await assertHighlights('RF', 'other', '', 'RF');
+  await button('CH35');
+  await editApplied('KiH disulfide', 'Remove', /unpaired cysteine/);
+  await assertPresetChains({ 'KIH-S354C': [3], 'KIH-Y349C': [] });
+  await assertHighlights('KIH-S354C', 'disulfide', '', 'C');
+  await assertHighlights('KIH-Y349C', 'disulfide', '', '');
   await button('CH35');
   await editApplied('KiH', 'Remove pair');
   await assertPresetChains({ 'KIH-knob': [], 'KIH-hole': [] });
@@ -383,6 +435,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await state(), beforeAppliedEdits);
   await button('Sequences');
   console.log('E02 passed. Applied mutations, single and pair actions, Undo/Redo, and sequence highlights.');
+  const expectConfirmation = async (message, action) => {
+    await evaluate(`window.realConfirm = window.confirm; window.confirm = message => {
+      window.observedConfirm = message;
+      return message.includes(${JSON.stringify(message)});
+    }`);
+    try {
+      await action();
+      assert.ok((await evaluate('window.observedConfirm'))?.includes(message));
+    } finally {
+      await evaluate('window.confirm = window.realConfirm; delete window.realConfirm; delete window.observedConfirm');
+    }
+  };
 
   await button('Info');
   await button('VH8');
@@ -463,11 +527,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('.domain-actions > summary');
   await button('Insert within domain');
   assert.match(await text(), /VH'1.*VH'2/s);
-  await evaluate(`(() => {
+  await expectConfirmation('Change domain type and clear incompatible sequence', () => evaluate(`(() => {
     const field = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.value === 'VHH') && item.value === 'VH');
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'VL');
     field.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  })()`));
   const splitText = await text();
   assert.match(splitText, /VL'1.*VL'2/s);
   assert.doesNotMatch(splitText, /VH'[12]/);
@@ -567,11 +631,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.match(await residueTooltip('[aria-label="Chain 2"] .cs-residue-change'), label);
   };
   await button('Apply junction edit');
-  await assertJunction('SDC', 5, /Junction editA → S/, 'bond evidence unknown');
+  await assertJunction('SDC', 5, /Junction editA → S/, 'annotated bond');
   const subState = await snapshot();
   await evaluate("(() => { const field = document.querySelector('.cs-junction select'); field.value = 'insert'; field.dispatchEvent(new Event('change', {bubbles:true})); })()");
   await button('Apply junction edit');
-  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'bond evidence unknown');
+  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'annotated bond');
   const insertedState = await snapshot();
   await button('Undo');
   assert.deepEqual(await snapshot(), subState);
@@ -586,7 +650,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await text()) === insertedState.text, 'junction project reopened');
   assert.deepEqual((await snapshot()).annotations, insertedState.annotations);
   await button('CH17');
-  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'bond evidence unknown');
+  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'annotated bond');
   await button('Reset junction edit');
   assert.match(await text(), /ASEQ\(7\)=ADC;/);
   assert.doesNotMatch(await text(), /@MultiAb:junction/);
@@ -642,7 +706,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('CH116');
   await button('Modification');
   const otherDomain = `${disulfideGroup} select`;
-  assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c1d0', 'c1d1']);
+  assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c0d0', 'c1d0', 'c1d1']);
   assert.equal(await evaluate("document.querySelectorAll('.diagram [stroke-dasharray=\"1 5\"]').length"), 0);
   const chooseCl = () => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(otherDomain)});
@@ -718,7 +782,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Clear canvas');
   assert.equal(await text(), '');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
-  assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {}, provenance: project.provenance });
+  assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {}, provenance: { source: 'unknown' } });
   await button('Undo');
   assert.deepEqual(await snapshot(), project);
   await insert(source, `${project.text}-BROKEN`);
@@ -799,7 +863,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
   await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'AbML').click()");
   await button('Modification');
-  assert.equal(await subclassLocked(), true);
+  assert.equal(await subclassLocked(), false);
   assert.equal(await paste(beforeDock), true);
   assert.equal(await subclassLocked(), false);
 
@@ -973,6 +1037,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await frBonds(), 1);
   await button('VH1');
   await click('.applied-mutations [data-mutation=dsfv] button');
+  await mutationWarning(/dsFv cysteine.*unpaired cysteine/, 'Cancel');
+  assert.equal(await text(), engineered);
+  await click('.applied-mutations [data-mutation=dsfv] button');
+  await mutationWarning(/dsFv cysteine.*unpaired cysteine/);
   assert.equal(await frResidues(), 'C');
   assert.equal(await frBonds(), 0);
   await button('Undo');
@@ -1346,7 +1414,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await button(name);
     await until(() => evaluate("document.querySelector('.gallery-detail button.primary')?.disabled === false"), `${name} Gallery result`);
     await button('Open in Editor');
-    assert.equal(await subclassLocked(), true);
+    assert.equal(await subclassLocked(), isOnline);
     assert.deepEqual((await snapshot()).provenance, { source: 'gallery', ...(isOnline ? { backendAnnotation: 'whole-chain' } : {}) });
   }
   console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and online/offline Gallery.');

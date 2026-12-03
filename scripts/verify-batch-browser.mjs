@@ -8,7 +8,7 @@ import { withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
 const retiredAbml = 'VH-CH1|VG-CG';
-const csv = `编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,${retiredAbml},乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGT;",丙\r\n`;
+const csv = `编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,${retiredAbml},乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGTNGTP;",丙\r\n`;
 
 function pdfStreams(pdf) {
   const raw = pdf.toString('latin1');
@@ -88,7 +88,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Render rows');
   await click('Subclass source');
   await click('Modification');
-  assert.equal(await evaluate(`${subclassSelect}.disabled`), true);
+  assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
   assert.equal(await evaluate(`${subclassSelect}.value`), 'IgG1');
   await evaluate(`(() => {
     const field = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
@@ -178,7 +178,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.deepEqual(destinations, [...pageIds.slice(1, 4), pageIds[2]]);
   assert.match(pdfText, /\/ToUnicode/);
   const reviewPage = pdfStreams(pdf).map(([, stream]) => stream).find(stream => stream.includes('[N-SEQUON]'));
-  assert.ok(reviewPage?.includes('NGT 2-4'), 'Batch detail PDF must include the sequence review and physical chain range');
+  const reviewText = [...(reviewPage ?? '').matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)].map(([, text]) => text).join(' ');
+  assert.match(reviewText, /NGT 2-4/, 'Batch detail PDF must include the sequence review and physical chain range');
+  assert.doesNotMatch(reviewText, /NGT 5-7/, 'Proline at sequon +3 excludes the second candidate');
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
 

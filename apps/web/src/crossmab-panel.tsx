@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { describeCrossMabBond } from '@multiab/core';
-import type { CrossMabBoundaryOptions, CrossMabDetails } from '@multiab/core';
+import { assembleChains, describeCrossMabBond, fabCrossoverTopology, reviewAntibodyEngineering } from '@multiab/core';
+import type { AbmlMolecule, CrossMabBoundaryOptions, CrossMabDetails, DomainAnnotationBinding, StructureAnnotations } from '@multiab/core';
 import { Panel } from './ui';
 
 function CrossMabExchange({ details, disabled, onExchange }: {
@@ -15,21 +15,36 @@ function CrossMabExchange({ details, disabled, onExchange }: {
   </button>;
 }
 
-export function CrossMabArmList({ arms, disabled, onExchange }: {
+export function CrossMabArmList({ molecule, annotations, bindings, arms, disabled, onExchange }: {
+  molecule: AbmlMolecule;
+  annotations: StructureAnnotations | undefined;
+  bindings: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
   arms: readonly CrossMabDetails[];
   disabled: boolean;
   onExchange: (details: CrossMabDetails) => void;
 }): ReactElement {
-  if (!arms.length) return <p className="hint">No Fab arms with recognized boundaries.</p>;
-  return <ul className="fc-arm-list">{arms.map(details => <li key={`${details.arm.ch1}:${details.arm.cl}`}>
-    <span>Chains {details.ch1.chain + 1} and {details.cl.chain + 1} · {details.crossed ? 'CrossMab' : 'Conventional Fab'}</span>
-    {details.canExchange ? <CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
-      : <small className="hint">Exchange unavailable for these boundaries.</small>}
-  </li>)}</ul>;
+  const topology = fabCrossoverTopology(molecule);
+  const unannotated = topology.filter(({ ch1, kind }) => kind !== 'Conventional Fab' && !arms.some(({ arm }) => arm.ch1 === ch1.domain.id));
+  const warnings = reviewAntibodyEngineering(molecule, annotations, assembleChains(molecule, bindings))
+    .filter(({ code }) => code.startsWith('CROSSMAB-'));
+  if (!arms.length && !unannotated.length) return <p className="hint">No Fab arms with recognized boundaries.</p>;
+  return <>
+    {warnings.map(({ code, message }) => <p key={code} className="cs-warning" role="status">{message}</p>)}
+    <ul className="fc-arm-list">{arms.map(details => <li key={`${details.arm.ch1}:${details.arm.cl}`}>
+      <span>Chains {details.ch1.chain + 1} and {details.cl.chain + 1} · {topology.find(({ ch1 }) => ch1.domain.id === details.arm.ch1)?.kind
+        ?? (details.crossed ? 'CrossMab CH1–CL' : 'Conventional Fab')}</span>
+      {details.canExchange ? <CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
+        : <small className="hint">Exchange unavailable for these boundaries.</small>}
+    </li>)}{unannotated.map(({ ch1, cl, kind }) => <li key={`${ch1.domain.id}:${cl.domain.id}`}>
+      <span>Chains {ch1.chain + 1} and {cl.chain + 1} · {kind}</span>
+      <small className="hint">No curated boundary annotation.</small>
+    </li>)}</ul>
+  </>;
 }
 
-export function CrossMabPanel({ details, onExchange, onAnnotate, showExchange = true }: {
+export function CrossMabPanel({ details, suggestedUpper, onExchange, onAnnotate, showExchange = true }: {
   details: CrossMabDetails | undefined;
+  suggestedUpper?: string | undefined;
   onExchange: (details: CrossMabDetails) => void;
   onAnnotate: (upper: string | null, source: string, options: CrossMabBoundaryOptions) => boolean;
   showExchange?: boolean;
@@ -47,23 +62,25 @@ export function CrossMabPanel({ details, onExchange, onAnnotate, showExchange = 
     </dl> : <p className="hint">Upper-hinge transfer and residue-level disulfide are unknown.</p>}
     {showExchange && details && <CrossMabExchange details={details} onExchange={onExchange}/>}
     <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open}>{arm ? 'Edit annotation' : 'Record boundary and bond'}</button>
-    {open && <BoundaryForm details={details} save={(upper, source, options) => {
+    {open && <BoundaryForm details={details} suggestedUpper={suggestedUpper} save={(upper, source, options) => {
       if (onAnnotate(upper, source, options)) setOpen(false);
     }} />}
   </Panel>;
 }
 
-function BoundaryForm({ details, save }: {
+function BoundaryForm({ details, suggestedUpper, save }: {
   details: CrossMabDetails | undefined;
+  suggestedUpper?: string | undefined;
   save: (upper: string | null, source: string, options: CrossMabBoundaryOptions) => void;
 }) {
   const arm = details?.arm;
-  const [transfer, setTransfer] = useState(arm?.upper ? 'fragment' : arm?.upper === '' ? 'none' : 'unknown');
-  const [upper, setUpper] = useState(arm?.upper ?? '');
+  const initialUpper = arm?.upper ?? suggestedUpper;
+  const [transfer, setTransfer] = useState(initialUpper ? 'fragment' : initialUpper === '' ? 'none' : 'unknown');
+  const [upper, setUpper] = useState(initialUpper ?? '');
   const [source, setSource] = useState(arm?.source ?? '');
   const [bond, setBond] = useState(arm?.bond === 'annotated' || false);
-  const [ch1, setCh1] = useState(arm?.endpoints?.ch1.toString() ?? (bond ? arm?.ch1Sequence.length.toString() ?? '' : ''));
-  const [cl, setCl] = useState(arm?.endpoints?.cl.toString() ?? (bond ? arm?.clSequence.length.toString() ?? '' : ''));
+  const [ch1, setCh1] = useState(arm?.endpoints?.ch1.toString() ?? '');
+  const [cl, setCl] = useState(arm?.endpoints?.cl.toString() ?? '');
   return <form className="crossmab-details" onSubmit={event => {
     event.preventDefault();
     const fragment = transfer === 'fragment' ? upper.trim().toUpperCase() : transfer === 'none' ? '' : null;
@@ -75,8 +92,8 @@ function BoundaryForm({ details, save }: {
     {transfer === 'fragment' && <label className="field stacked">Upper-hinge sequence<input value={upper} onChange={event => setUpper(event.currentTarget.value)} required maxLength={2500}/></label>}
     <label className="field stacked">Source<input value={source} onChange={event => setSource(event.currentTarget.value)} required maxLength={500}/></label>
     <label><input type="checkbox" checked={bond} onChange={event => setBond(event.currentTarget.checked)}/> Source annotates a Fab disulfide</label>
-    <label className="field stacked">CH1 cysteine position in final ASEQ<input type="number" min={1} max={2500} value={ch1} onChange={event => setCh1(event.currentTarget.value)} required={bond || !!cl}/></label>
-    <label className="field stacked">CL cysteine position in ASEQ<input type="number" min={1} max={2500} value={cl} onChange={event => setCl(event.currentTarget.value)} required={bond || !!ch1}/></label>
+    <label className="field stacked">CH1 cysteine position in final ASEQ<input type="number" min={1} max={2500} value={ch1} onChange={event => setCh1(event.currentTarget.value)} required={!!cl} placeholder="Detect automatically"/></label>
+    <label className="field stacked">CL cysteine position in ASEQ<input type="number" min={1} max={2500} value={cl} onChange={event => setCl(event.currentTarget.value)} required={!!ch1} placeholder="Detect automatically"/></label>
     <button type="submit">Save annotation</button>
   </form>;
 }

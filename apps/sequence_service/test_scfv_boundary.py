@@ -6,6 +6,16 @@ from .scfv_boundary import is_terminal_kappa_linker
 
 
 class TerminalKappaLinkerTests(unittest.TestCase):
+    def test_terminal_linker_recognizes_igkj3_igkj5_and_dsfv_cys(self) -> None:
+        vh, linker = 'ACDEFGHIKLMN', 'GGGGS' * 3
+        start = len(vh + linker)
+        for fr4 in ('FGPGTKVDIK', 'FGQGTRLEIK', 'FGCGTKVEIK'):
+            end = start + len(fr4)
+            hits = [Hit('VH', 0, len(vh), 80, 1e-30, 'human_H', .99),
+                    Hit('VL', start, end, 80, 1e-30, 'human_K', .99)]
+            result, = annotate(read_chains(f'>test\n{vh}{linker}{fr4}R', 'fasta'), [hits])
+            self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'L', 'VL', 'L'])
+
     def test_scanner_output_preserves_an_explicit_terminal_linker(self) -> None:
         vh, tether, vl = 'ACDEFGHIKLMN', 'GGGGSGGGGSGGGGS', 'LQYDEFPLTFGAGTKLELK'
         end = len(vh + tether + vl)

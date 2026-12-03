@@ -36,6 +36,11 @@
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
 - 什么结果算通过：八个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的 AbML 和二硫键图，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。经典位点规则支持的键以实线显示，推断键以虚线显示。缺失预期半胱氨酸时提示复核。CVL006 可预览公开拓扑。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
 
+## 对称 IgG 序列导入
+
+- 入口：**Editor → Start from sequences**，输入常规 IgG 的一条重链和一条轻链，注释后可在预览中选择 **Assemble symmetric IgG (×2 copies)**。只有选择此操作才会发送四条独立命名的序列记录；载入前不改动画布。
+- 验证命令：`symmetric-igg-import`、`sequence-test`、`test`。浏览器核对半抗体提示、末尾 `*` 的处理、四条记录、载入及撤销；后端测试核对铰链边界和配对证据。
+
 ## Editor 逐链序列与下载
 
 - 入口：**Editor → Sequences → All chains / Unique**。两种视图都按 N→C 展开结构域；未拆分的域可用 **Edit** 保存 ASEQ，也可新增或确认删除域。All chains 只修改当前物理链，Unique 同步修改同组且域边界一致的链。悬停 Unique 卡片会在画布和 Chains 列表同时高亮组内物理链。重链可选 IgG1、IgG1 REM（IGHG1*03）或 IgG4，VL 和 CL 可分别设置 κ/λ。
@@ -47,7 +52,7 @@
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。只有直接粘贴完整有效 AbML 可手动切换。载入全链注释或应用 `H`、`CH2`、`CH3` 单域比对结果后锁定下拉；现有 Fc 预设独立按亚型和坐标证据判断。DD–KK 和 ART-Ig 电荷对修改两条 CH3 的序列，`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。未绑定后端注释的项目可手动切换。选中唯一配对的 Fc 时，两条链同步切换。载入全链注释或应用 `H`、`CH2`、`CH3` 单域比对结果后锁定下拉；现有 Fc 预设独立按亚型和坐标证据判断。DD–KK 和 ART-Ig 电荷对修改两条 CH3 的序列，`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
 - 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、SVG 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
 
@@ -59,7 +64,7 @@
 ## 后端 EU、Kabat 和 IMGT 编号
 
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
-- CH3 在验证的 EU 445 锚点之后补编 EU 446/447；物理链末端缺少 K447 时可识别为 `K447del` 并 Revert 补回赖氨酸，融合链内部的 CH3 不自动标记缺失。
+- CH3 在验证的 EU 445 锚点之后补编 EU 446/447。定位到 CH3 域末端后即可识别 `K447del`，并通过 Revert 补回赖氨酸。融合链中的编辑保留下游连接肽和结构域的序列。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、项目 SVG 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
@@ -76,7 +81,7 @@
 
 ## 可变域与恒定域交界编辑
 
-- 入口：选中接壤的 VH/VL 或 CH1/CL，在 **Editor → Modification → Others** 操作。选择替换恒定域首残基，或在它之前插入一个残基。可重置，也可撤销。两种操作均保持结构域数量。
+- 入口：选中接壤的 VH/VL 或 CH1/CL，在 **Editor → Modification → Others** 操作。可在恒定域开头插入、替换或删除一个或两个残基。交界编辑保持结构域数量，支持重置和撤销。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`。浏览器脚本 `scripts/verify-editor-browser.mjs` 覆盖带来源注释的交叉臂、残基坐标和 SVG 重开。
 - 导入：识别服务需要可变域和恒定域两侧的参考证据才会给出 S 插入或替换的观察记录。可唯一定位的 CrossMab `VL–CH1` 接缝 S 作为一个独立 `L` 域输出，CH1 的接缝记录只描述该观察，不再改写序列。匹配局部证据的 κ scFv 游离 C 端 R 同样可作为单残基 `L`。
 
@@ -90,6 +95,7 @@
 普通 IgG1/IgG4 的轻重链连接、重链间键数、CrossMab 交换边界及 RF/VH3 的解读，见[抗体工程问答](antibody-engineering-qa.md)。拟实施的改动和验收顺序见[IgG1 / IgG4 专项开发计划](igg1-igg4-engineering-plan.md)。
 
 - 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、CL 或上铰链。检查器可交换选中臂或录入带来源的边界。**Export SVG** 保存带版本的项目注释，将该 SVG 拖入画布可重开。
-- 验证命令：`crossmab-reference`、`sequence-test`。配置启用 HMMER 的 `MULTIAB_CROSSMAB_URL` 后运行 `node scripts/verify-sequence-boundaries.mjs` 核对真实服务输出。浏览器另运行 `node scripts/verify-crossmab-browser.mjs`，并配置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
+- 验证命令：`crossmab-reference`、`test`、`sequence-test`。配置启用 HMMER 的 `MULTIAB_CROSSMAB_URL` 后运行 `node scripts/verify-sequence-boundaries.mjs` 核对真实服务输出。浏览器另运行 `node scripts/verify-crossmab-browser.mjs`，并配置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
+- **Editor → Modification**：支持同一链上不同结构域的二硫键、编辑 H–H 键数、在 CH1/CL 端进行 1–2 aa 肘部编辑并保留仍匹配的残基级连接。导入的 dsFv 可选恢复残基；切换模板 κ/λ 时保留已托管的 Kabat 100 编辑。CrossMab 审核会提示对称交换、缺少互补 Fc 设计以及 IgG1 未转移上铰链的风险。
 - 什么结果算通过：更名、重排或变更远端残基后，局部证据和链序列仍可逐一核对。Faricimab Ang‑2 短链的 S110 与上铰链 209–213、Cibisatamab 的同类边界均可独立定位。交换仅作用于选中臂，撤销与 SVG 重开恢复边界和键，批量缩略图及 PDF 沿用域级键线。上铰链和二硫键分别判断；配对或局部证据不唯一时报告待复核。
 - 证据：`.engine/evidence/crossmab-reference-*.json` 和浏览器命令输出。模型及分阶段验收见 [CrossMab 开发计划](crossmab-domain-plan.md)。

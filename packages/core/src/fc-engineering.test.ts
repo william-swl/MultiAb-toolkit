@@ -96,6 +96,19 @@ test('aligns asymmetric roles to existing KiH and preserves partial placements',
   }
 });
 
+test('KiH preserves an explicitly reversed disulfide orientation and does not move knob-side RF', () => {
+  const address = { chain: 0, index: 2 };
+  let applied = toggle(toggle(toggle(typed(pair), 'KiH'), 'KiH disulfide'), 'RF');
+  for (const id of ['KiH disulfide', 'RF']) {
+    applied = swapDomainFcMutation(applied, address, active(applied, 0, 2, id)!);
+  }
+  const swapped = swapDomainFcMutation(applied, address, active(applied, 0, 2, 'KiH')!);
+  expect(active(swapped, 0, 2, 'KiH')).toMatchObject({ local: 'KIH-hole', partner: 'KIH-knob' });
+  expect(active(swapped, 0, 2, 'KiH disulfide')).toMatchObject({ local: 'KIH-S354C', partner: 'KIH-Y349C' });
+  expect(active(swapped, 0, 2, 'RF')?.local).toBe('RF');
+  expect(summarizeAbml(swapped).disulfideCount).toBe(1);
+});
+
 test.each(['KiH', 'KiH disulfide', 'Charge pair (DD–KK)', 'Charge pair (ART-Ig)', 'RF'])('swaps, removes one, and removes both roles for %s', id => {
   const original = typed(pair);
   const address = { chain: 0, index: 2 };
@@ -210,7 +223,7 @@ test('offers both completion and reversion for a partially imported Fc pair', as
   expect(removeDomainFcMutation(original, address, list[0]!, 'pair', maps)).toEqual(plan.revertMolecule);
 });
 
-test('preserves verified imported subsets when completing LALAPG and reverts only requested imported sites', async () => {
+test('preserves imported subsets during LALAPG completion and requires review when switching to P329G alone', async () => {
   const existing = 'CH2*(1)[MOD:NOFCGR,NOTE:LALA; @MultiAb:flag]';
   const imported = await importedFixture(existing, [[1, 'CH2', 'IgG1', { 234: 'A', 235: 'A', 297: 'Q' }]]);
   const completed = planFcMutationAction(imported.original, 'LALAPG', undefined, imported.maps).molecule!;
@@ -221,10 +234,15 @@ test('preserves verified imported subsets when completing LALAPG and reverts onl
 
   const allImported = await importedFixture('CH2*(1)[MOD:NOFCGR,NOTE:LALAPG; @MultiAb:flag]',
     [[1, 'CH2', 'IgG1', { 234: 'A', 235: 'A', 297: 'Q', 329: 'G' }]]);
-  const result = planFcMutationAction(allImported.original, 'P329G', undefined, allImported.maps);
-  expect(result).toMatchObject({ state: 'all', imported: true });
-  expect(result.molecule?.sequences[0]?.value).toBe(imported.original.sequences[0]?.value);
-  expect(serializeAbml(result.molecule!)).not.toMatch(/LALAPG|NOFCGR/);
+  const address = { chain: 0, index: 0 };
+  expect(listDomainFcMutations(allImported.original, address, allImported.maps).map(item => item.entry.id)).toEqual(['LALAPG', 'N297Q']);
+  for (const fixture of [allImported, verified]) {
+    const result = planFcMutationAction(fixture.original, 'P329G', address, fixture.maps);
+    expect(result).toMatchObject({ state: 'none', warnings: [expect.stringMatching(/LALAPG.*removes L234A\/L235A/)] });
+    const sequence = result.molecule!.sequences[0]!.value;
+    expect([sequence.slice(2, 4), sequence[65], sequence[97]]).toEqual(['LL', 'Q', 'G']);
+    expect(serializeAbml(result.molecule!)).not.toMatch(/LALAPG|NOTE:LALA;/);
+  }
 });
 
 test('aligns KiH disulfides on imported knob/hole sides and swaps imported roles with one map per domain', async () => {
@@ -246,8 +264,12 @@ test('aligns KiH disulfides on imported knob/hole sides and swaps imported roles
     const result = swapDomainFcMutation(disulfides.original, address, mutation, disulfides.maps);
     const indexes = id === 'KiH' ? [24, 26, 65] : [7, 12];
     expect(result.sequences.map(seq => indexes.map(i => seq.value[i]))).toEqual(disulfides.original.sequences.toReversed().map(seq => indexes.map(i => seq.value[i])));
-    const kept = id === 'KiH' ? [7, 12] : [24, 26, 65];
-    expect(result.sequences.map(seq => kept.map(i => seq.value[i]))).toEqual(disulfides.original.sequences.map(seq => kept.map(i => seq.value[i])));
+    if (id === 'KiH') {
+      expect(result.sequences.map(seq => seq.value)).toEqual(disulfides.original.sequences.toReversed().map(seq => seq.value));
+    } else {
+      expect(result.sequences.map(seq => [24, 26, 65].map(i => seq.value[i])))
+        .toEqual(disulfides.original.sequences.map(seq => [24, 26, 65].map(i => seq.value[i])));
+    }
   }
 });
 
@@ -354,6 +376,63 @@ test('KiH disulfide apply declares one bond even if the Fc pair is linked only a
   expect(summarizeAbml(applied).disulfideCount).toBe(1);
   expect(renderAbmlSvg(applied)).toContain('data-disulfide="declared"');
   expect(renderAbmlSvg(applied)).not.toContain('S–S?');
+});
+
+test('removes the owned KiH bond after sequential renumbering', () => {
+  const applied = toggle(typed('CH3(8:4)|CH3(4:8)'), 'KiH disulfide');
+  const reopened = molecule(serializeAbml(applied, { numbering: 'sequential' }));
+  expect(summarizeAbml(reopened).disulfideCount).toBe(1);
+  expect(summarizeAbml(toggle(reopened, 'KiH disulfide')).disulfideCount).toBe(0);
+});
+
+test.each([1, 2])('managed KiH disulfide preserves %s existing CH3 bond(s) after project round-trip and removal', count => {
+  const original = typed(`CH3(1:2){${count}}|CH3(2:1){${count}}`);
+  const applied = molecule(serializeAbml(toggle(original, 'KiH disulfide')));
+  expect(summarizeAbml(applied).disulfideCount).toBe(count);
+  const address = { chain: 0, index: 0 };
+  const mutation = active(applied, 0, 0, 'KiH disulfide')!;
+  expect(mutation.removeWarning).toMatch(/unpaired cysteine/);
+  for (const mode of ['single', 'pair'] as const) {
+    const removed = removeDomainFcMutation(applied, address, mutation, mode);
+    expect(summarizeAbml(removed).disulfideCount).toBe(count);
+  }
+});
+
+test('preserves a residue-resolved imported CH3 bond assigned to other cysteines', async () => {
+  const { original, maps } = await importedFixture('CH3(1:2){1}|CH3(2:1){1}', [
+    [1, 'CH3', 'IgG1', { 354: 'C' }], [2, 'CH3', 'IgG1', { 349: 'C' }],
+  ]);
+  const endpoint = (id: number) => {
+    const sequence = original.sequences[id - 1]!.value;
+    const position = sequence.lastIndexOf('C') + 1;
+    return { domainId: id, position, sequence, chain: String(id), chainPosition: position };
+  };
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [
+    { left: endpoint(1), right: endpoint(2), evidence: 'annotated', source: 'provided' },
+  ] };
+  const removed = planFcMutationAction(original, 'KiH disulfide', undefined, maps, annotations).molecule!;
+  expect(removed.sequences.map(seq => seq.value)).toEqual(Array(2).fill(HEAVY_REFERENCES.IgG1.CH3.sequence));
+  expect(summarizeAbml(removed).disulfideCount).toBe(1);
+});
+
+test('warns about FcRn combinations and offers RF with residual CH2 edits removed', () => {
+  const original = typed(pair);
+  const yte = toggle(original, 'YTE');
+  const ls = toggle(original, 'LS');
+  const ihh = toggle(original, 'IHH-AAA');
+  expect(planFcMutationAction(yte, 'LS').warnings).toHaveLength(2);
+  expect(planFcMutationAction(ls, 'YTE').warnings?.[0]).toMatch(/YTE and LS/);
+  for (const [m, id] of [[yte, 'IHH-AAA'], [ls, 'IHH-AAA'], [ihh, 'YTE'], [ihh, 'LS']] as const) {
+    expect(planFcMutationAction(m, id).warnings).toEqual([1, 2].map(chain => expect.stringMatching(new RegExp(`Chain ${chain}:.*opposing effects`))));
+  }
+  const rf = planFcMutationAction(ihh, 'RF');
+  expect(rf.warnings?.[0]).toMatch(/I253A\/H310A will remain/);
+  expect(active(rf.molecule!, 0, 1, 'IHH-AAA')?.local).toBe('IHH-AAA-CH2');
+  expect(active(rf.withoutIhhCh2!, 0, 1, 'IHH-AAA')?.local).toBeUndefined();
+  expect(active(rf.withoutIhhCh2!, 1, 1, 'IHH-AAA')?.local).toBe('IHH-AAA-CH2');
+  expect(active(rf.withoutIhhCh2!, 0, 2, 'RF')?.local).toBe('RF');
+  const s228p = toggle(typed(pair, 'IgG4'), 'S228P');
+  expect(active(s228p, 0, 0, 'S228P')?.removeWarning).toMatch(/Fab-arm exchange/);
 });
 
 test.each([1, 2])('KiH imported single- or both-side Revert decrements %s declared bond(s), while Swap keeps the count', async count => {

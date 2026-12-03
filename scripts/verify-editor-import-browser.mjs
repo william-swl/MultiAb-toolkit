@@ -84,6 +84,35 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await request('Page.navigate', { url: base.href });
   await until(() => evaluate(`Boolean(document.querySelector('[aria-label="AbML source"]'))`), 'editor ready');
   const original = await source();
+  if (process.argv.includes('--symmetric-igg-only')) {
+    const half = 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)';
+    const full = 'VH(1:6)-CH1(2:7)-H(3:10){2}-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)|VH(8:13)-CH1(9:14)-H(10:3){2}-CH2(11)-CH3(12)|VL(13:8)-CL(14:9)';
+    await evaluate(`(() => {
+      window.iggCalls = [];
+      window.fetch = async (_url, { body }) => {
+        const { text } = JSON.parse(body);
+        window.iggCalls.push(text);
+        const abml = (text.match(/^>/gm).length === 4 ? ${quote(full)} : ${quote(half)});
+        return Response.json({ molecules: [{ id: 'IgG fixture', abml, pending: [], specificity_note: '' }] });
+      };
+    })()`);
+    await button('Start from sequences');
+    await upload('>HC\nACDE*\n>LC\nFGHI*');
+    await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'two FASTA records');
+    await button('Annotate sequences');
+    await until(() => evaluate("document.querySelector('.sequence-result')?.textContent.includes('half-antibody')"), 'half-antibody warning');
+    assert.equal(await source(), original);
+    await button('Assemble symmetric IgG (×2 copies)');
+    await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 4"), 'explicit four-chain confirmation');
+    assert.deepEqual(await evaluate('window.iggCalls'), ['>HC\nACDE\n>LC\nFGHI', '>HC\nACDE\n>LC\nFGHI\n>HC (copy 2)\nACDE\n>LC (copy 2)\nFGHI']);
+    assert.equal(await source(), original);
+    await button('Load into Editor');
+    assert.equal(await source(), full);
+    await button('Undo');
+    assert.equal(await source(), original);
+    console.log('Symmetric IgG import verified: half-antibody warning, four explicit chain copies, FASTA normalization, and undo.');
+    return;
+  }
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification', 'Legend']);
   await evaluate(`(() => {
@@ -212,6 +241,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         assert.equal(await source(), annotated);
 
         await clickPreset('RF', 'Apply all');
+        const confirmation = 'dialog[open]:has(h2)';
+        assert.match(await evaluate(`document.querySelector(${quote(confirmation)})?.textContent ?? ''`),
+          /RF replaces IHH-AAA H435A with H435R/);
+        assert.deepEqual(await aseq(), baseline, 'RF leaves the imported sequence intact pending confirmation');
+        await button('Continue');
         assert.notDeepEqual(await aseq(), baseline);
         await clickPreset('RF', 'Remove');
         assert.deepEqual(await aseq(), baseline, 'Removing RF restores the imported H435A');
@@ -248,6 +282,24 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await button('Undo');
         assert.equal(await source(), annotated);
         console.log('Faricimab Fc acceptance passed: imported KiH bond, IHH-AAA, RF overwrite/restoration and K447del apply/reimport/revert.');
+      }
+      if (name === 'Pumitamig' || name === 'Ivonescimab') {
+        const restoring = name === 'Pumitamig';
+        const aseq = async () => (await source()).match(/^ASEQ\(.+$/gm);
+        const baseline = await aseq();
+        const ch3s = [...annotated.split('\n')[0].matchAll(/CH3\*?\((\d+)/g)].map((match) => match[1]);
+        assert.equal(ch3s.length, 2);
+        const expected = baseline.map((line) => ch3s.some((id) => line.startsWith(`ASEQ(${id})=`))
+          ? line.replace(restoring ? /G;$/ : /GK;$/, restoring ? 'GK;' : 'G;') : line);
+        assert.equal(expected.filter((line, index) => line !== baseline[index]).length, 2);
+        await button('Modification');
+        assert.equal(await evaluate(`document.querySelector('[aria-label="K447del on all Fc"]')?.textContent.trim()`),
+          restoring ? 'Revert' : 'Apply all');
+        await button('K447del on all Fc');
+        assert.deepEqual(await aseq(), expected, `${name}: only the two internal CH3 ASEQs change`);
+        await button('Undo');
+        assert.equal(await source(), annotated);
+        console.log(`${name} K447del acceptance passed: both internal CH3 tails, downstream ASEQ and Undo.`);
       }
       if (name === 'Bimekizumab') {
         const records = galleryRequest.text.split('\n');

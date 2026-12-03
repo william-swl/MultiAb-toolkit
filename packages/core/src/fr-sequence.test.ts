@@ -11,7 +11,7 @@ import type { StructureAnnotations } from './crossmab.js';
 import { bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendVariableNumbering, DomainAnnotation } from './domain-annotations.js';
 import { reviewDsFv } from './dsfv-review.js';
-import { applyFrPreset, findFvUnits, frPresetStatus, projectFrSequence, removeFrPreset } from './fr-sequence.js';
+import { applyFrPreset, changeFrLightType, findFvUnits, frPresetStatus, projectFrSequence, removeFrPreset } from './fr-sequence.js';
 import type { FrEditResult } from './fr-sequence.js';
 import { FRAMEWORK_REFERENCES } from './sequence-references.js';
 
@@ -51,7 +51,7 @@ test.each(fixtures)('projects only the selected framework Fv and commits one dec
   expect(chains.flatMap(chain => chain.segments.flatMap(segment => segment.changes))).toHaveLength(2);
   const projected = reviewDsFv(chains);
   expect(projected).toHaveLength(1);
-  expect(projected[0]?.message).toContain('Both specified cysteines are present. Connectivity is unconfirmed.');
+  expect(projected[0]?.message).toContain('Both specified cysteines are present. A VH–VL disulfide is declared in AbML.');
   expect(serializeAbml(base)).not.toContain('@MultiAb:frEdit:');
   const opened = molecule(serializeAbml(applied.molecule));
   const removed = good(removeFrPreset(opened, applied.annotations, unit));
@@ -160,11 +160,11 @@ test('recognizes imported cysteines and reverts only the intended domains to sel
   const [unit] = findFvUnits(base);
   expect(frPresetStatus(base, unit!, bindings).status).toBe('imported');
   expect(assembleChains(base, bindings)[1]?.segments[0]?.changes).toEqual([
-    expect.objectContaining({ kabat: 100, origin: 'observed', from: 'G', to: 'C' }),
+    expect.objectContaining({ kabat: 100, origin: 'observed', from: '', to: 'C' }),
   ]);
-  const singleRevert = good(removeFrPreset(base, undefined, unit!, bindings, 2));
-  expect(singleRevert.molecule.sequences.map(record => record.value)).toEqual(['AC', 'AG']);
-  const pairRevert = good(removeFrPreset(base, undefined, unit!, bindings));
+  const singleRevert = good(removeFrPreset(base, undefined, unit!, bindings, 2, { 2: 'T' }));
+  expect(singleRevert.molecule.sequences.map(record => record.value)).toEqual(['AC', 'AT']);
+  const pairRevert = good(removeFrPreset(base, undefined, unit!, bindings, undefined, { 1: 'G', 2: 'G' }));
   expect(pairRevert.molecule.sequences.map(record => record.value)).toEqual(['AG', 'AG']);
   expect(pairRevert.annotations).toBeUndefined();
 });
@@ -188,7 +188,7 @@ test.each([undefined, 2])('reverting imported FR cysteines clears their declared
     left: { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 },
     right: { domainId: 2, position: 2, sequence: 'AC', chain: 'B', chainPosition: 2 }, evidence: 'canonical', source: 'fixture',
   }] };
-  const removed = good(removeFrPreset(base, annotations, unit!, bindings, target));
+  const removed = good(removeFrPreset(base, annotations, unit!, bindings, target, { 1: 'G', 2: 'G' }));
   expect(removed.annotations).toBeUndefined();
   expect(summarizeAbml(removed.molecule).disulfideCount).toBe(0);
   expect(removed.molecule.chains[0]?.domains[0]?.partners).toEqual([2]);
@@ -239,9 +239,9 @@ test('recognizes imported C even when the VL revert reference is unspecified', a
   const base = molecule(`${single}\nASEQ(1)=AC;\nASEQ(2)=AC;`);
   const [unit] = findFvUnits(base);
   const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
-  expect(frPresetStatus(base, unit!, bindings)).toMatchObject({ status: 'imported', reason: expect.stringContaining('Select kappa or lambda') });
-  expect(removeFrPreset(base, undefined, unit!, bindings)).toMatchObject({ ok: false, reason: expect.stringContaining('Select kappa or lambda') });
-  expect(good(removeFrPreset(base, undefined, unit!, bindings, 1)).molecule.sequences.map(record => record.value)).toEqual(['AG', 'AC']);
+  expect(frPresetStatus(base, unit!, bindings)).toMatchObject({ status: 'imported' });
+  expect(removeFrPreset(base, undefined, unit!, bindings)).toMatchObject({ ok: false, reason: expect.stringContaining('Choose a restoration residue') });
+  expect(good(removeFrPreset(base, undefined, unit!, bindings, 1, { 1: 'G' })).molecule.sequences.map(record => record.value)).toEqual(['AG', 'AC']);
 });
 
 test('removes a stale framework edit without changing the newer light reference', () => {
@@ -253,4 +253,20 @@ test('removes a stale framework edit without changing the newer light reference'
   const removed = good(removeFrPreset(switched, applied.annotations, unit!));
   expect(serializeAbml(removed.molecule)).toBe(`${single}[NOTE:@MultiAb:lightType=lambda]`);
   expect(removed.annotations).toBeUndefined();
+});
+
+
+test('remaps the active VL framework edit when switching kappa and lambda', () => {
+  const base = molecule(single);
+  const [unit] = findFvUnits(base);
+  const applied = good(applyFrPreset(base, undefined, unit!));
+  for (const light of ['lambda', 'kappa'] as const) {
+    const chain = applied.molecule.chains[1]!;
+    const domain = changeFrLightType(chain.domains[0]!, light);
+    const switched = { ...applied.molecule, chains: [applied.molecule.chains[0]!, { ...chain, domains: [domain] }] };
+    const vl = assembleChains(switched)[1]!.segments[0]!;
+    expect(vl.changes).toMatchObject([{ kabat: 100, from: light === 'lambda' ? 'G' : 'Q', to: 'C' }]);
+    expect(vl.sequence).not.toBeNull();
+    expect(summarizeAbml(switched).disulfideCount).toBe(1);
+  }
 });

@@ -174,11 +174,15 @@ function ResidueTooltip({ hover, segment, projection }: { hover: Hover; segment:
 }
 
 const linkerUnit = 'GGGGS';
-const maxLinkerRepeats = 500;
+const maxLinkerRepeats = 50;
 const structureWarning = 'These chains have different domain boundaries or types. Switch to All chains to edit them individually.';
 
 function validatedSequence(raw: string): { sequence: string; length: number; issue: string } {
   const residues = raw.replace(/\s/g, '');
+  if (/X/i.test(residues)) return { sequence: '', length: residues.length, issue: 'X marks an unknown residue. Replace each X before saving this sequence.' };
+  if (residues && !/^[ACDEFGHIKLMNPQRSTVWY]+$/i.test(residues)) {
+    return { sequence: '', length: residues.length, issue: 'Use only the 20 standard amino acids.' };
+  }
   try { return { sequence: normalizeDomainAseq(residues), length: residues.length, issue: '' }; }
   catch (error) { return { sequence: '', length: residues.length, issue: error instanceof Error ? error.message : 'Invalid amino acid sequence.' }; }
 }
@@ -292,19 +296,21 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
     const warnings = new Map<string, string>();
-    function compare(v: Segment | undefined, c: Segment | undefined, clChain: number, vlChain: number): void {
+    function compare(v: Segment | undefined, c: Segment | undefined, clChain: number, vlChain: number, crossed = false): void {
       if (v?.domain.type !== 'VL' || c?.domain.type !== 'CL' || v.domain.split !== undefined || c.domain.split !== undefined) return;
       const vl = getDomainLightType(v.domain);
       const cl = getDomainLightType(c.domain);
       if (vl && cl && vl !== cl) warnings.set(`${clChain}:${c.domainIndex}`,
-        `Light type mismatch: ${domainName(v)} on chain ${vlChain + 1} is ${vl}, while ${domainName(c)} on chain ${clChain + 1} is ${cl}.`);
+        `${crossed ? 'Light chain design note' : 'Light type mismatch'}: ${domainName(v)} on chain ${vlChain + 1} is ${vl}, while ${domainName(c)} on chain ${clChain + 1} is ${cl}.`);
     }
     for (const chain of chains) for (const c of chain.segments) compare(chain.segments[c.domainIndex - 1], c, chain.chainIndex, chain.chainIndex);
     const crossed = crossMabDetails(molecule, annotations).filter(arm => arm.crossed);
     for (const { ch1, cl } of crossed) {
       if (crossed.filter(arm => arm.ch1.domain.id === ch1.domain.id || arm.cl.domain.id === cl.domain.id).length !== 1) continue;
       if (molecule.chains[cl.chain]?.domains[cl.index - 1]?.type !== 'VH') continue;
-      compare(chains[ch1.chain]?.segments[ch1.index - 1], chains[cl.chain]?.segments[cl.index], cl.chain, ch1.chain);
+      const prior = chains[ch1.chain]?.segments[ch1.index - 1];
+      compare(prior?.domain.type === 'L' ? chains[ch1.chain]?.segments[ch1.index - 2] : prior,
+        chains[cl.chain]?.segments[cl.index], cl.chain, ch1.chain, true);
     }
     const domainsById = new Map<number, { chain: number; segment: Segment } | null>();
     for (const chain of chains) for (const segment of chain.segments) {
@@ -328,7 +334,7 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
       if (!pairedCh1 || !pairedVl || pairedCh1.chain === chain.chainIndex || pairedVl.chain !== pairedCh1.chain
           || pairedVl.segment.domainIndex + 1 !== pairedCh1.segment.domainIndex
           || uniquePartner(pairedCh1.segment, 'CL')?.segment !== c || uniquePartner(pairedVl.segment, 'VH')?.segment !== vh) continue;
-      compare(pairedVl.segment, c, chain.chainIndex, pairedVl.chain);
+      compare(pairedVl.segment, c, chain.chainIndex, pairedVl.chain, true);
     }
     return warnings;
   }, [chains, molecule, annotations]);
@@ -507,7 +513,7 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
             {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans chain={chainIndex} segment={segment}
               projection={projections[chainIndex]![index]!} /></code></div>
               : <p className="cs-missing">Sequence unavailable: {segment.source}.</p>}
-            {notes.map((warning, i) => <p key={i} className="cs-warning">{warning}</p>)}
+            {notes.map((warning, i) => <p key={i} className={warning.startsWith('Light chain design note:') ? 'hint' : 'cs-warning'}>{warning}</p>)}
           </div>
           {(onEditSequence || onDeleteDomains) && <div className="cs-domain-actions cs-row-actions" title={reason}>
             {onEditSequence && <button type="button" disabled={blocked} title={reason} aria-expanded={rowAction?.kind === 'edit'}
@@ -522,7 +528,8 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
         </div>;
       })}
       {!aligned && members.filter(member => member !== chain).flatMap(member => member.segments.flatMap(segment =>
-        warnings(member, segment).map((note, i) => <p className="cs-warning" key={`${member.chainIndex}:${segment.domainIndex}:${i}`}>{note}</p>)))}
+        warnings(member, segment).map((note, i) => <p className={note.startsWith('Light chain design note:') ? 'hint' : 'cs-warning'}
+          key={`${member.chainIndex}:${segment.domainIndex}:${i}`}>{note}</p>)))}
     </section>;
   }
   return <section className="chain-sequence-panel" aria-label="Chain sequences" onMouseOver={onMouseOver} onMouseLeave={() => setHover(null)}

@@ -3,7 +3,7 @@ import type { DomainAddress, DomainInsertionResult } from './abml-edit.js';
 import { observedLinkerChange, projectJunction } from './junction-annotations.js';
 import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
 import { constantImgtPosition, constantReferenceCoordinateSystem, referenceConstantNumbering } from './constant-numbering.js';
-import { projectFrSequence } from './fr-sequence.js';
+import { lambdaFrameworkFor, projectFrSequence } from './fr-sequence.js';
 import { numberableDomain } from './domain-annotations.js';
 import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, subclassKey } from './sequence-metadata.js';
@@ -70,6 +70,7 @@ function reference(d: AbmlDomain, allowExample = false): SequenceReference | und
     case 'VH': case 'VHH': return FRAMEWORK_REFERENCES[d.type];
     case 'VL': case 'CL': {
       const type = getDomainLightType(d) ?? (allowExample && !hasMetadata(d, lightTypeKey) ? 'kappa' : null);
+      if (d.type === 'VL' && type === 'lambda') return lambdaFrameworkFor(d);
       return type ? (d.type === 'VL' ? FRAMEWORK_REFERENCES : LIGHT_REFERENCES)[type] : undefined;
     }
     case 'CH1': case 'H': case 'CH2': case 'CH3': {
@@ -106,7 +107,7 @@ function displayEu(segment: ChainSequenceSegment, evidence: BackendEuNumbering, 
   }
   for (const site of evidence.substitutions) observed(site.eu, site.domain_position - 1, site.reference, site.observed, site.name);
   for (const site of evidence.deletions) {
-    if (site.name === 'K447del' && terminal) observed(site.eu, segment.sequence!.length, site.reference, '', site.name);
+    if (site.name === 'K447del') observed(site.eu, segment.sequence!.length, site.reference, '', site.name);
   }
   const constantImgt = new Map<number, string>();
   const { alternate_reference: alternate } = evidence;
@@ -133,8 +134,11 @@ function displayReferenceNumbering(segment: ChainSequenceSegment, ref: SequenceR
     return maps.length ? { ...segment, variableNumbering: { maps, warnings: [] } } : segment;
   }
   if (segment.origin !== 'reference' || !ref.accession) return segment;
-  const rows = referenceConstantNumbering(ref.accession, segment.domain.type);
-  if (rows.length !== ref.sequence.length || rows.some((row, index) => row.reference !== ref.sequence[index])) return segment;
+  const referenceRows = referenceConstantNumbering(ref.accession, segment.domain.type);
+  if (referenceRows.length !== ref.sequence.length || referenceRows.some((row, index) => row.reference !== ref.sequence[index])) return segment;
+  const boundaryShift = segment.domain.type === 'CH2' ? segment.sequence.length - ref.sequence.length : 0;
+  const rows = boundaryShift === -1 ? referenceRows.slice(0, -1) : boundaryShift === 1
+    ? [...referenceRows, referenceConstantNumbering('P01857-1', 'CH2').at(-1)!] : referenceRows;
   const added = segment.changes.some(change => change.junction && change.from === '') ? 1 : 0;
   const constantImgt = new Map<number, string>();
   const residues = rows.flatMap((row, index) => {
@@ -170,6 +174,11 @@ function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotati
     ...(maps.length ? { variableNumbering: { maps, warnings: [] } } : {}) };
 }
 
+function splitVhhTemplate(domain: AbmlDomain): boolean {
+  return domain.type === 'VHH' && domain.split === 1 && domain.commentGroups.flat().some(c =>
+    c.key === 'NOTE' && c.value === '@MultiAb:splitVhhTemplate');
+}
+
 interface Site { chain: number; index: number; domain: AbmlDomain }
 /** AbML part ordinals describe the shared domain sequence; chain array order, independently,
  * describes the physical polypeptide. Only explicit fragment lengths justify slicing ASEQ. */
@@ -185,8 +194,10 @@ function suppliedSequences(m: AbmlMolecule) {
     records.set(r.id, records.has(r.id) || !/^[A-Z]+$/i.test(r.value) ? null : r.value.toUpperCase());
   }
   const assigned = new Map<string, string | null>();
+  const templates = new Set<number>();
   for (const [id, parts] of sites) {
-    const seq = records.get(id);
+    const template = !records.has(id) && !m.sequences.some(record => record.id === id) && parts.some(p => splitVhhTemplate(p.domain));
+    const seq = template ? FRAMEWORK_REFERENCES.VHH.sequence : records.get(id);
     if (seq === undefined && parts.length === 1 && parts[0]!.domain.split === undefined) continue;
     for (const p of parts) assigned.set(`${p.chain}:${p.index}`, null);
     if (!seq) continue;
@@ -196,16 +207,17 @@ function suppliedSequences(m: AbmlMolecule) {
     const lengths = ordered.map(p => declaredLength(p.domain));
     if (parts.length < 2 || ordered.some((p, i) => p.chain !== first.chain || p.domain.type !== first.domain.type || p.domain.split !== i + 1)
       || lengths.some(n => n === null || n <= 0) || lengths.reduce<number>((s,n) => s + (n ?? 0), 0) !== seq.length) continue;
+    if (template) templates.add(id);
     let start = 0;
     ordered.forEach((p, i) => { const end = start + lengths[i]!; assigned.set(`${p.chain}:${p.index}`, seq.slice(start, end)); start = end; });
   }
-  return assigned;
+  return { assigned, templates };
 }
 
 /** N→C order is exactly that of each physical AbML chain (including crossed constants,
  * tandem/scFv modules and fusions). Pairing/disulfide links do not move or duplicate residues. */
 export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<number, DomainAnnotationBinding>): ChainSequence[] {
-  const assigned = suppliedSequences(molecule);
+  const { assigned, templates } = suppliedSequences(molecule);
   // Cap aggregate placeholder allocation for untrusted LENGTH values; real ASEQs need no expansion.
   let placeholderBudget = 1_000_000;
   return molecule.chains.map((chain, chainIndex) => {
@@ -213,6 +225,9 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       const base = { domain, domainIndex, regions: [], changes: [], mutationWarnings: [] };
       const provided = assigned.get(`${chainIndex}:${domainIndex}`);
       const terminal = domainIndex === chain.domains.length - 1;
+      if (provided && domain.id !== undefined && templates.has(domain.id)) {
+        return { ...base, origin: 'framework' as const, length: provided.length, source: FRAMEWORK_REFERENCES.VHH.source, sequence: provided };
+      }
       if (provided) {
         const inspected = projectFrSequence(domain, provided, undefined, domain.id === undefined ? undefined : numbering?.get(domain.id));
         return { ...base, ...inspected, origin: 'aseq', length: provided.length, source: `AbML ASEQ(${domain.id})` };
@@ -242,8 +257,19 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       const next = segments[index + 1];
       const observation = segment.origin === 'aseq' && next?.origin === 'aseq'
         ? observedLinkerChange(chain.domains[index - 1], segment.domain, next.domain, segment.sequence) : undefined;
-      const resolved = projectJunction(chain.domains[index - 1],
+      const junction = projectJunction(chain.domains[index - 1],
         observation ? { ...segment, changes: [...segment.changes, observation] } : segment, segments[index - 1], chain.domains[index - 2]);
+      // The selected references put EU G341 on opposite sides of the CH2–CH3 boundary.
+      let resolved = junction;
+      if (junction.domain.type === 'CH2' && next?.domain.type === 'CH3' && junction.origin === 'reference'
+        && next.origin === 'reference' && junction.sequence && next.sequence) {
+        const ch2IgG4 = junction.accession === HEAVY_REFERENCES.IgG4.CH2.accession;
+        const ch3IgG4 = next.accession === HEAVY_REFERENCES.IgG4.CH3.accession;
+        if (ch2IgG4 !== ch3IgG4) {
+          const sequence = ch2IgG4 ? `${junction.sequence}G` : junction.sequence.slice(0, -1);
+          resolved = { ...junction, sequence, length: sequence.length };
+        }
+      }
       const { id, split } = resolved.domain;
       const partStart = split === undefined ? 0 : segments.reduce((total, part) => part.domain.id === id
         && part.domain.split !== undefined && part.domain.split < split ? total + (part.length ?? 0) : total, 0);

@@ -17,7 +17,7 @@ export interface ConstantReferenceResidue {
 
 // IMGT Scientific Chart: https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html
 // CH1–CH3 occupied labels, confirmed against IMGT's IGHG2/3/4 protein allele
-// alignments (J00230/D78345/IMGT000175). An IgG2 deletion removes EU 233 / 1.4 of CH2.
+// alignments (J00230/D78345/IMGT000175). IgG2 uses engineering EU ΔG236 while retaining the original IMGT labels.
 const cdStart = '1.4 1.3 1.2 1.1 1-30 35-45 45.1 45.2 45.3';
 const cdMiddle = '77-84 84.1 84.2 84.3 84.4';
 const cdReturn = '85.4 85.3 85.2 85.1';
@@ -91,7 +91,7 @@ function heavy(accession: string, sequence: Readonly<Record<ConstantDomain, stri
   const hingeLabels = is2 ? singleHinge(12) : is3 ? [...igg3HingeLabels, '1.6'] : singleHinge(is4 ? 12 : 15, '1.6');
   // Assembly modules differ from exon boundaries: the first CH2 exon residue
   // is in H (except IgG2), and the first CH3 exon residue is in CH2 (except IgG4).
-  const ch2Positions = is2 ? '231-232 234-341' : is4 ? '232-340' : '232-341';
+  const ch2Positions = is2 ? '231-235 237-341' : is4 ? '232-340' : '232-341';
   const ch2Labels = `${is2 ? '1.6 1.5' : '1.5 1.4'} ${ch2Body}${is4 ? '' : ' 1.4'}`;
   return {
     CH1: rows(sequence.CH1, '118-215', ch1),

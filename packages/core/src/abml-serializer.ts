@@ -29,7 +29,10 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
     const reference = id === undefined ? '' : `(${id}${partners})`;
     const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
     // NOTE consumes everything up to ], so it must be the last entry of its group.
-    const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => `${key}:${value}`).join(',')}]`).join('');
+    const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => {
+      const ownership = sequential && key === 'NOTE' && /^(@MultiAb:kihDisulfide=owned:)(\d+)$/.exec(value);
+      return `${key}:${ownership ? `${ownership[1]}${remap(Number(ownership[2]))}` : value}`;
+    }).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
   const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${remap(id)})=${value};`);

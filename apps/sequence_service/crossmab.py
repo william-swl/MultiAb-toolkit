@@ -20,6 +20,12 @@ _CH1_TAILS = {'P01857': 'KPSNTKVDKKV', 'P01861': 'KPSNTKVDKRV'}
 _UPPER_HINGES = {'P01857': 'EPKSC', 'P01861': 'ESKYG'}
 
 
+def matches_upper_hinge(sequence: str, accession: str | None = None) -> bool:
+    references = (_UPPER_HINGES.get(accession, ''),) if accession else _UPPER_HINGES.values()
+    return len(sequence) == 5 and any(len(ref) == 5 and sum(a != b for a, b in zip(sequence, ref)) <= 1
+                                      for ref in references)
+
+
 def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple[str, str, int, int] | None,
                          references: dict[str, str]) -> UpperHinge | None:
     """Recognize a terminal upper hinge only against a complementary, nonoverlapping H."""
@@ -30,8 +36,7 @@ def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple
     hinge_accession, hinge_ref, ref_start, query_start = partner_hinge
     tail = sequence[end:]
     if (hinge_accession != accession or not hinge_ref.startswith(upper) or ref_start != len(upper) or query_start != 0
-            or len(tail) != len(upper) or not tail.startswith(upper[:2])
-            or sum(a != b for a, b in zip(tail, upper)) > 1):
+            or not matches_upper_hinge(tail, accession)):
         return None
     reference = references.get(ch1.profile)
     if reference and ch1.model_span and ch1.model_span[1] != len(reference):

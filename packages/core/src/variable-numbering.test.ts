@@ -31,8 +31,8 @@ test.each([
   ['VH', 'Kabat', [30, 31, [35, 'A'], [35, 'B'], 36, 49, 50, [52, 'A'], 65, 66, 94, 95, [100, 'A'], 102, 103, 113, 114],
     ['FR1', 'CDR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', null, null]],
   ['VHH', 'Kabat', [30, 31, 102, 103], ['FR1', 'CDR1', 'CDR3', 'FR4', null]],
-  ['VL', 'Kabat', [23, 24, 34, 35, 49, 50, 56, 57, 88, 89, [95, 'A'], 97, 98, 107, 108],
-    ['FR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', null, null]],
+  ['VL', 'Kabat', [23, 24, 34, 35, 49, 50, 56, 57, 88, 89, [95, 'A'], 97, 98, 107, 108, 109],
+    ['FR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', 'FR4', null, null]],
   ...(['VH', 'VL', 'VHH'] as const).map(domain => [domain, 'IMGT', [26, 27, 38, 39, 55, 56, 65, 66, 104, 105, [112, 'A'], 117, 118, 128, 129],
     ['FR1', 'CDR1', 'CDR1', 'FR2', 'FR2', 'CDR2', 'CDR2', 'FR3', 'FR3', 'CDR3', 'CDR3', 'CDR3', 'FR4', 'FR4', null, null]] as const),
 ] as const)('assigns exact FR and CDR bounds for %s %s', (domain, scheme, coordinates, expected) => {
@@ -43,7 +43,7 @@ test.each([
 test.each([
   ['VH', 'VH', '74917eb8f14bcdb63bcb605b69527975f8c218829701b11d3a4017f6040488dc', 'bf34613aaf35f0b5d6053458b81e7b97071e012ba5556b8ed20b97c76f19fe40'],
   ['kappa', 'VL', '37055b0341cacf7ea807ad5432a554e067ebaed9367248fd0ef2d63a074d0a24', '896a11c92865e75baa6e5ed4d5fe6119f8a50dc99487896fad4c86d813fca92f'],
-  ['lambda', 'VL', '424ac95e7ee946e786030149d18390aec8dbd4bcbb9048d78f1c7c9e6b1e5a1c', 'c5af95557663ccb169ab994a13dfa10b1c4bdcc3b4525cf69c1347388a9ebc47'],
+  ['lambda', 'VL', '061ce8599ef74342e6707b50c3a7a27e0a2e29069b8b1511a319959ea4d1e20a', 'cb3db08b6f33cb1607a5c3e9efb1f2398b050d5378a03758d192328cb4b9e1d9'],
   ['VHH', 'VHH', '6d99686e04bc2c9bcf92e7c50ece861b8e3dc2effe4a6d27e5a6f1abbe5a4902', 'c5450e62d97e9c0834549304542c67192eca912c2a18705595fdf69151709902'],
 ] as const)('covers every %s template residue with exact ANARCI Kabat and IMGT labels', (key, domain, kabatSha, imgtSha) => {
   const { accession, sequence, regions } = FRAMEWORK_REFERENCES[key];
@@ -93,14 +93,14 @@ test('matches Web Crypto across SHA-256 block and padding boundaries', async () 
   }
 });
 
-test('does not carry a stale scheme or restore evidence by coincidentally returning to its old ASEQ', async () => {
+test('manual equal-length edits cannot reuse or revive a numbering map', async () => {
   const before = mol('VH(2)ASEQ(2)=GCAT;');
   const after = mol('VH(2)ASEQ(2)=GCXT;');
   const validImg = { ...imgt, aseq_sha256: sha('GCAT') };
   const source = [{ ...vh, variable_numbering: [kabat, validImg] }];
   expect((await bindDomainAnnotations(before, source)).get(2)?.stale).toEqual(['Kabat']);
   const carried = carryForwardDomainAnnotations(before, after, source);
-  expect(bindDomainAnnotationsSync(after, carried).get(2)?.variable_numbering.map(map => map.scheme)).toEqual(['IMGT']);
+  expect(bindDomainAnnotationsSync(after, carried).get(2)?.variable_numbering).toEqual([]);
 });
 
 test('reads insertions and independent schemes and projects only the current physical chain offset', async () => {

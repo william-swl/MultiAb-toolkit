@@ -33,11 +33,11 @@ export function LibraryPanel({ theme, active, onPick }: { active: boolean; theme
     {groups.length === 0 && <p className="hint">No structure matches “{query}”. Try a format such as scFv or Fab.</p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
       <h3>{group}</h3>
-      <div className="library-grid">{entries.map(({ id, title, abml }) => {
+      <div className="library-grid">{entries.map(({ id, title, abml, description }) => {
         const name = title.includes(' · ') ? title.slice(title.indexOf(' · ') + 3) : title;
-        return <button type="button" key={id} className="library-card" title={title} aria-label={title.startsWith(group) ? title : `${group} · ${title}`} onClick={() => onPick(abml, title)}>
+        return <button type="button" key={id} className="library-card" title={description ?? title} aria-label={title.startsWith(group) ? title : `${group} · ${title}`} onClick={() => onPick(abml, title)}>
           {active && <img src={thumbnail(abml, theme)} alt="" loading="lazy"/>}
-          <span>{name}</span>
+          <span>{name}</span>{description && <span className="hint">{description}</span>}
         </button>;
       })}</div>
     </section>)}

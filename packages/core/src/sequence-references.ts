@@ -69,7 +69,8 @@ export const LIGHT_REFERENCES: Readonly<Record<HumanLightType, SequenceReference
 // RCSB deposited polymer sequences, not consensus/germline predictions. Number the
 // deposited variable domains with ANARCI and replace occupied IMGT 27–38, 56–65 and
 // 105–117 (including insertions) with X, retaining FR4.
-function framework(entry: string, entity: number, label: string, parts: [string, number, string, number, string, number, string]): SequenceReference {
+function maskedFramework(parts: [string, number, string, number, string, number, string],
+  accession: string, sourceUrl: string, label: string): SequenceReference {
   const names: readonly SequenceRegionName[] = ['FR1', 'CDR1', 'FR2', 'CDR2', 'FR3', 'CDR3', 'FR4'];
   let sequence = '';
   const regions = parts.map((part, index) => {
@@ -77,12 +78,19 @@ function framework(entry: string, entity: number, label: string, parts: [string,
     sequence += typeof part === 'number' ? 'X'.repeat(part) : part;
     return { name: names[index]!, start, end: sequence.length };
   });
-  return { sequence, regions, accession: `${entry}_${entity}`, sourceUrl: `https://www.rcsb.org/structure/${entry}`,
-    source: `${label}, PDB ${entry} entity ${entity}, example framework with IMGT CDRs masked` };
+  return { sequence, regions, accession, sourceUrl, source: `${label}, example framework with IMGT CDRs masked` };
 }
+function framework(entry: string, entity: number, label: string, parts: Parameters<typeof maskedFramework>[0]): SequenceReference {
+  return maskedFramework(parts, `${entry}_${entity}`, `https://www.rcsb.org/structure/${entry}`, `${label}, PDB ${entry} entity ${entity}`);
+}
+// Retain the old projection for saved projects that explicitly depend on it.
+export const LEGACY_LAMBDA_FRAMEWORK = framework('1LIL', 1, 'Human CLE Vλ',
+  ['YEVTQPPSLSVSPGQTARITCSGE', 6, 'VCWYQQRPGQSPVVVIY', 3, 'RRPSGIPERFSGSSSGNTATLTISGTQTLDEADYYC', 10, 'FGGGTKLTVL']);
+
 export const FRAMEWORK_REFERENCES = {
   VHH: framework('3K1K', 2, 'Dromedary enhancer VHH', ['QVQLVESGGALVQPGGSLRLSCAAS', 8, 'MRWYRQAPGKEREWVAG', 8, 'SYEDSVKGRFTISRDDARNTVYLQMNSLKPEDTAVYYC', 8, 'WGQGTQVTVSS']),
   VH: framework('3WD5', 3, 'Human adalimumab VH', ['EVQLVESGGGLVQPGRSLRLSCAAS', 8, 'MHWVRQAPGKGLEWVSA', 8, 'DYADSVEGRFTISRDNAKNSLYLDMNSLRAEDTAVYYC', 14, 'WGQGTLVTVSS']),
   kappa: framework('3WD5', 2, 'Human adalimumab Vκ', ['DIQMTQSPSSLSASVGDRVTITCRAS', 6, 'LAWYQQKPGKAPKLLIY', 3, 'TLQSGVPSRFSGSGSGTDFTLTISSLQPEDVATYYC', 9, 'FGQGTKVEIK']),
-  lambda: framework('1LIL', 1, 'Human CLE Vλ', ['YEVTQPPSLSVSPGQTARITCSGE', 6, 'VCWYQQRPGQSPVVVIY', 3, 'RRPSGIPERFSGSSSGNTATLTISGTQTLDEADYYC', 10, 'FGGGTKLTVL']),
+  lambda: maskedFramework(['SYVLTQPPSVSVAPGQTARITCGGN', 6, 'VHWYQQKPGQAPVLVVY', 3, 'DRPSGIPERFSGSNSGNTATLTISRVEAGDEADYYC', 11, 'FGGGTKLTVL'],
+    'WO2025128706A1_4', 'https://patents.google.com/patent/WO2025128706A1/en', 'Human faricimab Ang-2 Vλ (IGLV3-21, SEQ ID NO 4)'),
 } as const;

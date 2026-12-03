@@ -4,7 +4,10 @@ import re
 
 # Kappa FR4 terminus: support the observed framework variants while requiring
 # the entire motif to end at the VL boundary, immediately before the orphan R.
-_KAPPA_FR4_END = re.compile(r'FG[AGQ]GTK[LV][DE][ILV]K\Z')
+# Human IGKJ1–5, observed clinical variants, and the dsFv Cys variant.
+KAPPA_FR4 = frozenset(('FGQGTKVEIK', 'FGQGTKLEIK', 'FGPGTKVDIK', 'FGGGTKVEIK', 'FGQGTRLEIK',
+                       'FGGGTKVDIK', 'FGGGTKLEIK', 'FGCGTKVEIK', 'FGCGTKLEIK', 'FGCGTKVDIK', 'FGCGTRLEIK'))
+_KAPPA_FR4_END = re.compile(r'(?:FG[ACGPQ]GTK[LV][DE][ILV]K|FG[CQ]GTRLEIK)\Z')
 
 
 def is_terminal_kappa_linker(

@@ -45,8 +45,9 @@ test('uses official heavy-domain labels and does not shift engineered EU anchors
   expect(constantImgtPosition('P01861', 'CH3', 366)).toBe('22');
   expect(constantImgtPosition('P01860', 'CH3', 447)).toBe('130');
   expect(constantImgtPosition('P01859', 'CH2', 231)).toBe('1.6');
-  expect(constantImgtPosition('P01859', 'CH2', 233)).toBeUndefined();
-  expect(constantImgtPosition('P01859', 'CH2', 234)).toBe('1.3');
+  expect(constantImgtPosition('P01859', 'CH2', 236)).toBeUndefined();
+  expect(constantImgtPosition('P01859', 'CH2', 233)).toBe('1.3');
+  expect(referenceConstantNumbering('P01859', 'CH2').find(row => row.eu === 234)?.reference).toBe('V');
   expect(constantReferencePosition('P01857', 'CH2', '1.4')).toBe('233');
   expect(constantReferencePosition('P01857', 'CH2', '1.4', 'CH3')).toBe('341');
   expect(referenceConstantNumbering('P01861', 'H').at(-1)).toEqual({ eu: 231, imgt: '1.6', imgtDomain: 'CH2', position: '231', reference: 'A' });

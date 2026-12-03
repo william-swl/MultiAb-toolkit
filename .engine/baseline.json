@@ -28,8 +28,6 @@
         "def sha256(path):": 1
       },
       "apps/sequence_service/eu_numbering.py": {
-        "def alignment_evidence(reference, query):": 2,
-        "def alignment_positions(reference, query):": 2,
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 6,
         "def fc_role(annotation):": 1,
         "def map_eu(query, hit, references):": 3
@@ -100,8 +98,6 @@
         "def sha256(path):": 1
       },
       "apps/sequence_service/eu_numbering.py": {
-        "def alignment_evidence(reference, query):": 1,
-        "def alignment_positions(reference, query):": 1,
         "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 1,
         "def fc_role(annotation):": 1,
         "def map_eu(query, hit, references):": 1
@@ -176,7 +172,6 @@
         "def test_mutated_igg2_hinge_requires_matching_constant_profiles(self):": 1,
         "def test_offline_truth_can_exceed_request_limit(self):": 1,
         "def test_reference_supported_ch2_extension_resolves_engineered_hinge(self):": 1,
-        "def test_scfv_pairs_disjoint_linker_blocks_and_leaves_competition_unresolved(self):": 1,
         "def test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start(self):": 1,
         "def test_short_variable_constant_junction_uses_high_confidence_envelopes(self):": 1,
         "def test_split_parts_share_id_and_preserve_intervening_sequence(self):": 1,
@@ -200,7 +195,6 @@
     },
     "ruff:SIM102": {
       "apps/sequence_service/recognize.py": {
-        "if hinge_end < start and HINGE_CORE.match(observed, core_start) and sum(": 1,
         "if hit is None and len(hits) >= 2 and hits[-2].kind == 'VL' and previous.kind == 'CH1':": 1,
         "if hit.kind == 'VHH' and any(other.kind in {'CH1', 'CL'} and other.high_confidence": 1,
         "if len(sequence) == len(ref) and sequence.startswith(('ERKC', 'ERKS')) and sequence[7] == sequence[10] == 'C':": 1

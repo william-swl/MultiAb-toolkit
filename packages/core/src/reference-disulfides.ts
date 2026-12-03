@@ -1,5 +1,7 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { getDomainSubclass } from './chain-sequences.js';
+import { getDomainSubclass } from './sequence-metadata.js';
+import { newAbmlComment, REFERENCE_FAB_NOTE } from './abml-model.js';
+import { setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import { HEAVY_REFERENCES } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
@@ -59,19 +61,23 @@ function declaredWith(molecule: AbmlMolecule, id: number): Set<number> {
   return peers;
 }
 
-/** Report the canonical heavy site only on sequence-supported, terminal IgG1 Fab boundaries. */
+/** Report the canonical heavy site on sequence-supported IgG1 Fab boundaries. */
 export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): string[] {
   const domains = molecule.chains[chain]?.domains;
   if (!domains) return [];
   return conventionalFabs(molecule).flatMap(({ ch1, hinge, subclass, cl }) => {
-    if (ch1.chain !== chain || subclass === 'IgG4' || domains.at(-1)?.id !== (hinge ?? ch1).domain.id) return [];
+    if (ch1.chain !== chain || subclass === 'IgG4') return [];
     const ref = HEAVY_REFERENCES[subclass];
     const ch1Records = molecule.sequences.filter(({ id }) => id === ch1.domain.id);
     const template = ch1.domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value.trim() === '@MultiAb:referenceFab');
     const exactCh1 = ch1Records.length === 1 && ch1Records[0]?.kind === 'ASEQ' && ch1Records[0].value.toUpperCase() === ref.CH1.sequence;
     if (!exactCh1 && !(template && ch1Records.length === 0 && !ch1.domain.commentGroups.flat().some(({ key }) => key === 'LENGTH'))) return [];
     const paired = declaredWith(molecule, cl.domain.id);
-    if (!hinge) return [`Truncated IgG1 Fab on chain ${chain + 1} ends before the conventional EU Cys220 site.${paired.size ? ' Review the declared Fab bond.' : ''}`];
+    if (!hinge) {
+      const terminal = domains.at(-1)?.id === ch1.domain.id;
+      return [`${terminal ? 'Truncated IgG1 Fab' : 'IgG1 Fab without an adjacent hinge'} on chain ${chain + 1} ends before the conventional EU Cys220 site.${paired.size ? ' Review the declared Fab bond.' : ''}`];
+    }
+    if (domains.at(-1)?.id !== hinge.domain.id) return [];
     const records = molecule.sequences.filter(({ id }) => id === hinge.domain.id);
     const seq = records[0]?.value.toUpperCase();
     if (records.length !== 1 || records[0]?.kind !== 'ASEQ' || !seq || seq.length >= ref.H.sequence.length || !ref.H.sequence.startsWith(seq)) return [];
@@ -83,9 +89,44 @@ export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): st
 /** Do not overwrite hand-authored or imported edges when a reference disagrees. */
 export function fabSubclassBondWarnings(molecule: AbmlMolecule, chain: number): string[] {
   return conventionalFabs(molecule).flatMap(({ ch1, cl, hinge, subclass }) => {
-    if (ch1.chain !== chain || !hinge) return [];
-    const alternate = subclass === 'IgG4' ? hinge.domain.id : ch1.domain.id;
+    if (ch1.chain !== chain) return [];
+    const alternate = subclass === 'IgG4' ? hinge?.domain.id : ch1.domain.id;
+    if (alternate === undefined) return [];
     return declaredWith(molecule, cl.domain.id).has(alternate)
       ? [`Kept the declared Fab disulfide on chain ${chain + 1}. Its heavy endpoint differs from the conventional ${subclass} reference; review the bond.`] : [];
   });
+}
+
+const managedFabBond = '@MultiAb:referenceFabBond=';
+
+/** Set a reference bond only for an opted-in, sequence-free library Fab. */
+export function updateReferenceFabBond(molecule: AbmlMolecule, chain: number): AbmlMolecule {
+  const selected = molecule.chains[chain]?.domains.filter(domain => domain.type === 'CH1' &&
+    domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value === REFERENCE_FAB_NOTE)) ?? [];
+  for (const domain of selected) {
+    const old = domain.commentGroups.flat().find(({ key, value }) => key === 'NOTE' && value.startsWith(managedFabBond));
+    if (!old) continue;
+    const chainDomains = molecule.chains[chain]!.domains;
+    const mode = old.value.slice(managedFabBond.length);
+    const candidate = chainDomains[chainDomains.findIndex(d => d.id === domain.id) + 1];
+    const heavy = mode === 'CH1' ? domain.id : mode === 'H' && candidate?.type === 'H' ? candidate.id : undefined;
+    const lights = molecule.chains.flatMap(({ domains }) => domains.filter(d => d.type === 'CL' && d.id !== undefined &&
+      (domain.partners.includes(d.id) || (domain.id !== undefined && d.partners.includes(domain.id)))));
+    const light = lights.length === 1 ? lights[0]?.id : undefined;
+    if (heavy !== undefined && light !== undefined && declaredWith(molecule, light).has(heavy)) {
+      molecule = setAbmlPair(molecule, heavy, light, mode === 'CH1' ? 0 : null);
+    }
+    molecule = updateAbmlDomains(molecule, d => d.id !== domain.id ? d : ({ ...d,
+      commentGroups: d.commentGroups.map(group => group.filter(c => c !== old)).filter(group => group.length) }));
+  }
+  for (const { ch1, cl, hinge, subclass } of conventionalFabs(molecule)) {
+    if (ch1.chain !== chain || !selected.some(domain => domain.id === ch1.domain.id)) continue;
+    const heavy = subclass === 'IgG4' ? ch1 : subclass === 'IgG1' ? hinge : undefined;
+    if (!heavy || declaredWith(molecule, cl.domain.id).size || molecule.sequences.some(({ id }) =>
+      [ch1.domain.id, heavy.domain.id, cl.domain.id].includes(id))) continue;
+    molecule = setAbmlPair(molecule, heavy.domain.id, cl.domain.id, 1);
+    molecule = updateAbmlDomains(molecule, d => d.id !== ch1.domain.id ? d : ({ ...d,
+      commentGroups: [...d.commentGroups, [newAbmlComment('NOTE', `${managedFabBond}${heavy.domain.type}`)]] }));
+  }
+  return molecule;
 }

@@ -1,7 +1,9 @@
 import type { AbmlMolecule } from './abml-model.js';
 import { newAbmlComment, adjustAbmlLength } from './abml-edit.js';
 import { assembleChains } from './chain-sequences.js';
-import { editPrefix, notes, replaceJunctionDomain, resetJunctionEdit, singleAA, source, validSeam } from './junction-annotations.js';
+import { editPrefix, getJunctionEdit, notes, replaceJunctionDomain, resetJunctionEdit, junctionResidues, junctionSpan, source, validSeam } from './junction-annotations.js';
+import { crossMabDetails, residueDisulfideDetails } from './crossmab.js';
+import type { CrossMabArm, DisulfideEndpoint, StructureAnnotations } from './crossmab.js';
 import type { JunctionEdit } from './junction-annotations.js';
 export { getJunctionEdit } from './junction-annotations.js';
 export type { JunctionEdit } from './junction-annotations.js';
@@ -24,13 +26,73 @@ export function applyJunctionEdit(molecule:AbmlMolecule,chainIndex:number,consta
   const chain=molecule.chains[chainIndex], d=chain?.domains[constantDomainIndex];
   if (!chain || !d) throw Error('Unknown junction target');
   if (!edit) return resetJunctionEdit(molecule,chainIndex,constantDomainIndex,d);
-  if ((edit.kind!=='insert' && edit.kind!=='substitute') || !singleAA.test(edit.residue)) throw Error('Enter exactly one standard amino acid');
+  if (edit.kind === 'delete' ? edit.count !== 1 && edit.count !== 2 : !junctionResidues.test(edit.residue)) {
+    throw Error('Enter one or two standard amino acids.');
+  }
   if (!editable(molecule,chainIndex,constantDomainIndex)) throw Error('Junction requires an adjacent unsplit VH/VL and a resolved CH1/CL baseline without conflicting evidence');
   const base=resetJunctionEdit(molecule,chainIndex,constantDomainIndex,d), cleaned=base.chains[chainIndex]!.domains[constantDomainIndex]!;
   const s=assembleChains(base)[chainIndex]!.segments[constantDomainIndex]!, seq=s.sequence!;
-  if (edit.kind==='substitute' && seq[0]===edit.residue) return base;
-  const value=`${editPrefix}${edit.kind}:${edit.residue}:${chain.domains[constantDomainIndex-1]!.type}:${d.type}:${source(s)}:${seq.length}:${seq.slice(0,8)}`;
-  const seqEdit=edit.residue+seq.slice(edit.kind==='insert'?0:1);
+  const { removed, added } = junctionSpan(edit);
+  const seqEdit = added + seq.slice(removed);
+  if (removed > seq.length || !seqEdit) throw Error('The edit would remove the entire constant domain.');
+  if (seqEdit === seq) return base;
+  const payload = edit.kind === 'delete' ? edit.count : edit.residue;
+  const value = `${editPrefix}${edit.kind}:${payload}:${chain.domains[constantDomainIndex-1]!.type}:${d.type}:${source(s)}:${seq.length}:${seq.slice(0,8)}`;
   const target=s.origin==='aseq'?adjustAbmlLength(cleaned,seq.length,seqEdit.length):cleaned;
   return replaceJunctionDomain(base,chainIndex,constantDomainIndex,{...target,commentGroups:[...target.commentGroups,[newAbmlComment('NOTE',value)]]},s.origin==='aseq'?seqEdit:undefined);
+}
+
+export function junctionPosition(before: JunctionEdit | null, after: JunctionEdit | null, position: number): number | undefined {
+  const oldSpan = junctionSpan(before);
+  const newSpan = junctionSpan(after);
+  if ((before?.kind === 'insert' && position <= oldSpan.added.length)) {
+    return after?.kind === 'insert' && oldSpan.added[position - 1] === newSpan.added[position - 1] ? position : undefined;
+  }
+  const baseline = position + oldSpan.removed - oldSpan.added.length;
+  if (after?.kind === 'delete' && baseline <= newSpan.removed) return undefined;
+  return baseline + newSpan.added.length - newSpan.removed;
+}
+
+/** Carry residue-backed bonds through a managed change at the start of a constant domain. */
+export function rebaseJunctionStructure(before: AbmlMolecule, after: AbmlMolecule, annotations: StructureAnnotations | undefined,
+  chain: number, index: number): StructureAnnotations | undefined {
+  const oldDomain = before.chains[chain]?.domains[index];
+  const newDomain = after.chains[chain]?.domains[index];
+  if (!annotations || !oldDomain || !newDomain || oldDomain.id === undefined) return annotations;
+  const id = oldDomain.id;
+  const oldSequence = before.sequences.find(record => record.kind === 'ASEQ' && record.id === id)?.value;
+  const newSequence = after.sequences.find(record => record.kind === 'ASEQ' && record.id === id)?.value;
+  const position = (site: number) => junctionPosition(getJunctionEdit(oldDomain), getJunctionEdit(newDomain), site);
+  const arms = crossMabDetails(before, annotations).flatMap(({ arm }): CrossMabArm[] => {
+    const key = arm.ch1 === id ? 'ch1' : arm.cl === id ? 'cl' : undefined;
+    if (!key || !newSequence) return [arm];
+    const oldSite = arm.endpoints?.[key] ?? (arm.bond !== 'unknown' ? oldSequence?.length : undefined);
+    const site = oldSite === undefined ? undefined : position(oldSite);
+    if (oldSite !== undefined && (site === undefined || newSequence[site - 1] !== 'C')) return [];
+    const endpoints = arm.endpoints ?? { ch1: arm.ch1Sequence.length, cl: arm.clSequence.length };
+    return [{ ...arm, ...(key === 'ch1' ? { ch1Sequence: newSequence } : { clSequence: newSequence }),
+      ...(site === undefined ? {} : { endpoints: { ...endpoints, [key]: site } }) }];
+  });
+  const starts = new Map<number, number>();
+  for (const { segments } of assembleChains(after)) {
+    let offset: number | null = 0;
+    for (const segment of segments) {
+      if (offset !== null && segment.domain.id !== undefined) starts.set(segment.domain.id, offset);
+      offset = offset === null || segment.length === null ? null : offset + segment.length;
+    }
+  }
+  const rebase = (site: DisulfideEndpoint): DisulfideEndpoint | undefined => {
+    const start = starts.get(site.domainId);
+    const changed = site.domainId === id && oldSequence === site.sequence;
+    const updatedPosition = changed ? position(site.position) : site.position;
+    const sequence = changed ? newSequence : site.sequence;
+    if (start === undefined || updatedPosition === undefined || !sequence || sequence[updatedPosition - 1] !== 'C') return undefined;
+    return { ...site, position: updatedPosition, sequence, chainPosition: start + updatedPosition };
+  };
+  const disulfides = residueDisulfideDetails(before, annotations).flatMap(({ bond }) => {
+    const left = rebase(bond.left);
+    const right = rebase(bond.right);
+    return left && right ? [{ ...bond, left, right }] : [];
+  });
+  return { version: 1, arms, ...(disulfides.length ? { disulfides } : {}) };
 }

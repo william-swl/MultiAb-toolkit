@@ -3,8 +3,8 @@ import {
   ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, autoPairAbml, clearAbmlSplit, copyAbmlChain,
   deleteAbmlDomain, deleteAbmlDomains, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
-  layoutAbml, normalizeDomainAseq, parseAbml, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setDomainAseq,
-  updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
+  layoutAbml, normalizeDomainAseq, parseAbml, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
+  summarizeAbml, updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
 } from '@multiab/core';
 
 function preset(id: string) {
@@ -164,6 +164,32 @@ test('batch ASEQ replaces sequences in place, allocates only target IDs, and pre
   expect(molecule.sequences.map(({ value }) => value)).toEqual(['ACD', 'DEF']);
 });
 
+test('a direct sequence edit removes stale managed flags and variable-family notes', () => {
+  const { molecule } = parseAbml('CH2!(1)[MOD:NOGLYCOS,NOTE:N297A; @MultiAb:flag]|VH(2)[NOTE:@MultiAb:variableFamily=IGHV3]\nASEQ(1)=AST; ASEQ(2)=AST;');
+  const edited = setDomainAseq(molecule, [{ chain: 0, index: 0 }, { chain: 1, index: 0 }], 'NST').molecule;
+  expect(serializeAbml(edited)).toBe('CH2(1)|VH(2)\nASEQ(1)=NST;\nASEQ(2)=NST;');
+});
+
+test('editing a CH3 tail clears K447del when the verified adjacent glycine changes', () => {
+  const { molecule } = parseAbml('CH3*(1)[MOD:OTHER, NOTE:K447del; @MultiAb:flag]\nASEQ(1)=PG;');
+  const numbering = new Map([[1, {
+    scheme: 'EU' as const, aseq_sha256: 'fixture', reference_sha256: 'fixture', reference: 'P01857',
+    unnumbered: 1, residues: [{ eu: 446, domain_position: 2, observed: 'G', reference: 'G' }],
+    substitutions: [], deletions: [{ eu: 447, reference: 'K', name: 'K447del' }],
+  }]]);
+  const target = [{ chain: 0, index: 0 }];
+  const retained = setDomainAseq(molecule, target, 'SG', numbering).molecule;
+  const removed = setDomainAseq(molecule, target, 'PA', numbering).molecule;
+  expect(serializeAbml(retained)).toContain('NOTE:K447del');
+  expect(serializeAbml(removed)).not.toContain('NOTE:K447del');
+});
+
+test('changing domain type removes incompatible records and reciprocal bonds', () => {
+  const { molecule } = parseAbml('VH.a(1:2){1}[ANTI:A][LENGTH:3][NOTE:@MultiAb:variableFamily=IGHV3]|VL.a(2:1){1}\nASEQ(1)=ACD; ASEQ(2)=GCG;');
+  const edited = setAbmlDomainType(molecule, { chain: 0, index: 0 }, 'CH3');
+  expect(serializeAbml(edited)).toBe('CH3(1)|VL.a(2)\nASEQ(2)=GCG;');
+});
+
 test('resaving an unchanged explicit sequence preserves private edit markers', () => {
   const { molecule } = parseAbml('VH(1)[NOTE:@MultiAb:frEdit:v1:existing]\nASEQ(1)=ACD;');
   const saved = setDomainAseq(molecule, [{ chain: 0, index: 0 }], 'ac\nd');
@@ -225,4 +251,24 @@ test('batch removal uses original addresses and preserves shared records and unr
   const firstRemoval = deleteAbmlDomains(molecule, [{ chain: 0, index: 0 }, { chain: 0, index: 1 }]);
   expect(serializeAbml(firstRemoval)).toBe("VH'2(1)|X(3:4){2}|X(4:3){2}\nASEQ(1)=AC;");
   expect(serializeAbml(deleteAbmlDomains(firstRemoval, [{ chain: 0, index: 0 }, { chain: 1, index: 0 }]))).toBe('X(4)');
+});
+
+test.each(['CH4', 'CH5', 'CHS'] as const)('does not inherit an IgG subclass on inserted %s', type => {
+  const typed = parseAbml('CH3(1)[NOTE:@MultiAb:subclass=IgG1]').molecule;
+  const { molecule } = insertAbmlDomains(typed, [{ chain: 0, index: 0 }], type, 'after');
+  expect(getDomainSubclass(molecule.chains[0]!.domains[1]!)).toBeNull();
+});
+
+test.each(['>', '@', '+', '_', '*[NOTE:S354C]', '*[NOTE:Y349C]'])('copies an asymmetric Fc (%s) without creating a homodimer', flag => {
+  const source = flag.startsWith('*') ? `CH3*(3)${flag.slice(1)}` : `CH3${flag}(3)`;
+  const copied = copyAbmlChain(parseAbml(`H(1)-CH2(2)-${source}`).molecule, 0);
+  expect(copied.chains[1]?.domains.map(({ partners }) => partners)).toEqual([[], [], []]);
+  expect(copied.chains[0]?.domains.map(({ partners }) => partners)).toEqual([[], [], []]);
+});
+
+test.each([['IgG1', 'H(3:4){1}'], ['IgG4', 'CH1(2:4){1}']] as const)('auto-pairs Fab cysteines on the %s endpoint', (subclass, expected) => {
+  const { molecule } = parseAbml(`VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]-H(3)|CL(4)`);
+  const output = serializeAbml(autoPairAbml(molecule, true));
+  expect(output).toContain(expected);
+  expect(summarizeAbml(parseAbml(output).molecule).disulfideCount).toBe(1);
 });

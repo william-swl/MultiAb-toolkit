@@ -17,13 +17,13 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 
 from .crossmab import UpperHinge, describe_crossed_arm, terminal_upper_hinge
-from .disulfides import resolve_disulfides
+from .disulfides import fc_pairing_role, intrachain_fv_disulfides, resolve_disulfides, scfab_domain_pairs
 from .domain_annotations import EuProvenance, import_domain_annotations
 from .eu_numbering import (
     AMINO_ACIDS, CH3_TAIL_ANCHORS, alignment_positions, annotate_eu, annotate_hinge_eu, extend_ch3_tail_eu, ihh_aaa_domains,
-    preset_comments, read_eu_references, select_rem_references,
+    IGG1_CANONICAL_GAP_PREFIXES, IGG1_LOWER_HINGE_REFERENCE, preset_comments, read_eu_references, select_rem_references,
 )
-from .scfv_boundary import is_terminal_kappa_linker
+from .scfv_boundary import KAPPA_FR4, is_terminal_kappa_linker
 from .variable_numbering import number_variable_domains
 
 MAX_INPUT = 500_000
@@ -40,7 +40,8 @@ IGHG_HINGES = (
     ('P01860', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPA', None),
 )
 HINGE_CORE = re.compile('CP[PS]CP')
-REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}')
+REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}|(?:EAAAK)+')
+DVD_LINKERS = frozenset(('ASTKGP', 'ASTKGPSVFPLAP', 'TVAAP', 'TVAAPSVFIFPP', 'AKTTPKLEEGEFSEAR'))
 # IgG1/IgG4 Fc end in SLSLS followed by P or L and the secreted-chain GK tail.
 # Recognize the clipped forms too, provided the shared anchor is in the CH3 hit.
 CH3_TAIL_ANCHOR = 'SLSLS'
@@ -294,19 +295,21 @@ def select_hits(hits, length):
 
 def tandem_vhh(hits, raw_hits, sequence):
     """Use same-boundary VHH evidence only within a compatible tandem chain."""
-    if len(hits) < 2 or not any(hit.kind == 'VHH' for hit in hits):
+    modules = [hit for hit in hits if hit.kind in VARIABLE]
+    if len(modules) < 2 or not any(hit.kind == 'VHH' for hit in modules):
         return hits
-    if any(hit.kind not in {'VH', 'VHH'} or not hit.high_confidence for hit in hits):
+    if any(hit.kind == 'VL' or not hit.high_confidence for hit in modules):
         return hits
-    for left, right in zip(hits, hits[1:]):
+    for left, right in zip(modules, modules[1:]):
         gap = sequence[left.end:right.start]
         if not (4 <= len(gap) <= 30 and set(gap) <= {'G', 'S'} or 3 <= len(gap) <= 8 and set(gap) == {'A'}):
             return hits
     alternatives = {(hit.start, hit.end): hit for hit in sorted(raw_hits, key=lambda hit: hit.score)
                     if hit.kind == 'VHH' and hit.high_confidence and not hit.split_only}
-    matches = [alternatives.get((hit.start, hit.end)) for hit in hits]
-    if all(candidate is not None and candidate.score >= hit.score - 6 for hit, candidate in zip(hits, matches)):
-        return matches
+    matches = [alternatives.get((hit.start, hit.end)) for hit in modules]
+    if all(candidate is not None and candidate.score >= hit.score - 6 for hit, candidate in zip(modules, matches)):
+        revised = dict(zip(modules, matches))
+        return [revised.get(hit, hit) for hit in hits]
     return hits
 
 
@@ -367,10 +370,19 @@ def junction_bounds(hits, short_fab_linker):
 # Exact FR4 termini from deposited polymer sequences and independent UniProt
 # constant N-termini (not the HMM envelope or the identity of the partner arm).
 _FAB_FR4 = {
-    ('VH', 'human_H'): ('3WD5/entity 3', 'WGQGTLVTVSS'),
-    ('VL', 'human_K'): ('3WD5/entity 2', 'FGQGTKVEIK'),
-    ('VL', 'human_L'): ('1LIL/entity 1', 'FGGGTKLTVL'),
+    ('VH', 'human_H'): {
+        'WGQGTLVTVSS': '3WD5/entity 3',
+        **dict.fromkeys(('WGRGTLVTVSS', 'WGQGTMVTVSS', 'WGQGTLVSVSS', 'WGQGTTVTVSS', 'WGKGTTVTVSS'), 'Human IGHJ FR4'),
+    },
+    ('VL', 'human_K'): {**dict.fromkeys(KAPPA_FR4, 'Human IGKJ FR4'), 'FGQGTKVEIK': '3WD5/entity 2'},
+    # Human IGLJ4/5 are pseudogenes without functional FR4 entries in ANARCI.
+    ('VL', 'human_L'): {
+        'FGGGTKLTVL': '1LIL/entity 1',
+        **dict.fromkeys(('FGTGTKVTVL', 'FGSGTKVTVL', 'FGGGTQLTVL', 'FGGGTQLTAL'), 'Human IGLJ FR4'),
+    },
 }
+
+
 _FAB_PREFIX = {
     **{f'{acc}_CH1': 'ASTKGPSVFPLA' for acc in ('P01857', 'P01859', 'P01860', 'P01861')},
     'P01871_CH1': 'GSASAPTLFPLV', 'P01834_CL': 'RTVAAPSVFIFP',
@@ -380,8 +392,6 @@ _FAB_PREFIX = {
 
 def kappa_junction_bounds(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> set[int]:
     """Resolve a competing single-residue envelope at a reference-supported kappa seam."""
-    # Ramucirumab Thera-SAbDab VL and GSRS mature chain; the R form occurs in 3S34 entity 1.
-    tail = 'FGGGTKVDIK'
     adjusted = set()
     for i, (left, right) in enumerate(zip(hits, hits[1:]), 1):
         cut = left.end
@@ -391,7 +401,7 @@ def kappa_junction_bounds(sequence: str, hits: list[Hit], bounds: list[tuple[int
             continue
         if not (left.envelope and left.envelope[1] == right.start and right.envelope and right.envelope[0] == cut):
             continue
-        if (sequence.endswith(tail, left.start, cut)
+        if (sequence[cut - 10:cut] in KAPPA_FR4 and cut - left.start >= 10
                 and sequence.startswith(('GTVAAPSVFIFP', _FAB_PREFIX[right.profile]), cut, right.end)):
             bounds[i] = cut, bounds[i][1]
             adjusted.add(i)
@@ -409,13 +419,17 @@ def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[in
         if (not fr4 or not prefix or not c.profile.endswith('_' + c.kind)
                 or not (v.high_confidence and c.high_confidence)):
             continue
-        source, tail = fr4
+        size = len(next(iter(fr4)))
         # Stay within one residue of each raw alignment boundary. Envelopes
         # can include the extra S on either side, or on neither side.
-        for cut in range(max(v.start + len(tail), v.end - 1, c.start - 1), min(v.end + 1, c.start) + 1):
-            if sequence[cut-len(tail):cut] != tail:
+        for cut in range(max(v.start + size, v.end - 1, c.start - 1), min(v.end + 1, c.start) + 1):
+            tail = sequence[cut-size:cut]
+            if not (source := fr4.get(tail)):
                 continue
             for op, ref, observed in [('insert', '-', 'S' + prefix), ('substitute', prefix[0], 'S' + prefix[1:])]:
+                if (v.profile == 'human_K' and c.profile == 'P01834_CL' and op == 'substitute'
+                        and v.envelope and c.envelope and c.envelope[0] <= cut < v.envelope[1]):
+                    continue  # Competing envelopes cannot establish a novel CL N-terminal substitution.
                 if not sequence.startswith(observed, cut, c.end):
                     continue
                 # When available, the constant alignment must start at the
@@ -437,18 +451,23 @@ def crossed_fab_junction(sequence: str, v: Hit, c: Hit, *, terminal_fd: bool) ->
     if not (fr4 and prefix and v.high_confidence and c.high_confidence
             and any(c.profile == f'{accession}_CH1' for accession, _, _ in IGHG_HINGES)):
         return None
-    source, tail = fr4
+    size = len(next(iter(fr4)))
     candidates = []
-    for cut in range(max(v.start + len(tail), v.end - 1, c.start - 2), min(v.end + 1, c.start) + 1):
+    for cut in range(max(v.start + size, v.end - 1, c.start - 2), min(v.end + 1, c.start) + 1):
         # The terminal Fd permits a native lambda S in the variable envelope.
         # Inside a tandem module, an envelope alone cannot distinguish it from a two-S linker.
         variable_end = max(v.end, v.envelope[1]) if terminal_fd and v.envelope else v.end
         native_s = v.profile == 'human_L' and sequence[cut - 1] == 'S' and variable_end >= cut
-        anchor = sequence[cut-len(tail)-native_s:cut-native_s]
-        if (len(anchor) != len(tail) or anchor[-3:] != tail[-3:]
-                or sum(a != b for a, b in zip(anchor, tail)) > 1
-                or alignment_positions(tail, anchor) != list(range(len(tail)))):
-            continue
+        anchor = sequence[cut-size-native_s:cut-native_s]
+        source = fr4.get(anchor)
+        if source is None:
+            # Preserve a local one-residue variant only when its nearest reference is unique.
+            matches = [tail for tail in fr4 if len(anchor) == size and anchor[-3:] == tail[-3:]
+                       and sum(a != b for a, b in zip(anchor, tail)) == 1
+                       and alignment_positions(tail, anchor) == list(range(size))]
+            if len(matches) != 1:
+                continue
+            source = fr4[matches[0]]
         if v.model_span and v.model_span[1] < (125 if v.profile == 'human_L' else 126):
             continue  # The FR4 flank must be near the aligned model terminus.
         for operation, offset in (('insert', 0), ('substitute', 1)):
@@ -470,31 +489,42 @@ def crossed_fab_junction(sequence: str, v: Hit, c: Hit, *, terminal_fd: bool) ->
 def gap_kind(sequence, left, right):
     if left is None or right is None:
         return 'X', None
-    if left.kind in {'CH1', 'CL', 'VHH'} and right.kind == 'CH2' and left.high_confidence and right.high_confidence:
+    if left.kind in {'CH1', 'CL'} | VARIABLE and right.kind == 'CH2' and left.high_confidence and right.high_confidence:
         for accession, reference, core_start in IGHG_HINGES:
             if sequence == reference:
                 return 'H', (accession, reference, 0, 0)
             if core_start is None:
                 continue
             trim = len(reference) - len(sequence)
-            if 0 <= trim <= core_start and len(sequence) >= 10 and HINGE_CORE.match(sequence, core_start - trim):
+            if 0 <= trim <= core_start and len(sequence) >= 8 and HINGE_CORE.match(sequence, core_start - trim):
                 difference = sum(residue != expected for residue, expected in zip(sequence, reference[trim:]))
                 if difference <= (1 if trim else 2):
                     return 'H', (accession, reference, trim, 0)
     if (left.kind == right.kind == 'VHH' and left.high_confidence and right.high_confidence
             and 3 <= len(sequence) <= 8 and not set(sequence) - {'A'}):
         return 'L', None
-    if 4 <= len(sequence) <= 100 and sum(sequence.count(c) for c in 'GS') / len(sequence) >= 0.65:
+    if _is_linker(sequence, left, right):
         return 'L', None
     return 'X', None
 
 
+def _is_linker(sequence: str, left: Hit, right: Hit) -> bool:
+    eligible = (left.kind in VARIABLE and right.kind in VARIABLE | {'CH2'}
+                or left.kind in {'CH1', 'CL'} and right.kind in VARIABLE)
+    if (eligible and left.high_confidence and right.high_confidence
+            and (REPEATED_LINKER.fullmatch(sequence) or sequence in DVD_LINKERS)):
+        return True
+    return 4 <= len(sequence) <= 100 and sum(sequence.count(c) for c in 'GS') / len(sequence) >= 0.65
+
+
 def hinge_prefix_match(sequence):
     """Match a clipped C-terminal Fd hinge fragment against IgG1/IgG4 hinge starts."""
-    if not 7 <= len(sequence) <= 16:
+    if not 5 <= len(sequence) <= 16:
         return None
     for accession, reference, core_start in IGHG_HINGES:
         if core_start is None or sequence[:5] != reference[:5] or len(sequence) > len(reference):
+            continue
+        if len(sequence) < 7 and (accession != 'P01857' or not reference.startswith(sequence)):
             continue
         difference = sum(residue != expected for residue, expected in zip(sequence, reference))
         if difference <= (1 if len(sequence) < 12 else 2):
@@ -514,15 +544,14 @@ def fusion_hinge_parts(prefix: str, hits: list[Hit]) -> list[tuple[str, tuple[st
                 for offset in range(min(core, len(reference) - 10) + 1):
                     size = len(reference) - offset
                     suffix = reference[offset:]
-                    # S228P is the supported IgG4 hinge variant; do not relax
-                    # the fusion boundary search to generic approximate matches.
-                    if prefix.endswith(suffix) or (accession == 'P01861' and prefix.endswith(suffix.replace('CPSCP', 'CPPCP'))):
+                    variants = {suffix}
+                    if accession == 'P01861':
+                        variants.add(suffix.replace('CPSCP', 'CPPCP'))
+                    elif accession == 'P01857' and offset <= 4:
+                        variants.add(suffix[:4-offset] + 'S' + suffix[5-offset:])
+                    if any(prefix.endswith(variant) for variant in variants):
                         hinge = ('H', (accession, reference, offset, 0), size)
-                        if len(prefix) > size:
-                            return [('X', None, len(prefix) - size), hinge]
-                        if accession == 'P01861' and offset == 0:
-                            return [hinge]
-                        break
+                        return ([('X', None, len(prefix) - size)] if len(prefix) > size else []) + [hinge]
     return [('X', None, len(prefix))]
 
 
@@ -628,18 +657,69 @@ def has_short_fab_linker(sequence, hits):
     return [kind for kind, _, _ in gap_parts(tether, first_constant, light)] == ['H', 'L']
 
 
-def has_ch3_tail(sequence: str, hit: Hit, end: int, references: dict[str, str]) -> bool:
-    if hit.kind != 'CH3' or not hit.high_confidence or not 1 <= end - hit.end <= 3:
-        return False
+def engineered_igg4_ch2_start(sequence: str, previous: Hit | ReferenceSplitPart | None,
+                              hit: Hit | ReferenceSplitPart | None, position: int, start: int, end: int,
+                              raw_hits: list[Hit]) -> tuple[int, tuple[str, str, int, int] | None]:
+    if not (previous and hit and previous.profile == 'P01861_CH1' and previous.high_confidence
+            and hit.profile == 'P01861_CH2' and hit.high_confidence and hit.model_span
+            and 1 <= hit.model_span[0] <= 6):
+        return start, None
+    accession, reference, core_start = IGHG_HINGES[1]
+    truncated = reference[:-1]
+    hinge_end = position + len(truncated)
+    observed = sequence[position:hinge_end]
+    if not (hinge_end < start and HINGE_CORE.match(observed, core_start) and sum(
+        residue != expected for residue, expected in zip(observed, truncated)
+    ) <= 1):
+        return start, None
+    # A complete alternate CH2 can cover the lower hinge transition.
+    if any(candidate.kind == 'CH2' and candidate.high_confidence and candidate.start == hinge_end
+           and candidate.model_span and candidate.model_span[0] == 0
+           and hit.score - candidate.score <= 6 and abs(candidate.end - end) <= 1 for candidate in raw_hits):
+        return hinge_end, (accession, reference, 0, 0)
+    return start, None
+
+
+def canonical_ch2_start(sequence: str, hit: Hit | ReferenceSplitPart | None, previous_end: int,
+                        references: dict[str, str]) -> int | None:
+    """Reclaim a clipped IgG1 CH2 prefix only when the reference and observed anchors agree."""
+    if (not isinstance(hit, Hit) or hit.profile not in {'P01857_CH2', 'Y14737_CH2'}
+            or not hit.high_confidence or not hit.model_span or not 1 <= hit.model_span[0] <= 5
+            or not references.get(hit.profile, '').startswith(IGG1_LOWER_HINGE_REFERENCE)):
+        return None
+    candidates = [index for index in range(max(previous_end, hit.start - 5), hit.start)
+                  if sequence.startswith(IGG1_CANONICAL_GAP_PREFIXES, index)
+                  and (index == previous_end or sequence[max(previous_end, index - 6):index] == 'CPPCPA')]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def ch3_tail_end(sequence: str, hit: Hit, boundary: int, references: dict[str, str]) -> int | None:
+    if hit.kind != 'CH3' or not hit.high_confidence:
+        return None
     accession = hit.profile.partition('_')[0]
     supported = accession in CH3_TAIL_ANCHORS and hit.profile in references
-    if end != len(sequence) and not (supported and sequence[hit.end:end] == 'GK'):
-        return False
-    tail = CH3_TAIL.search(sequence, hit.start, end)
-    if tail is None or tail.start() + len(CH3_TAIL_ANCHOR) > hit.end:
-        return False
-    last = tail[1]
-    return last in (None, 'K') or (supported and last in AMINO_ACIDS)
+    if boundary == len(sequence) and 1 <= boundary - hit.end <= 3:
+        tail = CH3_TAIL.search(sequence, hit.start, boundary)
+        if tail and tail.start() + len(CH3_TAIL_ANCHOR) <= hit.end:
+            last = tail[1]
+            if last in (None, 'K') or (supported and last in AMINO_ACIDS):
+                return boundary
+    if not supported:
+        return None
+    # Anchor to the end of the CH3 profile before taking residues from a fusion gap.
+    anchor = CH3_TAIL_ANCHOR + CH3_TAIL_ANCHORS[accession] + 'G'
+    start = sequence.find(anchor, max(hit.start, hit.end - len(anchor)), min(boundary, hit.end + 3))
+    if start < 0 or start + len(CH3_TAIL_ANCHOR) > hit.end:
+        return None
+    end = start + len(anchor)
+    if sequence[end:boundary].startswith('K'):
+        end += 1
+    suffix = sequence[end:boundary]
+    if end > hit.end and (not suffix or REPEATED_LINKER.match(suffix)
+                          or (boundary < len(sequence) and 4 <= len(suffix) <= 100
+                              and sum(suffix.count(residue) for residue in 'GS') / len(suffix) >= 0.65)):
+        return end
+    return None
 
 
 FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
@@ -648,7 +728,8 @@ FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
 def intrachain_variable_pairs(domains):
     candidates = []
     for left, linker, right in zip(domains, domains[1:], domains[2:]):
-        if (linker['type'] == 'L' and {left['type'], right['type']} == {'VH', 'VL'}
+        if (linker['type'] == 'L' and linker['end'] - linker['start'] + 1 >= 12
+                and {left['type'], right['type']} == {'VH', 'VL'}
                 and all(d['confidence'] == 'high' and 'split' not in d for d in (left, right))):
             vh, vl = (left, right) if left['type'] == 'VH' else (right, left)
             candidates.append((vh['id'], vl['id']))
@@ -800,19 +881,20 @@ def infer_fc_pairs(chains):
                 or [region['type'] for region in fc] != ['CH2', 'CH3']
                 or any(region['confidence'] != 'high' for region in fc)):
             continue
-        eu = fc[-1].get('eu', {})
-        role = eu.get('pairing_role')
-        if role in {'KIH-knob', 'KIH-hole', 'cFAE-F405L', 'cFAE-K409R'}:
+        role = fc_pairing_role(fc[-1].get('eu', {}))
+        if role:
             signatures.setdefault(role, []).append(chain['name'])
     knobs = signatures.get('KIH-knob', [])
     holes = signatures.get('KIH-hole', [])
     if len(knobs) == len(holes) == 1:
         return [dict(knob=knobs[0], hole=holes[0], confidence='tentative', evidence='complementary_kih_eu_signatures')]
-    left = signatures.get('cFAE-F405L', [])
-    right = signatures.get('cFAE-K409R', [])
-    if len(left) == len(right) == 1:
-        return [dict(chains=[left[0], right[0]], confidence='tentative', evidence='complementary_cfae_eu_signatures')]
-    return []
+    pairs = []
+    for first, second, design in (('cFAE-F405L', 'cFAE-K409R', 'cfae'), ('DDKK-pos', 'DDKK-neg', 'ddkk'),
+                                  ('ARTIG-pos', 'ARTIG-neg', 'artig')):
+        left, right = signatures.get(first, []), signatures.get(second, [])
+        if len(left) == len(right) == 1:
+            pairs.append(dict(chains=[left[0], right[0]], confidence='tentative', evidence=f'complementary_{design}_eu_signatures'))
+    return pairs
 
 
 def fc_chain_names(pair):
@@ -874,6 +956,11 @@ def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, ar
         left, right = fc_chain_names(pair)
         link(ch3_ids[left], ch3_ids[right])
     for chain in chains:
+        for vh, vl, ch1, cl in scfab_domain_pairs(chain['domains']):
+            if not any(partners.get(domain) for domain in (vh, vl, ch1, cl)):
+                variable_pairs.append((vh, vl))
+                link(vh, vl)
+                link(ch1, cl)
         candidates = intrachain_variable_pairs(chain['domains'])
         for vh, vl in candidates:
             if sum(vh in pair or vl in pair for pair in candidates) == 1:
@@ -927,7 +1014,7 @@ def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tu
             continue
         if kind == 'CH3':
             start, end = domain['start'], domain['end']
-            extend_ch3_tail_eu(eu, sequence[start - 1:end], start, end == len(sequence))
+            extend_ch3_tail_eu(eu, sequence[start - 1:end], start)
             mapped_start, mapped_end = evidence.spans[domain_id]
             if eu['residues']:
                 evidence.spans[domain_id] = (mapped_start, max(mapped_end, eu['residues'][-1]['chain_position']))
@@ -1089,30 +1176,21 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             length = len(chain.sequence)
             for index, (hit, (start, end)) in enumerate(zip([*hits, None], [*bounds, (length, length)])):
                 original_start = start
-                engineered_hinge = None
-                if (previous and hit and previous.profile == 'P01861_CH1' and previous.high_confidence
-                        and hit.profile == 'P01861_CH2' and hit.high_confidence and hit.model_span
-                        and 1 <= hit.model_span[0] <= 6):
-                    # A high-confidence alternate CH2 can cover the omitted lower hinge/CH2 transition.
-                    accession, reference, core_start = IGHG_HINGES[1]
-                    truncated = reference[:-1]
-                    hinge_end = position + len(truncated)
-                    observed = chain.sequence[position:hinge_end]
-                    if hinge_end < start and HINGE_CORE.match(observed, core_start) and sum(
-                        residue != expected for residue, expected in zip(observed, truncated)
-                    ) <= 1:
-                        if any(candidate.kind == 'CH2' and candidate.high_confidence and candidate.start == hinge_end
-                               and candidate.model_span and candidate.model_span[0] == 0
-                               and hit.score - candidate.score <= 6 and abs(candidate.end - end) <= 1 for candidate in raw_hits):
-                            start = hinge_end
-                            engineered_hinge = accession, reference, 0, 0
+                start, engineered_hinge = engineered_igg4_ch2_start(
+                    chain.sequence, previous, hit, position, start, end, raw_hits,
+                )
                 alternate_ch2 = complete_starts.get(index) if engineered_hinge is None else None
                 if alternate_ch2 and position < alternate_ch2.start < start:
                     start = alternate_ch2.start
                 else:
                     alternate_ch2 = None
+                canonical_start = canonical_ch2_start(chain.sequence, hit, position, eu_references)
+                if canonical_start is not None:
+                    start = canonical_start
                 gap = chain.sequence[position:start]
                 parts = gap_parts(gap, previous, alternate_ch2 or hit) if index else fusion_hinge_parts(gap, hits)
+                if hit is None and len(hits) >= 2 and (hits[-2].kind, previous.kind) == ('VL', 'CH1') and len(gap) <= 6:
+                    parts = [('X', None, len(gap))]
                 if hit is None and is_terminal_kappa_linker(chain.sequence, position, domains, intrachain_variable_pairs(domains)):
                     parts = [('L', None, 1)]
                 if index == crossed_seam:
@@ -1171,8 +1249,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 if hit:
                     terminal_extension = None
                     next_start = bounds[index + 1][0] if index + 1 < len(bounds) else length
-                    if isinstance(hit, Hit) and has_ch3_tail(chain.sequence, hit, next_start, eu_references):
-                        end = next_start
+                    if isinstance(hit, Hit) and (tail_end := ch3_tail_end(chain.sequence, hit, next_start, eu_references)):
+                        end = tail_end
                         if end == length:
                             terminal_extension = dict(start=hit.end + 1, end=end, confidence='tentative')
                             pending.append(f'{chain.name}: tentative CH3 terminal extension at residues {hit.end + 1}–{end}.')
@@ -1190,6 +1268,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if index == crossed_seam and isinstance(hit, Hit) and hit.model_span and start != hit.start:
                         offset = int(fab_junctions[index]['operation'] == 'substitute')
                         eu_hit = replace(hit, start=start, model_span=(offset, hit.model_span[1]))
+                    if canonical_start is not None and isinstance(hit, Hit) and hit.model_span:
+                        eu_hit = replace(hit, start=start, model_span=(0, hit.model_span[1]))
                     _annotate_hit_eu(chain, eu_hit, previous, domain, raw_hits, eu_references, eu_evidence,
                                      hit_ids, range(gap_start_id, next_id))
                     hit_ids[hit] = domain_id
@@ -1209,7 +1289,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if (start, end) != (hit.start, hit.end) and not terminal_extension:
                         domain['junction_adjustment'] = dict(alignment_start=hit.start + 1, alignment_end=hit.end,
                                                              confidence='tentative')
-                        if original_start != start:
+                        if canonical_start is not None:
+                            evidence = 'matched IgG1 lower hinge at the canonical EU 236 gap'
+                        elif original_start != start:
                             evidence = 'alternate CH2 profile'
                         elif index in fab_junctions or index + 1 in fab_junctions and end != hit.end:
                             evidence = 'matched Fab variable and constant reference flanks'
@@ -1281,21 +1363,87 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 annotated_molecule['structure_annotations']['disulfides'] = disulfides
         _publish_domain_annotations(annotated_molecule, sequences, records, eu_evidence, eu_references, trace)
         notes = _reference_metadata(annotated_molecule, light_types)
-        abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
-                                f'{comments}{notes.get(domain_id, "")}'
-                                for prefix, domain_id, comments in tokens) for tokens in constructs)
-        records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in records.items())
-        annotated_molecule['abml'] = abml + '\n' + records_text
+        annotated_molecule['abml'] = _serialize_recognition(constructs, labels, notes, records, references)
+        if trace is not None:
+            trace[molecule]['structure_input'] = (constructs, labels, notes, records, sequences)
         response.append(annotated_molecule)
     return response
+
+
+def _serialize_recognition(constructs: list[list[tuple[str, int, str]]], labels: dict[int, str], notes: dict[int, str],
+                           records: dict[int, str], references: dict[int, str]) -> str:
+    abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
+                             f'{comments}{notes.get(domain_id, "")}'
+                             for prefix, domain_id, comments in tokens) for tokens in constructs)
+    records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in records.items())
+    return abml + '\n' + records_text
+
+
+def _add_numbered_intrachain_bonds(molecule: dict, trace: dict) -> None:
+    constructs, labels, notes, final, sequences = trace['structure_input']
+    partners = trace['partners']
+    structure = molecule.get('structure_annotations', {'version': 1, 'arms': []})
+    existing = structure.get('disulfides', [])
+    added = intrachain_fv_disulfides(molecule['chains'], sequences, final, partners, molecule['domain_annotations'], existing)
+    if added:
+        bonds = existing + added
+        molecule['structure_annotations'] = {**structure, 'disulfides': bonds}
+        molecule['abml'] = _serialize_recognition(constructs, labels, notes, final, _bond_references(partners, bonds))
+
+
+def _vhh_hallmark(numbering: dict) -> bool:
+    maps = numbering.get('variable_numbering', ())
+    imgt = next((record for record in maps if record['scheme'] == 'IMGT'), {})
+    sites = {site['position']: site['observed'] for site in imgt.get('residues', ()) if not site['insertion']}
+    return all(sites.get(position) in residues for position, residues in (
+        (42, {'F', 'Y'}), (49, {'E', 'Q'}), (50, {'R', 'C'}), (52, {'G', 'F', 'L'}),
+    ))
+
+
+def _numbering_key(record: dict, sequence: str) -> tuple[str, str]:
+    # ANARCI accepts the same heavy-chain alignment for VH and VHH.
+    kind = record['domain_type']
+    return ('VH' if kind == 'VHH' else kind, sequence)
+
+
+def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str, str], dict]) -> set:
+    hits = set()
+    for molecule in molecules:
+        supported = {record['domain_id'] for record, sequence in trace[molecule['id']]['variable_queries']
+                     if record['domain_type'] == 'VH' and _vhh_hallmark(numbering[_numbering_key(record, sequence)])}
+        for chain in molecule['chains']:
+            for domain in chain['domains']:
+                if domain['id'] in supported and domain['type'] == 'VH' and 'split' not in domain and domain['confidence'] == 'high':
+                    alignment = domain.get('junction_adjustment', {})
+                    hits.add((molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
+                              alignment.get('alignment_end', domain['end'])))
+    return hits
+
+
+def _variable_queries(molecules: list[dict], trace: dict) -> list[tuple[dict, str]]:
+    return [query for molecule in molecules for query in trace[molecule['id']]['variable_queries']]
 
 
 def annotate_chains(chains: list[Chain], scanner: ProfileScanner) -> list[dict]:
     """Run the full-chain service pipeline, including numbering of final ASEQs."""
     trace: dict = {}
-    molecules = annotate(chains, scanner.scan(chains), scanner.eu_references, trace=trace)
-    queries = [query for molecule in molecules for query in trace[molecule['id']]['variable_queries']]
+    scans = scanner.scan(chains)
+    molecules = annotate(chains, scans, scanner.eu_references, trace=trace)
+    queries = _variable_queries(molecules, trace)
     results = number_variable_domains([(record['domain_type'], sequence) for record, sequence in queries])
-    for (record, _), result in zip(queries, results):
-        record.update(result)
+    numbering = {_numbering_key(record, sequence): result for (record, sequence), result in zip(queries, results)}
+    if hallmark_hits := _hallmark_hits(molecules, trace, numbering):
+        revised = [[replace(hit, kind='VHH') if hit.kind == 'VH' and
+                    (chain.molecule, chain.name, hit.start, hit.end) in hallmark_hits else hit for hit in hits]
+                   for chain, hits in zip(chains, scans)]
+        molecules = annotate(chains, revised, scanner.eu_references, trace=trace)
+        queries = _variable_queries(molecules, trace)
+        missing = list(dict.fromkeys(_numbering_key(record, sequence) for record, sequence in queries
+                                     if _numbering_key(record, sequence) not in numbering))
+        if missing:
+            numbering.update(zip(missing, number_variable_domains(missing)))
+    for record, sequence in queries:
+        record.update(numbering[_numbering_key(record, sequence)])
+    for molecule in molecules:
+        _add_numbered_intrachain_bonds(molecule, trace[molecule['id']])
     return molecules

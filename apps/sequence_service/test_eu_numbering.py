@@ -29,7 +29,7 @@ class EuNumberingTests(unittest.TestCase):
 
     def test_numbering_handles_subclass_boundaries_and_ighg2_gap(self):
         self.assertEqual(eu_positions('P01857', 'CH1', 98)[-1], 215)
-        self.assertEqual(eu_positions('P01859', 'CH2', 110)[:5], [231, 232, 234, 235, 236])
+        self.assertEqual(eu_positions('P01859', 'CH2', 110)[:5], [231, 232, 233, 234, 235])
         self.assertEqual(eu_positions('P01859', 'CH2', 110)[-1], 341)
         self.assertEqual(eu_positions('P01861', 'CH2', 109)[-1], 340)
         self.assertEqual(eu_positions('P01861', 'CH3', 105), list(range(341, 446)))
@@ -64,6 +64,25 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(alignment_evidence('ACDEF', 'ACEF'), ([0, 1, 3, 4], [2]))
         self.assertEqual(alignment_evidence('ACDDEF', 'ACDEF'), ([0, 1, None, 4, 5], []))
         self.assertEqual(alignment_evidence('ACDEF', 'CDEF'), ([1, 2, 3, 4], []))
+
+    def test_lower_hinge_calls_canonical_igg1_and_igg2_edits(self) -> None:
+        suffix = 'VFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVL'
+        for accession, reference, query, edits in (
+            ('P01857', 'PELLGGPS', 'PELLGPS', set()),
+            ('P01857', 'PELLGGPS', 'PPVAGPS', {'E233P', 'L234V', 'L235A'}),
+            ('P01859', 'APPVAGPS', 'APPAAGPS', {'V234A'}),
+        ):
+            with self.subTest(accession=accession, query=query):
+                reference += suffix
+                query += suffix
+                profile = f'{accession}_CH2'
+                hit = Hit('CH2', 0, len(query), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+                eu = map_eu(query, hit, {profile: reference})
+                self.assertEqual({site['name'] for site in eu['substitutions']}, edits)
+                self.assertEqual(eu['unnumbered'], 0)
+                expected = [] if accession == 'P01859' else [dict(eu=236, reference='G', name='G236del', canonical_gap=True)]
+                self.assertEqual(eu['deletions'], expected)
+                self.assertNotIn(236, {site['eu'] for site in eu['residues']})
 
     def test_numbering_starts_at_hmm_slice_and_ignores_nondiagnostic_residues(self):
         reference = 'ACDEFGHIKLMNPQRSTVWY' * 5
@@ -325,6 +344,7 @@ class EuNumberingTests(unittest.TestCase):
         hinge = 'EPKSCDKTHTCPPCPA'
         for upstream, tail, expected, substitutions in (
             (rem_ch1 + hinge, rem_ch3, True, []),
+            (rem_ch1 + hinge, rem_ch3.replace('SREEMT', 'SRKEMT'), True, ['E356K']),
             ('', rem_ch3 + 'G', True, []),
             ('', rem_ch3 + 'GK', True, []),
             ('', rem_ch3.replace('HNHY', 'HNRF'), True, ['H435R', 'Y436F']),
@@ -357,9 +377,9 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertNotIn('[NOTE:@MultiAb:subclass=IgG1]', result['abml'])
                     self.assertTrue(all(domain['eu']['reference'] == 'Y14737' for domain in domains))
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')
-                    self.assertEqual(eu['residues'][14], dict(chain_position=end + 15, eu=356, reference='E', observed='E'))
+                    self.assertEqual(eu['residues'][14], dict(chain_position=end + 15, eu=356, reference='E', observed='K' if 'E356K' in substitutions else 'E'))
                     deleted = tail.endswith('PG')
-                    self.assertEqual(eu['presets'], ['RF'] if substitutions else ['K447del'] if deleted else [])
+                    self.assertEqual(eu['presets'], ['RF'] if 'H435R' in substitutions else ['ARTIG-pos'] if 'E356K' in substitutions else ['K447del'] if deleted else [])
                     if len(tail) > aligned_length:
                         self.assertEqual(eu['residues'][-1]['eu'], 446 if deleted else 447)
                         self.assertEqual(eu['unnumbered'], 0)

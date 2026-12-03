@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, assembleChains, setDomainLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, readStructureAnnotations,
-  autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit, setDomainAseq,
-  annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment, residueDisulfideDetails,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, hasAbmlPreset, assembleChains, changeFrLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure,
+  autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isDomainModifierAllowed, isIsolatedAbmlSplit, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
+  annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
@@ -204,16 +204,19 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       || (bond.right.domainId === arm.ch1 && bond.left.domainId === arm.cl && rightPosition === bondPositions.ch1 && leftPosition === bondPositions.cl));
   });
   const bondTargets = active && active.domain.split === undefined
-    ? frame.nodes.filter((node) => node.chain !== active.chain && node.domain.split === undefined) : [];
+    ? frame.nodes.filter((node) => node.key !== active.key && node.domain.split === undefined
+      && (node.domain.id === undefined || node.domain.id !== active.domain.id)) : [];
   const bondTarget = bondTargets.find(({ key }) => key === partner);
   const fromId = active?.domain.id;
   const toId = bondTarget?.domain.id;
   const bondPair = fromId === undefined || toId === undefined ? undefined : disulfideKey(fromId, toId);
   const referenceBond = bondPair !== undefined && activeArm && disulfideKey(activeArm.arm.ch1, activeArm.arm.cl) === bondPair
     ? activeArm.arm.bond : undefined;
-  const declaredBond = frame.edges.some(({ from, to, kind, disulfides }) => kind === 'interaction' && disulfides > 0
-    && ((from === active?.key && to === bondTarget?.key) || (from === bondTarget?.key && to === active?.key)));
+  const declaredBond = frame.edges.find(({ from, to, kind, disulfides }) => kind === 'interaction' && disulfides > 0
+    && ((from === active?.key && to === bondTarget?.key) || (from === bondTarget?.key && to === active?.key)))?.disulfides;
   const bondStatus = referenceBond === 'annotated' ? 'Annotated' : declaredBond ? 'Declared in AbML' : '';
+  const hingeBond = active?.domain.type === 'H' && bondTarget?.domain.type === 'H';
+  const [bondCount, setBondCount] = useState('');
   const options = useMemo(() => ({ theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame,
     interactive: true, ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, selected, annotations, domainAnnotations]);
@@ -397,6 +400,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function exchangeArm(details: CrossMabDetails): void {
     const next = exchangeCrossMabArm(text, details);
     if (next === text) return;
+    if (!details.crossed && details.arm.upper === '' && details.arm.hingeSequence.startsWith('EPKSC')
+      && !window.confirm('The IgG1 upper hinge EPKSC contains Cys220. Without transferring it, the CL cysteine and hinge Cys220 stay on the long chain and the short chain can lack its interchain cysteine. Create this CrossMab arm without transferring EPKSC?')) return;
     const changed: StructureAnnotations = { ...annotations, version: 1, arms: (annotations?.arms ?? []).map((arm) =>
       arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm) };
     commitText(next, true, false, changed);
@@ -408,14 +413,21 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function annotateArm(upper: string | null, source: string, options: Parameters<typeof annotateCrossMabArm>[4]): boolean {
     if (!canEdit || active?.domain.id === undefined) return false;
     try {
-      const { molecule, arm } = annotateCrossMabArm(current.molecule, active.domain.id, upper, source, options);
+      const domains = current.molecule.chains.flatMap(chain => chain.domains);
+      const selected = active.domain;
+      const ch1 = selected.type === 'CH1' ? selected : domains.find(domain => domain.type === 'CH1' && domain.id !== undefined
+        && (selected.partners.includes(domain.id) || domain.partners.includes(selected.id!)));
+      const ch1Eu = ch1?.id === undefined ? undefined : euByDomain?.get(ch1.id);
+      const { molecule, arm, disulfides } = annotateCrossMabArm(current.molecule, active.domain.id, upper, source, {
+        ...options, ...(annotations ? { annotations } : {}), ...(ch1Eu ? { ch1Eu } : {}),
+      });
       const prior = (annotations?.arms ?? []).find(other => other.ch1 === arm.ch1 && other.cl === arm.cl && other.hinge === arm.hinge);
       const priorCh1 = prior?.endpoints?.ch1 ?? prior?.ch1Sequence.length;
       const sameSite = prior?.ch1Sequence === arm.ch1Sequence && (arm.endpoints?.ch1 ?? arm.ch1Sequence.length) === priorCh1;
       const updated = sameSite && prior?.eu !== undefined ? { ...arm, eu: prior.eu } : arm;
       const others = (annotations?.arms ?? []).filter((other) => other.ch1 !== arm.ch1 && other.cl !== arm.cl && other.hinge !== arm.hinge);
       commitText(serializeAbml(molecule), true, false, { version: 1, arms: [...others, updated],
-        ...(annotations?.disulfides ? { disulfides: annotations.disulfides } : {}) });
+        ...(disulfides ? { disulfides } : {}) });
       setNotice('Saved the Fab annotation.');
       return true;
     } catch (error) {
@@ -453,17 +465,54 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function editDomainSequence(targets: readonly DomainAddress[], sequence: string): boolean {
     if (!canEdit) return false;
     try {
-      const { molecule, domainIds } = setDomainAseq(current.molecule, targets, sequence);
+      const { molecule, domainIds } = setDomainAseq(current.molecule, targets, sequence, euByDomain);
       const value = serializeAbml(molecule);
       const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
       if (issue) { setNotice(issue.message); return false; }
       const before = new Map(current.molecule.sequences.filter(record => record.kind === 'ASEQ').map(record => [record.id, record.value]));
       const after = new Map(molecule.sequences.filter(record => record.kind === 'ASEQ').map(record => [record.id, record.value]));
       const changed = new Set(domainIds.filter(id => before.get(id) !== after.get(id)));
-      const remaining = domainAnnotations?.filter(annotation => !changed.has(annotation.domain_id));
-      commitText(value, true, false, undefined, remaining ?? null);
-      setNotice(`Saved sequence for ${domainIds.length === 1 ? '1 domain' : `${domainIds.length} domains`}.`);
-      void autoNumberDomains(molecule, targets);
+      const affected = new Set(changed);
+      for (const annotation of domainAnnotations ?? []) {
+        if (annotation.eu?.dependencies?.some(dependency => changed.has(dependency.domain_id))) affected.add(annotation.domain_id);
+      }
+      const remaining = domainAnnotations?.filter(annotation => !affected.has(annotation.domain_id));
+      const previousBonds = annotations?.disulfides ?? [];
+      const nextStructure = validatedStructureAnnotations(molecule, annotations);
+      const droppedBonds = previousBonds.length - (nextStructure?.disulfides?.length ?? 0);
+      let edited = molecule;
+      if (droppedBonds > 0) {
+        const retainedCounts = new Map<string, number>();
+        for (const bond of nextStructure?.disulfides ?? []) {
+          const key = disulfideKey(bond.left.domainId, bond.right.domainId);
+          retainedCounts.set(key, (retainedCounts.get(key) ?? 0) + 1);
+        }
+        const lostCounts = new Map<string, { left: number; right: number; count: number }>();
+        for (const { left, right } of previousBonds) {
+          const key = disulfideKey(left.domainId, right.domainId);
+          const endpoints = [left, right].filter(endpoint => changed.has(endpoint.domainId));
+          if (!endpoints.some(endpoint => after.get(endpoint.domainId)?.[endpoint.position - 1] !== 'C')) continue;
+          const old = lostCounts.get(key);
+          lostCounts.set(key, { left: left.domainId, right: right.domainId, count: (old?.count ?? 0) + 1 });
+        }
+        if (lostCounts.size) {
+          let removed = 0;
+          for (const [key, loss] of lostCounts) {
+            const domain = edited.chains.flatMap(chain => chain.domains).find(item => item.id === loss.left);
+            const count = domain?.disulfides[domain.partners.indexOf(loss.right)] ?? 0;
+            const next = Math.max(retainedCounts.get(key) ?? 0, count - loss.count, 0);
+            if (next >= count) continue;
+            edited = setAbmlPair(edited, loss.left, loss.right, next);
+            removed += count - next;
+          }
+          if (removed && !window.confirm(`This edit removes cysteines from ${removed} declared disulfide bond${removed === 1 ? '' : 's'}. Save and remove those bonds?`)) return false;
+        }
+      }
+      commitText(serializeAbml(edited), true, false, nextStructure ?? null, remaining ?? null);
+      const numbering = edited.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
+        id !== undefined && affected.has(id) ? [{ chain, index }] : []));
+      if (numbering.length) void autoNumberDomains(edited, numbering);
+      else setNotice(`Saved sequence for ${domainIds.length === 1 ? '1 domain' : `${domainIds.length} domains`}.`);
       return true;
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not save the sequence.');
@@ -500,7 +549,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   function clearCanvas(): void {
     cancelNumberingRefresh();
-    commitText('', false, false, null, null);
+    commitText('', false, false, null, null, { source: 'unknown' });
     select(undefined);
     pendingFit.current = true;
     setNotice('Canvas cleared. Undo restores the project.');
@@ -545,22 +594,11 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     if (!canEdit) return;
     try {
       const next = applyJunctionEdit(current.molecule, chain, index, change);
-      const id = next.chains[chain]?.domains[index]?.id;
-      const aseq = next.sequences.find(record => record.kind === 'ASEQ' && record.id === id)?.value;
-      // The curated upper-hinge suffix stays put; chain coordinates are recomputed from ASEQ.
-      const updated = annotations && { ...annotations, arms: annotations.arms.map(arm => {
-        if (!aseq || (arm.ch1 !== id && arm.cl !== id)) return arm;
-        const updatedCh1 = arm.ch1 === id;
-        const endpoints = arm.endpoints && (updatedCh1
-          ? { ...arm.endpoints, ch1: arm.endpoints.ch1 + aseq.length - arm.ch1Sequence.length }
-          : { ...arm.endpoints, cl: arm.endpoints.cl + aseq.length - arm.clSequence.length });
-        return { ...arm, ...(updatedCh1 ? { ch1Sequence: aseq } : { clSequence: aseq }),
-          ...(endpoints ? { endpoints } : {}), bond: arm.bond === 'annotated' ? 'unknown' as const : arm.bond };
-      }) };
-      const reviewed = updated && { ...updated, arms: updated.arms.filter(arm => readStructureAnnotations({ version: 1, arms: [arm] })) };
-      const valid = validatedStructureAnnotations(next, reviewed);
-      const lost = updated?.arms.filter(arm => !valid?.arms.includes(arm)) ?? [];
-      if (lost.length && !window.confirm(`This edit invalidates the curated boundary or Cys coordinates for ${lost.map(a => `${a.longName} / ${a.shortName}`).join(', ')}. Remove the affected arm annotation and apply the edit? Cancel to keep this project unchanged.`)) return;
+      const updated = rebaseJunctionStructure(current.molecule, next, annotations, chain, index);
+      const valid = validatedStructureAnnotations(next, updated);
+      if (((annotations?.arms.length ?? 0) > (valid?.arms.length ?? 0)
+        || (annotations?.disulfides?.length ?? 0) > (valid?.disulfides?.length ?? 0))
+        && !window.confirm('This junction edit removes curated Fab boundary or cysteine evidence. Apply the edit and remove the affected annotations?')) return;
       const value = serializeAbml(next);
       const issue = assess(value).diagnostics.find(d => d.severity === 'error');
       if (issue) throw Error(issue.message);
@@ -579,17 +617,30 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         && !molecule.sequences.some(record => record.kind === 'ASEQ' && record.id === domain.id);
       if (resetJunction && !window.confirm('Changing this CL reference resets its junction edit. Continue?')) return;
       edit(() => updateAbmlDomains(resetJunction ? applyJunctionEdit(molecule, chain, index, null) : molecule,
-        (entry, address) => address.chain === chain && address.index === index ? setDomainLightType(entry, type) : entry));
+        (entry, address) => address.chain === chain && address.index === index ? changeFrLightType(entry, type) : entry));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the light type.'); }
   }
 
   function changeDisulfide(enabled: boolean): void {
     if (!canEdit || !active || !bondTarget) return;
     try {
-      const next = editAbmlDisulfide(current.molecule, annotations, active, bondTarget, enabled);
-      if (next.molecule === current.molecule) return;
+      const count = enabled && hingeBond ? Number(bondCount || declaredBond || 2) : undefined;
+      if (enabled && (!declaredBond || (count ?? 0) > declaredBond)) {
+        const chains = assembleChains(current.molecule, bindings);
+        const lacksCysteine = [active, bondTarget].some(({ chain, index, domain }) => {
+          const sequence = chains[chain]?.segments[index]?.sequence;
+          const reserved = new Set(residueBonds.flatMap(({ bond }) => [bond.left, bond.right])
+            .filter(site => site.domainId === domain.id).map(site => site.position));
+          const available = Array.from(sequence ?? '').filter((residue, i) => residue === 'C' && !reserved.has(i + 1)).length;
+          return available < (count ?? 1) - (declaredBond ?? 0);
+        });
+        if (lacksCysteine && !window.confirm('The current sequences do not show enough available cysteines on both domains. Declare this disulfide anyway?')) return;
+      }
+      const next = editAbmlDisulfide(current.molecule, annotations, active, bondTarget, enabled, count);
+      if (next.molecule === current.molecule && next.annotations === annotations) return;
       commitText(serializeAbml(next.molecule), true, false, next.annotations ?? null);
-      setNotice(enabled ? 'Added a disulfide.' : 'Removed the disulfide.');
+      if (!enabled) setBondCount('');
+      setNotice(enabled ? declaredBond ? 'Updated the disulfide count.' : 'Added a disulfide.' : 'Removed the disulfide.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not update the disulfide.');
     }
@@ -598,6 +649,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function select(key: string | undefined) {
     setSelected(key);
     setPartner('');
+    setBondCount('');
   }
 
   function undo(direction: 'undo' | 'redo') {
@@ -789,8 +841,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   async function copyAbml(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(serializePortableAbml(displayModel));
-      setNotice(annotations || domainAnnotations?.length ? 'AbML copied. Export SVG to preserve the residue-level annotations.' : 'AbML copied.');
+      const portable = serializePortableAbml(displayModel);
+      await navigator.clipboard.writeText(portable);
+      const stripped = portable !== serializeAbml(displayModel);
+      const detail = stripped ? ' Portable AbML omits MultiAb project metadata such as reference subclasses and template edits.' : '';
+      const exportAdvice = stripped || annotations || domainAnnotations?.length ? ' Export the project SVG for a complete round trip.' : '';
+      setNotice(`AbML copied.${detail}${exportAdvice}`);
     } catch { setNotice('Clipboard unavailable.'); }
   }
 
@@ -821,6 +877,16 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
   const chosen = active && displayModel.chains[active.chain]?.domains[active.index];
+  const fabTopology = fabCrossoverTopology(displayModel);
+  const selectedFab = chosen?.id === undefined ? undefined : fabTopology.find(({ ch1, cl }) => chosen.id === ch1.domain.id || chosen.id === cl.domain.id);
+  const selectedHinge = selectedFab && [selectedFab.ch1, selectedFab.cl].map(({ chain, index }) =>
+    displayModel.chains[chain]?.domains[index + 1]).find(domain => domain?.type === 'H');
+  const hingeAseq = selectedHinge?.id === undefined ? undefined : displayModel.sequences.find(record => record.kind === 'ASEQ' && record.id === selectedHinge.id)?.value;
+  const selectedCh1Eu = selectedFab?.ch1.domain.id === undefined ? undefined : euByDomain?.get(selectedFab.ch1.domain.id);
+  const suggestedUpper = hingeAseq?.startsWith('EPKSC') ? 'EPKSC'
+    : selectedCh1Eu?.reference === 'P01861' || hingeAseq?.startsWith('ESKYG') ? '' : undefined;
+  const availableCommentKeys = ABML_COMMENT_KEYS.filter(key => key !== 'ANTI' || (chosen && supportsDomainSpecificity(chosen.type)));
+  const selectedCommentKey = availableCommentKeys.find(key => key === commentKey) ?? 'NOTE';
   const numberingTarget = active && domainAnnotationRequest(displayModel, active.chain, active.index);
   const numberingBinding = numberingTarget && bindings?.get(numberingTarget.domain_id);
   const junctionChain = useMemo(() => active && inspectorTab === 'modification' ? assembleChains(displayModel)[active.chain] : undefined,
@@ -846,11 +912,20 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     : effectiveInsert === 'chain' ? 'Click a domain type to start a new chain.'
       : `Click a type to insert it ${effectiveInsert} ${chosen?.type ?? 'the selection'}. Shift-click inserts before.`;
 
-  function modifierButtons(flags: readonly AbmlModifier[]) {
-    return chosen && <div className="modifiers" role="group" aria-label="Domain modifiers">{flags.map((flag) => <button type="button" key={flag}
-      className="toggle" aria-label={`Modifier ${flag}`} data-hint={MODIFIER_NAMES[flag]} aria-pressed={chosen.modifiers.includes(flag)}
-      onClick={() => editSelected((domain) => ({ ...domain, modifiers: domain.modifiers.includes(flag)
-        ? domain.modifiers.filter((item) => item !== flag) : [...domain.modifiers, flag] }))}>{flag}</button>)}</div>;
+  function modifierButtons(flags: readonly AbmlModifier[]): ReactElement | undefined {
+    if (!chosen) return undefined;
+    return <div className="modifiers" role="group" aria-label="Domain modifiers">{flags.map(flag => {
+      const owners = ABML_PRESETS.filter(preset => preset.flag === flag && hasAbmlPreset(chosen, preset));
+      const allowed = isDomainModifierAllowed(chosen.type, flag);
+      const rival = flag === '>' ? '@' : flag === '@' ? '>' : flag === '+' ? '_' : flag === '_' ? '+' : undefined;
+      const managedRival = rival && ABML_PRESETS.some(preset => preset.flag === rival && hasAbmlPreset(chosen, preset));
+      const hint = owners.length ? `Managed by ${owners.map(preset => preset.name).join(', ')}. Edit in Mutation panel.`
+        : managedRival ? 'Conflicts with a managed modifier. Edit in Mutation panel.' : MODIFIER_NAMES[flag];
+      return <button type="button" key={flag} className="toggle" aria-label={`Modifier ${flag}`} data-hint={hint} title={hint}
+        disabled={!allowed || owners.length > 0 || Boolean(managedRival)} aria-pressed={chosen.modifiers.includes(flag)}
+        onClick={() => editSelected(domain => ({ ...domain, modifiers: domain.modifiers.includes(flag)
+          ? domain.modifiers.filter(item => item !== flag) : [...domain.modifiers.filter(item => item !== rival), flag] }))}>{flag}</button>;
+    })}</div>;
   }
 
   return <div className="app editor-app" data-theme={theme} ref={rootRef}
@@ -1072,9 +1147,16 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             <div role="tabpanel" id={`${panelId}-info-panel`} aria-labelledby={`${panelId}-info-tab`} hidden={inspectorTab !== 'info'}>
               {active && chosen ? <fieldset disabled={!canEdit}>
                 <Panel title="Domain">
-                  <label className="field">Type<select value={chosen.type} onChange={(event) => editSelected((domain) => ({ ...domain, type: event.target.value as AbmlDomainType }), true)}>
+                  <label className="field">Type<select value={chosen.type} onChange={event => {
+                    const type = ABML_DOMAIN_TYPES.find(item => item === event.target.value);
+                    if (!type || chosen.type === type) return;
+                    const hasRecords = chosen.id !== undefined && current.molecule.sequences.some(record => record.id === chosen.id);
+                    if ((hasRecords || chosen.partners.length || chosen.commentGroups.length || chosen.specificity || chosen.modifiers.length)
+                      && !window.confirm('Change domain type and clear incompatible sequence, pairings, disulfides and annotations?')) return;
+                    edit(molecule => setAbmlDomainType(molecule, active, type));
+                  }}>
                     {[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5'] : [])].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-                  <label className="field">Specificity<input aria-label="Specificity" placeholder="a, b…" value={chosen.specificity ?? ''} onChange={(event) => {
+                  <label className="field">Specificity<input disabled={!supportsDomainSpecificity(chosen.type)} aria-label="Specificity" placeholder="a, b…" value={chosen.specificity ?? ''} onChange={(event) => {
                     const value = event.target.value.trim().toLowerCase();
                     if (!/^[a-z]*$/.test(value)) { setNotice('Specificity must contain letters only.'); return; }
                     editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true);
@@ -1099,23 +1181,26 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                   </dl>
                 </Panel>}
                 <Panel title="Comments" help="Attach AbML comments to the selected domain. ANTI records the target, MOD describes an engineering change, and NOTE holds free text.">
-                  {chosen.commentGroups.length > 0 && <ul className="annotations">{chosen.commentGroups.map((group, gi) => group.map((comment, ci) => <li className="annotation" key={`${gi}.${ci}`}>
+                  {chosen.commentGroups.length > 0 && <ul className="annotations">{chosen.commentGroups.map((group, gi) => {
+                    const managed = group.some(({ key, value }) => key === 'NOTE' && value.includes('@MultiAb:'));
+                    return group.map((comment, ci) => <li className="annotation" key={`${gi}.${ci}`}>
                     <span><b>{comment.key}</b> {comment.value}</span>
-                    <IconButton icon="close" label={`Remove ${comment.key} comment`} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}/>
-                  </li>))}</ul>}
+                    <IconButton icon="close" label={`Remove ${comment.key} comment`} disabled={managed} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}/>
+                  </li>); })}</ul>}
                   <form className="annotation-form" onSubmit={(event) => {
                     event.preventDefault();
                     if (!commentValue.trim()) return;
-                    if (commentValue.includes(']') || (commentKey !== 'NOTE' && commentValue.includes(','))) { setNotice('This comment contains a reserved separator.'); return; }
-                    editSelected((domain) => ({ ...domain, commentGroups: [...domain.commentGroups, [newAbmlComment(commentKey, commentValue)]] })); setCommentValue('');
+                    if (selectedCommentKey === 'NOTE' && commentValue.includes('@MultiAb:')) { setNotice('MultiAb metadata is managed by the editor.'); return; }
+                    if (commentValue.includes(']') || (selectedCommentKey !== 'NOTE' && commentValue.includes(','))) { setNotice('This comment contains a reserved separator.'); return; }
+                    editSelected((domain) => ({ ...domain, commentGroups: [...domain.commentGroups, [newAbmlComment(selectedCommentKey, commentValue)]] })); setCommentValue('');
                   }}>
-                    <select aria-label="Comment key" value={commentKey} onChange={(event) => setCommentKey(event.target.value as AbmlComment['key'])}>{ABML_COMMENT_KEYS.map((key) => <option key={key}>{key}</option>)}</select>
+                    <select aria-label="Comment key" value={selectedCommentKey} onChange={event => setCommentKey(availableCommentKeys.find(key => key === event.target.value) ?? 'NOTE')}>{availableCommentKeys.map((key) => <option key={key}>{key}</option>)}</select>
                     <input aria-label="Comment value" placeholder="Value" value={commentValue} onChange={(event) => setCommentValue(event.target.value)}/>
                     <button type="submit" disabled={!commentValue.trim()} data-hint={commentValue.trim() ? 'Add the comment to this domain' : 'Enter a comment value first'}>Add</button>
                   </form>
                 </Panel>
                 {(chosen.type === 'CH1' || chosen.type === 'CL') && chosen.id !== undefined &&
-                  <CrossMabPanel key={chosen.id} details={activeArm} onExchange={exchangeArm} onAnnotate={annotateArm}/>}
+                  <CrossMabPanel key={chosen.id} details={activeArm} suggestedUpper={suggestedUpper} onExchange={exchangeArm} onAnnotate={annotateArm}/>}
               </fieldset> : <><Panel title="Summary">
                 <dl className="summary">
                   <div><dt>Chains</dt><dd>{summary.chainCount}</dd></div>
@@ -1130,12 +1215,19 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 </div>
                 <p className="hint">Select a domain on the diagram or in the chain list to edit it.</p>
               </Panel>{arms.length > 0 && <Panel title="Fab arms">
-                <CrossMabArmList arms={arms} disabled={!canEdit} onExchange={exchangeArm}/>
+                <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} arms={arms} disabled={!canEdit} onExchange={exchangeArm}/>
               </Panel>}</>}
             </div>
             <div role="tabpanel" id={`${panelId}-modification-panel`} aria-labelledby={`${panelId}-modification-tab`} hidden={inspectorTab !== 'modification'}>
               {inspectorTab === 'modification' && <FcMutationPanel molecule={displayModel} selection={active} euByDomain={euByDomain}
-                annotations={annotations} bindings={bindings} onFrEdit={(next, structure) => commitText(serializeAbml(next), true, false, structure ?? null, 'carry')}
+                annotations={annotations} bindings={bindings} onFrEdit={(next, structure) => {
+                  commitText(serializeAbml(next), true, false, structure ?? null, 'carry');
+                  const previous = new Map(current.molecule.sequences.filter(record => record.kind === 'ASEQ').map(record => [record.id, record.value]));
+                  const changed = new Set(next.sequences.filter(record => record.kind === 'ASEQ' && previous.get(record.id) !== record.value).map(record => record.id));
+                  const targets = next.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
+                    id !== undefined && changed.has(id) ? [{ chain, index }] : []));
+                  if (targets.length) void autoNumberDomains(next, targets);
+                }}
                 canEdit={canEdit} canEditSubclass={canSetFcSubclass(history.present)} onEdit={next => edit(() => next, true, true)} onSubclass={setFcSubclass}
                 junction={junctionVisible && junctionChain && junctionConstant && junctionNeighbor
                   ? <JunctionControls key={`${junctionChain.chainIndex}:${junctionConstant.domainIndex}:${JSON.stringify(getJunctionEdit(junctionConstant.domain))}`}
@@ -1145,23 +1237,27 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                   : <p className="hint">Select a variable–constant boundary to edit its junction.</p>}
                 disulfide={<>
                   {bondTargets.length ? <fieldset disabled={!canEdit}>
-                    <label className="field">Other domain<select value={bondTarget?.key ?? ''} onChange={(event) => setPartner(event.target.value)}>
-                      <option value="">Choose a domain on another chain</option>
+                    <label className="field">Other domain<select value={bondTarget?.key ?? ''} onChange={(event) => { setPartner(event.target.value); setBondCount(''); }}>
+                      <option value="">Choose a different domain</option>
                       {bondTargets.map((node) => <option key={node.key} value={node.key}>{addressLabel(node, true)}</option>)}
                     </select></label>
+                    {hingeBond && <label className="field">Hinge bond count<input type="number" min={1} step={1}
+                      value={bondCount || declaredBond || 2} onChange={event => setBondCount(event.target.value)}/></label>}
                     <div className="row end bond-action">
                       {bondStatus && <span className="hint" role="status">{bondStatus}</span>}
                       <button type="button" className={bondStatus ? '' : 'primary'} disabled={!bondTarget}
-                        data-hint={!bondTarget ? 'Choose a domain on another chain' : bondStatus ? 'Remove the disulfide between these domains' : 'Add a disulfide between these domains'}
+                        data-hint={!bondTarget ? 'Choose a different domain' : bondStatus ? 'Remove the disulfide between these domains' : 'Add a disulfide between these domains'}
                         onClick={() => changeDisulfide(!bondStatus)}>{bondStatus ? 'Remove S–S' : 'Add S–S'}</button>
+                      {hingeBond && declaredBond !== undefined && Number(bondCount || declaredBond) !== declaredBond &&
+                        <button type="button" onClick={() => changeDisulfide(true)}>Update count</button>}
                     </div>
                   </fieldset> : <p className="hint">{!chosen ? 'Select a domain to edit its disulfide.' : chosen.split !== undefined
-                    ? 'Select an unsplit domain to edit its disulfide.' : 'Add an unsplit domain on another chain.'}</p>}
+                    ? 'Select an unsplit domain to edit its disulfide.' : 'Add another unsplit domain.'}</p>}
                 </>}
                 crossMab={<>
-                  <CrossMabArmList arms={arms} disabled={!canEdit} onExchange={exchangeArm}/>
+                  <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} arms={arms} disabled={!canEdit} onExchange={exchangeArm}/>
                   {chosen && (chosen.type === 'CH1' || chosen.type === 'CL') && chosen.id !== undefined &&
-                    <fieldset disabled={!canEdit}><CrossMabPanel key={chosen.id} details={activeArm} onExchange={exchangeArm}
+                    <fieldset disabled={!canEdit}><CrossMabPanel key={chosen.id} details={activeArm} suggestedUpper={suggestedUpper} onExchange={exchangeArm}
                       onAnnotate={annotateArm} showExchange={false}/></fieldset>}
                 </>}
                 otherModifiers={<fieldset className="row wrap" disabled={!canEdit}>

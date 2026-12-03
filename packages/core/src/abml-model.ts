@@ -7,6 +7,17 @@ export const REFERENCE_FAB_NOTE = '@MultiAb:referenceFab';
 
 export type AbmlDomainType = (typeof ABML_DOMAIN_TYPES)[number] | 'CH5';
 export type AbmlModifier = (typeof ABML_MODIFIERS)[number];
+
+export function isDomainModifierAllowed(type: AbmlDomainType, modifier: AbmlModifier): boolean {
+  if (modifier === '*') return true;
+  if (modifier === '!') return type === 'CH2';
+  if (modifier === '>' || modifier === '@') return type === 'CH3';
+  return type === 'CH3' || type === 'CH1' || type === 'CL';
+}
+
+export function supportsDomainSpecificity(type: AbmlDomainType): boolean {
+  return type === 'VH' || type === 'VL' || type === 'VHH' || type === 'X';
+}
 export type AbmlCommentKey = (typeof ABML_COMMENT_KEYS)[number] | 'CLASS';
 export type AbmlSequenceKind = 'ASEQ' | 'DSEQ';
 

@@ -24,7 +24,7 @@ export const PUMITAMIG = {
   modifications: [
     'PD-L1 VH appended after Gly452 by the 11-aa GGGGSGGGGSG linker. The canonical IgG1 tail lysine (EU Lys447) is absent before the linker.',
     'Fc LALA substitutions L234A/L235A (EU; heavy-chain residues 240 and 241). N-glycosylation is recorded at Asn303 (EU Asn297) on both heavy chains.',
-    'PD-L1 VH differences relative to IGHJ3*01: IMGT W113K and M118Q (heavy-chain W568K and M573Q).',
+    'PD-L1 VH differences relative to IGHJ3*01: IMGT W118K and M123Q (WHO List 94 printed W113K/M118Q. Heavy-chain W568K and M573Q).',
     'Interchain disulfides: heavy Cys226 to light Cys214 on each arm; heavy–heavy bonds at Cys232 and Cys235.',
   ],
   sources: [

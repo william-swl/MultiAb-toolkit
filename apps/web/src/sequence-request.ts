@@ -71,13 +71,27 @@ function toFasta(chains: readonly SequenceChain[]): string {
     }
     if (names.has(label)) throw new Error(`Chain name “${label}” is used more than once.`);
     names.add(label);
-    const residues = sequence.replace(/\s/g, '');
+    const residues = sequence.replace(/\s/g, '').replace(/\*$/, '');
     if (!residues) throw new Error(`Enter an amino-acid sequence for “${label}”.`);
     if (residues.length > MAX_RESIDUES || !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/i.test(residues)) {
       throw new Error(`“${label}” needs a valid amino-acid sequence of up to ${MAX_RESIDUES.toLocaleString('en-US')} residues.`);
     }
     return `>${label}\n${residues.toUpperCase()}`;
   }).join('\n');
+}
+
+/** Build explicit chain-copy records for a service re-annotation. */
+export function symmetricIggChains(chains: readonly SequenceChain[]): SequenceChain[] {
+  const used = new Set(chains.map(({ name }) => name.trim()));
+  const copies = chains.map(chain => {
+    const base = Array.from(chain.name.trim()).slice(0, 187).join('');
+    let n = 2;
+    while (used.has(`${base} (copy ${n})`)) n++;
+    const name = `${base} (copy ${n})`;
+    used.add(name);
+    return { ...chain, name };
+  });
+  return [...chains, ...copies];
 }
 
 function errorDetail(body: unknown): string {

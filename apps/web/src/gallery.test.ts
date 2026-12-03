@@ -64,3 +64,13 @@ test('models the published CVL006 light-chain fusion without supplying inferred 
   expect(chains[3]?.sequence).toBeNull();
   expect(chains.flatMap(({ segments }) => segments).every(({ origin }) => origin !== 'aseq')).toBe(true);
 });
+
+
+test('labels the curated Pumitamig IMGT substitutions and Faricimab KiH sequences', () => {
+  const pumi = GALLERY.find(({ name }) => name === 'Pumitamig')!;
+  expect(pumi.modifications.join(' ')).toMatch(/IMGT W118K and M123Q.*WHO List 94 printed W113K\/M118Q/);
+  const pdL1 = pumi.chains?.filter(({ sequence }) => sequence.length === 578);
+  expect(pdL1?.map(({ sequence }) => `${sequence[567]}${sequence[572]}`)).toEqual(['KQ', 'KQ']);
+  const faricimab = GALLERY.find(({ name }) => name === 'Faricimab')!;
+  expect(faricimab.modifications.join(' ')).toMatch(/Vλ.*Cκ.*T366W.*T366S\/L368A\/Y407V/);
+});

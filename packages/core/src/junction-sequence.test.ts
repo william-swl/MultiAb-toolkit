@@ -1,5 +1,5 @@
 import { expect,test } from 'vitest';
-import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
+import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, rebaseJunctionStructure, residueDisulfideDetails, serializeAbml, reviewFcSubclass } from './index.js';
 const mol=(s:string)=>parseAbml(s).molecule;
 const ins={kind:'insert',residue:'S'} as const,sub={kind:'substitute',residue:'S'} as const;
 const seg=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[1]!;
@@ -25,7 +25,7 @@ test('unrelated boundaries preserve curated arm records, and an owned-arm edit p
   const edited=applyJunctionEdit(extra,0,1,ins); const actual=edited.sequences.find(s=>s.id===2)!.value;
   expect(actual).toBe('S'+arm.ch1Sequence); expect(actual.endsWith(arm.upper)).toBe(true);
   expect(crossMabDetails(edited,annotations)).toHaveLength(0);
-  expect(crossMabDetails(edited,{version:1,arms:[{...arm,ch1Sequence:actual}]})[0]).toMatchObject({upperEnd:14,clEnd:7});
+  expect(crossMabDetails(edited,rebaseJunctionStructure(extra,edited,annotations,0,1))[0]).toMatchObject({upperEnd:14,clEnd:7});
 });
 
 test('template edits have no ASEQ; stale subclass changes cannot silently retarget and reset recovers',()=>{
@@ -87,7 +87,7 @@ test('fail closed for non-adjacent, split, unsupported, ambiguous or stale ASEQ 
   for(const [s,i] of [['VH-L-CH1[NOTE:@MultiAb:subclass=IgG1]',2],['VH-CL[NOTE:@MultiAb:lightType=unsupported]',1],['VHH-CH1[NOTE:@MultiAb:subclass=IgG1]',1],["VH'1(1)-CH1(2)ASEQ(2)=AAA;",1],['VH-CH1(2)ASEQ(2)=AAAA;DSEQ(2)=AAA;',1]] as const) {
     expect(canEditJunction(mol(s),0,i)).toBe(false); expect(()=>applyJunctionEdit(mol(s),0,i,ins)).toThrow();
   }
-  const m=mol('VH(1)-CH1(2)ASEQ(1)=VD;ASEQ(2)=ABC;'); expect(()=>applyJunctionEdit(m,0,1,{kind:'insert',residue:'GG'})).toThrow();
+  const m=mol('VH(1)-CH1(2)ASEQ(1)=VD;ASEQ(2)=ABC;'); expect(()=>applyJunctionEdit(m,0,1,{kind:'insert',residue:'GGG'})).toThrow();
   const edited=applyJunctionEdit(m,0,1,ins); const manual={...edited,sequences:edited.sequences.map(s=>s.id===2?{...s,value:'NABC'}:s)};
   expect(()=>applyJunctionEdit(manual,0,1,null)).toThrow(/review/); expect(seg(manual).sequence).toBeNull();
 });
@@ -117,4 +117,26 @@ test('shifts verified CH1 coordinates through Junction insertion, replacement, a
   const reset = applyJunctionEdit(restored, 0, 1, null);
   const resetEvidence = carryForwardDomainAnnotations(restored, reset, recovered);
   expect((await bindDomainAnnotations(reset, resetEvidence)).get(2)?.eu?.substitutions.map(site => site.name)).toEqual(['T119G']);
+});
+
+
+test('two-residue CL edits preserve the Fab cysteine and reset its chain coordinate', () => {
+  const base = mol('VL(1)-CL(2:4){1}[LENGTH:5]|VH(3)-CH1(4:2){1}ASEQ(1)=LL;ASEQ(2)=RTGEC;ASEQ(3)=VV;ASEQ(4)=CAA;');
+  const annotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 2, sequence: 'RTGEC', position: 5, chain: 'L', chainPosition: 7 },
+    right: { domainId: 4, sequence: 'CAA', position: 1, chain: 'H', chainPosition: 3 },
+    source: 'fixture', evidence: 'annotated',
+  }] } as const;
+  for (const [operation, sequence] of [[{ kind: 'insert', residue: 'SS' }, 'SSRTGEC'],
+    [{ kind: 'substitute', residue: 'AS' }, 'ASGEC'], [{ kind: 'delete', count: 2 }, 'GEC']] as const) {
+    const edited = applyJunctionEdit(base, 0, 1, operation);
+    const opened = mol(serializeAbml(edited));
+    expect(seg(opened).sequence).toBe(sequence);
+    const rebased = rebaseJunctionStructure(base, opened, annotations, 0, 1);
+    expect(residueDisulfideDetails(opened, rebased)[0]).toMatchObject({ leftPosition: sequence.length + 2,
+      bond: { left: { position: sequence.length, sequence, chainPosition: sequence.length + 2 } } });
+    const restored = applyJunctionEdit(opened, 0, 1, null);
+    expect(serializeAbml(restored)).toBe(serializeAbml(base));
+    expect(rebaseJunctionStructure(opened, restored, rebased, 0, 1)).toEqual(annotations);
+  }
 });

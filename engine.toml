@@ -101,3 +101,12 @@ gates = ["hook", "commit", "ci"]
 timeout = 60
 files = ["apps/web/**", "packages/core/src/**", "scripts/verify-fc-workflow.mjs", "scripts/verify-editor-browser.mjs", "scripts/local-browser.mjs", "bin/chromium.mjs", "docs/feature-map.md", "docs/fc-mutation-workflow-plan.md", "package-lock.json"]
 verify = true
+
+[[command]]
+name = "symmetric-igg-import"
+feature = "对称 IgG 序列导入"
+run = "node scripts/verify-fc-workflow.mjs --symmetric-igg-only"
+gates = ["hook", "commit", "ci"]
+timeout = 60
+files = ["apps/web/src/sequence-import.tsx", "apps/web/src/sequence-request.ts", "apps/web/src/sequence-request.test.ts", "scripts/verify-editor-import-browser.mjs", "scripts/verify-fc-workflow.mjs", "docs/feature-map.md"]
+verify = true

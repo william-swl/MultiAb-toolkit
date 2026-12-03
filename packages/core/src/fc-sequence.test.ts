@@ -245,7 +245,24 @@ test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s K447del updates frozen temp
   expect(second!.sequence).toBe(sequence);
   expect(applyFcPreset(edited, 0, 0, 'K447del', true)).toBe(edited);
   expect(serializeAbml(applyFcPreset(edited, 0, 0, 'K447del', false))).toBe(serializeAbml(original));
-  expect(() => applyFcPreset(mol(`${template}-VHH`), 0, 0, 'K447del', true)).toThrow('C-terminal CH3');
+  const fusion = mol(`${template}-L(2)-VHH(3)\nASEQ(2)=GGGGS; ASEQ(3)=QVQL;`);
+  const shortened = applyFcPreset(fusion, 0, 0, 'K447del', true);
+  expect(assembleChains(shortened)[0]!.segments.map(segment => segment.sequence)).toEqual([sequence.slice(0, -1), 'GGGGS', 'QVQL']);
+  expect(serializeAbml(applyFcPreset(shortened, 0, 0, 'K447del', false))).toBe(serializeAbml(fusion));
+});
+
+test('edits and reverts measured CH3 lysine without changing a downstream linker or fusion domain', async () => {
+  const reference = HEAVY_REFERENCES.IgG1.CH3;
+  const length = reference.sequence.length;
+  const fromFc = (residues: string) => mol(`${text('CH3', 'IgG1')}-L(2)-VHH(3)\nASEQ(1)=${residues}; ASEQ(2)=GGGGSGGGGS; ASEQ(3)=QVQL;`);
+  const clipped = fromFc(reference.sequence.slice(0, -1));
+  const sites: Site[] = [[length - 1, 446, 'G'], [length, 447, 'K']];
+  const clippedBinding = await fixture(clipped, 1, reference, sites.slice(0, 1), [{ eu: 447, reference: 'K', name: 'K447del' }]);
+  const reverted = applyFcPreset(clipped, 0, 0, 'K447del', false, clippedBinding.eu);
+  expect(serializeAbml(reverted)).toBe(serializeAbml(fromFc(reference.sequence)));
+  const fullBinding = await fixture(reverted, 1, reference, sites);
+  const removed = applyFcPreset(reverted, 0, 0, 'K447del', true, fullBinding.eu);
+  expect(removed.sequences.map(({ value }) => value)).toEqual([reference.sequence.slice(0, -1), 'GGGGSGGGGS', 'QVQL']);
 });
 
 test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s supplied K447del requires a verified terminal site and explicit deletion to undo', async subclass => {
