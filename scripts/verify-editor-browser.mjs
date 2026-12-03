@@ -21,6 +21,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   const text = () => evaluate("document.querySelector('[aria-label=\"AbML source\"]').value");
   const source = '[aria-label="AbML source"]';
+  const paste = (value, full = true) => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(source)});
+    field.focus();
+    field.setSelectionRange(${full ? '0, field.value.length' : 'field.value.length, field.value.length'});
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ${JSON.stringify(value)});
+    const handled = !field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    if (!handled) {
+      field.setRangeText(${JSON.stringify(value)}, field.selectionStart, field.selectionEnd, 'end');
+      field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+    }
+    return handled;
+  })()`);
   const selector = (name) => `[aria-label=${JSON.stringify(name)}]`;
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
@@ -222,6 +235,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await layoutHint(hint);
     await leavePointer();
   };
+  const subclassField = `document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})`;
+  const subclassLocked = () => evaluate(`${subclassField}.disabled`);
   const chooseSubclass = value => choose('Fc preset subclass', value);
   const fabEndpoint = (expectedHeavy) => evaluate(`(() => {
     const line = document.querySelector('.diagram [data-reference-fab] line[data-bond-line]');
@@ -234,6 +249,23 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await disabled('YTE'), true);
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-reference-fab] line[data-bond-line]').length"), 0);
   assert.equal(await selection(), null);
+  assert.equal(await subclassLocked(), true);
+  assert.match(await evaluate(`document.getElementById(${subclassField}.getAttribute('aria-describedby')).textContent`), /input source determines/);
+  await chooseSubclass('IgG1'); // A synthetic change on a disabled select must not edit the document either.
+  assert.equal(await text(), original);
+  assert.equal(await paste('BROKEN'), false);
+  await button('Undo');
+  assert.equal(await subclassLocked(), true);
+  assert.equal(await paste(' ', false), false);
+  assert.equal(await subclassLocked(), true);
+  assert.equal(await paste(original), true);
+  assert.equal(await subclassLocked(), false);
+  await button('Undo');
+  assert.equal(await subclassLocked(), true);
+  await button('Redo');
+  assert.equal(await subclassLocked(), false);
+  assert.equal(await paste(' ', false), false);
+  assert.equal(await subclassLocked(), false);
   await chooseSubclass('IgG1');
   await until(() => fabEndpoint('c0d2'), 'IgG1 reference bond visibly attached to the hinge');
   await chooseSubclass('IgG4');
@@ -684,7 +716,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Clear canvas');
   assert.equal(await text(), '');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
-  assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {} });
+  assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {}, provenance: project.provenance });
   await button('Undo');
   assert.deepEqual(await snapshot(), project);
   await insert(source, `${project.text}-BROKEN`);
@@ -752,7 +784,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await text()) === original, 'library loads the unassigned-subclass IgG template');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
   await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'AbML').click()");
-  await insert(source, beforeDock);
+  await button('Modification');
+  assert.equal(await subclassLocked(), true);
+  assert.equal(await paste(beforeDock), true);
+  assert.equal(await subclassLocked(), false);
 
   await click(selector('Dark theme'));
   assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#1a1a19"/);
@@ -761,6 +796,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await unlink(junctionPath);
   assert.match(svg, /<metadata>.*YTE/);
   assert.match(svg, /fill="#fcfcfb"/);
+  await dropSvg(svg, 'pasted-abml.svg');
+  await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded pasted-abml.svg')"), 'reopen pasted AbML SVG');
+  assert.equal(await subclassLocked(), false);
   await click(selector('Export PNG'));
   const png = await until(() => readFile(join(directory, 'multiab.png')), 'PNG download');
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
@@ -820,7 +858,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate(`document.querySelector(${JSON.stringify(source)})?.value === ${JSON.stringify(legacyText)}`), 'legacy source remains editable');
   assert.match(await evaluate('document.querySelector(\'[aria-label="AbML diagnostics"]\').textContent'), /Unsupported domain type: VA/);
   await until(async () => (await snapshot()).validText === original, 'store supported fallback');
-  assert.deepEqual(await snapshot(), { text: legacyText, validText: original, pins: {} });
+  assert.deepEqual(await snapshot(), { text: legacyText, validText: original, pins: {}, provenance: { source: 'library' } });
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 14);
 
   const portableAbml = 'X(2)-CH3(5)[NOTE:Retain this]|VH(3:8)|VL(8:3)\nASEQ(2)=GG;\nASEQ(5)=AK;\nASEQ(8)=AC;\nDSEQ(8)=GCTTGT;';
@@ -879,6 +917,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const project = { format: 'MultiAb project', version: 2, abml: isoAbml, annotations: { domains: [domain] } };
     await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(project)}</metadata></svg>`, `${subclass}.svg`);
     await until(() => evaluate(`document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})?.value === '${subclass}'`), `${subclass} inferred without an AbML subclass note`);
+    assert.equal(await subclassLocked(), true);
     assert.match(await entryText('S228P'), /IgG4 only/);
     assert.match(await entryText('LALA'), /IgG1 only/);
     assert.match(await entryText('LALAPG'), /IgG1 only/);
@@ -1198,5 +1237,104 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await evaluate(`document.querySelector('.cs-unique-chain').textContent`), /different domain boundaries/i);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.cs-unique-chain button')).filter(button => ['Edit', 'Delete', '+ Add domain'].includes(button.textContent.trim())).every(button => button.disabled)`), true);
   console.log('Sequence editing passed. Unique hover, linked edits with deduplicated numbering and one-step Undo, linker defaults and editing, synchronized deletion, physical-chain regrouping, and mismatched-boundary protection.');
+  // Exercise the real import/annotate controls with local synthetic service responses.
+  const importedFc = 'H(1)-CH2(2)[NOTE:@MultiAb:subclass=IgG1]-CH3(3)';
+  const domainFc = 'VH(1)-H(2)-CH2(3)-CH3(4)\nASEQ(1)=AC;\nASEQ(3)=AC;';
+  const importResult = { molecules: [{ id: 'Synthetic Fc', abml: importedFc, pending: [], specificity_note: '' }] };
+  const variableResult = variableEvidence(1, 'VH', 'AC', { Kabat: [1, 2] });
+  const fcResult = constantEvidence(3, 'CH2', 'AC', [252, 253]);
+  await evaluate(`(() => {
+    const previousFetch = window.fetch;
+    window.fcResponseMode = 'valid';
+    window.fetch = (url, options) => {
+      if (!String(url).endsWith('/v1/annotate')) return previousFetch(url, options);
+      const input = JSON.parse(options.body);
+      if (input.format !== 'domain') return Promise.resolve(Response.json(${JSON.stringify(importResult)}));
+      if (window.fcResponseMode === 'failed') return Promise.resolve(new Response(null, { status: 503 }));
+      if (window.fcResponseMode === 'late') return new Promise(resolve => {
+        window.finishFcAnnotation = () => resolve(Response.json({ domain_annotation: ${JSON.stringify(fcResult)} }));
+      });
+      const evidence = input.domain_type === 'VH' ? ${JSON.stringify(variableResult)} : ${JSON.stringify(fcResult)};
+      return Promise.resolve(Response.json({ domain_annotation: evidence }));
+    };
+  })()`);
+  await button('AbML');
+  assert.equal(await paste(domainFc), true);
+  await button('Info');
+  await button('VH1');
+  await button('Annotate domain');
+  await until(async () => (await snapshot()).domainAnnotations?.[0]?.domain_type === 'VH', 'applied variable result');
+  await button('Modification');
+  assert.equal(await subclassLocked(), false);
+  await button('Info');
+  await button('CH23');
+  await evaluate("window.fcResponseMode = 'failed'");
+  await button('Annotate domain');
+  await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('503')"), 'failed Fc result');
+  await button('Modification');
+  assert.equal(await subclassLocked(), false);
+  await button('Info');
+  await evaluate("window.fcResponseMode = 'late'");
+  await button('Annotate domain');
+  await until(() => evaluate('Boolean(window.finishFcAnnotation)'), 'pending Fc result');
+  await insert(source, domainFc.replace('ASEQ(3)=AC', 'ASEQ(3)=AA'));
+  await evaluate('window.finishFcAnnotation()');
+  await button('Modification');
+  assert.equal(await subclassLocked(), false);
+  assert.equal((await snapshot()).domainAnnotations?.length, 1);
+  await insert(source, domainFc);
+  await button('Info');
+  await evaluate("window.fcResponseMode = 'valid'");
+  await button('Annotate domain');
+  await until(async () => (await snapshot()).provenance?.backendAnnotation === 'fc-domain', 'applied Fc result');
+  await button('Modification');
+  assert.equal(await subclassLocked(), true);
+  await button('Undo');
+  assert.equal(await subclassLocked(), false);
+  await button('Redo');
+  assert.equal(await subclassLocked(), true);
+  await insert(source, domainFc.replace('ASEQ(3)=AC;', ''));
+  assert.equal(await subclassLocked(), true);
+
+  for (const viaFasta of [false, true]) {
+    assert.equal(await paste(importedFc), true);
+    await button('Start from sequences');
+    await until(() => evaluate("Boolean(document.querySelector('dialog[open] input[type=file]'))"), 'sequence dialog opened');
+    if (viaFasta) await evaluate(`(() => {
+      const field = document.querySelector('dialog input[type=file]');
+      const files = new DataTransfer();
+      files.items.add(new File(['>Synthetic\\nAC'], 'synthetic.fasta'));
+      field.files = files.files;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    else await insert('[aria-label="Chain 1 sequence"]', 'AC');
+    await until(() => evaluate(`document.querySelector('dialog [aria-label="Chain 1 sequence"]')?.value === 'AC'`), 'sequence entered');
+    await button('Annotate sequences');
+    await until(() => evaluate("Boolean(document.querySelector('dialog .sequence-result'))"), 'successful synthetic import preview');
+    await button('Load into Editor');
+    await until(() => evaluate("!document.querySelector('dialog')"), 'sequence dialog closed');
+    assert.equal(await subclassLocked(), true);
+    assert.equal(await evaluate(`${subclassField}.value`), 'IgG1');
+    assert.deepEqual((await snapshot()).provenance, { source: 'sequences', backendAnnotation: 'whole-chain' });
+    assert.equal((await snapshot()).domainAnnotations, undefined);
+    assert.equal(await disabled('YTE'), false);
+  }
+  await click(selector('Export SVG'));
+  const importedSvg = await until(() => readFile(junctionPath, 'utf8'), 'annotated project without numbering downloaded');
+  assert.equal(await paste(importedFc), true);
+  assert.equal(await subclassLocked(), false);
+  await dropSvg(importedSvg, 'annotated-without-numbering.svg');
+  await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded annotated-without-numbering.svg')"), 'annotated project reopened');
+  assert.equal(await subclassLocked(), true);
+  assert.deepEqual((await snapshot()).provenance, { source: 'sequences', backendAnnotation: 'whole-chain' });
+  for (const [name, isOnline] of [['Dupilumab', true], ['CVL006', false]]) {
+    await button('Gallery');
+    await button(name);
+    await until(() => evaluate("document.querySelector('.gallery-detail button.primary')?.disabled === false"), `${name} Gallery result`);
+    await button('Open in Editor');
+    assert.equal(await subclassLocked(), true);
+    assert.deepEqual((await snapshot()).provenance, { source: 'gallery', ...(isOnline ? { backendAnnotation: 'whole-chain' } : {}) });
+  }
+  console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and online/offline Gallery.');
   console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });

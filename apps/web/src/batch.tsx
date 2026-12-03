@@ -166,6 +166,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
     id: editing.id,
     ...(sequenceColumns ? { annotationEndpoint: sequenceEndpoint.trim() } : {}),
     snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {},
+      ...(editing.provenance ? { provenance: editing.provenance } : {}),
       ...(editing.annotations ? { annotations: editing.annotations } : {}),
       ...(editing.domainAnnotations?.length ? { domainAnnotations: editing.domainAnnotations } : {}) },
     onCancel: () => setEditing(undefined),
@@ -174,8 +175,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
       setDrafts((prior) => ({ ...prior, [editing.index]: snapshot }));
       setEditing(undefined);
       run('Saving row', { kind: 'edit', row: { index: editing.index, id: editing.id, original: editing.original, source: snapshot.text },
-        pins: snapshot.pins, ...(snapshot.annotations ? { annotations: snapshot.annotations } : {}),
-        ...(snapshot.domainAnnotations?.length ? { domainAnnotations: snapshot.domainAnnotations } : {}) });
+        pins: snapshot.pins, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations });
     },
   }} />;
 

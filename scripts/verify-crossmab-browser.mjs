@@ -13,7 +13,7 @@ const sequences = new Map(truth.split(/\r?\n/).filter((line) => line.startsWith(
 const names = ['VEGF-LC', 'ANG2-LC', 'VEGF-HC', 'ANG2-HC'];
 assert.equal(sequences.size, names.length);
 const fasta = names.map((name, index) => `>Reference ${index + 1}\n${sequences.get(name)}`).join('\n');
-const bondWithSource = /Reference 2 Cys213 ↔ Reference 4 Cys236 · [^<"]+ \(source notation: EU Cys220\)/;
+const bondWithSource = /Reference 2 Cys213 ↔ Reference 4 Cys236 · predicted bond · [^<"]+ \(source notation: EU Cys220\)/;
 
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const q = JSON.stringify;
@@ -76,10 +76,14 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const original = await source();
   const parts = original.split('\n');
   const chainText = parts[0].split('|');
+  assert.match(chainText[1], /VL.*-L\(\d+\)\[LENGTH:1\]-CH1/);
+  assert.match(chainText[1], /@MultiAb:junction=observed:v2:insert:-:S/);
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
 
   // E03: exchange the Ang-2 Fab from Modification with no selected domain.
   const assertUnselected = async () => assert.equal(await evaluate(`Boolean(document.querySelector('.inspector [aria-label="Clear selection"]'))`), false);
   await click('Modification');
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]').disabled`), true);
   await assertUnselected();
   await click('Restore conventional Fab', 'Chains 2 and 4');
   const [restoredTopology, ...restoredRecords] = (await source()).split('\n');
@@ -88,7 +92,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(restored[0], chainText[0]);
   assert.equal(restored[2], chainText[2]);
   assert.match(restored[1], /-CL/);
-  assert.match(restored[3], /-CH1[^-]*-H/);
+  assert.match(restored[3], /-L\(\d+\)\[LENGTH:1\]-CH1.*?-H\(/);
   await click('Clear selection');
   await assertUnselected();
   await click('Create CrossMab arm', 'Chains 4 and 2');
@@ -100,10 +104,14 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   console.log('E03 CrossMab controls passed. Create and restore without selecting a domain.');
   await click('Info');
 
-  const fcBonds = () => evaluate(`[...document.querySelectorAll('div:not([hidden]) > .app .diagram [data-disulfide=annotated]:not([data-bond])')]
-    .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))`);
+  const fcBonds = () => evaluate(`[...document.querySelectorAll('div:not([hidden]) > .app .diagram [data-disulfide]')]
+    .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
+    .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
   const originalFcBonds = await fcBonds();
   assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);
+  assert.ok(originalFcBonds.some(({ title, lines }) => lines === 2 && title.endsWith('canonical')));
+  assert.ok(originalFcBonds.some(({ title, lines }) => lines === 1 && title.endsWith('predicted')));
+  assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide=canonical]').length`), 2);
   assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label="Disulfide evidence"]'))`), false);
   const selectDomain = (key) => evaluate(`document.querySelector('.diagram [data-node="' + ${q(key)} + '"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, detail: 2 }))`);
   await selectDomain('c2d2');
@@ -118,10 +126,13 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
   const crossArm = 'div:not([hidden]) > .app [aria-label="Fab transfer details"]';
-  await selectDomain('c1d1');
+  await selectDomain('c1d2');
   await waitText(crossArm, '209–213 · chain end');
   assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
-  assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d1"] [data-part]').textContent.includes('EPKSC')`), true);
+  assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').textContent.includes('EPKSC')`), true);
+  await click('Modification');
+  await waitText('.cs-junction', 'Observed insertion (S) is already included in the Linker ASEQ.');
+  await click('Info');
   await click('Comments');
   await click('Fit');
   if (process.env.MULTIAB_CROSSMAB_SCREENSHOT) {
@@ -129,38 +140,38 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await writeFile(process.env.MULTIAB_CROSSMAB_SCREENSHOT, Buffer.from(data, 'base64'));
   }
   await click('Restore conventional Fab');
-  await waitText(crossArm, 'proposed bond');
+  await waitText(crossArm, 'predicted bond');
   const [conventionalTopology, ...conventionalRecords] = (await source()).split('\n');
   const conventional = conventionalTopology.split('|');
   assert.deepEqual(conventionalRecords, parts.slice(1));
   assert.equal(conventional[0], chainText[0]);
   assert.equal(conventional[2], chainText[2]);
   assert.match(conventional[1], /-CL/);
-  assert.match(conventional[3], /-CH1[^-]*-H/);
+  assert.match(conventional[3], /-L\(\d+\)\[LENGTH:1\]-CH1.*?-H\(/);
   await click('Undo');
   assert.equal(await source(), original);
   await click('Redo');
   assert.deepEqual((await source()).split('\n')[0].split('|'), conventional);
-  await selectDomain('c3d1');
+  await selectDomain('c3d2');
   await click('Create CrossMab arm');
   await waitText(crossArm, '209–213 · chain end');
   assert.equal(await source(), original);
   await click('Tidy');
-  assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond]').length`), 2);
+  assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
   await click('Dark theme');
   assert.equal(await evaluate(`document.querySelector('.editor-app').dataset.theme`), 'dark');
   await request('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await click('Fit');
-  assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond]').length`), 2);
+  assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
   assert.equal(await evaluate('document.documentElement.scrollWidth === window.innerWidth'), true);
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   await click('Light theme');
   await request('Page.reload', { ignoreCache: true });
-  await until(() => evaluate(`document.querySelectorAll('.diagram [data-bond]').length === 2`), 'browser storage restored');
+  await until(() => evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length === 1`), 'browser storage restored');
   await click('Export SVG');
   const saved = (await download('multiab.svg')).toString('utf8');
   assert.match(saved, /MultiAb project/);
-  assert.match(saved, /&quot;bond&quot;:&quot;designed&quot;/);
+  assert.match(saved, /&quot;evidence&quot;:&quot;predicted&quot;/);
   assert.match(saved, /&quot;chainPosition&quot;:365/);
 
   await click('Batch');
@@ -168,7 +179,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Render rows');
   await click('CrossMab');
   await dropSvg(saved);
-  await until(() => evaluate(`document.querySelectorAll('div:not([hidden]) > .app .diagram [data-bond]').length === 2`), 'project SVG reopened in batch row');
+  await until(() => evaluate(`document.querySelectorAll('div:not([hidden]) > .app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'project SVG reopened in batch row');
   assert.deepEqual(await fcBonds(), originalFcBonds);
   await click('Save row');
   await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');

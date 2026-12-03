@@ -66,6 +66,8 @@ class SequenceAnnotationTests(unittest.TestCase):
             for c, cp, prefix in [('CH1', 'P01857_CH1', 'ASTKGPSVFPLA'), ('CL', 'P01834_CL', 'RTVAAPSVFIFP'),
                                   ('CL', 'P0CG04_CL', 'GQPKANPTVTLF')]:
                 for op, skip in [('insert', 0), ('substitute', 1)]:
+                    if (v, c) == ('VL', 'CH1'):
+                        continue  # This seam requires a crossed Fab partner.
                     with self.subTest(v=profile, c=cp, op=op):
                         right = 'S' + prefix[skip:]
                         seq = left + right
@@ -81,6 +83,29 @@ class SequenceAnnotationTests(unittest.TestCase):
                                          (op, n + 1, cp, left))
                         self.assertIn(f"[NOTE:@MultiAb:junction=observed:v1:{op}:{prefix[0] if skip else '-'}:S]", result['abml'])
                         self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={left};', f'ASEQ(2)={right};'])
+
+    def test_crossed_seam_emits_one_linker_for_scan_gaps_or_absorbed_residues(self) -> None:
+        variable, constant = 'FGQGTKVEIK', 'ASTKGPSVFPLA'
+        cut = len(variable)
+        partner = [Hit('VH', 0, 4, 50, 1e-20, 'vh', 1), Hit('CL', 4, 8, 50, 1e-20, 'cl', 1)]
+        for operation, replaced in [('insert', 0), ('substitute', 1)]:
+            observed = variable + 'S' + constant[replaced:]
+            for v_end, c_start in [(cut, cut + 1), (cut + 1, cut + 1), (cut, cut)]:
+                with self.subTest(operation=operation, v_end=v_end, c_start=c_start):
+                    chains = read_chains(f'>fd\n{observed}\n>partner\nACDEFGHI', 'fasta')
+                    short = [Hit('VL', 0, v_end, 50, 1e-20, 'human_K', .95, (0, cut + 1)),
+                             Hit('CH1', c_start, len(observed), 50, 1e-20, 'P01857_CH1', .95,
+                                 (cut, len(observed)), (replaced if c_start > cut else 0, len(constant)))]
+                    result, = annotate(chains, [short, partner])
+                    vl, linker, ch1 = result['chains'][0]['domains']
+                    self.assertEqual((vl['end'], linker['type'], linker['start'], linker['end'], ch1['start']),
+                                     (cut, 'L', cut + 1, cut + 1, cut + 2))
+                    self.assertEqual(ch1['junction_observation']['reference_position'], 118 if replaced else None)
+                    self.assertIn(f"[NOTE:@MultiAb:junction=observed:v2:{operation}:{'A' if replaced else '-'}:S]", result['abml'])
+                    self.assertIn(f"ASEQ({linker['id']})=S;", result['abml'])
+                    self.assertIn(f"ASEQ({ch1['id']})={constant[replaced:]};", result['abml'])
+                    standalone, = annotate(chains[:1], [short])
+                    self.assertNotIn('observed:v2', standalone['abml'])
 
     def test_junction_with_abutting_alignments_is_observed_not_reapplied(self) -> None:
         left, native = 'FGQGTKVEIK', 'GQPKAAPSVTLF'

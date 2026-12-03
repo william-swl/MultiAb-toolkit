@@ -36,6 +36,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   })()`), `upload ${name}`);
+  const subclassSelect = `document.querySelector('div:not([hidden]) > .app [aria-label="Fc preset subclass"]')`;
+  const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
   const status = () => evaluate("document.querySelector('.batch-main [role=status]')?.textContent");
   const download = async (name) => {
     try { return await until(async () => { const bytes = await readFile(join(directory, name)); return bytes.length ? bytes : false; }, name); }
@@ -77,6 +79,26 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(igg1Page ?? '', igg1Path, 'IgG1 detail PDF line must go from the hinge domain to CL');
   assert.match(igg4Page ?? '', igg4Path, 'IgG4 detail PDF line must go from CH1 to CL');
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
+  await upload('ID,AbML\nSubclass source,H(1)-CH2(2)[NOTE:@MultiAb:subclass=IgG1]-CH3(3)\n', 'subclass-source.csv');
+  await click('Render rows');
+  await click('Subclass source');
+  await click('Modification');
+  assert.equal(await evaluate(`${subclassSelect}.disabled`), true);
+  assert.equal(await evaluate(`${subclassSelect}.value`), 'IgG1');
+  await evaluate(`(() => {
+    const field = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
+    field.select();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', field.value);
+    field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  })()`);
+  assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
+  await click('Save row');
+  await click('Subclass source');
+  await click('Modification');
+  assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
+  await click('Cancel row edit');
+
   await upload(csv, 'mixed.csv');
   await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'batch mapping');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.batch-main select')].map(select => select.value)"), ['0', '1']);
@@ -255,6 +277,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.ok(displayed.every(({ diagram, notes }) => diagram > 0 && notes.includes('Stoichiometry is not inferred')));
     await click(expected[0].id);
     assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), expected[0].abml);
+    await click('Modification');
+    assert.equal(await evaluate(`${subclassSelect}.disabled`), true);
     await click('Save row');
     await rename(join(directory, 'multiab-results.csv'), join(directory, 'mixed-results.csv'));
     await click('Results CSV');
@@ -264,6 +288,15 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       for (const sequence of abml.matchAll(/ASEQ\(\d+\)=[A-Z]+;/g)) assert.ok(sequenceResults.includes(sequence[0]));
     }
     assert.match(sequenceResults, /Sequence import: Stoichiometry is not inferred/);
+    await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
+    await click('SVG ZIP');
+    await download('multiab-svg.zip');
+    const annotatedSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-*.svg'], { encoding: 'utf8' });
+    const annotated = await projectMetadata(annotatedSvg);
+    assert.equal(annotated.abml, expected[0].abml);
+    assert.deepEqual(annotated.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
+    assert.ok(!(annotated.annotations.domains ?? []).some(domain => ['H', 'CH2', 'CH3'].includes(domain.domain_type) && domain.eu));
+
     await click('Download batch PDF');
     const sequencePdf = await download('multiab-batch.pdf');
     assert.equal([...sequencePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 4);
@@ -297,11 +330,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(async () => /Kabat \d+[A-Z]*IMGT \d+[A-Z]*.*backend annotation/.test(await hover('VH')), 'verified backend Kabat and IMGT tooltip');
     await until(async () => /IMGT [\d.]+EU \d+.*backend annotation/.test(await hover('CH1')), 'verified backend EU and IMGT C-domain tooltip');
 
-    const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
     await rename(join(directory, 'multiab.svg'), join(directory, 'previous-row.svg'));
     await rowButton('SVG');
     const before = await projectMetadata((await download('multiab.svg')).toString());
     assert.equal(before.version, 2);
+    assert.deepEqual(before.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
     const sequences = new Map(Array.from(before.abml.matchAll(/ASEQ\((\d+)\)=([A-Z]+);/g), ([, id, aseq]) => [Number(id), aseq]));
     const numbered = before.annotations.domains.flatMap(({ domain_id, eu, variable_numbering }) =>
       [...(eu ? [eu] : []), ...(variable_numbering ?? [])].map(map => [domain_id, map]));

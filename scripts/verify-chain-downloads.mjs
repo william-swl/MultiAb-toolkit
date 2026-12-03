@@ -167,7 +167,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   verifyCompactPdf(text);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
-  await input('[aria-label="AbML source"]', 'H(1)-CH2(2)-CH3(3)');
+  await evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(sourceField)});
+    field.select();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'H(1)-CH2(2)-CH3(3)');
+    field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  })()`);
   await click('Modification');
   await click('Select CH3(3) in chain 1');
   await choose('Fc preset subclass', 'IgG4');
@@ -480,7 +486,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(format, /\(Chain 1\).*Tj/);
   assert.match(format, /\(Chain 2\).*Tj/);
   assert.match(format, /\(VHH\).*Tj/);
-  assert.match(format, /\[5\.?\s+3\.?\] 0\.? d/, 'Format includes a vector dashed Linker');
+  assert.match(format, /(?:-?\d+(?:\.\d*)?\s+){6}c\s+S\b/, 'Format includes a stroked vector curve for the Linker');
+  assert.doesNotMatch(format, /\[5\.?\s+3\.?\] 0\.? d/, 'The Linker is no longer dashed');
   assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
   const [overview, chain1, chain2] = outline;
   assert.equal(overview.page, 1);

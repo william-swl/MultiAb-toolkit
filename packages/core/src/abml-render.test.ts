@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
@@ -97,22 +97,55 @@ test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', (
   expect(renderAbmlSvg(molecule, { title })).toBe(renderAbmlSvg(parseAbml(abml).molecule, { title }));
 });
 
-test('draws adjacent Linkers as one dashed connection and follows moved endpoints', () => {
-  const { molecule } = parseAbml('VHH-L-L-VH-CH1|L|L-VL');
+test('merges consecutive linkers into one solid curve through moved linkers and domain anchors', () => {
+  const { molecule } = parseAbml('VH(1:4)-L-L-VL(4:1)-CH1');
   const layout = layoutAbml(molecule, false);
-  const moved = { ...layout, nodes: layout.nodes.map(node => node.key === 'c0d3' ? { ...node, x: node.x + 12, y: node.y + 8 } : node) };
+  const moved = { ...layout, nodes: layout.nodes.map(node => node.index === 1 || node.index === 3
+    ? { ...node, x: node.x + 24, y: node.y + 8 } : node) };
   const [start, a, b, end] = moved.nodes;
-  const svg = renderAbmlSvg(molecule, { layout: moved, interactive: true });
-  const coordinates = [`M${start!.x + start!.width / 2} ${start!.y + start!.height}`, ...[a!, b!].map(node => `L${node.x + node.width / 2} ${node.y + node.height / 2}`), `L${end!.x + end!.width / 2} ${end!.y}`].join('');
-  expect(svg).toContain(`data-linker="c0d0:c0d3" data-chain="0" d="${coordinates}"`);
-  expect(svg).toContain('data-linker="c2d0:c2d1" data-chain="2"');
-  expect(svg.match(/data-linker="[^"]+"[^>]+stroke-dasharray="5 3"/g)).toHaveLength(2);
-  expect(svg.match(/<title>Chain backbone<\/title>/g)).toHaveLength(1);
-  expect(svg).toMatch(/<line [^>]+data-chain="0"><title>Chain backbone<\/title>/);
-  expect(svg).toContain('data-node="c1d0" data-chain="1"');
-  expect(renderAbmlSvg(molecule, { interactive: false })).not.toContain('data-chain=');
-  expect(svg).toMatch(/data-node="c0d1"[^>]*><title>[^<]+<\/title>\s*<rect[^>]*fill="transparent"/);
-  expect(svg.match(/<path data-glyph="L"/g)).toHaveLength(1);
+  const cx = (node: typeof start) => node!.x + node!.width / 2;
+  for (const currentLayout of [layout, moved]) {
+    const svg = renderAbmlSvg(molecule, { layout: currentLayout, interactive: true, selected: 'c0d1' });
+    expect(svg.match(/data-linker=/g)).toHaveLength(1);
+    const linker = svg.match(/<path data-linker="c0d0:c0d3" data-chain="0"[^>]+>/)?.[0];
+    expect(linker).toContain('stroke-width="5.7"');
+    expect(linker).not.toContain('stroke-dasharray');
+    expect(svg).toMatch(/<path [^>]*stroke-dasharray="1 5" data-interaction="c0d0:c0d3"><title>Domain interaction<\/title>/);
+    expect(svg.match(/<title>Chain backbone<\/title>/g)).toHaveLength(1);
+    expect(svg).toMatch(/<line [^>]+data-chain="0"><title>Chain backbone<\/title>/);
+    expect(svg).toMatch(/data-node="c0d1" data-chain="0"><title>[^<]+<\/title>\s*<rect[^>]*fill="transparent"/);
+  }
+  const exported = renderAbmlSvg(molecule, { layout: moved });
+  expect(exported).not.toContain('data-chain=');
+  const d = exported.match(/data-linker="c0d0:c0d3" d="([^"]+)"/)?.[1];
+  expect(d?.split('C').map(command => command.split(' ').slice(-2).join(' '))).toEqual([
+    `M${cx(start)} ${start!.y + start!.height}`, `${cx(a)} ${a!.y + a!.height / 2}`,
+    `${cx(b)} ${b!.y + b!.height / 2}`, `${cx(end)} ${end!.y}`,
+  ]);
+  expect(renderAbmlSvg(molecule, { layout: moved, interactive: true })).toContain(`d="${d}"`);
+});
+
+test.each(['L(1)[LENGTH:1]-VL\nASEQ(1)=S;', 'VL-L(1)[LENGTH:1]\nASEQ(1)=R;'])('connects the actual terminal anchors for %s', source => {
+  const { molecule } = parseAbml(source);
+  const layout = layoutAbml(molecule);
+  const [first, last] = layout.nodes;
+  const svg = renderAbmlSvg(molecule, { layout });
+  const d = svg.match(/data-linker="c0d0:c0d1" d="([^"]+)"/)?.[1];
+  expect(d).toMatch(/^M[^C]+C[^C]+C[^C]+$/);
+  expect(d?.split('C')[0]).toBe(`M${first!.x + first!.width / 2} ${first!.y + (first!.domain.type === 'L' ? 0 : first!.height)}`);
+  expect(d?.split(' ').slice(-2).join(' ')).toBe(`${last!.x + last!.width / 2} ${last!.y + (last!.domain.type === 'L' ? last!.height : 0)}`);
+});
+
+test('uses a solid curve for a standalone linker, its icon, and its legend entry', () => {
+  const standalone = renderAbmlSvg(parseAbml('L').molecule, { interactive: true, selected: 'c0d0' });
+  expect(standalone).toMatch(/data-node="c0d0" data-chain="0"[^>]*><title>[^<]+<\/title>\s*<path[^>]+stroke-width="5.7"[^>]*\/><rect[^>]*fill="transparent"/);
+  const legend = renderAbmlLegend();
+  for (const svg of [standalone, renderAbmlDomainIcon('L'), legend]) {
+    const glyph = svg.match(/<path data-glyph="L"[^>]+>/)?.[0];
+    expect(glyph).toMatch(/d="M[^C]+C[^"]+" fill="none"/);
+    expect(glyph).not.toContain('stroke-dasharray');
+  }
+  expect(legend).toMatch(/stroke-dasharray="2 4"[^>]*\/><text[^>]*>Stretched domain pairing<\/text>/);
 });
 
 test('keeps the accessible SVG name and domain hover details in interactive mode', () => {

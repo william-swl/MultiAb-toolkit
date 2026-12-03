@@ -66,6 +66,9 @@ test('keeps individually declared IgG4/λ cysteines in evidence while drawing a 
   const layout = layoutAbml(raw);
   const svg = renderAbmlSvg(raw, { annotations, layout });
   expect(svg).toMatch(/<g data-bond="7"[^>]*data-bond-count="1"/);
+  const linker = svg.match(/<path data-linker="c0d1:c0d3"[^>]+>/)?.[0];
+  expect(linker).toMatch(/d="M[^C]+C[^"]+"/);
+  expect(linker).not.toContain('stroke-dasharray');
   expect(svg).not.toMatch(/Cys\d+/);
   expect(() => annotateCrossMabArm(base.molecule, 7, '', 'Swapped position', { endpoints: { ch1: 6, cl: 6 } })).toThrow(/cysteine/);
 });
@@ -148,5 +151,7 @@ test('preserves glyph identity and encoding in monochrome and with glycan suppre
   }
   expect(svg).not.toContain('data-glyph="glycan"');
   expect(svg).toContain('data-disulfide="declared"');
-  expect(svg).toContain('stroke-dasharray="5 3"');
+  const linker = svg.match(/<path data-linker="[^"]+"[^>]+>/)?.[0];
+  expect(linker).toMatch(/d="M[^C]+C[^"]+"/);
+  expect(linker).not.toContain('stroke-dasharray');
 });

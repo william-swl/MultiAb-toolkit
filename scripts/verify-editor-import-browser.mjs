@@ -42,7 +42,7 @@ function symmetric(heavyLength, lightLength, heavyHash, lightHash) {
 const galleryEndpoint = loopbackEndpoint(process.env.MULTIAB_GALLERY_TEST_URL ?? 'http://127.0.0.1:8274/v1/annotate');
 const galleryBonds = {
   Dupilumab: [0, 0, 4], Abdakibart: [0, 0, 4], Bimekizumab: [0, 0, 4], Sonelokimab: [0, 0, 0],
-  Faricimab: [2, 3, 0], Glofitamab: [0, 6, 0], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
+  Faricimab: [0, 2, 3], Glofitamab: [0, 2, 2], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
 };
 
 const response = { molecules: [{
@@ -61,6 +61,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       element.click();
       return true;
     })()`), name);
+    if (name === 'Load into Editor') {
+      await until(() => evaluate(`!document.querySelector('.sequence-dialog')`), 'sequence import dialog unmounted');
+    }
   };
   const source = () => evaluate('document.querySelector(\'[aria-label="AbML source"]\').value');
   const setField = (selector, value) => evaluate(`(() => {
@@ -102,7 +105,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), original);
   await evaluate('window.galleryAvailable = true');
   await button('Retry annotation');
-  const svgBonds = `(svg) => ['[data-bond]', '[data-disulfide=annotated]:not([data-bond])', '[data-disulfide=canonical]']
+  const svgBonds = `(svg) => ['[data-disulfide=annotated]', '[data-disulfide=predicted]', '[data-disulfide=canonical]']
     .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.querySelector('title').textContent)))`;
   const editorBonds = () => evaluate(`(${svgBonds})(document.querySelector('.diagram svg'))`);
   for (const [name, reference] of Object.entries(galleryReferences)) {
@@ -175,6 +178,21 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.equal(await source(), annotated, `${name} sequence import matches Gallery AbML`);
       assert.deepEqual(await editorBonds(), bonds, `${name} sequence import matches Gallery bonds`);
       if (name === 'Faricimab') {
+        await button('Undo');
+        await button('Start from sequences');
+        const rows = galleryRequest.text.split(/^>/m).slice(1).map(record => record.trimEnd().split('\n'));
+        for (let index = 0; index < rows.length; index++) {
+          if (index > 0) await button('Add chain');
+          const [chain, ...lines] = rows[index];
+          await setField(`dialog .sequence-chains > li:nth-child(${index + 1}) .field input`, chain);
+          await setField(`dialog [aria-label="Chain ${index + 1} sequence"]`, lines.join(''));
+        }
+        await button('Annotate sequences');
+        await waitForPreview();
+        assert.deepEqual(await evaluate('window.galleryCalls.at(-1)'), galleryRequest);
+        await button('Load into Editor');
+        assert.equal(await source(), annotated, 'Faricimab manual entry matches Gallery and FASTA');
+        assert.deepEqual(await editorBonds(), bonds);
         await button('Modification');
         const action = preset => `document.querySelector('[aria-label="' + ${quote(`${preset} on all Fc`)} + '"]')`;
         const presetLabel = preset => evaluate(`${action(preset)}?.textContent.trim()`);
@@ -245,14 +263,18 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         const { molecules: [molecule] } = await result.json();
         assert.equal(molecule.structure_annotations.disulfides.length, 2, 'Only the hinge bonds remain');
         assert.ok(molecule.structure_annotations.disulfides.every(({ evidence }) => evidence === 'canonical'));
-        assert.match(molecule.pending.join('\n'), /expected cysteine pairs could not be resolved/);
+        assert.deepEqual(molecule.pending.filter(message => message.includes('Fab disulfide requires review')), [
+          'Chain-1 / Chain-2: Fab disulfide requires review; local cysteine evidence is incomplete.',
+          'Chain-3 / Chain-4: Fab disulfide requires review; local cysteine evidence is incomplete.',
+        ]);
       }
       console.log(`${name}: identical Gallery and import AbML, ${bonds.flat().length} rendered disulfides and verified FASTA.`);
       await button('Undo');
       assert.equal(await source(), original);
     }
   }
-  assert.equal(await evaluate('window.galleryCalls.length'), 18, 'Only sequence-backed entries and the clipped Faricimab reimport call the service');
+  assert.equal(await evaluate('window.galleryCalls.length'), 19,
+    'Only sequence-backed entries, the retry, and the manual and clipped Faricimab imports call the service');
 
   const primaryControl = (scope, name) => `[...document.querySelectorAll(${quote(`${scope} button`)})].find(item => item.textContent.trim() === ${quote(name)})`;
   const moveToPrimary = async (scope, name) => {

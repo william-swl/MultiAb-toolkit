@@ -40,7 +40,7 @@
 | **恒定域与铰链 EU 编号** | [`eu_numbering.py`](../apps/sequence_service/eu_numbering.py) | 将高置信恒定域与已识别铰链比对到固定 UniProt 参考，输出 EU 坐标、替换、内部缺失、IgG1 REM（`Y14737`）参考切换及 Fc/铰链工程预设签名。 |
 | **可变域 Kabat / IMGT 编号** | [`variable_numbering.py`](../apps/sequence_service/variable_numbering.py) | 在独立 POSIX 子进程中调用固定版本 ANARCI，为最终 `VH`/`VL`/`VHH` 的 `ASEQ` 生成 Kabat 与 IMGT 编号及插入码。 |
 | **域级证据绑定与单域刷新** | [`domain_annotations.py`](../apps/sequence_service/domain_annotations.py) | 计算标准化 `ASEQ` 的 SHA-256 指纹，把 EU 与可变域编号绑定到最终 AbML 的 `domain_id`，记录跨域上下文依赖，并处理编辑器的单域重注请求。 |
-| **参考结构核对** | [`crossmab.py`](../apps/sequence_service/crossmab.py) | 对严格匹配已收录参考（如 Faricimab）的双抗臂，补充带来源的上铰链归属与残基级二硫键结构注释。 |
+| **CrossMab 边界与链间键** | [`crossmab.py`](../apps/sequence_service/crossmab.py)、[`disulfides.py`](../apps/sequence_service/disulfides.py) | 在已解析的域拓扑和局部参考坐标上判断上铰链归属、经典键和候选键。不按药物名或整链指纹匹配。 |
 | **可复现模型库构建** | [`fetch_reference_profiles.py`](../apps/sequence_service/acceptance/fetch_reference_profiles.py)<br>[`build_reference_profiles.py`](../apps/sequence_service/acceptance/build_reference_profiles.py) | 从钉死 SHA-256 的 ANARCI wheel、UniProt JSON、RCSB FASTA 本地构建并压制 `reference.hmm`、`profiles.json`、`eu-references.json` 与 `model-manifest.json`。 |
 
 ### 1.2 前端与核心包负责什么（`apps/web/` + `packages/core/`）
@@ -91,7 +91,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
   - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable`）
-  - `structure_annotations`（可选）包含参考 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。Faricimab 和 Glofitamab 的实物链序列匹配公开参考时，标记为 `annotated`。符合条件的对称 IgG1、IgG1 REM、IgG4 按后端经典位点表核对 EU 位点和成熟 CL 尾端，命中且两端均为半胱氨酸时标记为 `canonical`（经典构型确定键），缺失预期位点时写入 `pending`。CH3 配对本身不产生二硫键。
+  - `structure_annotations`（可选）包含局部证据支持的 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。已解析、符合经典位点表且两端均为半胱氨酸的键可标记为 `canonical`，符合局部工程位点或 CrossMab 拓扑的候选键标记为 `predicted`。存在配对或位点歧义时写入 `pending`；纯序列输入不会被标记为有来源确认的 `annotated`。CH3 配对本身不产生二硫键。
 - **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。CVL006 仅提供公开拓扑，因缺少可核实的完整链序列而直接显示拓扑。
 - **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 严格结构校验后，将 `abml`、`pending`、`specificity_note`、`annotations` 与 `domainAnnotations` 一并写入编辑器快照和撤销历史。
 
@@ -170,7 +170,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争；
   - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
   - **共轻链**：特定三链输入中，两条不同 VH 的常规重链搭配唯一高置信 `VL–CL` 轻链；
-  - **参考结构核对**：[`crossmab.py`](../apps/sequence_service/crossmab.py) 对完整序列与边界均吻合已收录参考（如 Faricimab）的臂，补充上铰链转移与残基级二硫键 `structure_annotations`。
+  - **CrossMab 结构推断**：从高置信 `VH–CL` 和 `VL–CH1` 域模块之间唯一的互补配对识别交叉臂。可唯一定位的单残基 `S` 作为独立 Linker 输出；支持的 CH1 末端上铰链以 `upper_hinge` 表达，随 CH1 的 ASEQ 保存。残基级二硫键根据配对和局部坐标单独确定。
 
 ---
 

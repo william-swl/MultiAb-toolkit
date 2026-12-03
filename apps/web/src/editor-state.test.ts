@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
+import { aseqSha256, bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { assess, attachAutomaticNumbering, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { assess, attachAutomaticNumbering, canSetFcSubclass, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import type { History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)\nASEQ(3)=AC;\nASEQ(8)=GI;\nASEQ(9)=RS;';
@@ -26,14 +26,14 @@ test('opens plain and v1 project metadata and writes v2 structure and numbering 
   expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
   expect(readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 1, abml, annotations: structure })))
     .toEqual({ abml, annotations: structure });
-  expect(readSvgMetadata(svgMetadata(abml, structure))).toEqual({ abml, annotations: structure });
+  expect(readSvgMetadata(svgMetadata(abml, { annotations: structure }))).toEqual({ abml, annotations: structure });
   const evidence = [staleDomain];
-  const metadata = svgMetadata(abml, undefined, evidence);
+  const metadata = svgMetadata(abml, { domainAnnotations: evidence });
   expect(JSON.parse(metadata)).toEqual({ format: 'MultiAb project', version: 2, abml, annotations: { domains: evidence } });
   const reopened = readSvgMetadata(metadata);
-  expect(reopened).toEqual({ abml, domainAnnotations: evidence });
+  expect(reopened).toEqual({ abml, domainAnnotations: evidence, provenance: { source: 'unknown', backendAnnotation: 'legacy' } });
   expect((await bindDomainAnnotations(assess(reopened.abml).molecule, reopened.domainAnnotations)).get(3)?.stale).toEqual(['Kabat']);
-  expect(readSvgMetadata(svgMetadata(abml, structure, evidence))).toEqual({ abml, annotations: structure, domainAnnotations: evidence });
+  expect(readSvgMetadata(svgMetadata(abml, { annotations: structure, domainAnnotations: evidence }))).toEqual({ abml, annotations: structure, domainAnnotations: evidence, provenance: reopened.provenance });
 });
 
 test('rejects an unreadable SVG annotation envelope rather than accepting a malformed numbering map', () => {
@@ -46,7 +46,7 @@ test('restores saved numbering records and pins beside an invalid draft', () => 
   const present = { text: 'VH-BROKEN', validText: abml, pins: { c0d0: { x: 4, y: 7 } }, annotations: structure, domainAnnotations: [staleDomain] };
   const getItem = vi.fn().mockReturnValue(JSON.stringify(present));
   vi.stubGlobal('localStorage', { getItem });
-  expect(loadHistory()).toEqual({ past: [], present, future: [] });
+  expect(loadHistory()).toEqual({ past: [], present: { ...present, provenance: { source: 'unknown', backendAnnotation: 'legacy' } }, future: [] });
   expect(getItem).toHaveBeenCalledWith(STORAGE_KEY);
 });
 
@@ -90,6 +90,62 @@ test('automatic numbering follows its edit through unrelated history without cre
   expect(previousEdit.present.domainAnnotations).toEqual(numbered.present.domainAnnotations);
   expect(travel(previousEdit, 'undo').present).toBe(original.present);
   expect(travel(previousEdit, 'redo')).toEqual(numbered);
+});
+
+test('a provenance-only change is recorded and survives project export and local recovery', () => {
+  const before: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
+  const pasted = record(before, { ...before.present, provenance: { source: 'abml-paste' } });
+  expect(canSetFcSubclass(pasted.present)).toBe(true);
+  expect(canSetFcSubclass(travel(pasted, 'undo').present)).toBe(false);
+  expect(travel(travel(pasted, 'undo'), 'redo')).toEqual(pasted);
+  for (const provenance of [pasted.present.provenance, { source: 'sequences', backendAnnotation: 'whole-chain' } as const]) {
+    const present = { ...pasted.present, provenance };
+    const project = readSvgMetadata(svgMetadata(abml, present));
+    expect(project.provenance).toEqual(provenance);
+    expect(canSetFcSubclass(project)).toBe(canSetFcSubclass(present));
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(present) });
+    expect(loadHistory().present).toEqual(present);
+  }
+  const invalidProvenance = JSON.stringify({ format: 'MultiAb project', version: 2, abml, annotations: {},
+    provenance: { source: 'abml-paste', backendAnnotation: 'unrecognized' } });
+  expect(canSetFcSubclass(readSvgMetadata(invalidProvenance))).toBe(false);
+});
+
+async function validEvidence(domain_id: number, domain_type: string, sequence: string): Promise<DomainAnnotation> {
+  const digest = await aseqSha256(sequence);
+  return { domain_id, domain_type, eu: { scheme: 'EU', reference: 'test', reference_sha256: digest, aseq_sha256: digest,
+    unnumbered: 1, residues: [{ domain_position: 1, eu: 100, observed: sequence[0]!, reference: sequence[0]! }], substitutions: [], deletions: [] } };
+}
+
+test.each(['H', 'CH2', 'CH3', 'CH1', 'VH', 'VL'])('only an applied, bound Fc result can lock subclass selection (%s)', async (type) => {
+  const text = `${type}(1)\nASEQ(1)=AC;`;
+  const molecule = assess(text).molecule;
+  const input = domainAnnotationRequest(molecule, 0, 0)!;
+  const target = { chain: 0, index: 0, input };
+  const history: History = { past: [], future: [], present: { text, validText: text, pins: {}, provenance: { source: 'abml-paste' } } };
+  const annotation = await validEvidence(1, type, 'AC');
+  const locked = ['H', 'CH2', 'CH3'].includes(type);
+  const manual = recordNumberingResult(history, target, annotation);
+  expect(canSetFcSubclass(manual.present)).toBe(!locked);
+  expect(canSetFcSubclass(travel(manual, 'undo').present)).toBe(true);
+  expect(canSetFcSubclass(travel(travel(manual, 'undo'), 'redo').present)).toBe(!locked);
+  expect(canSetFcSubclass(recordNumberingResult(history, target, await validEvidence(1, type, 'CA')).present)).toBe(true);
+  expect(canSetFcSubclass(recordNumberingResult(history, target, { domain_id: 1, domain_type: type, unavailable: ['No match'] }).present)).toBe(true);
+  const automatic = attachAutomaticNumbering(history, [{ target, annotation }]);
+  expect(canSetFcSubclass(automatic.present)).toBe(!locked);
+  expect(attachAutomaticNumbering({ ...history, present: { ...history.present, domainAnnotations: [annotation] } },
+    [{ target, annotation }]).present.provenance).toBe(history.present.provenance);
+});
+
+test('automatic numbering does not lock an earlier document with the same submitted target', async () => {
+  const present = { text: abml, validText: abml, pins: {}, provenance: { source: 'abml-paste' } } as const;
+  const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
+  const history = { past: [{ ...present, provenance: { source: 'abml-paste' } } as const, present],
+    present: { ...present, pins: { c0d0: { x: 1, y: 2 } } }, future: [] };
+  const numbered = attachAutomaticNumbering(history, [{ target: { chain: 1, index: 0, input }, annotation: await validEvidence(8, 'CH2', 'GI') }]);
+  expect(canSetFcSubclass(numbered.present)).toBe(false);
+  expect(canSetFcSubclass(travel(numbered, 'undo').present)).toBe(false);
+  expect(canSetFcSubclass(travel(travel(numbered, 'undo'), 'undo').present)).toBe(true);
 });
 
 test('relax repositions an unpinned neighbor without moving the pin', () => {

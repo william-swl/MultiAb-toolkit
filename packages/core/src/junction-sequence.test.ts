@@ -1,5 +1,5 @@
 import { expect,test } from 'vitest';
-import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
+import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, serializeAbml, reviewFcSubclass } from './index.js';
 const mol=(s:string)=>parseAbml(s).molecule;
 const ins={kind:'insert',residue:'S'} as const,sub={kind:'substitute',residue:'S'} as const;
 const seg=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[1]!;
@@ -55,6 +55,34 @@ test('observation is not a second insertion or replacement; supplied CH1 evidenc
     expect(canEditJunction(m,0,1)).toBe(false); expect(getJunctionEdit(seg(m).domain)).toBeNull();
   }
 });
+test.each(['insert:-:S','substitute:A:S'])('keeps standalone observed %s on the Linker without changing CH1', note => {
+  const m = mol(`VL(4)-L(8)[LENGTH:1]-CH1(10)[NOTE:@MultiAb:junction=observed:v2:${note}]ASEQ(4)=AV;ASEQ(8)=S;ASEQ(10)=TGTC;`);
+  const opened = mol(serializeAbml(m, { numbering: 'sequential' }));
+  const chain = assembleChains(opened)[0]!;
+  expect(chain.sequence).toBe('AVSTGTC');
+  expect(chain.segments[1]!.changes).toMatchObject([{ index: 0, to: 'S', origin: 'observed', junction: true }]);
+  expect(chain.segments[2]).toMatchObject({ changes: [], mutationWarnings: [], sequence: 'TGTC' });
+  expect(canEditJunction(opened, 0, 2)).toBe(false);
+  expect(applyJunctionEdit(opened, 0, 2, null)).toBe(opened);
+  expect(() => applyJunctionEdit(opened, 0, 2, ins)).toThrow();
+  const stale = mol(serializeAbml(opened).replace('ASEQ(2)=S', 'ASEQ(2)=A'));
+  expect(assembleChains(stale)[0]!.segments[2]!.mutationWarnings).toEqual(['Observed junction does not match the adjacent Linker ASEQ']);
+});
+
+test('observed standalone Linker travels with CH1 during a supported CrossMab exchange', () => {
+  const source = 'VH(1)-CL(2:6)-H(3)-CH2(4)-CH3(5)|VL(8)-L(7)[LENGTH:1]-CH1(6:2)[NOTE:@MultiAb:junction=observed:v2:insert:-:S]\nASEQ(1)=VV;ASEQ(2)=GEC;ASEQ(3)=DKT;ASEQ(4)=AA;ASEQ(5)=GG;ASEQ(8)=LL;ASEQ(7)=S;ASEQ(6)=DKKVEPKSC;';
+  const { molecule, arm } = annotateCrossMabArm(mol(source), 6, 'EPKSC', 'Local structure', { boundaryOnly: true });
+  const annotations = { version: 1, arms: [arm] } as const;
+  const base = crossMabDetails(molecule, annotations)[0]!;
+  expect(base).toMatchObject({ canExchange: true, crossed: true, upperEnd: 12 });
+  const exchanged = exchangeCrossMabArm(source, base);
+  expect(exchanged.split('\n')[0]).toMatch(/^VH\(1\)-L\(7\).*?-CH1.*?-H.*?\|VL\(8\)-CL\(2:6\)$/);
+  const restored = mol(exchanged);
+  expect(assembleChains(restored).map(chain => chain.sequence)).toEqual(['VVSDKKVEPKSCDKTAAGG', 'LLGEC']);
+  expect(crossMabDetails(restored, annotations)[0]).toMatchObject({ canExchange: true, crossed: false, upperEnd: 12 });
+  expect(exchangeCrossMabArm(exchanged, crossMabDetails(restored, annotations)[0]!)).toBe(source);
+});
+
 test('fail closed for non-adjacent, split, unsupported, ambiguous or stale ASEQ sites',()=>{
   for(const [s,i] of [['VH-L-CH1[NOTE:@MultiAb:subclass=IgG1]',2],['VH-CL[NOTE:@MultiAb:lightType=unsupported]',1],['VHH-CH1[NOTE:@MultiAb:subclass=IgG1]',1],["VH'1(1)-CH1(2)ASEQ(2)=AAA;",1],['VH-CH1(2)ASEQ(2)=AAAA;DSEQ(2)=AAA;',1]] as const) {
     expect(canEditJunction(mol(s),0,i)).toBe(false); expect(()=>applyJunctionEdit(mol(s),0,i,ins)).toThrow();

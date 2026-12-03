@@ -1,11 +1,13 @@
 import csv
 import re
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
+from .domain_annotations import aseq_sha256
 from .recognize import Chain, Hit, annotate, read_chains
 
-# Profile boundaries present before applying curated evidence.
+# Profile boundaries captured for the public sequence fixture.
 SCANS = (
     (('VH', 0, 129, 'human_H'), ('CL', 129, 236, 'P01834_CL'), ('CH2', 247, 357, 'P01857_CH2'), ('CH3', 357, 463, 'P01857_CH3')),
     (('VH', 0, 123, 'human_H'), ('CH1', 123, 221, 'P01857_CH1'), ('CH2', 237, 347, 'P01857_CH2'), ('CH3', 347, 453, 'P01857_CH3')),
@@ -28,20 +30,13 @@ def reference_request(*, altered: bool = False) -> tuple[list[Chain], list[list[
     return read_chains(fasta, 'fasta'), scans
 
 
+def bond_sites(result: dict) -> dict[frozenset[tuple[str, int]], str]:
+    return {frozenset((bond[side]['chain'], bond[side]['chainPosition']) for side in ('left', 'right')): bond['evidence']
+            for bond in result.get('structure_annotations', {}).get('disulfides', ())}
+
+
 class CrossMabReferenceTests(unittest.TestCase):
-    def test_reference_annotation_preserves_every_residue_in_reordered_chains(self) -> None:
-        chains, scans = reference_request()
-        result, = annotate(chains, scans)
-        annotations = result['structure_annotations']
-        self.assertEqual(annotations['version'], 1)
-        self.assertEqual(len(annotations['arms']), 2)
-        crossed = next(arm for arm in annotations['arms'] if arm['longName'] == 'reference-1')
-        self.assertEqual((crossed['shortName'], crossed['upper'], crossed['eu']), ('reference-3', 'EPKSC', 220))
-        short = next(chain for chain in result['chains'] if chain['name'] == crossed['shortName'])
-        self.assertEqual([(item['type'], item['start'], item['end']) for item in short['domains']], [('VL', 1, 110), ('CH1', 111, 208)])
-        self.assertEqual([(part['start'], part['end']) for part in short['fragments']], [(209, 213)])
-        self.assertEqual(chains[1].sequence[212], 'C')
-        self.assertEqual(chains[3].sequence[235], 'C')
+    def assert_residue_coverage(self, chains: list[Chain], result: dict) -> None:
         sequences = dict(re.findall(r'ASEQ\((\d+)\)=([A-Z]+);', result['abml']))
         chains_text = result['abml'].splitlines()[0].split('|')
         for sequence, text, chain in zip(chains, chains_text, result['chains']):
@@ -49,13 +44,93 @@ class CrossMabReferenceTests(unittest.TestCase):
             regions = sorted(chain['domains'] + chain.get('fragments', []), key=lambda region: region['start'])
             self.assertEqual(list(range(1, len(sequence.sequence) + 1)),
                              [position for region in regions for position in range(region['start'], region['end'] + 1)])
+        for bond in result.get('structure_annotations', {}).get('disulfides', ()):
+            for side in ('left', 'right'):
+                end = bond[side]
+                self.assertEqual(end['sequence'], sequences[str(end['domainId'])])
+                self.assertEqual(end['sequence'][end['position'] - 1], 'C')
+                self.assertEqual(next(c.sequence for c in chains if c.name == end['chain'])[end['chainPosition'] - 1], 'C')
 
-    def test_same_hinge_motif_without_reference_evidence_remains_tentative(self) -> None:
-        chains, scans = reference_request(altered=True)
+    def test_local_evidence_preserves_each_residue_and_supported_bonds(self) -> None:
+        chains, scans = reference_request()
         result, = annotate(chains, scans)
-        self.assertEqual([arm['longName'] for arm in result['structure_annotations']['arms']], ['reference-2'])
-        self.assertTrue(any('residue-level disulfide are unconfirmed' in message for message in result['pending']))
+        annotations = result['structure_annotations']
+        self.assertEqual(annotations['version'], 1)
+        crossed, = annotations['arms']
+        self.assertEqual((crossed['longName'], crossed['shortName'], crossed['upper'], crossed['eu'], crossed['bond']),
+                         ('reference-1', 'reference-3', 'EPKSC', 220, 'unknown'))
+        short = next(chain for chain in result['chains'] if chain['name'] == crossed['shortName'])
+        self.assertEqual([(item['type'], item['start'], item['end']) for item in short['domains']],
+                         [('VL', 1, 109), ('L', 110, 110), ('CH1', 111, 208)])
+        self.assertEqual([(part['start'], part['end']) for part in short['fragments']], [(209, 213)])
+        self.assertIn('[NOTE:@MultiAb:junction=observed:v2:insert:-:S]', result['abml'])
+        self.assertEqual(bond_sites(result), {
+            frozenset((('reference-3', 213), ('reference-1', 236))): 'predicted',
+            frozenset((('reference-2', 226), ('reference-4', 214))): 'canonical',
+            frozenset((('reference-2', 232), ('reference-1', 242))): 'canonical',
+            frozenset((('reference-2', 235), ('reference-1', 245))): 'canonical',
+        })  # No CH3 EU reference mapping was submitted.
+        self.assert_residue_coverage(chains, result)
+
+    def test_remote_substitution_renaming_and_order_do_not_change_local_evidence(self) -> None:
+        chains, scans = reference_request(altered=True)
+        renamed = [replace(chain, name=f'specimen-{chain.name[-1]}') for chain in reversed(chains)]
+        result, = annotate(renamed, scans[::-1])
+        arm, = result['structure_annotations']['arms']
+        self.assertEqual((arm['longName'], arm['shortName'], arm['upper']), ('specimen-1', 'specimen-3', 'EPKSC'))
+        self.assertEqual(bond_sites(result)[frozenset((('specimen-1', 236), ('specimen-3', 213)))], 'predicted')
+        self.assert_residue_coverage(renamed, result)
+
+    def test_competing_crossed_modules_leave_boundary_and_bond_unconfirmed(self) -> None:
+        chains, scans = reference_request()
+        chains.append(replace(chains[1], name='competitor'))
+        scans.append(scans[1])
+        result, = annotate(chains, scans)
+        self.assertFalse(result['structure_annotations']['arms'])
+        self.assertTrue(any('multiple complementary module assignments' in issue for issue in result['pending']))
+        for chain in (result['chains'][1], result['chains'][-1]):
+            self.assertNotIn('fragments', chain)
+            self.assertEqual(chain['domains'][-1].get('candidate', {}).get('type'), 'H')
+            self.assertFalse(any('junction_observation' in region for region in chain['domains']))
+        self.assert_residue_coverage(chains, result)
+
+    def test_missing_cysteine_does_not_invalidate_supported_boundary_or_other_bonds(self) -> None:
+        chains, scans = reference_request()
+        chains[1] = replace(chains[1], sequence=chains[1].sequence[:-1] + 'A')
+        result, = annotate(chains, scans)
+        arm, = result['structure_annotations']['arms']
+        self.assertEqual((arm['upper'], arm['bond']), ('EPKSA', 'unknown'))
+        self.assertEqual(len(bond_sites(result)), 3)
+        self.assertTrue(any('Fab disulfide requires review' in issue for issue in result['pending']))
+        self.assert_residue_coverage(chains, result)
+
+    def test_replacement_seam_eu_mapping_starts_at_retained_reference_site(self) -> None:
+        chains, scans = reference_request()
+        sequence = chains[1].sequence
+        ch1_reference = sequence[110:208]
+        chains[1] = replace(chains[1], sequence=sequence[:110] + sequence[111:])
+        # The CH1 hit absorbed the junction S as its first aligned residue.
+        scans[1][1] = replace(scans[1][1], start=109, end=207, model_span=(0, len(ch1_reference)))
+        result, = annotate(chains, scans, {'P01857_CH1': ch1_reference})
+        vl, linker, ch1 = result['chains'][1]['domains']
+        self.assertEqual((vl['end'], linker['start'], ch1['start'], ch1['end']), (109, 110, 111, 207))
+        self.assertEqual(ch1['junction_observation']['reference_position'], 118)
+        eu = next(d['eu'] for d in result['domain_annotations'] if d['domain_id'] == ch1['id'])
+        first, last = eu['residues'][0], eu['residues'][-1]
+        self.assertEqual((first['eu'], first['domain_position'], first['chain_position']), (119, 1, 111))
+        self.assertEqual(last['chain_position'], 207)
+        self.assertEqual(eu['unnumbered'], 5)
+        self.assertEqual(eu['aseq_sha256'], aseq_sha256(ch1_reference[1:] + 'EPKSC'))
+        self.assert_residue_coverage(chains, result)
+
+    def test_unrecognized_tail_stays_unassigned(self) -> None:
+        chains, scans = reference_request()
+        chains[1] = replace(chains[1], sequence=chains[1].sequence[:-5] + 'AAAAA')
+        result, = annotate(chains, scans)
+        self.assertEqual([d['type'] for d in result['chains'][1]['domains']], ['VL', 'L', 'CH1', 'X'])
         self.assertNotIn('fragments', result['chains'][1])
+        self.assertFalse(result['structure_annotations']['arms'])
+        self.assert_residue_coverage(chains, result)
 
 
 if __name__ == '__main__':

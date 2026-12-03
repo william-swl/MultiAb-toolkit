@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
+import type { ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
 import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, assembleChains, setDomainLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, readStructureAnnotations,
   autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit, setDomainAseq,
@@ -7,12 +7,12 @@ import {
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
-import { assess, attachAutomaticNumbering, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { assess, attachAutomaticNumbering, canSetFcSubclass, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
 import { FcMutationPanel } from './fc-mutation-panel';
 import { JunctionControls } from './junction-controls';
-import type { EditorSnapshot, NumberingTarget, Offset } from './editor-state';
+import type { EditorProject, EditorProvenance, EditorSnapshot, NumberingTarget, Offset } from './editor-state';
 import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
@@ -333,7 +333,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   function commitText(value: string, retainPins = false, typing = false, annotationInput?: StructureAnnotations | null,
-    domainAnnotationInput?: readonly DomainAnnotation[] | 'carry' | null): void {
+    domainAnnotationInput?: readonly DomainAnnotation[] | 'carry' | null, provenance?: EditorProvenance): void {
     const now = performance.now();
     const merge = typing && lastTyping.current !== undefined && now - lastTyping.current <= TYPING_INTERVAL;
     lastTyping.current = typing ? now : undefined;
@@ -357,19 +357,31 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         } else if (domainAnnotationInput !== undefined) domains = domainAnnotationInput ?? undefined;
         else if (records) domains = retainDomainAnnotations(result.molecule, records);
       }
+      const source = (valid && provenance) || prior.present.provenance;
       return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {},
-        ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}) }, merge);
+        ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}),
+        ...(source ? { provenance: source } : {}) }, merge);
     });
   }
 
-  function loadText(value: string, label: string, next?: StructureAnnotations, domains?: readonly DomainAnnotation[]): void {
+  function loadText(value: string, label: string, { annotations, domainAnnotations, provenance }: EditorProject): void {
     const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
     if (issue) { setNotice(`Could not load ${label}. ${issue.message}`); return; }
     cancelNumberingRefresh();
-    commitText(value, false, false, next ?? null, domains ?? null);
+    commitText(value, false, false, annotations ?? null, domainAnnotations ?? null, provenance ?? { source: 'unknown' });
     select(undefined);
     pendingFit.current = true;
     setNotice(`Loaded ${label}.`);
+  }
+
+  function pasteAbml(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    const field = event.currentTarget;
+    if (field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return;
+    const value = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+    const { molecule, diagnostics } = assess(value);
+    if (!molecule.chains.length || diagnostics.some(({ severity }) => severity === 'error')) return;
+    event.preventDefault();
+    loadText(value, 'pasted AbML', { provenance: { source: 'abml-paste' } });
   }
 
   function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true, carryNumbering = false): boolean {
@@ -390,7 +402,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const changed: StructureAnnotations = { ...annotations, version: 1, arms: (annotations?.arms ?? []).map((arm) =>
       arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'designed' } : arm) };
     commitText(next, true, false, changed);
-    select(`c${details.cl.chain}d${details.cl.index}`);
+    select(`c${details.cl.chain}d${details.cl.index + Number(!!details.ch1JunctionLinker)}`);
     setNotice(details.crossed ? 'Restored the conventional arrangement on the selected arm.'
       : details.arm.upper ? 'Exchanged CH1 and its upper hinge with CL on the selected arm.' : 'Exchanged CH1 and CL on the selected arm.');
   }
@@ -523,7 +535,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   function setFcSubclass(chains: readonly number[], subclass: HumanSubclass | null): void {
-    if (!canEdit) return;
+    if (!canEdit || !canSetFcSubclass(history.present)) return;
     try {
       const review = reviewFcSubclassBatch(current.molecule, chains, subclass, euByDomain);
       if (review.conflicts.length && !window.confirm(`Changing reference subclass to ${subclass ?? 'unspecified'} conflicts with these managed edits:\n\n${review.conflicts.join('\n')}\n\nRemove the conflicting edits and change subclass?`)) return;
@@ -755,7 +767,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const { selected: _, ...withoutSelection } = options;
     const layout = display.Comments ? pinLayout(layoutAbml(displayModel), pins) : frame;
     return renderAbmlSvg(displayModel, { ...withoutSelection, layout, interactive: false, theme: 'light',
-      ...(metadata ? { metadata: svgMetadata(validText, annotations, domainAnnotations) } : {}) });
+      ...(metadata ? { metadata: svgMetadata(validText, history.present) } : {}) });
   }
 
   function sequenceFormatSvg(): string {
@@ -806,9 +818,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       if (!metadata) { setNotice('This SVG has no embedded AbML. Export SVG from MultiAb to keep the structure.'); return; }
       try {
         const project = readSvgMetadata(metadata);
-        loadText(project.abml, file.name, project.annotations, project.domainAnnotations);
+        loadText(project.abml, file.name, project);
       } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not open this SVG.'); }
-    } else loadText(content.trim(), file.name);
+    } else loadText(content.trim(), file.name, { provenance: { source: 'abml-file' } });
   }
 
   const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
@@ -817,9 +829,14 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const numberingBinding = numberingTarget && bindings?.get(numberingTarget.domain_id);
   const junctionChain = useMemo(() => active && inspectorTab === 'modification' ? assembleChains(displayModel)[active.chain] : undefined,
     [active, displayModel, inspectorTab]);
-  const junctionIndex = active && chosen && (chosen.type === 'VH' || chosen.type === 'VL' ? active.index + 1 : active.index);
+  const followsSelection = active && junctionChain?.segments[active.index + 1];
+  const junctionIndex = active && chosen && (chosen.type === 'VH' || chosen.type === 'VL'
+    ? active.index + (followsSelection?.changes.some(change => change.junction) ? 2 : 1)
+    : chosen.type === 'L' && junctionChain?.segments[active.index]?.changes.some(change => change.junction) ? active.index + 1 : active.index);
   const junctionConstant = junctionIndex === undefined ? undefined : junctionChain?.segments[junctionIndex];
-  const junctionNeighbor = junctionConstant && junctionChain?.segments[junctionConstant.domainIndex - 1];
+  const junctionPrior = junctionConstant && junctionChain?.segments[junctionConstant.domainIndex - 1];
+  const junctionLinker = junctionPrior?.domain.type === 'L' && junctionPrior.changes.some(change => change.junction) ? junctionPrior : undefined;
+  const junctionNeighbor = junctionConstant && junctionChain?.segments[junctionConstant.domainIndex - (junctionLinker ? 2 : 1)];
   const junctionVisible = junctionConstant && junctionNeighbor && junctionConstant.domain.split === undefined && junctionNeighbor.domain.split === undefined
     && (junctionConstant.domain.type === 'CH1' || junctionConstant.domain.type === 'CL')
     && (junctionNeighbor.domain.type === 'VH' || junctionNeighbor.domain.type === 'VL');
@@ -845,9 +862,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     <ButtonHints root={rootRef}/>
     {sequenceOpen && <SequenceImport theme={theme} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
       onEndpointConfirmed={(endpoint) => { rememberAnnotationEndpoint(endpoint); setAnnotationEndpoint(endpoint); }}
-      onLoad={({ abml, id, annotations: next, domainAnnotations: domains }) => {
+      onLoad={({ abml, id, annotations, domainAnnotations }) => {
         openTab('source');
-        loadText(abml, id, next, domains);
+        loadText(abml, id, { annotations, domainAnnotations, provenance: { source: 'sequences', backendAnnotation: 'whole-chain' } });
       }}/>}
     <TopBar mode="editor" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode && ((mode) => {
       if (mode !== 'editor') cancelNumberingRefresh();
@@ -902,7 +919,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               </div>
             </div>
             <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors}
-              placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL" onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
+              placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL" onPaste={pasteAbml} onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
                 const inputType = (event.nativeEvent as InputEvent).inputType;
                 setNotice('');
                 commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
@@ -914,7 +931,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               : <p className="hint">Separate domains with <code>-</code> and chains with <code>|</code>. Drop an exported SVG or an AbML text file on the canvas to open it.</p>}
           </div>
           <div className="side-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
-            {libraryOpened && <LibraryPanel theme={theme} active={tab === 'library'} onPick={loadText}/>}
+            {libraryOpened && <LibraryPanel theme={theme} active={tab === 'library'}
+              onPick={(abml, title) => loadText(abml, title, { provenance: { source: 'library' } })}/>}
           </div>
           <div className="side-body" role="tabpanel" id={`${panelId}-gallery-panel`} aria-labelledby={`${panelId}-gallery-tab`} hidden={tab !== 'gallery'}>
             <GalleryPanel theme={theme} active={tab === 'gallery' && panels.source} endpoint={annotationEndpoint} onPick={loadText}/>
@@ -1128,10 +1146,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             <div role="tabpanel" id={`${panelId}-modification-panel`} aria-labelledby={`${panelId}-modification-tab`} hidden={inspectorTab !== 'modification'}>
               {inspectorTab === 'modification' && <FcMutationPanel molecule={displayModel} selection={active} euByDomain={euByDomain}
                 annotations={annotations} bindings={bindings} onFrEdit={(next, structure) => commitText(serializeAbml(next), true, false, structure ?? null, 'carry')}
-                canEdit={canEdit} onEdit={next => edit(() => next, true, true)} onSubclass={setFcSubclass}
+                canEdit={canEdit} canEditSubclass={canSetFcSubclass(history.present)} onEdit={next => edit(() => next, true, true)} onSubclass={setFcSubclass}
                 junction={junctionVisible && junctionChain && junctionConstant && junctionNeighbor
                   ? <JunctionControls key={`${junctionChain.chainIndex}:${junctionConstant.domainIndex}:${JSON.stringify(getJunctionEdit(junctionConstant.domain))}`}
-                    chain={junctionChain} constant={junctionConstant} neighbor={junctionNeighbor} molecule={displayModel} disabled={!canEdit}
+                    chain={junctionChain} constant={junctionConstant} neighbor={junctionNeighbor} linker={junctionLinker} molecule={displayModel} disabled={!canEdit}
                     save={value => changeJunction(junctionChain.chainIndex, junctionConstant.domainIndex, value)}
                     selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
                   : <p className="hint">Select a variable–constant boundary to edit its junction.</p>}

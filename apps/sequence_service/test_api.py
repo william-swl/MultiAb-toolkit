@@ -20,7 +20,7 @@ from . import api, variable_numbering
 from .domain_annotations import aseq_sha256, normalize_aseq
 from . import recognize
 from .recognize import Hit
-from .test_crossmab import reference_request
+from .test_crossmab import bond_sites, reference_request
 
 ACCEPTANCE = Path(__file__).parent / 'acceptance'
 RELEASE_MODELS = os.environ.get('MULTIAB_NUMBERING_TEST_MODELS')
@@ -309,7 +309,7 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertNotIn('domain_position', legacy['residues'][0])
         self.assertNotIn('aseq_sha256', legacy)
 
-    def test_crossmab_binds_canonical_eu_after_final_aseq_replacement(self) -> None:
+    def test_crossmab_binds_canonical_eu_to_ch1_aseq_only_after_seam_and_hinge(self) -> None:
         chains, scans = reference_request()
         sequence = next(chain.sequence for chain in chains if chain.name == 'reference-3')
         original = sequence[110:208]
@@ -325,9 +325,10 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(status, 200)
         molecule, = response['molecules']
         short = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-3')
-        vl, ch1 = short['domains']
-        self.assertEqual(vl['end'], 110)
-        self.assertIn(('VL', sequence[:110]), number.call_args.args[0])
+        vl, linker, ch1 = short['domains']
+        self.assertEqual(vl['end'], 109)
+        self.assertEqual((linker['type'], linker['start'], linker['end']), ('L', 110, 110))
+        self.assertIn(('VL', sequence[:109]), number.call_args.args[0])
         records = {record['domain_id']: record for record in molecule['domain_annotations']}
         self.assertIn('runtime failed', records[vl['id']]['unavailable'][0])
         eu = records[ch1['id']]['eu']
@@ -344,7 +345,7 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assert_bound_sites(cl_eu, final_sequences(molecule['abml'])[cl['id']])
         self.assertEqual(cl_eu['reference'], 'P01834')
         self.assertEqual([site['eu'] for site in cl_eu['residues']], list(range(108, 215)))
-        self.assertEqual(len(molecule['structure_annotations']['arms']), 2)
+        self.assertEqual(len(molecule['structure_annotations']['arms']), 1)
 
     def test_unavailable_reasons_distinguish_context_configuration_and_runtime(self) -> None:
         item = dict(format='domain', domain_id=1, domain_type='H', aseq='EPKSCDKTHTCPPCPA')
@@ -433,6 +434,82 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual('K447del' in eu['presets'], not lysine)
                 self.assertEqual(eu['residues'][-1]['eu'], 447 if lysine else 446)
                 self.assert_bound_sites(eu, sequences[ch3['domain_id']])
+
+    def test_public_crossmab_and_tandem_fab_bonds_are_locally_inferred(self) -> None:
+        scenarios = (
+            ('patent-holdout-truth', 'faricimab', {
+                'ANG2-HC': (236, 242, 245, 365), 'VEGF-HC': (226, 232, 235, 360),
+                'VEGF-LC': (214,), 'ANG2-LC': (213,),
+            }, ((('ANG2-LC', 213), ('ANG2-HC', 236), 'predicted'),
+                (('VEGF-HC', 226), ('VEGF-LC', 214), 'canonical'),
+                (('VEGF-HC', 232), ('ANG2-HC', 242), 'canonical'),
+                (('VEGF-HC', 235), ('ANG2-HC', 245), 'canonical'),
+                (('VEGF-HC', 360), ('ANG2-HC', 365), 'predicted'))),
+            ('independent-full-chain-v3', 'cibisatamab', {
+                'tandem-HC': (467, 473, 476, 601), 'conventional-HC': (230, 233, 353),
+                'conventional-LC': (), 'crossed-LC': (214,),
+            }, ((('crossed-LC', 214), ('tandem-HC', 467), 'predicted'),
+                (('tandem-HC', 473), ('conventional-HC', 230), 'canonical'),
+                (('tandem-HC', 476), ('conventional-HC', 233), 'canonical'),
+                (('tandem-HC', 601), ('conventional-HC', 353), 'predicted'))),
+            ('independent-full-chain-v2', 'glofitamab', {
+                'tandem-HC': (447, 453, 456, 581), 'CD20-HC': (228, 231, 351),
+                'CD20-LC': (), 'CD3-crossed-LC': (232,),
+            }, ((('tandem-HC', 447), ('CD3-crossed-LC', 232), 'predicted'),
+                (('tandem-HC', 453), ('CD20-HC', 228), 'canonical'),
+                (('tandem-HC', 456), ('CD20-HC', 231), 'canonical'),
+                (('tandem-HC', 581), ('CD20-HC', 351), 'predicted'))),
+        )
+        for corpus, name, chain_sites, expected in scenarios:
+            with self.subTest(name=name):
+                sequences = {chain: public_sequence(corpus, name, chain) for chain in chain_sites}
+                if name == 'glofitamab':
+                    sequences['independent-light-copy'] = sequences['CD20-LC']
+                with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+                    text = '\n'.join(f'>{chain}\n{sequence}' for chain, sequence in sequences.items())
+                    status, payload = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                self.assertEqual(status, 200)
+                molecule, = payload['molecules']
+                self.assertEqual(bond_sites(molecule), {frozenset((a, b)): evidence for a, b, evidence in expected})
+                asequences = final_sequences(molecule['abml'])
+                for bond in molecule['structure_annotations']['disulfides']:
+                    for site in (bond['left'], bond['right']):
+                        self.assertIn(site['chainPosition'], chain_sites[site['chain']])
+                        self.assertEqual(site['sequence'], asequences[site['domainId']])
+                        self.assertEqual(site['sequence'][site['position'] - 1], 'C')
+                        self.assertEqual(sequences[site['chain']][site['chainPosition'] - 1], 'C')
+                for text_chain, sequence in zip(molecule['abml'].splitlines()[0].split('|'), sequences.values()):
+                    self.assertEqual(''.join(asequences[int(index)] for index in re.findall(r'\((\d+)', text_chain)), sequence)
+                if name == 'glofitamab':
+                    self.assertTrue(any('Conventional Fab pairing and disulfides require review' in reason for reason in molecule['pending']))
+                    tandem = molecule['chains'][0]['domains']
+                    self.assertEqual([(d['type'], d['start'], d['end']) for d in tandem[5:8]],
+                                     [('L', 343, 344), ('CH1', 345, 442), ('H', 443, 458)])
+                else:
+                    arm, = molecule['structure_annotations']['arms']
+                    short = next(chain for chain in molecule['chains'] if chain['name'] == arm['shortName'])
+                    linker = next(domain for domain in short['domains'] if domain['type'] == 'L')
+                    self.assertEqual(linker['start'], 110 if name == 'faricimab' else 111)
+                    self.assertEqual(asequences[linker['id']], 'S')
+                    fragment, = short['fragments']
+                    self.assertEqual(fragment['start'], 209 if name == 'faricimab' else 210)
+                    self.assertEqual(fragment['sequence'], 'EPKSC')
+
+    def test_symmetric_igg4_copies_keep_all_four_canonical_bonds(self) -> None:
+        heavy = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')
+        light = public_sequence('independent-full-chain-v2', 'dupilumab', 'LC')
+        orders = [['HC2', 'LC1', 'HC1', 'LC2'], ['LC2', 'HC1', 'LC1', 'HC2']]
+        with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+            for order in orders:
+                text = '\n'.join(f'>{name}\n{heavy if name.startswith("HC") else light}' for name in order)
+                status, payload = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                self.assertEqual(status, 200)
+                molecule, = payload['molecules']
+                self.assertEqual({pair['evidence'] for pair in molecule['fab_pair_candidates']}, {'equivalent_fab_copies'})
+                bonds = bond_sites(molecule)
+                self.assertEqual(set(bonds.values()), {'canonical'})
+                self.assertCountEqual([sorted(position for _, position in pair) for pair in bonds],
+                                      [[139, 219], [139, 219], [231, 231], [234, 234]])
 
     def test_default_model_classifies_independent_kappa_lambda1_and_lambda2_chains(self) -> None:
         release = Path(RELEASE_MODELS)
@@ -550,7 +627,8 @@ class DefaultLibraryTests(EvidenceAssertions):
             status, result = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
             self.assertEqual(status, 200)
             molecule, = result['molecules']
-            arm = next(arm for arm in molecule['structure_annotations']['arms'] if arm['longName'] == 'reference-2')
+            arm, = molecule['structure_annotations']['arms']
+            self.assertEqual(arm['longName'], 'reference-1')
             chain = next(chain for chain in molecule['chains'] if chain['name'] == arm['longName'])
             old = next(record['eu'] for record in molecule['domain_annotations'] if record['domain_id'] == arm['hinge'])
             sequences = final_sequences(molecule['abml'])

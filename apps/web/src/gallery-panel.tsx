@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { assess } from './editor-state';
-import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
+import type { EditorProject } from './editor-state';
 import { GALLERY } from './gallery';
 import { annotateSequences } from './sequence-request';
 import type { SequenceMolecule } from './sequence-request';
@@ -8,7 +8,7 @@ import { StructurePreview } from './structure-preview';
 
 export function GalleryPanel({ active, theme, endpoint, onPick }: {
   active: boolean; theme: 'light' | 'dark'; endpoint: string;
-  onPick: (abml: string, title: string, annotations?: StructureAnnotations, domains?: readonly DomainAnnotation[]) => void;
+  onPick: (abml: string, title: string, project: EditorProject) => void;
 }) {
   const [selected, setSelected] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -58,7 +58,8 @@ export function GalleryPanel({ active, theme, endpoint, onPick }: {
         <div><dt>Sources</dt><dd><ul>{entry.sources.map(({ url, label }) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{label}</a></li>)}</ul></dd></div>
       </dl>
       <button type="button" className="primary" data-hint="Load this reference into the canvas" disabled={!preview} onClick={() => {
-        if (preview) onPick(preview, entry.name, molecule?.annotations, molecule?.domainAnnotations);
+        if (preview) onPick(preview, entry.name, { annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
+          provenance: { source: 'gallery', ...(molecule ? { backendAnnotation: 'whole-chain' } : {}) } });
       }}>Open in Editor</button>
     </section>
   </div>;

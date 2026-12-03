@@ -1,6 +1,6 @@
 import type { AbmlDomainType, AbmlModifier } from './abml-model.js';
 import { GLYCAN_BRANCH_X, GLYCAN_BRANCH_Y, GLYCAN_RADIUS, GLYCAN_SCALE, GLYCAN_STROKE } from './abml-geometry.js';
-import type { DiagramBox } from './abml-geometry.js';
+import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
 
 const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', payload: '#b8257b', glycan: '#2f855a', constant: '#dce3ed' };
 const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', payload: '#f472b6', glycan: '#6ee7b7', constant: '#b8c4d4' };
@@ -56,6 +56,21 @@ export function glyphInk(type: AbmlDomainType, theme: typeof light, slot?: numbe
   return type === 'H' || type === 'L' ? theme.text : '#fff';
 }
 
+export function linkerCurve([start, ...waypoints]: readonly [DiagramPoint, ...DiagramPoint[]]): string {
+  let [x, y] = start;
+  let path = `M${x} ${y}`;
+  for (const [nextX, nextY] of waypoints) {
+    const dx = nextX - x;
+    const dy = nextY - y;
+    const bend = Math.min(0.55, 16 / (Math.hypot(dx, dy) || 1));
+    // Offset the two controls in opposite directions to curve between each pair of waypoints.
+    path += `C${x + dx / 3 + dy * bend} ${y + dy / 3 - dx * bend} ${nextX - dx / 3 - dy * bend} ${nextY - dy / 3 + dx * bend} ${nextX} ${nextY}`;
+    x = nextX;
+    y = nextY;
+  }
+  return path;
+}
+
 export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof light, options: {
   slot?: number | undefined; selected?: boolean; split?: boolean; joint?: '>' | '@'; mirror?: boolean; sheen?: boolean;
 } = {}): string {
@@ -67,9 +82,9 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   const stroke = `fill="${fill}" stroke="${strokeColor}" stroke-width="${options.selected ? 3.2 : 1.7}" stroke-linejoin="round"${options.split ? ' stroke-dasharray="6 3"' : ''}`;
   const sheen = (shape: string) => options.sheen ? shape : '';
   if (type === 'H' || type === 'L') {
-    const dash = type === 'L' ? ' stroke-dasharray="5 3"' : '';
+    const d = type === 'L' ? linkerCurve([[cx, y], [cx, y + h]]) : `M${cx},${y}v${h}`;
     const thickness = type === 'L' ? 3.2 : 8;
-    return `<path data-glyph="${type}" d="M${cx},${y}v${h}" stroke="${options.selected ? theme.selected : theme.text}" stroke-width="${thickness + (options.selected ? 2.5 : 0)}" stroke-linecap="round"${dash}/><rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`;
+    return `<path data-glyph="${type}" d="${d}"${type === 'L' ? ' fill="none"' : ''} stroke="${options.selected ? theme.selected : theme.text}" stroke-width="${thickness + (options.selected ? 2.5 : 0)}" stroke-linecap="round"/><rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`;
   }
   if (options.joint) {
     const right = x + w - 5;
@@ -122,7 +137,7 @@ export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
   const entries = [
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', connection(theme.text, 7)],
-    ['Linker (L)', connection(theme.text, 3, 'stroke-dasharray="5 3"')], ['Disulfide', connection(theme.bond, 3)],
+    ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([[5, 0], [33, 0]])}" fill="none" stroke="${theme.text}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(theme.bond, 3)],
     ['Template disulfide (S–S ref.)', connection(theme.bond, 3, 'stroke-dasharray="7 2"')],
     ['Proposed disulfide (S–S?)', connection(theme.bond, 3, 'stroke-dasharray="5 3"')],
     ['Stretched domain pairing', connection(theme.muted, 2, 'stroke-dasharray="2 4"')], ['Conjugation site (^)', glyphPayload(19, 0, theme.payload)],

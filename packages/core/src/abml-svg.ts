@@ -5,7 +5,7 @@ import { attachedGlycan } from './abml-geometry.js';
 import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
 import { bondLabelBox, placeBondLabel, routeInteraction } from './abml-routing.js';
 import { ABML_PRESETS, hasAbmlPreset, visibleAbmlComments } from './abml-presets.js';
-import { diagramTheme, glyphCharge, glyphGlycan, glyphInk, glyphPayload, glyphShape, specificitySlots } from './abml-glyph.js';
+import { diagramTheme, glyphCharge, glyphGlycan, glyphInk, glyphPayload, glyphShape, linkerCurve, specificitySlots } from './abml-glyph.js';
 import { crossMabDetails, designedDisulfides, disulfideKey, residueDisulfideDetails } from './crossmab.js';
 import type { CrossMabDetails, StructureAnnotations } from './crossmab.js';
 
@@ -80,7 +80,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height - top}" viewBox="0 ${top} ${width} ${height - top}" role="${options.interactive ? 'group' : 'img'}" aria-label="${title}" font-family="'Inter', system-ui, sans-serif">`,
     ...(options.interactive ? [] : [`<title>${title}</title>`]),
-    `<desc>Solid lines trace chain backbones. Dashes indicate linkers. Dots link stretched domain pairs. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>`,
+    `<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Dots link stretched domain pairs. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>`,
     `<defs><linearGradient id="abml-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="${dark ? '0.22' : '0.32'}"/><stop offset="48%" stop-color="#ffffff" stop-opacity="0"/><stop offset="100%" stop-color="#0f172a" stop-opacity="${dark ? '0.2' : '0.1'}"/></linearGradient></defs>`,
     `<rect${top ? ` y="${top}"` : ''} width="${width}" height="${height - top}" fill="${theme.surface}"/>`,
   ];
@@ -114,10 +114,10 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     if (!start || (start.domain.type === 'L' && linkEnds.has(from))) continue;
     const arm = start.domain.id === undefined ? undefined : arms.get(start.domain.id);
     const extension = start.domain.type === 'CH1' && arm?.arm.upper ? 'upper-hinge' : 'end';
-    const points: DiagramPoint[] = [domainAnchor(start, start.domain.type === 'L' ? 'start' : extension)];
+    const points: [DiagramPoint, ...DiagramPoint[]] = [domainAnchor(start, start.domain.type === 'L' ? 'start' : extension)];
     let end = start;
     let selectedLinker = false;
-    // Keep the dash pattern continuous through adjacent linker domains and manual positions.
+    // Use one path for the run, with each linker center as a waypoint.
     while ((end.domain.type === 'L' || end === start) && !linkedNodes.has(end.key)) {
       if (end.domain.type === 'L') {
         linkedNodes.add(end.key);
@@ -131,7 +131,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     }
     points.push(domainAnchor(end, end.domain.type === 'L' ? 'end' : 'start'));
     const stroke = selectedLinker ? theme.selected : theme.text;
-    svg.push(`<path data-linker="${xml(from)}:${xml(end.key)}"${chainTag(start.chain)} d="${pathData(points)}" data-glyph="L" fill="none" stroke="${stroke}" stroke-width="${selectedLinker ? 5.7 : 3.2}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 3"><title>Linker</title></path>`);
+    svg.push(`<path data-linker="${xml(from)}:${xml(end.key)}"${chainTag(start.chain)} d="${linkerCurve(points)}" data-glyph="L" fill="none" stroke="${stroke}" stroke-width="${selectedLinker ? 5.7 : 3.2}" stroke-linecap="round" stroke-linejoin="round"><title>Linker</title></path>`);
   }
   for (const { from, to, kind, disulfides, reference } of layout.edges) {
     const a = nodes.get(from);
@@ -145,13 +145,14 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       const detour = a.chain === b.chain && Math.abs(start[0] - end[0]) < 16;
       return routeInteraction(start, end, obstacles, width, height, detour);
     };
-    const fab = kind === 'interaction' && arm?.bondPositions && (arm.arm.bond === 'annotated' || arm.arm.bond === 'designed')
-      && b.domain.id !== undefined && arms.get(b.domain.id) === arm ? arm.arm : undefined;
+    const fab = kind === 'interaction' && arm?.bondPositions && (arm.residueBond || arm.arm.bond === 'annotated' || arm.arm.bond === 'designed')
+      && b.domain.id !== undefined && arms.get(b.domain.id) === arm ? arm : undefined;
+    const bondOnUpper = fab?.arm.upper && fab.bondPositions && fab.bondPositions.ch1 > fab.upperEnd - fab.arm.upper.length;
     const extension = arm?.arm.upper && a.domain.type === 'CH1' ? 'upper-hinge' : 'end';
     const start = kind === 'backbone' ? domainAnchor(a, extension)
-      : fab?.upper && a.domain.id === fab.ch1 ? domainAnchor(a, 'upper-hinge') : center(a);
+      : bondOnUpper && a.domain.id === fab?.arm.ch1 ? domainAnchor(a, 'upper-hinge') : center(a);
     const end = kind === 'backbone' ? domainAnchor(b, 'start')
-      : fab?.upper && b.domain.id === fab.ch1 ? domainAnchor(b, 'upper-hinge') : center(b);
+      : bondOnUpper && b.domain.id === fab?.arm.ch1 ? domainAnchor(b, 'upper-hinge') : center(b);
     const points = route(start, end);
     const interaction = kind === 'interaction' ? ` data-interaction="${xml(from)}:${xml(to)}"` : '';
     const count = Math.max(disulfides, fab ? 1 : 0);
@@ -167,13 +168,13 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     }
     const key = a.domain.id === undefined || b.domain.id === undefined ? '' : disulfideKey(a.domain.id, b.domain.id);
     const evidence = evidenceByPair.get(key);
-    const status = fab?.bond === 'designed' || proposedPairs.has(key) ? 'proposed' : reference ? 'reference'
-      : fab || evidence?.annotated === count ? 'annotated' : evidence?.canonical === count ? 'canonical'
+    const status = fab?.arm.bond === 'designed' || proposedPairs.has(key) ? 'proposed' : reference ? 'reference'
+      : fab?.arm.bond === 'annotated' || evidence?.annotated === count ? 'annotated' : evidence?.canonical === count ? 'canonical'
       : evidence?.predicted === count ? 'predicted' : 'declared';
     const dash = { proposed: '5 3', reference: '7 2', predicted: '6 3', canonical: '', annotated: '', declared: '' }[status];
     const description = `${a.domain.type} to ${b.domain.type} · ${count} disulfide bond${count === 1 ? '' : 's'} · ${status === 'reference' ? 'template reference' : status}`;
     const referenceFab = typeof reference === 'string' ? ` data-reference-fab="${xml(from)}:${xml(to)}"` : '';
-    const armId = fab ? ` data-bond="${fab.ch1}"` : '';
+    const armId = fab ? ` data-bond="${fab.arm.ch1}"` : '';
     const stroke = `fill="none" stroke="${theme.bond}" stroke-width="${count > 4 ? 1.5 : 2.5}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ''}`;
     svg.push(`<g${armId}${interaction}${referenceFab} data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${bondPaths(points, count, stroke)}</g>`);
     if (fab || dash || count > 4 || Math.hypot(end[0] - start[0], end[1] - start[1]) >= 90) {

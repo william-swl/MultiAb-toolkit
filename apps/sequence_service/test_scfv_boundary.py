@@ -1,0 +1,34 @@
+"""Regression tests for the isolated C-terminal kappa junction."""
+import unittest
+
+from .recognize import Hit, annotate, read_chains
+from .scfv_boundary import is_terminal_kappa_linker
+
+
+class TerminalKappaLinkerTests(unittest.TestCase):
+    def test_scanner_output_preserves_an_explicit_terminal_linker(self) -> None:
+        vh, tether, vl = 'ACDEFGHIKLMN', 'GGGGSGGGGSGGGGS', 'LQYDEFPLTFGAGTKLELK'
+        end = len(vh + tether + vl)
+        vl_start = len(vh + tether)
+        for tail, paired, profile, expected in (
+            ('R', True, 'human_K', 'L'), ('RG', True, 'human_K', 'X'),
+            ('A', True, 'human_K', 'X'), ('R', False, 'human_K', 'X'),
+            ('R', True, 'human_L', 'X'),
+        ):
+            with self.subTest(tail=tail, paired=paired, profile=profile):
+                sequence = vh + tether + vl + tail
+                hits = [Hit('VH', 0, len(vh), 80, 1e-30, 'human_H', .95)] if paired else []
+                hits.append(Hit('VL', vl_start, end, 80, 1e-30, profile, .95))
+                result, = annotate(read_chains(f'>sample\n{sequence}', 'fasta'), [hits])
+                domains = result['chains'][0]['domains']
+                self.assertEqual((domains[-1]['type'], domains[-1]['start'], domains[-1]['end']),
+                                 (expected, end + 1, len(sequence)))
+                self.assertIn(f'ASEQ({domains[-1]["id"]})={tail};', result['abml'])
+
+    def test_rejects_missing_fr4_witness_and_ambiguous_scfv(self) -> None:
+        vl = dict(type='VL', profile='human_K', confidence='high', id=3, start=1, end=10)
+        sequence = 'FGAGTKLELKR'
+        self.assertTrue(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3)]))
+        self.assertFalse(is_terminal_kappa_linker('FGAGTKLELAR', 10, [vl], [(1, 3)]))
+        self.assertFalse(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3), (1, 4)]))
+        self.assertFalse(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3), (2, 3)]))

@@ -14,6 +14,7 @@ interface FcMutationPanelProps {
   bindings: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
   annotations: StructureAnnotations | undefined;
   canEdit: boolean;
+  canEditSubclass: boolean;
   onEdit: (molecule: AbmlMolecule) => void;
   onFrEdit: (molecule: AbmlMolecule, structure: StructureAnnotations | undefined) => void;
   onSubclass: (chains: readonly number[], subclass: HumanSubclass | null) => void;
@@ -121,7 +122,8 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
 }
 
 export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
-  const { molecule, selection, euByDomain, canEdit, onEdit, onSubclass, disulfide, crossMab, otherModifiers, junction } = props;
+  const { molecule, selection, euByDomain, canEdit, canEditSubclass, onEdit, onSubclass, disulfide, crossMab, otherModifiers, junction } = props;
+  const subclassHint = useId();
   const units = useMemo(() => findFcUnits(molecule), [molecule]);
   const fvUnits = useMemo(() => findFvUnits(molecule), [molecule]);
   const chains = [...new Set(units.flatMap(({ chains: [a, b] }) => b === undefined ? [a] : [a, b]))];
@@ -147,11 +149,13 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     <Panel title={selectedChain === undefined ? 'All Fc' : otherChain === undefined ? `Chain ${selectedChain + 1}`
       : `Fc pair · chains ${Math.min(selectedChain, otherChain) + 1} and ${Math.max(selectedChain, otherChain) + 1}`}>
       <label className="field">Reference subclass<select aria-label="Fc preset subclass" value={subclass ?? ''}
-        disabled={!canEdit || !referenceChains.length}
+        disabled={!canEdit || !canEditSubclass || !referenceChains.length}
+        aria-describedby={!canEditSubclass ? subclassHint : undefined}
         onChange={event => onSubclass(referenceChains, HUMAN_SUBCLASSES.find(value => value === event.target.value) ?? null)}>
         <option value="">Not specified</option>{subclass === 'mixed' && <option disabled value="mixed">Mixed</option>}
         {HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}
       </select></label>
+      {!canEditSubclass && <p id={subclassHint} className="hint">The input source determines the reference subclass. Paste a complete AbML document to edit it.</p>}
     </Panel>
     {(hasAppliedFc || selectedVariable) && <Panel title="Applied mutations" className="applied-mutations">
       {applied.length || hasFr ? <ul>{hasAppliedFc && applied.map(mutation => <AppliedMutation key={mutation.entry.id} mutation={mutation}

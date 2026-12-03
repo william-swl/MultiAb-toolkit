@@ -1,11 +1,10 @@
 import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
-import type { BatchInput, BatchMapping, BatchResult, BatchTable, DomainAnnotation, StructureAnnotations } from '@multiab/core';
+import type { BatchInput, BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { pinLayout, svgMetadata } from './editor-state';
-import type { EditorSnapshot } from './editor-state';
+import type { EditorProject, EditorSnapshot } from './editor-state';
 import { annotateBatchSequences } from './batch-sequences';
 
-type BatchAnnotations = Pick<EditorSnapshot, 'annotations' | 'domainAnnotations'>;
-export interface BatchDisplayRow extends BatchResult, BatchAnnotations {
+export interface BatchDisplayRow extends BatchResult, EditorProject {
   sequenceNotes?: string[];
 }
 
@@ -13,7 +12,7 @@ export type BatchRequest =
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
   | { kind: 'annotate'; table: BatchTable; columns: readonly number[]; endpoint: string }
-  | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & BatchAnnotations)
+  | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
   | { kind: 'export'; format: 'csv' };
 export type BatchReply =
   | { kind: 'table'; table: BatchTable; mapping: BatchMapping }
@@ -37,8 +36,9 @@ async function renderRows<T>(inputs: readonly T[], render: (input: T, index: num
   }
 }
 
-async function renderProjectRow(input: BatchInput, annotations?: StructureAnnotations, domainAnnotations?: readonly DomainAnnotation[],
+async function renderProjectRow(input: BatchInput, project: EditorProject,
   pins?: EditorSnapshot['pins'], sequenceNotes?: string[]): Promise<BatchDisplayRow> {
+  const { annotations, domainAnnotations, provenance } = project;
   const hasPins = !!pins && Object.keys(pins).length > 0;
   const molecule = hasPins || domainAnnotations?.length ? parseAbml(input.source).molecule : undefined;
   const bound = molecule && domainAnnotations?.length ? await bindDomainAnnotations(molecule, domainAnnotations).catch(() => {
@@ -48,12 +48,12 @@ async function renderProjectRow(input: BatchInput, annotations?: StructureAnnota
   const row = renderBatchRow(input, {
     ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule), pins) } : {}),
     ...(annotations ? { annotations } : {}),
-    metadata: svgMetadata(input.source, annotations, domainAnnotations),
+    metadata: svgMetadata(input.source, project),
   }, bound);
   const messages = [...row.messages, ...(sequenceNotes ?? [])];
   return { ...row, messages, status: row.status === 'pass' && sequenceNotes?.length ? 'warning' : row.status,
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    ...(sequenceNotes?.length ? { sequenceNotes } : {}) };
+    ...(provenance ? { provenance } : {}), ...(sequenceNotes?.length ? { sequenceNotes } : {}) };
 }
 
 async function handleRequest(data: BatchRequest): Promise<void> {
@@ -69,16 +69,20 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       }
       reply({ kind: 'table', table, mapping: inferBatchMapping(table) });
     } else if (data.kind === 'render') {
-      await renderRows(batchInputs(data.table, data.mapping), (row) => renderBatchRow(row, { metadata: svgMetadata(row.source) }));
+      const provenance = { source: 'batch-abml' } as const;
+      await renderRows(batchInputs(data.table, data.mapping), (row) => ({
+        ...renderBatchRow(row, { metadata: svgMetadata(row.source, { provenance }) }), provenance,
+      }));
     } else if (data.kind === 'annotate') {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
         (done, total) => reply({ kind: 'annotating', done, total }));
       await renderRows(molecules, ({ id, abml, pending, specificity_note, annotations, domainAnnotations }, index) => {
         const notes = [...pending, specificity_note].filter(Boolean).map((note) => `Sequence import: ${note}`);
-        return renderProjectRow({ id, index, source: abml, original: abml }, annotations, domainAnnotations, undefined, notes);
+        return renderProjectRow({ id, index, source: abml, original: abml },
+          { annotations, domainAnnotations, provenance: { source: 'batch-sequences', backendAnnotation: 'whole-chain' } }, undefined, notes);
       });
     } else if (data.kind === 'edit') {
-      const row = await renderProjectRow(data.row, data.annotations, data.domainAnnotations, data.pins, rendered[data.row.index]?.sequenceNotes);
+      const row = await renderProjectRow(data.row, data, data.pins, rendered[data.row.index]?.sequenceNotes);
       rendered[row.index] = row;
       reply({ kind: 'edited', row });
     } else {

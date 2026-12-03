@@ -1,200 +1,189 @@
-"""Resolve interchain bonds against final ASEQs, independently of noncovalent pairing."""
+"""Infer residue-level bonds from local sites; retain noncovalent pairs independently."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from hashlib import sha256
+from collections import Counter
 from typing import Any, NamedTuple
 
+from .crossmab import UpperHinge
+
 Region = dict[str, Any]
-Site = tuple[str, str, int]
-ReferenceBond = tuple[Site, Site]
-
-FARICIMAB = (
-    'ba1e9db8bc9a51495f65a3d7370ae7402e8f03a177f7aa8f81736485ceade74a',
-    'c677851d063181e81c434540e4850c453c5d7adee338fff8262aee500f6a88ab',
-    'e19cf09b4a1e3ee33bf0d47c5cdd579d4303a8a6864b685462f955fabb0d153a',
-    '357effe3fb142c267cfeadabb12ce43dfe44c790bc20b65ba16eba0da0570c3e',
-)
-GLOFITAMAB = (
-    'b030fd2a6f6a90ee20f6e1a3fe3a21f40a54401d9fe2afb8b17c71fd28f98f6f',
-    '036dc8033adaacd3d108f7ec640381ee6b4ad19cdc2142627a9b85269bc9922b',
-    '2d75775aee4d3c816fab48b0697c6047479b79cd3418cf93fd40c9ab266e00d3',
-    '2d75775aee4d3c816fab48b0697c6047479b79cd3418cf93fd40c9ab266e00d3',
-    'a53764aae5e8c7f7f15d5df75387f753088fdfcef8945e2f09aa1c883cbf4116',
-)
-# Entries refer to one-based positions on the mature chains. Repeated digests
-# denote equivalent physical copies; their names only break ties between copies.
-REFERENCES = (
-    (FARICIMAB, (
-        ((0, 'CH1', 226), (1, 'CL', 214)), ((3, 'CH1', 213), (2, 'CL', 236)),
-        ((0, 'H', 232), (2, 'H', 242)), ((0, 'H', 235), (2, 'H', 245)),
-        ((0, 'CH3', 360), (2, 'CH3', 365)),
-    ), 'Faricimab · WHO INN List 80 p. 455; PMDA Vabysmo review p. 4; EMA Vabysmo assessment pp. 13, 17'),
-    (GLOFITAMAB, (
-        ((0, 'H', 222), (2, 'CL', 219)), ((1, 'H', 222), (3, 'CL', 219)),
-        ((0, 'H', 447), (4, 'CL', 232)), ((0, 'H', 453), (1, 'H', 228)),
-        ((0, 'H', 456), (1, 'H', 231)), ((0, 'CH3', 581), (1, 'CH3', 351)),
-    ), 'Glofitamab · WHO INN List 83 pp. 39–42 (domains, sequences and disulfides)'),
-)
 
 
-class CanonicalIgG(NamedTuple):
-    subclass: str
-    fab_domain: str
-    fab_eu: int
-    hinge_eu: tuple[int, ...]
+class Site(NamedTuple):
+    chain: str
+    domain: int
+    position: int
 
 
-# Heavy-chain positions use EU numbering. Light-chain sites are offsets from
-# the end of a recognized mature CL (κ ends in Cys, λ ends in Cys–Ser).
-CANONICAL_IGG = {
-    'P01857': CanonicalIgG('IgG1', 'H', 220, (226, 229)),
-    'Y14737': CanonicalIgG('IgG1 REM', 'H', 220, (226, 229)),
-    'P01861': CanonicalIgG('IgG4', 'CH1', 131, (226, 229)),
-}
-CANONICAL_CL = {'P01834_CL': 0, 'P0CG04_CL': 1, 'P0DOY2_CL': 1}
+class Candidate(NamedTuple):
+    first: Site
+    second: Site
+    evidence: str
+    source: str
 
 
-def link_domains(partners: dict[int, list[int]], first: int, second: int) -> None:
-    for left, right in ((first, second), (second, first)):
-        linked = partners.setdefault(left, [])
-        if right not in linked:
-            linked.append(right)
+# EU sites and mature CL termini. REM uses the same IgG1 interchain sites.
+_HINGE_EU = {'P01857': (226, 229), 'P01861': (226, 229)}
+_CL_TAIL = {'P01834_CL': ('FNRGEC', 214), 'P0CG04_CL': ('VAPTECS', 215),
+            'P0DOY2_CL': ('VAPTECS', 215)}
 
 
-def _endpoint(site: Site, regions: dict[str, Region], final: dict[int, str]) -> Region | None:
-    chain, kind, position = site
-    matches = []
-    for domain in regions[chain]['domains']:
-        if domain['type'] != kind or 'split' in domain:
-            continue
-        sequence = final.get(domain['id'], '')
-        offset = position - domain['start']
-        if 0 <= offset < len(sequence) and sequence[offset] == 'C':
-            matches.append(dict(domainId=domain['id'], position=offset + 1, sequence=sequence,
-                                chain=chain, chainPosition=position))
-    return matches[0] if len(matches) == 1 else None
+def _endpoint(site: Site, chains: dict[str, Region], inputs: dict[str, str], final: dict[int, str]) -> Region | None:
+    if not 1 <= site.position <= len(inputs[site.chain]) or inputs[site.chain][site.position - 1] != 'C':
+        return None
+    chain = chains[site.chain]
+    owners = [domain['id'] for domain in chain['domains'] if domain['start'] <= site.position <= domain['end']]
+    owners.extend(fragment['domain'] for fragment in chain.get('fragments', ())
+                  if fragment['start'] <= site.position <= fragment['end'])
+    if owners != [site.domain]:
+        return None
+    domain, = (d for d in chain['domains'] if d['id'] == site.domain)
+    if 'split' in domain:
+        return None
+    sequence = final[site.domain]
+    offset = site.position - domain['start']
+    if not 0 <= offset < len(sequence) or sequence[offset] != 'C':
+        return None
+    if sequence != inputs[site.chain][domain['start'] - 1:domain['start'] - 1 + len(sequence)]:
+        return None
+    return dict(domainId=site.domain, position=offset + 1, sequence=sequence, chain=site.chain, chainPosition=site.position)
 
 
-def _reference_request(sequences: dict[str, str]) -> tuple[tuple[ReferenceBond, ...], str] | None:
-    copies = defaultdict(list)
-    for name, sequence in sequences.items():
-        copies[sha256(sequence.encode('ascii')).hexdigest()].append(name)
-    counts = Counter({digest: len(names) for digest, names in copies.items()})
-    for digests, bonds, source in REFERENCES:
-        if counts == Counter(digests):
-            ordered = {digest: iter(sorted(names)) for digest, names in copies.items()}
-            names = [next(ordered[digest]) for digest in digests]
-            return tuple(((names[left[0]], *left[1:]), (names[right[0]], *right[1:])) for left, right in bonds), source
-    return None
-
-
-def _eu_site(name: str, domain: Region, position: int) -> Site | None:
-    eu = domain.get('eu', {})
+def _eu_site(name: str, domain: Region, eu: Region, position: int) -> Site | None:
     if eu.get('alternate_reference'):
         return None
     hits = [site['chain_position'] for site in eu.get('residues', ())
             if site['eu'] == position and site['observed'] == 'C']
-    return (name, domain['type'], hits[0]) if len(hits) == 1 else None
+    return Site(name, domain['id'], hits[0]) if len(hits) == 1 else None
 
 
-def _igg_chains(regions: dict[str, Region]) -> tuple[list[str], list[str]]:
-    heavy, light = [], []
-    for name, region in regions.items():
-        domains = region['domains']
-        shape = tuple(site['type'] for site in domains)
-        if shape[:5] == ('VH', 'CH1', 'H', 'CH2', 'CH3') and all(
-            site['confidence'] == 'high' for site in (*domains[:2], *domains[3:5])
-        ):
-            heavy.append(name)
-        elif shape in {('VL', 'CL'), ('VL', 'CL', 'X')} and all(
-            site['confidence'] == 'high' for site in domains[:2]
-        ):
-            light.append(name)
-    return heavy, light
-
-
-def _symmetric_igg(sequences: dict[str, str], regions: dict[str, Region],
-                   pending: list[str]) -> tuple[tuple[ReferenceBond, ...], str] | None:
-    heavy, light = _igg_chains(regions)
-    if len(sequences) != 4 or len(heavy) != 2 or len(light) != 2:
+def _mature_cl(name: str, cl: Region, sequence: str) -> Site | None:
+    reference = _CL_TAIL.get(cl.get('profile'))
+    if not reference or cl['confidence'] != 'high':
         return None
-    if any(sequences[a] != sequences[b] for a, b in (heavy, light)):
+    tail, position = reference
+    offset = len(tail) - tail.index('C') - 1
+    observed = sequence[cl['end'] - len(tail):cl['end']]
+    if len(observed) != len(tail) or sum(a != b for a, b in zip(observed, tail)) > 1 or observed[tail.index('C')] != 'C':
         return None
-    first, second = sorted(heavy)
-    first_hinge = regions[first]['domains'][2]
-    reference = first_hinge.get('eu', {}).get('reference')
-    canonical = CANONICAL_IGG.get(reference)
-    if canonical is None:
-        return None
-    bonds = []
-    for position in canonical.hinge_eu:
-        a = _eu_site(first, first_hinge, position)
-        b = _eu_site(second, regions[second]['domains'][2], position)
-        if a and b:
-            bonds.append((a, b))
-    for long, short in zip((first, second), sorted(light)):
-        fab = _canonical_fab(long, short, sequences[short], regions, canonical)
-        if fab:
-            bonds.append(fab)
-    if len(bonds) < len(canonical.hinge_eu) + len(heavy):
-        pending.append('Canonical IgG disulfides require review: one or more expected cysteine pairs could not be resolved.')
-    return tuple(bonds), f'Canonical {canonical.subclass} interchain disulfide table · {reference} EU / mature CL'
+    local_site = Site(name, cl['id'], cl['end'] - offset)
+    eu = cl.get('eu')
+    return local_site if not eu or _eu_site(name, cl, eu, position) == local_site else None
 
 
-def _canonical_fab(long: str, short: str, sequence: str, regions: dict[str, Region],
-                   canonical: CanonicalIgG) -> ReferenceBond | None:
-    ch1, hinge = regions[long]['domains'][1:3]
-    cl = regions[short]['domains'][1]
-    tail_offset = CANONICAL_CL.get(cl.get('profile'))
-    if tail_offset is None or cl['end'] != len(sequence):
-        return None
-    light_position = cl['end'] - tail_offset
-    fab_site = _eu_site(long, hinge if canonical.fab_domain == 'H' else ch1, canonical.fab_eu)
-    if fab_site and sequence[light_position - 1] == 'C':
-        return fab_site, (short, 'CL', light_position)
-    return None
-
-
-def _link_fab_variables(
-    left: Site, right: Site, regions: dict[str, Region], partners: dict[int, list[int]],
-) -> tuple[int, int] | None:
-    variables = []
-    for chain, _, position in (left, right):
-        preceding = [domain for domain in regions[chain]['domains'] if domain['start'] <= position
-                     and (domain['type'] in {'VH', 'VL'}) and domain['confidence'] == 'high']
-        if not preceding:
-            return None
-        variables.append(preceding[-1])
-    if {site['type'] for site in variables} != {'VH', 'VL'}:
-        return None
-    vh, vl = sorted(variables, key=lambda site: site['type'])
-    link_domains(partners, vh['id'], vl['id'])
-    return vh['id'], vl['id']
-
-
-def resolve_disulfides(
-    sequences: dict[str, str], regions: dict[str, Region], final: dict[int, str],
-    partners: dict[int, list[int]], variable_pairs: list[tuple[int, int]], pending: list[str],
-) -> list[Region]:
-    curated = _reference_request(sequences)
-    candidates = curated or _symmetric_igg(sequences, regions, pending)
-    if not candidates:
-        return []
-    bonds, source = candidates
-    evidence = 'annotated' if curated else 'canonical'
-    results = []
-    occupied = set()
-    for first, second in bonds:
-        left, right = _endpoint(first, regions, final), _endpoint(second, regions, final)
-        if not left or not right or first[0] == second[0] or first in occupied or second in occupied:
-            pending.append(f'Disulfide endpoints require review: {first[0]} Cys{first[2]} / {second[0]} Cys{second[2]}.')
+def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partners: dict[int, list[int]],
+                    upper_hinges: dict[int, UpperHinge], hinges: dict[int, Region], pending: list[str]) -> list[Candidate]:
+    domains = {d['id']: (name, d, ds[i-1] if i else {}, ds[i+1] if i + 1 < len(ds) else {})
+               for name, chain in chains.items() for ds in [chain['domains']]
+               for i, d in enumerate(ds) if 'split' not in d}
+    result = []
+    for domain_id, (name, ch1, previous, after) in domains.items():
+        peers = partners.get(domain_id, ())
+        if ch1['type'] != 'CH1' or ch1['confidence'] != 'high' or len(peers) != 1:
             continue
-        occupied.update((first, second))
-        link_domains(partners, left['domainId'], right['domainId'])
-        if 'CL' in (first[1], second[1]):
-            pair = _link_fab_variables(first, second, regions, partners)
-            if pair and pair not in variable_pairs:
-                variable_pairs.append(pair)
-        results.append(dict(left=left, right=right, evidence=evidence, source=source))
-    return results
+        cl_id = peers[0]
+        cl_name, cl, _, _ = domains[cl_id]
+        if cl['type'] != 'CL' or len(partners[cl_id]) != 1 or name == cl_name:
+            continue
+        cl_site = _mature_cl(cl_name, cl, sequences[cl_name])
+        upper = upper_hinges.get(domain_id)
+        ch1_site = None
+        accession = ch1.get('profile', '').partition('_')[0]
+        if upper and upper.eu == 220 and upper.sequence.endswith('C'):
+            ch1_site = Site(name, domain_id, ch1['end'] + len(upper.sequence))
+        elif accession == 'P01861':
+            ch1_site = _eu_site(name, ch1, ch1.get('eu', {}), 131)
+        elif accession == 'P01857' and after.get('type') == 'H' and after['start'] == ch1['end'] + 1:
+            eu = hinges.get(after['id'], {})
+            if eu.get('reference') == accession:
+                ch1_site = _eu_site(name, after, eu, 220)
+        if ch1_site and cl_site:
+            crossed = upper is not None or previous.get('type') == 'VL' or (
+                previous.get('type') == 'L' and any(d['type'] == 'VL' and d['end'] + 1 == previous['start']
+                                                   for d in chains[name]['domains']))
+            result.append(Candidate(ch1_site, cl_site, 'predicted' if crossed else 'canonical',
+                                    f'Paired Fab modules · {accession} EU / mature {cl["profile"]} terminus'))
+        elif accession in {'P01857', 'P01861'}:
+            pending.append(f'{name} / {cl_name}: Fab disulfide requires review; local cysteine evidence is incomplete.')
+    return result
+
+
+def _fc_modules(chain: Region) -> tuple[Region, Region, Region] | None:
+    modules = [(h, ch2, ch3) for h, ch2, ch3 in zip(chain['domains'], chain['domains'][1:], chain['domains'][2:])
+               if (h['type'], ch2['type'], ch3['type']) == ('H', 'CH2', 'CH3')
+               and ch2['confidence'] == ch3['confidence'] == 'high' and h['end'] + 1 == ch2['start']]
+    return modules[0] if len(modules) == 1 else None
+
+
+def _unique_ch3(chain: Region) -> Region:
+    domains = [d for d in chain['domains'] if d['type'] == 'CH3' and d['confidence'] == 'high']
+    return domains[0] if len(domains) == 1 else {}
+
+
+def _fc_hinge_candidates(first: str, second: str, left: tuple[Region, Region, Region],
+                         right: tuple[Region, Region, Region], hinges: dict[int, Region],
+                         pending: list[str]) -> list[Candidate]:
+    h1, ch2a, _ = left
+    h2, ch2b, _ = right
+    a, b = hinges.get(h1['id'], {}), hinges.get(h2['id'], {})
+    accession = a.get('reference')
+    if accession != b.get('reference') or ch2a.get('profile') != ch2b.get('profile') or ch2a.get('profile') != f'{accession}_CH2':
+        return []
+    result = []
+    for position in _HINGE_EU.get(accession, ()):
+        x, y = _eu_site(first, h1, a, position), _eu_site(second, h2, b, position)
+        if x and y:
+            result.append(Candidate(x, y, 'canonical', f'Paired Fc hinge modules · {accession} EU Cys{position}'))
+        else:
+            pending.append(f'{first} / {second}: Fc hinge EU {position} disulfide requires review.')
+    return result
+
+
+def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[int, Region],
+                   pending: list[str]) -> list[Candidate]:
+    fc = {name: module for name, chain in chains.items() if (module := _fc_modules(chain))}
+    ch3 = {name: domain for name, chain in chains.items() if (domain := _unique_ch3(chain))}
+    paired = [(pair['knob'], pair['hole']) if 'knob' in pair else tuple(pair['chains']) for pair in pairs]
+    # Two recognizable Fc modules can support a hinge pair even without engineered roles.
+    if (not paired and len(fc) == 2 and fc.keys() == ch3.keys()
+            and all(not domain.get('eu', {}).get('pairing_role') for domain in ch3.values())
+            and sum(d['type'] == 'CH3' for c in chains.values() for d in c['domains']) == 2):
+        paired.append(tuple(fc))
+    result = []
+    for first, second in paired:
+        if first in fc and second in fc:
+            result.extend(_fc_hinge_candidates(first, second, fc[first], fc[second], hinges, pending))
+        left, right = ch3.get(first, {}), ch3.get(second, {})
+        a, b = left.get('eu', {}), right.get('eu', {})
+        if (a.get('pairing_role'), b.get('pairing_role')) != ('KIH-knob', 'KIH-hole'):
+            continue
+        x, y = _eu_site(first, left, a, 354), _eu_site(second, right, b, 349)
+        if x and y:
+            result.append(Candidate(x, y, 'predicted', 'Complementary KiH CH3 roles · EU S354C / Y349C'))
+        elif x or y:
+            pending.append(f'{first} / {second}: KiH CH3 disulfide requires review; EU Cys354 and Cys349 not both resolved.')
+    return result
+
+
+def resolve_disulfides(sequences: dict[str, str], chains: dict[str, Region], final: dict[int, str],
+                       partners: dict[int, list[int]], fc_pairs: list[Region], upper_hinges: dict[int, UpperHinge],
+                       local_hinges: dict[int, Region], pending: list[str]) -> list[Region]:
+    candidates = _fab_candidates(chains, sequences, partners, upper_hinges, local_hinges, pending)
+    candidates += _fc_candidates(chains, fc_pairs, local_hinges, pending)
+    # Count physical sites, not (site, domain) tuples, and refuse all competitors rather than taking the first.
+    occupied = Counter((site.chain, site.position) for pair in candidates for site in pair[:2])
+    result = []
+    for first, second, evidence, source in candidates:
+        a, b = _endpoint(first, chains, sequences, final), _endpoint(second, chains, sequences, final)
+        if (not a or not b or first.chain == second.chain or occupied[first.chain, first.position] != 1
+                or occupied[second.chain, second.position] != 1):
+            pending.append(f'Disulfide endpoints require review: {first.chain} Cys{first.position} / {second.chain} Cys{second.position}.')
+            continue
+        # AbML uses shared partner references for drawing, but the original variable and constant
+        # pairings are computed separately; a residue bond does not establish a Fab pairing.
+        for left, right in ((first.domain, second.domain), (second.domain, first.domain)):
+            linked = partners.setdefault(left, [])
+            if right not in linked:
+                linked.append(right)
+        result.append(dict(left=a, right=b, evidence=evidence, source=source))
+    return result

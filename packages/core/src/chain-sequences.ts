@@ -1,6 +1,6 @@
 import { insertAbmlDomains } from './abml-edit.js';
 import type { DomainAddress, DomainInsertionResult } from './abml-edit.js';
-import { projectJunction } from './junction-annotations.js';
+import { observedLinkerChange, projectJunction } from './junction-annotations.js';
 import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
 import { constantImgtPosition, constantReferenceCoordinateSystem, referenceConstantNumbering } from './constant-numbering.js';
 import { projectFrSequence } from './fr-sequence.js';
@@ -239,7 +239,11 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
     });
     let length: number | null = 0;
     const numbered = segments.map((segment, index) => {
-      const resolved = projectJunction(chain.domains[index - 1], segment);
+      const next = segments[index + 1];
+      const observation = segment.origin === 'aseq' && next?.origin === 'aseq'
+        ? observedLinkerChange(chain.domains[index - 1], segment.domain, next.domain, segment.sequence) : undefined;
+      const resolved = projectJunction(chain.domains[index - 1],
+        observation ? { ...segment, changes: [...segment.changes, observation] } : segment, segments[index - 1], chain.domains[index - 2]);
       const { id, split } = resolved.domain;
       const partStart = split === undefined ? 0 : segments.reduce((total, part) => part.domain.id === id
         && part.domain.split !== undefined && part.domain.split < split ? total + (part.length ?? 0) : total, 0);

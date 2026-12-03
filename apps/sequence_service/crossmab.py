@@ -1,91 +1,58 @@
-"""Curated boundaries and bond annotation for the published faricimab arms."""
+"""Resolve crossed Fab seams and upper hinges from local profile/sequence evidence."""
 from __future__ import annotations
 
-from hashlib import sha256
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-SOURCE = 'Faricimab · WO2025128706A1, SEQ ID NO 1–4; Fab disulfide structure annotation'
-UPPER = 'EPKSC'
-# Full-chain digests keep reference evidence tied to these sequences, independently of FASTA names.
-REFERENCES = {
-    ('e19cf09b4a1e3ee33bf0d47c5cdd579d4303a8a6864b685462f955fabb0d153a',
-     '357effe3fb142c267cfeadabb12ce43dfe44c790bc20b65ba16eba0da0570c3e'): (True, 208, 236),
-    ('ba1e9db8bc9a51495f65a3d7370ae7402e8f03a177f7aa8f81736485ceade74a',
-     'c677851d063181e81c434540e4850c453c5d7adee338fff8262aee500f6a88ab'): (False, 221, 214),
-}
+if TYPE_CHECKING:
+    from .recognize import Hit
+
+from .eu_numbering import HINGE_POSITIONS, alignment_positions
 
 
-def describe_reference_arm(
-    pair: dict[str, str], sequences: dict[str, str], regions: dict[str, dict[str, Any]],
-    records: dict[int, tuple[str, int | None]], dropped: set[int], pending: list[str],
-) -> dict[str, Any] | None:
-    long_name, short_name = pair['heavy'], pair['light']
-    long_seq, short_seq = sequences[long_name], sequences[short_name]
-    key = (sha256(long_seq.encode()).hexdigest(), sha256(short_seq.encode()).hexdigest())
-    reference = REFERENCES.get(key)
-    if reference is None:
+class UpperHinge(NamedTuple):
+    sequence: str
+    accession: str
+    eu: int | None
+
+
+# UniProt CH1 termini; a profile hit alone can stop short of mature CH1.
+_CH1_TAILS = {'P01857': 'KPSNTKVDKKV', 'P01861': 'KPSNTKVDKRV'}
+_UPPER_HINGES = {'P01857': 'EPKSC', 'P01861': 'ESKYG'}
+
+
+def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple[str, str, int, int] | None,
+                         references: dict[str, str]) -> UpperHinge | None:
+    """Recognize a terminal upper hinge only against a complementary, nonoverlapping H."""
+    accession = ch1.profile.partition('_')[0]
+    upper = _UPPER_HINGES.get(accession)
+    if not (upper and ch1.high_confidence and ch1.end == end and partner_hinge):
         return None
-    crossed, ch1_end, cl_end = reference
-    expected_pair = 'crossed_fab_modules' if crossed else 'conventional_fab_modules'
-    if pair['evidence'] != expected_pair:
+    hinge_accession, hinge_ref, ref_start, query_start = partner_hinge
+    tail = sequence[end:]
+    if (hinge_accession != accession or not hinge_ref.startswith(upper) or ref_start != len(upper) or query_start != 0
+            or len(tail) != len(upper) or not tail.startswith(upper[:2])
+            or sum(a != b for a, b in zip(tail, upper)) > 1):
         return None
-    long_chain, short_chain = regions[long_name], regions[short_name]
-    ch1_chain, cl_chain = (short_chain, long_chain) if crossed else (long_chain, short_chain)
-    ch1_domains, cl_domains = ch1_chain['domains'], cl_chain['domains']
-    ch1 = next((domain for domain in ch1_domains if domain['type'] == 'CH1' and domain['end'] == ch1_end), None)
-    cl = next((domain for domain in cl_domains if domain['type'] == 'CL' and domain['end'] == cl_end), None)
-    hinge_start = cl_end + 1 if crossed else ch1_end + 1
-    hinge = next((domain for domain in long_chain['domains'] if domain['type'] == 'H' and domain['start'] == hinge_start), None)
-    if not (ch1 and cl and hinge):
+    reference = references.get(ch1.profile)
+    if reference and ch1.model_span and ch1.model_span[1] != len(reference):
         return None
-    if crossed and not _resolve_crossed_short_chain(short_chain, short_seq, ch1, records, dropped, pending):
+    terminal_reference = reference[-11:] if reference else _CH1_TAILS[accession]
+    query = sequence[max(ch1.start, end - len(terminal_reference)):end]
+    mapping = alignment_positions(terminal_reference, query)
+    if (len(query) != len(terminal_reference) or mapping[-1] != len(terminal_reference) - 1
+            or sum(index is not None and terminal_reference[index] == residue
+                   for index, residue in zip(mapping, query)) < len(terminal_reference) - 1):
         return None
-
-    ch1_seq = short_seq if crossed else long_seq
-    cl_seq = long_seq if crossed else short_seq
-    fragment_end = ch1_end + len(UPPER)
-    ch1_record = ch1_seq[ch1['start'] - 1:fragment_end]
-    cl_record = cl_seq[cl['start'] - 1:cl_end]
-    if not crossed:
-        hinge['start'] = fragment_end + 1
-        eu = hinge.get('eu')
-        if eu:
-            for key in ('residues', 'substitutions'):
-                eu[key] = [site for site in eu[key] if site['chain_position'] > fragment_end]
-            eu['unnumbered'] = hinge['end'] - fragment_end - len(eu['residues'])
-        pending.remove(f'{long_name}: tentative IgG hinge at residues {hinge_start}–{hinge["end"]}.')
-        pending.append(f'{long_name}: tentative remaining IgG hinge at residues {hinge["start"]}–{hinge["end"]}.')
-    hinge_record = long_seq[hinge['start'] - 1:hinge['end']]
-    records[ch1['id']] = (ch1_record, None)
-    records[hinge['id']] = (hinge_record, len(hinge_record))
-    ch1_chain['fragments'] = [dict(type='upper_hinge', domain=ch1['id'], start=ch1_end + 1, end=fragment_end,
-                                  sequence=UPPER, transfer_group=f'CH1-{ch1["id"]}', source=SOURCE)]
-    return dict(ch1=ch1['id'], cl=cl['id'], hinge=hinge['id'], longName=long_name, shortName=short_name, upper=UPPER,
-                ch1Sequence=ch1_record, clSequence=cl_record, hingeSequence=hinge_record,
-                eu=220, source=SOURCE, bond='annotated')
+    position = HINGE_POSITIONS[accession][len(upper) - 1] if upper.endswith('C') else None
+    return UpperHinge(tail, accession, position)
 
 
-def _resolve_crossed_short_chain(
-    chain: dict[str, Any], sequence: str, ch1: dict[str, Any], records: dict[int, tuple[str, int | None]],
-    dropped: set[int], pending: list[str],
-) -> bool:
-    domains = chain['domains']
-    tail = domains[-1]
-    if len(domains) < 3 or domains[-2] is not ch1 or (tail['type'], tail['start'], tail['end']) != ('X', ch1['end'] + 1, len(sequence)):
-        return False
-    vl = domains[0]
-    between = domains[1:domains.index(ch1)]
-    if vl['type'] != 'VL' or len(between) > 1:
-        return False
-    if between and (between[0]['type'], between[0]['start'], between[0]['end']) != ('X', 110, 110):
-        return False
-    for fragment in [*between, tail]:
-        dropped.add(fragment['id'])
-        pending.remove(f'{chain["name"]}: unassigned residues {fragment["start"]}–{fragment["end"]}.')
-    hint = f'{chain["name"]}: possible IgG hinge fragment at residues {tail["start"]}–{tail["end"]}.'
-    if hint in pending:
-        pending.remove(hint)
-    vl['end'] = ch1['start'] - 1
-    records[vl['id']] = (sequence[vl['start'] - 1:vl['end']], None)
-    chain['domains'] = [vl, ch1]
-    return True
+def describe_crossed_arm(ch1_chain: str, cl_chain: str, ch1: dict[str, Any], cl: dict[str, Any],
+                         hinge: dict[str, Any], upper: UpperHinge, sequences: dict[int, str]) -> dict[str, Any]:
+    """Bind the v1 arm record to final ASEQs; the residue bond is separate evidence."""
+    return dict(ch1=ch1['id'], cl=cl['id'], hinge=hinge['id'],
+                longName=cl_chain, shortName=ch1_chain, upper=upper.sequence,
+                ch1Sequence=sequences[ch1['id']], clSequence=sequences[cl['id']],
+                hingeSequence=sequences[hinge['id']],
+                **({'eu': upper.eu} if upper.eu is not None else {}),
+                source=f'Local CrossMab CH1 and upper-hinge alignment · {upper.accession} EU', bond='unknown')
