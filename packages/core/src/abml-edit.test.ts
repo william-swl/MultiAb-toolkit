@@ -3,7 +3,7 @@ import {
   ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, autoPairAbml, clearAbmlSplit, copyAbmlChain,
   deleteAbmlDomain, deleteAbmlDomains, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
-  layoutAbml, normalizeDomainAseq, parseAbml, serializeAbml, setAbmlPair, setAbmlPreset, setDomainAseq,
+  layoutAbml, normalizeDomainAseq, parseAbml, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setDomainAseq,
   updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
 } from '@multiab/core';
 
@@ -20,7 +20,7 @@ function first(text: string) {
 }
 
 function render(domain: ReturnType<typeof first>) {
-  return serializeAbml({ adc: false, chains: [{ domains: [domain], span: domain.span }], sequences: [] });
+  return serializeAbml({ chains: [{ domains: [domain], span: domain.span }], sequences: [] });
 }
 
 test('Fc presets survive text round trips and removing one preserves the other and unrelated annotations', () => {
@@ -96,15 +96,15 @@ test('autopair does not guess among multiple candidates', () => {
   expect(serializeAbml(autoPairAbml(parseAbml('VH.a(1)|VL.a(2)').molecule))).toBe('VH.a(1:2)|VL.a(2:1)');
 });
 
-test('deleting the final domain clears ADC and its sequence', () => {
-  const { molecule } = parseAbml('VHH(1)|[ADC]\nASEQ(1)=ACDE;');
+test('deleting the final domain clears its sequence', () => {
+  const { molecule } = parseAbml('VHH(1)\nASEQ(1)=ACDE;');
   expect(serializeAbml(deleteAbmlDomain(molecule, { chain: 0, index: 0 }))).toBe('');
 });
 
 test('mutually exclusive presets replace each other', () => {
   const check = (from: string, to: string, text: string, expected: RegExp) => {
     const result = setAbmlPreset(setAbmlPreset(first(text), preset(from), true), preset(to), true);
-    const output = serializeAbml({ chains: [{ domains: [result], span: { start: 0, end: 0 } }], adc: false, sequences: [] });
+    const output = serializeAbml({ chains: [{ domains: [result], span: { start: 0, end: 0 } }], sequences: [] });
     expect(output).toMatch(expected);
     expect(validateAbml(parseAbml(output).molecule).filter(({ severity }) => severity === 'error')).toEqual([]);
     expect(hasAbmlPreset(result, preset(from))).toBe(false);
@@ -113,7 +113,17 @@ test('mutually exclusive presets replace each other', () => {
   check('KIH-knob', 'KIH-hole', 'CH3(1)', /^CH3@\(1\)\[NOTE:KIH-hole; @MultiAb:flag\]$/);
   check('charge-positive', 'charge-negative', 'CH3(1)', /^CH3_\(1\)/);
   check('LALA', 'LALAPG', 'CH2(1)', /^CH2\*\(1\)\[MOD:NOFCGR,NOTE:LALAPG; @MultiAb:flag\]$/);
-  check('N297A', 'N297G', 'CH2(1)', /^CH2!\(1\)\[NOTE:N297G; @MultiAb:flag\]$/);
+  check('N297A', 'N297G', 'CH2(1)', /^CH2!\(1\)\[MOD:NOGLYCOS,NOTE:N297G; @MultiAb:flag\]$/);
+});
+
+test.each(ABML_PRESETS)('$id exports its declared MOD term and keeps its portable note', entry => {
+  const applied = setAbmlPreset(first(`${entry.domain}(1)`), entry, true);
+  const molecule = parseAbml(render(applied), { strict: true }).molecule;
+  expect(validateAbml(molecule)).toEqual([]);
+  const mod = entry.term ? `MOD:${entry.term},` : '';
+  expect(serializePortableAbml(molecule)).toBe(`${entry.domain}${entry.flag}(1)[${mod}NOTE:${entry.id}]`);
+  const legacy = first(`${entry.domain}${entry.flag}(1)[NOTE:${entry.id}; @MultiAb:flag]`);
+  expect(render(setAbmlPreset(legacy, entry, false))).toBe(`${entry.domain}(1)`);
 });
 
 test('removing a preset never edits hand-written notes with the same words', () => {
@@ -123,7 +133,7 @@ test('removing a preset never edits hand-written notes with the same words', () 
   expect(setAbmlPreset(domain, rf, false)).toBe(domain);
   const added = setAbmlPreset(domain, rf, true);
   expect(hasAbmlPreset(added, rf)).toBe(true);
-  expect(serializeAbml({ chains: [{ domains: [setAbmlPreset(added, rf, false)], span: { start: 0, end: 0 } }], adc: false, sequences: [] })).toBe('CH3*(1)[NOTE:my text; RF]');
+  expect(serializeAbml({ chains: [{ domains: [setAbmlPreset(added, rf, false)], span: { start: 0, end: 0 } }], sequences: [] })).toBe('CH3*(1)[NOTE:my text; RF]');
 });
 
 test('split fragments share type and specificity edits and a lone fragment can be cleared', () => {
@@ -170,7 +180,7 @@ test('invalid batch targets, DSEQ conflicts, and shared split IDs cannot partial
   expect(serializeAbml(molecule)).toBe(original);
 });
 
-test('new linkers are immediately exported and an edited length changes their canvas span', () => {
+test('new linkers are immediately exported and their canvas boxes stay compact after a length edit', () => {
   const { molecule } = parseAbml('X(10)-X(11)|X(12)-X(13)\nASEQ(10)=AC; ASEQ(11)=DE; ASEQ(12)=AC; ASEQ(13)=DE;');
   const targets = [{ chain: 0, index: 0 }, { chain: 1, index: 0 }];
   const { molecule: withLinker, inserted } = insertDomainAcrossChains(molecule, targets, 'after', 'L');
@@ -178,7 +188,9 @@ test('new linkers are immediately exported and an edited length changes their ca
   expect(validateAbml(withLinker)).toEqual([]);
   expect(exportChainsFasta(assembleChains(withLinker))).toBe(`>chain_1\nAC${DEFAULT_LINKER_SEQUENCE}DE\n>chain_2\nAC${DEFAULT_LINKER_SEQUENCE}DE\n`);
   const edited = setDomainAseq(withLinker, [inserted[0]!], 'SS').molecule;
-  expect(layoutAbml(edited).nodes.find(({ key }) => key === 'c0d1')?.height).toBeLessThan(layoutAbml(withLinker).nodes.find(({ key }) => key === 'c0d1')!.height);
+  expect(layoutAbml(edited).nodes.find(({ key }) => key === 'c0d1')).toMatchObject({ width: 18, height: 12 });
+  expect(layoutAbml(withLinker).nodes.find(({ key }) => key === 'c0d1')).toMatchObject({ width: 18, height: 12 });
+  expect(serializeAbml(edited)).toContain('L(14)[LENGTH:2]');
   expect(groupChainSequences(assembleChains(edited))).toHaveLength(2);
   expect(groupChainSequences(assembleChains(setDomainAseq(edited, inserted, 'SS').molecule))).toHaveLength(1);
   const standalone = insertAbmlDomains(molecule, [], 'L', 'chain');

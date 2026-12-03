@@ -66,7 +66,7 @@ export function loadHistory(): History {
 }
 
 export function svgMetadata(text: string, { annotations, domainAnnotations, provenance }: EditorProject = {}): string {
-  const structure = annotations?.arms.length || annotations?.designedDisulfides?.length || annotations?.disulfides?.length ? annotations : undefined;
+  const structure = annotations?.arms.length || annotations?.disulfides?.length ? annotations : undefined;
   const domains = domainAnnotations?.length ? domainAnnotations : undefined;
   return structure || domains || provenance
     ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: text, annotations: { structure, domains }, provenance }) : text;

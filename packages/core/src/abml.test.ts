@@ -5,7 +5,7 @@ const cases = [
   'VL-CL|VH-CH1-H-CH2-CH3',
   "vl.ab’1*(17)-L[LENGTH:15]-X[TYPE:FUSION,NOTE:SiDe, case]|VH(8)",
   "VL'1(9)-L-X-L-VL'2(9)-CL(4)",
-  'J(81:8,80){1,1}|H(8:81){1}|H(80:81){1}|[ADC]',
+  'J(81:8,80){1,1}|H(8:81){1}|H(80:81){1}',
   'CH2*[MOD:REMDISULPHIDE][MOD:REMDISULFIDE][NOTE:Retain, case]',
   'VL(9)-CL\naseq(9)=AC DE;\ndseq(9)=acgt;',
 ];
@@ -32,6 +32,17 @@ describe('AbML structure', () => {
     }
   });
 
+  test.each([false, true])('retires ADC syntax and recovers later domains, chains, and records (strict=%s)', (strict) => {
+    const input = 'VH^.a(1)-CH1[NOTE:keep ^] | [ aDc ] | C[TYPE:SMCC]\nASEQ(1)=ACDE;';
+    const { diagnostics, molecule } = parseAbml(input, { strict });
+    expect(diagnostics.map(({ code, severity, message, span }) => [code, severity, message, input.slice(span.start, span.end)])).toEqual([
+      ['retired-conjugation', 'error', 'Conjugation site modifier (^) is no longer supported', '^'],
+      ['retired-adc', 'error', '[ADC] is no longer supported', '[ aDc ]'],
+    ]);
+    expect(validateAbml(molecule)).toEqual([]);
+    expect(serializeAbml(molecule)).toBe('VH.a(1)-CH1[NOTE:keep ^]|C[TYPE:SMCC]\nASEQ(1)=ACDE;');
+  });
+
   test('preserves comment whitespace and canonicalizes qualifier order', () => {
     const { molecule, diagnostics } = parseAbml("vl.ab’1*(17)-L[LENGTH:15]-X[TYPE:FUSION,NOTE:SiDe, case]|VH(8)");
     expect(diagnostics).toEqual([]);
@@ -48,8 +59,7 @@ describe('AbML structure', () => {
   });
 
   test('keeps every partner, disulfide value, and sequence on the model', () => {
-    const { molecule } = parseAbml('J(81:8,80){1,2}|H(8:81){1}|H(80:81){2}|[ADC]ASEQ(81)=AC DE;');
-    expect(molecule.adc).toBe(true);
+    const { molecule } = parseAbml('J(81:8,80){1,2}|H(8:81){1}|H(80:81){2}ASEQ(81)=AC DE;');
     expect(molecule.chains[0]?.domains[0]).toMatchObject({ id: 81, partners: [8, 80], disulfides: [1, 2] });
     expect(molecule.sequences[0]).toMatchObject({ id: 81, kind: 'ASEQ', value: 'ACDE' });
   });
@@ -93,7 +103,7 @@ describe('AbML structure', () => {
     ['VH>!', 'invalid-glycan-modifier'],
     ['CH3>@', 'conflicting-modifiers'],
     ['VH(1)DSEQ(4)=ACGT;', 'dangling-sequence'],
-    ['VL|[ADC]|VH', 'invalid-adc'],
+    ['C[MOD:CONJUGATION]', 'unknown-mod-term'],
     ['X[TYPE:SMCC]', 'invalid-type-term'],
   ])('reports the issue for %s', (input, code) => {
     expect(issueCodes(input)).toContain(code);
@@ -132,7 +142,6 @@ describe('parser recovery and syntax boundaries', () => {
     expect(invalid([{ ...note, value: 'a]b' }])).toContain('reserved-comment-character');
     for (const numbering of ['preserve', 'sequential'] as const) {
       const broken = [
-        { ...molecule, chains: [], adc: true },
         { ...molecule, sequences: [{ kind: 'ASEQ' as const, id: 1, value: '', span: domain.span }] },
         ...[[[]], [[note, note]], [[{ ...mod, value: 'A,B' }]]].map((commentGroups) => ({
           ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups }] }],

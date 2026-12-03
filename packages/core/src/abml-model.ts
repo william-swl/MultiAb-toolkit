@@ -1,7 +1,7 @@
 export const ABML_DOMAIN_TYPES = [
   'VHH', 'VL', 'CL', 'VH', 'CH1', 'CH2', 'CH3', 'CH4', 'CHS', 'H', 'J', 'L', 'X', 'C',
 ] as const;
-export const ABML_MODIFIERS = ['^', '>', '@', '+', '_', '!', '*'] as const;
+export const ABML_MODIFIERS = ['>', '@', '+', '_', '!', '*'] as const;
 export const ABML_COMMENT_KEYS = ['ANTI', 'MOD', 'TYPE', 'LENGTH', 'NOTE'] as const;
 export const REFERENCE_FAB_NOTE = '@MultiAb:referenceFab';
 
@@ -61,7 +61,6 @@ export interface AbmlSequence {
 
 export interface AbmlMolecule {
   readonly chains: readonly AbmlChain[];
-  readonly adc: boolean;
   readonly sequences: readonly AbmlSequence[];
 }
 

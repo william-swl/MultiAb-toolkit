@@ -118,7 +118,7 @@ function csv(value: unknown): string {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-export function batchSummaryFields(summary?: BatchResult['summary']) {
+export function batchSummaryFields(summary?: BatchResult['summary']): readonly (readonly [name: string, value: string | number | undefined])[] {
   return [
     ['Domain parts', summary?.domainPartCount],
     ['Resolved binding sites', summary?.bindingSites.length],
@@ -129,16 +129,16 @@ export function batchSummaryFields(summary?: BatchResult['summary']) {
     ['Specificity valency', summary && Object.entries(summary.specificityValency).sort(([left], [right]) => left.localeCompare(right, 'en')).map(([label, count]) => `${label}=${count}`).join(', ')],
     ['Binding targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],
     ['Conflicting disulfide pairs', summary?.conflictingDisulfidePairs],
-    ['Template reference disulfides', summary?.referenceDisulfideCount],
     ['Modified domain parts', summary?.modifiedDomains.length],
   ] as const;
 }
 
 export function batchResultsCsv(rows: readonly BatchResult[]): string {
-  const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Payload sites', 'Diagnostics'];
-  headers.push(...batchSummaryFields().map(([name]) => name), 'Nonspecific ADC');
+  const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostics'];
+  headers.push(...batchSummaryFields().map(([name]) => name));
   return '﻿' + [headers.join(','), ...rows.map((row) => {
     const summary = row.summary;
-    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency, summary?.disulfideCount, summary?.payloadSites, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value), summary && (summary.nonspecificAdc ? 'Yes' : 'No')].map(csv).join(',');
+    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
+      summary?.disulfideCount, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
   })].join('\r\n') + '\r\n';
 }

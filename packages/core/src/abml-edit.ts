@@ -178,7 +178,7 @@ export function deleteAbmlDomains(molecule: AbmlMolecule, targets: readonly Doma
     for (const { id } of domains) if (id !== undefined) removedIds.delete(id);
     return domains.length === chain.domains.length ? chain : { ...chain, domains };
   }).filter(({ domains }) => domains.length > 0);
-  const result = { ...molecule, chains, adc: molecule.adc && chains.length > 0 };
+  const result = { ...molecule, chains };
   if (!removedIds.size) return result;
   return updateAbmlDomains({ ...result, sequences: molecule.sequences.filter(({ id }) => !removedIds.has(id)) }, (domain) => {
     if (!domain.partners.some(partner => removedIds.has(partner))) return domain;

@@ -1,5 +1,5 @@
 import { assembleChains, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
-import type { DiagramBox, DiagramLayout } from '@multiab/core';
+import type { DiagramLayout } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { assess } from './editor-state';
 import { GALLERY } from './gallery';
@@ -34,52 +34,19 @@ function nodeWithId(layout: DiagramLayout, id: number): DiagramLayout['nodes'][n
   return node;
 }
 
-function diagramPoints(svg: string, from: string, to: string): number[][] {
-  const tag = [...svg.matchAll(/<(?:line|path) [^>]+data-interaction="([^"]+)"[^>]*>/g)]
-    .find(([, key]) => key === `${from}:${to}` || key === `${to}:${from}`)?.[0];
-  if (!tag) throw new Error(`Missing interaction ${from}:${to}`);
-  if (tag.startsWith('<line')) return [...tag.matchAll(/(?:x|y)[12]="([^"]+)"/g)].reduce<number[][]>((points, [, number], i) => {
-    if (i % 2 === 0) points.push([]);
-    points.at(-1)!.push(Number(number));
-    return points;
-  }, []);
-  return [...tag.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map(([, x, y]) => [Number(x), Number(y)]);
-}
-
-function overlap(a: DiagramBox, b: DiagramBox): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
-function expectClearInteraction(svg: string, layout: DiagramLayout, from: number, to: number): number[][] {
-  const a = nodeWithId(layout, from);
-  const b = nodeWithId(layout, to);
-  const points = diagramPoints(svg, a.key, b.key);
-  for (const [i, end] of points.slice(1).entries()) {
-    const [x0, y0] = points[i]!;
-    const [x1, y1] = end;
-    const distance = Math.hypot(x1! - x0!, y1! - y0!);
-    const steps = Math.max(1, Math.ceil(distance * 2));
-    for (const other of layout.nodes.filter(node => node !== a && node !== b)) {
-      let crosses = false;
-      for (let step = 0; step <= steps; step++) {
-        const x = x0! + (x1! - x0!) * step / steps;
-        const y = y0! + (y1! - y0!) * step / steps;
-        if (overlap({ x: x - 1, y: y - 1, width: 2, height: 2 }, other)) { crosses = true; break; }
-      }
-      expect(crosses, `${from}–${to} crosses ${other.domain.id}`).toBe(false);
-    }
-  }
-  return points;
-}
-
 test('aligns the CVL006 paired VL and CL after the leading fusion modules', () => {
   const { molecule } = assess(GALLERY.find(({ name }) => name === 'CVL006')!.topology!);
   const layout = layoutAbml(molecule, false);
   const svg = renderAbmlSvg(molecule, { layout, comments: false });
   for (const [a, b] of [[1, 8], [2, 9], [10, 17], [11, 18]] as const) {
-    expect(nodeWithId(layout, a).y).toBe(nodeWithId(layout, b).y);
-    expectClearInteraction(svg, layout, a, b);
+    const left = nodeWithId(layout, a);
+    const right = nodeWithId(layout, b);
+    expect(left.y).toBe(right.y);
+    expect(layout.edges).toContainEqual(expect.objectContaining({ kind: 'interaction', disulfides: 0,
+      from: left.key, to: right.key }));
   }
+  expect(svg).not.toContain('stroke-dasharray="1 5"');
+  expect(svg).not.toContain('data-bond-line');
   expect(summarizeAbml(molecule).disulfideCount).toBe(0);
 });
 

@@ -64,7 +64,11 @@ async function sampleDomain(): Promise<DomainAnnotation> {
 
 test('carries domain evidence separately from structure evidence in both molecule transports', async () => {
   const domain = await sampleDomain();
-  const annotations = { version: 1, arms: [], designedDisulfides: [{ from: 1, to: 2, createdPair: false }] };
+  const annotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 1, sequence: 'C', chain: '1', chainPosition: 1 },
+    right: { domainId: 2, position: 1, sequence: 'C', chain: '2', chainPosition: 1 },
+    evidence: 'canonical', source: 'Fixture',
+  }] };
   vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Response.json({ molecules: [
     { ...molecule, domain_annotations: [domain], structure_annotations: annotations },
   ] })));

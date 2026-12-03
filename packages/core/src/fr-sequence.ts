@@ -297,13 +297,12 @@ function pairBondCounts(molecule: AbmlMolecule, unit: FvUnit): readonly [number,
 }
 
 function clearBond(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit,
-  matchesEndpoint: (bond: NonNullable<StructureAnnotations['disulfides']>[number]) => boolean) {
-  const designs = annotations?.designedDisulfides?.filter(bond => !samePair(bond.from, bond.to, unit)) ?? [];
+  matchesEndpoint: (bond: NonNullable<StructureAnnotations['disulfides']>[number]) => boolean):
+  { molecule: AbmlMolecule; annotations: StructureAnnotations | undefined } {
   const bonds = annotations?.disulfides?.filter(bond => !matchesEndpoint(bond)) ?? [];
   return { molecule: setAbmlPair(molecule, unit.vh.id, unit.vl.id, 0),
-    annotations: designs.length || bonds.length || annotations?.arms.length
-      ? { version: 1 as const, arms: annotations?.arms ?? [], ...(designs.length ? { designedDisulfides: designs } : {}),
-        ...(bonds.length ? { disulfides: bonds } : {}) } : undefined };
+    annotations: bonds.length || annotations?.arms.length
+      ? { version: 1, arms: annotations?.arms ?? [], ...(bonds.length ? { disulfides: bonds } : {}) } : undefined };
 }
 
 export function applyFrPreset(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, unit: FvUnit, bindings?: Bindings): FrEditResult {

@@ -117,8 +117,8 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
       y += 330;
     }
     if (row.summary) {
-      const { chainCount, domainCount, valency, disulfideCount, payloadSites, nonspecificAdc } = row.summary;
-      y = text(`Chains ${chainCount}   Domains ${domainCount}   Valency ${valency ?? 'Unresolved'}   Disulfides ${disulfideCount}   Payload sites ${payloadSites}   ADC ${nonspecificAdc ? 'Yes' : 'No'}`, margin, y, 9) + 12;
+      const { chainCount, domainCount, valency, disulfideCount } = row.summary;
+      y = text(`Chains ${chainCount}   Domains ${domainCount}   Valency ${valency ?? 'Unresolved'}   Disulfides ${disulfideCount}`, margin, y, 9) + 12;
     }
     const source = ['Original AbML', row.original, ...(row.source === row.original ? [] : ['', 'Edited AbML', row.source])];
     const extra = row.summary ? batchSummaryFields(row.summary).map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';

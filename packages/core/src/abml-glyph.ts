@@ -2,8 +2,8 @@ import type { AbmlDomainType, AbmlModifier } from './abml-model.js';
 import { GLYCAN_BRANCH_X, GLYCAN_BRANCH_Y, GLYCAN_RADIUS, GLYCAN_SCALE, GLYCAN_STROKE } from './abml-geometry.js';
 import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
 
-const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', payload: '#b8257b', glycan: '#2f855a', constant: '#dce3ed' };
-const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', payload: '#f472b6', glycan: '#6ee7b7', constant: '#b8c4d4' };
+const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', glycan: '#2f855a', constant: '#dce3ed' };
+const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', glycan: '#6ee7b7', constant: '#b8c4d4' };
 const variable = new Set<AbmlDomainType>(['VH', 'VL', 'VHH']);
 const pale = new Set<AbmlDomainType>(['VL', 'CL', 'CH1', 'CH2', 'CH3', 'X', 'J']);
 const constants = new Set<AbmlDomainType>(['CH1', 'CH2', 'CH3', 'CL']);
@@ -62,7 +62,7 @@ export function linkerCurve([start, ...waypoints]: readonly [DiagramPoint, ...Di
   for (const [nextX, nextY] of waypoints) {
     const dx = nextX - x;
     const dy = nextY - y;
-    const bend = Math.min(0.55, 16 / (Math.hypot(dx, dy) || 1));
+    const bend = Math.min(0.42, 9 / (Math.hypot(dx, dy) || 1));
     // Offset the two controls in opposite directions to curve between each pair of waypoints.
     path += `C${x + dx / 3 + dy * bend} ${y + dy / 3 - dx * bend} ${nextX - dx / 3 - dy * bend} ${nextY - dy / 3 + dx * bend} ${nextX} ${nextY}`;
     x = nextX;
@@ -106,15 +106,6 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ${stroke}/>${sheen(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
 }
 
-export function glyphPayload(x: number, y: number, color: string): string {
-  const points = Array.from({ length: 10 }, (_, i) => {
-    const radius = i % 2 === 0 ? 7 : 3;
-    const angle = (i / 5 - .5) * Math.PI;
-    return `${(x + radius * Math.cos(angle)).toFixed(2)},${(y + radius * Math.sin(angle)).toFixed(2)}`;
-  }).join(' ');
-  return `<polygon data-glyph="payload" points="${points}" fill="${color}"><title>Specific conjugation site</title></polygon>`;
-}
-
 export function glyphGlycan(x: number, y: number, theme: typeof light, attached = false): string {
   const transform = `translate(${x} ${y})${attached ? ` rotate(90) scale(${GLYCAN_SCALE})` : ''}`;
   const ends = [-GLYCAN_BRANCH_Y, GLYCAN_BRANCH_Y].map(cy => `<circle cx="${GLYCAN_BRANCH_X}" cy="${cy}" r="${GLYCAN_RADIUS}" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>`).join('');
@@ -133,14 +124,11 @@ export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier
 export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
   const theme = diagramTheme(mode);
   const domain = (type: AbmlDomainType, slot?: number) => glyphShape(type, { x: 5, y: -9, width: 28, height: 18 }, theme, { slot });
-  const connection = (color: string, width: number, dash = '') => `<path d="M5 0h28" stroke="${color}" stroke-width="${width}" ${dash}/>`;
+  const connection = (color: string, width: number): string => `<path d="M5 0h28" stroke="${color}" stroke-width="${width}"/>`;
   const entries = [
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', connection(theme.text, 7)],
     ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([[5, 0], [33, 0]])}" fill="none" stroke="${theme.text}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(theme.bond, 3)],
-    ['Template disulfide (S–S ref.)', connection(theme.bond, 3, 'stroke-dasharray="7 2"')],
-    ['Proposed disulfide (S–S?)', connection(theme.bond, 3, 'stroke-dasharray="5 3"')],
-    ['Stretched domain pairing', connection(theme.muted, 2, 'stroke-dasharray="2 4"')], ['Conjugation site (^)', glyphPayload(19, 0, theme.payload)],
     ['CH2 N-glycan (hidden with !)', glyphGlycan(17, 0, theme)], ['Charge pair (+ / _)', glyphCharge(13, 0, '+', theme) + glyphCharge(26, 0, '_', theme)],
     ['Knob (>) / Hole (@)', glyphShape('CL', { x: 4, y: -8, width: 14, height: 16 }, theme, { joint: '>' }) + glyphShape('CL', { x: 21, y: -8, width: 14, height: 16 }, theme, { joint: '@', mirror: true })],
   ];

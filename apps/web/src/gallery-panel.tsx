@@ -46,7 +46,8 @@ export function GalleryPanel({ active, theme, endpoint, onPick }: {
     </li>)}</ul>
     <section className="gallery-detail" aria-label={`${entry.name} details`}>
       <h3>{entry.name}</h3>
-      {active && (preview ? <StructurePreview abml={preview} theme={theme} label={`${entry.name} format`} annotations={molecule?.annotations}/>
+      {active && (preview ? <StructurePreview abml={preview} theme={theme} label={`${entry.name} format`}
+        annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations}/>
         : current && 'error' in current ? <div><p role="alert">{current.error}</p><button type="button" onClick={() => {
           setResult(undefined); setAttempt(value => value + 1);
         }}>Retry annotation</button></div> : <p role="status">Annotating reference…</p>)}

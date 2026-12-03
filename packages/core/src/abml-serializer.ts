@@ -32,7 +32,6 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
     const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => `${key}:${value}`).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
-  if (molecule.adc) chains.push('[ADC]');
   const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${remap(id)})=${value};`);
   return [chains.join('|'), ...sequences].join('\n');
 }

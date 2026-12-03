@@ -6,7 +6,7 @@ import { serializeAbml } from './abml-serializer.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
 import { assembleChains } from './chain-sequences.js';
-import { designedDisulfides } from './crossmab.js';
+import { readStructureAnnotations } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
 import { bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendVariableNumbering, DomainAnnotation } from './domain-annotations.js';
@@ -37,7 +37,7 @@ test.each(fixtures)('projects only the selected framework Fv and commits one dec
   const applied = good(applyFrPreset(base, undefined, unit));
   expect(frPresetStatus(applied.molecule, unit).status).toBe('applied');
   expect(applied.molecule.sequences).toEqual([]);
-  expect(designedDisulfides(applied.molecule, applied.annotations)).toEqual([]);
+  expect(applied.annotations).toBeUndefined();
   expect(summarizeAbml(applied.molecule, applied.annotations).disulfideCount).toBe(1);
   const svg = renderAbmlSvg(applied.molecule, { annotations: applied.annotations });
   expect(svg).toContain('data-disulfide="declared"');
@@ -84,16 +84,15 @@ test('single removal clears only the targeted edit and its owned bond; remaining
   expect(appliedAgain.annotations).toEqual(applied.annotations);
 });
 
-test('keeps an existing bond, proposed sidecar, and unrelated manual annotation', () => {
+test('keeps an existing declared bond and unrelated manual annotation', () => {
   const base = molecule('VH*(1:2){1}[NOTE:manual]|VL(2:1){1}');
   const [unit] = findFvUnits(base);
-  const annotations: StructureAnnotations = { version: 1, arms: [], designedDisulfides: [{ from: 1, to: 2, createdPair: false }] };
-  const applied = good(applyFrPreset(base, annotations, unit!));
-  expect(applied.annotations).toBe(annotations);
+  const applied = good(applyFrPreset(base, undefined, unit!));
+  expect(applied.annotations).toBeUndefined();
   const comments = visibleAbmlComments(applied.molecule.chains[0]!.domains[0]!);
-  expect(comments.map(comment => comment.value)).toEqual(['manual', 'DSFV-H44C']);
+  expect(comments.map(comment => comment.value)).toEqual(['manual', 'DISULFIDE', 'DSFV-H44C']);
   const removed = good(removeFrPreset(applied.molecule, applied.annotations, unit!));
-  expect(removed.annotations).toBe(annotations);
+  expect(removed.annotations).toBeUndefined();
   expect(serializeAbml(removed.molecule)).toBe(serializeAbml(base));
 });
 
@@ -174,7 +173,8 @@ test('drops the legacy FR proposed sidecar on removal', () => {
   const base = molecule(single);
   const [unit] = findFvUnits(base);
   const applied = good(applyFrPreset(base, undefined, unit!));
-  const oldProject: StructureAnnotations = { version: 1, arms: [], designedDisulfides: [{ from: 1, to: 2, createdPair: false }] };
+  const oldProject = readStructureAnnotations({ version: 1, arms: [], designedDisulfides: [{ from: 1, to: 2, createdPair: false }] });
+  expect(oldProject).toEqual({ version: 1, arms: [] });
   const removed = good(removeFrPreset(applied.molecule, oldProject, unit!));
   expect(removed.annotations).toBeUndefined();
   expect(serializeAbml(removed.molecule)).toBe(serializeAbml(base));
@@ -185,7 +185,8 @@ test.each([undefined, 2])('reverting imported FR cysteines clears their declared
   const [unit] = findFvUnits(base);
   const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
   const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
-    left: { domainId: 1, position: 2, sequence: 'AC' }, right: { domainId: 2, position: 2, sequence: 'AC' }, source: 'canonical',
+    left: { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 },
+    right: { domainId: 2, position: 2, sequence: 'AC', chain: 'B', chainPosition: 2 }, evidence: 'canonical', source: 'fixture',
   }] };
   const removed = good(removeFrPreset(base, annotations, unit!, bindings, target));
   expect(removed.annotations).toBeUndefined();

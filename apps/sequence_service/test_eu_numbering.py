@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,18 @@ from .recognize import Chain, Hit, annotate
 
 
 class EuNumberingTests(unittest.TestCase):
+    def test_shared_preset_modifiers_and_terms_match_typescript(self) -> None:
+        source = Path(__file__).resolve().parents[2] / 'packages/core/src/abml-presets.ts'
+        fields = re.findall(
+            r"\{ id: '([^']+)', name: '[^']+', domain: '([^']+)', flag: '([^']+)', (?:term: '([^']+)', )?scope:",
+            source.read_text(encoding='utf-8'),
+        )
+        frontend = {identifier: (kind, flag, term or None) for identifier, kind, flag, term in fields}
+        for kind, rules in PRESET_RULES.items():
+            for identifier, flag, term, _ in rules:
+                with self.subTest(preset=identifier):
+                    self.assertEqual(frontend[identifier], (kind, flag, term))
+
     def test_numbering_handles_subclass_boundaries_and_ighg2_gap(self):
         self.assertEqual(eu_positions('P01857', 'CH1', 98)[-1], 215)
         self.assertEqual(eu_positions('P01859', 'CH2', 110)[:5], [231, 232, 234, 235, 236])
@@ -175,7 +188,7 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual([domain['eu']['presets'] for domain in complete['domain_annotations']],
                          [['IHH-AAA-CH2'], ['IHH-AAA-CH3']])
         for kind in ('CH2', 'CH3'):
-            self.assertIn(f'[NOTE:IHH-AAA-{kind}; @MultiAb:flag]', complete['abml'])
+            self.assertIn(f'[MOD:OTHER, NOTE:IHH-AAA-{kind}; @MultiAb:flag]', complete['abml'])
         split, = annotate([Chain('m', 'ch2', seq2), Chain('m', 'ch3', seq3)], [[hit2], [hit3]], references)
         self.assertNotIn('IHH-AAA', split['abml'])
         partial, = annotate([Chain('m', 'fc', seq2 + references[hit3.profile])], [[hit2, joined]], references)
@@ -202,7 +215,7 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertIn(disulfide, {item['name'] for item in eu['substitutions']})
                 self.assertTrue(result['abml'].startswith(f'CH3{role_flag}*(1)['))
                 self.assertIn('[MOD:NOPROTEINA, NOTE:RF; @MultiAb:flag]', result['abml'])
-                self.assertIn(f'[NOTE:{preset}; @MultiAb:preset]', result['abml'])
+                self.assertIn(f'[MOD:DISULFIDE, NOTE:{preset}; @MultiAb:preset]', result['abml'])
 
     def test_ambiguous_subclass_allows_only_consensus_kih_preset(self):
         positions = eu_positions('P01857', 'CH3', 104)

@@ -3,7 +3,7 @@
 exports[`renders a stable compact light SVG and a distinct dark theme 1`] = `
 "<svg xmlns="http://www.w3.org/2000/svg" width="434" height="100" viewBox="0 0 434 100" role="img" aria-label="AbML domain schematic" font-family="'Inter', system-ui, sans-serif">
 <title>AbML domain schematic</title>
-<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Dots link stretched domain pairs. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>
+<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>
 <defs><linearGradient id="abml-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/><stop offset="48%" stop-color="#ffffff" stop-opacity="0"/><stop offset="100%" stop-color="#0f172a" stop-opacity="0.1"/></linearGradient></defs>
 <rect width="434" height="100" fill="#fcfcfb"/>
 <g data-node="c0d0"><title>Chain 1, VHH · ID 5 · specificity a · ANTI: Target A</title>

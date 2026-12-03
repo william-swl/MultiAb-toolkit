@@ -70,14 +70,19 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.deepEqual(await evaluate("performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => name.includes('NotoSansSC'))"), []);
   assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
   const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
-  // The compact fixture has lane centers at x=63/157. H begins at y=129;
-  // CH1 and CL span y=72..106. PDF operators use these intrinsic coordinates.
+  // PDF operators use intrinsic diagram coordinates. The two Fab notes must not add a bond.
   const igg1Path = /63(?:\.0*)? 137(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
   const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
   const igg1Page = streams.find(stream => stream.includes('(IgG1) Tj') && stream.includes('(Row 2 - pass) Tj'));
   const igg4Page = streams.find(stream => stream.includes('(IgG4) Tj') && stream.includes('(Row 3 - pass) Tj'));
-  assert.match(igg1Page ?? '', igg1Path, 'IgG1 detail PDF line must go from the hinge domain to CL');
-  assert.match(igg4Page ?? '', igg4Path, 'IgG4 detail PDF line must go from CH1 to CL');
+  const declaredPage = streams.find(stream => stream.includes('(English one) Tj') && stream.includes('(Row 1 - pass) Tj'));
+  assert.match(declaredPage ?? '', igg4Path, 'Declared CH1 to CL disulfide is drawn in the detail PDF');
+  for (const page of [igg1Page, igg4Page]) {
+    assert.ok(page, 'Expected an exported row for the subclass fixture');
+    assert.doesNotMatch(page, igg1Path);
+    assert.doesNotMatch(page, igg4Path);
+  }
+  assert.doesNotMatch(streams.join('\n'), /Payload sites|Nonspecific ADC|\bADC\b/);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
   await upload('ID,AbML\nSubclass source,H(1)-CH2(2)[NOTE:@MultiAb:subclass=IgG1]-CH3(3)\n', 'subclass-source.csv');
   await click('Render rows');
@@ -139,7 +144,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Cancel row edit');
   await click('Results CSV');
   const results = (await download('multiab-results.csv')).toString();
-  assert.match(results, /Resolved binding sites.*Binding targets.*Nonspecific ADC/);
+  const [header] = results.split(/\r?\n/);
+  assert.match(header, /Resolved binding sites.*Binding targets/);
+  assert.doesNotMatch(header, /Payload sites|Nonspecific ADC|Template reference disulfides/);
   assert.match(results, /中文样本甲.*VHH\.c\(1\)/);
   assert.match(results, /ASEQ\(1\)=FGHI;/);
   assert.match(results, /错误样本","error","",/);

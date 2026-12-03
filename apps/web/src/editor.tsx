@@ -3,7 +3,7 @@ import type { ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, PointerE
 import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, assembleChains, setDomainLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, readStructureAnnotations,
   autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit, setDomainAseq,
-  annotateCrossMabArm, crossMabDetails, designedDisulfides, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment, residueDisulfideDetails,
+  annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
@@ -42,7 +42,7 @@ const PALETTE: readonly { name: string; types: readonly AbmlDomainType[] }[] = [
 ];
 
 const MODIFIER_NAMES: Record<AbmlModifier, string> = {
-  '^': 'Specific conjugation site', '>': 'Knob', '@': 'Hole', '+': 'Positive charge pair', '_': 'Negative charge pair',
+  '>': 'Knob', '@': 'Hole', '+': 'Positive charge pair', '_': 'Negative charge pair',
   '!': 'Glycosylation removed (CH2 only)', '*': 'Other engineered change',
 };
 
@@ -203,8 +203,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     return !((bond.left.domainId === arm.ch1 && bond.right.domainId === arm.cl && leftPosition === bondPositions.ch1 && rightPosition === bondPositions.cl)
       || (bond.right.domainId === arm.ch1 && bond.left.domainId === arm.cl && rightPosition === bondPositions.ch1 && leftPosition === bondPositions.cl));
   });
-  const selectedTemplateBonds = frame.edges.filter(({ from, to, reference }) => typeof reference === 'string'
-    && (from === active?.key || to === active?.key));
   const bondTargets = active && active.domain.split === undefined
     ? frame.nodes.filter((node) => node.chain !== active.chain && node.domain.split === undefined) : [];
   const bondTarget = bondTargets.find(({ key }) => key === partner);
@@ -213,12 +211,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const bondPair = fromId === undefined || toId === undefined ? undefined : disulfideKey(fromId, toId);
   const referenceBond = bondPair !== undefined && activeArm && disulfideKey(activeArm.arm.ch1, activeArm.arm.cl) === bondPair
     ? activeArm.arm.bond : undefined;
-  const declaredBond = frame.edges.some(({ from, to, kind, disulfides, reference }) => kind === 'interaction' && disulfides > 0 && !reference
+  const declaredBond = frame.edges.some(({ from, to, kind, disulfides }) => kind === 'interaction' && disulfides > 0
     && ((from === active?.key && to === bondTarget?.key) || (from === bondTarget?.key && to === active?.key)));
-  const bondStatus = referenceBond === 'designed' || (bondPair !== undefined && designedDisulfides(displayModel, annotations)
-    .some(({ from, to }) => disulfideKey(from, to) === bondPair)) ? 'Proposed' : referenceBond === 'annotated' ? 'Annotated' : declaredBond ? 'Declared in AbML' : '';
+  const bondStatus = referenceBond === 'annotated' ? 'Annotated' : declaredBond ? 'Declared in AbML' : '';
   const options = useMemo(() => ({ theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame,
-    interactive: true, ...(annotations ? { annotations } : {}), ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, selected, annotations]);
+    interactive: true, ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, selected, annotations, domainAnnotations]);
   const legend = useMemo(() => renderAbmlLegend(theme), [theme]);
   const paletteGlyphs = useMemo(() => new Map(PALETTE.flatMap(({ types }) => types.map((type) => [type, renderAbmlDomainIcon(type, theme)]))), [theme]);
   const svg = useMemo(() => renderAbmlSvg(displayModel, options), [displayModel, options]);
@@ -400,7 +398,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const next = exchangeCrossMabArm(text, details);
     if (next === text) return;
     const changed: StructureAnnotations = { ...annotations, version: 1, arms: (annotations?.arms ?? []).map((arm) =>
-      arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'designed' } : arm) };
+      arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm) };
     commitText(next, true, false, changed);
     select(`c${details.cl.chain}d${details.cl.index + Number(!!details.ch1JunctionLinker)}`);
     setNotice(details.crossed ? 'Restored the conventional arrangement on the selected arm.'
@@ -416,9 +414,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const sameSite = prior?.ch1Sequence === arm.ch1Sequence && (arm.endpoints?.ch1 ?? arm.ch1Sequence.length) === priorCh1;
       const updated = sameSite && prior?.eu !== undefined ? { ...arm, eu: prior.eu } : arm;
       const others = (annotations?.arms ?? []).filter((other) => other.ch1 !== arm.ch1 && other.cl !== arm.cl && other.hinge !== arm.hinge);
-      const key = disulfideKey(arm.ch1, arm.cl);
-      const designs = annotations?.designedDisulfides?.filter(({ from, to }) => arm.bond !== 'annotated' || disulfideKey(from, to) !== key);
-      commitText(serializeAbml(molecule), true, false, { version: 1, arms: [...others, updated], ...(annotations?.disulfides ? { disulfides: annotations.disulfides } : {}), ...(designs?.length ? { designedDisulfides: designs } : {}) });
+      commitText(serializeAbml(molecule), true, false, { version: 1, arms: [...others, updated],
+        ...(annotations?.disulfides ? { disulfides: annotations.disulfides } : {}) });
       setNotice('Saved the Fab annotation.');
       return true;
     } catch (error) {
@@ -439,7 +436,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const remap = (id: number) => ids.get(id) ?? id;
       const next: StructureAnnotations | undefined = annotations && { version: 1, arms: annotations.arms.map((arm) => ({ ...arm,
         ch1: remap(arm.ch1), cl: remap(arm.cl), hinge: remap(arm.hinge) })),
-        ...(annotations.designedDisulfides ? { designedDisulfides: annotations.designedDisulfides.map((bond) => ({ ...bond, from: remap(bond.from), to: remap(bond.to) })) } : {}),
         ...(annotations.disulfides ? { disulfides: annotations.disulfides.map(bond => ({ ...bond,
           left: { ...bond.left, domainId: remap(bond.left.domainId) }, right: { ...bond.right, domainId: remap(bond.right.domainId) } })) } : {}) };
       cancelNumberingRefresh();
@@ -559,7 +555,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
           ? { ...arm.endpoints, ch1: arm.endpoints.ch1 + aseq.length - arm.ch1Sequence.length }
           : { ...arm.endpoints, cl: arm.endpoints.cl + aseq.length - arm.clSequence.length });
         return { ...arm, ...(updatedCh1 ? { ch1Sequence: aseq } : { clSequence: aseq }),
-          ...(endpoints ? { endpoints } : {}), bond: arm.bond === 'annotated' ? 'designed' as const : arm.bond };
+          ...(endpoints ? { endpoints } : {}), bond: arm.bond === 'annotated' ? 'unknown' as const : arm.bond };
       }) };
       const reviewed = updated && { ...updated, arms: updated.arms.filter(arm => readStructureAnnotations({ version: 1, arms: [arm] })) };
       const valid = validatedStructureAnnotations(next, reviewed);
@@ -593,7 +589,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const next = editAbmlDisulfide(current.molecule, annotations, active, bondTarget, enabled);
       if (next.molecule === current.molecule) return;
       commitText(serializeAbml(next.molecule), true, false, next.annotations ?? null);
-      setNotice(enabled ? 'Added a proposed disulfide.' : 'Removed the disulfide.');
+      setNotice(enabled ? 'Added a disulfide.' : 'Removed the disulfide.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not update the disulfide.');
     }
@@ -719,8 +715,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       select(key);
       const id = frame.nodes.find(node => node.key === key)?.domain.id;
       if (residueBonds.some(({ bond }) => bond.left.domainId === id || bond.right.domainId === id)
-        || arms.some(({ arm }) => arm.ch1 === id || arm.cl === id)
-        || frame.edges.some(({ from, to, reference }) => typeof reference === 'string' && (from === key || to === key))) {
+        || arms.some(({ arm }) => arm.ch1 === id || arm.cl === id)) {
         setInspectorTab('info');
         setPanels(value => value.inspector ? value : { ...value, inspector: true });
       }
@@ -772,7 +767,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   function sequenceFormatSvg(): string {
     return renderAbmlSvg(displayModel, { layout: pinLayout(automatic, pins), theme: 'light', comments: false,
-      chainLabels: true, glycans: display.Glycans, ...(annotations ? { annotations } : {}) });
+      chainLabels: true, glycans: display.Glycans, ...(annotations ? { annotations } : {}),
+      ...(domainAnnotations?.length ? { domainAnnotations } : {}) });
   }
 
   async function download(format: (typeof FORMATS)[number]) {
@@ -824,7 +820,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
-  const chosen = active?.domain;
+  const chosen = active && displayModel.chains[active.chain]?.domains[active.index];
   const numberingTarget = active && domainAnnotationRequest(displayModel, active.chain, active.index);
   const numberingBinding = numberingTarget && bindings?.get(numberingTarget.domain_id);
   const junctionChain = useMemo(() => active && inspectorTab === 'modification' ? assembleChains(displayModel)[active.chain] : undefined,
@@ -1093,16 +1089,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                     {refreshingDomain === numberingTarget.domain_id ? 'Annotating…' : numberingBinding ? 'Re-annotate' : 'Annotate domain'}
                   </button>}
                 </Panel>
-                {(selectedResidueBonds.length > 0 || selectedTemplateBonds.length > 0) && <Panel title="Disulfide evidence">
+                {selectedResidueBonds.length > 0 && <Panel title="Disulfide evidence">
                   <dl className="crossmab-details" aria-label="Disulfide evidence">
                     {selectedResidueBonds.map(({ bond, leftChain, rightChain, leftPosition, rightPosition }) => <div key={`${bond.left.domainId}:${bond.left.position}`}>
                       <dt>{{ annotated: 'Reference annotation', canonical: 'Canonical · confirmed', predicted: 'Predicted' }[bond.evidence]}</dt>
                       <dd>Chain {leftChain + 1} Cys{leftPosition} ↔ Chain {rightChain + 1} Cys{rightPosition}</dd>
                       <dd>{bond.source}</dd>
-                    </div>)}
-                    {selectedTemplateBonds.map(({ from, to, reference, lightSite }) => <div key={`${from}:${to}`}>
-                      <dt>Template reference</dt>
-                      <dd>EU {reference} ↔ {lightSite ? `CL Cys${lightSite.position} (domain position)` : 'CL pairing site'}</dd>
                     </div>)}
                   </dl>
                 </Panel>}
@@ -1131,8 +1123,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                   <div><dt>Binding sites</dt><dd>{summary.bindingSites.length}</dd></div>
                   <div><dt>{summary.inferredBindingSiteCount ? 'Inferred valency' : 'Valency'}</dt><dd>{summary.valency ?? 'Unresolved'}</dd></div>
                   <div><dt>Disulfides</dt><dd>{summary.disulfideCount}</dd></div>
-                  {summary.referenceDisulfideCount > 0 && <div><dt>Template disulfides</dt><dd>{summary.referenceDisulfideCount}</dd></div>}
-                  <div><dt>Conjugation sites</dt><dd>{summary.payloadSites}</dd></div>
                 </dl>
                 {summary.inferredBindingSiteCount > 0 && <p className="hint">{summary.inferredBindingSiteCount} sites inferred from shared light chains. Review physical chain copy counts.</p>}
                 <div className="row wrap">
@@ -1162,7 +1152,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                     <div className="row end bond-action">
                       {bondStatus && <span className="hint" role="status">{bondStatus}</span>}
                       <button type="button" className={bondStatus ? '' : 'primary'} disabled={!bondTarget}
-                        data-hint={!bondTarget ? 'Choose a domain on another chain' : bondStatus ? 'Remove the disulfide between these domains' : 'Add a proposed disulfide between these domains'}
+                        data-hint={!bondTarget ? 'Choose a domain on another chain' : bondStatus ? 'Remove the disulfide between these domains' : 'Add a disulfide between these domains'}
                         onClick={() => changeDisulfide(!bondStatus)}>{bondStatus ? 'Remove S–S' : 'Add S–S'}</button>
                     </div>
                   </fieldset> : <p className="hint">{!chosen ? 'Select a domain to edit its disulfide.' : chosen.split !== undefined
@@ -1175,9 +1165,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                       onAnnotate={annotateArm} showExchange={false}/></fieldset>}
                 </>}
                 otherModifiers={<fieldset className="row wrap" disabled={!canEdit}>
-                  {modifierButtons(['^', '*', '>', '@', '+', '_', '!'])}
-                  <button type="button" className="toggle" aria-pressed={displayModel.adc} disabled={!displayModel.chains.length}
-                    onClick={() => edit((molecule) => ({ ...molecule, adc: !molecule.adc }))} data-hint="Mark the molecule as a nonspecific ADC">ADC</button>
+                  {modifierButtons(['*', '>', '@', '+', '_', '!'])}
                 </fieldset>}/>}
             </div>
             <div className="diagram-legend" role="tabpanel" id={`${panelId}-legend-panel`} aria-labelledby={`${panelId}-legend-tab`} hidden={inspectorTab !== 'legend'}

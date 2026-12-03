@@ -1,6 +1,4 @@
-import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { visibleAbmlComments } from './abml-presets.js';
-import { referenceDisulfides } from './reference-disulfides.js';
+import type { AbmlComment, AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { attachedGlycan, boxInside, boxesOverlap } from './abml-geometry.js';
 import type { DiagramBox } from './abml-geometry.js';
 
@@ -11,7 +9,7 @@ export interface DiagramNode extends DiagramBox {
   readonly chain: number;
   readonly index: number;
   readonly role: ChainRole;
-  readonly domain: AbmlDomain;
+  readonly domain: Omit<AbmlDomain, 'span' | 'commentGroups'>;
 }
 export function domainAnchor(node: DiagramBox, edge: 'start' | 'end' | 'upper-hinge'): readonly [number, number] {
   const offset = { start: 0, end: node.height, 'upper-hinge': node.height + 11 };
@@ -23,8 +21,6 @@ export interface DiagramEdge {
   readonly to: string;
   readonly kind: 'backbone' | 'interaction';
   readonly disulfides: number;
-  readonly reference?: true | 'Cys220' | 'Cys131';
-  readonly lightSite?: { readonly position: number; readonly length: number };
 }
 export interface DiagramLabel extends DiagramBox {
   readonly node: string;
@@ -54,12 +50,20 @@ function roleOf(domains: readonly AbmlDomain[]): ChainRole {
   return 'other';
 }
 
-function dimensions(domain: AbmlDomain): readonly [number, number] {
-  const length = Number(domain.commentGroups.flat().find(({ key }) => key === 'LENGTH')?.value.trim());
-  if (domain.type === 'L') return [22, Number.isFinite(length) ? Math.min(34, 14 + Math.max(0, length)) : 16];
+function dimensions(domain: DiagramNode['domain']): readonly [number, number] {
+  if (domain.type === 'L') return [18, 12];
   if (domain.type === 'H') return [30, 16];
   if (domain.type === 'C') return [36, 28];
   return [domain.type === 'X' ? 86 : 78, domain.split === undefined ? 34 : 26];
+}
+
+export function diagramComments(domain: AbmlDomain): AbmlComment[] {
+  return domain.commentGroups.flatMap(group => group.flatMap(comment => {
+    if (comment.key === 'LENGTH') return [];
+    if (comment.key !== 'NOTE') return [comment];
+    const value = comment.value.split(';').filter(part => !part.trimStart().startsWith('@MultiAb:')).join(';').trim();
+    return value ? [{ ...comment, value }] : [];
+  }));
 }
 
 function wrap(value: string): string[] {
@@ -145,13 +149,6 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       }
     });
   }
-  for (const { heavy, other, count, fabSite, lightSite } of referenceDisulfides(molecule)) {
-    const from = nodeIds.get(heavy)?.key;
-    const to = nodeIds.get(other)?.key;
-    if (from && to) interactions.set([from, to].sort().join(':'), {
-      from, to, kind: 'interaction', disulfides: count, reference: fabSite ?? true, ...(lightSite ? { lightSite } : {}),
-    });
-  }
   edges.push(...interactions.values());
 
   const fc = chains.filter(({ role }) => role === 'fc');
@@ -196,7 +193,7 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     }
   }
 
-  const rows = chains.flatMap(({ domains, i, role }) => domains.map((domain, j) => {
+  const rows = chains.flatMap(({ domains, i, role }) => domains.map(({ span: _span, commentGroups: _comments, ...domain }, j) => {
     let cx = (slots[i] ?? i) * LANE;
     let row = j;
     const short = shortPositions.get(i);
@@ -214,15 +211,21 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     const [width, height] = dimensions(domain);
     return { key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, width, height, row };
   }));
+  const ordinaryRows = new Set(rows.filter(({ domain }) => domain.type !== 'L').map(({ row }) => row));
   const glycanRows = new Set(rows.filter(hasDiagramGlycan).map(({ row }) => row));
-  const offsets = new Map<number, number>();
-  let extraSpace = 0;
+  const centers = new Map<number, number>();
+  let previous: { row: number; height: number; center: number } | undefined;
   for (const row of [...new Set(rows.map(node => node.row))].sort((a, b) => a - b)) {
-    offsets.set(row, extraSpace);
-    // The ordinary 14-unit gap does not clear the pendant plus the next domain outline.
-    if (glycanRows.has(row)) extraSpace += 8;
+    const height = ordinaryRows.has(row) ? 34 : 12;
+    let center = 0;
+    if (previous) {
+      const gap = glycanRows.has(previous.row) ? 22 : height === 12 || previous.height === 12 ? 8 : 14;
+      center = previous.center + (previous.height + height) / 2 + gap + (row - previous.row - 1) * ROW;
+    }
+    centers.set(row, center);
+    previous = { row, height, center };
   }
-  const nodes: DiagramNode[] = rows.map(({ row, ...node }) => ({ ...node, y: row * ROW + (offsets.get(row) ?? 0) - node.height / 2 }));
+  const nodes: DiagramNode[] = rows.map(({ row, ...node }) => ({ ...node, y: centers.get(row)! - node.height / 2 }));
   const left = nodes.reduce((min, node) => Math.min(min, node.x), Infinity);
   const top = nodes.reduce((min, node) => Math.min(min, node.y), Infinity);
   const placed = nodes.map((node) => ({ ...node, x: node.x - left + PAD, y: node.y - top + PAD }));
@@ -231,7 +234,9 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   const labels: DiagramLabel[] = [];
   let labelY = PAD;
   for (const node of includeComments ? placed : []) {
-    const comments = visibleAbmlComments(node.domain).filter(({ key }) => key !== 'LENGTH');
+    const source = chains[node.chain]?.domains[node.index];
+    if (!source) continue;
+    const comments = diagramComments(source);
     if (!comments.length) continue;
     const name = `${node.chain + 1}.${node.index + 1} ${node.domain.type}`;
     const lines = [name, ...comments.flatMap(({ key, value }) => wrap(`${key}: ${value.trim()}`))];
@@ -241,8 +246,8 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   }
   return {
     scaffold: useFc ? 'fc-dimer' : 'lanes', nodes: placed, edges, labels,
-    width: Math.ceil(Math.max(molecule.adc ? 240 : 0, right + PAD + (labels.length ? 284 + PAD : 0))),
-    height: Math.ceil(Math.max(bottom + PAD, labels.length ? labelY + PAD : 0, molecule.adc ? 80 : 0) + (molecule.adc ? 28 : 0)),
+    width: Math.ceil(right + PAD + (labels.length ? 284 + PAD : 0)),
+    height: Math.ceil(Math.max(bottom + PAD, labels.length ? labelY + PAD : 0)),
   };
 }
 

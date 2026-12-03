@@ -9,7 +9,11 @@ const staleDomain: DomainAnnotation = { domain_id: 3, domain_type: 'VH', variabl
   scheme: 'Kabat', source: 'ANARCI', source_version: '1', aseq_sha256: '0'.repeat(64),
   residues: [{ domain_position: 1, position: 1, insertion: '', observed: 'A' }], unnumbered: 1,
 }] };
-const structure: StructureAnnotations = { version: 1, arms: [], designedDisulfides: [{ from: 3, to: 8, createdPair: false }] };
+const structure: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+  left: { domainId: 3, position: 2, sequence: 'AC', chain: '1', chainPosition: 2 },
+  right: { domainId: 8, position: 1, sequence: 'C', chain: '2', chainPosition: 1 },
+  evidence: 'canonical', source: 'Fixture',
+}] };
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,9 +28,10 @@ test('history restores the last valid rendering and saved pins', () => {
 
 test('opens plain and v1 project metadata and writes v2 structure and numbering independently', async () => {
   expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
+  const provenance = { source: 'unknown', backendAnnotation: 'legacy' };
   expect(readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 1, abml, annotations: structure })))
-    .toEqual({ abml, annotations: structure });
-  expect(readSvgMetadata(svgMetadata(abml, { annotations: structure }))).toEqual({ abml, annotations: structure });
+    .toEqual({ abml, annotations: structure, provenance });
+  expect(readSvgMetadata(svgMetadata(abml, { annotations: structure }))).toEqual({ abml, annotations: structure, provenance });
   const evidence = [staleDomain];
   const metadata = svgMetadata(abml, { domainAnnotations: evidence });
   expect(JSON.parse(metadata)).toEqual({ format: 'MultiAb project', version: 2, abml, annotations: { domains: evidence } });

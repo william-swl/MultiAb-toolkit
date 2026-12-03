@@ -17,7 +17,7 @@ export function batchReportHtml(rows: readonly BatchResult[]): string {
   const overview = pages(entries, 24).map((page, index) => `<section><h1>Structure overview</h1><p>${rows.length} rows · Overview ${index + 1}</p><div class="grid">${page.map(({ row, number }) => `<a href="#row-${number}"><span>${escapeHtml(row.id)}</span>${row.svg ? svgImage(row.svg) : '<p>Render failed</p>'}<small>${status(row)}</small></a>`).join('')}</div></section>`);
   const details = entries.map(({ row, number }) => {
     const summary = row.summary;
-    const metrics = summary ? [['Chains', summary.chainCount], ['Domains', summary.domainCount], ['Valency', summary.valency ?? 'Unresolved'], ['Disulfides', summary.disulfideCount], ['Payload sites', summary.payloadSites], ['ADC', summary.nonspecificAdc ? 'Yes' : 'No']] : [];
+    const metrics = summary ? [['Chains', summary.chainCount], ['Domains', summary.domainCount], ['Valency', summary.valency ?? 'Unresolved'], ['Disulfides', summary.disulfideCount]] : [];
     const source = row.source === row.original ? `Original AbML\n${row.original}` : `Original AbML\n${row.original}\n\nEdited AbML\n${row.source}`;
     const extra = summary ? batchSummaryFields(summary).map(([name, value]) => `${name} ${value === '' ? '—' : value}`).join(' · ') : '';
     const text = [extra, row.messages.length ? row.messages.join('\n') : '', source].filter(Boolean).join('\n\n');

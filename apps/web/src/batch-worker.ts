@@ -47,7 +47,7 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
   }) : undefined;
   const row = renderBatchRow(input, {
     ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule), pins) } : {}),
-    ...(annotations ? { annotations } : {}),
+    ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     metadata: svgMetadata(input.source, project),
   }, bound);
   const messages = [...row.messages, ...(sequenceNotes ?? [])];

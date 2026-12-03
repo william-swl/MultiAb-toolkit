@@ -121,6 +121,8 @@ class Parser {
       if (modifiers.has(next)) {
         flags.push(next as AbmlModifier);
         this.pos++;
+      } else if (this.take('^')) {
+        this.report('retired-conjugation', 'Conjugation site modifier (^) is no longer supported', this.span(this.pos - 1));
       } else if (this.take("'") || this.take('’')) {
         if (split !== undefined) this.fail('duplicate-split', 'Only one split index is allowed');
         split = this.integer(1);
@@ -199,19 +201,13 @@ class Parser {
   parse(): AbmlParseResult {
     const chains: AbmlChain[] = [];
     const sequences: AbmlSequence[] = [];
-    let adc = false;
     do {
       const start = this.pos;
       if (this.match(/\[\s*ADC\s*\]/iy)) {
-        if (adc || chains.length === 0) this.report('invalid-adc', '[ADC] must follow a nonempty molecule', this.span(start));
-        adc = true;
-        if (!this.eof && this.char !== '|' && !this.atSequence()) {
-          this.report('invalid-adc', 'Unexpected content after [ADC]', this.span(this.pos, this.pos + 1));
-          while (!this.eof && this.char !== '|' && !this.atSequence()) this.pos++;
-        }
+        this.report('retired-adc', '[ADC] is no longer supported', this.span(start));
+        while (!this.eof && this.char !== '|' && !this.atSequence()) this.pos++;
       } else {
         const chain = this.chain();
-        if (adc) this.report('invalid-adc', '[ADC] must be the final chain', chain.span);
         if (chain.domains.length > 0) chains.push(chain);
       }
     } while (this.take('|'));
@@ -229,7 +225,7 @@ class Parser {
       }
       while (!this.eof && !this.atSequence() && !this.take(';')) this.pos++;
     }
-    return { molecule: { chains, adc, sequences }, diagnostics: this.diagnostics };
+    return { molecule: { chains, sequences }, diagnostics: this.diagnostics };
   }
 }
 

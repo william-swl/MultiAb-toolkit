@@ -1,32 +1,15 @@
 import { expect, test } from 'vitest';
+import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { ABML_LIBRARY, autoPairAbml, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
-function referenceFabLine(svg: string, heavy: string, light: string): number[] | undefined {
-  return svg.match(new RegExp(`data-reference-fab="${heavy}:${light}"[^>]*>[^<]*<title>[^<]*</title><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"`))?.slice(1).map(Number);
-}
-
-test.each([
-  ['IgG1', 'c0d2'], ['IgG4', 'c0d1'],
-] as const)('places both %s reference Fab bond lines on the actual glyphed domains', (subclass, heavyKey) => {
-  const initial = parseAbml(defaultIgG).molecule;
-  // The generic template describes interactions, not an observed bond map.
-  const first = reviewFcSubclass(initial, 0, subclass).molecule;
-  const firstSvg = renderAbmlSvg(first);
-  expect(firstSvg).not.toMatch(/Cys\d+/);
-  expect(firstSvg.match(/data-reference-fab=/g)).toHaveLength(1);
-  expect(summarizeAbml(initial)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 0 });
-  expect(summarizeAbml(first)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 1 });
-  const both = parseAbml(serializeAbml(reviewFcSubclass(first, 2, subclass).molecule)).molecule;
-  expect(summarizeAbml(both)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 4 });
-  const layout = layoutAbml(both);
-  const svg = renderAbmlSvg(both, { layout });
-  for (const [hc, lc] of [[heavyKey, 'c1d1'], [heavyKey.replace('c0', 'c2'), 'c3d1']] as const) {
-    const a = layout.nodes.find(({ key }) => key === hc)!;
-    const b = layout.nodes.find(({ key }) => key === lc)!;
-    // Independent checks use diagram boxes and the glyph's intended attachment region.
-    expect(referenceFabLine(svg, hc!, lc!)).toEqual([a.x + a.width / 2, a.y + a.height / 2, b.x + b.width / 2, b.y + b.height / 2]);
+test('never projects template edges from the generic IgG or its legacy notes', () => {
+  const legacy = defaultIgG.replace('CH1(2:7)', 'CH1(2:7)[NOTE:@MultiAb:referenceFab; @MultiAb:subclass=IgG1]');
+  for (const source of [defaultIgG, legacy]) {
+    const { molecule } = parseAbml(source);
+    expect(summarizeAbml(molecule).disulfideCount).toBe(0);
+    expect(renderAbmlSvg(molecule)).not.toMatch(/data-disulfide|data-reference-fab|@MultiAb:/);
   }
 });
 
@@ -35,7 +18,7 @@ test('manually declared Fab bonds survive a conflicting subclass change, without
   const { molecule } = reviewFcSubclass(parseAbml(source).molecule, 0, 'IgG1');
   expect(serializeAbml(molecule)).toContain('CL(7:2){1}');
   expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
-  expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 1, referenceDisulfideCount: 0 });
+  expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 1 });
   expect(fabSubclassBondWarnings(molecule, 0)).toEqual([expect.stringContaining('conventional IgG1 reference')]);
 });
 
@@ -52,23 +35,9 @@ test.each(['IgG1', 'IgG1 REM'] as const)('reviews %s Fab truncation without proj
     const source = `VH(1)-CH1(2:4)[NOTE:@MultiAb:subclass=${subclass}]${tail ? '-H(5)' : ''}|VL(3)-CL(4:2)\nASEQ(2)=${ch1};${tail ? `ASEQ(5)=${tail};` : ''}`;
     const { molecule } = parseAbml(source);
     expect(fabTruncationWarnings(molecule, 0)).toEqual([expect.stringContaining(retained ? 'retains EU Cys220' : 'ends before the conventional EU Cys220')]);
-    expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 0, referenceDisulfideCount: 0 });
+    expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 0 });
     expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
   }
-});
-
-test.each([
-  ['IgG1', 'kappa', 107], ['IgG1', 'lambda', 105], ['IgG4', 'kappa', 107], ['IgG4', 'lambda', 105],
-] as const)('keeps the %s / %s template bond schematic while retaining its reference coordinates', (subclass, light, site) => {
-  const source = defaultIgG.replace('CL(7:2)', `CL(7:2)[NOTE:@MultiAb:lightType=${light}]`);
-  const { molecule } = reviewFcSubclass(parseAbml(source).molecule, 0, subclass);
-  const layout = layoutAbml(molecule);
-  const cl = layout.nodes.find(node => node.key === 'c1d1')!;
-  const svg = renderAbmlSvg(molecule, { layout });
-  const line = referenceFabLine(svg, subclass === 'IgG4' ? 'c0d1' : 'c0d2', 'c1d1');
-  expect(svg).not.toMatch(/Cys\d+/);
-  expect(line?.[3]).toBe(cl.y + cl.height / 2);
-  expect(layout.edges.find(({ to, reference }) => to === cl.key && typeof reference === 'string')?.lightSite?.position).toBe(site);
 });
 
 test.each([1, 2, 3])('draws %i separate tracks with spacing around the domain centers', count => {
@@ -84,9 +53,9 @@ test.each([1, 2, 3])('draws %i separate tracks with spacing around the domain ce
   expect((heights[0]! + heights.at(-1)!) / 2).toBe(layout.nodes[0]!.y + layout.nodes[0]!.height / 2);
 });
 
-test('ships 48 distinct construction strings', () => {
-  expect(ABML_LIBRARY).toHaveLength(48);
-  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(48);
+test('ships 42 distinct construction strings', () => {
+  expect(ABML_LIBRARY).toHaveLength(42);
+  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(42);
 });
 
 test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', ({ abml, title }) => {
@@ -110,7 +79,7 @@ test('merges consecutive linkers into one solid curve through moved linkers and 
     const linker = svg.match(/<path data-linker="c0d0:c0d3" data-chain="0"[^>]+>/)?.[0];
     expect(linker).toContain('stroke-width="5.7"');
     expect(linker).not.toContain('stroke-dasharray');
-    expect(svg).toMatch(/<path [^>]*stroke-dasharray="1 5" data-interaction="c0d0:c0d3"><title>Domain interaction<\/title>/);
+    expect(svg).not.toMatch(/data-interaction|stroke-dasharray="1 5"/);
     expect(svg.match(/<title>Chain backbone<\/title>/g)).toHaveLength(1);
     expect(svg).toMatch(/<line [^>]+data-chain="0"><title>Chain backbone<\/title>/);
     expect(svg).toMatch(/data-node="c0d1" data-chain="0"><title>[^<]+<\/title>\s*<rect[^>]*fill="transparent"/);
@@ -145,7 +114,7 @@ test('uses a solid curve for a standalone linker, its icon, and its legend entry
     expect(glyph).toMatch(/d="M[^C]+C[^"]+" fill="none"/);
     expect(glyph).not.toContain('stroke-dasharray');
   }
-  expect(legend).toMatch(/stroke-dasharray="2 4"[^>]*\/><text[^>]*>Stretched domain pairing<\/text>/);
+  expect(legend).not.toMatch(/Stretched domain pairing|Template disulfide|Proposed disulfide|Conjugation site/);
 });
 
 test('keeps the accessible SVG name and domain hover details in interactive mode', () => {
@@ -174,13 +143,12 @@ test.each(['light', 'dark'] as const)('separates specificity, variable type and 
   expect(colors.slice(0, 7)).not.toContain(colors[7]);
 });
 
-test('renders an Fc dimer scaffold and bounds long annotations and ADC text', () => {
+test('renders an Fc dimer scaffold and bounds long annotations', () => {
   const { molecule } = parseAbml(`VH-CH1-H-CH2-CH3|VL-CL|VH-CH1-H-CH2-CH3|VL-CL[NOTE:${'中A'.repeat(100)}]|[ADC]`);
   const layout = layoutAbml(molecule);
   expect(layout.scaffold).toBe('fc-dimer');
   expect(checkDiagramGeometry(layout)).toEqual([]);
   expect(layout.labels[0]?.lines.length).toBeGreaterThan(6);
-  expect(renderAbmlSvg(parseAbml('VHH|[ADC]').molecule, { comments: false })).toContain('width="240"');
 });
 
 test('escapes user title, comments and metadata as text', () => {
@@ -250,7 +218,7 @@ test('split fragments share one interaction and public labels hide preset metada
     { from: 'c1d0', to: 'c0d2', kind: 'interaction', disulfides: 1 },
   ]);
   const svg = renderAbmlSvg(molecule, { layout });
-  expect(svg).toContain('YTE / LALAPG');
+  expect(svg).not.toContain('YTE / LALAPG');
   expect(svg).not.toContain('@MultiAb:');
 });
 
@@ -261,4 +229,44 @@ test('puts the hinge preset in the annotation panel without extending the glyph'
   expect(svg.match(/<g data-node="c0d1">[\s\S]*?<\/g>/)?.[0]).not.toContain('>S228P</text>');
   expect(svg).toContain('>NOTE: S228P</text>');
   expect(checkDiagramGeometry(layoutAbml(molecule))).toEqual([]);
+});
+
+
+test.each([['VH', 'VL', 28], ['VHH', 'VHH', 28], ['CH2', 'VH', 42]] as const)(
+  'compacts %s–L–%s independently of LENGTH, with clearance for glycans', (first, last, gap) => {
+    for (const length of [1, 99]) {
+      const layout = layoutAbml(parseAbml(`${first}-L[LENGTH:${length}]-${last}`).molecule, false);
+      const [start, linker, end] = layout.nodes;
+      expect(linker).toMatchObject({ width: 18, height: 12 });
+      expect(end!.y - (start!.y + start!.height)).toBe(gap);
+      expect(checkDiagramGeometry(layout)).toEqual([]);
+    }
+  },
+);
+
+test('changes neither layout nor comment-free SVG when AbML sequences and notes change', () => {
+  const topology = 'CH1(1:3)-H(2)|CL(3:1)|CH2*(4)';
+  const altered = 'CH1(1:3)[NOTE:@MultiAb:junction=example]-H(2)[NOTE:@MultiAb:subclass=IgG1]|CL(3:1)[NOTE:@MultiAb:referenceFab]|CH2*(4)[NOTE:YTE; @MultiAb:flag]';
+  const sources = [topology, `${altered}\nASEQ(1)=AC; DSEQ(2)=GCT;`, `${altered}\nASEQ(1)=GG;`];
+  const molecules = sources.map(source => parseAbml(source).molecule);
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 1, chainPosition: 1, chain: 'First', sequence: 'C' },
+    right: { domainId: 3, position: 1, chainPosition: 1, chain: 'Second', sequence: 'C' },
+    evidence: 'predicted', source: 'Fixture',
+  }] };
+  const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 4, domain_type: 'CH2', eu: {
+    scheme: 'EU', reference: 'Fixture', aseq_sha256: '0'.repeat(64), reference_sha256: '0'.repeat(64),
+    residues: [], substitutions: [], deletions: [], unnumbered: 0, presets: ['YTE'],
+  } }];
+  const render = { comments: false, annotations, domainAnnotations };
+  const baseline = renderAbmlSvg(molecules[0]!, render);
+  expect(baseline).toContain('>YTE</text>');
+  expect(baseline).toMatch(/data-disulfide="predicted"[^\n]+stroke-dasharray="6 3"/);
+  expect(renderAbmlSvg(molecules[1]!, { comments: false })).not.toMatch(/data-disulfide|>YTE<|upper-hinge/);
+  for (const molecule of molecules.slice(1)) {
+    expect(JSON.stringify(layoutAbml(molecule, false))).toBe(JSON.stringify(layoutAbml(molecules[0]!, false)));
+    expect(renderAbmlSvg(molecule, render)).toBe(baseline);
+  }
+  expect(renderAbmlSvg(molecules[1]!)).toContain('>NOTE: YTE</text>');
+  expect(renderAbmlSvg(molecules[1]!)).not.toContain('@MultiAb:');
 });

@@ -1,7 +1,6 @@
-import { REFERENCE_FAB_NOTE } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { getDomainLightType, getDomainSubclass } from './chain-sequences.js';
-import { HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
+import { getDomainSubclass } from './chain-sequences.js';
+import { HEAVY_REFERENCES } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
 interface Site {
@@ -14,14 +13,6 @@ interface Fab {
   readonly hinge: Site | undefined;
   readonly cl: Site;
   readonly subclass: HumanSubclass;
-}
-
-export interface ReferenceDisulfide {
-  readonly heavy: number;
-  readonly other: number;
-  readonly count: number;
-  readonly fabSite?: 'Cys220' | 'Cys131';
-  readonly lightSite?: { readonly position: number; readonly length: number };
 }
 
 function conventionalFabs(molecule: AbmlMolecule): Fab[] {
@@ -68,37 +59,6 @@ function declaredWith(molecule: AbmlMolecule, id: number): Set<number> {
   return peers;
 }
 
-/** Template-only projections. They are not imported, measured or user-authored bonds. */
-export function referenceDisulfides(molecule: AbmlMolecule): ReferenceDisulfide[] {
-  const supplied = new Set(molecule.sequences.map(({ id }) => id));
-  const fabs = conventionalFabs(molecule).filter(({ ch1, cl }) =>
-    ch1.domain.commentGroups.some(group => group.some(({ key, value }) => key === 'NOTE' && value.trim() === REFERENCE_FAB_NOTE)) &&
-    !supplied.has(ch1.domain.id) && !supplied.has(cl.domain.id));
-  const result: ReferenceDisulfide[] = [];
-  for (const { ch1, hinge, cl, subclass } of fabs) {
-    const heavy = subclass === 'IgG4' ? ch1 : hinge;
-    if (!heavy || supplied.has(heavy.domain.id) || getDomainSubclass(heavy.domain) !== subclass) continue;
-    if (declaredWith(molecule, cl.domain.id).size) continue;
-    const light = getDomainLightType(cl.domain);
-    const sequence = light ? LIGHT_REFERENCES[light].sequence : '';
-    const length = sequence.length;
-    const position = light === 'lambda' ? length - 1 : length;
-    result.push({ heavy: heavy.domain.id, other: cl.domain.id, count: 1,
-      fabSite: subclass === 'IgG4' ? 'Cys131' : 'Cys220',
-      ...(sequence[position - 1] === 'C' ? { lightSite: { position, length } } : {}) });
-  }
-  for (const [index, first] of fabs.entries()) for (const second of fabs.slice(index + 1)) {
-    const a = first.hinge;
-    const b = second.hinge;
-    if (!a || !b || a.chain === b.chain || supplied.has(a.domain.id) || supplied.has(b.domain.id) ||
-      getDomainSubclass(a.domain) !== first.subclass || getDomainSubclass(b.domain) !== second.subclass ||
-      (first.subclass === 'IgG4') !== (second.subclass === 'IgG4') ||
-      !a.domain.partners.includes(b.domain.id) || !b.domain.partners.includes(a.domain.id)) continue;
-    if (!declaredWith(molecule, a.domain.id).has(b.domain.id)) result.push({ heavy: a.domain.id, other: b.domain.id, count: 2 });
-  }
-  return result;
-}
-
 /** Report the canonical heavy site only on sequence-supported, terminal IgG1 Fab boundaries. */
 export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): string[] {
   const domains = molecule.chains[chain]?.domains;
@@ -107,7 +67,7 @@ export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): st
     if (ch1.chain !== chain || subclass === 'IgG4' || domains.at(-1)?.id !== (hinge ?? ch1).domain.id) return [];
     const ref = HEAVY_REFERENCES[subclass];
     const ch1Records = molecule.sequences.filter(({ id }) => id === ch1.domain.id);
-    const template = ch1.domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value.trim() === REFERENCE_FAB_NOTE);
+    const template = ch1.domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value.trim() === '@MultiAb:referenceFab');
     const exactCh1 = ch1Records.length === 1 && ch1Records[0]?.kind === 'ASEQ' && ch1Records[0].value.toUpperCase() === ref.CH1.sequence;
     if (!exactCh1 && !(template && ch1Records.length === 0 && !ch1.domain.commentGroups.flat().some(({ key }) => key === 'LENGTH'))) return [];
     const paired = declaredWith(molecule, cl.domain.id);

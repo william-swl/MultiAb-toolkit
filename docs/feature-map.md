@@ -12,9 +12,9 @@
 
 ## 确定性渲染与工作台
 
-- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。物理 Linker 用实线曲线绘制，拉开的域配对用点线绘制。
+- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。物理 Linker 用紧凑的实线曲线绘制。普通域配对保留排版和汇总语义。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
-- 什么结果算通过：48 个库构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役域的 AbML 或项目 SVG 时，诊断指出域名并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，保存重开保留候选键状态。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。糖链计入 CH2 下方净空与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查完整粘贴 IgG AbML 后切换 IgG1/IgG4 及撤销时的实际键线端点。通用 IgG 未选亚型时只显示域配对；模板键标为 `S–S ref.`，与声明键分开汇总。
+- 什么结果算通过：42 个库构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 或项目 SVG 时，诊断指出退役项并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。糖链计入 CH2 下方净空与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查通用 IgG 切换亚型及撤销时均无模板键线。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。
 
 ## AbML 文本往返与诊断
 
@@ -22,13 +22,13 @@
 - 入口：`packages/core/src/index.ts`
 - 怎么运行：`npm test -- packages/core/src/abml.test.ts`。
 - 验证命令：`test`
-- 什么结果算通过：拆分域编号、多值二硫键、注释正文和序列字段在往返期间保留；重新编号同步更新伙伴与序列引用；错误诊断定位到原文，并在后续域恢复解析。
+- 什么结果算通过：拆分域编号、多值二硫键、注释正文和序列字段在往返期间保留；重新编号同步更新伙伴与序列引用；错误诊断定位到原文，并在后续域恢复解析。`[ADC]` 和 `^` 在严格与兼容模式下均返回退役错误。
 - 证据：命令输出和 `.engine/evidence/test.json`。
 
 ## 批量预览及导出
 
 - 入口：工作台 **Batch**、`packages/core/src/abml-batch.ts`、`bin/multiab.mjs`。Web Worker 导入 CSV、TSV 或 XLSX 并渲染。Web 直接下载矢量 PDF，CLI 用 Chromium 生成报告。
-- 验证命令：`test`、`engineering-review`。`node scripts/verify-batch-browser.mjs` 在混合批次中检查含退役域的失败行保留原始 AbML，并验证有效行的 CSV、图片 ZIP 和 PDF 仍可导出。脚本检查工程提示，并解压 PDF 内容流核对 IgG1 上铰链和 IgG4 CH1 到 CL 的矢量端点。浏览器、CLI、PDF 和千行压测详见[阶段 4](stage-4-acceptance.md)。
+- 验证命令：`test`、`engineering-review`。`node scripts/verify-batch-browser.mjs` 在混合批次中检查含退役域的失败行保留原始 AbML，并验证有效行的 CSV、图片 ZIP 和 PDF 仍可导出。脚本检查工程提示，并解压 PDF 内容流核对声明键的矢量端点及旧模板备注不投射键线。浏览器、CLI、PDF 和千行压测详见[阶段 4](stage-4-acceptance.md)。
 
 ## Editor 的抗体 Gallery 和序列导入
 

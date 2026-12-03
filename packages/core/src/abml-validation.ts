@@ -8,7 +8,7 @@ const integer = (value: number, min: number) => Number.isSafeInteger(value) && v
 
 const modTerms = new Set([
   'ENHANCEFCRN', 'ENHANCEADCC', 'STRANDEXCHANGE', 'DISULPHIDE', 'DISULFIDE',
-  'REMDISULPHIDE', 'REMDISULFIDE', 'PI', 'CONJUGATION', 'HEXAMER', 'NOFCGR',
+  'REMDISULPHIDE', 'REMDISULFIDE', 'PI', 'HEXAMER', 'NOFCGR',
   'NOPROTEINA', 'NOOX', 'NOADCC', 'NOCDC', 'NOADCP', 'NOADCCCDC', 'NOGLYCOS',
   'NOADE', 'NOAGG', 'NOPROT', 'REMCYS', 'STABILIZATION', 'AFFINITY', 'OTHER',
 ]);
@@ -21,7 +21,6 @@ export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
   const report = (code: string, message: string, span: AbmlSpan) => {
     diagnostics.push({ code, message, span, severity: 'error' });
   };
-  if (molecule.adc && !molecule.chains.length) report('invalid-adc', '[ADC] must follow a nonempty molecule', { start: 0, end: 0 });
   for (const entry of molecule.chains) {
     if (!entry.domains.length) report('empty-chain', 'A chain must contain a domain', entry.span);
     for (const domain of entry.domains) {

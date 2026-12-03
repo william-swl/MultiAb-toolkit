@@ -1,7 +1,6 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { crossMabDetails, designedDisulfides, disulfideKey } from './crossmab.js';
+import { diagramCrossMabArms } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
-import { referenceDisulfides } from './reference-disulfides.js';
 
 const variable = new Set(['VH', 'VL', 'VHH']);
 const complementary = new Map<string, string>([['VH', 'VL'], ['VL', 'VH']]);
@@ -31,11 +30,7 @@ export interface AbmlSummary {
   readonly valency: number | null;
   readonly specificityValency: Readonly<Record<string, number>>;
   readonly disulfideCount: number;
-  /** Expected bonds in the selected template, not sample observations. */
-  readonly referenceDisulfideCount: number;
   readonly conflictingDisulfidePairs: number;
-  readonly payloadSites: number;
-  readonly nonspecificAdc: boolean;
   readonly modifiedDomains: readonly AbmlDomain[];
 }
 
@@ -140,7 +135,7 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     bindingSites.push({ domains: site, specificities, targets, inference: inferredLight ? 'common-light' : null });
   }
 
-  for (const { arm } of crossMabDetails(molecule, annotations)) {
+  for (const { arm } of diagramCrossMabArms(molecule, annotations)) {
     if (arm.bond !== 'annotated') continue;
     const ch1 = ids.get(arm.ch1);
     const cl = ids.get(arm.cl);
@@ -148,11 +143,6 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     const key = `${Math.min(ch1, cl)}:${Math.max(ch1, cl)}`;
     const declared = pairBonds.get(key);
     if (!declared || (declared.size === 1 && declared.has(0))) pairBonds.set(key, new Set([1]));
-  }
-  for (const { from, to } of designedDisulfides(molecule, annotations)) {
-    const a = ids.get(from);
-    const b = ids.get(to);
-    if (a !== undefined && b !== undefined) pairBonds.delete(disulfideKey(a, b));
   }
   let disulfideCount = 0;
   let conflictingDisulfidePairs = 0;
@@ -171,10 +161,7 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     valency: unresolvedVariableDomains.length === 0 ? bindingSites.length : null,
     specificityValency,
     disulfideCount,
-    referenceDisulfideCount: referenceDisulfides(molecule).reduce((total, { count }) => total + count, 0),
     conflictingDisulfidePairs,
-    payloadSites: groups.filter((parts) => parts.some(({ modifiers }) => modifiers.includes('^'))).length,
-    nonspecificAdc: molecule.adc,
     modifiedDomains: all.filter(({ modifiers, commentGroups }) => modifiers.length > 0 || commentGroups.flat().some(({ key }) => key === 'MOD')),
   };
 }

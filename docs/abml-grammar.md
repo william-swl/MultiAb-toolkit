@@ -5,13 +5,13 @@
 [AbML V1.3 格式说明](http://www.bioinf.org.uk/abs/abml/specification/AbMLFormatDescription_V1.3.pdf)
 
 ```ebnf
-molecule        = chain, { "|", chain }, [ "|", "[ADC]" ], { sequence } ;
+molecule        = chain, { "|", chain }, { sequence } ;
 chain           = domain, { "-", domain } ;
 domain          = domain-type, qualifiers, [ reference, [ disulfides ] ], { comment-group } ;
 domain-type     = "VL" | "CL" | "VH" | "VHH" | "CH1" | "H" | "CH2" | "CH3"
                 | "CH4" | "CHS" | "J" | "L" | "X" | "C" ;
 qualifiers      = { modification | split | specificity } ;
-modification    = "^" | ">" | "@" | "+" | "_" | "!" | "*" ;
+modification    = ">" | "@" | "+" | "_" | "!" | "*" ;
 split           = ( "'" | "’" ), positive-int ;
 specificity     = ".", letter, { letter } ;
 reference       = "(", positive-int, [ ":", partner-list ], ")" ;
@@ -30,12 +30,12 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 
 ## 解析和序列化规则
 
-- `[ADC]` 是分子末尾的独立伪链。可在其后附加序列段。`^` 标记域上的特异偶联位点。
-- 修饰符、split 序号和特异性可按任意顺序读入。同一域最多有一个 split 序号和一组特异性。序列化顺序固定为域类型、修饰符（`^ > @ + _ ! *`）、`'n`、`.特异性`。`!` 只用于 `CH2`。
+- 分子级伪链 `[ADC]` 与域级修饰符 `^` 已退役。两种解析模式均对 `[ADC]` 返回 `retired-adc` 错误，对 `^` 返回 `retired-conjugation` 错误，并继续解析后续内容。
+- 修饰符、split 序号和特异性可按任意顺序读入。同一域最多有一个 split 序号和一组特异性。序列化顺序固定为域类型、修饰符（`> @ + _ ! *`）、`'n`、`.特异性`。`!` 只用于 `CH2`。
 - 可省略域编号。只有同一条链内、同类型、split 序号不同的拆分部分可共用显式编号。重新编号时，这些部分仍共享编号，伙伴和序列引用一起重映射。
 - 二硫键列表只能跟在带伙伴的引用之后。第 *i* 个值与第 *i* 个伙伴对应，列表长度必须相等。例如 `J(81:8,80){1,1}` 含两个伙伴和两个二硫键值。
 - `NOTE` 在同组注释里必须排在最后，其逗号保留为正文。括号组可重复，注释正文保留大小写和空白。`LENGTH` 的值为整数。`TYPE` 在 `X` 上接受 `ZIPPER`、`FUSION` 或 `OTHER`，在 `C` 上接受 `OPDM`、`SPDP`、`SMCC` 或 `OTHER`。
-- `MOD` 保留词以原规范 §14.2 为准。`NOFCGR` 按 FcγR 功能降低解释。`REMDISULPHIDE` 和 `REMDISULFIDE` 都是合法保留词。
+- `MOD` 保留词以原规范 §14.2 为准。`NOFCGR` 按 FcγR 功能降低解释。`REMDISULPHIDE` 和 `REMDISULFIDE` 都是合法保留词。`CONJUGATION` 已退役并返回 `unknown-mod-term` 警告。
 - 序列段位于构型末尾。`ASEQ(n)` 和 `DSEQ(n)` 分别关联域 `n` 的氨基酸与 DNA 文本。拆分域的 `ASEQ` 对应其各部分拼接后的完整域。
 - `VA`、`CA`、`VB`、`CB`、`VG`、`CG`、`VD`、`CD` 已退役。它们出现在域位置时，两种解析模式均返回 `unknown-domain`，并指出域名和源码位置。`[ANTI:CD3]`、注释正文和序列残基按原语法解析。
 - 兼容模式接受 `CH5` 域和 `CLASS` 注释并提示扩展语法。严格模式使用上表的抗体域词表。
@@ -48,4 +48,4 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 
 ## 规范示例的勘误
 
-V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测试夹具应使用 `VL'1(1)-L(2)-X(3)-L(4)-VL'2(1)-CL(5)`。同页的 `[ADC]` 示例将配对 `CL` 的第二个重链恒定域写成 `CH(11:9)`；按 V1.3 域表使用 `CH1(11:9)`。两处原文都应有独立的校验用例。
+V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测试夹具应使用 `VL'1(1)-L(2)-X(3)-L(4)-VL'2(1)-CL(5)`。同页的 `[ADC]` 示例将配对 `CL` 的第二个重链恒定域写成 `CH(11:9)`；按 V1.3 域表使用 `CH1(11:9)`。该示例的 `[ADC]` 在解析时返回 `retired-adc`。

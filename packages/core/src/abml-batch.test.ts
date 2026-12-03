@@ -51,6 +51,15 @@ describe('batch import and reports', () => {
     expect(report.match(/<div class="diagram">/g)).toHaveLength(1);
   });
 
+  it('rejects rows with retired ADC syntax', () => {
+    const result = rows('ID,AbML\nMolecule,VHH|[ADC]\nDomain,VHH^\nCrosslink,C[TYPE:SMCC]');
+    expect(result.map(({ status }) => status)).toEqual(['error', 'error', 'pass']);
+    expect(result[0]).toMatchObject({ messages: ['retired-adc: [ADC] is no longer supported'] });
+    expect(result[1]).toMatchObject({ messages: ['retired-conjugation: Conjugation site modifier (^) is no longer supported'] });
+    expect(result.slice(0, 2).map(({ svg }) => svg)).toEqual([undefined, undefined]);
+    expect(result[2]?.svg).toContain('<svg');
+  });
+
   it('keeps informational diagnostics without promoting them to warnings', () => {
     const result = rows('ID,AbML\nInfo,CH5[CLASS:IgG]\nWarning,CH5[MOD:test]\nError,CH5(1:2)');
     expect(result.map(({ status }) => status)).toEqual(['pass', 'warning', 'error']);
@@ -72,7 +81,7 @@ describe('batch import and reports', () => {
   });
 
   it('exports additional summary values and leaves the failed-row fields empty', () => {
-    const result = rows('ID,AbML\nOne,"VHH.a(1)[ANTI:<target>,MOD:test]|[ADC]"\nTwo,BROKEN\n');
+    const result = rows('ID,AbML\nOne,"VHH.a(1)[ANTI:<target>,MOD:test]"\nTwo,BROKEN\n');
     expect(result[0]?.status).toBe('warning');
     const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
     const value = (name: string, index = 0) => data[index]?.[headers.indexOf(name)];
@@ -81,8 +90,10 @@ describe('batch import and reports', () => {
     expect(value('Specificity valency')).toBe('a=1');
     expect(value('Binding targets')).toBe('<target>');
     expect(value('Modified domain parts')).toBe('1');
-    expect(value('Nonspecific ADC')).toBe('Yes');
-    expect(value('Nonspecific ADC', 1)).toBe('');
-    expect(batchReportHtml(result)).toContain('Binding targets &lt;target&gt;');
+    expect(value('Modified domain parts', 1)).toBe('');
+    expect(headers.filter((name) => /Payload sites|ADC|Template reference disulfides/.test(name))).toEqual([]);
+    const report = batchReportHtml(result);
+    expect(report).toContain('Binding targets &lt;target&gt;');
+    expect(report).not.toMatch(/Payload sites|ADC|Template reference disulfides/);
   });
 });

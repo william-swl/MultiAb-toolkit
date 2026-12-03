@@ -560,7 +560,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([change['name'] for change in eu['deletions'] + eu['substitutions']], changes)
                 deleted = 'K447del' in changes
                 self.assertEqual('K447del' in eu['presets'], deleted)
-                self.assertEqual('CH3*(1)[NOTE:K447del; @MultiAb:flag]' in result['abml'], deleted)
+                self.assertEqual('CH3*(1)[MOD:OTHER, NOTE:K447del; @MultiAb:flag]' in result['abml'], deleted)
 
     def test_ch3_tail_without_numbered_eu_445_does_not_report_deletion(self) -> None:
         profile = 'P01857_CH3'

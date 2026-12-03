@@ -134,7 +134,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.querySelector('.inspector [role=tab][aria-selected=true]').textContent"), 'Modification');
   assert.equal(await evaluate("document.querySelector('.source-panel .chain-list').children.length"), 4);
   await button('Legend');
-  assert.match(await evaluate("document.querySelector('.diagram-legend:not([hidden])').textContent"), /Proposed disulfide/);
+  const legend = await evaluate("document.querySelector('.diagram-legend:not([hidden])').textContent");
+  assert.match(legend, /Disulfide/);
+  assert.doesNotMatch(legend, /(?:Template|Proposed) disulfide|Stretched domain pairing|Conjugation site/);
   await button('Modification');
   const disulfideGroup = `${mutationGroups}[data-category=disulfide]`;
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Select a domain to edit its disulfide/);
@@ -238,16 +240,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const subclassField = `document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})`;
   const subclassLocked = () => evaluate(`${subclassField}.disabled`);
   const chooseSubclass = value => choose('Fc preset subclass', value);
-  const fabEndpoint = (expectedHeavy) => evaluate(`(() => {
-    const line = document.querySelector('.diagram [data-reference-fab] line[data-bond-line]');
-    const heavy = document.querySelector('.diagram [data-node="' + ${JSON.stringify(expectedHeavy)} + '"] [data-glyph]').getBBox();
-    const light = document.querySelector('.diagram [data-node="c1d1"] [data-glyph]').getBBox();
-    const inside = (x, y, box) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
-    return !!line && inside(line.x1.baseVal.value, line.y1.baseVal.value, heavy)
-      && inside(line.x2.baseVal.value, line.y2.baseVal.value, light);
-  })()`);
+  const renderedBondLines = () => evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')]
+    .map(line => line.outerHTML)`);
   assert.equal(await disabled('YTE'), true);
-  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-reference-fab] line[data-bond-line]').length"), 0);
+  assert.deepEqual(await renderedBondLines(), []);
   assert.equal(await selection(), null);
   assert.equal(await subclassLocked(), true);
   assert.match(await evaluate(`document.getElementById(${subclassField}.getAttribute('aria-describedby')).textContent`), /input source determines/);
@@ -266,12 +262,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await subclassLocked(), false);
   assert.equal(await paste(' ', false), false);
   assert.equal(await subclassLocked(), false);
+  const genericBonds = await renderedBondLines();
   await chooseSubclass('IgG1');
-  await until(() => fabEndpoint('c0d2'), 'IgG1 reference bond visibly attached to the hinge');
+  await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'IgG1 subclass applied');
+  assert.deepEqual(await renderedBondLines(), genericBonds);
   await chooseSubclass('IgG4');
-  await until(() => fabEndpoint('c0d1'), 'IgG4 reference bond visibly attached to CH1');
+  await until(() => evaluate(`${subclassField}.value === 'IgG4'`), 'IgG4 subclass applied');
+  assert.deepEqual(await renderedBondLines(), genericBonds);
   await button('Undo');
-  await until(() => fabEndpoint('c0d2'), 'Undo restores the IgG1 reference bond endpoint');
+  await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'Undo restores the IgG1 subclass');
+  assert.deepEqual(await renderedBondLines(), genericBonds);
   await insert(source, original);
   // Real ASEQ is not a mutable reference; manual comments never belong to a managed preset.
   const conflictFixture = original.replace('H(3:10)', 'H(3:10)[NOTE:Manual hinge note]') + '\nASEQ(4)=ACDE;';
@@ -537,7 +537,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const snapshot = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))");
   // A compact curated CrossMab: CH1 is on the VL chain, CL on the VH chain.
   const curated = 'VH(1)-CL(2:7)-H(3)-CH2(4)-CH3(5)|VL(6)-CH1(7:2)[LENGTH:3][NOTE:retain me]\nASEQ(1)=GG;\nASEQ(2)=AC;\nASEQ(3)=CD;\nASEQ(4)=EF;\nASEQ(5)=GH;\nASEQ(6)=VV;\nASEQ(7)=ADC;';
-  const arm = { ch1:7, cl:2, hinge:3, longName:'Long arm', shortName:'Short arm', upper:'C', ch1Sequence:'ADC', clSequence:'AC', hingeSequence:'CD', eu:220, source:'Reviewed test record', bond:'annotated' };
+  const arm = { ch1:7, cl:2, hinge:3, longName:'Long arm', shortName:'Short arm', upper:'C', ch1Sequence:'ADC', clSequence:'AC', hingeSequence:'CD', eu:220, source:'Reviewed test record', bond:'annotated', endpoints:{ch1:3, cl:2} };
   const dropSvg = (markup, filename) => evaluate(`(() => {
     const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(markup)}], ${JSON.stringify(filename)}, {type:'image/svg+xml'}));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', {bubbles:true,dataTransfer:transfer}));
@@ -562,16 +562,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const view = await evaluate("document.querySelector('[aria-label=\"Chain 2\"] header').textContent");
     assert.ok(view.includes(`${chainLength} aa`), view);
     const geometry = await evaluate("document.querySelector('[aria-label=\"Fab transfer details\"]').textContent");
-    assert.ok(geometry.includes(`Short arm Cys${chainLength} ↔ Long arm Cys4 · ${bondStatus} bond · Reviewed test record (source notation: EU Cys220)`), geometry);
+    assert.ok(geometry.includes(`Short arm Cys${chainLength} ↔ Long arm Cys4 · ${bondStatus} · Reviewed test record (source notation: EU Cys220)`), geometry);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-residue-change')?.textContent"), 'S');
     assert.match(await residueTooltip('[aria-label="Chain 2"] .cs-residue-change'), label);
   };
   await button('Apply junction edit');
-  await assertJunction('SDC', 5, /Junction editA → S/, 'proposed');
+  await assertJunction('SDC', 5, /Junction editA → S/, 'bond evidence unknown');
   const subState = await snapshot();
   await evaluate("(() => { const field = document.querySelector('.cs-junction select'); field.value = 'insert'; field.dispatchEvent(new Event('change', {bubbles:true})); })()");
   await button('Apply junction edit');
-  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'proposed');
+  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'bond evidence unknown');
   const insertedState = await snapshot();
   await button('Undo');
   assert.deepEqual(await snapshot(), subState);
@@ -586,7 +586,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await text()) === insertedState.text, 'junction project reopened');
   assert.deepEqual((await snapshot()).annotations, insertedState.annotations);
   await button('CH17');
-  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'proposed');
+  await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'bond evidence unknown');
   await button('Reset junction edit');
   assert.match(await text(), /ASEQ\(7\)=ADC;/);
   assert.doesNotMatch(await text(), /@MultiAb:junction/);
@@ -643,7 +643,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Modification');
   const otherDomain = `${disulfideGroup} select`;
   assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c1d0', 'c1d1']);
-  assert.doesNotMatch(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Add S–S proposes a bond/);
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [stroke-dasharray=\"1 5\"]').length"), 0);
   const chooseCl = () => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(otherDomain)});
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'c1d1');
@@ -652,7 +652,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await chooseCl();
   await button('Add S–S');
   assert.match(await text(), /CH1\(16:30\)\{1\}/);
-  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-disulfide=proposed]').length"), 1);
+  const solidDeclarations = () => evaluate("document.querySelectorAll('.diagram [data-disulfide=declared] [data-bond-line]:not([stroke-dasharray])').length");
+  assert.equal(await solidDeclarations(), 1);
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Declared in AbML/);
   await button('Remove S–S');
   assert.match(await text(), /CH1\(16:30\)/);
   assert.doesNotMatch(await text(), /\{\d+\}/);
@@ -729,11 +731,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await snapshot(), project);
 
   await button('Tidy');
-  assert.deepEqual((await snapshot()).annotations.designedDisulfides, [{ from: 2, to: 4, createdPair: false }]);
+  assert.match(await text(), /CH1\(2:4\)\{1\}/);
+  assert.equal(await solidDeclarations(), 1);
   await click(selector('Export SVG'));
   const savedProjectPath = join(directory, 'multiab.svg');
-  const savedProject = await until(() => readFile(savedProjectPath, 'utf8'), 'proposed bond SVG download');
-  assert.match(savedProject, /designedDisulfides/);
+  const savedProject = await until(() => readFile(savedProjectPath, 'utf8'), 'declared bond SVG download');
+  assert.match(savedProject, /data-disulfide="declared"/);
+  assert.doesNotMatch(savedProject, /designedDisulfides/);
   assert.equal(await evaluate(`new DOMParser().parseFromString(${JSON.stringify(savedProject)}, 'image/svg+xml')
     .documentElement.querySelector(':scope > title')?.textContent`), 'AbML domain schematic');
   await unlink(savedProjectPath);
@@ -743,12 +747,22 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     files.items.add(new File([${JSON.stringify(savedProject)}], 'disulfide.svg', { type: 'image/svg+xml' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
-  await until(() => evaluate("Boolean(document.querySelector('.diagram [data-disulfide=proposed]'))"), 'proposed bond SVG reopened');
+  await until(async () => (await solidDeclarations()) === 1, 'declared bond SVG reopened');
+  const savedAbml = await text();
+  const legacyBond = JSON.stringify({ format: 'MultiAb project', version: 1, abml: savedAbml,
+    annotations: { version: 1, arms: [], designedDisulfides: [{ from: 2, to: 4, createdPair: false }] } });
+  await button('Clear canvas');
+  await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${legacyBond}</metadata></svg>`, 'legacy-bond.svg');
+  await until(async () => (await solidDeclarations()) === 1, 'legacy candidate reopened as a declaration');
   const reopened = await snapshot();
+  assert.equal(reopened.text, savedAbml);
+  assert.equal(reopened.annotations?.designedDisulfides, undefined);
   const mixedProject = JSON.stringify({ format: 'MultiAb project', version: 1, abml: 'VH|VG-CG', annotations: { version: 1, arms: [] } });
-  for (const [name, content, domain] of [
-    ['legacy.abml', 'VA-CA|VB-CB', 'VA'],
-    ['mixed.svg', `<svg xmlns="http://www.w3.org/2000/svg"><metadata>${mixedProject}</metadata></svg>`, 'VG'],
+  for (const [name, content, diagnostic] of [
+    ['legacy.abml', 'VA-CA|VB-CB', 'Unsupported domain type: VA'],
+    ['legacy-adc.abml', 'VH|[ADC]', '[ADC] is no longer supported'],
+    ['legacy-conjugation.abml', 'VH^', 'Conjugation site modifier (^) is no longer supported'],
+    ['mixed.svg', `<svg xmlns="http://www.w3.org/2000/svg"><metadata>${mixedProject}</metadata></svg>`, 'Unsupported domain type: VG'],
   ]) {
     const draft = name === 'mixed.svg' ? `${reopened.text}-BROKEN` : reopened.text;
     if (draft !== reopened.text) await insert(source, draft);
@@ -758,7 +772,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       files.items.add(new File([${JSON.stringify(content)}], ${JSON.stringify(name)}));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
     })()`);
-    const message = `Could not load ${name}. Unsupported domain type: ${domain}`;
+    const message = `Could not load ${name}. ${diagnostic}`;
     await until(() => evaluate(`document.querySelector('[role=status]').textContent.includes(${JSON.stringify(message)})`), `${name} rejection`);
     assert.deepEqual(await snapshot(), { ...reopened, text: draft });
     if (draft !== reopened.text) await button('Undo');
@@ -778,8 +792,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   })()`);
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
-  await until(() => evaluate("document.querySelectorAll('.library-card').length === 48"), 'library thumbnails');
-  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 48);
+  await until(() => evaluate("document.querySelectorAll('.library-card').length === 42"), 'library thumbnails');
+  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 42);
   await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
   await until(async () => (await text()) === original, 'library loads the unassigned-subclass IgG template');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
@@ -1336,5 +1350,5 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.deepEqual((await snapshot()).provenance, { source: 'gallery', ...(isOnline ? { backendAnnotation: 'whole-chain' } : {}) });
   }
   console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and online/offline Gallery.');
-  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, proposed S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
+  console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, declared S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });
