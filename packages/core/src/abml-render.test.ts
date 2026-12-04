@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
@@ -51,6 +51,21 @@ test.each([1, 2, 3])('draws %i separate tracks with spacing around the domain ce
   const heights = lines.map(line => line[1]!).sort((a, b) => a - b);
   expect(heights.slice(1).map((height, i) => height - heights[i]!)).toEqual(Array(count - 1).fill(5));
   expect((heights[0]! + heights.at(-1)!) / 2).toBe(layout.nodes[0]!.y + layout.nodes[0]!.height / 2);
+});
+
+test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv as a %s detour', evidence => {
+  const { molecule } = parseAbml('VH(1:3)-L[LENGTH:15]-VL(3:1)');
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 44, chainPosition: 44, chain: 'First', sequence: 'C' },
+    right: { domainId: 3, position: 100, chainPosition: 232, chain: 'First', sequence: 'C' },
+    evidence, source: 'Fixture',
+  }] };
+  const svg = renderAbmlSvg(molecule, { annotations });
+  const bond = svg.match(/<g data-interaction="c0d0:c0d2"[^\n]+/)?.[0];
+  expect(bond).toContain(`data-disulfide="${evidence}"`);
+  expect(bond).toMatch(/<path data-bond-line="true" d="M[^L]+L[^L]+L/);
+  expect(bond?.includes('stroke-dasharray="6 3"')).toBe(evidence === 'predicted');
+  expect(svg).toContain('data-linker="c0d0:c0d2"');
 });
 
 test('ships 42 distinct construction strings', () => {
@@ -133,10 +148,10 @@ test('renders a stable compact light SVG and a distinct dark theme', () => {
 });
 
 test.each(['light', 'dark'] as const)('separates specificity, variable type and constants in %s diagrams', theme => {
-  const { molecule } = parseAbml('VH.a-VL.a-VH.b-VL.b-VH.c-VL.c-VHH.a-CH1-CL-CH2-CH3');
+  const { molecule } = parseAbml('VH.a-VL.a-VH.b-VL.b-VH.c-VL.c-VHH.a-CH1-CL-CH2-CH3-CH4-CH5-CHS');
   const svg = renderAbmlSvg(molecule, { theme });
   const colors = Array.from(svg.matchAll(/data-glyph="(?:variable|constant)"[^>]*?fill="(#[\da-f]+)"/g), match => match[1]);
-  expect(colors).toHaveLength(11);
+  expect(colors).toHaveLength(14);
   expect(new Set(colors.slice(0, 6)).size).toBe(6);
   expect(colors[6]).toBe(colors[0]);
   expect(new Set(colors.slice(7)).size).toBe(1);
@@ -159,28 +174,39 @@ test('escapes user title, comments and metadata as text', () => {
   expect(svg).toContain('&quot;&lt;title&gt;');
 });
 
-test.each([defaultIgG, 'CH2-CH3'])('leaves room for both complete CH2 glycan branches in %s', source => {
-  const { molecule } = parseAbml(source);
-  const layout = layoutAbml(molecule, false);
-  expect(checkDiagramGeometry(layout)).toEqual([]);
-  for (const node of layout.nodes.filter(({ domain }) => domain.type === 'CH2')) {
-    const glycan = diagramNodeBoxes(node)[1]!;
-    const next = layout.nodes.find(({ chain, index }) => chain === node.chain && index === node.index + 1)!;
-    expect(next.y - (glycan.y + glycan.height)).toBeGreaterThan(1);
-  }
-  const svg = renderAbmlSvg(molecule, { layout });
-  expect(svg.match(/data-glyph="glycan"/g)).toHaveLength(layout.nodes.filter(({ domain }) => domain.type === 'CH2').length);
-  expect(renderAbmlSvg(molecule, { layout, glycans: false })).not.toContain('data-glyph="glycan"');
-});
+test.each([[defaultIgG, 'CH2'], ['VH-CH1-CH2-CH3-CH4|VH-CH1-CH2-CH3-CH4', 'CH3']] as const)(
+  'mirrors both Fc N-glycans into the cavity in %s', (source, site) => {
+    const { molecule } = parseAbml(source);
+    const layout = layoutAbml(molecule, false);
+    expect(checkDiagramGeometry(layout)).toEqual([]);
+    const [left, right] = layout.nodes.filter(({ domain }) => domain.type === site);
+    const svg = renderAbmlSvg(molecule, { layout });
+    const marks = [...svg.matchAll(/<g data-glyph="glycan" transform="translate\(([^ ]+) ([^)]+)\) scale\(([^ ]+) [^)]+\)"><title>(CH[23]) N-glycan<\/title>/g)];
+    expect(marks).toHaveLength(2);
+    for (const [index, node] of [left!, right!].entries()) {
+      const [, x, y, sx, title] = marks[index]!;
+      expect(title).toBe(site);
+      expect(Number(x)).toBeGreaterThan(left!.x + left!.width);
+      expect(Number(x)).toBeLessThan(right!.x);
+      expect(Number(y)).toBe(node.y + node.height / 2);
+      expect(Math.sign(Number(sx))).toBe(index === 0 ? 1 : -1);
+    }
+    const leftGlycan = diagramNodeBoxes(left!)[1]!;
+    const rightGlycan = diagramNodeBoxes(right!)[1]!;
+    expect(leftGlycan.x + leftGlycan.width).toBeLessThan(rightGlycan.x);
+    expect(renderAbmlSvg(molecule, { layout, glycans: false })).not.toContain('data-glyph="glycan"');
+  },
+);
 
-test('includes the CH2 pendant in collision geometry without treating its own attachment as an overlap', () => {
+test('includes the horizontal glycan in collision geometry without treating its own attachment as an overlap', () => {
   const layout = layoutAbml(parseAbml('CH2-CH3').molecule);
   const [a, b] = layout.nodes;
-  expect(checkDiagramGeometry({ ...layout, nodes: [a!, { ...b!, y: a!.y + a!.height + 14 }] })).toEqual(['overlap:glycan:c0d0:c0d1']);
-  for (const source of ['CH2', 'CH2!-CH3']) {
+  expect(checkDiagramGeometry({ ...layout, width: layout.width + a!.width, nodes: [a!, { ...b!, x: a!.x + a!.width + 8, y: a!.y }] }))
+    .toEqual(['overlap:glycan:c0d0:c0d1']);
+  for (const source of ['CH2', 'CH2!-CH3', 'CH2!-CH3-CH4']) {
     const example = parseAbml(source).molecule;
     expect(checkDiagramGeometry(layoutAbml(example))).toEqual([]);
-    expect(renderAbmlSvg(example).includes('data-glyph="glycan"')).toBe(source === 'CH2');
+    expect(renderAbmlSvg(example).includes('data-glyph="glycan"')).toBe(source !== 'CH2!-CH3');
   }
 });
 
@@ -223,16 +249,28 @@ test('split fragments share one interaction and public labels hide preset metada
 });
 
 
-test('puts the hinge preset in the annotation panel without extending the glyph', () => {
-  const { molecule } = parseAbml('CH1-H*[MOD:STABILIZATION,NOTE:S228P; @MultiAb:flag]-CH2');
-  const svg = renderAbmlSvg(molecule);
-  expect(svg.match(/<g data-node="c0d1">[\s\S]*?<\/g>/)?.[0]).not.toContain('>S228P</text>');
-  expect(svg).toContain('>NOTE: S228P</text>');
+test('renders a confirmed S228P beside the hinge without extending its glyph', () => {
+  const { molecule } = parseAbml('CH1-H*(1)[MOD:STABILIZATION,NOTE:S228P; @MultiAb:flag]-CH2');
+  const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 1, domain_type: 'H', eu: {
+    scheme: 'EU', reference: 'Fixture', aseq_sha256: '0'.repeat(64), reference_sha256: '0'.repeat(64),
+    residues: [], substitutions: [], deletions: [], unnumbered: 0, presets: ['S228P'],
+  } }];
+  expect(renderAbmlSvg(molecule, { comments: false })).not.toContain('>S228P</text>');
+  const svg = renderAbmlSvg(molecule, { comments: false, domainAnnotations });
+  expect(svg.match(/<g data-node="c0d1">[\s\S]*?<\/g>/)?.[0]).toMatch(/<path data-glyph="H"[^>]+v16"[\s\S]*>S228P<\/text>/);
   expect(checkDiagramGeometry(layoutAbml(molecule))).toEqual([]);
 });
 
+test.each(['+_', '_+'])('faces both signs inward at the Fc interface (%s)', signs => {
+  const { molecule } = parseAbml(`CH2-CH3${signs[0]}|CH2-CH3${signs[1]}`);
+  const layout = layoutAbml(molecule);
+  const svg = renderAbmlSvg(molecule, { layout });
+  const [left, right] = layout.nodes.filter(({ domain }) => domain.type === 'CH3');
+  const badges = [...svg.matchAll(/<g data-glyph="charge"><title>[^<]+<\/title><circle cx="([^"]+)"/g)];
+  expect(badges.map(match => Number(match[1]))).toEqual([left!.x + left!.width - 6, right!.x + 6]);
+});
 
-test.each([['VH', 'VL', 28], ['VHH', 'VHH', 28], ['CH2', 'VH', 42]] as const)(
+test.each([['VH', 'VL', 28], ['VHH', 'VHH', 28], ['CH2', 'VH', 28]] as const)(
   'compacts %s–L–%s independently of LENGTH, with clearance for glycans', (first, last, gap) => {
     for (const length of [1, 99]) {
       const layout = layoutAbml(parseAbml(`${first}-L[LENGTH:${length}]-${last}`).molecule, false);
@@ -288,18 +326,57 @@ test('library Fab declares no undefined subclass bond; IgG4 selection installs o
   expect(summarizeAbml(reviewFcSubclass(igg4, 0, null).molecule).disulfideCount).toBe(0);
 });
 
-test('split library templates export masked placeholders and asymmetric templates include payloads', () => {
+test('switching a reference Fab to IgG1 REM draws the H–CL bond, and clearing restores the original SVG', () => {
+  const { molecule } = parseAbml(defaultIgG.replace('CH1(2:7)', 'CH1(2:7)[NOTE:@MultiAb:referenceFab]'));
+  const baseline = renderAbmlSvg(molecule, { comments: false });
+  expect(baseline).not.toContain('data-disulfide');
+  const rem = reviewFcSubclass(molecule, 0, 'IgG1 REM').molecule;
+  const layout = layoutAbml(rem, false);
+  const [hinge, light] = [3, 7].map(id => layout.nodes.find(node => node.domain.id === id)!);
+  const bond = renderAbmlSvg(rem, { layout, comments: false }).match(/<g data-interaction="c0d2:c1d1"[^\n]+/)?.[0];
+  expect(bond).toContain('data-disulfide="declared" data-bond-count="1"');
+  expect(bond).toContain(`x1="${hinge!.x + hinge!.width / 2}" y1="${hinge!.y + hinge!.height / 2}" x2="${light!.x + light!.width / 2}" y2="${light!.y + light!.height / 2}"`);
+  expect(renderAbmlSvg(reviewFcSubclass(rem, 0, null).molecule, { comments: false })).toBe(baseline);
+});
+
+test('split library templates export masked placeholders with the cut centered in CDR3', () => {
+  const { sequence, regions } = FRAMEWORK_REFERENCES.VHH;
+  const cdr3 = regions.find(region => region.name === 'CDR3')!;
   for (const entry of ABML_LIBRARY.filter(entry => entry.id.endsWith('-split-appendage'))) {
     const { molecule } = parseAbml(entry.abml);
     const chains = assembleChains(molecule);
     expect(exportChainsFasta(chains)).toContain('TEMPLATE');
     const split = chains[0]!.segments.filter(s => s.domain.split !== undefined);
     expect(split.map(s => s.origin)).toEqual(['framework', 'framework']);
-    expect(split.every(s => (s.length ?? 0) > 0)).toBe(true);
+    const cut = split[0]!.length!;
+    expect(cut).toBeGreaterThan(cdr3.start);
+    expect(cut).toBeLessThan(cdr3.end);
+    expect(split.map(s => s.sequence).join('')).toBe(sequence);
   }
-  for (const entry of ABML_LIBRARY.filter(entry => entry.id.endsWith('-asymmetric'))) {
-    const { molecule } = parseAbml(entry.abml);
-    expect(validateAbml(molecule)).toEqual([]);
-    expect(entry.abml).toContain('C[TYPE:SMCC]-X[TYPE:PAYLOAD]');
+});
+
+test('two-sided templates are polypeptides and asymmetric Fc templates have a complementary CH3 interface', () => {
+  for (const entry of ABML_LIBRARY) {
+    const domains = parseAbml(entry.abml).molecule.chains.flatMap(chain => chain.domains);
+    if (entry.id.endsWith('-asymmetric')) {
+      expect(domains[0]?.type).toBe('VHH');
+      expect(entry.abml.split('|')[0]).toMatch(/X\[TYPE:FUSION\]$/);
+      expect(domains.some(domain => domain.type === 'C')).toBe(false);
+    }
+    if (entry.group !== 'Fc' && entry.group !== 'IgG') continue;
+    expect(domains.filter(domain => domain.type === 'CH2').map(domain => domain.partners)).toEqual([[], []]);
+    for (const type of ['H', 'CH3'] as const) {
+      const pair = domains.filter(domain => domain.type === type);
+      expect(pair.map(domain => domain.partners)).toEqual([[pair[1]!.id], [pair[0]!.id]]);
+      if (type === 'CH3') expect(pair.map(domain => domain.modifiers)).toEqual(entry.id.endsWith('-base') ? [[], []] : [['>'], ['@']]);
+    }
   }
+});
+
+test('still reads a legacy directly paired CH2 dimer without diagnostics', () => {
+  const source = 'H(1:4){2}-CH2(2:5)-CH3(3:6)|H(4:1){2}-CH2(5:2)-CH3(6:3)';
+  const { molecule, diagnostics } = parseAbml(source, { strict: true });
+  expect(diagnostics).toEqual([]);
+  expect(validateAbml(molecule)).toEqual([]);
+  expect(serializeAbml(molecule)).toBe(source);
 });

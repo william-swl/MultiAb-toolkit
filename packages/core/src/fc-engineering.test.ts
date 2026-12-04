@@ -4,6 +4,7 @@ import { applyFcPreset, assembleChains, fcReferenceSubclass, findFcUnits, listDo
   renderAbmlSvg, serializeAbml, summarizeAbml, swapDomainFcMutation, validatedStructureAnnotations } from './index.js';
 import { aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
+import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import { FC_MUTATION_GROUPS } from './fc-engineering.js';
 import { fcPresetCategory } from './fc-sequence.js';
 import { MUTATION_CATEGORIES } from './mutation-categories.js';
@@ -154,25 +155,26 @@ test('keeps Fc groups, site coloring, and subclass restrictions in sync', () => 
       const result = planFcMutationAction(terminal, entry.id);
       const supported = entry.supportedSubclasses?.includes(subclass) ?? true;
       if (supported) expect(result.molecule, `${entry.id} on ${subclass}`).toBeDefined();
-      else expect(result.reason).toMatch(new RegExp(`${entry.supportedSubclasses?.[0]} only.*current: ${subclass}`));
+      else expect(result.reason).toContain(`${entry.supportedSubclasses?.join(' / ')} only (current: ${subclass})`);
     }
   }
 });
 
-type ImportedDomain = readonly [id: number, kind: 'H' | 'CH2' | 'CH3', subclass: HumanSubclass, changes: Readonly<Record<number, string>>];
+type ImportedDomain = readonly [id: number, kind: 'H' | 'CH2' | 'CH3', subclass: HumanSubclass, changes: Readonly<Record<number, string>>, presets?: readonly string[]];
 
 async function importedFixture(text: string, specs: readonly ImportedDomain[]) {
-  const references = specs.map(([id, kind, subclass, changes]) => {
+  const references = specs.map(([id, kind, subclass, changes, presets]) => {
     const frozen = HEAVY_REFERENCES[subclass][kind];
     const residues = Array.from(frozen.sequence, (reference, i) => {
       const eu = referenceEuPosition(subclass, kind, i)!;
       return { eu, reference, observed: changes[eu] ?? reference, domain_position: i + 1 };
     });
-    return { id, kind, frozen, residues, sequence: residues.map(site => site.observed).join('') };
+    return { id, kind, frozen, residues, presets, sequence: residues.map(site => site.observed).join('') };
   });
   const original = molecule(`${text}\n${references.map(({ id, sequence }) => `ASEQ(${id})=${sequence};`).join('')}`);
-  const records = await Promise.all(references.map(async ({ id, kind, frozen, residues, sequence }) => ({ domain_id: id, domain_type: kind, eu: {
+  const records = await Promise.all(references.map(async ({ id, kind, frozen, residues, sequence, presets }) => ({ domain_id: id, domain_type: kind, eu: {
     scheme: 'EU' as const, reference: frozen.accession.replace(/-1$/, ''), aseq_sha256: await aseqSha256(sequence),
+    ...(presets ? { presets } : {}),
     reference_sha256: await aseqSha256(frozen.sequence), unnumbered: 0, residues, deletions: [],
     substitutions: residues.filter(site => site.observed !== site.reference).map(site => ({ ...site, name: `${site.reference}${site.eu}${site.observed}` })),
   } })));
@@ -191,6 +193,75 @@ test.each(HUMAN_SUBCLASSES)('infers %s from bound, non-ambiguous EU numbering an
   const override = reviewFcSubclassBatch(original, [0], subclass === 'IgG4' ? 'IgG1' : 'IgG4', maps).molecule;
   expect(fcReferenceSubclass(override, [0], maps)).toBe(subclass === 'IgG4' ? 'IgG1' : 'IgG4');
   expect(planFcMutationAction(override, 'LS', undefined, maps).reason).toMatch(/Sequence EU reference is .*not IgG/);
+});
+
+test('managed AbML presets replace every direct rival but keep nonconflicting notes', () => {
+  const preset = (id: string) => ABML_PRESETS.find(item => item.id === id)!;
+  const ch2 = molecule('CH2').chains[0]!.domains[0]!;
+  const split = setAbmlPreset(setAbmlPreset(ch2, preset('LALA'), true), preset('P329G'), true);
+  expect(hasAbmlPreset(split, preset('LALA'))).toBe(true);
+  expect(hasAbmlPreset(split, preset('P329G'))).toBe(true);
+  const combined = setAbmlPreset(split, preset('LALAPG'), true);
+  expect(hasAbmlPreset(combined, preset('LALA'))).toBe(false);
+  expect(hasAbmlPreset(combined, preset('P329G'))).toBe(false);
+  expect(combined.modifiers).toEqual(['*']);
+  const ch3 = molecule('CH3').chains[0]!.domains[0]!;
+  const rf = setAbmlPreset(setAbmlPreset(ch3, preset('IHH-AAA-CH3'), true), preset('RF'), true);
+  expect(hasAbmlPreset(rf, preset('IHH-AAA-CH3'))).toBe(false);
+  expect(hasAbmlPreset(rf, preset('RF'))).toBe(true);
+});
+
+test('IgG4-PE coexists with S228P and P329G, but replaces FALA', () => {
+  const original = toggle(toggle(typed(pair, 'IgG4'), 'S228P'), 'P329G');
+  const fala = toggle(original, 'FALA');
+  const pe = toggle(fala, 'L235E');
+  expect(active(pe, 0, 0, 'S228P')?.local).toBe('S228P');
+  expect(active(pe, 0, 1, 'P329G')?.local).toBe('P329G');
+  expect(active(pe, 0, 1, 'L235E')?.local).toBe('L235E');
+  expect(active(pe, 0, 1, 'FALA')).toBeUndefined();
+  expect(serializeAbml(toggle(pe, 'L235E'))).toBe(serializeAbml(original));
+  expect(planFcMutationAction(typed(pair), 'L235E').reason).toMatch(/IgG4 only/);
+});
+
+test.each(HUMAN_SUBCLASSES)('applies, completes, swaps and reverts cFAE on %s', async subclass => {
+  const isIgG4 = subclass === 'IgG4';
+  const secondary = isIgG4 ? 'cFAE-R409K' : 'cFAE-K409R';
+  const reference = HEAVY_REFERENCES[subclass].CH3.sequence;
+  const original = typed(pair, subclass);
+  const applied = toggle(original, 'cFAE', 'none');
+  const address = { chain: 0, index: 2 };
+  expect(active(applied, 0, 2, 'cFAE')).toMatchObject({ local: 'cFAE-F405L', partner: secondary, canSwap: true });
+  const notes = pair.replace('CH3(3:6)', 'CH3*(3:6)[MOD:OTHER,NOTE:cFAE-F405L; @MultiAb:flag]')
+    .replace('CH3(6)', `CH3*(6)[MOD:OTHER,NOTE:${secondary}; @MultiAb:flag]`);
+  const { original: imported, maps, records } = await importedFixture(notes, [[3, 'CH3', subclass, { 405: 'L' }], [6, 'CH3', subclass, { 409: isIgG4 ? 'K' : 'R' }]]);
+  expect(assembleChains(applied).map(chain => chain.segments[2]?.sequence)).toEqual(imported.sequences.map(seq => seq.value));
+  const mutation = listDomainFcMutations(imported, address, maps).find(item => item.entry.id === 'cFAE')!;
+  expect(mutation).toMatchObject({ local: 'cFAE-F405L', partner: secondary, localState: 'imported', partnerState: 'imported' });
+  const swapped = swapDomainFcMutation(imported, address, mutation, maps);
+  expect(swapped.sequences.map(seq => seq.value)).toEqual(imported.sequences.toReversed().map(seq => seq.value));
+  const carried = await carryMaps(imported, swapped, records);
+  expect(carried.maps.get(3)?.presets).toEqual([secondary]);
+  expect(carried.maps.get(6)?.presets).toEqual(['cFAE-F405L']);
+  const revert = planFcMutationAction(imported, 'cFAE', undefined, maps);
+  expect(revert).toMatchObject({ state: 'all', imported: true });
+  expect(revert.molecule?.sequences.map(seq => seq.value)).toEqual([reference, reference]);
+  expect(serializeAbml(revert.molecule!)).not.toContain('cFAE');
+  const reopened = molecule(serializeAbml(applied));
+  const partial = removeDomainFcMutation(reopened, address, active(reopened, 0, 2, 'cFAE')!, 'single');
+  expect(active(partial, 0, 2, 'cFAE')).toMatchObject({ local: undefined, partner: secondary });
+  expect(serializeAbml(toggle(partial, 'cFAE', 'partial'))).toBe(serializeAbml(applied));
+  expect(serializeAbml(toggle(reopened, 'cFAE', 'all'))).toBe(serializeAbml(original));
+});
+
+test('cFAE role swaps use the destination subclass and detect duplicate complementary roles', () => {
+  const original = reviewFcSubclassBatch(typed(pair), [1], 'IgG4').molecule;
+  const address = { chain: 0, index: 2 };
+  const applied = planFcMutationAction(original, 'cFAE', address).molecule!;
+  const swapped = swapDomainFcMutation(applied, address, active(applied, 0, 2, 'cFAE')!);
+  expect(active(swapped, 0, 2, 'cFAE')).toMatchObject({ local: 'cFAE-K409R', partner: 'cFAE-F405L' });
+  const duplicate = applyFcPreset(swapped, 1, 2, 'cFAE-R409K', true);
+  expect(planFcMutationAction(duplicate, 'cFAE', address).reason).toMatch(/same role on both chains/);
+  expect(active(duplicate, 0, 2, 'cFAE')?.canSwap).toBe(false);
 });
 
 test('reverts imported S228P, clears preset metadata, and rejects stale maps and DSEQ', async () => {
@@ -285,6 +356,14 @@ const chargeDesigns = [
   { name: 'Charge pair (ART-Ig)', roles: ['ARTIG-pos', 'ARTIG-neg'], positive: { 356: 'K' }, negative: { 439: 'E' } },
 ] as const;
 
+test('does not treat symmetric K439E as an imported ART-Ig design', async () => {
+  const { original, maps } = await importedFixture(pair, [
+    [3, 'CH3', 'IgG1', { 439: 'E' }], [6, 'CH3', 'IgG1', { 439: 'E' }],
+  ]);
+  expect(listDomainFcMutations(original, { chain: 0, index: 2 }, maps)
+    .some(({ entry }) => entry.id === 'Charge pair (ART-Ig)')).toBe(false);
+});
+
 for (const { name, roles, positive, negative } of chargeDesigns) {
   test.each(HUMAN_SUBCLASSES)(`${name} edits, imports, swaps and reverts on %s`, async subclass => {
     const original = typed(pair, subclass);
@@ -301,7 +380,7 @@ for (const { name, roles, positive, negative } of chargeDesigns) {
     ] : [[[356, positiveReference, 'K', roles[0]]], [[439, 'K', 'E', roles[1]]]]);
     const notes = pair.replace('CH3(3:6)', `CH3+(3:6)[NOTE:${roles[0]}; @MultiAb:flag]`)
       .replace('CH3(6)', `CH3_(6)[NOTE:${roles[1]}; @MultiAb:flag]`);
-    const fixture = await importedFixture(notes, [[3, 'CH3', subclass, positive], [6, 'CH3', subclass, negative]]);
+    const fixture = await importedFixture(notes, [[3, 'CH3', subclass, positive, [roles[0]]], [6, 'CH3', subclass, negative, [roles[1]]]]);
     const { original: imported, maps, records } = fixture;
     expect(planFcMutationAction(imported, name, undefined, maps)).toMatchObject({ state: 'all', imported: true });
     if (roles[0] === 'DDKK-pos') {

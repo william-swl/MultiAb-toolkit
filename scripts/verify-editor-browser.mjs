@@ -52,24 +52,31 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`), true);
   const original = await text();
   assert.match(original, /CH3/);
-  const pendantClearance = (scope) => evaluate(`(() => {
+  const glycanCavity = (scope) => evaluate(`(() => {
     const glycans = [...document.querySelectorAll(${JSON.stringify(scope + ' [data-glyph=glycan]')})];
-    return glycans.map(glycan => {
-      const domain = glycan.parentElement.querySelector('[data-glyph=constant]').getBoundingClientRect();
-      const neighbor = glycan.parentElement.nextElementSibling.querySelector('[data-glyph=constant]').getBoundingClientRect();
+    if (glycans.length !== 2) return false;
+    const entries = glycans.map(glycan => ({
+      glycan,
+      domain: glycan.closest('[data-node]').querySelector('[data-glyph=constant]').getBoundingClientRect(),
+    })).sort((a, b) => a.domain.left - b.domain.left);
+    const [left, right] = entries;
+    const tips = entries.map(({ glycan, domain }) => {
       const matrix = glycan.getScreenCTM();
-      const outline = 0.6 * Math.hypot(matrix.b, matrix.d);
-      const ends = [...glycan.querySelectorAll('circle')];
-      return glycan.querySelector('rect').getBoundingClientRect().top > domain.bottom && ends.length === 2
-        && ends.every(end => end.getBoundingClientRect().bottom + outline < neighbor.top);
+      const outline = 0.6 * Math.hypot(matrix.a, matrix.c);
+      const ends = [...glycan.querySelectorAll('circle')].map(end => end.getBoundingClientRect());
+      if (ends.length !== 2 || !ends.every(end => end.left - outline > left.domain.right
+        && end.right + outline < right.domain.left
+        && end.top >= domain.top && end.bottom <= domain.bottom)) return null;
+      return { left: Math.min(...ends.map(end => end.left - outline)), right: Math.max(...ends.map(end => end.right + outline)) };
     });
+    return tips[0] !== null && tips[1] !== null && tips[0].right < tips[1].left;
   })()`);
-  assert.deepEqual(await pendantClearance('.diagram'), [true, true]);
+  assert.equal(await glycanCavity('.diagram'), true);
   const glycansToggle = '.canvas-toolbar button[aria-pressed][data-hint*="glycans"]';
   await click(glycansToggle);
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-glyph=glycan]').length"), 0);
   await click(glycansToggle);
-  assert.deepEqual(await pendantClearance('.diagram'), [true, true]);
+  assert.equal(await glycanCavity('.diagram'), true);
 
   await insert(source, 'VHH.a(1)');
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single domain canvas');
@@ -433,6 +440,17 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights('KIH-hole', 'kih', '', '');
   for (let i = 0; i < 4; i++) await button('Undo');
   assert.deepEqual(await state(), beforeAppliedEdits);
+  await button('CH35');
+  await click(preset('cFAE (DuoBody)', 'selected Fc unit'));
+  await assertPresetChains({ 'cFAE-F405L': [1], 'cFAE-K409R': [3] });
+  await assertHighlights('cFAE-F405L', 'kih', 'L', '');
+  await assertHighlights('cFAE-K409R', 'kih', '', 'R');
+  await button('CH35');
+  await editApplied('cFAE', 'Swap');
+  await assertPresetChains({ 'cFAE-F405L': [3], 'cFAE-K409R': [1] });
+  await button('Undo');
+  await button('Undo');
+  assert.deepEqual(await state(), beforeAppliedEdits);
   await button('Sequences');
   console.log('E02 passed. Applied mutations, single and pair actions, Undo/Redo, and sequence highlights.');
   const expectConfirmation = async (message, action) => {
@@ -714,7 +732,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     field.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await chooseCl();
-  await button('Add S–S');
+  await expectConfirmation('available cysteines', () => button('Add S–S'));
   assert.match(await text(), /CH1\(16:30\)\{1\}/);
   const solidDeclarations = () => evaluate("document.querySelectorAll('.diagram [data-disulfide=declared] [data-bond-line]:not([stroke-dasharray])').length");
   assert.equal(await solidDeclarations(), 1);
@@ -722,7 +740,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Remove S–S');
   assert.match(await text(), /CH1\(16:30\)/);
   assert.doesNotMatch(await text(), /\{\d+\}/);
-  await button('Add S–S');
+  await expectConfirmation('available cysteines', () => button('Add S–S'));
   await button('Fit');
   const fitZoom = await zoomLevel();
   const layoutPan = () => evaluate("document.querySelector('.viewport .diagram').style.transform");
@@ -920,7 +938,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("location.href === 'about:blank'"), 'print document');
   const { frameTree } = await request('Page.getFrameTree');
   await request('Page.setDocumentContent', { frameId: frameTree.frame.id, html: printMarkup });
-  assert.deepEqual(await pendantClearance('body > svg'), [true, true]);
+  assert.equal(await glycanCavity('body > svg'), true);
   const result = await request('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
   const pdf = Buffer.from(result.data, 'base64');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
@@ -997,9 +1015,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await until(() => evaluate(`document.querySelector(${JSON.stringify(selector('Fc preset subclass'))})?.value === '${subclass}'`), `${subclass} inferred without an AbML subclass note`);
     assert.equal(await subclassLocked(), true);
     assert.match(await entryText('S228P'), /IgG4 only/);
-    assert.match(await entryText('LALA'), /IgG1 only/);
-    assert.match(await entryText('LALAPG'), /IgG1 only/);
+    assert.match(await entryText('LALA'), /IgG1 \/ IgG1 REM only/);
+    assert.match(await entryText('LALAPG'), /IgG1 \/ IgG1 REM only/);
     assert.match(await entryText('FALA'), /IgG4 only/);
+    assert.match(await entryText('L235E (IgG4-PE)'), /IgG4 only/);
     if (subclass === 'IgG1') {
       assert.doesNotMatch(await entryText('S228P'), /current subclass is IgG1/);
       await assertDisabledPresetHint('S228P', undefined, 'IgG4 only · current subclass is IgG1');
@@ -1171,14 +1190,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       const label = entry.querySelector('b');
       const siblings = [...label.parentElement.children].filter(node => ${JSON.stringify(annotations)}.includes(node.textContent.trim()));
       const bounds = label.getBoundingClientRect();
+      const head = label.parentElement.getBoundingClientRect();
       return siblings.map(node => {
         const rect = node.getBoundingClientRect();
-        return [node.textContent.trim(), rect.left >= bounds.right - 1 && rect.top < bounds.bottom && rect.bottom > bounds.top];
+        const inline = rect.left >= bounds.right - 1 && rect.top < bounds.bottom && rect.bottom > bounds.top;
+        const wrappedBadge = node.classList.contains('fc-badge') && rect.top >= bounds.bottom && rect.left >= head.left - 1
+          && rect.right <= head.right + 1 && rect.bottom <= head.bottom + 1;
+        return [node.textContent.trim(), inline || wrappedBadge];
       });
     })()`);
     assert.deepEqual(row, annotations.map(annotation => [annotation, true]), `${name} inline annotations`);
   };
-  await assertInline('LALAPG', 'CH2', 'IgG1 only');
+  await assertInline('LALAPG', 'CH2', 'IgG1 / IgG1 REM only');
   await assertInline('S228P', 'H', 'IgG4 only');
   await assertInline('K447del', 'CH3');
   const assertMutationColors = async (appliedCategories) => {

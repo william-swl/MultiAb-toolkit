@@ -1,5 +1,6 @@
-import { insertAbmlDomains } from './abml-edit.js';
+import { declaredDisulfidesForDomain, insertAbmlDomains } from './abml-edit.js';
 import type { DomainAddress, DomainInsertionResult } from './abml-edit.js';
+import type { ResidueDisulfide } from './crossmab.js';
 import { observedLinkerChange, projectJunction } from './junction-annotations.js';
 import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
 import { constantImgtPosition, constantReferenceCoordinateSystem, referenceConstantNumbering } from './constant-numbering.js';
@@ -139,9 +140,11 @@ function displayReferenceNumbering(segment: ChainSequenceSegment, ref: SequenceR
   const boundaryShift = segment.domain.type === 'CH2' ? segment.sequence.length - ref.sequence.length : 0;
   const rows = boundaryShift === -1 ? referenceRows.slice(0, -1) : boundaryShift === 1
     ? [...referenceRows, referenceConstantNumbering('P01857-1', 'CH2').at(-1)!] : referenceRows;
-  const added = segment.changes.some(change => change.junction && change.from === '') ? 1 : 0;
+  const junction = segment.changes.find(change => change.junction);
+  const added = junction?.from === '' ? junction.to.length : 0;
+  const removed = junction?.to === '' ? junction.from.length : 0;
   const constantImgt = new Map<number, string>();
-  const residues = rows.flatMap((row, index) => {
+  const residues = rows.slice(removed).flatMap((row, index) => {
     const domainPosition = index + 1 + added;
     const observed = segment.sequence![domainPosition - 1];
     if (!observed) return [];
@@ -283,6 +286,62 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       length,
       isTemplate: numbered.some(s => s.origin !== 'aseq' || s.sequence?.includes('X')) };
   });
+}
+
+const conservedConstantSites: Partial<Record<AbmlDomain['type'], readonly number[]>> = {
+  CH1: [144, 200], CL: [134, 194], CH2: [261, 321], CH3: [367, 425], CH4: [], CH5: [],
+};
+
+function conservedCysteinePositions(segment: ChainSequenceSegment): number[] | undefined {
+  const { domain, variableNumbering, eu, constantImgt } = segment;
+  if (domain.type === 'VH' || domain.type === 'VL' || domain.type === 'VHH') {
+    const imgt = variableNumbering?.maps.find(map => map.scheme === 'IMGT');
+    const map = imgt ?? variableNumbering?.maps.find(entry => entry.scheme === 'Kabat');
+    const sites = imgt ? [23, 104] : domain.type === 'VL' ? [23, 88] : [22, 92];
+    return map?.residues.filter(site => !site.insertion && sites.includes(site.position)).map(site => site.domainPosition);
+  }
+  const sites = conservedConstantSites[domain.type];
+  if (!sites) return [];
+  if (constantImgt?.size) return [...constantImgt].filter(([, position]) => position === '23' || position === '104').map(([position]) => position);
+  return sites.length ? eu?.residues.filter(site => site.eu !== undefined && sites.includes(site.eu)).map(site => site.domainPosition) : undefined;
+}
+
+/** Check the available cysteines for the proposed total number of bonds between two domains. */
+export function disulfideEditWarnings(molecule: AbmlMolecule, chains: readonly ChainSequence[], first: DomainAddress, second: DomainAddress,
+  count: number, residueBonds: readonly ResidueDisulfide[] = []): string[] {
+  const left = chains[first.chain]?.segments[first.index];
+  const right = chains[second.chain]?.segments[second.index];
+  if (!left || !right) return [];
+  function hasCapacity(segment: ChainSequenceSegment, targetId: number | undefined): boolean {
+    const { domain, sequence } = segment;
+    if (!sequence) return false;
+    const conserved = conservedCysteinePositions(segment);
+    const reserved = new Set(conserved);
+    const annotated = new Map<number, number>();
+    if (domain.id !== undefined) {
+      for (const { left, right } of residueBonds) {
+        const endpoint = left.domainId === domain.id ? left : right.domainId === domain.id ? right : undefined;
+        if (!endpoint) continue;
+        const peer = endpoint === left ? right.domainId : left.domainId;
+        reserved.add(endpoint.position);
+        annotated.set(peer, (annotated.get(peer) ?? 0) + 1);
+      }
+    }
+    const declared = domain.id === undefined ? [] : [...declaredDisulfidesForDomain(molecule, domain.id)];
+    const otherBonds = declared.reduce((total, [id, bonds]) => id === targetId ? total
+      : total + Math.max(0, bonds - (annotated.get(id) ?? 0)), 0);
+    const available = Array.from(sequence).filter((residue, index) => residue === 'C' && !reserved.has(index + 1)).length;
+    return Math.max(0, available - (conserved === undefined ? 2 : 0) - otherBonds) >= count - (targetId === undefined ? 0 : annotated.get(targetId) ?? 0);
+  }
+  const warnings: string[] = [];
+  if (!hasCapacity(left, right.domain.id) || !hasCapacity(right, left.domain.id)) {
+    warnings.push('The current sequences do not show enough available cysteines on both domains.');
+  }
+  const types = [left.domain.type, right.domain.type];
+  if (types.every(type => type === 'CH2') || types.some(type => type === 'L' || type === 'C')) {
+    warnings.push(`Review the unusual ${types.join('–')} disulfide.`);
+  }
+  return warnings;
 }
 
 export interface ChainSequenceGroup {

@@ -27,11 +27,6 @@
         "def score_annotations(labels, chains, expected, predicted):": 4,
         "def sha256(path):": 1
       },
-      "apps/sequence_service/eu_numbering.py": {
-        "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 6,
-        "def fc_role(annotation):": 1,
-        "def map_eu(query, hit, references):": 3
-      },
       "apps/sequence_service/mock_acceptance.py": {
         "def create_fixture(directory):": 1,
         "def run(directory):": 1
@@ -44,12 +39,10 @@
         "def fab(heavy_name, light_name, shape):": 3,
         "def fab_arms(chains):": 1,
         "def fc_chain_names(pair):": 1,
-        "def gap_kind(sequence, left, right):": 3,
         "def gap_parts(sequence, left, right):": 3,
         "def has_short_fab_linker(sequence, hits):": 2,
         "def hinge_prefix_match(sequence):": 1,
         "def infer_common_light_pairs(chains, sequences):": 2,
-        "def infer_fc_pairs(chains):": 1,
         "def intrachain_variable_pairs(domains):": 1,
         "def junction_bounds(hits, short_fab_linker):": 2,
         "def link(left, right):": 2,
@@ -97,11 +90,6 @@
         "def score_annotations(labels, chains, expected, predicted):": 1,
         "def sha256(path):": 1
       },
-      "apps/sequence_service/eu_numbering.py": {
-        "def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):": 1,
-        "def fc_role(annotation):": 1,
-        "def map_eu(query, hit, references):": 1
-      },
       "apps/sequence_service/mock_acceptance.py": {
         "def create_fixture(directory):": 1,
         "def main():": 1,
@@ -113,13 +101,11 @@
         "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 1,
         "def fab_arms(chains):": 1,
         "def fc_chain_names(pair):": 1,
-        "def gap_kind(sequence, left, right):": 1,
         "def gap_parts(sequence, left, right):": 1,
         "def has_short_fab_linker(sequence, hits):": 1,
         "def high_confidence(self):": 1,
         "def hinge_prefix_match(sequence):": 1,
         "def infer_common_light_pairs(chains, sequences):": 1,
-        "def infer_fc_pairs(chains):": 1,
         "def intrachain_variable_pairs(domains):": 1,
         "def junction_bounds(hits, short_fab_linker):": 1,
         "def normalize_chain(molecule, name, text):": 1,

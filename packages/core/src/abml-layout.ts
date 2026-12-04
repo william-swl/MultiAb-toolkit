@@ -1,6 +1,6 @@
 import type { AbmlComment, AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { attachedGlycan, boxInside, boxesOverlap } from './abml-geometry.js';
-import type { DiagramBox } from './abml-geometry.js';
+import { attachedGlycan, boxInside, boxesOverlap, GLYCAN_REACH } from './abml-geometry.js';
+import type { DiagramBox, HorizontalDirection } from './abml-geometry.js';
 
 export type { DiagramBox } from './abml-geometry.js';
 export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'fusion' | 'other';
@@ -9,6 +9,8 @@ export interface DiagramNode extends DiagramBox {
   readonly chain: number;
   readonly index: number;
   readonly role: ChainRole;
+  readonly fcInward?: HorizontalDirection;
+  readonly glycanDirection?: HorizontalDirection;
   readonly domain: Omit<AbmlDomain, 'span' | 'commentGroups'>;
 }
 export function domainAnchor(node: DiagramBox, edge: 'start' | 'end' | 'upper-hinge'): readonly [number, number] {
@@ -106,7 +108,9 @@ function lanePositions(count: number, links: readonly Map<number, number>[]): nu
 }
 
 export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = true): DiagramLayout {
-  const chains = molecule.chains.map(({ domains }, i) => ({ domains, i, role: roleOf(domains) }));
+  const chains = molecule.chains.map(({ domains }, i) => ({ domains, i, role: roleOf(domains),
+    glycanDomain: domains.some(({ type }) => type === 'CH4') ? 'CH3' : 'CH2' } as const));
+  const hasGlycan = ({ type, modifiers }: DiagramNode['domain'], site: 'CH2' | 'CH3'): boolean => type === site && !modifiers.includes('!');
   const nodeIds = new Map<number, { key: string; chain: number }>();
   const keyOf = (chain: number, domain: number) => `c${chain}d${domain}`;
   for (const { domains, i } of chains) {
@@ -193,8 +197,14 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     }
   }
 
-  const rows = chains.flatMap(({ domains, i, role }) => domains.map(({ span: _span, commentGroups: _comments, ...domain }, j) => {
-    let cx = (slots[i] ?? i) * LANE;
+  const fcGlycanRows = new Set(fc.flatMap(({ domains, glycanDomain }, side) => domains.flatMap((domain, j) =>
+    hasGlycan(domain, glycanDomain) ? [fcRow + j - (fcIndices[side] ?? 0)] : [])));
+  // A lane next to a glycan needs more space than the nominal domain-only spacing.
+  const pitch = !useFc && chains.some(({ domains, glycanDomain }) => domains.some(domain => hasGlycan(domain, glycanDomain)))
+    ? LANE + Math.ceil(GLYCAN_REACH) : LANE;
+  const rows = chains.flatMap(({ domains, i, role, glycanDomain }) => domains.map(({ span: _span, commentGroups: _comments, ...domain }, j) => {
+    let cx = (slots[i] ?? i) * pitch;
+    let fcInward: HorizontalDirection | undefined;
     let row = j;
     const short = shortPositions.get(i);
     if (useFc && role === 'fc') {
@@ -202,24 +212,26 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       const offset = fcIndices[side] ?? 0;
       row = fcRow + j - offset;
       const arm = Math.min(54, Math.max(0, offset - j - 1) * 18);
-      cx = side === 0 ? -46 - arm : 46 + arm;
+      fcInward = side === 0 ? 1 : -1;
+      // Widen both chains at the glycosylated Fc row so the two inward branches fit.
+      cx = -fcInward * (46 + arm + (fcGlycanRows.has(row) ? Math.ceil(GLYCAN_REACH) : 0));
     } else if (short) {
       row = short.rows[j] ?? j;
       const arm = Math.min(54, Math.max(0, fcRow - row - 1) * 18);
       cx = (short.side === 0 ? -1 : 1) * (138 + arm + short.lane * LANE);
     }
     const [width, height] = dimensions(domain);
-    return { key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, width, height, row };
+    return { key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, width, height, row,
+      ...(fcInward ? { fcInward } : {}), ...(hasGlycan(domain, glycanDomain) ? { glycanDirection: fcInward ?? 1 } : {}) };
   }));
   const ordinaryRows = new Set(rows.filter(({ domain }) => domain.type !== 'L').map(({ row }) => row));
-  const glycanRows = new Set(rows.filter(hasDiagramGlycan).map(({ row }) => row));
   const centers = new Map<number, number>();
   let previous: { row: number; height: number; center: number } | undefined;
   for (const row of [...new Set(rows.map(node => node.row))].sort((a, b) => a - b)) {
     const height = ordinaryRows.has(row) ? 34 : 12;
     let center = 0;
     if (previous) {
-      const gap = glycanRows.has(previous.row) ? 22 : height === 12 || previous.height === 12 ? 8 : 14;
+      const gap = height === 12 || previous.height === 12 ? 8 : 14;
       center = previous.center + (previous.height + height) / 2 + gap + (row - previous.row - 1) * ROW;
     }
     centers.set(row, center);
@@ -251,12 +263,8 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   };
 }
 
-export function hasDiagramGlycan({ domain }: Pick<DiagramNode, 'domain'>): boolean {
-  return domain.type === 'CH2' && !domain.modifiers.includes('!');
-}
-
 export function diagramNodeBoxes(node: DiagramNode, glycans: boolean = true): readonly DiagramBox[] {
-  return glycans && hasDiagramGlycan(node) ? [node, attachedGlycan(node).bounds] : [node];
+  return glycans && node.glycanDirection !== undefined ? [node, attachedGlycan(node, node.glycanDirection).bounds] : [node];
 }
 
 export function checkDiagramGeometry(diagram: DiagramLayout): string[] {

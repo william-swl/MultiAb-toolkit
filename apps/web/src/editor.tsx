@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, hasAbmlPreset, assembleChains, changeFrLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, hasAbmlPreset, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure,
   autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isDomainModifierAllowed, isIsolatedAbmlSplit, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
@@ -465,7 +465,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function editDomainSequence(targets: readonly DomainAddress[], sequence: string): boolean {
     if (!canEdit) return false;
     try {
-      const { molecule, domainIds } = setDomainAseq(current.molecule, targets, sequence, euByDomain);
+      const { molecule, domainIds } = setDomainAseq(current.molecule, targets, sequence, euByDomain, bindings);
       const value = serializeAbml(molecule);
       const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
       if (issue) { setNotice(issue.message); return false; }
@@ -478,7 +478,16 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       }
       const remaining = domainAnnotations?.filter(annotation => !affected.has(annotation.domain_id));
       const previousBonds = annotations?.disulfides ?? [];
-      const nextStructure = validatedStructureAnnotations(molecule, annotations);
+      function refreshEndpoint(endpoint: (typeof previousBonds)[number]['left']): (typeof previousBonds)[number]['left'] {
+        const sequence = after.get(endpoint.domainId);
+        return changed.has(endpoint.domainId) && before.get(endpoint.domainId) === endpoint.sequence
+          && sequence?.length === endpoint.sequence.length && sequence[endpoint.position - 1] === 'C'
+          ? { ...endpoint, sequence } : endpoint;
+      }
+      const refreshed = annotations?.disulfides?.length ? { ...annotations, disulfides: previousBonds.map(bond => ({
+        ...bond, left: refreshEndpoint(bond.left), right: refreshEndpoint(bond.right),
+      })) } : annotations;
+      const nextStructure = validatedStructureAnnotations(molecule, refreshed);
       const droppedBonds = previousBonds.length - (nextStructure?.disulfides?.length ?? 0);
       let edited = molecule;
       if (droppedBonds > 0) {
@@ -604,6 +613,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       if (issue) throw Error(issue.message);
       commitText(value, true, false, valid ?? null, 'carry');
       setNotice('Junction updated.');
+      void autoNumberDomains(next, [{ chain, index }]);
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not update the junction.'); }
   }
 
@@ -626,15 +636,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     try {
       const count = enabled && hingeBond ? Number(bondCount || declaredBond || 2) : undefined;
       if (enabled && (!declaredBond || (count ?? 0) > declaredBond)) {
-        const chains = assembleChains(current.molecule, bindings);
-        const lacksCysteine = [active, bondTarget].some(({ chain, index, domain }) => {
-          const sequence = chains[chain]?.segments[index]?.sequence;
-          const reserved = new Set(residueBonds.flatMap(({ bond }) => [bond.left, bond.right])
-            .filter(site => site.domainId === domain.id).map(site => site.position));
-          const available = Array.from(sequence ?? '').filter((residue, i) => residue === 'C' && !reserved.has(i + 1)).length;
-          return available < (count ?? 1) - (declaredBond ?? 0);
-        });
-        if (lacksCysteine && !window.confirm('The current sequences do not show enough available cysteines on both domains. Declare this disulfide anyway?')) return;
+        const molecule = current.molecule;
+        const warnings = disulfideEditWarnings(molecule, assembleChains(molecule, bindings), active, bondTarget, count ?? 1,
+          residueBonds.map(({ bond }) => bond));
+        if (warnings.length && !window.confirm(`${warnings.join(' ')} Declare this disulfide anyway?`)) return;
       }
       const next = editAbmlDisulfide(current.molecule, annotations, active, bondTarget, enabled, count);
       if (next.molecule === current.molecule && next.annotations === annotations) return;

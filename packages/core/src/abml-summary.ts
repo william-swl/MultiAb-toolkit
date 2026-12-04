@@ -1,4 +1,5 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { hasFvSpecificityMismatch } from './abml-validation.js';
 import { diagramCrossMabArms } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
 
@@ -95,7 +96,8 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     const arms = [...(directed[light] ?? [])].sort((a, b) => a - b).flatMap((heavy) => {
       const heavyDomain = groups[heavy]?.[0];
       return heavyDomain?.type === 'VH' && heavyDomain.id !== undefined && !duplicateIds.has(heavyDomain.id) &&
-        chainOfGroup[heavy] !== chainOfGroup[light] && candidates[heavy]?.size === 1 && directed[heavy]?.has(light)
+        chainOfGroup[heavy] !== chainOfGroup[light] && candidates[heavy]?.size === 1 && directed[heavy]?.has(light) &&
+        !hasFvSpecificityMismatch(heavyDomain, lightDomain)
         ? [{ heavy, heavyDomain }] : [];
     });
     if (arms.length < 2) continue;
@@ -110,18 +112,25 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
   const specificityValency: Record<string, number> = {};
   for (const [i, parts] of groups.entries()) {
     const first = parts[0];
-    if (!first || !variable.has(first.type) || seen.has(i) || sharedLights.has(i)) continue;
+    if (!first || seen.has(i) || sharedLights.has(i)) continue;
+    const labelledExtra = first.type === 'X' && parts.some(({ specificity, commentGroups }) =>
+      specificity || commentGroups.flat().some(({ key, value }) => key === 'ANTI' && value.trim()));
+    if (!variable.has(first.type) && !labelledExtra) continue;
     seen.add(i);
     const inferredLight = inferredLights.get(i);
     const standaloneVh = first.type === 'VH' && candidates[i]?.size === 0 && first.commentGroups.some((group) =>
       group.some(({ key, value }) => key === 'NOTE' && value === '@MultiAb:standaloneVH'));
     let site = parts;
     if (inferredLight) site = [...parts, ...inferredLight];
-    else if (first.type !== 'VHH' && !standaloneVh) {
+    else if (first.type !== 'VHH' && !standaloneVh && !labelledExtra) {
       const partners = candidates[i];
       const j = partners?.values().next().value;
       const partner = j === undefined ? undefined : groups[j];
       if (j === undefined || !partner || partners?.size !== 1 || candidates[j]?.size !== 1) {
+        unresolvedVariableDomains.push(first);
+        continue;
+      }
+      if (hasFvSpecificityMismatch(first, partner[0]!)) {
         unresolvedVariableDomains.push(first);
         continue;
       }

@@ -210,7 +210,9 @@ export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = 
 export function pinLayout(layout: DiagramLayout, pins: Pins): DiagramLayout {
   const nodes = layout.nodes.map((node) => {
     const pin = pins[node.key];
-    return pin ? { ...node, x: Math.max(6, node.x + pin.x), y: Math.max(6, node.y + pin.y) } : node;
+    if (!pin) return node;
+    const leftReach = Math.max(...diagramNodeBoxes(node).map(box => node.x - box.x));
+    return { ...node, x: Math.max(6 + leftReach, node.x + pin.x), y: Math.max(6, node.y + pin.y) };
   });
   const right = nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), 0);
   const height = nodes.reduce((max, node) => Math.max(max, node.y + node.height + 32), layout.height);

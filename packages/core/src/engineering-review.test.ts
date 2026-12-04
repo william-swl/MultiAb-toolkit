@@ -19,7 +19,7 @@ function euFixture(source: string): DomainAnnotation[] {
     const subclass = domain.commentGroups.flat().some(({ value }) => value === '@MultiAb:subclass=IgG4') ? 'IgG4' : 'IgG1';
     const lambda = domain.type === 'CL';
     const ref = lambda ? LIGHT_REFERENCES.lambda : HEAVY_REFERENCES[subclass][domain.type];
-    const rows = domain.type === 'CH3' ? [349, 354, 356, 366, 367, 368, 392, 399, 407, 409, 425, 428, 434, 435, 436, 439, 446, 447]
+    const rows = domain.type === 'CH3' ? [349, 354, 356, 366, 367, 368, 392, 399, 405, 407, 409, 425, 428, 434, 435, 436, 439, 446, 447]
       .map(eu => [eu - (subclass === 'IgG4' ? 340 : 341), eu] as const) : domain.type === 'CH2' ? [234, 235, 252, 253, 254, 256, 261, 297, 310, 321, 329].map(eu => [eu - 231, eu] as const)
       : lambda ? [[28, 134], [29, 135], [87, 194]] as const : [[10, 228]] as const;
     const residues = rows.flatMap(([domain_position, eu]) => sequence[domain_position - 1] ? [{ domain_position, eu,
@@ -262,6 +262,30 @@ test('reviews IHH-AAA, VHH, template IgG4, and ADCC conflicts', async () => {
   expect((await reviews(template, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('IgG4 Fc');
   const unnamed = `H(1)\nASEQ(1)=${HEAVY_REFERENCES.IgG4.H.sequence};`;
   expect((await reviews(unnamed, 'IGG4-HINGE', []))[0]?.message).toContain('EU S228');
+});
+
+test.each([
+  ['IgG4', igg4, { 234: 'A', 235: 'A', 329: 'G' }, 'FALA/P329G'],
+  ['IgG4', igg4, { 235: 'E' }, 'L235E (IgG4-PE)'],
+  ['IgG1', igg1, { 234: 'A', 235: 'A', 329: 'G' }, 'LALAPG'],
+] as const)('names the %s effector signature without hiding independent edits', async (subclass, note, mutations, signature) => {
+  const sequence = editEu(HEAVY_REFERENCES[subclass].CH2.sequence, 232, mutations);
+  const source = `CH2(1)${note}[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
+  const findings = await reviews(source, 'EFFECTOR-CONFLICT');
+  expect(findings).toHaveLength(1);
+  expect(findings[0]).toMatchObject({ chains: [1] });
+  expect(findings[0]?.message).toContain(`chain 1 ${signature}${subclass === 'IgG4' ? ',' : '.'}`);
+  expect(await reviews(source.replace('[MOD:ENHANCEADCC]', ''), 'EFFECTOR-CONFLICT')).toEqual([]);
+});
+
+test('recognizes complementary IgG4 cFAE roles for CrossMab only when residue evidence supports both', async () => {
+  const arms = `VH-CL(2:8)-H(3:10)-CH2-CH3(5:12)${igg4}|VL-CH1(8:2)|VH-CL(9:15)-H(10:3)-CH2-CH3(12:5)${igg4}|VL-CH1(15:9)`;
+  const ch3 = HEAVY_REFERENCES.IgG4.CH3.sequence;
+  const f405l = editEu(ch3, 341, { 405: 'L' });
+  const r409k = editEu(ch3, 341, { 409: 'K' });
+  const source = `${arms}\nASEQ(5)=${f405l};ASEQ(12)=${r409k};`;
+  expect(await reviews(source, 'CROSSMAB-FC-PAIRING')).toEqual([]);
+  expect(await reviews(source.replace(`ASEQ(12)=${r409k}`, `ASEQ(12)=${f405l}`), 'CROSSMAB-FC-PAIRING')).toHaveLength(1);
 });
 
 test('warns about all-crossed Fab arms and missing complementary Fc designs independently', () => {

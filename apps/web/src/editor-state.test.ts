@@ -163,12 +163,21 @@ test('relax repositions an unpinned neighbor without moving the pin', () => {
 });
 
 test('resolves a pinned CH2 glycan overlap without moving the pinned domain', () => {
-  const layout = layoutAbml(parseAbml('CH2-CH3').molecule);
-  const pins = { c0d0: { x: 0, y: 6 } };
-  expect(checkDiagramGeometry(pinLayout(layout, pins))).toEqual(['overlap:glycan:c0d0:c0d1']);
+  const layout = layoutAbml(parseAbml('CH2|CH3').molecule);
+  const [glycosylated, neighbor] = layout.nodes;
+  const offset = neighbor!.x - (glycosylated!.x + glycosylated!.width) - 8;
+  const pins = { c0d0: { x: offset, y: 0 } };
+  expect(checkDiagramGeometry(pinLayout(layout, pins))).toEqual(['overlap:glycan:c0d0:c1d0']);
   expect(relaxPins(layout, pins, false)).toEqual(pins);
   const adjusted = relaxPins(layout, pins);
   expect(adjusted.c0d0).toEqual(pins.c0d0);
-  expect(adjusted.c0d1?.y).toBeGreaterThan(0);
+  expect(adjusted.c1d0?.y).toBeGreaterThan(0);
   expect(checkDiagramGeometry(pinLayout(layout, adjusted))).toEqual([]);
+});
+
+test('keeps a left-facing glycan in view when its domain is pinned against the left edge', () => {
+  const layout = layoutAbml(parseAbml('CH2-CH3(1:2)|CH2-CH3(2:1)').molecule);
+  expect(layout.nodes.find(node => node.key === 'c1d0')?.glycanDirection).toBe(-1);
+  const diagnostics = checkDiagramGeometry(pinLayout(layout, { c1d0: { x: -1000, y: 150 } }));
+  expect(diagnostics).toEqual([]);
 });

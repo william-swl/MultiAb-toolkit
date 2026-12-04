@@ -96,7 +96,7 @@ function proteinLReview({ chain, segment }: LocatedSegment): EngineeringReview {
   return { code: 'PROTEIN-L', chains: [chain], message: `Chain ${chain} VL. ${message}`, sourceUrl: referenceUrls.proteinL };
 }
 
-function chainNumbers(sites: readonly LocatedSegment[]): number[] {
+function chainNumbers(sites: readonly Pick<LocatedSegment, 'chain'>[]): number[] {
   return [...new Set(sites.map(({ chain }) => chain))].sort((a, b) => a - b);
 }
 
@@ -123,6 +123,17 @@ function fcPairDesign(a: ChainSequenceSegment, b: ChainSequenceSegment): string 
   const charge = chargePairs.findIndex(([positive, negative]) =>
     matches(a, positive) && matches(b, negative) || matches(b, positive) && matches(a, negative));
   return ['DD–KK', 'ART-Ig'][charge];
+}
+
+function cfaeRole(segment: ChainSequenceSegment): '405' | '409' | undefined {
+  if (segment.eu?.evidence?.alternate_reference) return undefined;
+  const rows = segment.eu?.residues;
+  const hasChange = (eu: number, reference: string, observed: string): boolean => rows?.some(site =>
+    site.eu === eu && site.reference === reference && site.observed === observed) ?? false;
+  const f405l = hasChange(405, 'F', 'L');
+  const exchange409 = isIgG4(segment) ? hasChange(409, 'R', 'K') : hasChange(409, 'K', 'R');
+  if (f405l !== exchange409) return f405l ? '405' : '409';
+  return undefined;
 }
 
 function kiHReview(scopes: readonly LocatedSegment[][], ch3: readonly LocatedSegment[],
@@ -218,12 +229,17 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
 
 function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[]): EngineeringReview[] {
   const silenced = ch2.flatMap(({ segment, chain }) => {
+    const igg4 = isIgG4(segment);
+    const lowerHinge = matches(segment, { 234: 'A', 235: 'A' });
+    const p329g = matches(segment, { 329: 'G' });
+    const lalapg = !igg4 && lowerHinge && p329g;
     const signatures = [
-      ...(matches(segment, { 234: 'A', 235: 'A' }) ? [isIgG4(segment) ? 'FALA' : matches(segment, { 329: 'G' }) ? 'LALAPG' : 'LALA'] : []),
-      ...(matches(segment, { 329: 'G' }) && !matches(segment, { 234: 'A', 235: 'A' }) ? ['P329G'] : []),
+      ...(lowerHinge ? [igg4 ? 'FALA' : lalapg ? 'LALAPG' : 'LALA'] : []),
+      ...(p329g && !lalapg ? ['P329G'] : []),
+      ...(igg4 && matches(segment, { 235: 'E' }) ? ['L235E (IgG4-PE)'] : []),
       ...(matches(segment, { 297: 'AGQ' }) ? [`N297${euResidue(segment, 297)}`] : []),
     ];
-    return signatures.length ? [{ chain, segment, description: `chain ${chain} ${signatures.join('/')}` }] : [];
+    return signatures.length ? [{ chain, description: `chain ${chain} ${signatures.join('/')}` }] : [];
   });
   const igg4 = fc.filter(({ segment }) => isIgG4(segment));
   const findings = [...silenced.map(site => site.description), ...(igg4.length ? [`IgG4 Fc on ${chainList(igg4)}`] : [])];
@@ -270,7 +286,9 @@ function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotation
     if (left.chain === right.chain) return false;
     const a = left.segment.domain.modifiers;
     const b = right.segment.domain.modifiers;
-    return fcPairDesign(left.segment, right.segment) || a.includes('>') && b.includes('@') || a.includes('@') && b.includes('>')
+    const leftRole = cfaeRole(left.segment), rightRole = cfaeRole(right.segment);
+    return (leftRole && rightRole && leftRole !== rightRole) || fcPairDesign(left.segment, right.segment)
+      || a.includes('>') && b.includes('@') || a.includes('@') && b.includes('>')
       || a.includes('+') && b.includes('_') || a.includes('_') && b.includes('+');
   }));
   if (crossed.some(({ chain }) => !scopes.some(scope => hasDesign(scope, chain + 1)))) {

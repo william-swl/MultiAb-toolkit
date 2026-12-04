@@ -130,9 +130,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate(`${lightType}?.value`), 'kappa');
   const crossed = 'VH(1:3)-CL(2:4)[NOTE:@MultiAb:lightType=lambda]|VL(3:1)[NOTE:@MultiAb:lightType=kappa]-CH1(4:2)';
   await input('[aria-label="AbML source"]', crossed);
-  await wait(`document.querySelector('.cs-warning')?.textContent.includes('VL(3) on chain 2 is kappa')`);
+  const crossedNote = `[...document.querySelectorAll('.chain-sequence-panel .hint')].some(note => note.textContent.includes('Light chain design note: VL(3) on chain 2 is kappa'))`;
+  await wait(crossedNote);
   await input('[aria-label="AbML source"]', crossed.replace('VL(3:1)', 'VL(3)'));
-  await wait(`!document.querySelector('.cs-warning')`);
+  await wait(`!(${crossedNote})`);
   await input('[aria-label="AbML source"]', 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=unsupported]|VHH(3) ASEQ(3)=GGGG;');
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('chain 1, CH1')`);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);

@@ -232,7 +232,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
           const next = plan?.molecule;
           const restricted = entry.supportedSubclasses;
           const mismatch = restricted && subclass && subclass !== 'mixed' && !restricted.includes(subclass);
-          const badge = restricted?.includes('IgG4') ? 'IgG4 only' : 'IgG1 only';
+          const badge = restricted ? `${restricted.join(' / ')} only` : undefined;
           const restriction = mismatch ? `${badge} · current subclass is ${subclass}` : undefined;
           const reason = restriction ?? plan?.reason ?? (!canEdit ? fixAbml : undefined);
           const needsEuNumbering = /(?:^| · )Verified backend EU numbering (?:is required|must confirm)/.test(reason ?? '');

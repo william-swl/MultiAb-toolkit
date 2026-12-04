@@ -4,7 +4,7 @@
 
 ## 当前测试能发现什么？
 
-首轮审计记录为 224 项 Vitest 和 42 项 Python 测试。随后加入了直接核对端点的回归。核心测试读取两臂的 SVG 坐标，Editor 浏览器测试切换亚型并撤销，Batch 浏览器测试再从下载的 PDF 读取矢量线段。48 个库构型均执行重叠、越界和确定性渲染检查。[核心测试](../packages/core/src/abml-render.test.ts) · [Editor 验收](../scripts/verify-editor-browser.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
+首轮审计记录为 224 项 Vitest 和 42 项 Python 测试。随后加入了直接核对端点的回归。核心测试读取两臂的 SVG 坐标，Editor 浏览器测试切换亚型并撤销，Batch 浏览器测试再从下载的 PDF 读取矢量线段。内置库构型均执行重叠、越界和确定性渲染检查。[核心测试](../packages/core/src/abml-render.test.ts) · [Editor 验收](../scripts/verify-editor-browser.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
 
 | 问题 | 现有断言 | 尚能漏过的错误 |
 |---|---|---|
@@ -51,6 +51,17 @@
 | 末端、接头和候选位点 | 区分 K447 在链末端、位于融合链内部、在供给序列中缺失或已记录删除。非末端 CH3 的 K447del 在后接 scFv、VHH 或其他融合域时也可单独追踪。只在供给的成熟 N 端 Q/E 提示焦谷氨酸候选。VH–VL 或 VL–VH 按实际长度分级，包含 0 aa 直连。候选基序可跨供给序列与参考模板边界。`N-X-S/T-P` 不计入 N-糖基化候选；Fc EU N297（NST）单列为 `FC-N297-GLYCAN`，并从 `ASN-MOTIF` 去除。提示按 CDR、FR 或恒定区标注，另列 CDR M/W、Fc M252/M428 氧化及游离或孤立 Cys。序列与拓扑仍匹配的非预测 S–S 端点不报游离 Cys。位置示例每种规则每条链列 20 处，多余的报告数量。软件保留输入序列。[短 linker 研究](https://doi.org/10.1073/pnas.90.14.6444) · [Asn/Asp 风险](https://doi.org/10.1371/journal.pone.0100736) |
 
 T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经证实的家族、`NPT`、掩码、跨链伪基序、`NGTP` 和内置末端候选。M5 验收还核对 Cλ 的 Kabat 标签、IgG1/IgG4 两方向模板边界只保留一个 G341、IgG4 模板提示及 IHH-AAA/VHH 的 Protein A 提示。M1/M3 的 Cλ Cys214、REM Fab/铰链键、非末端 K447del、IgG2 ΔG236 和 ds-scFv 分别在服务端定位、核心装配或往返用例中核对。序列导出核对提示和 FASTA，Batch PDF 另核对 Fab 键线的真实矢量坐标。[核心回归](../packages/core/src/engineering-review.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
+
+## 交互编辑与导入的判定边界
+
+| 操作 | 如何解读结果 |
+|---|---|
+| 编辑 VH–CH1 或 VL–CL 接缝 | 在域首插入或删除 1–2 aa 时，原有参考编号跟随保留的残基，不会因链内位置改变而整体偏移；模板不会给新插入的残基分配参考坐标。IgG1 REM 沿用 IgG1 的 H–CL 参考连接。 |
+| 手动声明 S–S | 可用 Cys 的估算预留免疫球蛋白域内保守键，并考虑已占用的连接。缺少可用位点是复核提示，不是实测结论。同链 ds-scFv 也区分预测虚线与注释实线。 |
+| 读价态与拓扑 | 显式特异性互不重合的 VH–VL 标记为未解析，不计有效价态；明确标注特异性或 `ANTI` 的 `X` 可计入。倒置域序、零长接头、非典型配对等仍可留作草图复核；化学交联剂 `C` 不接受氨基酸 ASEQ。旧文本中的 CH2–CH2 直接配对仍可读取，新模板和自动配对不生成它。 |
+| 读 Fc 工程标记 | IgG4 的 L235E 可与 S228P 分别管理；Fc 效应复核会合并识别的静音位点，不会把设计用途当作实验值。cFAE 的互补角色按亚型识别；AbML 的通用符号 `*` 不是工艺或组装成功的证据。 |
+| 检查序列导入 | 区分经典和工程接点；共享轻链若无法唯一指派，显示待复核而非确认两条键。常见 IgG1 等位背景不作为工程替换；末端缺失与下游还有域的 CH3 分别处理。 |
+| 检查结构图 | 典型 IgG Fc 的糖链画在两侧 CH2 内部间隙；含 CH4 的 IgM/IgE 类 Fc 图按 CH3 示意。糖链图元不代表实测占有率或糖型。铰链上的 S228P 是突变标签，不表示新增 S–S。 |
 
 ## 开发与验收计划
 

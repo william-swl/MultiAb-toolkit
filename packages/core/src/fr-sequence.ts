@@ -5,6 +5,8 @@ import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import type { StructureAnnotations } from './crossmab.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
+import { aminoAcid, markPrefix, readMark, role, roles, suppliedIndex } from './fr-edit-evidence.js';
+import type { FrMark, Role } from './fr-edit-evidence.js';
 import type { MutationCategory } from './mutation-categories.js';
 import { getDomainLightType, hasMetadata, lightTypeKey, setDomainLightType } from './sequence-metadata.js';
 import type { HumanLightType } from './sequence-references.js';
@@ -13,13 +15,10 @@ import type { SequenceReference } from './sequence-references.js';
 import { referenceVariableNumbering } from './variable-numbering.js';
 
 export const FR_PRESET_NAME = 'VH (H44C)-VL (L100C)';
-const roles = { VH: { presetId: 'DSFV-H44C', position: 44 }, VL: { presetId: 'DSFV-L100C', position: 100 } } as const;
-type Role = keyof typeof roles;
 type FvAddress = DomainAddress & { readonly id: number };
 export interface FvUnit { readonly vh: FvAddress; readonly vl: FvAddress }
 type FvStructure = { readonly chains: readonly { readonly domains: readonly AbmlDomain[] }[] };
 type Site = DomainAddress & { readonly domain: AbmlDomain };
-const role = (domain: AbmlDomain): Role | undefined => domain.type === 'VH' || domain.type === 'VL' ? domain.type : undefined;
 
 /** Unique reciprocal VH/VL assignments only; incoming one-way competitors count. */
 export function findFvUnits({ chains }: FvStructure): FvUnit[] {
@@ -59,33 +58,7 @@ export function fvUnitUnavailableReason({ chains }: FvStructure, domainId?: numb
   return 'Requires a unique, reciprocal, unsplit VH–VL pair with unique domain IDs. Isolated domains and competing or common-light assignments cannot be edited.';
 }
 
-const markPrefix = '@MultiAb:frEdit:';
-const aminoAcid = /^[ACDEFGHIKLMNPQRSTVWY]$/;
 const category = 'fr' satisfies MutationCategory;
-interface FrMark {
-  readonly mode: 'ref' | 'aseq';
-  readonly from: string;
-  readonly annotation: boolean;
-  readonly bond: boolean;
-  readonly index: number;
-  /** Reference accession or exact post-edit ASEQ, not an inferred mapping. */
-  readonly signature: string;
-  readonly raw: string;
-}
-
-function readMark(domain: AbmlDomain): FrMark | undefined {
-  const notes = domain.commentGroups.flat().filter(c => c.key === 'NOTE' && c.value.trim().startsWith(markPrefix));
-  if (!notes.length) return undefined;
-  const raw = notes[0]!.value.trim();
-  const [version, kind, mode, from, ann, bond, position, signature, ...extra] = raw.slice(markPrefix.length).split(':');
-  if (notes.length !== 1 || version !== 'v1' || kind !== role(domain) || !kind || domain.split !== undefined || extra.length
-    || (mode !== 'ref' && mode !== 'aseq') || !from || !aminoAcid.test(from) || (ann !== '0' && ann !== '1')
-    || (bond !== '0' && bond !== '1') || !position || !/^[1-9]\d*$/.test(position) || !Number.isSafeInteger(Number(position))
-    || !signature || (mode === 'aseq' ? normalizeAseq(signature) !== signature : !/^[A-Z0-9]+_\d+$/.test(signature))) {
-    throw Error('Unrecognized, conflicting or duplicate FR edit metadata.');
-  }
-  return { mode, from, annotation: ann === '1', bond: bond === '1', index: Number(position) - 1, signature, raw };
-}
 
 function setMark(domain: AbmlDomain, old: FrMark | undefined, edit?: Omit<FrMark, 'raw'>): AbmlDomain {
   const commentGroups = old ? domain.commentGroups.map(group => group.filter(note => note.key !== 'NOTE' || note.value.trim() !== old.raw))
@@ -122,26 +95,8 @@ function frameworkIndex(reference: SequenceReference, kind: Role): number {
   return site.domainPosition - 1;
 }
 
-function suppliedIndex(domain: AbmlDomain, kind: Role, sequence: string, binding?: DomainAnnotationBinding): number | undefined {
-  if (binding?.evidence.domain_id !== domain.id || binding?.evidence.domain_type !== kind) return undefined;
-  const maps = binding.variable_numbering.filter(map => map.scheme === 'Kabat');
-  const map = maps[0];
-  if (maps.length !== 1 || !map) return undefined;
-  const labels = new Set<string>();
-  const offsets = new Set<number>();
-  if (map.unnumbered !== sequence.length - map.residues.length || map.residues.some(site => {
-    const label = `${site.position}${site.insertion}`;
-    if (labels.has(label) || offsets.has(site.domain_position) || sequence[site.domain_position - 1] !== site.observed) return true;
-    labels.add(label);
-    offsets.add(site.domain_position);
-    return false;
-  })) throw Error(`Stale or conflicting backend Kabat numbering for ${kind}.`);
-  const site = map.residues.find(candidate => candidate.position === roles[kind].position && candidate.insertion === '');
-  return site === undefined ? undefined : site.domain_position - 1;
-}
-
 export function importedFrRestoreOptions(domain: AbmlDomain): readonly string[] {
-  if (domain.type === 'VH') return ['G'];
+  if (domain.type === 'VH') return ['G', 'A', 'E', 'R', 'S'];
   if (domain.type !== 'VL') return [];
   const light = getDomainLightType(domain);
   if (light === 'lambda') return ['G', 'T', 'S'];

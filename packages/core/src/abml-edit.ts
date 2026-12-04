@@ -1,6 +1,7 @@
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import { fcRules } from './fc-preset-rules.js';
-import type { BackendEuNumbering } from './domain-annotations.js';
+import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
+import { markPrefix, retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, setDomainLightType, setDomainSubclass, subclassKey } from './sequence-metadata.js';
@@ -57,7 +58,8 @@ const typeEditPrefixes = [...sequenceEditPrefixes, '@MultiAb:fcEdit:', '@MultiAb
   '@MultiAb:dsFv=', '@MultiAb:referenceFab'];
 
 function stripChangedSequenceMetadata(domain: AbmlDomain, before: string | undefined, after: string,
-  eu: BackendEuNumbering | undefined): AbmlDomain {
+  eu: BackendEuNumbering | undefined, binding: DomainAnnotationBinding | undefined): AbmlDomain {
+  const retainedFr = before === undefined ? undefined : retainedFrSequenceEdit(domain, before, after, binding);
   const invalidPresets = new Set<string>();
   for (const preset of ABML_PRESETS) {
     const rule = fcRules.find(item => item.id === preset.id);
@@ -71,7 +73,7 @@ function stripChangedSequenceMetadata(domain: AbmlDomain, before: string | undef
       const site = eu?.residues.find(item => item.eu === position && item.observed === to);
       return site && after[site.domain_position - 1] === to;
     });
-    if (verified) continue;
+    if (verified || dsFv && retainedFr) continue;
     invalidPresets.add(preset.id);
     domain = setAbmlPreset(domain, preset, false);
     if (preset.flag !== '*' && !ABML_PRESETS.some(other => other.flag === preset.flag && hasAbmlPreset(domain, other))) {
@@ -82,18 +84,20 @@ function stripChangedSequenceMetadata(domain: AbmlDomain, before: string | undef
     if (key !== 'NOTE') return true;
     const note = value.trim();
     if (sequenceEditPrefixes.some(prefix => note.startsWith(prefix))) return false;
-    if (note.startsWith('@MultiAb:frEdit:')) return false;
+    if (note.startsWith(markPrefix)) return false;
     if (note.startsWith('@MultiAb:fcEdit:')) {
       const preset = ABML_PRESETS.find(item => item.id === note.split(':')[4]);
       return preset !== undefined && hasAbmlPreset(domain, preset) && !invalidPresets.has(preset.id) && note.split(':')[5] === 'aseq';
     }
     return true;
   })).filter(group => group.length);
+  if (retainedFr?.note) commentGroups.push([newAbmlComment('NOTE', retainedFr.note)]);
   return { ...domain, commentGroups };
 }
 
 /** Replace the explicit sequence without applying or reverting a controlled edit. */
-export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAddress[], sequence: string, euByDomain?: ReadonlyMap<number, BackendEuNumbering>): { molecule: AbmlMolecule; domainIds: number[] } {
+export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAddress[], sequence: string,
+  euByDomain?: ReadonlyMap<number, BackendEuNumbering>, bindings?: ReadonlyMap<number, DomainAnnotationBinding>): { molecule: AbmlMolecule; domainIds: number[] } {
   if (!targets.length) return { molecule, domainIds: [] };
   const value = normalizeDomainAseq(sequence);
   const allocateId = domainIdAllocator(molecule);
@@ -110,6 +114,7 @@ export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAd
   const updates = new Map<string, AbmlDomain>();
   const edited = new Map<number, AbmlSequence>();
   for (const { address, domain } of addressedDomains(molecule, targets)) {
+    if (domain.type === 'C') throw new Error('A chemical crosslinker (C) cannot have an amino acid sequence.');
     if (domain.split !== undefined) throw new Error('Split domains cannot be edited here.');
     const id = domain.id ?? allocateId();
     if (domain.id !== undefined && idCounts.get(id) !== 1) throw new Error(`Domain ID ${id} is shared; resolve the ID before editing its sequence.`);
@@ -118,7 +123,7 @@ export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAd
     if (existing.length > 1) throw new Error(`Resolve duplicate ASEQ(${id}) records before editing this domain sequence.`);
     const previous = existing[0];
     const before = previous?.value.toUpperCase();
-    const updated = before === value ? domain : stripChangedSequenceMetadata(domain, before, value, euByDomain?.get(id));
+    const updated = before === value ? domain : stripChangedSequenceMetadata(domain, before, value, euByDomain?.get(id), bindings?.get(id));
     let hasLength = false;
     const commentGroups = updated.commentGroups.map(group => group.flatMap(comment => {
       if (comment.key !== 'LENGTH') return [comment];
@@ -269,10 +274,11 @@ export function deleteAbmlDomain(molecule: AbmlMolecule, address: DomainAddress)
 export function duplicateAbmlDomain(molecule: AbmlMolecule, { chain, index }: DomainAddress): AbmlMolecule {
   const target = molecule.chains[chain]?.domains[index];
   if (!target || target.split !== undefined) return molecule;
-  let id = 1;
-  for (const entry of molecule.chains) for (const domain of entry.domains) id = Math.max(id, (domain.id ?? 0) + 1);
-  if (!Number.isSafeInteger(id)) throw new Error('Run Tidy to make a new domain ID available.');
-  const copy: AbmlDomain = { ...target, id, partners: [], disulfides: [], span: NEW_SPAN };
+  const id = domainIdAllocator(molecule)();
+  const commentGroups = target.commentGroups.map(group => group.filter(({ key, value }) => key !== 'NOTE'
+    || !['@MultiAb:kihDisulfide=owned:', '@MultiAb:referenceFabBond='].some(prefix => value.trim().startsWith(prefix))))
+    .filter(group => group.length);
+  const copy: AbmlDomain = { ...target, id, partners: [], disulfides: [], commentGroups, span: NEW_SPAN };
   return {
     ...molecule,
     chains: molecule.chains.map((entry, at) => at !== chain ? entry : {
@@ -335,17 +341,31 @@ export function setAbmlPair(molecule: AbmlMolecule, a: number, b: number, disulf
   });
 }
 
+export function declaredDisulfidesForDomain(molecule: AbmlMolecule, id: number): ReadonlyMap<number, number> {
+  const declared = new Map<number, number>();
+  for (const { domains } of molecule.chains) for (const domain of domains) {
+    for (const [index, partner] of domain.partners.entries()) {
+      const peer: number | undefined = domain.id === id ? partner : partner === id ? domain.id : undefined;
+      const count = domain.disulfides[index] ?? 0;
+      if (peer !== undefined && peer !== id && count > 0) declared.set(peer, Math.max(declared.get(peer) ?? 0, count));
+    }
+  }
+  return declared;
+}
+
+const cfaePresets = ABML_PRESETS.filter(({ id }) => id.startsWith('cFAE-'));
+
 export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlMolecule {
   const chain = molecule.chains[chainIndex];
   if (!chain) return molecule;
-  let highest = 0;
-  for (const item of molecule.chains) for (const domain of item.domains) highest = Math.max(highest, domain.id ?? 0);
-  if (highest + chain.domains.length >= Number.MAX_SAFE_INTEGER) return molecule;
+  const allocateId = domainIdAllocator(molecule);
   const copied = new Map<number, number>();
-  for (const { id } of chain.domains) if (id !== undefined && !copied.has(id)) copied.set(id, ++highest);
+  for (const { id } of chain.domains) if (id !== undefined && !copied.has(id)) copied.set(id, allocateId());
+  const ch2Ids = new Set(chain.domains.flatMap(domain => domain.type === 'CH2' && domain.id !== undefined ? [domain.id] : []));
   const domains = chain.domains.map((domain) => {
     const id = domain.id;
     const partners = domain.partners.flatMap((partner, i) => {
+      if (domain.type === 'CH2' && ch2Ids.has(partner)) return [];
       const target = copied.get(partner);
       return target === undefined ? [] : [{ target, value: domain.disulfides[i] ?? 0 }];
     });
@@ -360,20 +380,31 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
   })];
   let result: AbmlMolecule = { ...molecule, chains: [...molecule.chains, { ...chain, domains }], sequences };
   const asymmetric = chain.domains.some(domain => domain.modifiers.some(flag => ['>', '@', '+', '_'].includes(flag)) ||
+    cfaePresets.some(preset => hasAbmlPreset(domain, preset)) ||
     domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && /\b(?:S354C|Y349C)\b/.test(value)) ||
     (domain.type === 'CH3' && domain.id !== undefined && molecule.sequences.some(({ kind, id, value }) =>
-      kind === 'ASEQ' && id === domain.id && /PQVCT|TLPPCR/i.test(value))));
+      kind === 'ASEQ' && id === domain.id && /PQVCT|TLPPC[RQ]/i.test(value))));
   if (asymmetric) return result;
+  const otherDomains = molecule.chains.flatMap((entry, index) => index === chainIndex ? [] : entry.domains);
   for (const domain of chain.domains) {
-    if (domain.id !== undefined && ['H', 'CH2', 'CH3'].includes(domain.type) && domain.partners.length === 0) {
-      const id = copied.get(domain.id);
-      if (id !== undefined) result = setAbmlPair(result, domain.id, id, domain.type === 'H' ? 2 : 0);
+    if (domain.id === undefined || domain.type !== 'H' && domain.type !== 'CH3') continue;
+    const id = copied.get(domain.id)!;
+    const paired = otherDomains.some(peer => peer.id !== undefined && (domain.type !== 'H' || peer.type === 'H')
+      && (domain.partners.includes(peer.id) || peer.partners.includes(domain.id!)));
+    if (paired || domain.type === 'CH3' && domain.partners.length > 0) continue;
+    const explicit = domain.type === 'H' ? molecule.sequences.find(seq => seq.id === domain.id && seq.kind === 'ASEQ') : undefined;
+    let count = domain.type === 'H' ? 2 : 0;
+    if (explicit) {
+      const reserved = [...declaredDisulfidesForDomain(molecule, domain.id).values()].reduce((sum, bonds) => sum + bonds, 0);
+      const cysteines = (explicit.value.match(/C/gi) ?? []).length;
+      count = Math.max(0, Math.min(count, cysteines - reserved));
     }
+    result = setAbmlPair(result, domain.id, id, count);
   }
   return result;
 }
 
-const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL', VL: 'VH', CH1: 'CL', CL: 'CH1', H: 'H', CH2: 'CH2', CH3: 'CH3' };
+const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL', VL: 'VH', CH1: 'CL', CL: 'CH1', H: 'H', CH3: 'CH3' };
 
 export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false): AbmlMolecule {
   const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) => domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 ? [] : [{ id: domain.id, domain, chain }]));

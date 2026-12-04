@@ -4,9 +4,10 @@ import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
 import { serializeAbml } from './abml-serializer.js';
 import { bindDomainAnnotations, readDomainAnnotations } from './domain-annotations.js';
-import { findFvUnits, removeFrPreset } from './fr-sequence.js';
+import { applyFrPreset, findFvUnits, removeFrPreset } from './fr-sequence.js';
 import { applyJunctionEdit } from './junction-sequence.js';
-import { assembleChains, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
+import { applyFcPreset } from './fc-sequence.js';
+import { assembleChains, disulfideEditWarnings, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
 const molecule = (s: string) => parseAbml(s).molecule;
 const chains = (s: string) => assembleChains(molecule(s));
 
@@ -32,6 +33,54 @@ test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3W
     if (i % 2) expect(part).toBe('X'.repeat(cdrLengths[(i-1)/2]!)); else expect(part).toMatch(/^[ACDEFGHIKLMNPQRSTVWY]+$/);
   }
   expect(next).toBe(s.length);
+});
+
+test.each(['CH2|CH2', 'CH3|CH3', 'VH|VL'])('reserves the conserved cysteines for %s', source => {
+  const model = molecule(source);
+  const warnings = disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, 1);
+  expect(warnings[0]).toMatch(/available cysteines/);
+  if (source === 'CH2|CH2') expect(warnings[1]).toMatch(/unusual CH2–CH2/);
+});
+
+test('reserves two cysteines per unnumbered Ig domain and makes extra cysteines available', () => {
+  const model = molecule('VH(1)|VL(2)\nASEQ(1)=ACACAC;ASEQ(2)=ACACAC;');
+  expect(disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, 1)).toEqual([]);
+});
+
+test('allows S354C and Y349C after reserving the conserved CH3 cysteines', () => {
+  const base = molecule('CH3(1)[NOTE:@MultiAb:subclass=IgG1]|CH3(2)[NOTE:@MultiAb:subclass=IgG1]');
+  const model = applyFcPreset(applyFcPreset(base, 0, 0, 'KIH-S354C', true), 1, 0, 'KIH-Y349C', true);
+  expect(disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, 1)).toEqual([]);
+});
+
+test('allows numbered framework cysteines at VH44 and VL100 after reserving the conserved pair', () => {
+  const base = molecule('VH(1:2)|VL(2:1)');
+  const result = applyFrPreset(base, undefined, findFvUnits(base)[0]!);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw Error(result.reason);
+  expect(disulfideEditWarnings(result.molecule, assembleChains(result.molecule),
+    { chain: 0, index: 0 }, { chain: 1, index: 0 }, 1)).toEqual([]);
+});
+
+test('reserves cysteines for existing unannotated bonds exactly once per pair', () => {
+  const model = molecule('H(1:3){1}|H(2)|CL(3:1){1}\nASEQ(1)=ACCC;ASEQ(2)=ACCC;');
+  const check = (count: number): string[] => disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, count);
+  expect(check(2)).toEqual([]);
+  expect(check(3)[0]).toMatch(/available cysteines/);
+});
+
+test('does not count a residue-annotated bond a second time as an unannotated declaration', () => {
+  const model = molecule('H(1:3){1}|H(2)|H(3:1){1}\nASEQ(1)=ACCC;ASEQ(2)=ACCC;ASEQ(3)=ACCC;');
+  const annotated = { left: { domainId: 1, position: 2, sequence: 'ACCC', chain: 'A', chainPosition: 2 },
+    right: { domainId: 3, position: 2, sequence: 'ACCC', chain: 'C', chainPosition: 2 }, source: 'fixture', evidence: 'annotated' } as const;
+  const check = (count: number): string[] => disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, count, [annotated]);
+  expect(check(2)).toEqual([]);
+  expect(check(3)[0]).toMatch(/available cysteines/);
+});
+
+test.each(['L', 'C'])('warns when a %s domain is involved in a disulfide', type => {
+  const model = molecule(`${type}(1)|H(2)\nASEQ(2)=AC;`);
+  expect(disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, 1)).toContain(`Review the unusual ${type}–H disulfide.`);
 });
 
 test('template numbering projects across junction insertions without assigning the new residue a reference position', () => {

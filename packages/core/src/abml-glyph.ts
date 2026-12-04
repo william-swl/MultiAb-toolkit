@@ -1,12 +1,12 @@
 import type { AbmlDomainType, AbmlModifier } from './abml-model.js';
-import { GLYCAN_BRANCH_X, GLYCAN_BRANCH_Y, GLYCAN_RADIUS, GLYCAN_SCALE, GLYCAN_STROKE } from './abml-geometry.js';
-import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
+import { GLYCAN_BRANCH_X, GLYCAN_BRANCH_Y, GLYCAN_RADIUS, GLYCAN_SCALE, GLYCAN_STEM, GLYCAN_STEM_STROKE, GLYCAN_STROKE } from './abml-geometry.js';
+import type { DiagramBox, DiagramPoint, HorizontalDirection } from './abml-geometry.js';
 
 const light = { surface: '#fcfcfb', text: '#0f172a', muted: '#52657a', frame: '#cbd5e1', fill: '#f1f5f9', outline: '#1e3a52', selected: '#2563eb', heavy: '#2b6cb0', light: '#b3d2f2', extra: '#cbd7e3', crosslink: '#475a6b', bond: '#c68600', glycan: '#2f855a', constant: '#dce3ed' };
 const dark = { surface: '#1a1a19', text: '#f1f5f9', muted: '#94a3b8', frame: '#475569', fill: '#1e293b', outline: '#cbd5e1', selected: '#38bdf8', heavy: '#3b82f6', light: '#a9ccf5', extra: '#a8b8c8', crosslink: '#536878', bond: '#f4b93e', glycan: '#6ee7b7', constant: '#b8c4d4' };
 const variable = new Set<AbmlDomainType>(['VH', 'VL', 'VHH']);
-const pale = new Set<AbmlDomainType>(['VL', 'CL', 'CH1', 'CH2', 'CH3', 'X', 'J']);
-const constants = new Set<AbmlDomainType>(['CH1', 'CH2', 'CH3', 'CL']);
+const pale = new Set<AbmlDomainType>(['VL', 'X', 'J']);
+const constants = new Set<AbmlDomainType>(['CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CHS', 'CL']);
 const specificityLight = ['#2563eb', '#ea580c', '#0d9488', '#d97706', '#db2777', '#16a34a', '#7c3aed', '#dc2626'];
 const specificityDark = ['#3b82f6', '#f97316', '#14b8a6', '#eab308', '#ec4899', '#22c55e', '#8b5cf6', '#ef4444'];
 
@@ -52,7 +52,7 @@ export function glyphInk(type: AbmlDomainType, theme: typeof light, slot?: numbe
     const luminance = linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
     return luminance > 0.179 ? '#000' : '#fff';
   }
-  if (pale.has(type)) return '#192f3c';
+  if (constants.has(type) || pale.has(type)) return '#192f3c';
   return type === 'H' || type === 'L' ? theme.text : '#fff';
 }
 
@@ -106,10 +106,11 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ${stroke}/>${sheen(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
 }
 
-export function glyphGlycan(x: number, y: number, theme: typeof light, attached = false): string {
-  const transform = `translate(${x} ${y})${attached ? ` rotate(90) scale(${GLYCAN_SCALE})` : ''}`;
+export function glyphGlycan(x: number, y: number, theme: typeof light, attached?: { direction: HorizontalDirection; site: 'CH2' | 'CH3' }): string {
+  const transform = `translate(${x} ${y})${attached ? ` scale(${attached.direction * GLYCAN_SCALE} ${GLYCAN_SCALE})` : ''}`;
   const ends = [-GLYCAN_BRANCH_Y, GLYCAN_BRANCH_Y].map(cy => `<circle cx="${GLYCAN_BRANCH_X}" cy="${cy}" r="${GLYCAN_RADIUS}" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>`).join('');
-  return `<g data-glyph="glycan" transform="${transform}"><title>CH2 N-glycan</title><path d="M${attached ? -9 : -6},0H1l${GLYCAN_BRANCH_X - 1},${-GLYCAN_BRANCH_Y}M1,0l${GLYCAN_BRANCH_X - 1},${GLYCAN_BRANCH_Y}" fill="none" stroke="${theme.outline}" stroke-width="1.6" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>${ends}</g>`;
+  const title = attached ? `${attached.site} N-glycan` : 'Fc N-glycan';
+  return `<g data-glyph="glycan" transform="${transform}"><title>${title}</title><path d="M${attached ? -GLYCAN_STEM : -6},0H1l${GLYCAN_BRANCH_X - 1},${-GLYCAN_BRANCH_Y}M1,0l${GLYCAN_BRANCH_X - 1},${GLYCAN_BRANCH_Y}" fill="none" stroke="${theme.outline}" stroke-width="${GLYCAN_STEM_STROKE}" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>${ends}</g>`;
 }
 
 export function renderAbmlDomainIcon(type: AbmlDomainType, mode?: 'light' | 'dark'): string {
@@ -129,7 +130,7 @@ export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', connection(theme.text, 7)],
     ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([[5, 0], [33, 0]])}" fill="none" stroke="${theme.text}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(theme.bond, 3)],
-    ['CH2 N-glycan (hidden with !)', glyphGlycan(17, 0, theme)], ['Charge pair (+ / _)', glyphCharge(13, 0, '+', theme) + glyphCharge(26, 0, '_', theme)],
+    ['Fc N-glycan (CH2 ! hides)', glyphGlycan(17, 0, theme)], ['Charge pair (+ / _)', glyphCharge(13, 0, '+', theme) + glyphCharge(26, 0, '_', theme)],
     ['Knob (>) / Hole (@)', glyphShape('CL', { x: 4, y: -8, width: 14, height: 16 }, theme, { joint: '>' }) + glyphShape('CL', { x: 21, y: -8, width: 14, height: 16 }, theme, { joint: '@', mirror: true })],
   ];
   const rows = entries.map(([label, mark], i) => `<g transform="translate(0 ${13 + 26 * i})">${mark}<text x="43" y="4" fill="${theme.text}" font-size="12">${label?.replace('>', '&gt;')}</text></g>`).join('');

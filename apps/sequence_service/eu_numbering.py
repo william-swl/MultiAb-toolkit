@@ -56,6 +56,7 @@ PRESET_RULES = {
         ('LALA', '*', 'NOFCGR', ('L234A', 'L235A')),
         ('P329G', '*', 'NOFCGR', ('P329G',)),
         ('FALA', '*', 'NOFCGR', ('F234A', 'L235A')),
+        ('L235E', '*', 'NOFCGR', ('L235E',)),
         ('N297A', '!', 'NOGLYCOS', ('N297A',)),
         ('N297G', '!', 'NOGLYCOS', ('N297G',)),
         ('N297Q', '!', 'NOGLYCOS', ('N297Q',)),
@@ -68,6 +69,9 @@ PRESET_RULES = {
         ('KIH-hole', '@', None, ('T366S', 'L368A', 'Y407V')),
         ('KIH-S354C', '*', 'DISULFIDE', ('S354C',)),
         ('KIH-Y349C', '*', 'DISULFIDE', ('Y349C',)),
+        ('cFAE-F405L', '*', 'OTHER', ('F405L',)),
+        ('cFAE-K409R', '*', 'OTHER', ('K409R',)),
+        ('cFAE-R409K', '*', 'OTHER', ('R409K',)),
         ('IHH-AAA-CH3', '*', 'OTHER', ('H435A',)),
         ('K447del', '*', 'OTHER', ('K447del',)),
         ('DDKK-pos', '+', None, ('D356K/E356K', 'D399K')),
@@ -78,7 +82,11 @@ PRESET_RULES = {
 }
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 IGG1_LOWER_HINGE_REFERENCE = 'PELLGGPS'
-IGG1_CANONICAL_GAP_PREFIXES = ('PELLGPS', 'PPVAGPS')
+IGG1_CANONICAL_GAP = re.compile(r'(?:PE[ACDEFGHIKLMNPQRSTVWY]{2}|PPVA)GPS')
+AMBIGUOUS_CYSTEINE_SITES = {
+    ('CH1', frozenset({'P01859_CH1', 'P01861_CH1'})): 131,
+    ('CL', frozenset({'P0CG04_CL', 'P0DOY2_CL'})): 214,
+}
 CH3_TAIL_ANCHORS = {'P01857': 'P', 'Y14737': 'P', 'P01861': 'L'}
 
 
@@ -205,7 +213,8 @@ def _context_preference(hit: Hit, previous: Hit | ReferenceSplitPart | None, ref
 
 def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[str, str],
                 previous: Hit | ReferenceSplitPart | None = None, *,
-                context_hits: list[Hit | ReferenceSplitPart] | None = None) -> dict | None:
+                context_hits: list[Hit | ReferenceSplitPart] | None = None,
+                consensus_cysteines: dict[int, int] | None = None) -> dict | None:
     if not hit.high_confidence or hit.model_span is None:
         return None
     candidates = [candidate for candidate in raw_hits if candidate.kind == hit.kind
@@ -232,6 +241,14 @@ def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[s
     if annotation is None:
         return None
     annotation['alternate_reference'] = alternate.profile if alternate else None
+    if candidates and consensus_cysteines is not None:
+        profiles = frozenset(candidate.profile for candidate in [hit, *candidates])
+        if position := AMBIGUOUS_CYSTEINE_SITES.get((hit.kind, profiles)):
+            sites = [cysteine_chain_positions(annotation, position)]
+            sites.extend(cysteine_chain_positions(map_eu(sequence[c.start:c.end], c, references) or {}, position)
+                         for c in candidates)
+            if len(sites[0]) == 1 and all(site == sites[0] for site in sites):
+                consensus_cysteines[position] = sites[0][0]
     if hit.kind == 'CH3':
         role = fc_role(annotation)
         if role and all(fc_role(map_eu(sequence[candidate.start:candidate.end], candidate, references)) == role
@@ -240,18 +257,27 @@ def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[s
     return annotation
 
 
-def fc_role(annotation):
+def cysteine_chain_positions(annotation: dict[str, Any], position: int) -> list[int]:
+    return [site['chain_position'] for site in annotation.get('residues', ())
+            if site['eu'] == position and site['observed'] == 'C']
+
+
+def fc_role(annotation: dict[str, Any] | None) -> str | None:
     if not annotation:
         return None
     changes = {substitution['name'] for substitution in annotation['substitutions']}
     roles = [name for name, _, _, signature in PRESET_RULES['CH3']
              if name in KIH_ROLE_PRESETS and changes.issuperset(signature)]
-    if annotation['reference'] == 'P01857':
-        roles.extend(f'cFAE-{change}' for change in ('F405L', 'K409R') if change in changes)
+    accession = annotation['reference']
+    if accession in CH3_TAIL_ANCHORS:
+        signatures = ('F405L', 'R409K' if accession == 'P01861' else 'K409R')
+        roles.extend(f'cFAE-{change}' for change in signatures if change in changes)
     return roles[0] if len(roles) == 1 else None
 
 
-def map_eu(query, hit, references):
+def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] | None:
+    if hit.model_span is None:
+        return None
     reference = references[hit.profile]
     first, last = hit.model_span
     accession = hit.profile.partition('_')[0]
@@ -262,7 +288,7 @@ def map_eu(query, hit, references):
     positions = reference_positions[first:last]
     canonical_gap = (hit.kind == 'CH2' and accession in {'P01857', 'Y14737'}
                      and positions[:8] == list(range(232, 240)) and segment.startswith(IGG1_LOWER_HINGE_REFERENCE)
-                     and query.startswith(IGG1_CANONICAL_GAP_PREFIXES))
+                     and IGG1_CANONICAL_GAP.match(query) is not None)
     if canonical_gap:
         # Both edited motifs retain the P232 and G237–S239 anchors. In the
         # adjacent GG repeat, the conventional deletion is the first G.
@@ -309,10 +335,13 @@ HINGE_POSITIONS = {
 }
 
 
-def annotate_hinge_eu(query, start, accession, reference, reference_offset, query_offset):
+def annotate_hinge_eu(query: str, start: int, accession: str, reference: str,
+                      reference_offset: int, query_offset: int) -> dict[str, Any] | None:
     positions = HINGE_POSITIONS.get(accession)
     if positions is None:
         return None
+    if accession == 'P01859' and len(reference) == len(positions) + 1 and reference.endswith('A'):
+        positions = (*positions, 231)
     # Use the offsets established when the hinge was recognized.
     residues = []
     substitutions = []
@@ -366,7 +395,7 @@ def favors_rem(observed: dict[int, str], reference: str, references: dict[str, s
     return True
 
 
-def use_rem_reference(domain: dict[str, Any], reference: str) -> None:
+def use_igg1_reference(domain: dict[str, Any], reference: str, *, rem: bool) -> None:
     eu = domain['eu']
     changes = REM_MODULES.get(domain['type'], ('', {}))[1]
     for site in eu['residues']:
@@ -376,8 +405,12 @@ def use_rem_reference(domain: dict[str, Any], reference: str) -> None:
     for site in eu['deletions']:
         site['reference'] = changes.get(site['eu'], site['reference'])
         site['name'] = f'{site["reference"]}{site["eu"]}del'
-    eu.update(reference='Y14737', reference_version='IGHG1*03', reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
-              alternate_reference=None)
+    eu.update(reference='Y14737' if rem else 'P01857', reference_version='IGHG1*03' if rem else 'G1m17,nG1m1',
+              reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(), alternate_reference=None)
+    if domain['type'] == 'CH3':
+        eu.pop('pairing_role', None)
+        if role := fc_role(eu):
+            eu['pairing_role'] = role
 
 
 def _rem_dependencies(modules: list[tuple[dict, str]], hinge: dict | None, dependencies: dict[int, set[int]] | None) -> None:
@@ -388,6 +421,27 @@ def _rem_dependencies(modules: list[tuple[dict, str]], hinge: dict | None, depen
         for domain, _ in modules:
             domain_id = domain['id']
             dependencies.setdefault(domain_id, set()).update(participants - {domain_id})
+
+
+def _check_igg1_ch1(ch1: dict[str, Any] | None, modules: list[tuple[dict, str]], ch3: dict[str, Any],
+                   ch3_reference: str, hinge: dict[str, Any] | None, references: dict[str, str],
+                   dependencies: dict[int, set[int]] | None) -> bool:
+    """Add REM CH1 when supported, or bind a K214 clinical allotype instead."""
+    if ch1 is None:
+        return True
+    ch1_reference = rem_reference_sequence(ch1, references)
+    allele = observed_eu(ch1).get(214)
+    if ch1_reference and allele == 'R':
+        modules.append((ch1, ch1_reference))
+        return True
+    if ch1_reference and allele == 'K':
+        # The clinical allotype shares REM CH3 residues but retains P01857 CH1.
+        if dependencies is not None:
+            dependencies.setdefault(ch3['id'], set()).update({d['id'] for d, _ in modules if d is not ch3} | {ch1['id']})
+            if hinge is not None:
+                dependencies[ch3['id']].add(hinge['id'])
+        use_igg1_reference(ch3, ch3_reference, rem=False)
+    return False
 
 
 def select_rem_references(domains: list[dict[str, Any]], references: dict[str, str], *,
@@ -419,20 +473,17 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
                 # The two IgG1 references share the same complete hinge sequence.
                 modules.append((hinge, 'EPKSCDKTHTCPPCPA'))
             upstream -= 1
-        if upstream >= 0 and domains[upstream]['type'] == 'CH1':
-            ch1 = domains[upstream]
-            ch1_reference = rem_reference_sequence(ch1, references)
-            if not ch1_reference or observed_eu(ch1).get(214) != 'R':
-                continue
-            modules.append((ch1, ch1_reference))
+        ch1 = domains[upstream] if upstream >= 0 and domains[upstream]['type'] == 'CH1' else None
+        if not _check_igg1_ch1(ch1, modules, ch3, ch3_reference, hinge, references, dependencies):
+            continue
         _rem_dependencies(modules, hinge, dependencies)
         for domain, reference in modules:
-            use_rem_reference(domain, reference)
+            use_igg1_reference(domain, reference, rem=True)
             selected.add(domain['id'])
     return selected
 
 
-def extend_ch3_tail_eu(eu: dict, domain_seq: str, domain_start: int) -> None:
+def extend_ch3_tail_eu(eu: dict[str, Any], domain_seq: str, domain_start: int, *, is_chain_terminal: bool) -> None:
     """Number a secretion tail immediately after verified EU 445 (one-based domain start)."""
     anchor = CH3_TAIL_ANCHORS.get(eu['reference'])
     if not anchor or eu.get('alternate_reference') or not eu['residues']:
@@ -443,6 +494,10 @@ def extend_ch3_tail_eu(eu: dict, domain_seq: str, domain_start: int) -> None:
             or not 0 <= offset < len(domain_seq) or domain_seq[offset] != anchor):
         return
     tail = domain_seq[offset + 1:]
+    if not tail and is_chain_terminal:
+        eu['deletions'].extend([dict(eu=446, reference='G', name='G446del'),
+                                dict(eu=447, reference='K', name='K447del')])
+        return
     deleted = tail == 'G'
     if not deleted and not (len(tail) == 2 and tail[0] == 'G' and tail[1] in AMINO_ACIDS):
         return
@@ -475,17 +530,20 @@ def ihh_aaa_domains(domains: list[dict]) -> set[int]:
     return selected
 
 
-def preset_comments(kind: str, eu: dict, *, ihh_aaa: bool = False) -> tuple[str, str]:
-    # Ambiguous subclass references permit only a consensus KIH pairing role.
+def preset_comments(kind: str, eu: dict[str, Any], *, ihh_aaa: bool = False) -> tuple[str, str]:
+    # Ambiguous subclass references permit only consensus structural pairing roles.
     flags = ''
     groups = []
     presets = []
     rules = (('S228P', '*', 'STABILIZATION', ('S228P',)),) if kind == 'H' and eu['reference'] == 'P01861' else PRESET_RULES.get(kind, ())
     for identifier, flag, term, signature in rules:
-        if identifier in KIH_ROLE_PRESETS:
+        if identifier in KIH_ROLE_PRESETS or identifier.startswith(('cFAE-', 'ARTIG-')):
             if eu.get('pairing_role') != identifier:
                 continue
         elif eu.get('alternate_reference'):
+            continue
+        if (identifier == 'L235E' and eu['reference'] != 'P01861'
+                or identifier == 'K447del' and _matches_signature(eu, ('G446del',))):
             continue
         if identifier.startswith('IHH-AAA-') and not ihh_aaa:
             continue

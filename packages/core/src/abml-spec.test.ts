@@ -27,6 +27,32 @@ test.each(examples)('%s example parses and retains normalized text: %s', (_, inp
   expect(validateAbml(reparsed.molecule).map(({ code }) => code)).toEqual(validateAbml(parsed.molecule).map(({ code }) => code));
 });
 
+test.each([numbered, paired, bonded, kih, 'VH-L[LENGTH:15]-VL|CH4-CHS|J', 'VH.ab(1:2)|VL.bc(2:1)'])(
+  'accepts conventional topology without diagnostics: %s', source => {
+    expect(validateAbml(parseAbml(source).molecule)).toEqual([]);
+  },
+);
+
+test('rejects ASEQ on a chemical crosslinker and accepts it on a peptide linker', () => {
+  const { molecule } = parseAbml('C(1)[TYPE:SMCC]|L(2)\nASEQ(1)=AC;ASEQ(2)=GS;');
+  expect(validateAbml(molecule)).toEqual([expect.objectContaining({ code: 'chemical-linker-aseq', severity: 'error' })]);
+});
+
+test.each([
+  ['CH3-CH2', 'unusual-domain-order'], ['CL-VL', 'unusual-domain-order'], ['CH1-VH', 'unusual-domain-order'],
+  ['CHS-X', 'unusual-domain-order'], ['CL-J-CH1', 'unusual-domain-order'],
+  ['VH-VL', 'zero-length-fv-linker'], ['VL-VH', 'zero-length-fv-linker'],
+  ['VHH(1:2)|VL(2:1)', 'unusual-domain-pair'], ['VHH(1:2)|VH(2:1)', 'unusual-domain-pair'],
+  ['L(1:2)|VH(2:1)', 'unusual-domain-pair'], ['C(1:2)|X(2:1)', 'unusual-domain-pair'],
+  ['CH3>(1:2)|CH3>(2:1)', 'incompatible-interface'], ['CH3@(1:2)|CH3@(2:1)', 'incompatible-interface'],
+  ['CL+(1:2)|CH1+(2:1)', 'incompatible-interface'], ['CL_(1:2)|CH1_(2:1)', 'incompatible-interface'],
+  ['VH.a(1:2)|VL.b(2:1)', 'fv-specificity-mismatch'],
+  ['CH1(1:2,3)|CL(2:1)|CL(3:1)', 'multiple-domain-partners'],
+  ['CH3(1:2,3)|CH3(2:1)|CH3(3:1)', 'multiple-domain-partners'],
+])('keeps %s editable and emits a %s warning', (source, code) => {
+  expect(validateAbml(parseAbml(source).molecule)).toEqual([expect.objectContaining({ code, severity: 'warning' })]);
+});
+
 test('§12 example with the retired pseudo-chain retains its recoverable structure', () => {
   const { molecule, diagnostics } = parseAbml(`${bonded}|[ADC]`, { strict: true });
   expect(diagnostics.map(({ code }) => code)).toEqual(['retired-adc']);

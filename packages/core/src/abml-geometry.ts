@@ -1,21 +1,28 @@
 export interface DiagramBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export type DiagramPoint = readonly [number, number];
+export type HorizontalDirection = -1 | 1;
 
 export const GLYCAN_SCALE = 0.84;
 export const GLYCAN_BRANCH_X = 7.5;
 export const GLYCAN_BRANCH_Y = 5.5;
 export const GLYCAN_RADIUS = 3.3;
 export const GLYCAN_STROKE = 1.2;
+export const GLYCAN_STEM = 9;
+export const GLYCAN_STEM_STROKE = 1.6;
 
-export function attachedGlycan(box: DiagramBox): { readonly anchor: DiagramPoint; readonly bounds: DiagramBox } {
-  const x = box.x + box.width - 16;
-  const y = box.y + box.height + 7;
-  const circleEdge = GLYCAN_RADIUS + GLYCAN_STROKE / 2;
-  const halfWidth = (GLYCAN_BRANCH_Y + circleEdge) * GLYCAN_SCALE;
-  const top = y - (9 + 0.8) * GLYCAN_SCALE;
+const circleEdge = GLYCAN_RADIUS + GLYCAN_STROKE / 2;
+const halfHeight = (GLYCAN_BRANCH_Y + circleEdge) * GLYCAN_SCALE;
+const stemReach = (GLYCAN_STEM + GLYCAN_STEM_STROKE / 2) * GLYCAN_SCALE;
+const anchorOffset = 6;
+export const GLYCAN_REACH = anchorOffset + (GLYCAN_BRANCH_X + circleEdge) * GLYCAN_SCALE;
+
+export function attachedGlycan(box: DiagramBox, direction: HorizontalDirection): { readonly anchor: DiagramPoint; readonly bounds: DiagramBox } {
+  const edge = direction === 1 ? box.x + box.width : box.x;
+  const y = box.y + box.height / 2;
   return {
-    anchor: [x, y],
-    bounds: { x: x - halfWidth, y: top, width: halfWidth * 2, height: y + (GLYCAN_BRANCH_X + circleEdge) * GLYCAN_SCALE - top },
+    anchor: [edge + direction * anchorOffset, y],
+    bounds: { x: edge - (direction === 1 ? stemReach - anchorOffset : GLYCAN_REACH), y: y - halfHeight,
+      width: GLYCAN_REACH + stemReach - anchorOffset, height: halfHeight * 2 },
   };
 }
 

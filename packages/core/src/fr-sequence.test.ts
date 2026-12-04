@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
+import { setDomainAseq } from './abml-edit.js';
 import { ABML_PRESETS, setAbmlPreset, visibleAbmlComments } from './abml-presets.js';
 import { serializeAbml } from './abml-serializer.js';
 import { summarizeAbml } from './abml-summary.js';
@@ -151,6 +152,39 @@ test('controlled FR apply and removal preserve imported Kabat and IMGT evidence'
   }
   const restored = good(removeFrPreset(applied.molecule, applied.annotations, unit!, bindings));
   expect(carryForwardDomainAnnotations(applied.molecule, restored.molecule, carried)).toEqual(evidence);
+});
+
+test('keeps the managed dsFv annotation and restoration after an unrelated equal-length edit', async () => {
+  const base = supplied('AD', 'AG');
+  const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AD'), domainEvidence(2, 'AG')]);
+  const [unit] = findFvUnits(base);
+  const applied = good(applyFrPreset(base, undefined, unit!, bindings)).molecule;
+  const target = [{ chain: 0, index: 0 }];
+  const edited = setDomainAseq(applied, target, 'GC').molecule;
+  expect(frPresetStatus(edited, unit!).status).toBe('applied');
+  expect(serializeAbml(edited)).toContain('DSFV-H44C');
+  expect(good(removeFrPreset(edited, undefined, unit!)).molecule.sequences[0]?.value).toBe('GD');
+  expect(serializeAbml(setDomainAseq(applied, target, 'GD').molecule)).not.toContain('DSFV-H44C');
+});
+
+test('preserves the imported dsFv annotation through a sequence edit with bound Kabat numbering', async () => {
+  const base = supplied('AC', 'AC');
+  const preset = ABML_PRESETS.find(({ id }) => id === 'DSFV-H44C')!;
+  const [heavy, ...others] = base.chains;
+  const tagged = { ...base, chains: [
+    { ...heavy!, domains: [setAbmlPreset(heavy!.domains[0]!, preset, true)] }, ...others,
+  ] };
+  const bindings = await bindDomainAnnotations(tagged, [domainEvidence(1, 'AC')]);
+  const edited = setDomainAseq(tagged, [{ chain: 0, index: 0 }], 'GC', undefined, bindings).molecule;
+  expect(serializeAbml(edited)).toContain('DSFV-H44C');
+});
+
+test.each(['G', 'A', 'E', 'R', 'S'])('allows imported VH44C restoration to %s', async residue => {
+  const base = supplied('AC', 'AC');
+  const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
+  const [unit] = findFvUnits(base);
+  const result = good(removeFrPreset(base, undefined, unit!, bindings, 1, { 1: residue }));
+  expect(result.molecule.sequences.map(({ value }) => value)).toEqual([`A${residue}`, 'AC']);
 });
 
 test('recognizes imported cysteines and reverts only the intended domains to selected reference residues', async () => {

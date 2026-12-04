@@ -56,6 +56,17 @@ export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
   return diagnostics;
 }
 
+export function hasFvSpecificityMismatch(first: AbmlDomain, second: AbmlDomain): boolean {
+  const fv = first.type === 'VH' && second.type === 'VL' || first.type === 'VL' && second.type === 'VH';
+  const a = first.specificity?.toLowerCase();
+  const b = second.specificity?.toLowerCase();
+  return fv && !!a && !!b && !Array.from(a).some(letter => b.includes(letter));
+}
+
+const reversedDomainOrders = new Set(['CH3:CH2', 'CL:VL', 'CH1:VH']);
+const unusualDomainPairs = new Set(['CH3:VH', 'VH:VHH', 'VHH:VL']);
+const sameInterfaceModifiers = ['>', '@', '+', '_'] as const;
+
 export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
   const diagnostics = validateAbmlSyntax(molecule);
   const report = (code: string, message: string, span: AbmlSpan, severity: AbmlDiagnostic['severity'] = 'error') => {
@@ -70,6 +81,16 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         report('unusual-domain-order', 'A Fab follows CH3 directly. Review the position of VH–CH1 and any connecting linker.', span, 'warning');
       } else if (type === 'VH' && index === 1 && entry.domains[0]?.type === 'CH3') {
         report('unusual-domain-order', 'A chain begins with CH3 immediately followed by VH. Review the domain order.', span, 'warning');
+      }
+      const next = entry.domains[index + 1];
+      if (next && reversedDomainOrders.has(`${type}:${next.type}`)) {
+        report('unusual-domain-order', `Review the N-to-C order ${type}–${next.type}.`, span, 'warning');
+      }
+      if (type === 'CHS' && next || type === 'J' && entry.domains.length > 1) {
+        report('unusual-domain-order', type === 'CHS' ? 'CHS is expected at the C terminus.' : 'J is expected on a separate chain.', span, 'warning');
+      }
+      if (next && (type === 'VH' && next.type === 'VL' || type === 'VL' && next.type === 'VH')) {
+        report('zero-length-fv-linker', `The ${type}–${next.type} junction has no intervening linker.`, span, 'warning');
       }
       if (split !== undefined && id === undefined) report('unnumbered-split', 'Split domains require an explicit ID', span);
       if (id === undefined) continue;
@@ -91,7 +112,26 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
     if (first && entry.splits.size === 1) report('isolated-split', `Split domain ${id} has only one fragment`, first.span, 'warning');
     interactionSets.set(id, new Set(entry.parts.flatMap((part) => part.partners)));
   }
+  const distinctPeers = new Map<number, Set<number>>();
+  for (const [id, partners] of interactionSets) {
+    for (const partner of partners) {
+      if (id === partner || !ids.has(partner)) continue;
+      const outgoing = distinctPeers.get(id) ?? new Set<number>();
+      const incoming = distinctPeers.get(partner) ?? new Set<number>();
+      outgoing.add(partner);
+      incoming.add(id);
+      distinctPeers.set(id, outgoing);
+      distinctPeers.set(partner, incoming);
+    }
+  }
+  for (const [id, peers] of distinctPeers) {
+    const domain = ids.get(id)?.parts[0];
+    if (peers.size > 1 && (domain?.type === 'CH1' || domain?.type === 'CH3')) {
+      report('multiple-domain-partners', `${domain.type} ${id} has multiple partners. Review the pairing.`, domain.span, 'warning');
+    }
+  }
   const bonds = new Map<string, number>();
+  const reviewedPairs = new Set<string>();
   for (const { domains } of molecule.chains) {
     for (const domain of domains) {
       const { id, modifiers, partners, disulfides, span, type } = domain;
@@ -114,17 +154,29 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         if (!reverse) report('dangling-partner', `Partner ${partner} does not exist`, span);
         else if (partner === id) report('self-partner', `Domain ${id} cannot pair with itself`, span);
         else if (id !== undefined && !reverse.has(id)) report('one-way-pair', `Partner ${partner} does not refer back to ${id}`, span, 'warning');
+        if (id === undefined || id === partner) continue;
+        const pair = `${Math.min(id, partner)}:${Math.max(id, partner)}`;
         const count = disulfides[index];
-        const peerType = ids.get(partner)?.parts[0]?.type;
-        if ((type === 'VH' && peerType === 'CH3') || (type === 'CH3' && peerType === 'VH') ||
-            (type === 'CH2' && peerType === 'CH2' && (count ?? 0) > 0)) {
-          report('unusual-domain-pair', `Review the ${type}–${peerType} ${count ? 'disulfide' : 'pairing'}.`, span, 'warning');
-        }
-        if (id !== undefined && id !== partner && count !== undefined) {
-          const pair = `${Math.min(id, partner)}:${Math.max(id, partner)}`;
+        if (count !== undefined) {
           const prior = bonds.get(pair);
           if (prior === undefined) bonds.set(pair, count);
           else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');
+        }
+        const peer = ids.get(partner)?.parts.find(part => part.partners.includes(id)) ?? ids.get(partner)?.parts[0];
+        if (!peer || reviewedPairs.has(pair)) continue;
+        reviewedPairs.add(pair);
+        const pairType = [type, peer.type].sort().join(':');
+        const bonded = (count ?? 0) > 0 || (peer.disulfides[peer.partners.indexOf(id)] ?? 0) > 0;
+        if (unusualDomainPairs.has(pairType) || [type, peer.type].some(value => value === 'L' || value === 'C')
+          || pairType === 'CH2:CH2' && bonded) {
+          report('unusual-domain-pair', `Review the ${type}–${peer.type} ${bonded ? 'disulfide' : 'pairing'}.`, span, 'warning');
+        }
+        if (hasFvSpecificityMismatch(domain, peer)) {
+          report('fv-specificity-mismatch', `VH and VL have disjoint specificities (${domain.specificity} and ${peer.specificity}).`, span, 'warning');
+        }
+        const sameInterface = sameInterfaceModifiers.filter(flag => flags.has(flag) && peer.modifiers.includes(flag));
+        if (sameInterface.length) {
+          report('incompatible-interface', `Paired domains share incompatible interface modifiers (${sameInterface.join(', ')}).`, span, 'warning');
         }
       }
       for (const comment of domain.commentGroups.flat()) {
@@ -142,7 +194,11 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
   const sequenceKeys = new Set<string>();
   for (const sequence of molecule.sequences) {
     const key = `${sequence.kind}:${sequence.id}`;
-    if (!ids.has(sequence.id)) report('dangling-sequence', `Sequence domain ${sequence.id} does not exist`, sequence.span);
+    const owner = ids.get(sequence.id)?.parts[0];
+    if (!owner) report('dangling-sequence', `Sequence domain ${sequence.id} does not exist`, sequence.span);
+    else if (owner.type === 'C' && sequence.kind === 'ASEQ') {
+      report('chemical-linker-aseq', 'A chemical crosslinker (C) cannot have an amino acid sequence.', sequence.span);
+    }
     if (sequenceKeys.has(key)) report('duplicate-sequence', `Duplicate ${sequence.kind} for domain ${sequence.id}`, sequence.span);
     sequenceKeys.add(key);
   }

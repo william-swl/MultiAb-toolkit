@@ -120,9 +120,28 @@ class CrossMabReferenceTests(unittest.TestCase):
         eu = next(d['eu'] for d in result['domain_annotations'] if d['domain_id'] == ch1['id'])
         first, last = eu['residues'][0], eu['residues'][-1]
         self.assertEqual((first['eu'], first['domain_position'], first['chain_position']), (119, 1, 111))
-        self.assertEqual(last['chain_position'], 207)
-        self.assertEqual(eu['unnumbered'], 5)
+        self.assertEqual((last['chain_position'], last['eu'], last['observed']), (212, 220, 'C'))
+        self.assertEqual(eu['unnumbered'], 0)
         self.assertEqual(eu['aseq_sha256'], aseq_sha256(ch1_reference[1:] + 'EPKSC'))
+        self.assert_residue_coverage(chains, result)
+
+    def test_rem_charge_seam_with_six_residue_upper_hinge_keeps_cys220(self) -> None:
+        chains, scans = reference_request()
+        short, long = chains[1], chains[3]
+        ch1_reference = short.sequence[110:208]
+        self.assertTrue(ch1_reference.endswith('KKV'))
+        chains[1] = replace(short, sequence=short.sequence[:205] + 'ERVEPKSCD')
+        chains[3] = replace(long, sequence=long.sequence[:236] + long.sequence[237:])
+        scans[1][1] = replace(scans[1][1], model_span=(0, len(ch1_reference)))
+        scans[3][2:] = [replace(hit, start=hit.start - 1, end=hit.end - 1) for hit in scans[3][2:]]
+        result, = annotate(chains, scans, {'P01857_CH1': ch1_reference})
+        arm, = result['structure_annotations']['arms']
+        self.assertEqual((arm['upper'], arm['eu']), ('EPKSCD', 220))
+        self.assertEqual(bond_sites(result)[frozenset((('reference-3', 213), ('reference-1', 236)))], 'predicted')
+        eu = next(record['eu'] for record in result['domain_annotations'] if record['domain_id'] == arm['ch1'])
+        self.assertEqual([site['name'] for site in eu['substitutions']], ['K213E', 'K214R'])
+        self.assertEqual([(site['eu'], site['observed']) for site in eu['residues'][-2:]], [(220, 'C'), (221, 'D')])
+        self.assertEqual(eu['unnumbered'], 0)
         self.assert_residue_coverage(chains, result)
 
     def test_unrecognized_tail_stays_unassigned(self) -> None:

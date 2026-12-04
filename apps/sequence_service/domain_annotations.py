@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
 
-from .crossmab import matches_upper_hinge
+from .crossmab import extend_ch1_upper_hinge_eu, matches_upper_hinge
 from .eu_numbering import LAMBDA_CL_ACCESSIONS, extend_ch3_tail_eu, preset_comments
 from .variable_numbering import VARIABLE_TYPES
 
@@ -137,9 +137,9 @@ def _compatible_extent(span: DomainSpan, region: dict, sequence: str) -> bool:
         return False
     if span.start <= region['start'] <= region['end'] <= span.end:
         return True
-    # CrossMab can assign the five physical upper-hinge residues to the
+    # CrossMab can assign the first five or six upper-hinge residues to the
     # preceding CH1. Its remaining H still uses the same EU offset.
-    return (span.domain_type == 'H' and region['start'] + 5 == span.start and region['end'] == span.end
+    return (span.domain_type == 'H' and span.start - region['start'] in {5, 6} and region['end'] == span.end
             and matches_upper_hinge(sequence[region['start'] - 1:span.start - 1]))
 
 
@@ -180,14 +180,18 @@ def _refresh_evidence(eu: dict, target: DomainSpan, region: dict) -> dict:
                      for key in ('residues', 'substitutions')}}
 
 
-def _refresh_ch3_tail(eu: dict, target: DomainSpan) -> dict:
+def _refresh_ch3_tail(eu: dict, target: DomainSpan, *, is_chain_terminal: bool) -> dict:
     effective = {**eu, **{key: eu[key].copy() for key in ('residues', 'substitutions', 'deletions')}}
-    extend_ch3_tail_eu(effective, target.aseq, target.start)
+    # Recompute the inferred double deletion using the submitted chain context.
+    if any(site['eu'] == 446 for site in effective['deletions']):
+        effective['deletions'] = [site for site in effective['deletions'] if site['eu'] not in {446, 447}]
+    extend_ch3_tail_eu(effective, target.aseq, target.start, is_chain_terminal=is_chain_terminal)
     preset_comments('CH3', effective, ihh_aaa='IHH-AAA-CH3' in eu['presets'])
     return effective
 
 
-def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imported: dict[str, Any]) -> dict:
+def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imported: dict[str, Any], *,
+               is_chain_terminal: bool) -> dict:
     record = identity(target.domain_id, target.domain_type)
     regions = imported['chains'][0]['domains']
     matched = [region for region in regions if _compatible_extent(target, region, sequence)]
@@ -202,7 +206,10 @@ def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imp
         dependencies = _refresh_dependencies(eu, target, regions, context, sequence)
         effective = _refresh_evidence(eu, target, region)
         if target.domain_type == 'CH3':
-            effective = _refresh_ch3_tail(effective, target)
+            effective = _refresh_ch3_tail(effective, target, is_chain_terminal=is_chain_terminal)
+        elif target.domain_type == 'CH1' and region['end'] < target.end:
+            effective = {**effective, **{key: effective[key].copy() for key in ('residues', 'substitutions')}}
+            extend_ch1_upper_hinge_eu(effective, sequence[region['end']:target.end], region['end'] + 1)
         return {**record, 'eu': bind_eu(effective, target, dependencies, keep_chain_positions=False)}
     except (KeyError, ValueError):
         return eu_unavailable(record, 'the mapping or its dependencies cannot be verified for the submitted ASEQ and chain context.')

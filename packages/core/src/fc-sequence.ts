@@ -22,7 +22,8 @@ export interface FcResidueChange {
 const allowsReference = (from: string, residue: string | undefined): boolean =>
   residue !== undefined && from.split('/').includes(residue);
 
-function coordinates(r:Rule, sc:HumanSubclass) {
+function coordinates(r: Rule, sc: HumanSubclass): number[] | null {
+  if (r.supportedSubclasses && !r.supportedSubclasses.includes(sc)) return null;
   const ref = HEAVY_REFERENCES[sc][r.kind].sequence;
   const positions = Array.from(ref, (_,i) => referenceEuPosition(sc, r.kind, i));
   const indexes = r.sites.map(s => positions.indexOf(s.eu));
@@ -215,16 +216,23 @@ function residueSource(m: AbmlMolecule, d: AbmlDomain, sc: HumanSubclass, kind: 
 
 const chargeRules = rules.filter(rule => /^(DDKK|ARTIG)-(pos|neg)$/.test(rule.id));
 const isChargeRole = (id: string): boolean => chargeRules.some(rule => rule.id === id);
+const cfaeRules = rules.filter(rule => rule.id.startsWith('cFAE-'));
+const isCfaeRole = (id: string): boolean => cfaeRules.some(rule => rule.id === id);
 
 function importedCoordinates(r: Rule, eu: BackendEuNumbering | undefined, sequence: string, resolve: ResolveCoordinates,
   owned: ReadonlyMap<Mark, readonly number[]>): readonly number[] | null {
   if (!eu || eu.alternate_reference) return null;
+  // The same substitution can occur outside an ART-Ig design. Import the role
+  // only when the sequence service has verified a complementary partner.
+  if (r.id.startsWith('ARTIG-') && !eu.presets?.includes(r.id)) return null;
   const coords = resolve(r, true);
   if (!coords || coords.some((i, j) => (sequence[i] ?? '') !== r.sites[j]!.to)) return null;
   // Match the backend's precedence, including the ART-Ig (+) signature that is
   // a subset of DD–KK (+). Only one charge role may be active on each domain.
   const chargeIndex = chargeRules.indexOf(r);
   if (chargeIndex >= 0 && chargeRules.slice(0, chargeIndex).some(rule => importedCoordinates(rule, eu, sequence, resolve, owned))) return null;
+  if (isCfaeRole(r.id) && cfaeRules.some(other => other !== r && resolve(other, true)?.every((i, j) =>
+    sequence[i] === other.sites[j]!.to))) return null;
   if ((r.id === 'LALA' || r.id === 'P329G')
     && importedCoordinates(rules.find(rule => rule.id === 'LALAPG')!, eu, sequence, resolve, owned)) return null;
   // Never revert sites independently of an existing managed transaction.
@@ -271,7 +279,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   const sc = subclassForDomain(d, eu), mk = marks(d);
   if (!sc || mk.invalid) throw Error('Select a supported subclass and resolve Fc edit metadata first');
   if (!coordinates(r, sc)) {
-    const label = fcPresetSupportedSubclasses(r.id).includes('IgG4') ? 'IgG4' : 'IgG1';
+    const label = fcPresetSupportedSubclasses(r.id).join(' / ');
     throw Error(`${label} only (current: ${sc}) — incompatible reference residues for ${r.id}.`);
   }
   const { sequence, supplied, resolve } = residueSource(m, d, sc, r.kind, eu);
@@ -327,15 +335,17 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
       domain = setAbmlPreset(domain, ABML_PRESETS.find(preset => preset.id === 'LALA')!, false);
     }
   }
+  const retainedImports = new Set<string>();
   for (const other of rules.filter(conflicts)) {
     const preset = ABML_PRESETS.find(p => p.id === other.id)!;
     const otherImported = supplied && importedCoordinates(other, eu, sequence, resolve, owned);
     if (other.id === replaceImportedId) continue;
     if (otherImported) {
-      // Charge designs are complete alternative roles, not independent substitutions.
-      if (isChargeRole(r.id) && isChargeRole(other.id)) resetImported(other, otherImported);
-      // For other imported substitutions, retain their note and restore their actual
-      // residues on Remove. Their imported status follows the verified sequence.
+      // Charge and cFAE designs are alternative roles, not independent substitutions.
+      if (isChargeRole(r.id) && isChargeRole(other.id) || isCfaeRole(r.id) && isCfaeRole(other.id)) resetImported(other, otherImported);
+      // For other imported substitutions, retain their original note for Remove,
+      // which restores the prior residues. That note alone does not verify a conflicting edit.
+      else retainedImports.add(other.id);
       continue;
     }
     if (hasAbmlPreset(domain, preset)) throw Error(`Conflicting annotation: ${other.id}`);
@@ -355,7 +365,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   });
   if (supplied && !bits.includes('1')) throw Error(`The supplied ASEQ already has ${r.id} but its imported state cannot be verified unambiguously.`);
   const preset = ABML_PRESETS.find(p => p.id === presetId)!, annotation = !hasAbmlPreset(domain, preset);
-  const next = annotation ? setAbmlPreset(domain, preset, true) : domain;
+  const next = annotation ? setAbmlPreset(domain, preset, true, retainedImports) : domain;
   const raw = `${prefix}v2:${sc}:${r.id}:${supplied ? 'aseq' : 'ref'}:${bits.join('')}:${annotation ? '1' : '0'}:${fromChars}`;
   if (overrides.length) onOverride?.(overrides);
   return replaceEdit(m, chainIndex, domainIndex, { ...next, commentGroups: [...next.commentGroups, [newAbmlComment('NOTE', raw)]] }, sequence, chars, supplied);

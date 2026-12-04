@@ -263,6 +263,9 @@ class EvidenceContractTests(EvidenceAssertions):
         scanner = FakeScanner(Path('unused'))
         scanner.eu_references = {profile: reference}
         for suffix, terminal, with_context, last, deleted in (
+            ('', True, False, (445, 'L'), True),
+            ('', False, False, (445, 'L'), False),
+            ('', None, True, (445, 'L'), False),
             ('GK', None, False, (447, 'K'), False),
             ('G', None, False, (446, 'G'), True),
             ('G', False, False, (446, 'G'), True),
@@ -288,9 +291,14 @@ class EvidenceContractTests(EvidenceAssertions):
                 self.assert_bound_sites(eu, sequence)
                 self.assertEqual((eu['residues'][-1]['eu'], eu['residues'][-1]['observed']), last)
                 self.assertNotIn('chain_position', eu['residues'][-1])
-                self.assertEqual(eu['deletions'], [dict(eu=447, reference='K', name='K447del')] if deleted else [])
-                self.assertEqual(eu['presets'], ['K447del'] if deleted else [])
-                self.assertEqual(eu['unnumbered'], int(last[0] == 445))
+                expected = []
+                if deleted and not suffix:
+                    expected.append(dict(eu=446, reference='G', name='G446del'))
+                if deleted:
+                    expected.append(dict(eu=447, reference='K', name='K447del'))
+                self.assertEqual(eu['deletions'], expected)
+                self.assertEqual(eu['presets'], ['K447del'] if deleted and suffix else [])
+                self.assertEqual(eu['unnumbered'], 0)
 
     def _check_eu_refresh(self, molecule: dict, original: dict, refreshed: dict, upstream: dict, target: dict) -> None:
         annotated = original['eu']
@@ -335,8 +343,9 @@ class EvidenceContractTests(EvidenceAssertions):
         final = final_sequences(molecule['abml'])[ch1['id']]
         self.assertEqual(final, original + 'EPKSC')
         self.assert_bound_sites(eu, final)
-        self.assertEqual(eu['unnumbered'], 5)
-        self.assertEqual(eu['residues'][-1]['chain_position'], 208)
+        self.assertEqual(eu['unnumbered'], 0)
+        self.assertEqual((eu['residues'][-1]['eu'], eu['residues'][-1]['observed']), (220, 'C'))
+        self.assertEqual(eu['residues'][-1]['chain_position'], 213)
         self.assertNotEqual(eu['aseq_sha256'], aseq_sha256(original))
         self.assertEqual(ch1['eu']['unnumbered'], 0)
         crossed = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-1')
@@ -414,6 +423,24 @@ class DefaultLibraryTests(EvidenceAssertions):
         profiles = json.loads((release / 'profiles.json').read_text())
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
+
+    def test_public_common_light_and_clinical_igg1_allotype(self) -> None:
+        scanner = self.scanner()
+        for name, chain_names in (('emicizumab', ('Q499-z121', 'J327-z119', 'L404-k')),
+                                  ('trastuzumab', ('HC', 'LC'))):
+            with self.subTest(name=name), mock.patch.object(api, 'local_scanner', return_value=scanner):
+                fasta = '\n'.join(f'>{chain}\n{public_sequence("patent-truth", name, chain)}' for chain in chain_names)
+                status, body = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
+            self.assertEqual(status, 200)
+            result, = body['molecules']
+            if name == 'emicizumab':
+                candidate, = result['common_light_pair_candidates']
+                self.assertEqual((candidate['heavy'], candidate['light']), (list(chain_names[:2]), chain_names[2]))
+                self.assertEqual(len([note for note in result['pending'] if 'CL record is shared' in note]), 2)
+            else:
+                ch3 = next(record['eu'] for record in result['domain_annotations'] if record['domain_type'] == 'CH3')
+                self.assertEqual(ch3['reference_version'], 'G1m17,nG1m1')
+                self.assertEqual(ch3['substitutions'], [])
 
     def test_faricimab_import_recognizes_ihh_aaa_and_ch3_terminal_lysine(self) -> None:
         name = 'faricimab'

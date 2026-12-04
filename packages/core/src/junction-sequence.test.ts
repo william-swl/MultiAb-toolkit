@@ -1,5 +1,5 @@
 import { expect,test } from 'vitest';
-import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, rebaseJunctionStructure, residueDisulfideDetails, serializeAbml, reviewFcSubclass } from './index.js';
+import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, parseAbml, reviewAntibodyEngineering, rebaseJunctionStructure, residueDisulfideDetails, serializeAbml, reviewFcSubclass } from './index.js';
 const mol=(s:string)=>parseAbml(s).molecule;
 const ins={kind:'insert',residue:'S'} as const,sub={kind:'substitute',residue:'S'} as const;
 const seg=(m:ReturnType<typeof mol>)=>assembleChains(m)[0]!.segments[1]!;
@@ -119,6 +119,25 @@ test('shifts verified CH1 coordinates through Junction insertion, replacement, a
   expect((await bindDomainAnnotations(reset, resetEvidence)).get(2)?.eu?.substitutions.map(site => site.name)).toEqual(['T119G']);
 });
 
+
+test.each([
+  [{ kind: 'insert', residue: 'S' }, 1], [{ kind: 'insert', residue: 'SS' }, 2],
+  [{ kind: 'delete', count: 1 }, -1], [{ kind: 'delete', count: 2 }, -2],
+] as const)('keeps reference cysteines on their numbering rows after %o', (change, shift) => {
+  const base = mol('VH-CH1[NOTE:@MultiAb:subclass=IgG1]|VL-CL[NOTE:@MultiAb:lightType=kappa]');
+  const edited = applyJunctionEdit(applyJunctionEdit(base, 0, 1, change), 1, 1, change);
+  const before = assembleChains(base);
+  const after = assembleChains(edited);
+  for (const [chain, positions] of [[0, [144, 200]], [1, [134, 194, 214]]] as const) {
+    for (const eu of positions) {
+      const site = before[chain]!.segments[1]!.eu!.residues.find(site => site.eu === eu)!;
+      expect(after[chain]!.segments[1]!.eu!.residues.find(site => site.eu === eu)).toMatchObject({
+        observed: 'C', domainPosition: site.domainPosition + shift, chainPosition: site.chainPosition! + shift,
+      });
+    }
+  }
+  expect(reviewAntibodyEngineering(edited, undefined, after).some(note => note.code === 'EXTRA-CYS')).toBe(false);
+});
 
 test('two-residue CL edits preserve the Fab cysteine and reset its chain coordinate', () => {
   const base = mol('VL(1)-CL(2:4){1}[LENGTH:5]|VH(3)-CH1(4:2){1}ASEQ(1)=LL;ASEQ(2)=RTGEC;ASEQ(3)=VV;ASEQ(4)=CAA;');

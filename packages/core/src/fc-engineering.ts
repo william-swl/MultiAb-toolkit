@@ -2,7 +2,7 @@ import { numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edi
 import type { DomainAddress } from './abml-edit.js';
 import { newAbmlComment } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
+import { ABML_PRESETS, areExclusiveAbmlPresets, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import type { StructureAnnotations } from './crossmab.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
@@ -17,7 +17,7 @@ export interface FcMutationEntry {
   readonly id: string;
   readonly name: string;
   readonly domain: 'H' | 'CH2' | 'CH3';
-  readonly presets: readonly [string, string?];
+  readonly presets: readonly [primary: string, secondary?: string, secondaryVariant?: string];
   readonly domainLabel?: string;
   readonly parts?: readonly { readonly domain: FcMutationEntry['domain']; readonly preset: string }[];
   readonly annotationOnly?: true;
@@ -30,9 +30,9 @@ export interface FcMutationGroup {
   readonly entries: readonly FcMutationEntry[];
 }
 
-function symmetric(id: string, domain: FcMutationEntry['domain']): FcMutationEntry {
+function symmetric(id: string, domain: FcMutationEntry['domain'], name = id): FcMutationEntry {
   const supportedSubclasses = fcPresetSupportedSubclasses(id);
-  return { id, name: id, domain, presets: [id], ...(supportedSubclasses.length < HUMAN_SUBCLASSES.length ? { supportedSubclasses } : {}) };
+  return { id, name, domain, presets: [id], ...(supportedSubclasses.length < HUMAN_SUBCLASSES.length ? { supportedSubclasses } : {}) };
 }
 
 const legacyCharge: FcMutationEntry = { id: 'Charge pair', name: 'Charge pair (legacy annotation)', domain: 'CH3',
@@ -43,7 +43,9 @@ const entries: readonly FcMutationEntry[] = [
   { id: 'KiH disulfide', name: 'KiH disulfide', domain: 'CH3', presets: ['KIH-S354C', 'KIH-Y349C'] },
   symmetric('YTE', 'CH2'), symmetric('LS', 'CH3'),
   ...['LALA', 'LALAPG', 'P329G', 'FALA', 'N297A', 'N297Q', 'N297G'].map(id => symmetric(id, 'CH2')),
+  symmetric('L235E', 'CH2', 'L235E (IgG4-PE)'),
   { id: 'KiH', name: 'KiH', domain: 'CH3', presets: ['KIH-knob', 'KIH-hole'] },
+  { id: 'cFAE', name: 'cFAE (DuoBody)', domain: 'CH3', presets: ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K'] },
   { id: 'Charge pair (DD–KK)', name: 'Charge pair (DD–KK)', domain: 'CH3', presets: ['DDKK-pos', 'DDKK-neg'] },
   { id: 'Charge pair (ART-Ig)', name: 'Charge pair (ART-Ig)', domain: 'CH3', presets: ['ARTIG-pos', 'ARTIG-neg'] },
   { id: 'IHH-AAA', name: 'IHH-AAA', domain: 'CH2', domainLabel: 'CH2 + CH3', presets: ['IHH-AAA-CH2'],
@@ -171,7 +173,10 @@ function getPresetState(molecule: AbmlMolecule, euByDomain?: EuByDomain): GetSta
     if (hasFcPresetEdit(domain, id)) return 'sequence';
     if (domain.id !== undefined && hasImportedFcPreset(molecule, chain, index, id, euByDomain?.get(domain.id))) return 'imported';
     const preset = ABML_PRESETS.find(item => item.id === id)!;
-    return hasAbmlPreset(domain, preset) ? 'annotation' : undefined;
+    if (!hasAbmlPreset(domain, preset)) return undefined;
+    // An overridden import may retain its note so removing the new edit can restore it.
+    if (ABML_PRESETS.some(rival => areExclusiveAbmlPresets(rival.id, id) && hasFcPresetEdit(domain, rival.id))) return undefined;
+    return 'annotation';
   }
   return (target, id) => {
     if (id === 'LALA' || id === 'P329G') {
@@ -208,7 +213,24 @@ function holeSide(targets: readonly Target[], state: GetState): number {
   return knob < 0 ? -1 : 1 - knob;
 }
 
-function assignments(targets: readonly Target[], entry: FcMutationEntry, state: GetState, selection?: DomainAddress): [Target, string][] {
+function canonicalRole(entry: FcMutationEntry, id: string | undefined): string | undefined {
+  const [, secondary, variant] = entry.presets;
+  return variant && id === variant ? secondary : id;
+}
+
+function presetForRole(target: Target, entry: FcMutationEntry, id: string, euByDomain?: EuByDomain): string {
+  const [, secondary, variant] = entry.presets;
+  if (!secondary || !variant || canonicalRole(entry, id) !== secondary) return id;
+  const subclass = inferredDomainSubclass(target.domain, euByDomain);
+  if (subclass) {
+    if (fcPresetSupportedSubclasses(secondary).includes(subclass)) return secondary;
+    if (fcPresetSupportedSubclasses(variant).includes(subclass)) return variant;
+  }
+  return id;
+}
+
+function assignments(targets: readonly Target[], entry: FcMutationEntry, state: GetState, selection?: DomainAddress,
+  euByDomain?: EuByDomain): [Target, string][] {
   const [primary, secondary] = entry.presets;
   if (targets.length === 1) {
     const target = targets[0]!;
@@ -223,10 +245,11 @@ function assignments(targets: readonly Target[], entry: FcMutationEntry, state: 
     return (sides.length ? sides : [targets[hole < 0 ? first : hole]!]).map(target => [target, primary]);
   }
   if (!secondary) return targets.map(target => [target, primary]);
-  if (existing[0] && existing[0] === existing[1]) throw Error(`${entry.name} has the same role on both chains. Remove one role to resolve the pair.`);
-  const primarySide = existing.includes(primary) ? existing.indexOf(primary)
-    : existing.includes(secondary) ? 1 - existing.indexOf(secondary) : hole >= 0 ? 1 - hole : first;
-  return targets.map((target, index) => [target, index === primarySide ? primary : secondary]);
+  const roles = existing.map(id => canonicalRole(entry, id));
+  if (roles[0] && roles[0] === roles[1]) throw Error(`${entry.name} has the same role on both chains. Remove one role to resolve the pair.`);
+  const primarySide = roles.includes(primary) ? roles.indexOf(primary)
+    : roles.includes(secondary) ? 1 - roles.indexOf(secondary) : hole >= 0 ? 1 - hole : first;
+  return targets.map((target, index) => [target, index === primarySide ? primary : presetForRole(target, entry, secondary, euByDomain)]);
 }
 
 function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
@@ -294,7 +317,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
         planTargets(molecule, unit, domain, scope).map((target): [Target, string] => [target, preset]));
       const targets = planTargets(molecule, unit, entry.domain, scope);
       if (entry.id === 'KiH disulfide') pairs.push(targets);
-      return assignments(targets, entry, stateOf, scope);
+      return assignments(targets, entry, stateOf, scope, euByDomain);
     });
     const active = edits.filter(([target, id]) => {
       const found = stateOf(target, id);
@@ -477,7 +500,8 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
     const pairImported = chainImported || partnerState === 'imported' || partnerExtra.includes('imported');
     const mutation: AppliedDomainMutation = { entry, local, partner, hasPartner: Boolean(other), localState, partnerState,
       canRemoveChain, chainImported, pairImported,
-      canSwap: Boolean(other && !entry.annotationOnly && (entry.presets[1] || entry.id === 'RF') && local !== partner) };
+      canSwap: Boolean(other && !entry.annotationOnly && (entry.presets[1] || entry.id === 'RF')
+        && canonicalRole(entry, local) !== canonicalRole(entry, partner)) };
     const removeReason = local ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'single', euByDomain, annotations)) : undefined;
     const removePairReason = other ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'pair', euByDomain, annotations)) : undefined;
     const removeChainReason = canRemoveChain ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'chain', euByDomain, annotations)) : undefined;
@@ -553,7 +577,7 @@ export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: Domain
   const partnerId = appliedPreset(partner, entry, state);
   requireCurrentImport(localId ? state(local, localId) : undefined, mutation.localState);
   requireCurrentImport(partnerId ? state(partner, partnerId) : undefined, mutation.partnerState);
-  if (localId === partnerId) return { molecule, warnings: [] };
+  if (canonicalRole(entry, localId) === canonicalRole(entry, partnerId)) return { molecule, warnings: [] };
   let next = molecule;
   let maps = euByDomain;
   const warnings: string[] = [];
@@ -567,7 +591,7 @@ export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: Domain
       if (oldLayer) requireVerifiedRole(molecule, target, roleEntry, oldLayer);
       const replaceResidues = oldLayer && oldLayer !== 'annotation' && newLayer && newLayer !== 'annotation';
       if (oldId && oldLayer && !replaceResidues) next = setPreset(next, target, oldId, false, oldLayer, maps);
-      if (newId && newLayer) next = setPreset(next, target, newId, true, newLayer, maps,
+      if (newId && newLayer) next = setPreset(next, target, presetForRole(target, roleEntry, newId, maps), true, newLayer, maps,
         replaceResidues && oldLayer === 'imported' ? oldId : undefined);
       if (newId === 'RF' && newLayer !== 'annotation') rfTargets.push(target);
     }

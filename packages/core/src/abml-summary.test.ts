@@ -11,6 +11,19 @@ describe('AbML summary', () => {
     expect(summary.bindingSites.map(({ targets }) => targets)).toEqual([['target A'], ['target B']]);
   });
 
+  test('leaves disjoint VH and VL specificities unresolved', () => {
+    const { molecule } = parseAbml('VH.a(1:2)|VL.b(2:1)');
+    expect(summarizeAbml(molecule)).toMatchObject({ bindingSites: [], valency: null, specificityValency: {},
+      unresolvedVariableDomains: [{ id: 1 }, { id: 2 }] });
+  });
+
+  test('counts a multispecific Fv and labelled X domains, including ANTI-only domains', () => {
+    const { molecule } = parseAbml('VH.ab(1:2)-X.b[TYPE:FUSION,ANTI:HER2]-X[ANTI:CD3]-X|VL.ab(2:1)');
+    const summary = summarizeAbml(molecule);
+    expect(summary).toMatchObject({ valency: 3, specificityValency: { a: 1, b: 2 }, unresolvedVariableDomains: [] });
+    expect(summary.bindingSites.map(site => site.targets)).toEqual([[], ['HER2'], ['CD3']]);
+  });
+
   test('counts duplicate declarations of a disulfide once and exposes conflicts', () => {
     const { molecule } = parseAbml('J(1:2,3){1,2}|H(2:1){1}|H(3:1){3}');
     expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 1, conflictingDisulfidePairs: 1 });

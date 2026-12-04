@@ -121,7 +121,7 @@ export function updateReferenceFabBond(molecule: AbmlMolecule, chain: number): A
   }
   for (const { ch1, cl, hinge, subclass } of conventionalFabs(molecule)) {
     if (ch1.chain !== chain || !selected.some(domain => domain.id === ch1.domain.id)) continue;
-    const heavy = subclass === 'IgG4' ? ch1 : subclass === 'IgG1' ? hinge : undefined;
+    const heavy = subclass === 'IgG4' ? ch1 : hinge;
     if (!heavy || declaredWith(molecule, cl.domain.id).size || molecule.sequences.some(({ id }) =>
       [ch1.domain.id, heavy.domain.id, cl.domain.id].includes(id))) continue;
     molecule = setAbmlPair(molecule, heavy.domain.id, cl.domain.id, 1);

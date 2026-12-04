@@ -1,5 +1,5 @@
 import type { AbmlMolecule } from './abml-model.js';
-import { diagramComments, diagramNodeBoxes, domainAnchor, hasDiagramGlycan, layoutAbml } from './abml-layout.js';
+import { diagramComments, diagramNodeBoxes, domainAnchor, layoutAbml } from './abml-layout.js';
 import type { DiagramEdge, DiagramNode, DiagramLayout } from './abml-layout.js';
 import { attachedGlycan } from './abml-geometry.js';
 import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
@@ -112,7 +112,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
   for (const bond of options.annotations?.disulfides ?? []) {
     const left = nodesById.get(bond.left.domainId);
     const right = nodesById.get(bond.right.domainId);
-    if (!left || !right || left.chain === right.chain) continue;
+    if (!left || !right || left.key === right.key) continue;
     const key = disulfideKey(bond.left.domainId, bond.right.domainId);
     const evidence = evidenceByPair.get(key) ?? [];
     evidence.push(bond);
@@ -199,9 +199,8 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     }
   }
   const slots = specificitySlots(layout.nodes.flatMap(({ domain }) => domain.specificity ? [domain.specificity] : []));
-  const fcChains = [...new Set(layout.nodes.filter(({ role }) => role === 'fc').map(({ chain }) => chain))];
   for (const node of layout.nodes) {
-    const { x, y, width: w, height: h, domain } = node;
+    const { x, y, width: w, height: h, domain, fcInward, glycanDirection } = node;
     const { type, split, specificity, modifiers } = domain;
     const [cx, cy] = center(node);
     const arm = domain.id === undefined ? undefined : arms.get(domain.id);
@@ -218,7 +217,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       if (options.interactive) svg.push(`<rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`);
     } else {
       svg.push(glyphShape(type, node, theme, { slot, selected: options.selected === node.key, split: split !== undefined, sheen: true,
-        ...(joint ? { joint, mirror: layout.scaffold === 'fc-dimer' && node.chain === fcChains[1] } : {}) }));
+        ...(joint ? { joint, mirror: fcInward === -1 } : {}) }));
     }
     if (arm?.arm.upper && type === 'CH1') {
       const description = 'Upper hinge · moves with CH1';
@@ -239,15 +238,19 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
       const confirmed = record?.domain_type === type ? record.eu?.presets : undefined;
       const presets = confirmed ? ABML_PRESETS.filter(item => item.domain === type && item.term && confirmed.includes(item.id)).map(({ name }) => name) : [];
       const detail = specificity === undefined ? presets.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
-      const inline = type === 'H' ? '' : detail;
-      const tx = cx + (type === 'H' ? 12 : 0);
+      const hinge = type === 'H';
+      const tx = hinge ? cx + (fcInward ?? 1) * 8 : cx;
+      const anchor = hinge ? fcInward === -1 ? 'end' : 'start' : 'middle';
       const ink = glyphInk(type, theme, slot);
-      svg.push(`<text x="${tx}" y="${cy + (inline ? 1 : 4)}" text-anchor="middle" font-size="12" font-weight="700" fill="${ink}">${xml(short)}</text>`);
-      if (inline) svg.push(`<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
+      svg.push(`<text x="${tx}" y="${cy + (detail ? 1 : 4)}" text-anchor="${anchor}" font-size="12" font-weight="700" fill="${ink}">${xml(short)}</text>`);
+      if (detail) svg.push(`<text x="${tx}" y="${cy + 12}" text-anchor="${anchor}" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
     }
-    if (modifiers.includes('+')) svg.push(glyphCharge(x + 6, y + h - 6, '+', theme));
-    if (modifiers.includes('_')) svg.push(glyphCharge(x + w - 6, y + h - 6, '_', theme));
-    if (glycan && hasDiagramGlycan(node)) svg.push(glyphGlycan(...attachedGlycan(node).anchor, theme, true));
+    const innerChargeX = fcInward === undefined ? undefined : fcInward === 1 ? x + w - 6 : x + 6;
+    if (modifiers.includes('+')) svg.push(glyphCharge(innerChargeX ?? x + 6, y + h - 6, '+', theme));
+    if (modifiers.includes('_')) svg.push(glyphCharge(innerChargeX ?? x + w - 6, y + h - 6, '_', theme));
+    if (glycan && glycanDirection !== undefined) {
+      svg.push(glyphGlycan(...attachedGlycan(node, glycanDirection).anchor, theme, { direction: glycanDirection, site: type === 'CH3' ? 'CH3' : 'CH2' }));
+    }
     svg.push('</g>');
     if (options.chainLabels && node.index === 0) {
       svg.push(`<text x="${cx}" y="${y - 8}" text-anchor="middle" font-size="10" font-weight="700" fill="${theme.text}">Chain ${node.chain + 1}</text>`);

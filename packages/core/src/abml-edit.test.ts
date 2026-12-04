@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, autoPairAbml, clearAbmlSplit, copyAbmlChain,
-  deleteAbmlDomain, deleteAbmlDomains, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
+  deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
   layoutAbml, normalizeDomainAseq, parseAbml, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
   summarizeAbml, updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
@@ -85,15 +85,66 @@ test('copying an Fc chain preserves internal split IDs and pairs free Fc positio
   expect(copied.chains[1]?.domains[3]).toMatchObject({ disulfides: [2], partners: [3] });
 });
 
+test('copies a heavy chain with a Fab hinge bond and adds only an H–H and CH3–CH3 pair', () => {
+  const { molecule } = parseAbml('VH(1:6)-CH1(2:7)-H(3:7){1}-CH2(4)-CH3(5)|VL(6:1)-CL(7:2,3){0,1}');
+  const copy = copyAbmlChain(molecule, 0);
+  expect(copy.chains[0]?.domains[2]).toMatchObject({ partners: [7, 10], disulfides: [1, 2] });
+  expect(copy.chains[2]?.domains.slice(2)).toMatchObject([
+    { partners: [3], disulfides: [2] }, { partners: [] }, { partners: [5] },
+  ]);
+  expect(copyAbmlChain(copy, 0).chains[3]?.domains[2]?.partners).toEqual([]);
+});
+
+test.each([['SPPA', []], ['SPPC', [1]]] as const)('uses the supplied hinge Cys count in %s', (sequence, disulfides) => {
+  const { molecule } = parseAbml(`H(1)-CH2(2)-CH3(3)\nASEQ(1)=${sequence};`);
+  expect(copyAbmlChain(molecule, 0).chains[1]?.domains[0]).toMatchObject({ partners: [1], disulfides });
+});
+
+test('reserves the supplied Cys already declared for the original Fab bond', () => {
+  const { molecule } = parseAbml('H(1:2){1}|CL(2:1){1}\nASEQ(1)=CPPC;');
+  const copy = copyAbmlChain(molecule, 0);
+  expect(copy.chains[0]?.domains[0]).toMatchObject({ partners: [2, 3], disulfides: [1, 1] });
+  expect(copy.chains[2]?.domains[0]).toMatchObject({ partners: [1], disulfides: [1] });
+});
+
+test('leaves IgG4 S354C Fc chains unpaired when copied', () => {
+  const { molecule } = parseAbml('H(1)-CH2(2)-CH3(3)\nASEQ(3)=TLPPCQ;');
+  expect(copyAbmlChain(molecule, 0).chains[1]?.domains.flatMap(domain => domain.partners)).toEqual([]);
+});
+
+test.each(['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K'])('does not homopair a copied %s chain', id => {
+  const { molecule } = parseAbml(`H(1)-CH2(2)-CH3*(3)[MOD:OTHER,NOTE:${id}; @MultiAb:flag]`);
+  expect(copyAbmlChain(molecule, 0).chains[1]?.domains.flatMap(domain => domain.partners)).toEqual([]);
+});
+
+test('generic CH3 modification flags and manual notes do not prevent homopairing on copy', () => {
+  const { molecule } = parseAbml('H(1)-CH2(2)-CH3*(3)[NOTE:Review cFAE-F405L later]');
+  expect(copyAbmlChain(molecule, 0).chains[1]?.domains[2]?.partners).toEqual([3]);
+});
+
+test('reserves dangling IDs and strips single-instance bond ownership when duplicating a domain', () => {
+  const { molecule } = parseAbml('CH3(1:6)[NOTE:@MultiAb:kihDisulfide=owned:6][NOTE:@MultiAb:referenceFabBond=H][NOTE:Keep]\nASEQ(1)=AC;ASEQ(7)=GT;');
+  const edited = duplicateAbmlDomain(molecule, { chain: 0, index: 0 });
+  expect(edited.chains[0]?.domains[1]).toMatchObject({ id: 8, partners: [], commentGroups: [[{ value: 'Keep' }]] });
+  expect(edited.sequences.at(-1)).toMatchObject({ id: 8, value: 'AC' });
+});
+
 test('deleting the last occurrence of a domain removes its references and sequence', () => {
   const { molecule } = parseAbml('VH(1:2)|VL(2:1)\nASEQ(1)=ACDE;');
   expect(serializeAbml(deleteAbmlDomain(molecule, { chain: 0, index: 0 }))).toBe('VL(2)');
+});
+
+test('copy leaves a legacy CH2 pair in the original chain without reproducing it', () => {
+  const { molecule } = parseAbml('CH2(1:2)-CH2(2:1)');
+  expect(serializeAbml(copyAbmlChain(molecule, 0))).toBe('CH2(1:2)-CH2(2:1)|CH2(3)-CH2(4)');
 });
 
 test('autopair does not guess among multiple candidates', () => {
   const input = 'VH.a(1)|VL.a(2)|VL.a(3)|VHH.b(4)';
   expect(serializeAbml(autoPairAbml(parseAbml(input).molecule))).toBe(input);
   expect(serializeAbml(autoPairAbml(parseAbml('VH.a(1)|VL.a(2)').molecule))).toBe('VH.a(1:2)|VL.a(2:1)');
+  expect(serializeAbml(autoPairAbml(parseAbml('H(1)-CH2(2)-CH3(3)|H(4)-CH2(5)-CH3(6)').molecule, true)))
+    .toBe('H(1:4){2}-CH2(2)-CH3(3:6)|H(4:1){2}-CH2(5)-CH3(6:3)');
 });
 
 test('deleting the final domain clears its sequence', () => {
@@ -197,11 +248,12 @@ test('resaving an unchanged explicit sequence preserves private edit markers', (
 });
 
 test('invalid batch targets, DSEQ conflicts, and shared split IDs cannot partially edit a molecule', () => {
-  const { molecule } = parseAbml("X-C(1)-VH'1(2)-VH'2(2)\nDSEQ(1)=ATG; ASEQ(2)=ACD;");
+  const { molecule } = parseAbml("X-L(1)-VH'1(2)-VH'2(2)-C\nDSEQ(1)=ATG; ASEQ(2)=ACD;");
   const original = serializeAbml(molecule);
   const editAlongsideFirst = (index: number) => setDomainAseq(molecule, [{ chain: 0, index: 0 }, { chain: 0, index }], 'GG');
   expect(() => editAlongsideFirst(1)).toThrow('DSEQ(1)');
   expect(() => editAlongsideFirst(2)).toThrow(/split domains/i);
+  expect(() => editAlongsideFirst(4)).toThrow(/chemical crosslinker/i);
   expect(() => editAlongsideFirst(9)).toThrow(/no domain/i);
   expect(serializeAbml(molecule)).toBe(original);
 });

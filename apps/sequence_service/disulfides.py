@@ -5,6 +5,7 @@ from collections import Counter
 from typing import Any, NamedTuple
 
 from .crossmab import UpperHinge
+from .eu_numbering import cysteine_chain_positions
 
 Region = dict[str, Any]
 
@@ -51,10 +52,9 @@ def _endpoint(site: Site, chains: dict[str, Region], inputs: dict[str, str], fin
 
 
 def _eu_site(name: str, domain: Region, eu: Region, position: int) -> Site | None:
-    if eu.get('alternate_reference'):
+    hits = cysteine_chain_positions(eu, position)
+    if eu.get('alternate_reference') and domain.get('_consensus_cysteines', {}).get(position) not in hits:
         return None
-    hits = [site['chain_position'] for site in eu.get('residues', ())
-            if site['eu'] == position and site['observed'] == 'C']
     return Site(name, domain['id'], hits[0]) if len(hits) == 1 else None
 
 
@@ -72,6 +72,19 @@ def _mature_cl(name: str, cl: Region, sequence: str) -> Site | None:
     return local_site if not eu or _eu_site(name, cl, eu, position) == local_site else None
 
 
+def _fab_ch1_site(name: str, ch1: Region, after: Region, upper: UpperHinge | None, accession: str,
+                  hinges: dict[int, Region]) -> Site | None:
+    if upper and upper.eu == 220 and upper.sequence[4] == 'C':
+        return Site(name, ch1['id'], ch1['end'] + 5)
+    if accession == 'P01861' or 131 in ch1.get('_consensus_cysteines', {}):
+        return _eu_site(name, ch1, ch1.get('eu', {}), 131)
+    if accession == 'P01857' and after.get('type') == 'H' and after['start'] == ch1['end'] + 1:
+        eu = hinges.get(after['id'], {})
+        if _CANONICAL_ACCESSION.get(eu.get('reference'), eu.get('reference')) == accession:
+            return _eu_site(name, after, eu, 220)
+    return None
+
+
 def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partners: dict[int, list[int]],
                     upper_hinges: dict[int, UpperHinge], hinges: dict[int, Region], pending: list[str]) -> list[Candidate]:
     domains = {d['id']: (name, d, ds[i-1] if i else {}, ds[i+1] if i + 1 < len(ds) else {})
@@ -83,23 +96,23 @@ def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partne
         if ch1['type'] != 'CH1' or ch1['confidence'] != 'high' or len(peers) != 1:
             continue
         cl_id = peers[0]
+        if cl_id not in domains:
+            continue
         cl_name, cl, _, _ = domains[cl_id]
-        if cl['type'] != 'CL' or len(partners[cl_id]) != 1:
+        if cl['type'] != 'CL':
             continue
         cl_site = _mature_cl(cl_name, cl, sequences[cl_name])
         upper = upper_hinges.get(domain_id)
-        ch1_site = None
-        profile_accession = ch1.get('profile', '').partition('_')[0]
-        accession = _CANONICAL_ACCESSION.get(profile_accession, profile_accession)
-        if upper and upper.eu == 220 and upper.sequence.endswith('C'):
-            ch1_site = Site(name, domain_id, ch1['end'] + len(upper.sequence))
-        elif accession == 'P01861':
-            ch1_site = _eu_site(name, ch1, ch1.get('eu', {}), 131)
-        elif accession == 'P01857' and after.get('type') == 'H' and after['start'] == ch1['end'] + 1:
-            eu = hinges.get(after['id'], {})
-            if _CANONICAL_ACCESSION.get(eu.get('reference'), eu.get('reference')) == accession:
-                ch1_site = _eu_site(name, after, eu, 220)
-        if ch1_site and cl_site:
+        accession = ch1.get('profile', '').partition('_')[0]
+        accession = _CANONICAL_ACCESSION.get(accession, accession)
+        ch1_site = _fab_ch1_site(name, ch1, after, upper, accession, hinges)
+        if len(partners[cl_id]) > 1:
+            if ch1_site and cl_site:
+                pending.append(f'{name} / {cl_name}: Fab disulfide candidate at Cys{ch1_site.position} / '
+                               f'Cys{cl_site.position} requires review; the CL record is shared by multiple arms.')
+            else:
+                pending.append(f'{name} / {cl_name}: shared CL Fab disulfide requires review; local cysteine evidence is incomplete.')
+        elif ch1_site and cl_site:
             crossed = upper is not None or previous.get('type') == 'VL' or (
                 previous.get('type') == 'L' and any(d['type'] == 'VL' and d['end'] + 1 == previous['start']
                                                    for d in chains[name]['domains']))
@@ -143,7 +156,7 @@ def _fc_hinge_candidates(first: str, second: str, left: tuple[Region, Region, Re
     return result
 
 
-def fc_pairing_role(eu: Region) -> str | None:
+def fc_pairing_role(eu: Region, *, allow_unpaired_artig: bool = False) -> str | None:
     role = eu.get('pairing_role')
     if role or eu.get('alternate_reference'):
         return role
@@ -152,8 +165,8 @@ def fc_pairing_role(eu: Region) -> str | None:
     roles = [name for name, matched in (
         ('DDKK-pos', positive and 'D399K' in changes),
         ('DDKK-neg', 'K392D' in changes and bool(changes & {'K409D', 'R409D'})),
-        ('ARTIG-pos', positive and 'D399K' not in changes),
-        ('ARTIG-neg', 'K439E' in changes),
+        ('ARTIG-pos', allow_unpaired_artig and positive and 'D399K' not in changes),
+        ('ARTIG-neg', allow_unpaired_artig and 'K439E' in changes),
     ) if matched]
     return roles[0] if len(roles) == 1 else None
 
@@ -175,7 +188,7 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
             result.extend(_fc_hinge_candidates(first, second, fc[first], fc[second], hinges, pending))
         left, right = ch3.get(first, {}), ch3.get(second, {})
         a, b = left.get('eu', {}), right.get('eu', {})
-        roles = fc_pairing_role(a), fc_pairing_role(b)
+        roles = fc_pairing_role(a, allow_unpaired_artig=True), fc_pairing_role(b, allow_unpaired_artig=True)
         if roles not in {('KIH-knob', 'KIH-hole'), ('DDKK-pos', 'DDKK-neg'), ('ARTIG-pos', 'ARTIG-neg')}:
             continue
         designs = ('KiH' if roles[0] == 'KIH-knob' else 'DD-KK' if roles[0] == 'DDKK-pos' else 'ART-Ig')
@@ -219,7 +232,7 @@ def scfab_domain_pairs(domains: list[Region]) -> list[tuple[int, int, int, int]]
     for first, constant, linker, second, other_constant in zip(domains, domains[1:], domains[2:], domains[3:], domains[4:]):
         shape = tuple(domain['type'] for domain in (first, constant, linker, second, other_constant))
         if (shape not in (('VH', 'CH1', 'L', 'VL', 'CL'), ('VL', 'CL', 'L', 'VH', 'CH1'))
-                or linker['end'] - linker['start'] + 1 < 12
+                or linker['end'] - linker['start'] + 1 < 30
                 or any('split' in domain or domain['confidence'] != 'high' for domain in (first, constant, second, other_constant))):
             continue
         heavy, light = ((first, constant), (second, other_constant)) if shape[0] == 'VH' else ((second, other_constant), (first, constant))

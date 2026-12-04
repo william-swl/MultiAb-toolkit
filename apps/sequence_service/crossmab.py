@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 if TYPE_CHECKING:
     from .recognize import Hit
 
-from .eu_numbering import HINGE_POSITIONS, alignment_positions
+from .eu_numbering import HINGE_POSITIONS, annotate_hinge_eu
 
 
 class UpperHinge(NamedTuple):
@@ -16,14 +16,15 @@ class UpperHinge(NamedTuple):
 
 
 # UniProt CH1 termini; a profile hit alone can stop short of mature CH1.
-_CH1_TAILS = {'P01857': 'KPSNTKVDKKV', 'P01861': 'KPSNTKVDKRV'}
-_UPPER_HINGES = {'P01857': 'EPKSC', 'P01861': 'ESKYG'}
+_IGG1_CH1_TAIL = 'KPSNTKVDKKV'
+_UPPER_HINGES = {'P01857': 'EPKSCD'}
 
 
 def matches_upper_hinge(sequence: str, accession: str | None = None) -> bool:
     references = (_UPPER_HINGES.get(accession, ''),) if accession else _UPPER_HINGES.values()
-    return len(sequence) == 5 and any(len(ref) == 5 and sum(a != b for a, b in zip(sequence, ref)) <= 1
-                                      for ref in references)
+    return len(sequence) in {5, 6} and any(len(ref) >= len(sequence) and
+                                          sum(a != b for a, b in zip(sequence, ref)) <= 1
+                                          for ref in references)
 
 
 def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple[str, str, int, int] | None,
@@ -35,21 +36,35 @@ def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple
         return None
     hinge_accession, hinge_ref, ref_start, query_start = partner_hinge
     tail = sequence[end:]
-    if (hinge_accession != accession or not hinge_ref.startswith(upper) or ref_start != len(upper) or query_start != 0
+    if (hinge_accession != accession or not hinge_ref.startswith(upper) or ref_start != len(tail) or query_start != 0
             or not matches_upper_hinge(tail, accession)):
         return None
     reference = references.get(ch1.profile)
     if reference and ch1.model_span and ch1.model_span[1] != len(reference):
         return None
-    terminal_reference = reference[-11:] if reference else _CH1_TAILS[accession]
+    terminal_reference = reference[-11:] if reference else _IGG1_CH1_TAIL
     query = sequence[max(ch1.start, end - len(terminal_reference)):end]
-    mapping = alignment_positions(terminal_reference, query)
-    if (len(query) != len(terminal_reference) or mapping[-1] != len(terminal_reference) - 1
-            or sum(index is not None and terminal_reference[index] == residue
-                   for index, residue in zip(mapping, query)) < len(terminal_reference) - 1):
+    differences = {i for i, (expected, observed) in enumerate(zip(terminal_reference, query)) if expected != observed}
+    rem_charge = differences == {8, 9} and query[-3:] == 'ERV' and terminal_reference[-3:] == 'KKV'
+    if len(query) != len(terminal_reference) or (not rem_charge and (len(differences) > 1 or query[-1] != terminal_reference[-1])):
         return None
-    position = HINGE_POSITIONS[accession][len(upper) - 1] if upper.endswith('C') else None
+    position = HINGE_POSITIONS[accession][4]
     return UpperHinge(tail, accession, position)
+
+
+def extend_ch1_upper_hinge_eu(eu: dict[str, Any], sequence: str, start: int) -> None:
+    accession = eu['reference']
+    if accession == 'Y14737':
+        accession = 'P01857'
+    reference = _UPPER_HINGES.get(accession)
+    if not reference or not matches_upper_hinge(sequence, accession) or eu.get('alternate_reference'):
+        return
+    if not eu['residues'] or eu['residues'][-1]['eu'] != 215 or eu['residues'][-1]['chain_position'] != start - 1:
+        return
+    extension = annotate_hinge_eu(sequence, start, accession, reference, 0, 0)
+    if extension:
+        eu['residues'].extend(extension['residues'])
+        eu['substitutions'].extend(extension['substitutions'])
 
 
 def describe_crossed_arm(ch1_chain: str, cl_chain: str, ch1: dict[str, Any], cl: dict[str, Any],

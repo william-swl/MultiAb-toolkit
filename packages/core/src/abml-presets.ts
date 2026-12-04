@@ -19,6 +19,10 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'LALAPG', name: 'LALAPG', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'P329G', name: 'P329G', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'FALA', name: 'F234A/L235A', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
+  { id: 'L235E', name: 'L235E (IgG4-PE)', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
+  { id: 'cFAE-F405L', name: 'cFAE F405L', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
+  { id: 'cFAE-K409R', name: 'cFAE K409R', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
+  { id: 'cFAE-R409K', name: 'cFAE R409K', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
   { id: 'K447del', name: 'K447del', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'fc' },
   { id: 'S228P', name: 'S228P', domain: 'H', flag: '*', term: 'STABILIZATION', scope: 'fc' },
   { id: 'RF', name: 'RF', domain: 'CH3', flag: '*', term: 'NOPROTEINA', scope: 'selected' },
@@ -43,7 +47,8 @@ const flagMarker = '@MultiAb:flag';
 const presetMarker = '@MultiAb:preset';
 const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'],
   ['charge-positive', 'charge-negative', 'DDKK-pos', 'DDKK-neg', 'ARTIG-pos', 'ARTIG-neg'],
-  ['LALA', 'LALAPG'], ['N297A', 'N297G', 'N297Q']];
+  ['IHH-AAA-CH3', 'RF'], ['LALA', 'LALAPG', 'FALA', 'L235E'], ['LALAPG', 'P329G'],
+  ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K'], ['N297A', 'N297G', 'N297Q']];
 
 export const areExclusiveAbmlPresets = (a: string, b: string): boolean =>
   a !== b && exclusive.some(ids => ids.includes(a) && ids.includes(b));
@@ -76,11 +81,13 @@ export function hasAbmlPreset(domain: AbmlDomain, preset: AbmlPreset): boolean {
   return domain.commentGroups.some((group) => group.some((comment) => parsePresetNote(comment, domain.type)?.preset.id === preset.id));
 }
 
-export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: boolean): AbmlDomain {
+export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: boolean,
+  retainedImports: ReadonlySet<string> = new Set()): AbmlDomain {
   if (domain.type !== preset.domain || hasAbmlPreset(domain, preset) === enabled) return domain;
   if (enabled) {
-    const rivals = exclusive.find((ids) => ids.includes(preset.id))?.filter((id) => id !== preset.id) ?? [];
-    for (const rival of ABML_PRESETS.filter(({ id }) => rivals.includes(id))) domain = setAbmlPreset(domain, rival, false);
+    for (const rival of ABML_PRESETS.filter(({ id }) => areExclusiveAbmlPresets(id, preset.id) && !retainedImports.has(id))) {
+      domain = setAbmlPreset(domain, rival, false);
+    }
     const ownsFlag = !domain.modifiers.includes(preset.flag);
     const group = [
       ...(preset.term ? [newAbmlComment('MOD', preset.term)] : []),
