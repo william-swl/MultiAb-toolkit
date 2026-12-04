@@ -52,31 +52,27 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`), true);
   const original = await text();
   assert.match(original, /CH3/);
-  const glycanCavity = (scope) => evaluate(`(() => {
+  const outwardGlycans = (scope) => evaluate(`(() => {
     const glycans = [...document.querySelectorAll(${JSON.stringify(scope + ' [data-glyph=glycan]')})];
     if (glycans.length !== 2) return false;
     const entries = glycans.map(glycan => ({
       glycan,
       domain: glycan.closest('[data-node]').querySelector('[data-glyph=constant]').getBoundingClientRect(),
     })).sort((a, b) => a.domain.left - b.domain.left);
-    const [left, right] = entries;
-    const tips = entries.map(({ glycan, domain }) => {
+    return entries.every(({ glycan, domain }, index) => {
       const matrix = glycan.getScreenCTM();
       const outline = 0.6 * Math.hypot(matrix.a, matrix.c);
       const ends = [...glycan.querySelectorAll('circle')].map(end => end.getBoundingClientRect());
-      if (ends.length !== 2 || !ends.every(end => end.left - outline > left.domain.right
-        && end.right + outline < right.domain.left
-        && end.top >= domain.top && end.bottom <= domain.bottom)) return null;
-      return { left: Math.min(...ends.map(end => end.left - outline)), right: Math.max(...ends.map(end => end.right + outline)) };
+      return ends.length === 2 && ends.every(end => end.top >= domain.top && end.bottom <= domain.bottom
+        && (index === 0 ? end.right + outline < domain.left : end.left - outline > domain.right));
     });
-    return tips[0] !== null && tips[1] !== null && tips[0].right < tips[1].left;
   })()`);
-  assert.equal(await glycanCavity('.diagram'), true);
+  assert.equal(await outwardGlycans('.diagram'), true);
   const glycansToggle = '.canvas-toolbar button[aria-pressed][data-hint*="glycans"]';
   await click(glycansToggle);
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-glyph=glycan]').length"), 0);
   await click(glycansToggle);
-  assert.equal(await glycanCavity('.diagram'), true);
+  assert.equal(await outwardGlycans('.diagram'), true);
 
   await insert(source, 'VHH.a(1)');
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single domain canvas');
@@ -938,7 +934,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("location.href === 'about:blank'"), 'print document');
   const { frameTree } = await request('Page.getFrameTree');
   await request('Page.setDocumentContent', { frameId: frameTree.frame.id, html: printMarkup });
-  assert.equal(await glycanCavity('body > svg'), true);
+  assert.equal(await outwardGlycans('body > svg'), true);
   const result = await request('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
   const pdf = Buffer.from(result.data, 'base64');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');

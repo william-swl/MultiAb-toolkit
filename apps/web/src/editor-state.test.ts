@@ -177,7 +177,7 @@ test('resolves a pinned CH2 glycan overlap without moving the pinned domain', ()
 
 test('keeps a left-facing glycan in view when its domain is pinned against the left edge', () => {
   const layout = layoutAbml(parseAbml('CH2-CH3(1:2)|CH2-CH3(2:1)').molecule);
-  expect(layout.nodes.find(node => node.key === 'c1d0')?.glycanDirection).toBe(-1);
-  const diagnostics = checkDiagramGeometry(pinLayout(layout, { c1d0: { x: -1000, y: 150 } }));
+  expect(layout.nodes.find(node => node.key === 'c0d0')?.glycanDirection).toBe(-1);
+  const diagnostics = checkDiagramGeometry(pinLayout(layout, { c0d0: { x: -1000, y: 150 } }));
   expect(diagnostics).toEqual([]);
 });

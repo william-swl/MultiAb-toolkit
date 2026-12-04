@@ -14,7 +14,7 @@
 
 - 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。物理 Linker 用紧凑的实线曲线绘制。普通域配对保留排版和汇总语义。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
-- 什么结果算通过：42 个库构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 或项目 SVG 时，诊断指出退役项并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。成对 Fc 糖链计入相对恒定域之间的净空与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。
+- 什么结果算通过：42 个库构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 或项目 SVG 时，诊断指出退役项并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。成对 Fc 糖链分别向外，计入结构图边界与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。
 
 ## AbML 文本往返与诊断
 
@@ -97,5 +97,5 @@
 - 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、CL 或上铰链。检查器可交换选中臂或录入带来源的边界。**Export SVG** 保存带版本的项目注释，将该 SVG 拖入画布可重开。
 - 验证命令：`crossmab-reference`、`test`、`sequence-test`。配置启用 HMMER 的 `MULTIAB_CROSSMAB_URL` 后运行 `node scripts/verify-sequence-boundaries.mjs` 核对真实服务输出。浏览器另运行 `node scripts/verify-crossmab-browser.mjs`，并配置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
 - **Editor → Modification**：支持同一链上不同结构域的二硫键、编辑 H–H 键数、在 CH1/CL 端进行 1–2 aa 肘部编辑并保留仍匹配的残基级连接。导入的 dsFv 可选恢复残基；切换模板 κ/λ 时保留已托管的 Kabat 100 编辑。CrossMab 审核会提示对称交换、缺少互补 Fc 设计以及 IgG1 未转移上铰链的风险。
-- 什么结果算通过：更名、重排或变更远端残基后，局部证据和链序列仍可逐一核对。Faricimab Ang‑2 短链的 S110 与上铰链 209–213、Cibisatamab 的同类边界均可独立定位。交换仅作用于选中臂，撤销与 SVG 重开恢复边界和键，批量缩略图及 PDF 沿用域级键线。上铰链和二硫键分别判断；配对或局部证据不唯一时报告待复核。
+- 什么结果算通过：更名、重排或变更远端残基后，局部证据和链序列仍可逐一核对。Faricimab Ang‑2 短链的 S110 与上铰链 209–213、Cibisatamab 的同类边界均可独立定位。交换仅作用于选中臂，撤销与 SVG 重开恢复边界和键，批量缩略图及 PDF 沿用域级键线。CrossMab Fab 的 CH1 与配对 CL 对齐，中间的 Linker 悬浮在相邻行之间。二硫键统一使用金色实线，证据状态见详情；配对或局部证据不唯一时报告待复核。
 - 证据：`.engine/evidence/crossmab-reference-*.json` 和浏览器命令输出。模型及分阶段验收见 [CrossMab 开发计划](crossmab-domain-plan.md)。

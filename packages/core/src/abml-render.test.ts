@@ -64,7 +64,7 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv as 
   const bond = svg.match(/<g data-interaction="c0d0:c0d2"[^\n]+/)?.[0];
   expect(bond).toContain(`data-disulfide="${evidence}"`);
   expect(bond).toMatch(/<path data-bond-line="true" d="M[^L]+L[^L]+L/);
-  expect(bond?.includes('stroke-dasharray="6 3"')).toBe(evidence === 'predicted');
+  expect(bond).not.toContain('stroke-dasharray');
   expect(svg).toContain('data-linker="c0d0:c0d2"');
 });
 
@@ -175,7 +175,7 @@ test('escapes user title, comments and metadata as text', () => {
 });
 
 test.each([[defaultIgG, 'CH2'], ['VH-CH1-CH2-CH3-CH4|VH-CH1-CH2-CH3-CH4', 'CH3']] as const)(
-  'mirrors both Fc N-glycans into the cavity in %s', (source, site) => {
+  'mirrors both Fc N-glycans outward in %s', (source, site) => {
     const { molecule } = parseAbml(source);
     const layout = layoutAbml(molecule, false);
     expect(checkDiagramGeometry(layout)).toEqual([]);
@@ -186,14 +186,18 @@ test.each([[defaultIgG, 'CH2'], ['VH-CH1-CH2-CH3-CH4|VH-CH1-CH2-CH3-CH4', 'CH3']
     for (const [index, node] of [left!, right!].entries()) {
       const [, x, y, sx, title] = marks[index]!;
       expect(title).toBe(site);
-      expect(Number(x)).toBeGreaterThan(left!.x + left!.width);
-      expect(Number(x)).toBeLessThan(right!.x);
+      expect(Number(x)).toBe(index === 0 ? node.x - 6 : node.x + node.width + 6);
       expect(Number(y)).toBe(node.y + node.height / 2);
-      expect(Math.sign(Number(sx))).toBe(index === 0 ? 1 : -1);
+      expect(Math.sign(Number(sx))).toBe(index === 0 ? -1 : 1);
     }
     const leftGlycan = diagramNodeBoxes(left!)[1]!;
     const rightGlycan = diagramNodeBoxes(right!)[1]!;
-    expect(leftGlycan.x + leftGlycan.width).toBeLessThan(rightGlycan.x);
+    expect(leftGlycan.x).toBeLessThan(left!.x);
+    expect(rightGlycan.x + rightGlycan.width).toBeGreaterThan(right!.x + right!.width);
+    for (const chain of [left!.chain, right!.chain]) {
+      const stem = layout.nodes.filter(node => node.chain === chain && ['H', 'CH2', 'CH3', 'CH4'].includes(node.domain.type));
+      expect(new Set(stem.map(node => node.x + node.width / 2)).size).toBe(1);
+    }
     expect(renderAbmlSvg(molecule, { layout, glycans: false })).not.toContain('data-glyph="glycan"');
   },
 );
@@ -235,6 +239,55 @@ test('CrossMab light chains and inward-facing KIH marks retain the Fc scaffold',
   const svg = renderAbmlSvg(molecule, { layout });
   expect(svg.match(/scale\(-1 1\)/g)).toHaveLength(1);
   expect(svg).toMatch(/data-node="c1d4"[^]*?<path transform="translate\(/);
+});
+
+test.each([
+  ['fc-dimer', 'VH.a(1:6)-CL(2:8)-H-CH2-CH3>|VH.b(3:9)-CH1(4:10)-H-CH2-CH3@|VL.a(6:1)-L-CH1(8:2)[NOTE:Crossed arm]|VL.b(9:3)-CL(10:4)'],
+  ['lanes', 'VH.a(1:3)-CL(2:4)|VL.a(3:1)-L-CH1(4:2)'],
+  ['lanes', 'VL.a(3:1)-L-L-CH1(4:2)|VH.a(1:3)-CL(2:4)'],
+] as const)('floats paired CrossMab linkers in %s layout (%s)', (scaffold, source) => {
+  const { molecule } = parseAbml(source);
+  const layout = layoutAbml(molecule);
+  const ch1 = layout.nodes.find(node => node.domain.id === (scaffold === 'fc-dimer' ? 8 : 4))!;
+  const cl = layout.nodes.find(node => node.domain.id === 2)!;
+  const short = layout.nodes.filter(node => node.chain === ch1.chain);
+  const [vl, firstLinker] = short;
+  const lastLinker = short.at(-2)!;
+  const gapStart = vl!.y + vl!.height;
+  expect(layout.scaffold).toBe(scaffold);
+  expect(ch1.y).toBe(cl.y);
+  expect(ch1.y - gapStart).toBe(short.length === 3 ? 22 : 34);
+  expect(firstLinker!.y - gapStart).toBe(ch1.y - lastLinker.y - lastLinker.height);
+  expect(layout.nodes.find(node => node.chain !== ch1.chain && node.domain.type === 'VH')?.y).toBe(vl!.y);
+  if (scaffold === 'fc-dimer') {
+    expect(layout.nodes.find(node => node.domain.id === 10)?.y).toBe(cl.y);
+    expect(renderAbmlSvg(molecule, { layout })).toContain('>NOTE: Crossed arm</text>');
+  }
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test.each([
+  'VH-CL-H-CH2-CH3|VH-CH1-H-CH2-CH3|VL-L-CH1|VL-CL',
+  'VH-CL|VL-L-CH1',
+])('aligns the crossed Fab in bare topology %s', source => {
+  const { molecule } = parseAbml(source);
+  const layout = layoutAbml(molecule);
+  const ch1 = layout.nodes.find(node => node.role === 'light' && node.domain.type === 'CH1')!;
+  const cl = layout.nodes.find(node => node.chain === 0 && node.domain.type === 'CL')!;
+  expect(ch1.y).toBe(cl.y);
+  expect(renderAbmlSvg(molecule, { layout })).not.toContain('data-bond-line');
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test('moves only the short chain beside an outward Fc glycan', () => {
+  const source = 'VH-CH1-H-CH2-CH3|VH-CH1-H-CH2-CH3|VL-CL-X-X|VL-CL';
+  const layout = layoutAbml(parseAbml(source).molecule);
+  const withoutGlycans = layoutAbml(parseAbml(source.replaceAll('CH2', 'CH2!')).molecule);
+  const relativeX = (diagram: ReturnType<typeof layoutAbml>, key: string): number =>
+    diagram.nodes.find(node => node.key === key)!.x - diagram.nodes.find(node => node.key === 'c0d3')!.x;
+  expect(relativeX(layout, 'c2d0')).toBeLessThan(relativeX(withoutGlycans, 'c2d0'));
+  expect(relativeX(layout, 'c3d0')).toBe(relativeX(withoutGlycans, 'c3d0'));
+  expect(checkDiagramGeometry(layout)).toEqual([]);
 });
 
 test('split fragments share one interaction and public labels hide preset metadata', () => {
@@ -299,7 +352,8 @@ test('changes neither layout nor comment-free SVG when AbML sequences and notes 
   const render = { comments: false, annotations, domainAnnotations };
   const baseline = renderAbmlSvg(molecules[0]!, render);
   expect(baseline).toContain('>YTE</text>');
-  expect(baseline).toMatch(/data-disulfide="predicted"[^\n]+stroke-dasharray="6 3"/);
+  expect(baseline).toMatch(/data-disulfide="predicted"[^\n]+data-bond-line="true"/);
+  expect(baseline).not.toMatch(/data-bond-line="true"[^>]*stroke-dasharray/);
   expect(renderAbmlSvg(molecules[1]!, { comments: false })).not.toMatch(/data-disulfide|>YTE<|upper-hinge/);
   for (const molecule of molecules.slice(1)) {
     expect(JSON.stringify(layoutAbml(molecule, false))).toBe(JSON.stringify(layoutAbml(molecules[0]!, false)));

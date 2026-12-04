@@ -44,7 +44,7 @@ function bondLabel(text: string, [x, y]: DiagramPoint, theme: ReturnType<typeof 
 
 type BondStatus = ResidueDisulfide['evidence'] | 'declared';
 
-function bondPaths(points: readonly DiagramPoint[], count: number, stroke: string, evidence: readonly BondStatus[]): string {
+function bondPaths(points: readonly DiagramPoint[], count: number, stroke: string): string {
   const start = points[0]!;
   const end = points[points.length - 1]!;
   const dx = end[0] - start[0];
@@ -56,10 +56,9 @@ function bondPaths(points: readonly DiagramPoint[], count: number, stroke: strin
   return Array.from({ length: tracks }, (_, i) => {
     const offset = (i - (tracks - 1) / 2) * step;
     const path = points.map(([x, y]): DiagramPoint => [x - dy * offset / length, y + dx * offset / length]);
-    const lineStyle = evidence[i] === 'predicted' ? `${stroke} stroke-dasharray="6 3"` : stroke;
     return path.length === 2
-      ? `<line data-bond-line="true" x1="${path[0]![0]}" y1="${path[0]![1]}" x2="${path[1]![0]}" y2="${path[1]![1]}" ${lineStyle}/>`
-      : `<path data-bond-line="true" d="${pathData(path)}" ${lineStyle}/>`;
+      ? `<line data-bond-line="true" x1="${path[0]![0]}" y1="${path[0]![1]}" x2="${path[1]![0]}" y2="${path[1]![1]}" ${stroke}/>`
+      : `<path data-bond-line="true" d="${pathData(path)}" ${stroke}/>`;
   }).join('');
 }
 
@@ -77,7 +76,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     arms.set(details.arm.ch1, details);
     arms.set(details.arm.cl, details);
   }
-  const drawingWidth = layout.labels.length ? layout.nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), 48) : layout.width;
+  const drawingWidth = layout.labels.length ? layout.nodes.flatMap(node => diagramNodeBoxes(node, glycan)).reduce((max, box) => Math.max(max, box.x + box.width + 24), 48) : layout.width;
   const drawingHeight = layout.labels.length ? layout.nodes.reduce((max, node) => Math.max(max, node.y + node.height + 24), 48) : layout.height;
   const width = callouts ? layout.width : drawingWidth;
   const height = callouts ? layout.height : drawingHeight;
@@ -193,7 +192,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
     const description = `${a.domain.type} to ${b.domain.type} · ${count} disulfide bond${count === 1 ? '' : 's'} · ${status}`;
     const armId = fab ? ` data-bond="${fab.arm.ch1}"` : '';
     const stroke = `fill="none" stroke="${theme.bond}" stroke-width="${count > 4 ? 1.5 : 2.5}" stroke-linecap="round" stroke-linejoin="round"`;
-    svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${bondPaths(points, count, stroke, trackEvidence)}</g>`);
+    svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${bondPaths(points, count, stroke)}</g>`);
     if (fab || trackEvidence.includes('predicted') || count > 4 || Math.hypot(end[0] - start[0], end[1] - start[1]) >= 90) {
       bondLabels.push(label(count === 1 ? 'S–S' : `S–S×${count}`, points));
     }

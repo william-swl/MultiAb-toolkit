@@ -40,6 +40,33 @@ export interface DiagramLayout {
 const LANE = 94;
 const ROW = 48;
 const PAD = 24;
+const LINKER_HEIGHT = 12;
+
+interface RowPlacement {
+  readonly row: number;
+  readonly floating?: { readonly index: number; readonly count: number };
+}
+
+function linkerEnd(domains: readonly AbmlDomain[], start: number): number {
+  const previous = domains[start - 1];
+  if (!previous || previous.type === 'L' || domains[start]?.type !== 'L') return start;
+  let end = start + 1;
+  while (domains[end]?.type === 'L') end++;
+  return end < domains.length ? end : start;
+}
+
+function floatLinkers(placements: RowPlacement[], start: number, end: number, row: number): void {
+  const count = end - start;
+  for (let index = 0; index < count; index++) placements.push({ row, floating: { index, count } });
+}
+
+const keyOf = (chain: number, domain: number): string => `c${chain}d${domain}`;
+
+function unpairedCrossMabEnd(short: readonly AbmlDomain[], long: readonly AbmlDomain[]): number | undefined {
+  if (short[0]?.type !== 'VL' || long[0]?.type !== 'VH' || long[1]?.type !== 'CL') return undefined;
+  const end = linkerEnd(short, 1);
+  return end > 1 && short[end]?.type === 'CH1' ? end : undefined;
+}
 
 function roleOf(domains: readonly AbmlDomain[]): ChainRole {
   const values = new Set(domains.map(({ type }) => type));
@@ -53,7 +80,7 @@ function roleOf(domains: readonly AbmlDomain[]): ChainRole {
 }
 
 function dimensions(domain: DiagramNode['domain']): readonly [number, number] {
-  if (domain.type === 'L') return [18, 12];
+  if (domain.type === 'L') return [18, LINKER_HEIGHT];
   if (domain.type === 'H') return [30, 16];
   if (domain.type === 'C') return [36, 28];
   return [domain.type === 'X' ? 86 : 78, domain.split === undefined ? 34 : 26];
@@ -107,12 +134,48 @@ function lanePositions(count: number, links: readonly Map<number, number>[]): nu
   return positions;
 }
 
+function genericRows(chains: readonly { readonly domains: readonly AbmlDomain[]; readonly i: number }[],
+  interactions: Iterable<DiagramEdge>): RowPlacement[][] {
+  const partners = new Map<string, string[]>();
+  for (const { from, to } of interactions) {
+    for (const [key, partner] of [[from, to], [to, from]] as const) {
+      const current = partners.get(key);
+      if (current) current.push(partner);
+      else partners.set(key, [partner]);
+    }
+  }
+  if (chains.length === 2 && partners.size === 0) {
+    for (const { i, domains } of chains) {
+      const other = chains[1 - i]!;
+      if (other.domains.length !== 2) continue;
+      const end = unpairedCrossMabEnd(domains, other.domains);
+      if (end !== undefined) partners.set(keyOf(i, end), [keyOf(other.i, 1)]);
+    }
+  }
+  const placements = chains.map((): RowPlacement[] => []);
+  let active = chains.filter(({ domains }) => domains.length).map(chain => ({ ...chain, positions: placements[chain.i]! }));
+  for (let row = 0; active.length; row++) {
+    // An ordinary domain already due on this row can anchor a paired linker run.
+    const ready = new Set(active.flatMap(({ i, domains, positions }) =>
+      domains[positions.length]?.type === 'L' ? [] : [keyOf(i, positions.length)]));
+    for (const { i, domains, positions } of active) {
+      const start = positions.length;
+      const end = linkerEnd(domains, start);
+      if (end > start && partners.get(keyOf(i, end))?.some(partner => ready.has(partner))) {
+        floatLinkers(positions, start, end, row - 1);
+      }
+      positions.push({ row });
+    }
+    active = active.filter(({ domains, positions }) => positions.length < domains.length);
+  }
+  return placements;
+}
+
 export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = true): DiagramLayout {
   const chains = molecule.chains.map(({ domains }, i) => ({ domains, i, role: roleOf(domains),
     glycanDomain: domains.some(({ type }) => type === 'CH4') ? 'CH3' : 'CH2' } as const));
   const hasGlycan = ({ type, modifiers }: DiagramNode['domain'], site: 'CH2' | 'CH3'): boolean => type === site && !modifiers.includes('!');
   const nodeIds = new Map<number, { key: string; chain: number }>();
-  const keyOf = (chain: number, domain: number) => `c${chain}d${domain}`;
   for (const { domains, i } of chains) {
     domains.forEach(({ id }, j) => {
       if (id !== undefined && !nodeIds.has(id)) nodeIds.set(id, { key: keyOf(i, j), chain: i });
@@ -163,7 +226,10 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   const fcIndices = fc.map(({ domains }) => domains.findIndex(({ type }) => type === 'CH2'));
   const fcRow = Math.max(0, ...fcIndices);
   const slots = lanePositions(chains.length, links);
-  const shortPositions = new Map<number, { side: number; lane: number; rows: number[] }>();
+  const glycanRows = fc.map(({ domains, glycanDomain }, side) => new Set(domains.flatMap((domain, j) =>
+    hasGlycan(domain, glycanDomain) ? [fcRow + j - (fcIndices[side] ?? 0)] : [])));
+  const laneRows = useFc ? [] : genericRows(chains, interactions.values());
+  const shortPositions = new Map<number, { side: number; offset: number; rows: RowPlacement[] }>();
   if (useFc) {
     const preference = (i: number): number => (links[i]?.get(first.i) ?? 0) - (links[i]?.get(second.i) ?? 0);
     const ordered = [...shorts].sort((a, b) => preference(b.i) - preference(a.i) || a.i - b.i);
@@ -183,65 +249,103 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
         const row = heavyOffset + k - (heavy.domains[k]?.type === 'H' ? 1 : 0);
         if (!paired.has(j)) paired.set(j, row);
       }
+      // A bare CrossMab topology can use the same rows without adding a bond.
+      if (!links[i]?.size) {
+        const end = unpairedCrossMabEnd(domains, heavy.domains);
+        if (end !== undefined) {
+          paired.set(0, heavyOffset);
+          paired.set(end, heavyOffset + 1);
+        }
+      }
       const anchor = [...paired].sort(([a], [b]) => a - b)[0];
       const start = anchor ? anchor[1] - anchor[0] : Math.max(0, fcRow - 3);
-      const rows: number[] = [];
-      domains.forEach((_, j) => { rows.push(Math.max((rows[j - 1] ?? start - 1) + 1, paired.get(j) ?? start + j)); });
-      const y = rows[0] ?? start;
-      const height = (rows.at(-1) ?? start) - y + 1;
-      const occupied = lanes[side] ?? [];
-      let lane = 0;
-      while (occupied.some(box => boxesOverlap(box, { x: lane, y, width: 1, height }))) lane++;
-      occupied.push({ x: lane, y, width: 1, height });
-      shortPositions.set(i, { side, lane, rows });
+      const rows: RowPlacement[] = [];
+      let row = start;
+      for (let j = 0; j < domains.length; j++) {
+        const end = linkerEnd(domains, j);
+        if (end > j && paired.get(end) === row) {
+          floatLinkers(rows, j, end, row - 1);
+          j = end;
+        }
+        row = Math.max(row, paired.get(j) ?? row);
+        rows.push({ row });
+        row++;
+      }
+      const y = rows[0]?.row ?? start;
+      const height = row - y;
+      const occupied = lanes[side]!;
+      const clearance = rows.some(({ row, floating }) => !floating && glycanRows[side]?.has(row)) ? Math.ceil(GLYCAN_REACH) : 0;
+      const width = Math.max(...domains.map(domain => dimensions(domain)[0]));
+      let offset = clearance;
+      while (occupied.some(box => boxesOverlap(box, { x: offset - width / 2, y, width, height }))) offset += LANE;
+      occupied.push({ x: offset - width / 2, y, width, height });
+      shortPositions.set(i, { side, offset, rows });
     }
   }
 
-  const fcGlycanRows = new Set(fc.flatMap(({ domains, glycanDomain }, side) => domains.flatMap((domain, j) =>
-    hasGlycan(domain, glycanDomain) ? [fcRow + j - (fcIndices[side] ?? 0)] : [])));
   // A lane next to a glycan needs more space than the nominal domain-only spacing.
   const pitch = !useFc && chains.some(({ domains, glycanDomain }) => domains.some(domain => hasGlycan(domain, glycanDomain)))
     ? LANE + Math.ceil(GLYCAN_REACH) : LANE;
   const rows = chains.flatMap(({ domains, i, role, glycanDomain }) => domains.map(({ span: _span, commentGroups: _comments, ...domain }, j) => {
     let cx = (slots[i] ?? i) * pitch;
     let fcInward: HorizontalDirection | undefined;
-    let row = j;
     const short = shortPositions.get(i);
+    const placement = short?.rows[j] ?? laneRows[i]?.[j];
+    let row = placement?.row ?? j;
     if (useFc && role === 'fc') {
       const side = i === first.i ? 0 : 1;
       const offset = fcIndices[side] ?? 0;
       row = fcRow + j - offset;
       const arm = Math.min(54, Math.max(0, offset - j - 1) * 18);
       fcInward = side === 0 ? 1 : -1;
-      // Widen both chains at the glycosylated Fc row so the two inward branches fit.
-      cx = -fcInward * (46 + arm + (fcGlycanRows.has(row) ? Math.ceil(GLYCAN_REACH) : 0));
+      cx = -fcInward * (46 + arm);
     } else if (short) {
-      row = short.rows[j] ?? j;
       const arm = Math.min(54, Math.max(0, fcRow - row - 1) * 18);
-      cx = (short.side === 0 ? -1 : 1) * (138 + arm + short.lane * LANE);
+      cx = (short.side === 0 ? -1 : 1) * (138 + arm + short.offset);
     }
     const [width, height] = dimensions(domain);
-    return { key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, width, height, row,
-      ...(fcInward ? { fcInward } : {}), ...(hasGlycan(domain, glycanDomain) ? { glycanDirection: fcInward ?? 1 } : {}) };
+    const glycanDirection: HorizontalDirection = fcInward === 1 ? -1 : 1;
+    return { key: keyOf(i, j), chain: i, index: j, role, domain, x: cx - width / 2, width, height, row, floating: placement?.floating,
+      ...(fcInward ? { fcInward } : {}), ...(hasGlycan(domain, glycanDomain) ? { glycanDirection } : {}) };
   }));
-  const ordinaryRows = new Set(rows.filter(({ domain }) => domain.type !== 'L').map(({ row }) => row));
+  const occupiedRows = new Set<number>();
+  const ordinaryRows = new Set<number>();
+  const floatingGaps = new Map<number, number>();
+  for (const { domain, row, floating } of rows) {
+    if (floating) {
+      floatingGaps.set(row, Math.max(floatingGaps.get(row) ?? 0, floating.count * LINKER_HEIGHT + 10));
+    } else {
+      occupiedRows.add(row);
+      if (domain.type !== 'L') ordinaryRows.add(row);
+    }
+  }
   const centers = new Map<number, number>();
   let previous: { row: number; height: number; center: number } | undefined;
-  for (const row of [...new Set(rows.map(node => node.row))].sort((a, b) => a - b)) {
-    const height = ordinaryRows.has(row) ? 34 : 12;
+  for (const row of [...occupiedRows].sort((a, b) => a - b)) {
+    const height = ordinaryRows.has(row) ? 34 : LINKER_HEIGHT;
     let center = 0;
     if (previous) {
-      const gap = height === 12 || previous.height === 12 ? 8 : 14;
+      const gap = floatingGaps.get(previous.row) ?? (height === LINKER_HEIGHT || previous.height === LINKER_HEIGHT ? 8 : 14);
       center = previous.center + (previous.height + height) / 2 + gap + (row - previous.row - 1) * ROW;
     }
     centers.set(row, center);
     previous = { row, height, center };
   }
-  const nodes: DiagramNode[] = rows.map(({ row, ...node }) => ({ ...node, y: centers.get(row)! - node.height / 2 }));
-  const left = nodes.reduce((min, node) => Math.min(min, node.x), Infinity);
+  const nodes: DiagramNode[] = rows.map(({ row, floating, ...node }) => {
+    let center = centers.get(row)!;
+    if (floating) {
+      const domains = chains[node.chain]!.domains;
+      const before = dimensions(domains[node.index - floating.index - 1]!)[1];
+      const after = dimensions(domains[node.index - floating.index + floating.count]!)[1];
+      center = (center + before / 2 + centers.get(row + 1)! - after / 2) / 2
+        + (floating.index - (floating.count - 1) / 2) * LINKER_HEIGHT;
+    }
+    return { ...node, y: center - node.height / 2 };
+  });
+  const left = nodes.flatMap(node => diagramNodeBoxes(node)).reduce((min, box) => Math.min(min, box.x), Infinity);
   const top = nodes.reduce((min, node) => Math.min(min, node.y), Infinity);
   const placed = nodes.map((node) => ({ ...node, x: node.x - left + PAD, y: node.y - top + PAD }));
-  const right = placed.reduce((max, node) => Math.max(max, node.x + node.width), PAD);
+  const right = placed.flatMap(node => diagramNodeBoxes(node)).reduce((max, box) => Math.max(max, box.x + box.width), PAD);
   const bottom = placed.reduce((max, node) => Math.max(max, node.y + node.height), PAD);
   const labels: DiagramLabel[] = [];
   let labelY = PAD;

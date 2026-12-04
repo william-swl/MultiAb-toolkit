@@ -151,6 +151,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await source(), original);
     assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
+    assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length`), 0, `${name} bonds are solid`);
     const bonds = await editorBonds();
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {

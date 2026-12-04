@@ -107,7 +107,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const fcBonds = () => evaluate(`[...document.querySelectorAll('div:not([hidden]) > .app .diagram [data-disulfide]')]
     .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
     .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
+  const assertSolidBonds = async () => assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length`), 0);
   const originalFcBonds = await fcBonds();
+  await assertSolidBonds();
   assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 2 && title.endsWith('canonical')));
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 1 && title.endsWith('predicted')));
@@ -130,6 +132,21 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await waitText(crossArm, '209–213 · chain end');
   assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
   assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').textContent.includes('EPKSC')`), true);
+  const crossedLayout = await evaluate(`(() => {
+    const svg = document.querySelector('.diagram svg');
+    const glyphBox = (key, glyph) => svg.querySelector('[data-node="' + key + '"] [data-glyph="' + glyph + '"]').getBBox();
+    const vl = glyphBox('c1d0', 'variable');
+    const ch1 = glyphBox('c1d2', 'constant');
+    const cl = glyphBox('c3d1', 'constant');
+    const upperLabel = svg.querySelector('[data-node="c1d2"] [data-part="upper-hinge"] text').getBBox();
+    const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    return {
+      aligned: ch1.y === cl.y,
+      gap: ch1.y - vl.y - vl.height,
+      labelOverlap: [...svg.querySelectorAll('[data-bond-label]')].some(label => overlaps(label.getBBox(), upperLabel)),
+    };
+  })()`);
+  assert.deepEqual(crossedLayout, { aligned: true, gap: 22, labelOverlap: false });
   await click('Modification');
   await waitText('.cs-junction', 'Observed insertion (S) is already included in the Linker ASEQ.');
   await click('Info');
@@ -171,6 +188,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Export SVG');
   const saved = (await download('multiab.svg')).toString('utf8');
   assert.match(saved, /MultiAb project/);
+  assert.doesNotMatch(saved, /data-bond-line="true"[^>]*stroke-dasharray/);
   assert.match(saved, /&quot;evidence&quot;:&quot;predicted&quot;/);
   assert.match(saved, /&quot;chainPosition&quot;:365/);
 
@@ -181,6 +199,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await dropSvg(saved);
   await until(() => evaluate(`document.querySelectorAll('div:not([hidden]) > .app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'project SVG reopened in batch row');
   assert.deepEqual(await fcBonds(), originalFcBonds);
+  await assertSolidBonds();
   await click('Save row');
   await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');
   await click('Download batch PDF');
