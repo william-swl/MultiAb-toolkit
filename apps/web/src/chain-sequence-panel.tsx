@@ -17,7 +17,7 @@ export interface ChainSequencePanelProps {
   getFormatSvg: () => string;
   onSelect: (chain: number, index: number) => void;
   disabled?: boolean;
-  onEditSequence?: (targets: readonly DomainAddress[], sequence: string) => boolean;
+  onEditSequence?: (targets: readonly DomainAddress[], sequence: string) => boolean | Promise<boolean>;
   onAddDomain?: (targets: readonly DomainAddress[], mode: 'before' | 'after', type: AbmlDomainType) => readonly DomainAddress[] | undefined;
   onDeleteDomains?: (targets: readonly DomainAddress[]) => boolean;
   onHoverChains?: (chains: readonly number[] | undefined) => void;
@@ -522,7 +522,7 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
               onClick={event => start(event, { ...base, kind: 'delete', index, targets })}>Delete</button>}
           </div>}
           {!blocked && rowAction?.kind === 'edit' && onEditSequence && <SequenceEdit segment={segment} label={label} count={rowAction.targets.length}
-            onCancel={closeAction} onConfirm={seq => { if (onEditSequence(rowAction.targets, seq)) closeAction(); }} />}
+            onCancel={closeAction} onConfirm={async seq => { if (await onEditSequence(rowAction.targets, seq)) closeAction(); }} />}
           {!blocked && rowAction?.kind === 'delete' && onDeleteDomains && <DomainDelete label={label} count={rowAction.targets.length}
             onCancel={closeAction} onConfirm={() => { if (onDeleteDomains(rowAction.targets)) closeAction(); }} />}
         </div>;

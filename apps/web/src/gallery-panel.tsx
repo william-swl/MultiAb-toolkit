@@ -6,8 +6,9 @@ import { annotateSequences } from './sequence-request';
 import type { SequenceMolecule } from './sequence-request';
 import { StructurePreview } from './structure-preview';
 
-export function GalleryPanel({ active, theme, endpoint, onPick }: {
+export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick }: {
   active: boolean; theme: 'light' | 'dark'; endpoint: string;
+  onEndpointChange: (endpoint: string) => void;
   onPick: (abml: string, title: string, project: EditorProject) => void;
 }) {
   const [selected, setSelected] = useState(0);
@@ -31,7 +32,7 @@ export function GalleryPanel({ active, theme, endpoint, onPick }: {
       setResult({ key, molecule });
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
-      const message = error instanceof TypeError ? 'Could not reach the sequence service. Check the URL in Start from sequences.'
+      const message = error instanceof TypeError ? 'Could not reach the sequence service.'
         : error instanceof Error ? error.message : 'The reference could not be annotated.';
       setResult({ key, error: message });
     });
@@ -48,9 +49,20 @@ export function GalleryPanel({ active, theme, endpoint, onPick }: {
       <h3>{entry.name}</h3>
       {active && (preview ? <StructurePreview abml={preview} theme={theme} label={`${entry.name} format`}
         annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations}/>
-        : current && 'error' in current ? <div><p role="alert">{current.error}</p><button type="button" onClick={() => {
-          setResult(undefined); setAttempt(value => value + 1);
-        }}>Retry annotation</button></div> : <p role="status">Annotating reference…</p>)}
+        : current && 'error' in current ? <form className="gallery-service-error" onSubmit={event => {
+          event.preventDefault();
+          const nextEndpoint = new FormData(event.currentTarget).get('endpoint');
+          if (typeof nextEndpoint !== 'string') return;
+          onEndpointChange(nextEndpoint.trim());
+          setResult(undefined);
+          setAttempt(value => value + 1);
+        }}>
+          <p className="alert" role="alert">{current.error}</p>
+          <label className="field stacked">Sequence service URL
+            <input name="endpoint" type="url" required defaultValue={endpoint}/>
+          </label>
+          <button type="submit">Retry annotation</button>
+        </form> : <p role="status">Annotating reference…</p>)}
       <dl>
         <div><dt>Target</dt><dd>{entry.target}</dd></div>
         <div><dt>Format and chains</dt><dd>{entry.format}</dd></div>

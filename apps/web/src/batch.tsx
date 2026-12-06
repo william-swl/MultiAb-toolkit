@@ -19,9 +19,9 @@ const STATUS: Record<BatchResult['status'], { label: string; icon: IconName }> =
 const TABLE_TYPES = '.csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type Filter = 'all' | BatchResult['status'];
 
-interface BatchProps { onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
+interface BatchProps { active: boolean; onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
 
-export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
+export function Batch({ active, onMode, theme, onToggleTheme }: BatchProps) {
   const worker = useRef<Worker | null>(null);
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
@@ -82,11 +82,11 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   }, [busy]);
 
   useEffect(() => {
-    if (!table && !busy && !editing && !rows.length) return;
+    if (!active || (!table && !busy && !editing && !rows.length)) return;
     const confirmUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener('beforeunload', confirmUnload);
     return () => window.removeEventListener('beforeunload', confirmUnload);
-  }, [table, busy, editing, rows.length]);
+  }, [active, table, busy, editing, rows.length]);
 
   function run(task: string, request: BatchRequest) {
     const instance = worker.current;
@@ -180,6 +180,8 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   }} />;
 
   const validMapping = mapping.id >= 0 && mapping.abml >= 0 && mapping.id !== mapping.abml;
+  const canEditRows = complete && !busy && !workerFailed;
+  const rerunReplacesEdits = complete && Object.keys(drafts).length > 0;
   const state = (workerFailed && 'Worker unavailable') || busy || (complete ? 'Rendered' : filename ? 'Imported' : 'No table loaded');
   const resultCount = sequenceColumns ? `${rows.length} ${rows.length === 1 ? 'molecule' : 'molecules'}`
     : table ? `${rows.length} / ${table.rows.length} rows` : '';
@@ -208,13 +210,14 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
           {sequenceColumns && table ? <>
             <h2><span className="step-number">2</span>Annotate sequences</h2>
             <label className="field stacked">Sequence service URL
-              <input type="url" value={sequenceEndpoint} disabled={!!busy || workerFailed || complete} onChange={(event) => setSequenceEndpoint(event.target.value)} />
+              <input type="url" value={sequenceEndpoint} disabled={!!busy || workerFailed} onChange={(event) => setSequenceEndpoint(event.target.value)} />
             </label>
             <p className="hint">Annotate sends the sequence table to this service. Rows with the same ID form one molecule.</p>
-            <button type="button" className="primary" disabled={!sequenceEndpoint.trim() || !!busy || workerFailed || complete} onClick={() => {
-              resetRows();
-              run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim() });
-            }}>Annotate and render</button>
+            <button type="button" className="primary" disabled={!sequenceEndpoint.trim() || !!busy || workerFailed}
+              aria-describedby={rerunReplacesEdits ? 'batch-rerun-note' : undefined} onClick={() => {
+                resetRows();
+                run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim() });
+              }}>{complete ? 'Re-annotate and render' : 'Annotate and render'}</button>
           </> : <>
             <h2><span className="step-number">2</span>Choose columns</h2>
             <div className="mapping">
@@ -224,8 +227,14 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
                   resetRows();
                 }}><option value={-1}>Choose a column</option>{table?.headers.map((header, index) => <option key={index} value={index}>{header || `Column ${index + 1}`}</option>)}</select></label>)}
             </div>
-            <button type="button" className="primary" disabled={!table || !validMapping || !!busy || workerFailed || complete} onClick={() => { if (table) { resetRows(); run('Rendering', { kind: 'render', table, mapping }); } }}>Render rows</button>
+            <button type="button" className="primary" disabled={!table || !validMapping || !!busy || workerFailed}
+              aria-describedby={rerunReplacesEdits ? 'batch-rerun-note' : undefined} onClick={() => {
+                if (!table) return;
+                resetRows();
+                run('Rendering', { kind: 'render', table, mapping });
+              }}>{complete ? 'Re-render rows' : 'Render rows'}</button>
           </>}
+          {rerunReplacesEdits && <p id="batch-rerun-note" className="hint">Running again uses the uploaded table and replaces saved row edits.</p>}
         </div>
       </section>
 
@@ -251,8 +260,14 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
             <thead><tr><th scope="col">Row</th><th scope="col">ID</th><th scope="col">Structure</th><th scope="col">Status</th><th scope="col">Diagnostics</th></tr></thead>
             <tbody>{visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map((row) => <tr key={row.index}>
               <td className="numeric">{row.index + 1}</td>
-              <th scope="row"><button type="button" className="link" disabled={!complete || !!busy || workerFailed} title="Open this row in the editor" onClick={() => setEditing(row)}>{row.id}</button></th>
-              <td className="batch-thumb">{row.svg ? <img alt="Structure thumbnail" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`} /> : <span className="hint">No diagram</span>}</td>
+              <th scope="row"><div className="row wrap">
+                <button type="button" className="link" disabled={!canEditRows} title="Open this row in the editor" onClick={() => setEditing(row)}>{row.id}</button>
+                <button type="button" className="batch-edit" disabled={!canEditRows} aria-label={`Edit row ${row.index + 1}: ${row.id}`} onClick={() => setEditing(row)}>Edit</button>
+              </div></th>
+              <td className="batch-thumb">{row.svg ? <button type="button" disabled={!canEditRows} aria-label={`Open structure for row ${row.index + 1}: ${row.id}`}
+                title="Open this row in the editor. Exports render on light paper." onClick={() => setEditing(row)}>
+                <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`} />
+              </button> : <span className="hint">No diagram</span>}</td>
               <td className={`batch-${row.status}`}><span className="status-pill"><Icon name={STATUS[row.status].icon}/>{STATUS[row.status].label}</span></td>
               <td className="diagnostic-text">{row.messages.join('; ') || '—'}</td>
             </tr>)}</tbody>

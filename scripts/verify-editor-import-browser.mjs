@@ -160,15 +160,17 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       return (${svgBonds})(svg);
     })()`), bonds, `${name} Gallery preview matches the Editor`);
     if (galleryBonds[name][2]) {
+      await button('Info');
+      await button('AbML');
       const evidence = await evaluate(`(() => {
         const bond = document.querySelector('.diagram [data-disulfide="canonical"]');
-        const line = bond.querySelector('[data-bond-line]');
-        const key = bond.dataset.interaction.split(':')[0];
-        document.querySelector('.diagram [data-node="' + key + '"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, detail: 2 }));
-        return line.getAttribute('stroke-dasharray');
+        const [, chain, index] = /^c(\\d+)d(\\d+)$/.exec(bond.dataset.interaction.split(':')[0]);
+        document.querySelectorAll('.chain-list > li')[Number(chain)].querySelectorAll('.domain-chip')[Number(index)].click();
+        return bond.querySelector('[data-bond-line]').getAttribute('stroke-dasharray');
       })()`);
       assert.equal(evidence, null, `${name} canonical bonds are solid`);
       await until(() => evaluate(`document.querySelector('[aria-label="Disulfide evidence"]')?.textContent.includes('Canonical · confirmed')`), `${name} confirmed domain evidence`);
+      await button('Gallery');
     }
     if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
     if (name === 'Ivonescimab') assert.equal((await source()).split('\n')[0].match(/VH/g)?.length, 4);
@@ -228,6 +230,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         const presetLabel = preset => evaluate(`${action(preset)}?.textContent.trim()`);
         const clickPreset = async (preset, label) => {
           assert.equal(await presetLabel(preset), label);
+          await evaluate(`(() => { const group = ${action(preset)}.closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
           await button(`${preset} on all Fc`);
         };
         const aseq = async () => (await source()).match(/^ASEQ\(.+$/gm);
@@ -296,6 +299,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await button('Modification');
         assert.equal(await evaluate(`document.querySelector('[aria-label="K447del on all Fc"]')?.textContent.trim()`),
           restoring ? 'Revert' : 'Apply all');
+        await evaluate(`(() => { const group = document.querySelector('[aria-label="K447del on all Fc"]').closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
         await button('K447del on all Fc');
         assert.deepEqual(await aseq(), expected, `${name}: only the two internal CH3 ASEQs change`);
         await button('Undo');

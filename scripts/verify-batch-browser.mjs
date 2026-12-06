@@ -39,6 +39,13 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const subclassSelect = `document.querySelector('div:not([hidden]) > .app [aria-label="Fc preset subclass"]')`;
   const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
   const status = () => evaluate("document.querySelector('.batch-main [role=status]')?.textContent");
+  const setEndpoint = (endpoint) => evaluate(`(() => {
+    const field = document.querySelector('.batch-main input[type=url]');
+    if (field.disabled) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(endpoint)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
   const download = async (name) => {
     try { return await until(async () => { const bytes = await readFile(join(directory, name)); return bytes.length ? bytes : false; }, name); }
     catch (error) {
@@ -64,6 +71,31 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await upload(`ID,AbML\r\n${englishRows.join('\r\n')}\r\n`, 'english.csv');
   await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'English mapping');
   await click('Render rows');
+  await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rendered');
+  const unloadPrevented = () => evaluate("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+  assert.equal(await unloadPrevented(), true);
+  await click('Editor');
+  await until(async () => !(await unloadPrevented()), 'Batch unload guard removed in Editor');
+  await click('Batch');
+  await until(unloadPrevented, 'Batch unload guard restored');
+  assert.match(await status(), /Rendered 3 \/ 3 rows/);
+  await click('Re-render rows');
+  await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rerendered without duplicates');
+  await click('Dark theme');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.batch-thumb img')).backgroundColor"), 'rgb(232, 236, 241)');
+  assert.match(await evaluate("document.querySelector('.batch-thumb button').title"), /Exports render on light paper/);
+  for (const width of [960, 640]) {
+    await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.equal(await evaluate("document.querySelector('.batch-table').getBoundingClientRect().right <= innerWidth"), true, `Batch table fits at ${width}px`);
+  }
+  await request('Emulation.clearDeviceMetricsOverride');
+  await click('Open structure for row 1: English one');
+  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing row English one/);
+  await click('Cancel row edit');
+  await click('Edit row 2: IgG1');
+  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing row IgG1/);
+  await click('Cancel row edit');
+  await click('Light theme');
   await click('Download batch PDF');
   const englishPdf = await download('multiab-batch.pdf');
   assert.equal(englishPdf.subarray(0, 5).toString(), '%PDF-');
@@ -228,7 +260,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const rendering = await evaluate('({ frames: window.frameGaps.length, maxGap: Math.max(...window.frameGaps) })');
   assert(rendering.frames >= 2 && rendering.maxGap < 500, `Main-thread frame gap ${rendering.maxGap} ms`);
   await click('Next');
-  assert.equal(await evaluate("document.querySelector('.batch-table tbody tr th').textContent"), 'Sample 21');
+  assert.equal(await evaluate("document.querySelector('.batch-table tbody tr th button.link').textContent"), 'Sample 21');
   assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 20);
   assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr .batch-pass').length"), 20);
   assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody img').length"), 20);
@@ -251,7 +283,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("[...document.querySelectorAll('.filters button')].some(button => button.textContent === 'Error21' && !document.querySelector('.batch-main input[aria-label=\"Table file\"]').disabled)"), 'error filter ready');
   await click('Error21');
   await click('Next');
-  await click('Invalid 21');
+  await click('Edit row 21: Invalid 21');
   await evaluate(`(() => {
     const source = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(source, 'VHH.a');
@@ -269,11 +301,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const expected = JSON.parse(await readFile(join(folder, 'mock-response.json'), 'utf8')).molecules;
     await upload('ID,Chain,Sequence\nInvalid,chain,AC1\n', 'invalid-sequences.csv');
     await until(() => evaluate("!!document.querySelector('.batch-main input[type=url]')"), 'sequence columns detected');
-    await evaluate(`(() => {
-      const field = document.querySelector('.batch-main input[type=url]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(endpoint)});
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
+    assert.equal(await setEndpoint(endpoint), true);
     await click('Annotate and render');
     await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('Invalid amino-acid sequence')"), 'API error retained');
     assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 0);
@@ -281,7 +309,13 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await upload([header, first, third, second].join('\r\n'), 'molecule-sequences.csv');
     await click('Annotate and render');
     await until(async () => (await status())?.includes('Rendered 2 molecules'), 'two annotated molecules');
-    const displayed = await evaluate("Array.from(document.querySelectorAll('.batch-table tbody tr'), row => ({ id: row.querySelector('th').textContent, diagram: row.querySelector('img').naturalWidth, notes: row.lastElementChild.textContent }))");
+    assert.equal(await setEndpoint(new URL('/batch-rerun-missing', endpoint).href), true);
+    await click('Re-annotate and render');
+    await until(() => evaluate("!!document.querySelector('.batch-main [role=alert]')"), 'changed endpoint fails on re-annotation');
+    assert.equal(await setEndpoint(endpoint), true);
+    await click('Annotate and render');
+    await until(async () => (await status())?.includes('Rendered 2 molecules'), 're-annotation recovers without another upload');
+    const displayed = await evaluate("Array.from(document.querySelectorAll('.batch-table tbody tr'), row => ({ id: row.querySelector('th button.link').textContent, diagram: row.querySelector('img').naturalWidth, notes: row.lastElementChild.textContent }))");
     assert.deepEqual(displayed.map(({ id }) => id), expected.map(({ id }) => id));
     assert.ok(displayed.every(({ diagram, notes }) => diagram > 0 && notes.includes('Stoichiometry is not inferred')));
     await click(expected[0].id);
@@ -319,11 +353,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.equal(chains.length, 2);
     await upload(['ID,Chain,Sequence', ...chains.map(line => line.split(',').slice(0, 3).join(','))].join('\n'), 'numbering.csv');
     await until(() => evaluate("!!document.querySelector('.batch-main input[type=url]')"), 'numbering sequence columns');
-    await evaluate(`(() => {
-      const field = document.querySelector('.batch-main input[type=url]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(endpoint)});
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
+    assert.equal(await setEndpoint(endpoint), true);
     await click('Annotate and render');
     await click('trastuzumab');
     await click('Sequences');
@@ -376,7 +406,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await evaluate(`(() => {
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
-      [...batch.querySelectorAll('button')].filter((button) => ['Render rows', 'Results CSV'].includes(button.textContent)).every((button) => button.disabled);
+      [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
+        .filter((button) => !['Download batch PDF', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);

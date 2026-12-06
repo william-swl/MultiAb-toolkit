@@ -7,6 +7,9 @@ import type { AbmlMolecule, AppliedDomainMutation, BackendEuNumbering, DomainAdd
   FvUnit, HumanSubclass, MutationCategory, StructureAnnotations } from '@multiab/core';
 import { Panel } from './ui';
 
+type MutationDisclosureSection = MutationCategory | 'crossmab';
+export type MutationDisclosureOverrides = Partial<Record<MutationDisclosureSection, boolean>>;
+
 interface FcMutationPanelProps {
   molecule: AbmlMolecule;
   selection: DomainAddress | undefined;
@@ -22,6 +25,9 @@ interface FcMutationPanelProps {
   crossMab: ReactNode;
   otherModifiers: ReactNode;
   junction: ReactNode;
+  junctionAvailable: boolean;
+  disclosureOverrides: MutationDisclosureOverrides;
+  onDisclosureChange: (section: MutationDisclosureSection, open: boolean) => void;
 }
 
 const fixAbml = 'Fix the AbML errors first.';
@@ -36,7 +42,7 @@ function PresetButton({ hint, ...props }: ButtonHTMLAttributes<HTMLButtonElement
   const id = useId();
   const hasDisabledHint = props.disabled && hint;
   const buttonId = props.id ?? (hasDisabledHint ? id : undefined);
-  const button = <button {...props} id={buttonId} type="button" data-hint={hint} title={hint}/>;
+  const button = <button {...props} id={buttonId} type="button" data-hint={hint}/>;
   return hasDisabledHint
     ? <span className="preset-button-hint" role="group" tabIndex={0} aria-labelledby={buttonId}
       data-hint={hint} data-hint-on-tap>{button}</span>
@@ -155,7 +161,8 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
 }
 
 export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
-  const { molecule, selection, euByDomain, annotations, canEdit, canEditSubclass, onEdit, onSubclass, disulfide, crossMab, otherModifiers, junction } = props;
+  const { molecule, selection, euByDomain, annotations, canEdit, canEditSubclass, onEdit, onSubclass,
+    disulfide, crossMab, otherModifiers, junction, junctionAvailable, disclosureOverrides, onDisclosureChange } = props;
   const subclassHint = useId();
   const warningTitle = useId();
   const warningDialog = useRef<HTMLDialogElement>(null);
@@ -190,11 +197,32 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const visibleFv = selectedVariable ? (selectedFv ? [selectedFv] : []) : fvUnits;
   const selectedFrStatus = selectedFv && frPresetStatus(molecule, selectedFv, props.bindings);
   const hasFr = selectedFrStatus?.endpoints.some(site => site.status === 'applied' || site.status === 'imported');
-  const hasAppliedFc = selection && selectedDomain && selectedDomain.split === undefined && ['H', 'CH2', 'CH3'].includes(selectedDomain.type);
+  const selectedFc = selectedDomain?.type === 'H' || selectedDomain?.type === 'CH2' || selectedDomain?.type === 'CH3';
+  const selectedFabConstant = selectedDomain?.type === 'CH1' || selectedDomain?.type === 'CL';
+  const hasAppliedFc = selection && selectedFc && selectedDomain.split === undefined;
   const applied = hasAppliedFc ? listDomainFcMutations(molecule, selection, euByDomain, annotations) : [];
   const plans = useMemo(() => new Map(FC_MUTATION_GROUPS.map(group => [group.id, group.entries.map(entry =>
     ({ entry, plan: canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain, annotations) : undefined }))])),
     [molecule, selection, euByDomain, annotations, canEdit]);
+  const disclosureDefaults: Record<MutationDisclosureSection, boolean> = {
+    fr: selectedVariable,
+    disulfide: selectedFc || selectedFabConstant,
+    fcrn: selectedFc,
+    effector: selectedFc,
+    kih: selectedFc || !selectedDomain,
+    crossmab: selectedFabConstant,
+    other: selectedFc || junctionAvailable,
+  };
+
+  function disclosure(section: MutationDisclosureSection) {
+    const open = disclosureOverrides[section] ?? disclosureDefaults[section];
+    return {
+      open,
+      onToggle: (event: React.SyntheticEvent<HTMLDetailsElement>) => {
+        if (event.currentTarget.open !== open) onDisclosureChange(section, event.currentTarget.open);
+      },
+    };
+  }
 
   return <>
     <Panel title={selectedChain === undefined ? 'All Fc' : otherChain === undefined ? `Chain ${selectedChain + 1}`
@@ -217,8 +245,8 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
         : <p className="hint">No applied mutations on this domain or its partner.</p>}
     </Panel>}
     {MUTATION_CATEGORIES.map(({ id, label: groupName }) => <div className="fc-group-slot" key={id}>
-      {id === 'other' && <details open className="panel-section fc-mutation-group"><summary>CrossMab</summary>{crossMab}</details>}
-      <details open className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
+      {id === 'other' && <details {...disclosure('crossmab')} className="panel-section fc-mutation-group"><summary>CrossMab</summary>{crossMab}</details>}
+      <details {...disclosure(id)} className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
         <summary>{groupName}</summary>
         {id === 'fr' && <ul className="preset-list">
           {visibleFv.length ? visibleFv.map(unit => <FrMutation key={`${unit.vh.id}:${unit.vl.id}`} {...props} unit={unit} confirmMutation={confirmMutation}/>)
@@ -273,10 +301,10 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     }}>
       <header><h2 id={warningTitle}>Confirm mutation change</h2></header>
       <ul>{pending.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
-      <footer>
+      <footer className="row wrap end">
         <button type="button" autoFocus onClick={() => finish()}>Cancel</button>
         {pending.removeIhhCh2 && <button type="button" onClick={() => finish(pending.removeIhhCh2)}>Continue and remove CH2 I253A/H310A</button>}
-        <button type="button" onClick={() => finish(pending.apply)}>Continue</button>
+        <button type="button" className="primary" onClick={() => finish(pending.apply)}>Continue</button>
       </footer>
     </dialog>}
   </>;

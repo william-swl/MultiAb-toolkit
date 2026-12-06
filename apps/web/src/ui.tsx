@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ReactElement, ReactNode, Ref, RefObject } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
 
@@ -35,11 +35,123 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   </svg>;
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> };
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; 'data-hint'?: string | undefined };
 
-/** Icon-only button. The label is the accessible name and the tooltip. */
-export function IconButton({ icon, label, ...props }: ButtonProps & { icon: IconName; label: string }) {
-  return <button type="button" className="icon-button" aria-label={label} title={label} {...props}><Icon name={icon}/></button>;
+/** Icon-only button. The label is the accessible name and default hint. */
+export function IconButton({ icon, label, title, 'data-hint': hint, ...props }: ButtonProps & { icon: IconName; label: string }) {
+  return <button type="button" className="icon-button" aria-label={label} data-hint={hint ?? title ?? label} {...props}><Icon name={icon}/></button>;
+}
+
+export interface ConfirmRequest {
+  title: string;
+  body: ReactNode;
+  confirmLabel?: string;
+  danger?: boolean;
+}
+
+interface PendingConfirmation {
+  request: ConfirmRequest;
+  opener: Element | null;
+  resolve: (accepted: boolean) => void;
+}
+
+export function useConfirmDialog(): {
+  confirm: (request: ConfirmRequest) => Promise<boolean>;
+  confirmDialog: ReactElement | null;
+} {
+  const [pending, setPending] = useState<PendingConfirmation | null>(null);
+  const active = useRef<PendingConfirmation | null>(null);
+  const mounted = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const bodyId = useId();
+
+  const confirm = useCallback((request: ConfirmRequest) => {
+    if (!mounted.current || active.current) return Promise.resolve(false);
+    const opener = document.activeElement;
+    return new Promise<boolean>(resolve => {
+      const confirmation = { request, opener, resolve };
+      active.current = confirmation;
+      setPending(confirmation);
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      active.current?.resolve(false);
+      active.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!pending || !dialog) return;
+    dialog.showModal();
+    cancelRef.current?.focus();
+    return () => {
+      if (dialog.open) {
+        dialog.close();
+        restoreConfirmationFocus(pending.opener);
+      }
+    };
+  }, [pending]);
+
+  function finish(accepted: boolean): void {
+    if (!pending || active.current !== pending) return;
+    active.current = null;
+    setPending(null);
+    dialogRef.current?.close();
+    restoreConfirmationFocus(pending.opener);
+    pending.resolve(accepted);
+  }
+
+  const confirmDialog = pending && <dialog className="sequence-dialog confirm-dialog" ref={dialogRef}
+    aria-labelledby={titleId} aria-describedby={bodyId}
+    onCancel={event => { event.preventDefault(); finish(false); }}
+    onClose={event => { if (!event.currentTarget.open) finish(false); }}>
+    <header><h2 id={titleId}>{pending.request.title}</h2></header>
+    <div className="confirm-dialog-body" id={bodyId}>{pending.request.body}</div>
+    <footer className="row wrap end">
+      <button type="button" ref={cancelRef} onClick={() => finish(false)}>Cancel</button>
+      <button type="button" className={pending.request.danger ? 'danger' : 'primary'} onClick={() => finish(true)}>
+        {pending.request.confirmLabel ?? 'Confirm'}
+      </button>
+    </footer>
+  </dialog>;
+
+  return { confirm, confirmDialog };
+}
+
+function restoreConfirmationFocus(opener: Element | null): void {
+  if ((opener instanceof HTMLElement || opener instanceof SVGElement) && opener.isConnected) {
+    opener.focus({ preventScroll: true });
+  }
+}
+
+interface ToastProps {
+  message: string;
+  tone: 'info' | 'success' | 'warning' | 'error';
+  onDismiss: () => void;
+  action?: { label: string; onClick: () => void };
+}
+
+export function Toast({ message, tone, onDismiss, action }: ToastProps): ReactElement {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    // Mount the live region before adding its first announcement.
+    const frame = window.requestAnimationFrame(() => setText(message));
+    return () => window.cancelAnimationFrame(frame);
+  }, [message]);
+
+  return <div className="toast" data-tone={tone}>
+    <Icon name={tone === 'success' ? 'check' : tone}/>
+    <div className="toast-message" role={tone === 'error' ? 'alert' : 'status'} aria-atomic="true">{text}</div>
+    {action && <button type="button" className="toast-action" onClick={action.onClick}>{action.label}</button>}
+    <IconButton className="icon-button toast-dismiss" icon="close" label="Dismiss notification" onClick={onDismiss}/>
+  </div>;
 }
 
 const LIGHT = new Set(['VL', 'CL']);
@@ -57,11 +169,11 @@ export const DOMAIN_NAMES: Record<string, string> = {
   L: 'Linker', X: 'Other or unassigned', C: 'Chemical linker', J: 'J chain', CH5: 'Heavy-chain constant 5',
 };
 
-export function DomainChip({ domain, domainId, split, glyph, ...props }: Omit<ButtonProps, 'type' | 'id'> & {
+export function DomainChip({ domain, domainId, split, glyph, title, 'data-hint': hint, ...props }: Omit<ButtonProps, 'type' | 'id'> & {
   domain: AbmlDomainType | string; domainId?: number | undefined; split?: number | undefined; glyph?: ReactNode;
 }) {
   return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split}
-    data-glyph-chip={glyph ? '' : undefined} title={glyph ? undefined : DOMAIN_NAMES[domain] ?? domain} {...props}>
+    data-glyph-chip={glyph ? '' : undefined} data-hint={hint ?? title ?? (glyph ? undefined : DOMAIN_NAMES[domain] ?? domain)} {...props}>
     {glyph}{domain}{domainId !== undefined && <small>{domainId}</small>}
   </button>;
 }
@@ -81,8 +193,8 @@ export function Panel({ title, actions, children, className = '', help }: {
   </section>;
 }
 
-/** Uses native title hints on hover and adds keyboard hints and lightweight hints for other controls. */
-export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }): ReactElement {
+/** Shows shared hover and keyboard hints and keeps keyboard hints for controls with a native title. */
+export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): ReactElement {
   const hintRef = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {
@@ -91,15 +203,16 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
     if (!editor || !hint || typeof hint.showPopover !== 'function') return;
     let target: Element | undefined;
     let timer: number | undefined;
-    let describedBy: string | null = null;
     const control = (node: EventTarget | null): Element | null => node instanceof Element
       ? node.closest('button, summary, [data-hint], [data-node][data-domain-comments]') : null;
     function dismiss(): void {
       window.clearTimeout(timer);
-      if (target && hint?.matches(':popover-open')) {
-        hint.hidePopover();
-        if (describedBy === null) target.removeAttribute('aria-describedby');
-        else target.setAttribute('aria-describedby', describedBy);
+      if (hint?.matches(':popover-open')) hint.hidePopover();
+      const descriptionIds = target?.getAttribute('aria-describedby')?.split(/\s+/);
+      if (descriptionIds?.includes(id)) {
+        const remaining = descriptionIds.filter(descriptionId => descriptionId !== id).join(' ');
+        if (remaining) target?.setAttribute('aria-describedby', remaining);
+        else target?.removeAttribute('aria-describedby');
       }
       target = undefined;
     }
@@ -115,7 +228,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLDivElement | null> }
       const { width, height } = hint.getBoundingClientRect();
       hint.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, (left + right - width) / 2))}px`;
       hint.style.top = `${bottom + height + 8 > window.innerHeight ? Math.max(8, top - height - 6) : bottom + 6}px`;
-      describedBy = button.getAttribute('aria-describedby');
+      const describedBy = button.getAttribute('aria-describedby');
       button.setAttribute('aria-describedby', describedBy ? `${describedBy} ${id}` : id);
     }
     const over = (event: PointerEvent): void => {
@@ -171,7 +284,9 @@ export interface TopBarProps {
 }
 
 export function TopBar({ mode, theme, onToggleTheme, onMode, children, context }: TopBarProps) {
-  return <header className="topbar">
+  const root = useRef<HTMLElement>(null);
+  return <header className="topbar" ref={root}>
+    {mode === 'batch' && <ButtonHints root={root}/>}
     <div className="brand">
       <div className="brand-badge" aria-hidden="true">
         <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">

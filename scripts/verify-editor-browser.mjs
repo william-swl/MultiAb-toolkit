@@ -236,6 +236,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const hint = await evaluate(`(${control}).title || (${control}).dataset.hint`);
     assert.ok(hint.includes(reason), hint);
     const target = `((${control}).closest('.preset-button-hint') ?? (${control}))`;
+    await evaluate(`(() => { const group = (${control}).closest('details'); if (group && !group.open) group.querySelector('summary').click(); })()`);
     await leavePointer();
     await evaluate(`${target}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
     await until(async () => {
@@ -310,16 +311,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), beforeHingeRemoval);
   await button('Clear selection');
   const beforeSwitch = await text();
-  await evaluate(`window.originalConfirm = window.confirm; window.confirm = message => { window.switchReview = message; return false; }`);
   await chooseSubclass('IgG1');
+  await mutationWarning(/Chain 1[\s\S]*S228P/, 'Cancel');
   assert.equal(await text(), beforeSwitch);
-  assert.match(await evaluate('window.switchReview'), /Chain 1[\s\S]*S228P/);
-  await evaluate('window.confirm = () => true');
   await chooseSubclass('IgG1');
+  await mutationWarning(/Chain 1[\s\S]*S228P/, 'Change subclass');
   assert.doesNotMatch(await text(), /S228P/);
   assert.match(await text(), /NOTE:Manual hinge note/);
   assert.match(await text(), /ASEQ\(4\)=ACDE;/);
-  await evaluate('window.confirm = window.originalConfirm; delete window.originalConfirm');
   await insert(source, original);
 
   // E01: apply presets to the paired heavy chains without selecting a domain.
@@ -449,21 +448,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await state(), beforeAppliedEdits);
   await button('Sequences');
   console.log('E02 passed. Applied mutations, single and pair actions, Undo/Redo, and sequence highlights.');
-  const expectConfirmation = async (message, action) => {
-    await evaluate(`window.realConfirm = window.confirm; window.confirm = message => {
-      window.observedConfirm = message;
-      return message.includes(${JSON.stringify(message)});
-    }`);
-    try {
-      await action();
-      assert.ok((await evaluate('window.observedConfirm'))?.includes(message));
-    } finally {
-      await evaluate('window.confirm = window.realConfirm; delete window.realConfirm; delete window.observedConfirm');
-    }
+  const expectConfirmation = async (message, confirmLabel, action) => {
+    await action();
+    await mutationWarning(message, confirmLabel);
   };
 
   await button('Info');
   await button('VH8');
+  await insert(selector('Specificity'), 'b2');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Specificity'))}).getAttribute('aria-invalid')`), 'true');
+  assert.match(await evaluate("document.querySelector('.field-error').textContent"), /letters only/);
   await insert(selector('Specificity'), 'b', true);
   await button('VL13');
   await insert(selector('Specificity'), 'b', true);
@@ -471,6 +465,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await text(), /VL\.b\(13:8\)/);
   await button('CH312');
   assert.equal(await evaluate("document.querySelector('.annotation-form').closest('section').querySelector('h3').textContent"), 'Comments');
+  await insert(selector('Comment value'), 'Reserved ]');
+  await button('Add');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Comment value'))}).getAttribute('aria-invalid')`), 'true');
+  assert.doesNotMatch(await text(), /Reserved/);
   await insert(selector('Comment value'), 'Unrelated retained text');
   await button('Add');
   await insert(selector('Comment value'), 'Remove just this text');
@@ -541,7 +539,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('.domain-actions > summary');
   await button('Insert within domain');
   assert.match(await text(), /VH'1.*VH'2/s);
-  await expectConfirmation('Change domain type and clear incompatible sequence', () => evaluate(`(() => {
+  await expectConfirmation(/clears incompatible sequence/, 'Change domain type', () => evaluate(`(() => {
     const field = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.value === 'VHH') && item.value === 'VH');
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'VL');
     field.dispatchEvent(new Event('change', { bubbles: true }));
@@ -651,10 +649,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Apply junction edit');
   await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'annotated bond');
   const insertedState = await snapshot();
+  const junctionSelection = await selection();
   await button('Undo');
   assert.deepEqual(await snapshot(), subState);
   await button('Redo');
   assert.deepEqual(await snapshot(), insertedState);
+  assert.equal(await selection(), junctionSelection);
   await click(selector('Export SVG'));
   const junctionPath = join(directory, 'multiab.svg');
   const junctionSvg = await until(() => readFile(junctionPath, 'utf8'), 'junction SVG download');
@@ -673,6 +673,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const noTransfer = curated.replace('ASEQ(2)=AC;', 'ASEQ(2)=APTECS;').replace('ASEQ(3)=CD;', 'ASEQ(3)=ESKYGPPCPSCPA;');
   await insert(source, noTransfer);
   await button('CH17');
+  await button('Edit in Modification');
   await button('Record boundary and bond');
   await evaluate(`(() => {
     const transfer = document.querySelector('.crossmab-details select');
@@ -714,6 +715,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   assert.equal(await text(), fixture);
 
+  await button('Info');
   await button('Auto-pair');
   assert.match(await text(), /CH1\(16:30\)/);
   assert.doesNotMatch(await text(), /\{\d+\}/);
@@ -728,7 +730,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     field.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await chooseCl();
-  await expectConfirmation('available cysteines', () => button('Add S–S'));
+  await expectConfirmation(/available cysteines/, 'Declare disulfide', () => button('Add S–S'));
   assert.match(await text(), /CH1\(16:30\)\{1\}/);
   const solidDeclarations = () => evaluate("document.querySelectorAll('.diagram [data-disulfide=declared] [data-bond-line]:not([stroke-dasharray])').length");
   assert.equal(await solidDeclarations(), 1);
@@ -736,7 +738,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Remove S–S');
   assert.match(await text(), /CH1\(16:30\)/);
   assert.doesNotMatch(await text(), /\{\d+\}/);
-  await expectConfirmation('available cysteines', () => button('Add S–S'));
+  await expectConfirmation(/available cysteines/, 'Declare disulfide', () => button('Add S–S'));
   await button('Fit');
   const fitZoom = await zoomLevel();
   const layoutPan = () => evaluate("document.querySelector('.viewport .diagram').style.transform");
@@ -797,7 +799,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), '');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
   assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {}, provenance: { source: 'unknown' } });
-  await button('Undo');
+  await click('.toast-action');
   assert.deepEqual(await snapshot(), project);
   await insert(source, `${project.text}-BROKEN`);
   await until(async () => (await snapshot()).text.endsWith('BROKEN'), 'invalid text remains visible');
@@ -872,9 +874,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
   await until(() => evaluate("document.querySelectorAll('.library-card').length === 42"), 'library thumbnails');
   assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 42);
+  assert.equal(await evaluate("document.querySelector('.chain-outline')"), null);
+  const beforeLibrary = await text();
   await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
   await until(async () => (await text()) === original, 'library loads the unassigned-subclass IgG template');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded IgG · Base')"), 'library notice');
+  await click('.toast-action');
+  assert.equal(await text(), beforeLibrary);
+  await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
   await evaluate("[...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'AbML').click()");
   await button('Modification');
   assert.equal(await subclassLocked(), false);
@@ -1037,6 +1044,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const fr = '.fc-mutation-group[data-category=fr] [data-mutation=dsfv] button';
   const frBonds = () => evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line]:not([stroke-dasharray])').length`);
   const frResidues = () => evaluate(`Array.from(document.querySelectorAll('.cs-residue-change[data-category="fr"]'), site => site.textContent).join('')`);
+  const frGroup = '.fc-mutation-group[data-category=fr]';
+  if (!await evaluate(`document.querySelector(${JSON.stringify(frGroup)}).open`)) await click(`${frGroup} > summary`);
   await click(fr);
   const engineered = await text();
   assert.match(engineered, /NOTE:DSFV-H44C/);
@@ -1350,7 +1359,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     window.fetch = (url, options) => {
       if (!String(url).endsWith('/v1/annotate')) return previousFetch(url, options);
       const input = JSON.parse(options.body);
-      if (input.format !== 'domain') return Promise.resolve(Response.json(${JSON.stringify(importResult)}));
+      if (input.format !== 'domain') {
+        if (window.galleryAttempts) {
+          window.galleryAttempts.push(String(url));
+          if (window.galleryAttempts.length <= 2) return Promise.reject(new TypeError('Service unavailable'));
+        }
+        return Promise.resolve(Response.json(${JSON.stringify(importResult)}));
+      }
       if (window.fcResponseMode === 'failed') return Promise.resolve(new Response(null, { status: 503 }));
       if (window.fcResponseMode === 'late') return new Promise(resolve => {
         window.finishFcAnnotation = () => resolve(Response.json({ domain_annotation: ${JSON.stringify(fcResult)} }));
@@ -1428,14 +1443,86 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded annotated-without-numbering.svg')"), 'annotated project reopened');
   assert.equal(await subclassLocked(), true);
   assert.deepEqual((await snapshot()).provenance, { source: 'sequences', backendAnnotation: 'whole-chain' });
+  await evaluate('window.galleryAttempts = []');
   for (const [name, isOnline] of [['Dupilumab', true], ['CVL006', false]]) {
     await button('Gallery');
     await button(name);
+    if (isOnline) {
+      await until(() => evaluate("Boolean(document.querySelector('.gallery-service-error'))"), 'Gallery network error');
+      await button('Retry annotation');
+      await until(() => evaluate("window.galleryAttempts.length === 2 && !!document.querySelector('.gallery-service-error')"), 'retry with the same URL');
+      await insert('.gallery-service-error input', 'https://retry.invalid/v1/annotate');
+      await button('Retry annotation');
+      const [first, second, third] = await evaluate('window.galleryAttempts');
+      assert.equal(second, first);
+      assert.equal(third, 'https://retry.invalid/v1/annotate');
+      assert.equal(await evaluate("localStorage.getItem('multiab.annotation-endpoint.v1')"), third);
+    }
     await until(() => evaluate("document.querySelector('.gallery-detail button.primary')?.disabled === false"), `${name} Gallery result`);
     await button('Open in Editor');
     assert.equal(await subclassLocked(), isOnline);
     assert.deepEqual((await snapshot()).provenance, { source: 'gallery', ...(isOnline ? { backendAnnotation: 'whole-chain' } : {}) });
   }
   console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and online/offline Gallery.');
+  assert.equal(await paste('VH(1)-VL(2)'), true);
+  await button('Fit');
+  assert.ok(await zoomLevel() > 100 && await zoomLevel() <= 200, 'Fit enlarges a small structure within its cap');
+  const settleFrame = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  const responsiveLayout = () => evaluate(`(() => {
+    const viewport = document.querySelector('.viewport').getBoundingClientRect();
+    const svg = document.querySelector('.diagram svg').getBoundingClientRect();
+    const drawer = document.querySelector('.chain-sequence-drawer').getBoundingClientRect();
+    const tools = document.querySelector('.bottom-panel-tools').getBoundingClientRect();
+    const status = document.querySelector('.status-bar').getBoundingClientRect();
+    return { viewport: viewport.height, height: innerHeight, tools: tools.bottom, status: status.bottom,
+      fullyVisible: svg.left >= viewport.left - 1 && svg.top >= viewport.top - 1 && svg.right <= viewport.right + 1 && svg.bottom <= viewport.bottom + 1,
+      overflow: document.documentElement.scrollWidth - innerWidth, drawer: drawer.height,
+      rows: [...document.querySelectorAll('.chain-sequence-drawer .cs-domain')].filter(row => {
+        const { top, bottom, height } = row.getBoundingClientRect();
+        return height > 0 && top >= drawer.top && bottom <= Math.min(drawer.bottom, innerHeight);
+      }).length };
+  })()`);
+  const panel = async (name, expanded) => {
+    if (await evaluate(`document.querySelector(${JSON.stringify(selector(name))}).getAttribute('aria-expanded')`) !== String(expanded)) await button(name);
+  };
+  const crossMabFixture = 'VH.a(1:6)-CL(2:8)-H-CH2-CH3>|VH.b(3:9)-CH1(4:10)-H-CH2-CH3@|VL.a(6:1)-L[LENGTH:15]-CH1(8:2)|VL.b(9:3)-CL(10:4)';
+  const bispecific = original.replace('|VH.a(8:', '|VH.b(8:').replace('|VL.a(13:', '|VL.b(13:');
+  for (const [width, height] of [[1366, 768], [1440, 900], [960, 800], [390, 844]]) {
+    await request('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    for (const [name, content] of [['Bispecific IgG', bispecific], ['CrossMab', crossMabFixture]]) {
+      await panel('Sequences', false);
+      await panel('Add domains', false);
+      assert.equal(await paste(content), true);
+      await settleFrame();
+      const closed = await responsiveLayout();
+      assert.ok(closed.fullyVisible, `${name} ${width}×${height} fits the canvas: ${JSON.stringify(closed)}`);
+      assert.ok(closed.viewport > height * .55, `${name} uses the available canvas at ${width}×${height}: ${JSON.stringify(closed)}`);
+      if (width > 980) assert.ok(Math.abs(closed.status - height) <= 1, `status anchored: ${JSON.stringify(closed)}`);
+      assert.ok(closed.tools <= height && closed.overflow <= 1);
+      await panel('Sequences', true);
+      await evaluate("document.querySelector('.chain-sequence-drawer').scrollTop = 0");
+      const sequencesOnly = await responsiveLayout();
+      await panel('Add domains', true);
+      const open = await responsiveLayout();
+      assert.ok(open.drawer > 0 && open.overflow <= 1);
+      if (width >= 600) assert.ok(open.tools <= height, `${name} tools remain visible at ${width}×${height}`);
+      await button('Hide source panel');
+      await button('Hide inspector');
+      await settleFrame();
+      assert.ok((await responsiveLayout()).fullyVisible);
+      const collapsed = await evaluate(`(() => {
+        const source = document.querySelector('.source-panel .side-heading');
+        const inspector = document.querySelector('.inspector .side-heading');
+        return { sourceLeft: source.getBoundingClientRect().left, inspectorRight: inspector.getBoundingClientRect().right,
+          sourceTitle: !!source.querySelector('h2').getClientRects().length,
+          inspectorTitle: !!inspector.querySelector('h2').getClientRects().length };
+      })()`);
+      assert.ok(collapsed.sourceLeft <= 1 && collapsed.inspectorRight >= width - 1);
+      assert.equal(collapsed.sourceTitle && collapsed.inspectorTitle, width <= 680);
+      await button('Show source panel');
+      await button('Show inspector');
+      console.log(`Canvas ${name} ${width}×${height}: ${Math.round(closed.viewport)}px, ${sequencesOnly.rows} visible domain rows with Sequences, ${open.rows} with both panels open.`);
+    }
+  }
   console.log('Editor browser acceptance passed: panels and tabs, layout help and keyboard hints, clear and undo with pins, domain duplication and sequence records, declared S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, SVG/PNG and one-page PDF, bound EU evidence and portable AbML.');
 });
