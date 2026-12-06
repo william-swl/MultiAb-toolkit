@@ -1,4 +1,4 @@
-import { newAbmlComment, REFERENCE_FAB_NOTE } from './abml-model.js';
+import { newAbmlComment } from './abml-model.js';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier } from './abml-model.js';
 
 export interface AbmlPreset {
@@ -18,11 +18,12 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'LALA', name: 'LALA', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'LALAPG', name: 'LALAPG', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'P329G', name: 'P329G', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
-  { id: 'FALA', name: 'F234A/L235A', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
+  { id: 'FALA', name: 'FALA', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'L235E', name: 'L235E (IgG4-PE)', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'cFAE-F405L', name: 'cFAE F405L', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
   { id: 'cFAE-K409R', name: 'cFAE K409R', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
   { id: 'cFAE-R409K', name: 'cFAE R409K', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
+  { id: 'cFAE-F405L-R409K', name: 'cFAE F405L/R409K', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
   { id: 'K447del', name: 'K447del', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'fc' },
   { id: 'S228P', name: 'S228P', domain: 'H', flag: '*', term: 'STABILIZATION', scope: 'fc' },
   { id: 'RF', name: 'RF', domain: 'CH3', flag: '*', term: 'NOPROTEINA', scope: 'selected' },
@@ -48,7 +49,7 @@ const presetMarker = '@MultiAb:preset';
 const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'],
   ['charge-positive', 'charge-negative', 'DDKK-pos', 'DDKK-neg', 'ARTIG-pos', 'ARTIG-neg'],
   ['IHH-AAA-CH3', 'RF'], ['LALA', 'LALAPG', 'FALA', 'L235E'], ['LALAPG', 'P329G'],
-  ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K'], ['N297A', 'N297G', 'N297Q']];
+  ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'], ['N297A', 'N297G', 'N297Q']];
 
 export const areExclusiveAbmlPresets = (a: string, b: string): boolean =>
   a !== b && exclusive.some(ids => ids.includes(a) && ids.includes(b));
@@ -66,19 +67,46 @@ function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
   return { parts, markerIndex, presetIndex: tokens.indexOf(preset.id), preset, ownsFlag: tokens[markerIndex] === flagMarker };
 }
 
-export function visibleAbmlComments(domain: AbmlDomain): AbmlComment[] {
-  return domain.commentGroups.flat().filter(({ key, value }) => key !== 'NOTE' ||
-    (value.trim() !== REFERENCE_FAB_NOTE && !['@MultiAb:variableNumbering=', '@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:kihDisulfide=', '@MultiAb:referenceFabBond=', '@MultiAb:splitVhhTemplate']
-      .some(prefix => value.trim().startsWith(prefix)))).map((comment) => {
-    const managed = parsePresetNote(comment, domain.type);
-    if (!managed) return comment;
-    const value = managed.parts.filter((_, index) => index !== managed.markerIndex).join(';').trim();
-    return { ...comment, value };
+export const MOD_TERM_LABELS: Readonly<Partial<Record<string, string>>> = Object.freeze({
+  NOFCGR: 'Effector silencing (NOFCGR)',
+  ENHANCEFCRN: 'FcRn half-life extension (ENHANCEFCRN)',
+  NOPROTEINA: 'No Protein A binding (NOPROTEINA)',
+  NOGLYCOS: 'Aglycosylated (NOGLYCOS)',
+  STABILIZATION: 'Hinge stabilization (STABILIZATION)',
+  DISULFIDE: 'Engineered disulfide (DISULFIDE)',
+});
+
+export interface VisibleAbmlComment extends AbmlComment {
+  readonly groupIndex: number;
+  readonly commentIndex: number;
+  readonly managed: boolean;
+}
+
+/** Display entries are not serialization input; their indexes address the original commentGroups. */
+export function visibleAbmlComments(domain: AbmlDomain): VisibleAbmlComment[] {
+  return domain.commentGroups.flatMap((group, groupIndex) => {
+    const managedNotes = group.map(comment => parsePresetNote(comment, domain.type));
+    const managedMods = new Set(managedNotes.flatMap(note => note?.preset.term
+      ? [group.findIndex(comment => comment.key === 'MOD' && comment.value === note.preset.term)] : []));
+    return group.flatMap((comment, commentIndex) => {
+      if (comment.key === 'NOTE' && comment.value.trimStart().startsWith('@MultiAb:')) return [];
+      const note = managedNotes[commentIndex];
+      const value = note ? note.parts.filter((_, index) => index !== note.markerIndex).join(';').trim() : comment.value;
+      return [{ ...comment, value, groupIndex, commentIndex, managed: !!note || managedMods.has(commentIndex) }];
+    });
   });
 }
 
+// Some older documents recorded only the exact preset name. It identifies the
+// historical annotation, but does not establish ownership of a flag or MOD term.
+function isBareLegacyCfaeNote(comment: AbmlComment, domain: AbmlDomain, preset: AbmlPreset): boolean {
+  return domain.type === 'CH3' && preset.id === 'cFAE-R409K'
+    && comment.key === 'NOTE' && comment.value.trim() === preset.id;
+}
+
 export function hasAbmlPreset(domain: AbmlDomain, preset: AbmlPreset): boolean {
-  return domain.commentGroups.some((group) => group.some((comment) => parsePresetNote(comment, domain.type)?.preset.id === preset.id));
+  return domain.commentGroups.some(group => group.some(comment =>
+    isBareLegacyCfaeNote(comment, domain, preset) || parsePresetNote(comment, domain.type)?.preset.id === preset.id));
 }
 
 export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: boolean,
@@ -96,7 +124,8 @@ export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: b
     return { ...domain, modifiers: ownsFlag ? [...domain.modifiers, preset.flag] : domain.modifiers, commentGroups: [...domain.commentGroups, group] };
   }
   let ownsFlag = false;
-  const commentGroups = domain.commentGroups.flatMap((group) => {
+  const commentGroups = domain.commentGroups.flatMap((original) => {
+    const group = original.filter(comment => !isBareLegacyCfaeNote(comment, domain, preset));
     for (const mark of group) {
       const managed = parsePresetNote(mark, domain.type);
       if (managed?.preset.id !== preset.id) continue;
@@ -109,7 +138,7 @@ export function setAbmlPreset(domain: AbmlDomain, preset: AbmlPreset, enabled: b
       });
       return left.length ? [left] : [];
     }
-    return [group];
+    return group.length ? [group] : [];
   });
   if (!ownsFlag) return { ...domain, commentGroups };
   let retained = false;

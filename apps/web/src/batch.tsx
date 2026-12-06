@@ -9,7 +9,7 @@ import { sequenceBatchColumns } from './batch-sequences';
 import { loadAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
-import { Icon, TopBar } from './ui';
+import { ButtonHints, Icon, TopBar } from './ui';
 import type { IconName } from './ui';
 
 const PAGE_SIZE = 20;
@@ -22,6 +22,7 @@ type Filter = 'all' | BatchResult['status'];
 interface BatchProps { active: boolean; onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
 
 export function Batch({ active, onMode, theme, onToggleTheme }: BatchProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
@@ -187,7 +188,8 @@ export function Batch({ active, onMode, theme, onToggleTheme }: BatchProps) {
     : table ? `${rows.length} / ${table.rows.length} rows` : '';
   const step = complete ? 3 : table ? 2 : 1;
 
-  return <div className="app batch-app" data-theme={theme}>
+  return <div className="app batch-app" data-theme={theme} ref={rootRef}>
+    <ButtonHints root={rootRef}/>
     <TopBar mode="batch" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode}/>
     <main className="batch-main">
       <section className="batch-setup" aria-label="Batch setup">

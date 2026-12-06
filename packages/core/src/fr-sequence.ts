@@ -228,6 +228,17 @@ function resolveEndpoint(molecule: AbmlMolecule, address: FvAddress, kind: Role,
   return { ...base, status: 'imported', from: undefined, index };
 }
 
+export function hasFrPresetEdit(molecule: AbmlMolecule, { chain, index }: DomainAddress, presetId: string): boolean {
+  const domain = molecule.chains[chain]?.domains[index];
+  const kind = domain && role(domain);
+  if (!domain || domain.id === undefined || !kind || roles[kind].presetId !== presetId) return false;
+  try {
+    return !!readMark(domain) && resolveEndpoint(molecule, { chain, index, id: domain.id }, kind).status === 'applied';
+  } catch {
+    return false;
+  }
+}
+
 export function frPresetStatus(molecule: AbmlMolecule, unit: FvUnit, bindings?: Bindings): FrPresetStatus {
   try { requireUnit(molecule, unit); } catch (error) {
     return { status: 'unavailable', reason: (error as Error).message, endpoints: [] };

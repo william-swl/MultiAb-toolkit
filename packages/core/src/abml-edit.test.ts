@@ -58,9 +58,21 @@ test('preset ownership transfers between edited notes by exact marker token', ()
 
 test.each(['manual; @MultiAb:flag', 'N297A; @MultiAb:flag; N297G', 'N297A; @MultiAb:flag; @MultiAb:preset', 'N297A; @MultiAb:flag suffix'])('preserves unrecognized or ambiguous marker-like notes: %s', (note) => {
   const domain = first(`CH2![NOTE:${note}]`);
-  expect(visibleAbmlComments(domain)).toEqual(domain.commentGroups.flat());
+  expect(visibleAbmlComments(domain)).toEqual([{ ...domain.commentGroups[0]![0]!, groupIndex: 0, commentIndex: 0, managed: false }]);
   expect(hasAbmlPreset(domain, preset('N297A'))).toBe(false);
   expect(setAbmlPreset(domain, preset('N297A'), false)).toBe(domain);
+});
+
+test('visible comments keep physical indexes and distinguish managed from manual comments', () => {
+  const domain = first('CH2*[NOTE:@MultiAb:subclass=IgG1][ANTI:Personal text,NOTE:@MultiAb:fcEdit:v2:private][MOD:ENHANCEFCRN,MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:flag]');
+  expect(visibleAbmlComments(domain).map(({ key, value, groupIndex, commentIndex, managed }) =>
+    [key, value, groupIndex, commentIndex, managed])).toEqual([
+    ['ANTI', 'Personal text', 1, 0, false],
+    ['MOD', 'ENHANCEFCRN', 2, 0, true],
+    ['MOD', 'ENHANCEFCRN', 2, 1, false],
+    ['NOTE', 'YTE', 2, 2, true],
+  ]);
+  expect(render(domain)).toContain('YTE; @MultiAb:flag');
 });
 
 test('preset removal keeps an extra matching MOD annotation in the managed group', () => {
@@ -112,7 +124,7 @@ test('leaves IgG4 S354C Fc chains unpaired when copied', () => {
   expect(copyAbmlChain(molecule, 0).chains[1]?.domains.flatMap(domain => domain.partners)).toEqual([]);
 });
 
-test.each(['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K'])('does not homopair a copied %s chain', id => {
+test.each(['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'])('does not homopair a copied %s chain', id => {
   const { molecule } = parseAbml(`H(1)-CH2(2)-CH3*(3)[MOD:OTHER,NOTE:${id}; @MultiAb:flag]`);
   expect(copyAbmlChain(molecule, 0).chains[1]?.domains.flatMap(domain => domain.partners)).toEqual([]);
 });

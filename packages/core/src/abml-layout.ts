@@ -29,6 +29,8 @@ export interface DiagramLabel extends DiagramBox {
   readonly lines: readonly string[];
 }
 export interface DiagramLayout {
+  readonly x?: number;
+  readonly y?: number;
   readonly width: number;
   readonly height: number;
   readonly scaffold: 'fc-dimer' | 'lanes';
@@ -374,11 +376,11 @@ export function diagramNodeBoxes(node: DiagramNode, glycans: boolean = true): re
 export function checkDiagramGeometry(diagram: DiagramLayout): string[] {
   const issues: string[] = [];
   const boxes = [
-    ...diagram.nodes.flatMap((node) => diagramNodeBoxes(node).map((box, index) => ({ key: index ? `glycan:${node.key}` : node.key, owner: node.key, box }))),
+    ...diagram.nodes.filter(node => node.domain.type !== 'L').flatMap((node) => diagramNodeBoxes(node).map((box, index) => ({ key: index ? `glycan:${node.key}` : node.key, owner: node.key, box }))),
     ...diagram.labels.map((box) => ({ key: `label:${box.node}`, owner: undefined, box })),
   ];
   for (const [i, { key, owner, box: a }] of boxes.entries()) {
-    if (!boxInside(a, diagram.width, diagram.height)) issues.push(`out-of-bounds:${key}`);
+    if (!boxInside({ ...a, x: a.x - (diagram.x ?? 0), y: a.y - (diagram.y ?? 0) }, diagram.width, diagram.height)) issues.push(`out-of-bounds:${key}`);
     for (const { key: other, owner: otherOwner, box: b } of boxes.slice(i + 1)) {
       if (owner !== undefined && owner === otherOwner) continue;
       if (boxesOverlap(a, b)) issues.push(`overlap:${key}:${other}`);

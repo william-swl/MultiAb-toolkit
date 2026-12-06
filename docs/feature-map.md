@@ -12,8 +12,8 @@
 
 ## 确定性渲染与工作台
 
-- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，可独立展开。物理 Linker 用紧凑的实线曲线绘制。普通域配对保留排版和汇总语义。
-- 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-browser.mjs`，需设置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
+- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences** 和 **Add domains** 默认收起，展开其一会关闭另一面板。左右侧栏、AbML 编辑区和 Sequences 抽屉可用鼠标或键盘调节尺寸，AbML 可折叠；浏览器会记住布局偏好。物理 Linker 用随两端结构域伸缩的实线螺旋绘制，连续 L 可沿线分别选中。普通模块可拖到负坐标，双击恢复自动位置，项目 SVG 可保存并重开手动布局。普通域配对保留排版和汇总语义。
+- 验证命令：`test`、`fc-workflow`。浏览器检查 50%、100%、200% 下四方向拖拽、连续 L 命中、取消拖拽和一次撤销、负坐标 SVG 往返，以及桌面和窄屏的画板与底部面板。验收还检查四处分隔条拖动、键盘调整、刷新保留偏好和抽屉互斥。
 - 什么结果算通过：42 个库构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 或项目 SVG 时，诊断指出退役项并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。成对 Fc 糖链分别向外，计入结构图边界与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。
 
 ## AbML 文本往返与诊断
@@ -53,7 +53,7 @@
 ## Editor Fc 突变工作流
 
 - 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。未绑定后端注释的项目可手动切换。选中唯一配对的 Fc 时，两条链同步切换。载入全链注释或应用 `H`、`CH2`、`CH3` 单域比对结果后锁定下拉；现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-Ig 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-Ig 导入。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
-- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、SVG 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。逐链导出另运行本页的浏览器验收。
+- 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、SVG 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。画布、链芯片、Modification、Applied mutations 和序列使用同一套突变位点与功能说明。Comments 开关只影响备注；Info 隐藏内部元数据，同时保留手写备注及其删除操作。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
 
 ## Editor FR 二硫键预设

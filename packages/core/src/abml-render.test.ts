@@ -81,64 +81,123 @@ test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', (
   expect(renderAbmlSvg(molecule, { title })).toBe(renderAbmlSvg(parseAbml(abml).molecule, { title }));
 });
 
-test('merges consecutive linkers into one solid curve through moved linkers and domain anchors', () => {
+function springPath(svg: string): string {
+  return svg.match(/<path data-linker="[^"]+"[^>]* d="([^"]+)"/)?.[1] ?? '';
+}
+
+test('joins consecutive linkers with one spring and one hit path per linker', () => {
   const { molecule } = parseAbml('VH(1:4)-L-L-VL(4:1)-CH1');
   const layout = layoutAbml(molecule, false);
-  const moved = { ...layout, nodes: layout.nodes.map(node => node.index === 1 || node.index === 3
-    ? { ...node, x: node.x + 24, y: node.y + 8 } : node) };
-  const [start, a, b, end] = moved.nodes;
-  const cx = (node: typeof start) => node!.x + node!.width / 2;
-  for (const currentLayout of [layout, moved]) {
-    const svg = renderAbmlSvg(molecule, { layout: currentLayout, interactive: true, selected: 'c0d1' });
-    expect(svg.match(/data-linker=/g)).toHaveLength(1);
-    const linker = svg.match(/<path data-linker="c0d0:c0d3" data-chain="0"[^>]+>/)?.[0];
-    expect(linker).toContain('stroke-width="5.7"');
-    expect(linker).not.toContain('stroke-dasharray');
-    expect(svg).not.toMatch(/data-interaction|stroke-dasharray="1 5"/);
-    expect(svg.match(/<title>Chain backbone<\/title>/g)).toHaveLength(1);
-    expect(svg).toMatch(/<line [^>]+data-chain="0"><title>Chain backbone<\/title>/);
-    expect(svg).toMatch(/data-node="c0d1" data-chain="0"><title>[^<]+<\/title>\s*<rect[^>]*fill="transparent"/);
-  }
+  const moved = { ...layout, nodes: layout.nodes.map(node => node.index === 3 ? { ...node, x: node.x - 130, y: node.y - 130 } : node) };
+  const stale = { ...moved, nodes: moved.nodes.map(node => node.domain.type === 'L' ? { ...node, x: 200, y: 400 } : node) };
+  const [start, , , end] = moved.nodes;
   const exported = renderAbmlSvg(molecule, { layout: moved });
-  expect(exported).not.toContain('data-chain=');
-  const d = exported.match(/data-linker="c0d0:c0d3" d="([^"]+)"/)?.[1];
-  expect(d?.split('C').map(command => command.split(' ').slice(-2).join(' '))).toEqual([
-    `M${cx(start)} ${start!.y + start!.height}`, `${cx(a)} ${a!.y + a!.height / 2}`,
-    `${cx(b)} ${b!.y + b!.height / 2}`, `${cx(end)} ${end!.y}`,
-  ]);
-  expect(renderAbmlSvg(molecule, { layout: moved, interactive: true })).toContain(`d="${d}"`);
+  const interactive = renderAbmlSvg(molecule, { layout: moved, interactive: true, selected: 'c0d1' });
+  const path = springPath(exported);
+  expect(path).toMatch(/^M[^C]+C/);
+  expect(path.split('C')[0]).toBe(`M${start!.x + start!.width / 2} ${start!.y + start!.height}`);
+  expect(path.split(' ').slice(-2).join(' ')).toBe(`${end!.x + end!.width / 2} ${end!.y}`);
+  expect(springPath(interactive)).toBe(path);
+  expect(springPath(renderAbmlSvg(molecule, { layout: stale }))).toBe(path);
+  expect(springPath(renderAbmlSvg(molecule, { layout })).match(/C/g)).toHaveLength(path.match(/C/g)!.length);
+  expect(interactive.match(/data-linker=/g)).toHaveLength(1);
+  expect(interactive.match(/data-linker-hit=/g)).toHaveLength(2);
+  for (const key of ['c0d1', 'c0d2']) expect(interactive).toMatch(new RegExp(`data-node="${key}"[^>]* data-domain-hint="Chain 1, L[^\"]*">\\s*<path data-linker-hit`));
+  expect(interactive).toMatch(/data-glyph="L"[^>]+stroke-width="5.7"/);
+  expect(exported).not.toMatch(/data-chain=|data-linker-hit|stroke-dasharray/);
+  expect(exported).toMatch(/viewBox="-\d+ -\d+ /);
 });
 
-test.each(['L(1)[LENGTH:1]-VL\nASEQ(1)=S;', 'VL-L(1)[LENGTH:1]\nASEQ(1)=R;'])('connects the actual terminal anchors for %s', source => {
+test.each(['L-VL', 'VL-L'])('keeps the free end attached to the movement of the module in %s', source => {
   const { molecule } = parseAbml(source);
   const layout = layoutAbml(molecule);
-  const [first, last] = layout.nodes;
-  const svg = renderAbmlSvg(molecule, { layout });
-  const d = svg.match(/data-linker="c0d0:c0d1" d="([^"]+)"/)?.[1];
-  expect(d).toMatch(/^M[^C]+C[^C]+C[^C]+$/);
-  expect(d?.split('C')[0]).toBe(`M${first!.x + first!.width / 2} ${first!.y + (first!.domain.type === 'L' ? 0 : first!.height)}`);
-  expect(d?.split(' ').slice(-2).join(' ')).toBe(`${last!.x + last!.width / 2} ${last!.y + (last!.domain.type === 'L' ? last!.height : 0)}`);
+  const moved = { ...layout, nodes: layout.nodes.map(node => node.domain.type !== 'L' ? { ...node, x: node.x + 10, y: node.y - 70 } : node) };
+  const endpoints = (svg: string): number[] => {
+    const path = springPath(svg);
+    return [...path.slice(1).split('C')[0]!.split(' '), ...path.split(' ').slice(-2)].map(Number);
+  };
+  expect(endpoints(renderAbmlSvg(molecule, { layout: moved })))
+    .toEqual(endpoints(renderAbmlSvg(molecule, { layout })).map((value, index) => value + (index % 2 ? -70 : 10)));
 });
 
-test('uses a solid curve for a standalone linker, its icon, and its legend entry', () => {
-  const standalone = renderAbmlSvg(parseAbml('L').molecule, { interactive: true, selected: 'c0d0' });
-  expect(standalone).toMatch(/data-node="c0d0" data-chain="0"[^>]*><title>[^<]+<\/title>\s*<path[^>]+stroke-width="5.7"[^>]*\/><rect[^>]*fill="transparent"/);
-  const legend = renderAbmlLegend();
-  for (const svg of [standalone, renderAbmlDomainIcon('L'), legend]) {
-    const glyph = svg.match(/<path data-glyph="L"[^>]+>/)?.[0];
-    expect(glyph).toMatch(/d="M[^C]+C[^"]+" fill="none"/);
+test('attaches an outgoing spring to the moved CrossMab upper hinge', () => {
+  const { molecule } = parseAbml('VH(1)-CL(2:7)-H(3)-CH2(4)-CH3(5)|VL(6)-CH1(7:2)-L\nASEQ(2)=AC;\nASEQ(3)=CD;\nASEQ(7)=ADC;');
+  const annotations: StructureAnnotations = { version: 1, arms: [{ ch1: 7, cl: 2, hinge: 3, longName: 'Long arm', shortName: 'Short arm',
+    upper: 'C', ch1Sequence: 'ADC', clSequence: 'AC', hingeSequence: 'CD', eu: 220, bond: 'annotated', source: 'Fixture', endpoints: { ch1: 3, cl: 2 } }] };
+  const automatic = layoutAbml(molecule, false);
+  const nodes = automatic.nodes.map(node => node.domain.id === 7 ? { ...node, x: node.x - 160, y: node.y - 160 } : node);
+  const ch1 = nodes.find(node => node.domain.id === 7)!;
+  const svg = renderAbmlSvg(molecule, { layout: { ...automatic, nodes }, annotations });
+  expect(svg).toContain('data-part="upper-hinge"');
+  expect(svg).toContain('data-bond="7"');
+  expect(springPath(svg).split('C')[0]).toBe(`M${ch1.x + ch1.width / 2} ${ch1.y + ch1.height + 11}`);
+  expect(svg).not.toContain('stroke="transparent"');
+});
+
+test.each([0, 0.001, -32])('keeps a spring finite with an end displacement of %s', distance => {
+  const { molecule } = parseAbml('VH-L-VL');
+  const layout = layoutAbml(molecule);
+  const start = layout.nodes[0]!;
+  const endY = start.y + start.height + distance;
+  const nodes = layout.nodes.map(node => node.index === 2 ? { ...node, x: start.x, y: endY } : node);
+  const path = springPath(renderAbmlSvg(molecule, { layout: { ...layout, nodes } }));
+  expect(path).not.toMatch(/NaN|Infinity/);
+  expect(path.endsWith(`${start.x + start.width / 2} ${endY}`)).toBe(true);
+});
+
+test.each(['L', 'L-L'])('uses automatic anchors and the shared spring glyph for %s', source => {
+  const { molecule } = parseAbml(source);
+  const layout = layoutAbml(molecule);
+  const standalone = renderAbmlSvg(molecule, { interactive: true, selected: 'c0d0' });
+  expect(springPath(renderAbmlSvg(molecule, { layout: { ...layout, nodes: layout.nodes.map(node => ({ ...node, x: node.x + 15 })) } })))
+    .toBe(springPath(standalone));
+  expect(standalone.match(/data-linker-hit=/g)).toHaveLength(layout.nodes.length);
+  for (const svg of [standalone, renderAbmlDomainIcon('L'), renderAbmlLegend()]) {
+    const glyph = svg.match(/<path [^>]*data-glyph="L"[^>]+>/)?.[0];
+    expect(glyph).toMatch(/d="M[^C]+C[^"]+"/);
     expect(glyph).not.toContain('stroke-dasharray');
   }
-  expect(legend).not.toMatch(/Stretched domain pairing|Template disulfide|Proposed disulfide|Conjugation site/);
 });
 
 test('keeps the accessible SVG name and domain hover details in interactive mode', () => {
   const { molecule } = parseAbml('VH[NOTE:Example]-CH1');
   const interactive = renderAbmlSvg(molecule, { interactive: true });
   expect(interactive).toMatch(/^<svg [^>]*aria-label="AbML domain schematic"[^>]*>\s*<desc>/);
-  expect(interactive).toMatch(/data-node="c0d0" data-chain="0" data-domain-comments="NOTE: Example">\s*<path/);
-  expect(interactive).toContain('data-node="c0d1" data-chain="0"><title>Chain 1, CH1</title>');
+  expect(interactive).toMatch(/data-node="c0d0" data-chain="0" data-domain-hint="Chain 1, VH" data-domain-comments="NOTE: Example">\s*<path/);
+  expect(interactive).toMatch(/data-node="c0d1" data-chain="0" data-domain-hint="Chain 1, CH1">\s*<rect/);
   expect(renderAbmlSvg(molecule)).toMatch(/^<svg [^>]*>\s*<title>AbML domain schematic<\/title>/);
+});
+
+test('keeps mutation descriptions independent of comments and preserves full domain identity', () => {
+  const { molecule } = parseAbml('CH2.longSpecificity(4)[NOTE:LALAPG][MOD:NOFCGR][NOTE:Unrelated retained text][NOTE:@MultiAb:subclass=IgG1]-CH3(5)[MOD:NOPROTEINA]');
+  const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 4, domain_type: 'CH2', eu: {
+    scheme: 'EU', reference: 'Fixture', aseq_sha256: '0'.repeat(64), reference_sha256: '0'.repeat(64),
+    residues: [], substitutions: [], deletions: [], unnumbered: 0, presets: ['LALAPG'],
+  } }];
+  const withComments = renderAbmlSvg(molecule, { interactive: true, domainAnnotations });
+  const withoutComments = renderAbmlSvg(molecule, { interactive: true, domainAnnotations, comments: false });
+  for (const svg of [withComments, withoutComments]) {
+    expect(svg).toContain('data-domain-hint="Chain 1, CH2 (ID 4) · specificity longspecificity"');
+    expect(svg).toContain('data-domain-mutations="LALAPG — L234A / L235A / P329G (EU)&#10;Reduces FcγR / C1q effector function"');
+    expect(svg).toContain('>.long…</text>');
+    expect(svg).not.toMatch(/NOTE: LALAPG|MOD: NOFCGR|@MultiAb:/);
+    expect(svg).not.toContain('<title>CH2 N-glycan</title>');
+  }
+  expect(withComments).toContain('data-domain-comments="NOTE: Unrelated retained text"');
+  expect(withComments).toContain('data-domain-comments="MOD: No Protein A binding (NOPROTEINA)"');
+  expect(withoutComments).not.toMatch(/data-domain-comments|Unrelated retained text/);
+  expect(renderAbmlSvg(molecule, { domainAnnotations })).not.toMatch(/data-domain-(?:hint|comments|mutations)=/);
+});
+
+test('describes named junction and charge glyphs without attributing edits to bare symbols', () => {
+  const { molecule } = parseAbml('CH3>(1)[NOTE:KIH-knob; @MultiAb:flag]|CH3+(2)[NOTE:DDKK-pos; @MultiAb:flag]|CH3@(3)|CH3_(4)|CH2*(5)[NOTE:FALA; @MultiAb:flag]');
+  const interactive = renderAbmlSvg(molecule, { interactive: true, comments: false });
+  expect(interactive).toContain('data-domain-mutations="KIH knob — T366W (EU)&#10;');
+  expect(interactive).toContain('data-domain-mutations="DD–KK (+) — D/E356K / D399K (EU)&#10;');
+  expect(interactive).toContain('data-domain-mutations="Hole symbol (@) · no sequence edit"');
+  expect(interactive).toContain('data-domain-mutations="Negative charge symbol (_) · no sequence edit"');
+  expect(interactive).toContain('data-mutation-label="FALA">FALA</text>');
+  expect(interactive).not.toMatch(/<title>|Knob symbol|Positive charge symbol/);
 });
 
 test('renders a stable compact light SVG and a distinct dark theme', () => {

@@ -175,9 +175,26 @@ test('resolves a pinned CH2 glycan overlap without moving the pinned domain', ()
   expect(checkDiagramGeometry(pinLayout(layout, adjusted))).toEqual([]);
 });
 
-test('keeps a left-facing glycan in view when its domain is pinned against the left edge', () => {
+test('keeps a negatively pinned domain and its left-facing glycan inside layout bounds', () => {
   const layout = layoutAbml(parseAbml('CH2-CH3(1:2)|CH2-CH3(2:1)').molecule);
-  expect(layout.nodes.find(node => node.key === 'c0d0')?.glycanDirection).toBe(-1);
-  const diagnostics = checkDiagramGeometry(pinLayout(layout, { c0d0: { x: -1000, y: 150 } }));
-  expect(diagnostics).toEqual([]);
+  const original = layout.nodes[0]!;
+  expect(original.glycanDirection).toBe(-1);
+  const pinned = pinLayout(layout, { c0d0: { x: -1000, y: -150 } });
+  expect(pinned.nodes[0]).toMatchObject({ x: original.x - 1000, y: original.y - 150 });
+  expect(checkDiagramGeometry(pinned)).toEqual([]);
+});
+
+test('drops old linker pins when loading history and opening or saving a project SVG', () => {
+  const abml = 'VH-L-VL';
+  const pins = { c0d0: { x: -141, y: -38 }, c0d1: { x: 35, y: 20 } };
+  const expected = { c0d0: pins.c0d0 };
+  const old = { text: abml, validText: abml, pins };
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(old) });
+  expect(loadHistory().present.pins).toEqual(expected);
+  const layout = layoutAbml(parseAbml(abml).molecule);
+  expect(pinLayout(layout, pins)).toEqual(pinLayout(layout, expected));
+  expect(relaxPins(layout, pins)).toEqual(expected);
+  const metadata = { format: 'MultiAb project', version: 2, abml, annotations: {}, pins };
+  expect(readSvgMetadata(JSON.stringify(metadata))).toEqual({ abml, pins: expected });
+  expect(JSON.parse(svgMetadata(abml, { pins }))).toEqual({ ...metadata, pins: expected });
 });

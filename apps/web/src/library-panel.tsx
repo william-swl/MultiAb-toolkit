@@ -29,7 +29,7 @@ export function LibraryPanel({ theme, active, onPick }: { active: boolean; theme
   }, [query]);
 
   return <div className="library-panel">
-    <label className="search-field"><Icon name="search"/><input aria-label="Search library" type="search" placeholder={`Search ${ABML_LIBRARY.length} structures`} value={query} onChange={(event) => setQuery(event.target.value)}/></label>
+    <label className="search-field library-search"><Icon name="search"/><input aria-label="Search library" type="search" placeholder={`Search ${ABML_LIBRARY.length} structures`} value={query} onChange={(event) => setQuery(event.target.value)}/></label>
     {groups.length === 0 && <p className="hint">No structure matches “{query}”. Try a format such as scFv or Fab.</p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
       <h3>{group}</h3>

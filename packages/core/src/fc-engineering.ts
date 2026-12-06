@@ -6,8 +6,10 @@ import { ABML_PRESETS, areExclusiveAbmlPresets, hasAbmlPreset, setAbmlPreset } f
 import type { StructureAnnotations } from './crossmab.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
-import { applyFcPreset, fcPresetCategory, fcPresetSupportedSubclasses, hasFcPresetEdit, hasImportedFcPreset,
-  inferredDomainSubclass, reviewFcSubclass } from './fc-sequence.js';
+import { applyFcPreset, fcPresetCategory, fcPresetSupportedSubclasses, hasFcPresetEdit, hasIgg4CfaeWildTypeSites, hasImportedFcPreset,
+  IGG4_CFAE_PRESET, inferredDomainSubclass, isRetiredFcPreset, reviewFcSubclass } from './fc-sequence.js';
+import { formatFcRuleSites } from './fc-preset-rules.js';
+import { hasFrPresetEdit } from './fr-sequence.js';
 import { MUTATION_CATEGORIES } from './mutation-categories.js';
 import type { MutationCategory } from './mutation-categories.js';
 import { HUMAN_SUBCLASSES } from './sequence-references.js';
@@ -17,7 +19,7 @@ export interface FcMutationEntry {
   readonly id: string;
   readonly name: string;
   readonly domain: 'H' | 'CH2' | 'CH3';
-  readonly presets: readonly [primary: string, secondary?: string, secondaryVariant?: string];
+  readonly presets: readonly [primary: string, secondary?: string, ...readableVariants: string[]];
   readonly domainLabel?: string;
   readonly parts?: readonly { readonly domain: FcMutationEntry['domain']; readonly preset: string }[];
   readonly annotationOnly?: true;
@@ -45,7 +47,7 @@ const entries: readonly FcMutationEntry[] = [
   ...['LALA', 'LALAPG', 'P329G', 'FALA', 'N297A', 'N297Q', 'N297G'].map(id => symmetric(id, 'CH2')),
   symmetric('L235E', 'CH2', 'L235E (IgG4-PE)'),
   { id: 'KiH', name: 'KiH', domain: 'CH3', presets: ['KIH-knob', 'KIH-hole'] },
-  { id: 'cFAE', name: 'cFAE (DuoBody)', domain: 'CH3', presets: ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K'] },
+  { id: 'cFAE', name: 'cFAE (DuoBody)', domain: 'CH3', presets: ['cFAE-F405L', 'cFAE-K409R', IGG4_CFAE_PRESET, 'cFAE-R409K'] },
   { id: 'Charge pair (DD–KK)', name: 'Charge pair (DD–KK)', domain: 'CH3', presets: ['DDKK-pos', 'DDKK-neg'] },
   { id: 'Charge pair (ART-Ig)', name: 'Charge pair (ART-Ig)', domain: 'CH3', presets: ['ARTIG-pos', 'ARTIG-neg'] },
   { id: 'IHH-AAA', name: 'IHH-AAA', domain: 'CH2', domainLabel: 'CH2 + CH3', presets: ['IHH-AAA-CH2'],
@@ -58,6 +60,81 @@ export const FC_MUTATION_GROUPS: readonly FcMutationGroup[] = MUTATION_CATEGORIE
   const group = { id: category.id, name: category.label, entries: entries.filter(entry => fcPresetCategory(entry.presets[0]) === category.id) };
   return category.id === 'other' ? [{ id: 'crossmab', name: 'CrossMab', entries: [] }, group] : [group];
 });
+
+export interface PresetDescription {
+  readonly name: string;
+  readonly sites: string;
+  readonly summary: string;
+}
+
+export interface DomainMutationDescription extends PresetDescription {
+  readonly id: string;
+}
+
+const dsFvSummary = 'Engineered interchain Fv disulfide stabilizing VH–VL pairing';
+const kihSummary = 'Complementary knob and hole shapes promote CH3 heterodimerization';
+const kihDisulfideSummary = 'Engineered inter-CH3 disulfide stabilizing KiH';
+const chargeSummary = 'Electrostatic steering promotes CH3 heterodimerization';
+const cfaeSummary = 'Promotes heterodimerization by controlled Fab-arm exchange';
+const ihhSummary = 'Abrogates FcRn binding for rapid clearance';
+const legacyChargeSummary = 'Charge annotation only; no sequence edit';
+
+function presetSummary(preset: (typeof ABML_PRESETS)[number]): string {
+  switch (preset.id) {
+    case 'S228P': return 'Stabilizes the IgG4 core hinge and suppresses Fab-arm exchange';
+    case 'K447del': return 'Removes C-terminal heavy-chain Lys447';
+    case 'RF': return 'Abrogates Protein A binding on one Fc chain for asymmetric purification';
+    case 'DSFV-H44C': case 'DSFV-L100C': return dsFvSummary;
+    case 'KIH-knob': case 'KIH-hole': return kihSummary;
+    case 'KIH-S354C': case 'KIH-Y349C': return kihDisulfideSummary;
+    case 'DDKK-pos': case 'DDKK-neg': case 'ARTIG-pos': case 'ARTIG-neg': return chargeSummary;
+    case 'charge-positive': case 'charge-negative': return legacyChargeSummary;
+    case 'cFAE-F405L': return 'IgG1 cFAE role; F405L alone is historical on IgG4.';
+    case 'cFAE-K409R': return 'IgG1 cFAE role complementary to F405L.';
+    case 'cFAE-R409K': return 'Historical IgG4 annotation; not a complementary cFAE role.';
+    case IGG4_CFAE_PRESET: return 'IgG4 cFAE double mutant; the partner must retain CH3 F405/R409.';
+    case 'IHH-AAA-CH2': case 'IHH-AAA-CH3': return ihhSummary;
+  }
+  switch (preset.term) {
+    case 'ENHANCEFCRN': return 'Enhances FcRn binding to extend serum half-life';
+    case 'NOFCGR': return 'Reduces FcγR / C1q effector function';
+    case 'NOGLYCOS': return 'Removes CH2 N-glycosylation to silence effector function';
+    default: return '';
+  }
+}
+
+export function describePreset(presetId: string): PresetDescription {
+  const preset = ABML_PRESETS.find(({ id }) => id === presetId);
+  if (preset) return { name: preset.name, sites: formatFcRuleSites(presetId), summary: presetSummary(preset) };
+  const entry = [...entries, legacyCharge].find(({ id }) => id === presetId);
+  if (entry) {
+    const primary = describePreset(entry.presets[0]);
+    return { name: entry.name, sites: mutationEntrySites(entry).join('\n'), summary: entry.id === 'cFAE' ? cfaeSummary : primary.summary };
+  }
+  return { name: presetId, sites: '', summary: '' };
+}
+
+function mutationEntrySites(entry: FcMutationEntry): string[] {
+  if (entry.id === 'cFAE') {
+    const [primary, secondary] = entry.presets;
+    return [
+      `IgG1 / IgG1 REM: ${formatFcRuleSites(primary)} × ${formatFcRuleSites(secondary ?? '')}`,
+      `IgG4: ${formatFcRuleSites(IGG4_CFAE_PRESET)} × unedited IgG4 CH3`,
+    ];
+  }
+  if (entry.parts) return entry.parts.map(({ domain, preset }) => `${domain}: ${formatFcRuleSites(preset)}`);
+  if (!entry.presets[1]) return [formatFcRuleSites(entry.presets[0])].filter(Boolean);
+  return entry.presets.flatMap(id => {
+    if (id === undefined) return [];
+    const { name, sites } = describePreset(id);
+    return [sites ? `${name}: ${sites}` : name];
+  });
+}
+
+export function describeFcMutationEntry(entry: FcMutationEntry): string {
+  const summary = entry.id === 'cFAE' ? cfaeSummary : describePreset(entry.presets[0]).summary;
+  return [entry.name, ...mutationEntrySites(entry), summary].filter(Boolean).join('\n');
+}
 
 export interface FcUnit {
   readonly chains: readonly [number, number?];
@@ -96,7 +173,7 @@ export interface FcMutationAction {
   readonly standaloneChains: readonly number[];
 }
 
-type EuByDomain = ReadonlyMap<number, BackendEuNumbering>;
+export type EuByDomain = ReadonlyMap<number, BackendEuNumbering>;
 type Target = { address: DomainAddress; domain: AbmlDomain };
 
 function linked(a: AbmlDomain, b: AbmlDomain): boolean {
@@ -187,6 +264,28 @@ function getPresetState(molecule: AbmlMolecule, euByDomain?: EuByDomain): GetSta
   };
 }
 
+/** Combine applied sequence presets and named annotations for one physical domain. */
+export function describeDomainMutations(molecule: AbmlMolecule, chain: DomainAddress['chain'], index: DomainAddress['index'],
+  euByDomain?: EuByDomain): readonly DomainMutationDescription[] {
+  const target = targetAt(molecule, { chain, index });
+  if (!target) return [];
+  const { domain } = target;
+  const eu = domain.id === undefined ? undefined : euByDomain?.get(domain.id);
+  const state = getPresetState(molecule, euByDomain);
+  const presets = ABML_PRESETS.filter(preset => preset.domain === domain.type);
+  const managed = new Set(presets.filter(({ id }) => hasFcPresetEdit(domain, id)).map(({ id }) => id));
+  const confirmed = new Set(eu?.presets);
+  return presets.flatMap(({ id }) => {
+    if (!managed.has(id)) {
+      // Legacy annotations can be retained solely to restore an overridden import on removal.
+      if ([...managed].some(rival => areExclusiveAbmlPresets(rival, id))) return [];
+      if ((id === 'LALA' || id === 'P329G') && confirmed.has('LALAPG')) return [];
+      if (!confirmed.has(id) && !state(target, id) && !hasFrPresetEdit(molecule, target.address, id)) return [];
+    }
+    return [{ id, ...describePreset(id) }];
+  });
+}
+
 function appliedPreset(target: Target, entry: FcMutationEntry, state: GetState): string | undefined {
   const ids = entry.parts ? entry.parts.filter(part => part.domain === target.domain.type).map(part => part.preset) : entry.presets;
   // Proven residue state wins if a legacy annotation advertises a different role.
@@ -198,6 +297,9 @@ function setPreset(molecule: AbmlMolecule, { address: { chain, index }, domain }
   enabled: boolean, layer: FcPresetState, euByDomain?: EuByDomain, replaceImportedId?: string, onOverride?: (notes: readonly string[]) => void): AbmlMolecule {
   if (layer !== 'annotation') {
     return applyFcPreset(molecule, chain, index, id, enabled, domain.id === undefined ? undefined : euByDomain?.get(domain.id), replaceImportedId, onOverride);
+  }
+  if (enabled && isRetiredFcPreset(id, inferredDomainSubclass(domain, euByDomain))) {
+    throw Error('This IgG4 cFAE preset has been retired.');
   }
   const preset = ABML_PRESETS.find(item => item.id === id)!;
   return updateAbmlDomains(molecule, (current, address) => address.chain === chain && address.index === index
@@ -213,43 +315,53 @@ function holeSide(targets: readonly Target[], state: GetState): number {
   return knob < 0 ? -1 : 1 - knob;
 }
 
-function canonicalRole(entry: FcMutationEntry, id: string | undefined): string | undefined {
-  const [, secondary, variant] = entry.presets;
-  return variant && id === variant ? secondary : id;
+function requireIgg4CfaeWildType(molecule: AbmlMolecule, { address, domain }: Target, euByDomain?: EuByDomain) {
+  const eu = domain.id === undefined ? undefined : euByDomain?.get(domain.id);
+  if (!hasIgg4CfaeWildTypeSites(molecule, domain, eu)) {
+    throw Error(`Chain ${address.chain + 1} must have verified IgG4 CH3 F405/R409.`);
+  }
 }
 
-function presetForRole(target: Target, entry: FcMutationEntry, id: string, euByDomain?: EuByDomain): string {
-  const [, secondary, variant] = entry.presets;
-  if (!secondary || !variant || canonicalRole(entry, id) !== secondary) return id;
-  const subclass = inferredDomainSubclass(target.domain, euByDomain);
-  if (subclass) {
-    if (fcPresetSupportedSubclasses(secondary).includes(subclass)) return secondary;
-    if (fcPresetSupportedSubclasses(variant).includes(subclass)) return variant;
-  }
-  return id;
+function igg4CfaeWarning({ address }: Target): string {
+  return `Chain ${address.chain + 1} must retain IgG4 CH3 F405/R409. This edit does not change the hinge.`;
+}
+
+function igg4CfaeAssignments(targets: readonly Target[], existing: readonly (string | undefined)[], first: number): [Target, string][] {
+  // Historical roles remain visible/removable; they are not complementary and
+  // are never selected as new assignments.
+  const active = targets.flatMap((target, i): [Target, string][] => {
+    const id = existing[i];
+    return id ? [[target, id]] : [];
+  });
+  if (active.length) return active;
+  if (targets.length !== 2) throw Error('IgG4 cFAE requires a unique IgG4 Fc partner.');
+  return [[targets[first]!, IGG4_CFAE_PRESET]];
 }
 
 function assignments(targets: readonly Target[], entry: FcMutationEntry, state: GetState, selection?: DomainAddress,
   euByDomain?: EuByDomain): [Target, string][] {
   const [primary, secondary] = entry.presets;
-  if (targets.length === 1) {
-    const target = targets[0]!;
-    return [[target, appliedPreset(target, entry, state) ?? primary]];
-  }
   const selected = targets.findIndex(({ address }) => address.chain === selection?.chain);
   const first = selected < 0 ? 0 : selected;
   const existing = targets.map(target => appliedPreset(target, entry, state));
+  if (entry.id === 'cFAE') {
+    const subclasses = targets.map(({ domain }) => inferredDomainSubclass(domain, euByDomain));
+    if (subclasses.includes('IgG4')) {
+      if (subclasses.some(sc => sc !== 'IgG4')) throw Error('IgG4 cFAE requires IgG4 CH3 on both chains.');
+      return igg4CfaeAssignments(targets, existing, first);
+    }
+  }
+  if (targets.length === 1) return [[targets[0]!, existing[0] ?? primary]];
   const hole = !existing.some(Boolean) && (entry.id === 'RF' || entry.id === 'KiH disulfide') ? holeSide(targets, state) : -1;
   if (entry.id === 'RF') {
     const sides = targets.filter((_, index) => existing[index]);
     return (sides.length ? sides : [targets[hole < 0 ? first : hole]!]).map(target => [target, primary]);
   }
   if (!secondary) return targets.map(target => [target, primary]);
-  const roles = existing.map(id => canonicalRole(entry, id));
-  if (roles[0] && roles[0] === roles[1]) throw Error(`${entry.name} has the same role on both chains. Remove one role to resolve the pair.`);
-  const primarySide = roles.includes(primary) ? roles.indexOf(primary)
-    : roles.includes(secondary) ? 1 - roles.indexOf(secondary) : hole >= 0 ? 1 - hole : first;
-  return targets.map((target, index) => [target, index === primarySide ? primary : presetForRole(target, entry, secondary, euByDomain)]);
+  if (existing[0] && existing[0] === existing[1]) throw Error(`${entry.name} has the same role on both chains. Remove one role to resolve the pair.`);
+  const primarySide = existing.includes(primary) ? existing.indexOf(primary)
+    : existing.includes(secondary) ? 1 - existing.indexOf(secondary) : hole >= 0 ? 1 - hole : first;
+  return targets.map((target, index) => [target, index === primarySide ? primary : secondary]);
 }
 
 function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
@@ -312,12 +424,18 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     const layer = entry.annotationOnly ? 'annotation' : 'sequence';
     const scope = selected.length ? selection : undefined;
     const pairs: Target[][] = [];
+    const cfaePartners = new Map<Target, Target>();
     const edits: [Target, string][] = units.flatMap(unit => {
       if (entry.parts) return entry.parts.flatMap(({ domain, preset }) =>
         planTargets(molecule, unit, domain, scope).map((target): [Target, string] => [target, preset]));
       const targets = planTargets(molecule, unit, entry.domain, scope);
       if (entry.id === 'KiH disulfide') pairs.push(targets);
-      return assignments(targets, entry, stateOf, scope, euByDomain);
+      const assigned = assignments(targets, entry, stateOf, scope, euByDomain);
+      for (const [target, id] of assigned) {
+        const partner = id === IGG4_CFAE_PRESET && targets.find(other => other !== target);
+        if (partner) cfaePartners.set(target, partner);
+      }
+      return assigned;
     });
     const active = edits.filter(([target, id]) => {
       const found = stateOf(target, id);
@@ -349,6 +467,14 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       if (!subclass || subclass === 'mixed') throw Error('Choose a common reference subclass for all Fc chains.');
     }
     const additions = edits.filter(edit => !active.includes(edit));
+    const cfaeWarnings = additions.flatMap(([target, id]) => {
+      if (id !== IGG4_CFAE_PRESET) return [];
+      const partner = cfaePartners.get(target);
+      if (!partner) throw Error('IgG4 cFAE requires a unique IgG4 Fc partner.');
+      requireIgg4CfaeWildType(molecule, target, euByDomain);
+      requireIgg4CfaeWildType(molecule, partner, euByDomain);
+      return [igg4CfaeWarning(partner)];
+    });
     const result = state === 'all' ? stage(active, false) : stage(additions, true);
     const rf = entry.id === 'RF' ? rfOverwrite(molecule, result, additions.map(([target]) => target), euByDomain) : undefined;
     const warnings = new Set(additions.flatMap(([target, id]) => {
@@ -357,7 +483,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
         ? [`Chain ${target.address.chain + 1}: LALAPG already includes P329G. Switching to P329G alone removes L234A/L235A.`]
         : fcRnWarnings(molecule, target, id, stateOf);
     }));
-    rf?.warnings.forEach(warning => warnings.add(warning));
+    [...cfaeWarnings, ...(rf?.warnings ?? [])].forEach(warning => warnings.add(warning));
     return { state, imported, molecule: result, ...revert, standaloneChains,
       ...(warnings.size ? { warnings: [...warnings] } : {}),
       ...(rf?.withoutIhhCh2 ? { withoutIhhCh2: rf.withoutIhhCh2 } : {}),
@@ -501,7 +627,7 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
     const mutation: AppliedDomainMutation = { entry, local, partner, hasPartner: Boolean(other), localState, partnerState,
       canRemoveChain, chainImported, pairImported,
       canSwap: Boolean(other && !entry.annotationOnly && (entry.presets[1] || entry.id === 'RF')
-        && canonicalRole(entry, local) !== canonicalRole(entry, partner)) };
+        && local !== partner) };
     const removeReason = local ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'single', euByDomain, annotations)) : undefined;
     const removePairReason = other ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'pair', euByDomain, annotations)) : undefined;
     const removeChainReason = canRemoveChain ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'chain', euByDomain, annotations)) : undefined;
@@ -549,7 +675,9 @@ export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAd
     if (target.domain === local.domain) requireCurrentImport(layer, mutation.localState);
     if (target.domain === partner?.domain) requireCurrentImport(layer, mutation.partnerState);
     if (id && layer) {
-      requireVerifiedRole(molecule, target, entry, layer);
+      if (!isRetiredFcPreset(id, inferredDomainSubclass(target.domain, euByDomain))) {
+        requireVerifiedRole(molecule, target, entry, layer);
+      }
       next = setPreset(next, target, id, false, layer, euByDomain);
     }
   }
@@ -575,9 +703,21 @@ export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: Domain
   const state = getPresetState(molecule, euByDomain);
   const localId = appliedPreset(local, entry, state);
   const partnerId = appliedPreset(partner, entry, state);
+  if ((localId && isRetiredFcPreset(localId, inferredDomainSubclass(local.domain, euByDomain)))
+    || (partnerId && isRetiredFcPreset(partnerId, inferredDomainSubclass(partner.domain, euByDomain)))) {
+    throw Error('This IgG4 cFAE preset has been retired.');
+  }
   requireCurrentImport(localId ? state(local, localId) : undefined, mutation.localState);
   requireCurrentImport(partnerId ? state(partner, partnerId) : undefined, mutation.partnerState);
-  if (canonicalRole(entry, localId) === canonicalRole(entry, partnerId)) return { molecule, warnings: [] };
+  if (localId === partnerId) return { molecule, warnings: [] };
+  const igg4Source = localId === IGG4_CFAE_PRESET ? local : partnerId === IGG4_CFAE_PRESET ? partner : undefined;
+  if (igg4Source) {
+    const destination = igg4Source === local ? partner : local;
+    if ((igg4Source === local ? partnerId : localId) || state(igg4Source, IGG4_CFAE_PRESET) === 'annotation') {
+      throw Error('Swapping IgG4 cFAE requires one verified double mutant and one CH3 F405/R409 partner.');
+    }
+    requireIgg4CfaeWildType(molecule, destination, euByDomain);
+  }
   let next = molecule;
   let maps = euByDomain;
   const warnings: string[] = [];
@@ -591,7 +731,7 @@ export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: Domain
       if (oldLayer) requireVerifiedRole(molecule, target, roleEntry, oldLayer);
       const replaceResidues = oldLayer && oldLayer !== 'annotation' && newLayer && newLayer !== 'annotation';
       if (oldId && oldLayer && !replaceResidues) next = setPreset(next, target, oldId, false, oldLayer, maps);
-      if (newId && newLayer) next = setPreset(next, target, presetForRole(target, roleEntry, newId, maps), true, newLayer, maps,
+      if (newId && newLayer) next = setPreset(next, target, newId, true, newLayer, maps,
         replaceResidues && oldLayer === 'imported' ? oldId : undefined);
       if (newId === 'RF' && newLayer !== 'annotation') rfTargets.push(target);
     }
@@ -613,6 +753,10 @@ export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: Domain
     }
   }
   swapRoles(entry, localId, partnerId);
+  if (igg4Source) {
+    requireIgg4CfaeWildType(next, targetAt(next, igg4Source.address)!, maps);
+    warnings.push(igg4CfaeWarning(igg4Source));
+  }
   if (entry.id === 'KiH') {
     const disulfide = entries.find(item => item.id === 'KiH disulfide')!;
     const a = appliedPreset(local, disulfide, state), b = appliedPreset(partner, disulfide, state);

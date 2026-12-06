@@ -46,7 +46,13 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
       <button type="button" aria-pressed={selected === index} data-hint={`Preview the ${name} reference`} onClick={() => setSelected(index)}>{name}</button>
     </li>)}</ul>
     <section className="gallery-detail" aria-label={`${entry.name} details`}>
-      <h3>{entry.name}</h3>
+      <header className="gallery-detail-header">
+        <h3>{entry.name}</h3>
+        <button type="button" className="primary" data-hint="Load this reference into the canvas" disabled={!preview} onClick={() => {
+          if (preview) onPick(preview, entry.name, { annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
+            provenance: { source: 'gallery', ...(molecule ? { backendAnnotation: 'whole-chain' } : {}) } });
+        }}>Open in Editor</button>
+      </header>
       {active && (preview ? <StructurePreview abml={preview} theme={theme} label={`${entry.name} format`}
         annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations}/>
         : current && 'error' in current ? <form className="gallery-service-error" onSubmit={event => {
@@ -70,10 +76,6 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
         <div><dt>Reported mutations and modifications</dt><dd><ul>{entry.modifications.map((item) => <li key={item}>{item}</li>)}</ul></dd></div>
         <div><dt>Sources</dt><dd><ul>{entry.sources.map(({ url, label }) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{label}</a></li>)}</ul></dd></div>
       </dl>
-      <button type="button" className="primary" data-hint="Load this reference into the canvas" disabled={!preview} onClick={() => {
-        if (preview) onPick(preview, entry.name, { annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
-          provenance: { source: 'gallery', ...(molecule ? { backendAnnotation: 'whole-chain' } : {}) } });
-      }}>Open in Editor</button>
     </section>
   </div>;
 }

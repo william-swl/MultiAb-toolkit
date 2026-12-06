@@ -16,13 +16,14 @@ const set = (s: string, index: number, aa: string) => s.slice(0, index) + aa + s
 type Site = readonly [domainPosition: number, eu: number, reference: string];
 // Explicit fixture coordinates, not alignment. Noncontiguous evidence is supplied below.
 const contiguousSites = (sequence: string, firstEu: number): Site[] => Array.from(sequence, (aa, i) => [i + 1, firstEu + i, aa]);
-async function fixture(m: ReturnType<typeof mol>, id: number, reference: { accession: string; sequence: string }, sites: readonly Site[], deletions: BackendEuNumbering['deletions'] = []) {
+async function fixture(m: ReturnType<typeof mol>, id: number, reference: { accession: string; sequence: string; referenceVersion?: string }, sites: readonly Site[], deletions: BackendEuNumbering['deletions'] = []) {
   const domain = m.chains.flatMap(chain => chain.domains).find(domain => domain.id === id)!;
   const sequence = m.sequences.find(seq => seq.id === id && seq.kind === 'ASEQ')!.value;
   const residues = sites.map(([domain_position, eu, reference]) => ({ domain_position, eu, reference, observed: sequence[domain_position - 1]!, chain_position: 1000 + domain_position }));
   const eu: BackendEuNumbering = {
     scheme: 'EU', reference: reference.accession, reference_sha256: await aseqSha256(reference.sequence),
     aseq_sha256: await aseqSha256(sequence), unnumbered: sequence.length - residues.length,
+    ...(reference.referenceVersion ? { reference_version: reference.referenceVersion } : {}),
     residues, deletions, substitutions: residues.filter(site => site.reference !== site.observed)
       .map(site => ({ ...site, name: `${site.reference}${site.eu}${site.observed}` })),
   };
@@ -41,7 +42,7 @@ test.each<FrozenCase>([
   ['IgG1', 'CH2', 'P329G', '97:PG', 'effector'], ['IgG4', 'CH2', 'FALA', '2:FA 3:LA', 'effector'],
   ['IgG4', 'CH2', 'L235E', '3:LE', 'effector'],
   ['IgG1', 'CH3', 'cFAE-F405L', '63:FL', 'kih'], ['IgG1 REM', 'CH3', 'cFAE-K409R', '67:KR', 'kih'],
-  ['IgG4', 'CH3', 'cFAE-F405L', '64:FL', 'kih'], ['IgG4', 'CH3', 'cFAE-R409K', '68:RK', 'kih'],
+  ['IgG4', 'CH3', 'cFAE-F405L-R409K', '64:FL 68:RK', 'kih'],
   ['IgG1', 'CH3', 'RF', '93:HR 94:YF', 'other'], ['IgG1', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'],
   ['IgG1 REM', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'], ['IgG4', 'CH3', 'LS', '87:ML 93:NS', 'fcrn'],
   ['IgG1', 'CH3', 'KIH-knob', '24:TW', 'kih'], ['IgG1', 'CH3', 'KIH-hole', '24:TS 26:LA 65:YV', 'kih'],
@@ -63,6 +64,21 @@ test.each<FrozenCase>([
   expect(seg.sequence).toBe(expected);
   expect(serializeAbml(applyFcPreset(edited, 0, 0, id, false))).toBe(serializeAbml(original));
 });
+
+test.each(['IgG1', 'IgG1 REM'])('does not apply the IgG4 double mutation to %s', subclass => {
+  expect(() => applyFcPreset(mol(text('CH3', subclass)), 0, 0, 'cFAE-F405L-R409K', true)).toThrow(/IgG4 only/);
+});
+
+test.each([['cFAE-F405L', 64, 'F', 'L'], ['cFAE-R409K', 68, 'R', 'K']] as const)(
+  'blocks new IgG4 %s edits and reverts a saved template edit', (id, index, from, to) => {
+    const source = text('CH3', 'IgG4');
+    const original = mol(source);
+    expect(() => applyFcPreset(original, 0, 0, id, true)).toThrow(/retired/);
+    const old = mol(source.replace('CH3', 'CH3*')
+      + `[MOD:OTHER,NOTE:${id}; @MultiAb:flag][NOTE:@MultiAb:fcEdit:v2:IgG4:${id}:ref:1:1:${from}]`);
+    expect(segment(old).sequence?.[index]).toBe(to);
+    expect(serializeAbml(applyFcPreset(old, 0, 0, id, false))).toBe(serializeAbml(original));
+  });
 
 test.each<HumanSubclass>(['IgG1', 'IgG1 REM', 'IgG4'])('swaps supplied %s KiH disulfide roles with one verified EU map', async subclass => {
   const reference = HEAVY_REFERENCES[subclass].CH3;
@@ -166,6 +182,51 @@ test('refuses absent, incomplete, incompatible, or stale site evidence and DSEQ 
   expect(() => applyFcPreset(dseq, 0, 0, 'LALA', true, eu)).toThrow(/conflicting DSEQ/);
   expect(() => applyFcPreset(mol(text('H')), 0, 0, 'S228P', true)).toThrow(/incompatible/);
   expect(() => applyFcPreset(mol(text('CH3')), 0, 0, 'charge-negative', true)).toThrow(/No supported/);
+});
+
+test.each([
+  ['G1m17,nG1m1', 'DDKK-pos'],
+  ['G1m17,nG1m1', 'ARTIG-pos'],
+  ['G1m17,nG1m1 / IGHG1*03', 'DDKK-pos'],
+])('validates %s EU numbering and restores its reference on %s removal', async (referenceVersion, preset) => {
+  const frozen = HEAVY_REFERENCES.IgG1.CH3;
+  const reference = { ...frozen, sequence: set(set(frozen.sequence, 14, 'E'), 16, 'M'), referenceVersion };
+  const sites = contiguousSites(reference.sequence, 342);
+  const original = mol(`${text('CH3')}\nASEQ(1)=${reference.sequence};`);
+  const { eu, records } = await fixture(original, 1, reference, sites);
+  const overrides: string[] = [];
+  const edited = applyFcPreset(original, 0, 0, preset, true, eu, undefined, notes => overrides.push(...notes));
+  expect(overrides).toEqual([]);
+  const changed = edited.sequences[0]!.value;
+  expect(changed[14]).toBe('K');
+  expect(changed[16]).toBe('M');
+  expect(() => applyFcPreset(edited, 0, 0, preset, false, eu)).toThrow(/Stale/);
+
+  const reopened = mol(serializeAbml(edited));
+  const bindings = await bindDomainAnnotations(reopened, carryForwardDomainAnnotations(original, edited, records));
+  const current = bindings.get(1)!.eu!;
+  expect(current.reference_version).toBe(referenceVersion);
+  expect(current.substitutions).toContainEqual(expect.objectContaining({ name: 'E356K' }));
+  expect(inspectSuppliedFcOwnership(segment(reopened).domain, changed, current)).toContainEqual(
+    expect.objectContaining({ eu: 356, from: 'E', to: 'K' }),
+  );
+  expect(serializeAbml(applyFcPreset(reopened, 0, 0, preset, false, current))).toBe(serializeAbml(original));
+
+  const imported = mol(`${text('CH3')}\nASEQ(1)=${changed};`);
+  const importedEu = { ...current, presets: [preset] };
+  expect(serializeAbml(applyFcPreset(imported, 0, 0, preset, false, importedEu))).toBe(serializeAbml(original));
+});
+
+test('requires the named CH3 reference and matching EU 356 residue for the IgG1 allotype', async () => {
+  const frozen = HEAVY_REFERENCES.IgG1.CH3;
+  const sequence = set(set(frozen.sequence, 14, 'E'), 16, 'M');
+  const original = mol(`${text('CH3')}\nASEQ(1)=${sequence};`);
+  const { eu: unversioned } = await fixture(original, 1, { ...frozen, sequence }, contiguousSites(sequence, 342));
+  const { eu: inconsistent } = await fixture(original, 1, { ...frozen, referenceVersion: 'G1m17,nG1m1' },
+    contiguousSites(frozen.sequence, 342));
+  for (const evidence of [unversioned, inconsistent]) {
+    expect(() => applyFcPreset(original, 0, 0, 'DDKK-pos', true, evidence)).toThrow(/does not verify all reference residues/);
+  }
 });
 
 test('v2 restores actual overwritten residues and v1 still restores reference residues', async () => {

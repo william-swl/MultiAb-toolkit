@@ -1,10 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, PointerEvent, ReactElement } from 'react';
+import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, hasAbmlPreset, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure,
+  ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, hasAbmlPreset, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, visibleAbmlComments, MOD_TERM_LABELS,
   autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isDomainModifierAllowed, isIsolatedAbmlSplit, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, attachAutomaticNumbering, canSetFcSubclass, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
@@ -18,9 +18,10 @@ import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
 import { SequenceImport } from './sequence-import';
 import { annotateDomain, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
-import { ButtonHints, DOMAIN_NAMES, DomainChip, Icon, IconButton, Panel, Toast, TopBar, domainFamily, useConfirmDialog } from './ui';
+import { ButtonHints, DOMAIN_NAMES, DomainChip, HintButton, Icon, IconButton, Panel, ResizeHandle, Toast, TopBar, domainFamily, useConfirmDialog } from './ui';
+import { LAYOUT_KEY, LAYOUT_SIZES, loadLayout, type LayoutSize } from './editor-layout';
 
-interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number }
+interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number; readonly inspect: boolean }
 const ZERO = { x: 0, y: 0 };
 const TYPING_INTERVAL = 750;
 const MAX_ABML_BYTES = 2_000_000;
@@ -102,8 +103,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [selected, setSelected] = useState<string>();
   const [insertMode, setInsertMode] = useState<InsertMode>('after');
   const [display, setDisplay] = useState({ Labels: true, Comments: true, Glycans: true });
-  const [{ zoom, pan }, setView] = useState({ zoom: 1, pan: ZERO });
+  const [{ zoom, pan, center }, setView] = useState({ zoom: 1, pan: ZERO, center: ZERO });
   const [panels, setPanels] = useState(loadPanels);
+  const [layout, setLayout] = useState(loadLayout);
+  const [resizing, setResizing] = useState<LayoutSize>();
   const panelId = useId();
   const [libraryOpened, setLibraryOpened] = useState(false);
   const [tab, setTab] = useState<SourceTab>('source');
@@ -111,8 +114,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [mutationDisclosure, setMutationDisclosure] = useState<MutationDisclosureOverrides>({});
   const { confirm, confirmDialog } = useConfirmDialog();
   const [sequenceOpen, setSequenceOpen] = useState(false);
-  const [chainsOpen, setChainsOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [drawer, setDrawer] = useState<'sequences' | 'palette'>();
+  const chainsOpen = drawer === 'sequences';
+  const paletteOpen = drawer === 'palette';
   const [chainView, setChainView] = useState<ChainView>('all');
   const [helpOpen, setHelpOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -131,6 +135,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [commentKey, setCommentKey] = useState<AbmlComment['key']>('NOTE');
   const [commentValue, setCommentValue] = useState('');
   const drag = useRef<Drag | undefined>(undefined);
+  const pressedModule = useRef<string | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const layoutMenu = useRef<HTMLDetailsElement>(null);
   const layoutTrigger = useRef<HTMLElement>(null);
@@ -158,6 +163,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }, [panels]);
 
   useEffect(() => {
+    if (resizing) return;
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); }
+    catch { console.warn('Could not save the Editor layout preferences.'); }
+  }, [layout, resizing]);
+
+  useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     function wheel(event: WheelEvent) {
@@ -171,7 +182,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         const nextZoom = clampZoom(prior.zoom * Math.exp(-pixels * .002));
         if (nextZoom === prior.zoom) return prior;
         const scale = nextZoom / prior.zoom;
-        return { zoom: nextZoom, pan: { x: cursor.x + (prior.pan.x - cursor.x) * scale, y: cursor.y + (prior.pan.y - cursor.y) * scale } };
+        return { ...prior, zoom: nextZoom, pan: { x: cursor.x + (prior.pan.x - cursor.x) * scale, y: cursor.y + (prior.pan.y - cursor.y) * scale } };
       });
     }
     viewport.addEventListener('wheel', wheel, { passive: false });
@@ -210,7 +221,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }, []);
   const summary = useMemo(() => summarizeAbml(displayModel, annotations), [displayModel, annotations]);
   const automatic = useMemo(() => layoutAbml(displayModel, false), [displayModel]);
-  const frame = useMemo(() => pinLayout(automatic, dragging ? { ...pins, [dragging.key]: dragging.offset } : pins), [automatic, dragging, pins]);
+  const committedLayout = useMemo(() => pinLayout(automatic, pins), [automatic, pins]);
+  const frame = useMemo(() => dragging ? pinLayout(automatic, { ...pins, [dragging.key]: dragging.offset }) : committedLayout,
+    [automatic, committedLayout, dragging, pins]);
   const active = frame.nodes.find(({ key }) => key === selected);
   const arms = useMemo(() => crossMabDetails(displayModel, annotations), [displayModel, annotations]);
   const activeArm = active && arms.find(({ arm }) => arm.ch1 === active.domain.id || arm.cl === active.domain.id);
@@ -236,12 +249,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const bondStatus = referenceBond === 'annotated' ? 'Annotated' : declaredBond ? 'Declared in AbML' : '';
   const hingeBond = active?.domain.type === 'H' && bondTarget?.domain.type === 'H';
   const [bondCount, setBondCount] = useState('');
-  const options = useMemo(() => ({ theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame,
+  const options = useMemo(() => ({ theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame, automaticLayout: automatic,
     interactive: true, ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, selected, annotations, domainAnnotations]);
+    ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, automatic, selected, annotations, domainAnnotations]);
   const legend = useMemo(() => renderAbmlLegend(theme), [theme]);
   const paletteGlyphs = useMemo(() => new Map(PALETTE.flatMap(({ types }) => types.map((type) => [type, renderAbmlDomainIcon(type, theme)]))), [theme]);
-  const svg = useMemo(() => renderAbmlSvg(displayModel, options), [displayModel, options]);
+  const { svg, bounds } = useMemo(() => renderAbmlDiagram(displayModel, options), [displayModel, options]);
   useEffect(() => {
     const diagram = viewportRef.current?.querySelector('.diagram');
     if (!diagram) return;
@@ -377,7 +390,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   }
 
   function commitText(value: string, retainPins = false, typing = false, annotationInput?: StructureAnnotations | null,
-    domainAnnotationInput?: readonly DomainAnnotation[] | 'carry' | null, provenance?: EditorProvenance): void {
+    domainAnnotationInput?: readonly DomainAnnotation[] | 'carry' | null, provenance?: EditorProvenance, importedPins?: typeof pins): void {
     setToast(undefined);
     const now = performance.now();
     const merge = typing && lastTyping.current !== undefined && now - lastTyping.current <= TYPING_INTERVAL;
@@ -403,17 +416,17 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         else if (records) domains = retainDomainAnnotations(result.molecule, records);
       }
       const source = (valid && provenance) || prior.present.provenance;
-      return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : {},
+      return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : importedPins ?? {},
         ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}),
         ...(source ? { provenance: source } : {}) }, merge);
     });
   }
 
-  function loadText(value: string, label: string, { annotations, domainAnnotations, provenance }: EditorProject): void {
+  function loadText(value: string, label: string, { annotations, domainAnnotations, provenance, pins: importedPins }: EditorProject): void {
     const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
     if (issue) { notify(`Could not load ${label}. ${issue.message}`, 'error'); return; }
     cancelNumberingRefresh();
-    commitText(value, false, false, annotations ?? null, domainAnnotations ?? null, provenance ?? { source: 'unknown' });
+    commitText(value, false, false, annotations ?? null, domainAnnotations ?? null, provenance ?? { source: 'unknown' }, importedPins);
     select(undefined);
     pendingFit.current = true;
     const replaced = Boolean(text || validText) && provenance?.source === 'library';
@@ -751,8 +764,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     pendingFit.current = false;
     manualView.current = false;
     lastFitSize.current = { x: target.clientWidth, y: target.clientHeight };
-    // Automatic layout already includes 24 diagram units of padding on each side.
-    setView({ pan: ZERO, zoom: clampZoom(Math.min(2, target.clientWidth / frame.width, target.clientHeight / frame.height)) });
+    setView({ pan: ZERO, center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
+      zoom: clampZoom(Math.min(2, target.clientWidth / bounds.width, target.clientHeight / bounds.height)) });
   }
 
   function setPan(next: Offset): void {
@@ -853,18 +866,29 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     return true;
   }
 
+  function showNodeInfo(): void {
+    setInspectorTab('info');
+    setPanels(value => value.inspector ? value : { ...value, inspector: true });
+  }
+
   function onPointerDown(event: PointerEvent<HTMLDivElement>): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || drag.current) return;
+    pressedModule.current = undefined;
     event.currentTarget.focus({ preventScroll: true });
-    if (selectAnnotation(event.target)) return;
-    const target = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]') : null;
+    const element = event.target instanceof Element ? event.target : null;
+    const target = element?.closest<SVGGElement>('[data-node]');
     const key = target?.dataset.node;
-    if (key) select(key);
-    if (key && frame.nodes.some(node => node.key === key && node.domain.type === 'L')) return;
-    if (event.detail && event.detail > 1) return;
-    const displayedSvg = event.currentTarget.querySelector('svg');
-    const scale = displayedSvg ? displayedSvg.getBoundingClientRect().width / Number(displayedSvg.getAttribute('width')) : zoom;
-    drag.current = { pointer: event.pointerId, ...(key && canEdit ? { key } : {}), origin: key && canEdit ? pins[key] ?? ZERO : pan, start: { x: event.clientX, y: event.clientY }, scale: scale || 1 };
+    const node = key === undefined ? undefined : frame.nodes.find(item => item.key === key);
+    const inspect = Boolean(node && element?.closest('[data-part]'));
+    if (node) select(node.key);
+    if (node?.domain.type === 'L' || (node && !canEdit)) {
+      if (inspect) showNodeInfo();
+      return;
+    }
+    pressedModule.current = node?.key;
+    // The view center stays in diagram coordinates while the SVG bounding box follows the content.
+    drag.current = { pointer: event.pointerId, ...(node ? { key: node.key } : {}), inspect,
+      origin: node ? pins[node.key] ?? ZERO : pan, start: { x: event.clientX, y: event.clientY }, scale: zoom };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -874,23 +898,34 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const { key, origin, start, scale } = currentDrag;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (key) setDragging({ key, offset: { x: origin.x + dx / scale, y: origin.y + dy / scale } });
-    else setPan({ x: origin.x + dx, y: origin.y + dy });
+    if (key) setDragging(Math.hypot(dx, dy) > 3 ? { key, offset: { x: origin.x + dx / scale, y: origin.y + dy / scale } } : undefined);
+    else setPan(Math.hypot(dx, dy) > 3 ? { x: origin.x + dx, y: origin.y + dy } : origin);
   }
 
   function onPointerEnd(event: PointerEvent<HTMLDivElement>): void {
     const data = drag.current;
     if (!data || event.pointerId !== data.pointer) return;
-    const { key, origin, start, scale } = data;
+    const { key, origin, start, scale, inspect } = data;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     const moved = Math.hypot(dx, dy) > 3;
-    if (key && moved) updatePins({ ...pins, [key]: { x: origin.x + dx / scale, y: origin.y + dy / scale } });
-    // A click on empty canvas clears the selection.
-    if (!key && !moved && !(event.target instanceof Element && event.target.closest('[data-node]'))) select(undefined);
     drag.current = undefined;
     setDragging(undefined);
-    if (moved) manualView.current = true;
+    if (moved) {
+      manualView.current = true;
+      if (key) updatePins({ ...pins, [key]: { x: origin.x + dx / scale, y: origin.y + dy / scale } });
+      else setPan({ x: origin.x + dx, y: origin.y + dy });
+    } else if (inspect) showNodeInfo();
+    else if (!key) select(undefined);
+  }
+
+  function onPointerCancel(event: PointerEvent<HTMLDivElement>): void {
+    const data = drag.current;
+    if (!data || event.pointerId !== data.pointer) return;
+    drag.current = undefined;
+    pressedModule.current = undefined;
+    setDragging(undefined);
+    if (!data.key) setPan(data.origin);
   }
 
   function unpin(key: string) {
@@ -902,13 +937,13 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   function exportSvg(metadata: boolean) {
     const { selected: _, ...withoutSelection } = options;
-    const layout = display.Comments ? pinLayout(layoutAbml(displayModel), pins) : frame;
+    const layout = display.Comments ? pinLayout(layoutAbml(displayModel), pins) : committedLayout;
     return renderAbmlSvg(displayModel, { ...withoutSelection, layout, interactive: false, theme: 'light',
       ...(metadata ? { metadata: svgMetadata(validText, history.present) } : {}) });
   }
 
   function sequenceFormatSvg(): string {
-    return renderAbmlSvg(displayModel, { layout: pinLayout(automatic, pins), theme: 'light', comments: false,
+    return renderAbmlSvg(displayModel, { layout: committedLayout, automaticLayout: automatic, theme: 'light', comments: false,
       chainLabels: true, glycans: display.Glycans, ...(annotations ? { annotations } : {}),
       ...(domainAnnotations?.length ? { domainAnnotations } : {}) });
   }
@@ -965,7 +1000,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     } else loadText(content.trim(), file.name, { provenance: { source: 'abml-file' } });
   }
 
-  const previewStyle = { width: `${frame.width * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` };
+  const previewStyle = { width: `${bounds.width * zoom}px`, transform: `translate(${pan.x + (bounds.x - center.x) * zoom}px, ${pan.y + (bounds.y - center.y) * zoom}px)` };
+  // Automatic layout already includes 24 diagram units of padding on each side.
   const chosen = active && displayModel.chains[active.chain]?.domains[active.index];
   const fabTopology = fabCrossoverTopology(displayModel);
   const selectedFab = chosen?.id === undefined ? undefined : fabTopology.find(({ ch1, cl }) => chosen.id === ch1.domain.id || chosen.id === cl.domain.id);
@@ -1002,6 +1038,22 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     : effectiveInsert === 'chain' ? 'Click a domain type to start a new chain.'
       : `Click a type to insert it ${effectiveInsert} ${chosen?.type ?? 'the selection'}. Shift-click inserts before.`;
 
+  function resizeHandle(key: LayoutSize, label: string, orientation: 'horizontal' | 'vertical', direction: 1 | -1 = 1): ReactElement {
+    return <ResizeHandle label={label} orientation={orientation} direction={direction} value={layout[key]} {...LAYOUT_SIZES[key]}
+      onChange={(value) => setLayout(prefs => ({ ...prefs, [key]: value }))}
+      onResizing={(dragging) => setResizing(dragging ? key : undefined)}/>;
+  }
+
+  const sourceCollapsed = layout.sourceEditorCollapsed && !hasErrors;
+  const workspaceStyle: CSSProperties & Record<`--${string}`, string> = {
+    '--preferred-source-width': `${layout.sourceWidth}px`,
+    '--preferred-inspector-width': `${layout.inspectorWidth}px`,
+    '--source-editor-height': `${layout.sourceEditorHeight}px`,
+    '--sequence-drawer-height': `${layout.sequenceDrawerHeight}px`,
+  };
+  const selectedMutations = active ? describeDomainMutations(displayModel, active.chain, active.index, euByDomain) : [];
+  const comments = chosen ? visibleAbmlComments(chosen) : [];
+
   function modifierButtons(flags: readonly AbmlModifier[]): ReactElement | undefined {
     if (!chosen) return undefined;
     return <div className="modifiers" role="group" aria-label="Domain modifiers">{flags.map(flag => {
@@ -1009,17 +1061,19 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const allowed = isDomainModifierAllowed(chosen.type, flag);
       const rival = flag === '>' ? '@' : flag === '@' ? '>' : flag === '+' ? '_' : flag === '_' ? '+' : undefined;
       const managedRival = rival && ABML_PRESETS.some(preset => preset.flag === rival && hasAbmlPreset(chosen, preset));
-      const hint = owners.length ? `Managed by ${owners.map(preset => preset.name).join(', ')}. Edit in Mutation panel.`
-        : managedRival ? 'Conflicts with a managed modifier. Edit in Mutation panel.' : MODIFIER_NAMES[flag];
-      return <button type="button" key={flag} className="toggle" aria-label={`Modifier ${flag}`} data-hint={hint}
-        disabled={!allowed || owners.length > 0 || Boolean(managedRival)} aria-pressed={chosen.modifiers.includes(flag)}
+      const reason = !canEdit ? 'Fix the AbML errors to edit modifiers.'
+        : owners.length ? `Managed by ${owners.map(preset => preset.name).join(', ')}. Edit in Modification.`
+          : managedRival ? 'Conflicts with a managed modifier. Edit in Modification.'
+            : !allowed ? `Not available for ${chosen.type} domains.` : undefined;
+      return <HintButton type="button" key={flag} className="toggle" aria-label={`Modifier ${flag}`}
+        hint={[MODIFIER_NAMES[flag], reason].filter(Boolean).join('\n')} multiline disabled={Boolean(reason)} aria-pressed={chosen.modifiers.includes(flag)}
         onClick={() => editSelected(domain => ({ ...domain, modifiers: domain.modifiers.includes(flag)
-          ? domain.modifiers.filter(item => item !== flag) : [...domain.modifiers.filter(item => item !== rival), flag] }))}>{flag}</button>;
+          ? domain.modifiers.filter(item => item !== flag) : [...domain.modifiers.filter(item => item !== rival), flag] }))}>{flag}</HintButton>;
     })}</div>;
   }
 
   return <div className="app editor-app" data-theme={theme} ref={rootRef}
-    data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'}>
+    data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'} data-resizing={resizing}>
     <ButtonHints root={rootRef}/>
     {confirmDialog}
     {sequenceOpen && <SequenceImport theme={theme} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
@@ -1054,7 +1108,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         <button type="button" className="primary" data-hint="Apply this edit to the batch row" onClick={() => batch.onSave(history.present)}>Save row</button>
       </div>}
     </TopBar>
-    <main className="workspace">
+    <main className="workspace" style={workspaceStyle}>
       <section className="side source-panel" aria-label="Chains, AbML and references">
         <header className="side-heading">
           <h2 data-collapsed={!panels.source || undefined}>{tab === 'source' ? 'Chains' : TAB_LABELS[tab]}
@@ -1063,6 +1117,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             aria-controls={`${panelId}-source-content`} onClick={() => setPanels((value) => ({ ...value, source: !value.source }))}/>
         </header>
         <div className="side-content" id={`${panelId}-source-content`} hidden={!panels.source}>
+          <EditorTabs id={panelId} label="Source panel" tabs={SOURCE_TABS} names={TAB_LABELS} active={tab} onSelect={openTab}/>
+          <div className="source-workspace" role="tabpanel" id={`${panelId}-source-panel`} aria-labelledby={`${panelId}-source-tab`} hidden={tab !== 'source'}>
           {tab === 'source' && <div className="chain-outline">
             {displayModel.chains.length ? <ol className="chain-list" data-highlighting={Boolean(hoveredChains?.length) || undefined}>{displayModel.chains.map((_, chain) => <li key={chain} data-highlighted={hoveredChains?.includes(chain) || undefined}>
               <span className="chain-name">{chain + 1}. {ROLE_NAMES[chainRoles.get(chain) ?? 'other']}{arms.flatMap(({ arm, ch1, cl, crossed }) => {
@@ -1070,12 +1126,19 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 if (cl.chain === chain) return [crossed ? arm.longName : arm.shortName];
                 return [];
               }).map((name) => ` · ${name}`).join('')}</span>
-              <div className="row wrap">{frame.nodes.filter((node) => node.chain === chain).map((node) => <DomainChip key={node.key} domain={node.domain.type} domainId={node.domain.id} split={node.domain.split}
-                title={`Select ${addressLabel(node)}`} aria-pressed={selected === node.key} onClick={() => select(node.key)}/>)}</div>
+              <div className="row wrap">{frame.nodes.filter((node) => node.chain === chain).map((node) => {
+                const { domain, index } = node;
+                const mutations = describeDomainMutations(displayModel, chain, index, euByDomain);
+                const hint = [addressLabel(node, true), DOMAIN_NAMES[domain.type], domain.specificity && `Specificity: ${domain.specificity}`,
+                  ...mutations.map(({ name, sites, summary: detail }) => [[name, sites].filter(Boolean).join(' — '), detail].filter(Boolean).join('\n'))].filter(Boolean).join('\n');
+                return <DomainChip key={node.key} domain={domain.type} domainId={domain.id} split={domain.split}
+                  data-hint={hint} data-hint-multiline="" data-mutated={mutations.length ? 'true' : undefined}
+                  aria-pressed={selected === node.key} onClick={() => select(node.key)}/>;
+              })}</div>
             </li>)}</ol> : <p className="hint">No chains yet.</p>}
           </div>}
-          <EditorTabs id={panelId} label="Source panel" tabs={SOURCE_TABS} names={TAB_LABELS} active={tab} onSelect={openTab}/>
-          <div className="side-body source-body" role="tabpanel" id={`${panelId}-source-panel`} aria-labelledby={`${panelId}-source-tab`} hidden={tab !== 'source'}>
+          {!sourceCollapsed && tab === 'source' && resizeHandle('sourceEditorHeight', 'Resize AbML editor', 'horizontal', -1)}
+          <div className="side-body source-body" data-collapsed={sourceCollapsed || undefined}>
             <div className="source-head">
               <span className={`source-state ${errors ? 'is-error' : warnings ? 'is-warning' : 'is-ok'}`}>
                 <Icon name={errors ? 'error' : warnings ? 'warning' : 'check'}/>
@@ -1084,8 +1147,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               <div className="row">
                 <button type="button" disabled={!canEdit || !displayModel.chains.length} data-hint="Renumber domain IDs from 1" onClick={tidy}>Tidy</button>
                 <IconButton icon="copy" label="Copy AbML" disabled={!canEdit} onClick={() => void copyAbml()}/>
+                <HintButton type="button" aria-expanded={!sourceCollapsed} aria-controls={`${panelId}-source-fields`}
+                  disabled={hasErrors} hint={hasErrors ? 'Fix the AbML errors before collapsing the editor' : undefined}
+                  onClick={() => setLayout(prefs => ({ ...prefs, sourceEditorCollapsed: !prefs.sourceEditorCollapsed }))}>{sourceCollapsed ? 'Expand AbML' : 'Collapse AbML'}</HintButton>
               </div>
             </div>
+            <div className="source-fields" id={`${panelId}-source-fields`} hidden={sourceCollapsed}>
             <textarea aria-label="AbML source" className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors}
               placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL" onPaste={pasteAbml} onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
                 const inputType = (event.nativeEvent as InputEvent).inputType;
@@ -1097,8 +1164,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 <Icon name={severity === 'error' ? 'error' : 'warning'}/><span>{message}</span><small>char {span.start + 1}</small>
               </button></li>)}</ul>
               : <p className="hint">Separate domains with <code>-</code> and chains with <code>|</code>. Drop an exported SVG or an AbML text file on the canvas to open it.</p>}
+            </div>
           </div>
-          <div className="side-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
+          </div>
+          <div className="side-body library-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
             {libraryOpened && <LibraryPanel theme={theme} active={tab === 'library'}
               onPick={(abml, title) => loadText(abml, title, { provenance: { source: 'library' } })}/>}
           </div>
@@ -1108,6 +1177,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         </div>
       </section>
 
+      {panels.source && <div className="sidebar-resize source-resize">{resizeHandle('sourceWidth', 'Resize source panel', 'vertical')}</div>}
       <section className="canvas" aria-label="Structure diagram" data-drawers-open={chainsOpen || paletteOpen || undefined}>
         <div className="canvas-toolbar">
           <div className="row">
@@ -1157,28 +1227,27 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               event.currentTarget.focus({ preventScroll: true });
             }
           }}
-          onPointerCancel={() => { drag.current = undefined; setDragging(undefined); }}
-          onDoubleClick={(event: ReactMouseEvent<HTMLDivElement>) => {
-            const target = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]') : null;
-            const key = target?.dataset.node ?? selected;
-            if (key) unpin(key);
-          }}
+          onPointerCancel={onPointerCancel}
+          onDoubleClick={() => { if (pressedModule.current) unpin(pressedModule.current); }}
           onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true); } }}
           onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }} onDrop={(event) => void onDrop(event)}>
           {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={{ __html: svg }}/>
             : <div className="empty"><h2>Start a structure</h2><p>Use Add domains to begin a chain, or choose a format from the library.</p>
               <div className="row wrap" onPointerDown={event => event.stopPropagation()}>
-                <button type="button" className="primary" onClick={() => { setPaletteOpen(true); document.getElementById(`${panelId}-palette-toggle`)?.focus(); }}>Add domains</button>
+                <button type="button" className="primary" onClick={() => { setDrawer('palette'); document.getElementById(`${panelId}-palette-toggle`)?.focus(); }}>Add domains</button>
                 <button type="button" onClick={() => { setPanels(value => ({ ...value, source: true })); openTab('library'); }}>Open the library</button>
               </div></div>}
           {dropping && <div className="drop-hint">Drop to open this AbML</div>}
         </div>
         <div className="bottom-panels">
           <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label="Chain sequence workspace" hidden={!chainsOpen}>
-            {chainsOpen && <ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
-              getFormatSvg={sequenceFormatSvg} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence}
-              onAddDomain={insertDomains} onDeleteDomains={deleteSequenceDomains}
-              onSelect={(chain, index) => select(`c${chain}d${index}`)}/>}
+            {chainsOpen && <>
+              {resizeHandle('sequenceDrawerHeight', 'Resize sequence drawer', 'horizontal', -1)}
+              <div className="sequence-drawer-scroll"><ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
+                getFormatSvg={sequenceFormatSvg} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence}
+                onAddDomain={insertDomains} onDeleteDomains={deleteSequenceDomains}
+                onSelect={(chain, index) => select(`c${chain}d${index}`)}/></div>
+            </>}
           </section>
           <section className="dock" id={`${panelId}-palette`} aria-label="Domain palette" hidden={!paletteOpen}>
             <div className="dock-head">
@@ -1199,9 +1268,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
           </section>
           <div className="bottom-panel-tools" role="group" aria-label="Canvas panels">
             <button type="button" aria-label="Sequences" aria-expanded={chainsOpen} aria-controls={`${panelId}-chains`}
-              onClick={() => setChainsOpen(open => !open)}><Icon name="sequences"/>Sequences</button>
+              onClick={() => setDrawer(open => open === 'sequences' ? undefined : 'sequences')}><Icon name="sequences"/>Sequences</button>
             <button type="button" id={`${panelId}-palette-toggle`} aria-label="Add domains" aria-expanded={paletteOpen} aria-controls={`${panelId}-palette`}
-              onClick={() => setPaletteOpen(open => !open)}><Icon name="addDomain"/>Add domains</button>
+              onClick={() => setDrawer(open => open === 'palette' ? undefined : 'palette')}><Icon name="addDomain"/>Add domains</button>
           </div>
         </div>
         <footer className="status-bar">
@@ -1218,6 +1287,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         </footer>
       </section>
 
+      {panels.inspector && <div className="sidebar-resize inspector-resize">{resizeHandle('inspectorWidth', 'Resize inspector', 'vertical', -1)}</div>}
       <aside className="side inspector" aria-label="Structure inspector">
         <header className="side-heading">
           <h2 data-collapsed={!panels.inspector || undefined}>Inspector</h2>
@@ -1226,7 +1296,6 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         </header>
         <div className="side-content" id={`${panelId}-inspector-content`} hidden={!panels.inspector}>
           <EditorTabs id={panelId} label="Inspector" tabs={INSPECTOR_TABS} names={INSPECTOR_LABELS} active={inspectorTab} onSelect={setInspectorTab}/>
-          <div className="inspector-body">
             {active && chosen && inspectorTab !== 'legend' && <div className="selection">
               <header className="selection-head">
                 <span className="domain-chip static" data-family={domainFamily(chosen.type)} aria-hidden="true">{chosen.type}</span>
@@ -1249,6 +1318,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                 </fieldset>
               </details>
             </div>}
+          <div className="inspector-body">
             <div role="tabpanel" id={`${panelId}-info-panel`} aria-labelledby={`${panelId}-info-tab`} hidden={inspectorTab !== 'info'}>
               {active && chosen ? <fieldset disabled={!canEdit}>
                 <Panel title="Domain">
@@ -1263,7 +1333,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                       })) return;
                     if (edit(molecule => setAbmlDomainType(molecule, active, type))) setSpecificityDraft(undefined);
                   }}>
-                    {[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5'] : [])].map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                    {[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5' as const] : [])].map((item) => <option key={item} value={item}>{item} — {DOMAIN_NAMES[item]}</option>)}</select></label>
                   <label className="field">Specificity<input disabled={!supportsDomainSpecificity(chosen.type)} aria-label="Specificity" placeholder="a, b…"
                     value={specificityDraft ?? chosen.specificity ?? ''} aria-invalid={specificityDraft !== undefined}
                     aria-describedby={specificityDraft !== undefined ? `${panelId}-specificity-error` : undefined} onChange={event => {
@@ -1293,12 +1363,20 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                   </dl>
                 </Panel>}
                 <Panel title="Comments" help="Attach AbML comments to the selected domain. ANTI records the target, MOD describes an engineering change, and NOTE holds free text.">
-                  {chosen.commentGroups.length > 0 && <ul className="annotations">{chosen.commentGroups.map((group, gi) => {
-                    const managed = group.some(({ key, value }) => key === 'NOTE' && value.includes('@MultiAb:'));
-                    return group.map((comment, ci) => <li className="annotation" key={`${gi}.${ci}`}>
-                    <span><b>{comment.key}</b> {comment.value}</span>
-                    <IconButton icon="close" label={`Remove ${comment.key} comment`} disabled={managed} onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === gi ? g.filter((_, i) => i !== ci) : g).filter((g) => g.length > 0) }))}/>
-                  </li>); })}</ul>}
+                  {(comments.length > 0 || selectedMutations.length > 0) && <ul className="annotations">{comments.map(({ key, value, groupIndex, commentIndex, managed }) => {
+                    const detail = key === 'MOD' ? MOD_TERM_LABELS[value] : undefined;
+                    const mutation = managed && key === 'NOTE' ? selectedMutations.find(({ id }) => id === value) : undefined;
+                    const hint = detail ?? mutation?.summary;
+                    return <li className="annotation" key={`${groupIndex}.${commentIndex}`}>
+                      <span tabIndex={hint ? 0 : undefined} data-hint={hint}><b>{key}</b> {mutation?.name ?? value}{managed && <small className="managed-badge">Managed</small>}
+                        {mutation?.sites && <small className="annotation-sites">{mutation.sites}</small>}</span>
+                      <HintButton type="button" className="icon-button" aria-label={`Remove ${key} comment`} disabled={!canEdit || managed}
+                        hint={managed ? 'Managed by Modification panel' : !canEdit ? 'Fix the AbML errors to remove a comment' : `Remove ${key} comment`}
+                        onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === groupIndex ? g.filter((_, i) => i !== commentIndex) : g).filter((g) => g.length > 0) }))}><Icon name="close"/></HintButton>
+                    </li>;
+                  })}{selectedMutations.filter(({ id }) => !comments.some(comment => comment.managed && comment.key === 'NOTE' && comment.value === id)).map(({ id, name, sites, summary: detail }) => <li className="annotation" key={id}>
+                    <span tabIndex={detail ? 0 : undefined} data-hint={detail}><b>Mutation</b> {name}{sites && <small className="annotation-sites">{sites}</small>}</span>
+                  </li>)}</ul>}
                   <form className="annotation-form" onSubmit={(event) => {
                     event.preventDefault();
                     if (!commentValue.trim()) return;
@@ -1388,12 +1466,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                     <fieldset disabled={!canEdit}><CrossMabPanel key={chosen.id} details={activeArm} suggestedUpper={suggestedUpper} onExchange={details => void exchangeArm(details)}
                       onAnnotate={annotateArm} showExchange={false}/></fieldset>}
                 </>}
-                otherModifiers={<fieldset className="row wrap" disabled={!canEdit}>
-                  {modifierButtons(['*', '>', '@', '+', '_', '!'])}
-                </fieldset>}/>}
+                otherModifiers={modifierButtons(['*', '>', '@', '+', '_', '!'])}/>}
             </div>
-            <div className="diagram-legend" role="tabpanel" id={`${panelId}-legend-panel`} aria-labelledby={`${panelId}-legend-tab`} hidden={inspectorTab !== 'legend'}
-              dangerouslySetInnerHTML={{ __html: legend }}/>
+            <div className="diagram-legend" role="tabpanel" id={`${panelId}-legend-panel`} aria-labelledby={`${panelId}-legend-tab`} hidden={inspectorTab !== 'legend'}>
+              <div dangerouslySetInnerHTML={{ __html: legend }}/>
+              <SequenceColorHelp/>
+            </div>
           </div>
         </div>
       </aside>

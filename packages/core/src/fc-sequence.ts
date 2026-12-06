@@ -29,9 +29,12 @@ function coordinates(r: Rule, sc: HumanSubclass): number[] | null {
   const indexes = r.sites.map(s => positions.indexOf(s.eu));
   return indexes.every((i,j) => allowsReference(r.sites[j]!.from, ref[i]) && (r.sites[j]!.to !== '' || i === ref.length - 1)) ? indexes : null;
 }
-function referenceChars(rule: Rule, sc: HumanSubclass, indexes: readonly number[]): string {
+function referenceChars(rule: Rule, sc: HumanSubclass, indexes: readonly number[], evidence?: BackendEuNumbering): string {
   const sequence = HEAVY_REFERENCES[sc][rule.kind].sequence;
-  return indexes.map(index => sequence[index]!).join('');
+  // The two versions share the same CH3 reference residue at EU 356.
+  const allotype = rule.kind === 'CH3' && sc === 'IgG1' && !evidence?.alternate_reference
+    && (evidence?.reference_version === 'G1m17,nG1m1' || evidence?.reference_version === 'G1m17,nG1m1 / IGHG1*03');
+  return indexes.map((index, j) => allotype && rule.sites[j]!.eu === 356 ? 'E' : sequence[index]!).join('');
 }
 
 export function fcPresetCategory(presetId: string, siteName?: string): MutationCategory | undefined {
@@ -43,6 +46,10 @@ export function fcPresetCategory(presetId: string, siteName?: string): MutationC
 export function fcPresetSupportedSubclasses(presetId: string): readonly HumanSubclass[] {
   const rule = rules.find(rule => rule.id === presetId);
   return rule ? HUMAN_SUBCLASSES.filter(sc => coordinates(rule, sc)) : HUMAN_SUBCLASSES;
+}
+
+export function isRetiredFcPreset(presetId: string, subclass: HumanSubclass | null): boolean {
+  return presetId === 'cFAE-R409K' || (presetId === 'cFAE-F405L' && subclass === 'IgG4');
 }
 
 function euReferenceSubclass(reference: string | undefined): HumanSubclass | undefined {
@@ -163,9 +170,10 @@ function suppliedCoordinates(sequence: string, eu: BackendEuNumbering | undefine
     const indexes: number[] = [];
     const frozenPositions = coordinates(rule, sc);
     if (!frozenPositions) return null;
-    const frozenSequence = HEAVY_REFERENCES[sc][rule.kind].sequence;
-    for (const [j, { eu: position, to }] of rule.sites.entries()) {
-      const from = frozenSequence[frozenPositions[j]!];
+    const references = referenceChars(rule, sc, frozenPositions, eu);
+    for (const [j, { eu: position, from: allowed, to }] of rule.sites.entries()) {
+      const from = references[j];
+      if (!allowsReference(allowed, from)) return null;
       const site = sites.get(position);
       if (to === '' && edited) {
         // A missing label is not proof of deletion. Require an explicit deletion and a verified
@@ -218,6 +226,21 @@ const chargeRules = rules.filter(rule => /^(DDKK|ARTIG)-(pos|neg)$/.test(rule.id
 const isChargeRole = (id: string): boolean => chargeRules.some(rule => rule.id === id);
 const cfaeRules = rules.filter(rule => rule.id.startsWith('cFAE-'));
 const isCfaeRole = (id: string): boolean => cfaeRules.some(rule => rule.id === id);
+export const IGG4_CFAE_PRESET = 'cFAE-F405L-R409K';
+const igg4CfaeRule = cfaeRules.find(rule => rule.id === IGG4_CFAE_PRESET)!;
+
+export function hasIgg4CfaeWildTypeSites(molecule: AbmlMolecule, domain: AbmlDomain, eu?: BackendEuNumbering): boolean {
+  if (domain.type !== 'CH3' || subclassForDomain(domain, eu) !== 'IgG4' || eu?.alternate_reference) return false;
+  try {
+    const { sequence, supplied, resolve } = residueSource(molecule, domain, 'IgG4', 'CH3', eu);
+    const positions = resolve(igg4CfaeRule, false);
+    if (!positions) return false;
+    const current = inspectFcSequence(domain, sequence, supplied);
+    return !current.mutationWarnings.length && positions.every((index, j) => current.sequence[index] === igg4CfaeRule.sites[j]!.from);
+  } catch {
+    return false;
+  }
+}
 
 function importedCoordinates(r: Rule, eu: BackendEuNumbering | undefined, sequence: string, resolve: ResolveCoordinates,
   owned: ReadonlyMap<Mark, readonly number[]>): readonly number[] | null {
@@ -231,7 +254,7 @@ function importedCoordinates(r: Rule, eu: BackendEuNumbering | undefined, sequen
   // a subset of DD–KK (+). Only one charge role may be active on each domain.
   const chargeIndex = chargeRules.indexOf(r);
   if (chargeIndex >= 0 && chargeRules.slice(0, chargeIndex).some(rule => importedCoordinates(rule, eu, sequence, resolve, owned))) return null;
-  if (isCfaeRole(r.id) && cfaeRules.some(other => other !== r && resolve(other, true)?.every((i, j) =>
+  if (isCfaeRole(r.id) && r.id !== IGG4_CFAE_PRESET && cfaeRules.some(other => other !== r && resolve(other, true)?.every((i, j) =>
     sequence[i] === other.sites[j]!.to))) return null;
   if ((r.id === 'LALA' || r.id === 'P329G')
     && importedCoordinates(rules.find(rule => rule.id === 'LALAPG')!, eu, sequence, resolve, owned)) return null;
@@ -287,12 +310,16 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   const mark = mk.list.find(e => e.rule.id === presetId);
   const imported = supplied && importedCoordinates(r, eu, sequence, resolve, owned);
   if (enabled && (mark || imported) && !replaceImportedId) return m;
+  if (enabled && isRetiredFcPreset(presetId, sc)) throw Error('This IgG4 cFAE preset has been retired.');
+  if (enabled && presetId === IGG4_CFAE_PRESET && !hasIgg4CfaeWildTypeSites(m, d, eu)) {
+    throw Error('IgG4 cFAE requires verified CH3 F405/R409 before applying the double mutation.');
+  }
   if (!enabled && !mark && !imported) return m;
   ensureEditable(m, d);
   const chars = Array.from(sequence);
   let domain = d;
   function resetImported(rule: Rule, coords: readonly number[]) {
-    const fromChars = referenceChars(rule, sc!, coordinates(rule, sc!)!);
+    const fromChars = referenceChars(rule, sc!, coordinates(rule, sc!)!, eu);
     for (const [j, i] of coords.entries()) chars[i] = fromChars[j]!;
     for (const candidate of rules) {
       if (candidate.kind !== rule.kind || !candidate.sites.some(site => rule.sites.some(other => other.eu === site.eu))) continue;
@@ -350,7 +377,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
     }
     if (hasAbmlPreset(domain, preset)) throw Error(`Conflicting annotation: ${other.id}`);
   }
-  const reference = referenceChars(r, sc, coordinates(r, sc)!);
+  const reference = referenceChars(r, sc, coordinates(r, sc)!, supplied ? eu : undefined);
   const fromChars = coords.map(i => chars[i]!).join('');
   const overrides: string[] = [];
   const bits = coords.map((i, j) => {
@@ -401,7 +428,7 @@ export function reviewFcSubclass(molecule: AbmlMolecule, chainIndex: number, sub
       const chars = Array.from(sequence);
       let domain = original;
       for (const [mark, coords] of owned) {
-        if (!supplied && subclass && coordinates(mark.rule, subclass)) keep.push(mark.rule);
+        if (!supplied && subclass && !isRetiredFcPreset(mark.rule.id, subclass) && coordinates(mark.rule, subclass)) keep.push(mark.rule);
         else conflicts.push(`${mark.rule.id} on ${original.type} (${i+1})`);
         domain = resetMark(domain, mark, coords, chars, supplied);
       }

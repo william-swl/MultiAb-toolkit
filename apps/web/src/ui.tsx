@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, ReactElement, ReactNode, Ref, RefObject } from 'react';
+import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, Ref, RefObject } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
 
 const PATHS = {
@@ -36,6 +36,27 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement>; 'data-hint'?: string | undefined };
+
+export function DisabledHintWrapper({ children, hint, multiline, labelledBy }: {
+  children: ReactNode; hint: string; multiline?: boolean | undefined; labelledBy?: string | undefined;
+}): ReactElement {
+  return <span className="disabled-hint-wrapper" role="group" tabIndex={0} aria-labelledby={labelledBy}
+    data-hint={hint} data-hint-multiline={multiline || undefined} data-hint-on-tap>{children}</span>;
+}
+
+export function HintButton({ hint, multiline, disabled, id, type = 'button', title, 'data-hint': dataHint, ...props }: ButtonProps & {
+  hint?: string | undefined; multiline?: boolean | undefined;
+}): ReactElement {
+  const generatedId = useId();
+  const text = hint ?? dataHint ?? title;
+  if (disabled && text) {
+    const buttonId = id ?? generatedId;
+    return <DisabledHintWrapper hint={text} multiline={multiline} labelledBy={buttonId}>
+      <button {...props} id={buttonId} type={type} disabled data-hint={text} data-hint-multiline={multiline || undefined}/>
+    </DisabledHintWrapper>;
+  }
+  return <button {...props} id={id} type={type} disabled={disabled} data-hint={text} data-hint-multiline={multiline || undefined}/>;
+}
 
 /** Icon-only button. The label is the accessible name and default hint. */
 export function IconButton({ icon, label, title, 'data-hint': hint, ...props }: ButtonProps & { icon: IconName; label: string }) {
@@ -193,6 +214,21 @@ export function Panel({ title, actions, children, className = '', help }: {
   </section>;
 }
 
+const HINT_TARGET = 'button, summary, [data-hint], [data-domain-hint], [data-node][data-domain-mutations], [data-node][data-domain-comments]';
+
+function multilineHint(element: Element): boolean {
+  return element.hasAttribute('data-hint-multiline') || element.hasAttribute('data-domain-hint') ||
+    element.hasAttribute('data-domain-mutations') || element.hasAttribute('data-domain-comments');
+}
+
+function hintText(element: Element): string {
+  const domainText = ['data-domain-hint', 'data-domain-mutations', 'data-domain-comments']
+    .map(attribute => element.getAttribute(attribute)?.trim()).filter(Boolean).join('\n');
+  if (domainText) return domainText;
+  return (element.getAttribute('data-hint') || element.getAttribute('title') ||
+    element.getAttribute('aria-label') || element.textContent || '').trim();
+}
+
 /** Shows shared hover and keyboard hints and keeps keyboard hints for controls with a native title. */
 export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): ReactElement {
   const hintRef = useRef<HTMLDivElement>(null);
@@ -204,7 +240,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
     let target: Element | undefined;
     let timer: number | undefined;
     const control = (node: EventTarget | null): Element | null => node instanceof Element
-      ? node.closest('button, summary, [data-hint], [data-node][data-domain-comments]') : null;
+      ? node.closest(HINT_TARGET) : null;
     function dismiss(): void {
       window.clearTimeout(timer);
       if (hint?.matches(':popover-open')) hint.hidePopover();
@@ -218,17 +254,18 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
     }
     function present(button: Element): void {
       if (!hint || !button.getClientRects().length) return;
-      const comments = button.getAttribute('data-domain-comments');
-      const text = (comments || button.getAttribute('data-hint') || button.getAttribute('title') || button.getAttribute('aria-label') || button.textContent || '').trim();
+      const text = hintText(button);
       if (!text) return;
-      hint.toggleAttribute('data-domain-comments', comments !== null);
-      hint.textContent = comments === null && text.length > 112 ? `${text.slice(0, 109).trimEnd()}…` : text;
+      const multiline = multilineHint(button);
+      hint.toggleAttribute('data-hint-multiline', multiline);
+      hint.toggleAttribute('data-domain-comments', button.hasAttribute('data-domain-comments'));
+      hint.textContent = !multiline && text.length > 240 ? `${text.slice(0, 239).trimEnd()}…` : text;
       hint.showPopover();
       const { left, right, top, bottom } = button.getBoundingClientRect();
       const { width, height } = hint.getBoundingClientRect();
       hint.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, (left + right - width) / 2))}px`;
       hint.style.top = `${bottom + height + 8 > window.innerHeight ? Math.max(8, top - height - 6) : bottom + 6}px`;
-      const describedBy = button.getAttribute('aria-describedby');
+      const describedBy = button.getAttribute('aria-describedby')?.trim();
       button.setAttribute('aria-describedby', describedBy ? `${describedBy} ${id}` : id);
     }
     const over = (event: PointerEvent): void => {
@@ -236,7 +273,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
       if (!button || event.pointerType === 'touch' || button === control(event.relatedTarget) || button.getAttribute('title')) return;
       dismiss();
       target = button;
-      timer = window.setTimeout(() => present(button), button.hasAttribute('data-domain-comments') ? 150 : 450);
+      timer = window.setTimeout(() => present(button), multilineHint(button) ? 150 : 450);
     };
     const out = (event: PointerEvent): void => {
       if (event.pointerType !== 'touch' && target === control(event.target) && target !== control(event.relatedTarget) && !target?.matches(':focus-visible')) dismiss();
@@ -274,6 +311,77 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
   return <div className="button-hint" id={id} ref={hintRef} role="tooltip" popover="manual"/>;
 }
 
+export interface ResizeHandleProps {
+  label: string;
+  orientation: 'vertical' | 'horizontal';
+  value: number;
+  min: number;
+  max: number;
+  defaultValue: number;
+  direction?: 1 | -1;
+  onChange: (value: number) => void;
+  onResizing?: (resizing: boolean) => void;
+}
+
+export function ResizeHandle({ label, orientation, value, min, max, defaultValue, direction = 1, onChange, onResizing }: ResizeHandleProps): ReactElement {
+  const endDrag = useRef<(() => void) | null>(null);
+  const vertical = orientation === 'vertical';
+  const clamp = (size: number): number => Math.min(max, Math.max(min, Math.round(size)));
+  const position = (event: Pick<PointerEvent, 'clientX' | 'clientY'>): number => vertical ? event.clientX : event.clientY;
+
+  useEffect(() => () => endDrag.current?.(), []);
+
+  function startDrag(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0 || endDrag.current) return;
+    const handle = event.currentTarget;
+    const id = event.pointerId;
+    const start = position(event);
+    let latest = value;
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal, capture: true };
+    const finish = (): void => {
+      listeners.abort();
+      endDrag.current = null;
+      if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
+      onResizing?.(false);
+    };
+    const move = (pointer: PointerEvent): void => {
+      if (pointer.pointerId !== id) return;
+      const next = clamp(value + (position(pointer) - start) * direction);
+      if (next !== latest) {
+        latest = next;
+        onChange(next);
+      }
+    };
+    event.preventDefault();
+    handle.focus({ preventScroll: true });
+    handle.setPointerCapture(id);
+    endDrag.current = finish;
+    // Listen at the window while dragging so the gesture ends even if capture is lost.
+    window.addEventListener('pointermove', move, options);
+    window.addEventListener('pointerup', pointer => { if (pointer.pointerId === id) { move(pointer); finish(); } }, options);
+    window.addEventListener('pointercancel', pointer => { if (pointer.pointerId === id) finish(); }, options);
+    window.addEventListener('blur', finish, { signal: listeners.signal });
+    onResizing?.(true);
+  }
+
+  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    const step = (event.shiftKey ? 48 : 16) * direction;
+    let nextValue: number;
+    if (event.key === (vertical ? 'ArrowRight' : 'ArrowDown')) nextValue = value + step;
+    else if (event.key === (vertical ? 'ArrowLeft' : 'ArrowUp')) nextValue = value - step;
+    else if (event.key === 'Home') nextValue = min;
+    else if (event.key === 'End') nextValue = max;
+    else return;
+    event.preventDefault();
+    if (!endDrag.current) onChange(clamp(nextValue));
+  }
+
+  return <div className="resize-handle" role="separator" tabIndex={0} aria-label={label} aria-orientation={orientation}
+    aria-valuenow={value} aria-valuemin={min} aria-valuemax={max}
+    onPointerDown={startDrag} onDoubleClick={() => onChange(clamp(defaultValue))} onKeyDown={onKeyDown}/>;
+}
+
 export interface TopBarProps {
   mode: 'editor' | 'batch';
   theme: 'light' | 'dark';
@@ -284,9 +392,7 @@ export interface TopBarProps {
 }
 
 export function TopBar({ mode, theme, onToggleTheme, onMode, children, context }: TopBarProps) {
-  const root = useRef<HTMLElement>(null);
-  return <header className="topbar" ref={root}>
-    {mode === 'batch' && <ButtonHints root={root}/>}
+  return <header className="topbar">
     <div className="brand">
       <div className="brand-badge" aria-hidden="true">
         <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">

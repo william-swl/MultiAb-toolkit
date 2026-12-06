@@ -30,6 +30,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
 }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLElement>(null);
+  const serviceSettings = useRef<HTMLDetailsElement>(null);
   const title = useId();
   const nextKey = useRef(2);
   const request = useRef<AbortController | undefined>(undefined);
@@ -103,6 +104,10 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
       const detail = error instanceof DOMException && error.name === 'TimeoutError' ? 'The sequence service timed out. Try again.'
         : error instanceof TypeError ? 'Could not reach the sequence service. Check that it is running and allows this site.'
         : error instanceof Error ? error.message : 'Sequence annotation failed.';
+      if (serviceSettings.current && (error instanceof SyntaxError ||
+        /^(?:(?:the )?sequence service|could not reach the sequence service|use a local HTTP address)/i.test(detail))) {
+        serviceSettings.current.open = true;
+      }
       setMessage(detail);
     } finally {
       request.current = undefined;
@@ -133,19 +138,24 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
               data-hint={chains.length === 1 ? 'Keep at least one chain' : `Remove chain ${index + 1} from this import`}
               onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>Remove</button>
           </div>
-          <label className="field stacked">Amino-acid sequence<textarea aria-label={`Chain ${index + 1} sequence`} value={sequence} spellCheck={false} placeholder="Paste a protein sequence" onChange={(event) => {
+          <label className="field stacked">Amino-acid sequence<textarea aria-label={`Chain ${index + 1} sequence`} rows={4} value={sequence} spellCheck={false} placeholder="Paste a protein sequence" onChange={(event) => {
             const next = event.currentTarget.value;
             updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
           }}/></label>
         </li>)}</ol>
         <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS}
           data-hint={chains.length >= MAX_SEQUENCE_CHAINS ? `This import supports up to ${MAX_SEQUENCE_CHAINS} chains` : 'Add a row for another chain copy'} onClick={addChain}>Add chain</button>
-        <label className="field stacked sequence-service">Sequence service URL<input type="url" required value={endpoint} onChange={(event) => {
-          setEndpoint(event.currentTarget.value);
-          setResult(undefined);
-          setMessage('');
-        }}/></label>
-        <p className="hint">Annotate sends these sequences to the service above. If the request succeeds, the editor uses this service for numbering refreshes.</p>
+        <details className="sequence-service-settings" ref={serviceSettings}>
+          <summary>Sequence service ({endpoint})</summary>
+          <label className="field stacked sequence-service">Sequence service URL<input type="url" required value={endpoint} onInvalid={() => {
+            if (serviceSettings.current) serviceSettings.current.open = true;
+          }} onChange={(event) => {
+            setEndpoint(event.currentTarget.value);
+            setResult(undefined);
+            setMessage('');
+          }}/></label>
+          <p className="hint">Annotate sends these sequences to the service above. If the request succeeds, the editor uses this service for numbering refreshes.</p>
+        </details>
       </fieldset>
       {message && <p className="alert" role="alert">{message}</p>}
       {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label="Annotation preview">

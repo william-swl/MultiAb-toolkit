@@ -10,6 +10,7 @@ export interface EditorProvenance {
   readonly backendAnnotation?: (typeof BACKEND_ANNOTATIONS)[number];
 }
 export interface EditorProject {
+  readonly pins?: Pins;
   readonly annotations?: StructureAnnotations | undefined;
   readonly domainAnnotations?: readonly DomainAnnotation[] | undefined;
   readonly provenance?: EditorProvenance | undefined;
@@ -47,17 +48,16 @@ export function loadHistory(): History {
     if (!stored) return { past: [], present: fallback, future: [] };
     const data: unknown = JSON.parse(stored);
     if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') return { past: [], present: fallback, future: [] };
-    if (!('validText' in data) || typeof data.validText !== 'string' || assess(data.validText).diagnostics.some(({ severity }) => severity === 'error')) {
+    const validText = 'validText' in data && typeof data.validText === 'string' ? data.validText : undefined;
+    const valid = validText === undefined ? undefined : assess(validText);
+    if (!valid || validText === undefined || valid.diagnostics.some(({ severity }) => severity === 'error')) {
       return { past: [], present: { ...fallback, text: data.text }, future: [] };
     }
-    const positions: Record<string, Offset> = {};
-    if ('pins' in data && typeof data.pins === 'object' && data.pins) for (const [key, offset] of Object.entries(data.pins)) {
-      if (/^c\d+d\d+$/.test(key) && offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)) positions[key] = { x: offset.x, y: offset.y };
-    }
+    const positions = readPins('pins' in data ? data.pins : undefined, valid.molecule);
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
     const domainAnnotations = readDomainAnnotations('domainAnnotations' in data ? data.domainAnnotations : undefined);
     const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
-    return { past: [], present: { text: data.text, validText: data.validText, pins: positions,
+    return { past: [], present: { text: data.text, validText, pins: positions,
       ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
       ...(provenance ? { provenance } : {}) }, future: [] };
   } catch {
@@ -65,11 +65,28 @@ export function loadHistory(): History {
   }
 }
 
-export function svgMetadata(text: string, { annotations, domainAnnotations, provenance }: EditorProject = {}): string {
+function readPins(value: unknown, model: AbmlMolecule): Pins {
+  if (!value || typeof value !== 'object') return {};
+  const pins: Record<string, Offset> = {};
+  model.chains.forEach(({ domains }, chain) => domains.forEach(({ type }, index) => {
+    if (type === 'L') return;
+    const key = `c${chain}d${index}`;
+    const offset: unknown = Object.hasOwn(value, key) ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
+    if (offset && typeof offset === 'object' && 'x' in offset && 'y' in offset
+      && typeof offset.x === 'number' && typeof offset.y === 'number' && Number.isFinite(offset.x) && Number.isFinite(offset.y)) {
+      pins[key] = { x: offset.x, y: offset.y };
+    }
+  }));
+  return pins;
+}
+
+export function svgMetadata(text: string, { annotations, domainAnnotations, provenance, pins }: EditorProject = {}): string {
   const structure = annotations?.arms.length || annotations?.disulfides?.length ? annotations : undefined;
   const domains = domainAnnotations?.length ? domainAnnotations : undefined;
-  return structure || domains || provenance
-    ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: text, annotations: { structure, domains }, provenance }) : text;
+  const positions = pins && Object.keys(pins).length ? readPins(pins, assess(text).molecule) : {};
+  return structure || domains || provenance || Object.keys(positions).length
+    ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: text, annotations: { structure, domains }, provenance,
+      ...(Object.keys(positions).length ? { pins: positions } : {}) }) : text;
 }
 
 export function readSvgMetadata(metadata: string): { abml: string } & EditorProject {
@@ -88,7 +105,8 @@ export function readSvgMetadata(metadata: string): { abml: string } & EditorProj
   const domainAnnotations = readDomainAnnotations(domains);
   if (domains !== undefined && !domainAnnotations) throw new Error('This SVG has invalid domain annotations.');
   const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
-  return { abml, ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+  const pins = 'pins' in data ? readPins(data.pins, assess(abml).molecule) : {};
+  return { abml, ...(Object.keys(pins).length ? { pins } : {}), ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(provenance ? { provenance } : {}) };
 }
 
@@ -106,6 +124,9 @@ export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boole
 }
 
 export function record(history: History, present: EditorSnapshot, merge = false): History {
+  if (Object.keys(present.pins).length && present.validText !== history.present.validText) {
+    present = { ...present, pins: readPins(present.pins, assess(present.validText).molecule) };
+  }
   if (sameSnapshot(history.present, present)) return history;
   if (merge && history.past.length && !history.future.length) return { ...history, present };
   return { past: [...history.past.slice(-79), history.present], present, future: [] };
@@ -185,9 +206,11 @@ export function travel(history: History, direction: 'undo' | 'redo'): History {
 
 export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = true): Pins {
   const pinnedLayout = pinLayout(layout, pins);
-  const occupied = pinnedLayout.nodes.filter(node => pins[node.key] !== undefined).flatMap(node => diagramNodeBoxes(node, glycans));
-  const result = { ...pins };
-  for (const node of pinnedLayout.nodes) {
+  const modules = pinnedLayout.nodes.filter(node => node.domain.type !== 'L');
+  const pinned = modules.filter(node => pins[node.key] !== undefined);
+  const occupied = pinned.flatMap(node => diagramNodeBoxes(node, glycans));
+  const result = Object.fromEntries(pinned.map(node => [node.key, pins[node.key]!]));
+  for (const node of modules) {
     if (pins[node.key] !== undefined) continue;
     const original = node.y;
     let y = original;
@@ -208,16 +231,28 @@ export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = 
 }
 
 export function pinLayout(layout: DiagramLayout, pins: Pins): DiagramLayout {
+  let moved = false;
   const nodes = layout.nodes.map((node) => {
     const pin = pins[node.key];
-    if (!pin) return node;
-    const leftReach = Math.max(...diagramNodeBoxes(node).map(box => node.x - box.x));
-    return { ...node, x: Math.max(6 + leftReach, node.x + pin.x), y: Math.max(6, node.y + pin.y) };
+    if (node.domain.type === 'L' || !pin || (!pin.x && !pin.y)) return node;
+    moved = true;
+    return { ...node, x: node.x + pin.x, y: node.y + pin.y };
   });
-  const right = nodes.reduce((max, node) => Math.max(max, node.x + node.width + 24), 0);
-  const height = nodes.reduce((max, node) => Math.max(max, node.y + node.height + 32), layout.height);
-  const leftLabel = layout.labels[0]?.x ?? Infinity;
-  const shift = Math.max(0, right - leftLabel);
-  const labels = shift ? layout.labels.map((label) => ({ ...label, x: label.x + shift })) : layout.labels;
-  return { ...layout, nodes, labels, width: Math.max(right, layout.width + shift), height };
+  if (!moved) return layout;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const node of nodes) {
+    if (node.domain.type === 'L') continue;
+    for (const box of diagramNodeBoxes(node)) {
+      left = Math.min(left, box.x - 24);
+      top = Math.min(top, box.y - 24);
+      right = Math.max(right, box.x + box.width + 24);
+      bottom = Math.max(bottom, box.y + box.height + 24);
+    }
+  }
+  const labels = layout.labels.map(label => ({ ...label, x: right }));
+  for (const label of labels) {
+    top = Math.min(top, label.y - 24);
+    bottom = Math.max(bottom, label.y + label.height + 24);
+  }
+  return { ...layout, nodes, labels, x: left, y: top, width: right - left + (labels.length ? labels[0]!.width + 24 : 0), height: bottom - top };
 }

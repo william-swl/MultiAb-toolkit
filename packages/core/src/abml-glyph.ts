@@ -56,23 +56,67 @@ export function glyphInk(type: AbmlDomainType, theme: typeof light, slot?: numbe
   return type === 'H' || type === 'L' ? theme.text : '#fff';
 }
 
-export function linkerCurve([start, ...waypoints]: readonly [DiagramPoint, ...DiagramPoint[]]): string {
-  let [x, y] = start;
-  let path = `M${x} ${y}`;
-  for (const [nextX, nextY] of waypoints) {
-    const dx = nextX - x;
-    const dy = nextY - y;
-    const bend = Math.min(0.42, 9 / (Math.hypot(dx, dy) || 1));
-    // Offset the two controls in opposite directions to curve between each pair of waypoints.
-    path += `C${x + dx / 3 + dy * bend} ${y + dy / 3 - dx * bend} ${nextX - dx / 3 - dy * bend} ${nextY - dy / 3 + dx * bend} ${nextX} ${nextY}`;
-    x = nextX;
-    y = nextY;
+interface LinkerCurve {
+  readonly path: string;
+  readonly sections: readonly string[];
+  readonly bounds: DiagramBox;
+}
+
+export function linkerCurve(start: DiagramPoint, end: DiagramPoint, count: number, referenceLength: number): LinkerCurve {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const length = Math.hypot(dx, dy);
+  const ux = dx / (length || 1);
+  const uy = dy / (length || 1);
+  const turnsPerLinker = Math.max(2, Math.min(6, Math.round(referenceLength / count / 14)));
+  const stepsPerLinker = 4 * turnsPerLinker;
+  const steps = count * stepsPerLinker;
+  const step = Math.PI / 2;
+  const advance = length / (steps * step);
+  const amplitude = Math.min(5.5, length * 0.22);
+  const loop = Math.min(2.6, advance * 1.4);
+  let left = start[0], right = start[0], top = start[1], bottom = start[1];
+  const point = (x: number, y: number, exact: boolean = false): string => {
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = Math.max(bottom, y);
+    return exact ? `${x} ${y}` : `${Number(x.toFixed(3))} ${Number(y.toFixed(3))}`;
+  };
+  const sample = (index: number): { position: DiagramPoint; tangent: DiagramPoint } => {
+    if (index === 0 || index === steps) return { position: index === 0 ? start : end, tangent: [ux * advance, uy * advance] };
+    const phase = index * step;
+    const edge = Math.min(index, steps - index, 2) / 2;
+    const taper = edge * edge * (3 - 2 * edge);
+    const slope = (index < steps / 2 ? 1 : -1) * 3 * edge * (1 - edge) / step;
+    const wave = Math.sin(phase);
+    const derivative = slope * wave + taper * Math.cos(phase);
+    const axialWave = 1 - Math.cos(phase);
+    const along = length * index / steps - loop * taper * axialWave;
+    const across = amplitude * taper * wave;
+    const vx = advance - loop * (slope * axialWave + taper * wave);
+    const vy = amplitude * derivative;
+    return { position: [start[0] + ux * along - uy * across, start[1] + uy * along + ux * across],
+      tangent: [ux * vx - uy * vy, uy * vx + ux * vy] };
+  };
+  let prior = sample(0);
+  const move = `M${point(...prior.position, true)}`;
+  const curves: string[] = [];
+  const sections: string[] = [];
+  for (let index = 0; index < steps; index++) {
+    if (index % stepsPerLinker === 0) sections.push(`M${point(...prior.position, index === 0)}`);
+    const next = sample(index + 1);
+    const [x, y] = prior.position;
+    const [nx, ny] = next.position;
+    const control = step / 3;
+    const curve = `C${point(x + prior.tangent[0] * control, y + prior.tangent[1] * control)} ${point(nx - next.tangent[0] * control, ny - next.tangent[1] * control)} ${point(nx, ny, index + 1 === steps)}`;
+    curves.push(curve);
+    sections[sections.length - 1] += curve;
+    prior = next;
   }
-  return path;
+  return { path: move + curves.join(''), sections, bounds: { x: left, y: top, width: right - left, height: bottom - top } };
 }
 
 export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof light, options: {
-  slot?: number | undefined; selected?: boolean; split?: boolean; joint?: '>' | '@'; mirror?: boolean; sheen?: boolean;
+  slot?: number | undefined; selected?: boolean; split?: boolean; interactive?: boolean; joint?: '>' | '@'; mirror?: boolean; sheen?: boolean;
 } = {}): string {
   const { x, y, width: w, height: h } = box;
   const cx = x + w / 2;
@@ -82,9 +126,9 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   const stroke = `fill="${fill}" stroke="${strokeColor}" stroke-width="${options.selected ? 3.2 : 1.7}" stroke-linejoin="round"${options.split ? ' stroke-dasharray="6 3"' : ''}`;
   const sheen = (shape: string) => options.sheen ? shape : '';
   if (type === 'H' || type === 'L') {
-    const d = type === 'L' ? linkerCurve([[cx, y], [cx, y + h]]) : `M${cx},${y}v${h}`;
+    const d = type === 'L' ? linkerCurve([cx, y], [cx, y + h], 1, h).path : `M${cx},${y}v${h}`;
     const thickness = type === 'L' ? 3.2 : 8;
-    return `<path data-glyph="${type}" d="${d}"${type === 'L' ? ' fill="none"' : ''} stroke="${options.selected ? theme.selected : theme.text}" stroke-width="${thickness + (options.selected ? 2.5 : 0)}" stroke-linecap="round"/><rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>`;
+    return `<path data-glyph="${type}" d="${d}"${type === 'L' ? ' fill="none"' : ''} stroke="${options.selected ? theme.selected : theme.text}" stroke-width="${thickness + (options.selected ? 2.5 : 0)}" stroke-linecap="round"/>${type === 'H' && options.interactive ? `<rect x="${cx - 9}" y="${y - 2}" width="18" height="${h + 4}" fill="transparent"/>` : ''}`;
   }
   if (options.joint) {
     const right = x + w - 5;
@@ -106,11 +150,11 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ${stroke}/>${sheen(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
 }
 
-export function glyphGlycan(x: number, y: number, theme: typeof light, attached?: { direction: HorizontalDirection; site: 'CH2' | 'CH3' }): string {
+export function glyphGlycan(x: number, y: number, theme: typeof light, attached?: { direction: HorizontalDirection; site: 'CH2' | 'CH3' }, nativeTitle = true): string {
   const transform = `translate(${x} ${y})${attached ? ` scale(${attached.direction * GLYCAN_SCALE} ${GLYCAN_SCALE})` : ''}`;
   const ends = [-GLYCAN_BRANCH_Y, GLYCAN_BRANCH_Y].map(cy => `<circle cx="${GLYCAN_BRANCH_X}" cy="${cy}" r="${GLYCAN_RADIUS}" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>`).join('');
   const title = attached ? `${attached.site} N-glycan` : 'Fc N-glycan';
-  return `<g data-glyph="glycan" transform="${transform}"><title>${title}</title><path d="M${attached ? -GLYCAN_STEM : -6},0H1l${GLYCAN_BRANCH_X - 1},${-GLYCAN_BRANCH_Y}M1,0l${GLYCAN_BRANCH_X - 1},${GLYCAN_BRANCH_Y}" fill="none" stroke="${theme.outline}" stroke-width="${GLYCAN_STEM_STROKE}" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>${ends}</g>`;
+  return `<g data-glyph="glycan" transform="${transform}">${nativeTitle ? `<title>${title}</title>` : ''}<path d="M${attached ? -GLYCAN_STEM : -6},0H1l${GLYCAN_BRANCH_X - 1},${-GLYCAN_BRANCH_Y}M1,0l${GLYCAN_BRANCH_X - 1},${GLYCAN_BRANCH_Y}" fill="none" stroke="${theme.outline}" stroke-width="${GLYCAN_STEM_STROKE}" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>${ends}</g>`;
 }
 
 export function renderAbmlDomainIcon(type: AbmlDomainType, mode?: 'light' | 'dark'): string {
@@ -118,8 +162,8 @@ export function renderAbmlDomainIcon(type: AbmlDomainType, mode?: 'light' | 'dar
   return `<svg viewBox="0 0 36 26" width="22" height="16" aria-hidden="true" focusable="false">${shape}</svg>`;
 }
 
-export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier, '+' | '_'>, theme: typeof light): string {
-  return `<g data-glyph="charge"><title>${modifier === '+' ? 'Positive' : 'Negative'} charge pair</title><circle cx="${x}" cy="${y}" r="5.5" fill="${theme.surface}" stroke="${theme.outline}"/><path d="M${x - 2.5},${y}h5${modifier === '+' ? `m-2.5,-2.5v5` : ''}" fill="none" stroke="${theme.text}" stroke-width="1.2"/></g>`;
+export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier, '+' | '_'>, theme: typeof light, nativeTitle = true): string {
+  return `<g data-glyph="charge">${nativeTitle ? `<title>${modifier === '+' ? 'Positive' : 'Negative'} charge pair</title>` : ''}<circle cx="${x}" cy="${y}" r="5.5" fill="${theme.surface}" stroke="${theme.outline}"/><path d="M${x - 2.5},${y}h5${modifier === '+' ? `m-2.5,-2.5v5` : ''}" fill="none" stroke="${theme.text}" stroke-width="1.2"/></g>`;
 }
 
 export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
@@ -129,7 +173,7 @@ export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
   const entries = [
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', connection(theme.text, 7)],
-    ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([[5, 0], [33, 0]])}" fill="none" stroke="${theme.text}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(theme.bond, 3)],
+    ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([5, 0], [33, 0], 1, 28).path}" fill="none" stroke="${theme.text}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(theme.bond, 3)],
     ['Fc N-glycan (CH2 ! hides)', glyphGlycan(17, 0, theme)], ['Charge pair (+ / _)', glyphCharge(13, 0, '+', theme) + glyphCharge(26, 0, '_', theme)],
     ['Knob (>) / Hole (@)', glyphShape('CL', { x: 4, y: -8, width: 14, height: 16 }, theme, { joint: '>' }) + glyphShape('CL', { x: 21, y: -8, width: 14, height: 16 }, theme, { joint: '@', mirror: true })],
   ];

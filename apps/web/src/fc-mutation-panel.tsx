@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, CSSProperties, ReactElement, ReactNode } from 'react';
-import { ABML_PRESETS, FC_MUTATION_GROUPS, FR_PRESET_NAME, HUMAN_SUBCLASSES, MUTATION_CATEGORIES, applyFrPreset, findFvUnits,
-  frPresetStatus, fvUnitUnavailableReason, importedFrRestoreOptions, removeFrPreset, fcPresetCategory, fcReferenceSubclass, findFcUnits,
-  listDomainFcMutations, planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation } from '@multiab/core';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
+import { FC_MUTATION_GROUPS, FR_PRESET_NAME, HUMAN_SUBCLASSES, MUTATION_CATEGORIES, applyFrPreset, describeDomainMutations,
+  describeFcMutationEntry, describePreset, findFvUnits, frPresetStatus, fvUnitUnavailableReason, importedFrRestoreOptions, removeFrPreset,
+  fcPresetCategory, fcReferenceSubclass, findFcUnits, listDomainFcMutations, planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation } from '@multiab/core';
 import type { AbmlMolecule, AppliedDomainMutation, BackendEuNumbering, DomainAddress, DomainAnnotationBinding,
   FvUnit, HumanSubclass, MutationCategory, StructureAnnotations } from '@multiab/core';
-import { Panel } from './ui';
+import { HintButton, Panel } from './ui';
 
 type MutationDisclosureSection = MutationCategory | 'crossmab';
 export type MutationDisclosureOverrides = Partial<Record<MutationDisclosureSection, boolean>>;
@@ -38,20 +38,17 @@ function mutationColor(category: MutationCategory | undefined): CSSProperties | 
   return category && mutationColors.get(category);
 }
 
-function PresetButton({ hint, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { hint?: string | undefined }): ReactElement {
-  const id = useId();
-  const hasDisabledHint = props.disabled && hint;
-  const buttonId = props.id ?? (hasDisabledHint ? id : undefined);
-  const button = <button {...props} id={buttonId} type="button" data-hint={hint}/>;
-  return hasDisabledHint
-    ? <span className="preset-button-hint" role="group" tabIndex={0} aria-labelledby={buttonId}
-      data-hint={hint} data-hint-on-tap>{button}</span>
-    : button;
+function MutationName({ name, detail }: { name: string; detail: string }): ReactElement {
+  return <b className="preset-name" tabIndex={0} data-hint={detail} data-hint-multiline data-hint-on-tap>{name}</b>;
 }
 
-function presetName(id: string): string {
-  return ABML_PRESETS.find(preset => preset.id === id)?.name ?? id;
+function presetDetail(preset: ReturnType<typeof describePreset>, role?: string): string {
+  return [[role, preset.name, preset.sites].filter(Boolean).join(' · '), preset.summary].filter(Boolean).join('\n');
 }
+
+const frRoles = ['vh', 'vl'] as const;
+const frPresets = { vh: describePreset('DSFV-H44C'), vl: describePreset('DSFV-L100C') };
+const frHint = [frPresets.vh.sites, frPresets.vl.sites, frPresets.vh.summary].filter(Boolean).join('\n');
 
 function ImportedBadge(): ReactElement {
   return <small className="fc-badge">Imported</small>;
@@ -79,20 +76,37 @@ function AppliedMutation({ mutation, molecule, selection, euByDomain, annotation
       catch (error) { reason = error instanceof Error ? error.message : String(error); }
     }
     const hint = reason ?? next?.warnings?.join(' ');
-    return <button type="button" disabled={!next} data-hint={hint} title={hint} onClick={() => {
+    return <HintButton disabled={!next} hint={hint} multiline onClick={() => {
       if (!next) return;
       const { molecule: result, warnings, withoutIhhCh2 } = next;
       confirmMutation(warnings ?? [], () => onEdit(result), withoutIhhCh2 && (() => onEdit(withoutIhhCh2)));
-    }}>{label}</button>;
+    }}>{label}</HintButton>;
   }
 
   const { entry, local, partner, hasPartner, canSwap, localState, partnerState } = mutation;
   const imported = mutation.pairImported ?? (localState === 'imported' || partnerState === 'imported');
+  const localPreset = local ? describePreset(local) : undefined;
+  const partnerPreset = partner ? describePreset(partner) : undefined;
+  const domains = molecule.chains[selection.chain]?.domains ?? [];
+  const type = domains[selection.index]?.type ?? entry.domain;
+  const localRole = (domainType: string) => `Chain ${selection.chain + 1} · ${domainType}`;
+  const localParts = entry.parts ? domains.flatMap((domain, index) => {
+    const part = entry.parts?.find(part => part.domain === domain.type);
+    if (!part || index === selection.index) return [];
+    const described = describeDomainMutations(molecule, selection.chain, index, euByDomain).find(({ id }) => id === part.preset);
+    return described ? [presetDetail(described, localRole(domain.type))] : [];
+  }) : [];
+  const localHint = [localPreset && presetDetail(localPreset, localRole(type)), ...localParts].filter(Boolean).join('\n\n');
+  const partnerHint = partnerPreset && presetDetail(partnerPreset, `Partner chain · ${type}`);
+  const name = entry.parts ? entry.name : localPreset ? localPreset.name : `${partnerPreset?.name ?? entry.name} (on partner chain)`;
+  const detail = localHint || partnerHint || `Preset details\n${describeFcMutationEntry(entry)}`;
   return <li data-mutation={entry.id} style={mutationColor(fcPresetCategory(entry.presets[0]))}>
     <div className="preset-info"><div className="preset-head">
-      <b className="preset-name">{entry.parts ? entry.name : local ? presetName(local) : `${presetName(partner!)} (on partner chain)`}</b>
+      <MutationName name={name} detail={detail}/>
       {entry.domainLabel && <small>{entry.domainLabel}</small>}
-      {local && partner && !entry.parts && <small>Partner · {presetName(partner)}</small>}{imported && <ImportedBadge/>}
+      {localHint && partnerPreset && partnerHint && <small className="preset-name" tabIndex={0} data-hint={partnerHint} data-hint-multiline data-hint-on-tap>
+        Partner · {partnerPreset.name}
+      </small>}{imported && <ImportedBadge/>}
     </div></div>
     <div className="row wrap">
       {local && action(`${localState === 'imported' ? 'Revert' : 'Remove'}${entry.parts ? ' domain' : ''}`, mutation.removeReason,
@@ -116,6 +130,14 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
   const complete = state.endpoints.length === 2 && state.endpoints.every(site => site.status === 'applied' || site.status === 'imported');
   const partial = !complete && state.status === 'partial';
   const local = state.endpoints.find(site => site.id === appliedDomain);
+  const appliedSites = frRoles.flatMap(role => {
+    const { id, chain } = unit[role];
+    const endpoint = state.endpoints.find(site => site.id === id);
+    if (endpoint?.status !== 'applied' && endpoint?.status !== 'imported') return [];
+    const { name, sites } = frPresets[role];
+    return [`${id === appliedDomain ? 'Selected domain' : 'Partner domain'} · Chain ${chain + 1} · ${sites || name}`];
+  });
+  const detail = appliedDomain === undefined ? frHint : [...appliedSites, frPresets.vh.summary].join('\n');
   const [restoreSelection, setRestoreSelection] = useState<Record<number, string>>({});
   const restoration = [unit.vh, unit.vl].flatMap(({ chain, index, id }) => {
     const domain = molecule.chains[chain]?.domains[index];
@@ -128,19 +150,19 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
   function button(label: string, operation: 'apply' | 'remove', id?: number, primary = false): ReactElement {
     const result = !canEdit ? { ok: false as const, reason: fixAbml } : operation === 'apply'
       ? applyFrPreset(molecule, annotations, unit, bindings) : removeFrPreset(molecule, annotations, unit, bindings, id, restore);
-    return <button type="button" className={primary ? 'toggle' : undefined}
+    return <HintButton className={primary ? 'toggle' : undefined}
       aria-pressed={primary ? (partial ? 'mixed' : complete) : undefined}
-      disabled={!result.ok} data-hint={result.ok ? undefined : result.reason} title={result.ok ? undefined : result.reason}
+      disabled={!result.ok} hint={result.ok ? undefined : result.reason} multiline
       onClick={() => {
         if (!result.ok) return;
         const warnings = operation === 'remove' && id !== undefined && complete
           ? ['Removing one dsFv cysteine breaks the engineered Fv disulfide and leaves an unpaired cysteine that may form an unintended bond.'] : [];
         confirmMutation(warnings, () => onFrEdit(result.molecule, result.annotations));
-      }}>{label}</button>;
+      }}>{label}</HintButton>;
   }
   return <li className="preset" data-mutation="dsfv" style={appliedDomain === undefined ? undefined : mutationColor('fr')}>
     <div className="preset-info">
-      <div className="preset-head"><b className="preset-name">{FR_PRESET_NAME}</b>
+      <div className="preset-head"><MutationName name={FR_PRESET_NAME} detail={detail}/>
         <small>VH {unit.vh.id} · VL {unit.vl.id}</small>
         {hasImported && <ImportedBadge/>}{partial && <small className="fc-partial">Partial</small>}
       </div>
@@ -195,6 +217,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const selectedVariable = selectedDomain?.type === 'VH' || selectedDomain?.type === 'VL';
   const selectedFv = selectedVariable ? fvUnits.find(unit => [unit.vh.id, unit.vl.id].some(id => id === selectedDomain.id)) : undefined;
   const visibleFv = selectedVariable ? (selectedFv ? [selectedFv] : []) : fvUnits;
+  const unavailableFv = visibleFv.length ? undefined : fvUnitUnavailableReason(molecule, selectedVariable ? selectedDomain.id : undefined);
   const selectedFrStatus = selectedFv && frPresetStatus(molecule, selectedFv, props.bindings);
   const hasFr = selectedFrStatus?.endpoints.some(site => site.status === 'applied' || site.status === 'imported');
   const selectedFc = selectedDomain?.type === 'H' || selectedDomain?.type === 'CH2' || selectedDomain?.type === 'CH3';
@@ -204,14 +227,16 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const plans = useMemo(() => new Map(FC_MUTATION_GROUPS.map(group => [group.id, group.entries.map(entry =>
     ({ entry, plan: canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain, annotations) : undefined }))])),
     [molecule, selection, euByDomain, annotations, canEdit]);
+  const selectedCh2 = selectedDomain?.type === 'CH2';
+  const selectedCh3 = selectedDomain?.type === 'CH3';
   const disclosureDefaults: Record<MutationDisclosureSection, boolean> = {
     fr: selectedVariable,
-    disulfide: selectedFc || selectedFabConstant,
-    fcrn: selectedFc,
-    effector: selectedFc,
-    kih: selectedFc || !selectedDomain,
+    disulfide: selectedDomain?.type === 'H' || selectedCh3 || selectedFabConstant,
+    fcrn: selectedCh2 || selectedCh3,
+    effector: selectedCh2,
+    kih: selectedCh3 || !selectedDomain,
     crossmab: selectedFabConstant,
-    other: selectedFc || junctionAvailable,
+    other: selectedCh3 || selectedFabConstant && junctionAvailable,
   };
 
   function disclosure(section: MutationDisclosureSection) {
@@ -251,9 +276,9 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
         {id === 'fr' && <ul className="preset-list">
           {visibleFv.length ? visibleFv.map(unit => <FrMutation key={`${unit.vh.id}:${unit.vl.id}`} {...props} unit={unit} confirmMutation={confirmMutation}/>)
             : <li className="preset"><div className="preset-info">
-              <div className="preset-head"><b className="preset-name">{FR_PRESET_NAME}</b></div>
-              <small>{fvUnitUnavailableReason(molecule, selectedVariable ? selectedDomain.id : undefined)}</small>
-            </div><button type="button" className="toggle" disabled>Apply</button></li>}
+              <div className="preset-head"><MutationName name={FR_PRESET_NAME} detail={frHint}/></div>
+              <small>{unavailableFv}</small>
+            </div><HintButton className="toggle" disabled hint={canEdit ? unavailableFv : fixAbml} multiline>Apply</HintButton></li>}
         </ul>}
         {id === 'disulfide' && disulfide}
         {!!plans.get(id)?.length && <ul className="preset-list">{plans.get(id)?.map(({ entry, plan }) => {
@@ -272,7 +297,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
           const revert = plan?.revertMolecule;
           return <li className="preset" key={entry.id}>
             <div className="preset-info">
-              <div className="preset-head"><b className="preset-name">{entry.name}</b>
+              <div className="preset-head"><MutationName name={entry.name} detail={describeFcMutationEntry(entry)}/>
                 <small>{entry.domainLabel ?? entry.domain}{entry.annotationOnly ? ' · annotation only' : ''}</small>
                 {restricted && <small className="fc-badge" data-warning={mismatch || undefined}>{badge}</small>}
                 {plan?.imported && <ImportedBadge/>}{state === 'partial' && <small className="fc-partial">Partial</small>}
@@ -281,14 +306,14 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
               {!reason && plan?.overrideNote && <small>{plan.overrideNote}</small>}
               {!reason && unpaired && (entry.presets[1] || entry.id === 'RF') && <small>{unpaired}</small>}
             </div>
-            <div className="row wrap"><PresetButton className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
-              aria-label={`${entry.name} on ${scope}`} disabled={!next || Boolean(mismatch)} hint={hint} onClick={() => {
+            <div className="row wrap"><HintButton className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
+              aria-label={`${entry.name} on ${scope}`} disabled={!next || Boolean(mismatch)} hint={hint} multiline onClick={() => {
                 if (!next) return;
                 const alternate = plan?.withoutIhhCh2;
                 confirmMutation(plan?.warnings ?? [], () => onEdit(next), alternate && (() => onEdit(alternate)));
-              }}>{label}</PresetButton>
-              {state === 'partial' && plan?.imported && <PresetButton disabled={!revert || Boolean(mismatch)}
-                hint={restriction ?? plan.revertReason} onClick={() => revert && onEdit(revert)}>Revert</PresetButton>}
+              }}>{label}</HintButton>
+              {state === 'partial' && plan?.imported && <HintButton disabled={!revert || Boolean(mismatch)}
+                hint={restriction ?? plan.revertReason} multiline onClick={() => revert && onEdit(revert)}>Revert</HintButton>}
             </div>
           </li>;
         })}</ul>}

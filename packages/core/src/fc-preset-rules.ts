@@ -1,3 +1,4 @@
+import { roles } from './fr-edit-evidence.js';
 import type { MutationCategory } from './mutation-categories.js';
 import type { HumanSubclass } from './sequence-references.js';
 
@@ -33,8 +34,20 @@ export const fcRules: readonly FcRule[] = [rule('YTE','CH2','fcrn','M252Y','S254
   { ...rule('L235E', 'CH2', 'effector', 'L235E'), supportedSubclasses: ['IgG4'] },
   rule('K447del','CH3','other','K447del'), rule('RF','CH3','other','H435R','Y436F'),
   rule('cFAE-F405L', 'CH3', 'kih', 'F405L'), rule('cFAE-K409R', 'CH3', 'kih', 'K409R'), rule('cFAE-R409K', 'CH3', 'kih', 'R409K'),
+  { ...rule('cFAE-F405L-R409K', 'CH3', 'kih', 'F405L', 'R409K'), supportedSubclasses: ['IgG4'] },
   rule('IHH-AAA-CH2','CH2','fcrn','I253A','H310A'), rule('IHH-AAA-CH3','CH3','fcrn','H435A'),
   rule('DDKK-pos','CH3','kih','D/E356K','D399K'), rule('DDKK-neg','CH3','kih','K392D','K/R409D'),
   rule('ARTIG-pos','CH3','kih','D/E356K'), rule('ARTIG-neg','CH3','kih','K439E'),
   rule('KIH-knob','CH3','kih','T366W'), rule('KIH-hole','CH3','kih','T366S','L368A','Y407V'),
   rule('KIH-S354C','CH3','disulfide','S354C'), rule('KIH-Y349C','CH3','disulfide','Y349C'), rule('S228P','H','disulfide','S228P')];
+
+/** Display coordinates are EU reference positions, except for the two Kabat dsFv sites. */
+export function formatFcRuleSites(presetId: string): string {
+  const rule = fcRules.find(({ id }) => id === presetId);
+  if (rule) return `${rule.sites.map(({ from, eu, to }) => `${from}${eu}${to || 'del'}`).join(' / ')} (EU)`;
+  for (const kind of ['VH', 'VL'] as const) {
+    const { presetId: frId, position } = roles[kind];
+    if (frId === presetId) return `${kind} ${kind[1]}${position}C (Kabat)`;
+  }
+  return '';
+}

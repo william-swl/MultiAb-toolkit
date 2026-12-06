@@ -1,9 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent } from 'react';
-import { ABML_DOMAIN_TYPES, assembleChains, crossMabDetails, DEFAULT_LINKER_SEQUENCE, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, formatEngineeringReview, FR_PRESET_NAME, getDomainLightType, groupChainSequences, haveMatchingChainDomainStructure, MUTATION_CATEGORIES, normalizeDomainAseq, reviewAntibodyEngineering, variableRegionsForScheme } from '@multiab/core';
-import type { AbmlDomainType, AbmlMolecule, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment, DomainAddress, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
+import { ABML_DOMAIN_TYPES, assembleChains, crossMabDetails, DEFAULT_LINKER_SEQUENCE, describeDomainMutations, describePreset, exportChainsFasta,
+  exportUniqueChainsFasta, fabTruncationWarnings, formatEngineeringReview, getDomainLightType, groupChainSequences, haveMatchingChainDomainStructure,
+  inferredDomainSubclass, MUTATION_CATEGORIES, normalizeDomainAseq, reviewAntibodyEngineering, variableRegionsForScheme } from '@multiab/core';
+import type { AbmlDomainType, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
+  DomainAddress, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { SequenceTextRun } from './chain-sequence-pdf';
 import { downloadBlob } from './export';
+import { DOMAIN_NAMES, HintButton } from './ui';
 import './chain-sequence-panel.css';
 
 export type ChainView = 'all' | 'unique';
@@ -23,20 +27,34 @@ export interface ChainSequencePanelProps {
   onHoverChains?: (chains: readonly number[] | undefined) => void;
 }
 const originName = { aseq: 'Supplied ASEQ', reference: 'Reference template', framework: 'Framework template', unknown: 'Unknown sequence' };
-const legend = [
-  'ASEQ: supplied residues. Reference and framework templates are not molecule-specific evidence.',
-  'CDR (amber): complementarity-determining region. X: unknown residue, not a predicted amino acid.',
-];
+const aseqKey = 'ASEQ: supplied residues. Reference and framework templates are not molecule-specific evidence.';
+const legend = [aseqKey, 'X marks an unknown residue.'];
+const cdrKey = 'CDR (amber): complementarity-determining region.';
 const deltaKey = 'Bold, underlined residues are changed. Numbering labels describe the reference scheme, not the physical position. Deletions can be inspected on the nearest residue.';
 const categories = new Map(MUTATION_CATEGORIES.map(category => [category.id, category]));
 const ink = (p: (typeof MUTATION_CATEGORIES)[number]) => `light-dark(${p.light}, ${p.dark})`;
 export function SequenceColorHelp() {
   return <div className="cs-color-help"><strong>Residue colors</strong><ul>{MUTATION_CATEGORIES.map(category =>
-    <li key={category.id}><i aria-hidden="true" style={{ backgroundColor: ink(category) }} />{category.label}</li>)}</ul><p>{deltaKey}</p></div>;
+    <li key={category.id}><i aria-hidden="true" style={{ backgroundColor: ink(category) }} />{category.label}</li>)}</ul>
+    <p className="cs-cdr-key"><i aria-hidden="true" className="cs-cdr-swatch" />{cdrKey}</p>
+    <p>{deltaKey}</p>
+  </div>;
 }
 const variable = (s: Segment) => ['VH', 'VL', 'VHH'].includes(s.domain.type);
 const constant = (s: Segment) => ['CH1', 'H', 'CH2', 'CH3', 'CL'].includes(s.domain.type);
 const domainName = (s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : ` part ${s.domain.split}`}`;
+const domainFullName = (type: AbmlDomainType) => DOMAIN_NAMES[type] ?? type;
+
+function domainHintDetails(molecule: AbmlMolecule, chain: number, segment: Segment, euByDomain: ReadonlyMap<number, BackendEuNumbering> | undefined): string {
+  const { domain, domainIndex, length } = segment;
+  const subtype = inferredDomainSubclass(domain, euByDomain) ?? getDomainLightType(domain);
+  const mutations = describeDomainMutations(molecule, chain, domainIndex, euByDomain);
+  return [
+    [length === null ? 'Length unknown' : `${length} aa`, subtype, domain.specificity].filter(Boolean).join(' · '),
+    ...mutations.map(({ name, sites, summary }) => [[name, sites].filter(Boolean).join(' · '), summary].filter(Boolean).join('\n')),
+  ].join('\n');
+}
+
 const chainSource = (isTemplate: boolean): string => isTemplate ? 'Template assembly' : 'Supplied sequence';
 function groupMembers(group: ChainSequenceGroup): string {
   return `Chains ${group.chains.map(chain => chain.chainIndex + 1).join(', ')} / ${group.chains.length} ${group.chains.length === 1 ? 'copy' : 'copies'}`;
@@ -163,11 +181,14 @@ function ResidueTooltip({ hover, segment, projection }: { hover: Hover; segment:
     {projection.changes.get(index)?.map((change, i) => {
       const category = categories.get(change.category);
       const signature = changeSignature(change, segment);
-      const name = change.category === 'fr' ? FR_PRESET_NAME : change.presetId ?? signature ?? (change.junction ? 'Junction edit' : 'Residue edit');
+      const preset = change.presetId ? describePreset(change.presetId) : undefined;
+      const name = preset?.name || signature || (change.junction ? 'Junction edit' : 'Residue edit');
       return <div className="cs-tooltip-change" key={i}>
         {category && <span className="cs-tooltip-category"><i aria-hidden="true" style={{ backgroundColor: ink(category) }} />{category.label}</span>}
         <strong>{name}{signature && name !== signature ? ` (${signature})` : ''}</strong>
         <span>{change.from || '—'} → {change.to || '—'} · {change.origin}{change.to ? '' : ' · deletion'}</span>
+        {preset?.sites && <div className="cs-tooltip-preset-detail">{preset.sites}</div>}
+        {preset?.summary && <div className="cs-tooltip-preset-detail">{preset.summary}</div>}
       </div>;
     })}
   </div>;
@@ -257,7 +278,7 @@ function DomainInsert({ chain, members, onConfirm, onCancel }: {
     {members.length > 1 && <p>Adding the domain at the same position in {members.length} chains.</p>}
     <div className="cs-edit-fields">
       <label>Domain type <select ref={typeSelect} value={type} onChange={event => setType(event.target.value as AbmlDomainType)}>
-        {ABML_DOMAIN_TYPES.map(value => <option value={value} key={value}>{value === 'L' ? 'L (Linker)' : value}</option>)}
+        {ABML_DOMAIN_TYPES.map(value => <option value={value} key={value}>{value} — {domainFullName(value)}</option>)}
       </select></label>
       <label>Position <select value={mode} onChange={event => setMode(event.target.value === 'before' ? 'before' : 'after')}>
         <option value="before">Before</option><option value="after">After</option>
@@ -292,6 +313,10 @@ type PanelAction = { molecule: AbmlMolecule; view: ChainView; chain: number } & 
 export function ChainSequencePanel({ molecule, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
   onEditSequence, onAddDomain, onDeleteDomains, onHoverChains }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
+  const domainDetails = useMemo(() => {
+    const euByDomain = bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
+    return chains.map(chain => chain.segments.map(segment => domainHintDetails(molecule, chain.chainIndex, segment, euByDomain)));
+  }, [chains, molecule, bindings]);
   const engineeringReview = useMemo(() => reviewAntibodyEngineering(molecule, annotations, chains), [molecule, annotations, chains]);
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
@@ -451,7 +476,8 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
           });
           return { name, source, sequence: chain.sequence, domains };
         });
-        const notes = [...legend, 'Bold colored residues show substitutions and insertions.'];
+        const notes = [aseqKey, `${cdrKey} X: unknown residue, not a predicted amino acid.`,
+          'Bold colored residues show substitutions and insertions.'];
         if (unique) notes.push('Domain annotations describe the first physical chain in each group.');
         const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
         const pdf = await chainSequencePdf({
@@ -475,12 +501,16 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
       setAction(next);
     };
     const base = { molecule, view, chain: chainIndex };
+    const draftReason = disabled ? 'Fix the AbML errors first.' : undefined;
+    const addReason = draftReason ?? (!aligned ? structureWarning : !chain.segments.length ? 'Add a chain before inserting a domain.' : undefined);
+    const representedChains = aligned ? members : [chain];
     return <section className={group ? 'cs-chain cs-unique-chain' : 'cs-chain'} key={chainIndex} aria-label={group ? groupHeading(group, groupIndex) : title}
       onMouseEnter={group ? () => setHoveredGroup(chainIndex) : undefined} onMouseLeave={group ? () => setHoveredGroup(undefined) : undefined}>
       <header><div><h3>{title}</h3><span>{group && <>{groupMembers(group)} · </>}{length === null ? 'Length unknown' : `${length} aa`} · {chainSource(group?.isTemplate ?? chain.isTemplate)}</span></div>
         <div className="cs-domain-actions">
-          {onAddDomain && <button type="button" disabled={disabled || !aligned || !chain.segments.length} title={!aligned ? structureWarning : undefined}
-            aria-expanded={draft?.kind === 'add'} onClick={event => start(event, { ...base, kind: 'add' })}>+ Add domain</button>}
+          {onAddDomain && <HintButton disabled={!!addReason} hint={addReason ?? 'Insert a domain before or after an existing domain.'}
+            multiline={!!addReason} aria-expanded={draft?.kind === 'add'}
+            onClick={event => start(event, { ...base, kind: 'add' })}>+ Add domain</HintButton>}
           {copyable && <button type="button" disabled={disabled} aria-label={`Copy unique sequence ${groupIndex + 1}`}
             onClick={() => void copySequence(sequence, groupIndex)}>Copy sequence</button>}
         </div>
@@ -499,27 +529,36 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
         const active = selected?.index === index && (selected.chain === chainIndex || aligned && members.some(member => member.chainIndex === selected.chain));
         const name = domainName(segment);
         const label = members.length > 1 ? `${segment.domain.type}${segment.domain.split === undefined ? '' : ` part ${segment.domain.split}`}` : name;
-        const mapLabel = members.length > 1 ? [chain, ...members.filter(member => member !== chain && aligned)].map(member =>
-          `Chain ${member.chainIndex + 1}: ${domainName(member.segments[index]!)}`).join(' · ') : undefined;
-        const reason = !aligned ? structureWarning : segment.domain.split !== undefined ? 'Split domains cannot be edited or deleted here.' : undefined;
-        const blocked = disabled || !!reason;
+        const mappedDomains = new Map<string, string[]>();
+        for (const member of representedChains) {
+          const details = domainDetails[member.chainIndex]![index]!;
+          const locations = mappedDomains.get(details) ?? [];
+          locations.push(`Chain ${member.chainIndex + 1} · ${domainName(member.segments[index]!)}`);
+          mappedDomains.set(details, locations);
+        }
+        const domainHint = [domainFullName(segment.domain.type), ...Array.from(mappedDomains, ([details, locations]) =>
+          `${locations.join('\n')}\n${details}`)].join('\n\n');
+        const reason = draftReason ?? (!aligned ? structureWarning : segment.domain.split !== undefined ? 'Split domains cannot be edited or deleted here.' : undefined);
+        const blocked = !!reason;
         const targets = members.map(member => ({ chain: member.chainIndex, index }));
         const rowAction = draft?.kind !== 'add' && draft?.index === index ? draft : undefined;
         const notes = (aligned ? members : [chain]).flatMap(member => warnings(member, member.segments[index]!));
         return <div key={index} className="cs-domain" data-selected={active} ref={active ? selectedRow : undefined}>
           <button type="button" className="cs-domain-select" aria-pressed={active} aria-label={`Select ${name} in chain ${chainIndex + 1}`}
-            title={mapLabel} onClick={() => onSelect(chainIndex, index)}>{label}</button>
+            data-hint={domainHint} data-hint-multiline onClick={() => onSelect(chainIndex, index)}>{label}</button>
           <div className="cs-detail">
             {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans chain={chainIndex} segment={segment}
               projection={projections[chainIndex]![index]!} /></code></div>
               : <p className="cs-missing">Sequence unavailable: {segment.source}.</p>}
             {notes.map((warning, i) => <p key={i} className={warning.startsWith('Light chain design note:') ? 'hint' : 'cs-warning'}>{warning}</p>)}
           </div>
-          {(onEditSequence || onDeleteDomains) && <div className="cs-domain-actions cs-row-actions" title={reason}>
-            {onEditSequence && <button type="button" disabled={blocked} title={reason} aria-expanded={rowAction?.kind === 'edit'}
-              onClick={event => start(event, { ...base, kind: 'edit', index, targets })}>Edit</button>}
-            {onDeleteDomains && <button type="button" disabled={blocked} title={reason} aria-expanded={rowAction?.kind === 'delete'}
-              onClick={event => start(event, { ...base, kind: 'delete', index, targets })}>Delete</button>}
+          {(onEditSequence || onDeleteDomains) && <div className="cs-domain-actions cs-row-actions">
+            {onEditSequence && <HintButton disabled={blocked} hint={reason ?? 'Edit the amino acid sequence for this domain.'}
+              multiline={blocked} aria-expanded={rowAction?.kind === 'edit'}
+              onClick={event => start(event, { ...base, kind: 'edit', index, targets })}>Edit</HintButton>}
+            {onDeleteDomains && <HintButton disabled={blocked} hint={reason ?? 'Delete this domain from the selected chain or group.'}
+              multiline={blocked} aria-expanded={rowAction?.kind === 'delete'}
+              onClick={event => start(event, { ...base, kind: 'delete', index, targets })}>Delete</HintButton>}
           </div>}
           {!blocked && rowAction?.kind === 'edit' && onEditSequence && <SequenceEdit segment={segment} label={label} count={rowAction.targets.length}
             onCancel={closeAction} onConfirm={async seq => { if (await onEditSequence(rowAction.targets, seq)) closeAction(); }} />}
@@ -536,11 +575,14 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
     onKeyDown={event => { if (event.key === 'Delete') event.stopPropagation(); }}>
     <div className="cs-toolbar"><div>
       <div className="segmented small" role="group" aria-label="Chain sequence view">
-        <button type="button" aria-pressed={!unique} onClick={() => onViewChange('all')}>All chains</button>
-        <button type="button" aria-pressed={unique} onClick={() => onViewChange('unique')}>Unique</button>
+        <button type="button" aria-pressed={!unique} data-hint="Show each physical chain separately."
+          onClick={() => onViewChange('all')}>All chains</button>
+        <button type="button" aria-pressed={unique} data-hint="Group chains with identical sequences and show their copy counts."
+          onClick={() => onViewChange('unique')}>Unique</button>
       </div>
       <div className="segmented small" role="group" aria-label="Variable region numbering">
-        {schemes.map(value => <button type="button" key={value} aria-pressed={scheme === value} onClick={() => setScheme(value)}>{value}</button>)}
+        {schemes.map(value => <button type="button" key={value} aria-pressed={scheme === value}
+          data-hint={`Highlight variable-domain CDR boundaries using ${value} numbering.`} onClick={() => setScheme(value)}>{value}</button>)}
       </div>
     </div><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>Download FASTA</button>
       <button type="button" disabled={blocked || busy} onClick={() => void download('pdf')}>Download PDF</button></div></div>
@@ -558,6 +600,10 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
     {unique ? groups.map((group, index) => renderChain(group.representative, group.chains, group.aligned, group, index))
       : chains.map(chain => renderChain(chain, [chain], true))}
     {hover && hoveredSegment && hoveredProjection && <ResidueTooltip hover={hover} segment={hoveredSegment} projection={hoveredProjection} />}
-    <aside className="cs-legend" aria-label="Sequence legend"><strong>Legend</strong>{legend.map(l => <p key={l}>{l}</p>)}<SequenceColorHelp /></aside>
+    <details className="cs-legend cs-sequence-legend">
+      <summary>Sequence legend &amp; residue colors</summary>
+      {legend.map(line => <p key={line}>{line}</p>)}
+      <SequenceColorHelp />
+    </details>
   </section>;
 }
