@@ -99,7 +99,7 @@ feature = "Editor Fc 突变工作流"
 run = "node scripts/verify-fc-workflow.mjs"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["apps/web/**", "packages/core/src/**", "scripts/verify-fc-workflow.mjs", "scripts/verify-editor-browser.mjs", "scripts/local-browser.mjs", "bin/chromium.mjs", "docs/feature-map.md", "docs/fc-mutation-workflow-plan.md", "package-lock.json"]
+files = ["apps/web/**", "packages/core/src/**", "scripts/verify-fc-workflow.mjs", "scripts/verify-editor-browser.mjs", "scripts/local-browser.mjs", "bin/chromium.mjs", "docs/feature-map.md", "package-lock.json"]
 verify = true
 
 [[command]]

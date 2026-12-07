@@ -19,7 +19,19 @@
 
 **Q1. 常规人 IgG1 与 IgG4 的 Fab 轻重链二硫键画在哪里？** 采用常见 EU 编号，人 IgG1 重链端为上铰链 Cys220，人 IgG4 重链端为 CH1 的 Cys131。另一端在轻链恒定区靠近 C 端的配对 Cys。图库这三个实例均为 κ 链；保留 λ 链为独立用例，按实际序列定位。域级图应连到相应部位；显示残基编号时同时给出编号体系和物理链坐标。[人 IgG 亚型结构，Vidarsson 等](https://doi.org/10.3389/fimmu.2014.00520) · [图库的具体分子来源](../apps/web/src/gallery.ts#L73)
 
-**Q2. CrossMab 的 CH1–CL 交换包括多少铰链？** 对 faricimab 的 Ang‑2 交叉臂，可以明确写出交换边界。原重链的 CH1 连同上铰链 `EPKSC` 转到 VL 所在的短链，209–213 为这个片段；长链 VH 后接 κ CL，再接剩余铰链。仓库参考注释把短链 Cys213（EU Cys220）与长链 CL Cys236 相连。四条公开序列能核查接点与链归属；[KEGG D11516 的 Disulfide bridge 字段](https://rest.kegg.jp/get/D11516)另列出 A236–D213。“上半段”不能作为按长度截半的算法。IgG4 有公开反例：[US20220227876A1 §6.4.2，构建体 1/2](https://patents.google.com/patent/US20220227876A1/en) 的抗 RANK 交叉臂长链（SEQ ID 169）为 Cλ `…APTECS│ESKYGPP…` 接 IgG4 铰链，短链（SEQ ID 166）止于 CH1 `…DKKV`，没有 `EPKSC`。这是该构建体的序列接点证据；未核实其实测 S–S 配对，不能以此规定所有 IgG4 CrossMab。[CrossMab 原始工作，Schaefer 等](https://doi.org/10.1073/pnas.1019002108) · [faricimab 序列，SEQ ID NO 1–4](https://patents.google.com/patent/WO2025128706A1/en) · [仓库逐链对照](crossmab-domain-plan.md#原型用哪条边界)
+**Q2. CrossMab 的 CH1–CL 交换包括多少铰链？** 对 faricimab 的 Ang‑2 交叉臂，可以明确写出交换边界。原重链的 CH1 连同上铰链 `EPKSC` 转到 VL 所在的短链，209–213 为这个片段；长链 VH 后接 κ CL，再接剩余铰链。仓库参考注释把短链 Cys213（EU Cys220）与长链 CL Cys236 相连。四条公开序列能核查接点与链归属；[KEGG D11516 的 Disulfide bridge 字段](https://rest.kegg.jp/get/D11516)另列出 A236–D213。“上半段”不能作为按长度截半的算法。IgG4 有公开反例：[US20220227876A1 §6.4.2，构建体 1/2](https://patents.google.com/patent/US20220227876A1/en) 的抗 RANK 交叉臂长链（SEQ ID 169）为 Cλ `…APTECS│ESKYGPP…` 接 IgG4 铰链，短链（SEQ ID 166）止于 CH1 `…DKKV`，没有 `EPKSC`。这是该构建体的序列接点证据；未核实其实测 S–S 配对，不能以此规定所有 IgG4 CrossMab。[CrossMab 原始工作，Schaefer 等](https://doi.org/10.1073/pnas.1019002108) · [faricimab 序列，SEQ ID NO 1–4](https://patents.google.com/patent/WO2025128706A1/en)
+
+### Faricimab 逐链对照
+
+| Ang‑2 链，按 N→C | 可变区末端接恒定区起点 | 恒定区尾部及链的去向 | 臂内链间 S–S 端点 |
+|---|---|---|---|
+| 长链 `ANG2-HC`，463 aa | `…VTVSS│ASVAAP…`，VH 129 接 κ CL 130 | `…FNRGEC│DKTHTCPPC…`，237 位起经其余铰链通向 Fc | κ CL 末端 Cys，链位置 236 |
+| 短链 `ANG2-LC`，213 aa | `…LTVLS│S│ASTKGPS…`，VL 至 109，单残基 Linker 在 110，CH1 从 111 起 | `…DKKV│EPKSC`，205–208 为 CH1 尾部，209–213 为上铰链片段，链终止 | 片段末端 Cys，链位置 213，对应用户所给 EU Cys220 |
+
+实际链坐标采用从 1 起算的闭区间，来自仓库收录的 WO2025128706A1，SEQ ID NO 1 与 3。常规臂作同分子对照，SEQ ID NO 2 中 `DKKVEPKSC` 后续接 `DKTHTCPPC`，SEQ ID NO 4 以 `FNRGEC` 结尾。序列可核对接头及 Cys 身份，图中具体成键关系采用本例给出的结构注释。图上的 Fc 汇总本侧铰链之后的区域，图元长度不代表残基数。[仓库对照序列](../apps/sequence_service/acceptance/patent-holdout-truth.csv) · [专利对照记录](stage-5-patent-benchmark.md) · [WO2025128706A1](https://patents.google.com/patent/WO2025128706A1/en)
+
+[常规臂与交叉臂并排示意图](prototypes/crossmab-domain-map.svg)
+
 
 **Q3. IgG1 和 IgG4 两条重链之间应画几条铰链二硫键？** 两者的经典完整参考均为 **2 条 H–H 桥**；这里不计 H–L 和域内键，同一桥不因两条链各声明一次而重复计数。IgG4 的氧化还原与半分子状态会影响实际连接。图例应区分“指定参考结构的期望数”和“此样品的实验观察数”。[亚型结构与铰链差异，Vidarsson 等](https://doi.org/10.3389/fimmu.2014.00520)
 
@@ -29,7 +41,7 @@
 
 | 问题 | 应记录的答案和回归条件 |
 |---|---|
-| EU Cys220 是否总是 FASTA 第 220 位？ | 同一 Cys 可以同时是 faricimab 短链第 213 位和 EU 220。输入链重排、可变域长度改变、序列含信号肽时，要明确成熟链起点和编号体系。用同一残基的两个坐标分别核对。[faricimab 对照](crossmab-domain-plan.md#原型用哪条边界) |
+| EU Cys220 是否总是 FASTA 第 220 位？ | 同一 Cys 可以同时是 faricimab 短链第 213 位和 EU 220。输入链重排、可变域长度改变、序列含信号肽时，要明确成熟链起点和编号体系。用同一残基的两个坐标分别核对。[faricimab 对照](#faricimab-逐链对照) |
 | κ 换成 λ 后能继续取最后一个残基作二硫键端点吗？ | 人 IGLC2 参考的 C 端为 `…APTECS`，最后一位是 Ser。以实际配对 Cys 为锚点，增加“Cys 后仍有残基”的反例。[人 λ 常数区参考 IGLC2](https://www.uniprot.org/uniprotkb/P0DOY2/entry) |
 | IgG4 S228P 要不要多画一条二硫键？ | S→P 用于稳定铰链，改变的是成键状态的倾向，该替换没有引入 Cys。标出突变和证据，避免给图凭空多加一条桥。[IgG4 铰链与 Fab-arm exchange](https://doi.org/10.3389/fimmu.2014.00520) |
 | 有 knobs-into-holes 就能确定两条轻链各配哪一臂吗？ | KiH 提供重链异二聚设计信息；轻重链归属另查共同轻链、交叉域或构建体证据。测试应允许“重链配对有依据、轻链归属未知”。[Ridgway 等](https://doi.org/10.1093/protein/9.7.617) · [Schaefer 等](https://doi.org/10.1073/pnas.1019002108) |
