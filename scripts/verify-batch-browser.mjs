@@ -212,7 +212,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const reviewPage = pdfStreams(pdf).map(([, stream]) => stream).find(stream => stream.includes('[N-SEQUON]'));
   const reviewText = [...(reviewPage ?? '').matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)].map(([, text]) => text).join(' ');
   assert.match(reviewText, /NGT 2-4/, 'Batch detail PDF must include the sequence review and physical chain range');
-  assert.doesNotMatch(reviewText, /NGT 5-7/, 'Proline at sequon +3 excludes the second candidate');
+  assert.match(reviewText, /NGT 5-7.*following Pro reduces glycosylation likelihood/);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
 

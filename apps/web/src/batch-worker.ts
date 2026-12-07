@@ -5,7 +5,7 @@ import type { EditorProject, EditorSnapshot } from './editor-state';
 import { annotateBatchSequences } from './batch-sequences';
 
 export interface BatchDisplayRow extends BatchResult, EditorProject {
-  sequenceNotes?: string[];
+  sequenceNotes?: { pending: readonly string[]; information: string };
 }
 
 export type BatchRequest =
@@ -37,7 +37,7 @@ async function renderRows<T>(inputs: readonly T[], render: (input: T, index: num
 }
 
 async function renderProjectRow(input: BatchInput, project: EditorProject,
-  pins?: EditorSnapshot['pins'], sequenceNotes?: string[]): Promise<BatchDisplayRow> {
+  pins?: EditorSnapshot['pins'], sequenceNotes?: BatchDisplayRow['sequenceNotes']): Promise<BatchDisplayRow> {
   const { annotations, domainAnnotations, provenance } = project;
   const hasPins = !!pins && Object.keys(pins).length > 0;
   const molecule = hasPins || domainAnnotations?.length ? parseAbml(input.source).molecule : undefined;
@@ -50,10 +50,11 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     metadata: svgMetadata(input.source, project),
   }, bound);
-  const messages = [...row.messages, ...(sequenceNotes ?? [])];
-  return { ...row, messages, status: row.status === 'pass' && sequenceNotes?.length ? 'warning' : row.status,
+  const notes = sequenceNotes ? [...sequenceNotes.pending, sequenceNotes.information].filter(Boolean) : [];
+  const messages = [...row.messages, ...notes.map(note => `Sequence import: ${note}`)];
+  return { ...row, messages, status: row.status === 'pass' && sequenceNotes?.pending.length ? 'warning' : row.status,
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    ...(provenance ? { provenance } : {}), ...(sequenceNotes?.length ? { sequenceNotes } : {}) };
+    ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}) };
 }
 
 async function handleRequest(data: BatchRequest): Promise<void> {
@@ -77,7 +78,7 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
         (done, total) => reply({ kind: 'annotating', done, total }));
       await renderRows(molecules, ({ id, abml, pending, specificity_note, annotations, domainAnnotations }, index) => {
-        const notes = [...pending, specificity_note].filter(Boolean).map((note) => `Sequence import: ${note}`);
+        const notes = { pending, information: specificity_note };
         return renderProjectRow({ id, index, source: abml, original: abml },
           { annotations, domainAnnotations, provenance: { source: 'batch-sequences', backendAnnotation: 'whole-chain' } }, undefined, notes);
       });
