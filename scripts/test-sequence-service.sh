@@ -7,4 +7,7 @@ if ! "$sequence_python" -c 'import fastapi, uvicorn' >/dev/null 2>&1; then
   exit 1
 fi
 
-exec "$sequence_python" -m unittest apps.sequence_service.test_recognize apps.sequence_service.test_scfv_boundary apps.sequence_service.test_eu_numbering apps.sequence_service.test_api "$@"
+exec "$sequence_python" -m unittest \
+  apps.sequence_service.test_recognize apps.sequence_service.test_scfv_boundary \
+  apps.sequence_service.test_eu_numbering apps.sequence_service.test_crossmab \
+  apps.sequence_service.test_api "$@"

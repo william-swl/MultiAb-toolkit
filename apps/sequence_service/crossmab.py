@@ -44,9 +44,14 @@ def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple
         return None
     terminal_reference = reference[-11:] if reference else _IGG1_CH1_TAIL
     query = sequence[max(ch1.start, end - len(terminal_reference)):end]
-    differences = {i for i, (expected, observed) in enumerate(zip(terminal_reference, query)) if expected != observed}
-    rem_charge = differences == {8, 9} and query[-3:] == 'ERV' and terminal_reference[-3:] == 'KKV'
-    if len(query) != len(terminal_reference) or (not rem_charge and (len(differences) > 1 or query[-1] != terminal_reference[-1])):
+    if len(query) != 11 or len(terminal_reference) != 11 or query[-1] != 'V' or terminal_reference[-1] != 'V':
+        return None
+    differences = [(eu, {expected, observed}) for eu, (expected, observed) in
+                   enumerate(zip(terminal_reference, query), start=205) if expected != observed]
+    if len(differences) > 2 or any(
+        residues not in ({'D', 'E'}, {'K', 'R'}) and not (eu == 213 and residues <= {'K', 'D', 'E'})
+        for eu, residues in differences
+    ):
         return None
     position = HINGE_POSITIONS[accession][4]
     return UpperHinge(tail, accession, position)

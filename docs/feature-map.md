@@ -90,6 +90,8 @@
 - 入口：**Editor → Start from sequences**，或在 **Batch** 上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`、`rem-reference`。在 `MULTIAB_SEQUENCE_TEST_URL` 指向本机合成模型服务时，`node scripts/verify-batch-browser.mjs` 验证 CSV 分组、HTTP 错误、生成的图和 ASEQ、逐分子编辑及 CSV/PDF 导出。服务配置、冻结评估和缺口见 [阶段 5](stage-5-status.md)。
 
+- VHH 真实样本验收：为 `sequence-test` 设置 `MULTIAB_NUMBERING_TEST_MODELS`，指向本地默认参考库目录。测试经 FASTA API 调用真实 HMMER 和 ANARCI，核对公开 VHH 样本及常规 Fab 反例；不用网络下载样本。[验收范围与来源](antibody-engineering-qa.md#vhh-真实样本验收)
+
 ## CrossMab 上铰链与残基级二硫键
 
 普通 IgG1/IgG4 的轻重链连接、重链间键数、CrossMab 交换边界及 RF/VH3 的解读，见[抗体工程问答](antibody-engineering-qa.md)。拟实施的改动和验收顺序见[IgG1 / IgG4 专项开发计划](igg1-igg4-engineering-plan.md)。

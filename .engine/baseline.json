@@ -42,8 +42,6 @@
         "def gap_parts(sequence, left, right):": 3,
         "def has_short_fab_linker(sequence, hits):": 2,
         "def hinge_prefix_match(sequence):": 1,
-        "def infer_common_light_pairs(chains, sequences):": 2,
-        "def intrachain_variable_pairs(domains):": 1,
         "def junction_bounds(hits, short_fab_linker):": 2,
         "def link(left, right):": 2,
         "def normalize_chain(molecule, name, text):": 3,
@@ -51,8 +49,7 @@
         "def scan(self, chains):": 1,
         "def select_hits(hits, length):": 2,
         "def select_split_parts(raw_hits, selected, length):": 3,
-        "def specificity_labels(variable_sequences, variable_pairs, partners):": 3,
-        "def tandem_vhh(hits, raw_hits, sequence):": 3
+        "def specificity_labels(variable_sequences, variable_pairs, partners):": 3
       },
       "apps/sequence_service/test_api.py": {
         "async def downstream(scope, receive, send):": 3,
@@ -62,7 +59,6 @@
         "def scan(self, chains):": 1
       },
       "apps/sequence_service/test_recognize.py": {
-        "def fc(name, role, alternate=None):": 3,
         "def scan(self, batch):": 1
       }
     },
@@ -105,16 +101,13 @@
         "def has_short_fab_linker(sequence, hits):": 1,
         "def high_confidence(self):": 1,
         "def hinge_prefix_match(sequence):": 1,
-        "def infer_common_light_pairs(chains, sequences):": 1,
-        "def intrachain_variable_pairs(domains):": 1,
         "def junction_bounds(hits, short_fab_linker):": 1,
         "def normalize_chain(molecule, name, text):": 1,
         "def read_chains(text, form, molecule_id='Molecule 1'):": 1,
         "def scan(self, chains):": 1,
         "def select_hits(hits, length):": 1,
         "def select_split_parts(raw_hits, selected, length):": 1,
-        "def specificity_labels(variable_sequences, variable_pairs, partners):": 1,
-        "def tandem_vhh(hits, raw_hits, sequence):": 1
+        "def specificity_labels(variable_sequences, variable_pairs, partners):": 1
       },
       "apps/sequence_service/test_api.py": {
         "def scan(self, chains):": 1,
@@ -140,13 +133,10 @@
         "def test_appended_scfv_retains_original_fab_domain_ids(self):": 1,
         "def test_boundary_and_pair_metrics_use_only_explicit_truth(self):": 1,
         "def test_ch3_terminal_extension_requires_a_supported_anchored_tail(self):": 1,
-        "def test_common_light_and_fab_evidence_for_one_arm_are_written_once(self):": 1,
-        "def test_common_light_requires_two_distinct_heavy_arms_and_one_light(self):": 1,
         "def test_crossed_light_chain_terminal_hinge_prefix_remains_unassigned(self):": 1,
         "def test_csv_rejects_duplicate_headers_and_wrong_row_width(self):": 1,
         "def test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain(self):": 1,
         "def test_fab_pair_candidates_require_unique_complementary_chains(self):": 1,
-        "def test_fc_uses_unique_complementary_unambiguous_presets(self):": 1,
         "def test_fd_terminal_hinge_fragment_requires_a_reference_prefix(self):": 1,
         "def test_geometry_confidence_and_exact_scoring(self):": 1,
         "def test_grouped_input_and_invalid_sequences(self):": 1,

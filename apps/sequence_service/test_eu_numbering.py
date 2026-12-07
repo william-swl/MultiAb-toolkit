@@ -85,6 +85,11 @@ class EuNumberingTests(unittest.TestCase):
             ('P01857', 'PELLGGPS', 'PELLGPS', set()),
             ('P01857', 'PELLGGPS', 'PEAAGPS', {'L234A', 'L235A'}),
             ('P01857', 'PELLGGPS', 'PPVAGPS', {'E233P', 'L234V', 'L235A'}),
+            ('P01857', 'PELLGGPS', 'PEAAAPS', {'L234A', 'L235A', 'G237A'}),
+            ('P01857', 'PELLGGPS', 'PPVAAPS', {'E233P', 'L234V', 'L235A', 'G237A'}),
+            ('P01857', 'PELLGGPS', 'PPAAGPS', {'E233P', 'L234A', 'L235A'}),
+            ('Y14737', 'PELLGGPS', 'PEAAAPS', {'L234A', 'L235A', 'G237A'}),
+            ('P01857', 'PELLGGPS', 'PPAAGGPS', {'E233P', 'L234A', 'L235A'}),
             ('P01859', 'APPVAGPS', 'APPAAGPS', {'V234A'}),
         ):
             with self.subTest(accession=accession, query=query):
@@ -95,9 +100,33 @@ class EuNumberingTests(unittest.TestCase):
                 eu = map_eu(query, hit, {profile: reference})
                 self.assertEqual({site['name'] for site in eu['substitutions']}, edits)
                 self.assertEqual(eu['unnumbered'], 0)
-                expected = [] if accession == 'P01859' else [dict(eu=236, reference='G', name='G236del', canonical_gap=True)]
+                has_gap = len(query) < len(reference)
+                expected = [dict(eu=236, reference='G', name='G236del', canonical_gap=True)] if has_gap else []
                 self.assertEqual(eu['deletions'], expected)
-                self.assertNotIn(236, {site['eu'] for site in eu['residues']})
+                sites = {site['eu']: site['observed'] for site in eu['residues']}
+                self.assertEqual(236 in sites, not has_gap and accession != 'P01859')
+                self.assertEqual(sites[237], query[4 if has_gap else 5])
+
+    def test_clipped_igg1_ch2_recovers_canonical_gap_after_modified_hinge(self) -> None:
+        ch1 = 'ACDE' * 24
+        hinge = 'EPKSCDKTHTSPPSPA'
+        suffix = 'VFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVL'
+        ch2 = 'PPAAAPS' + suffix
+        start = len(ch1 + hinge)
+        sequence = ch1 + hinge + ch2
+        hits = [Hit('CH1', 0, len(ch1), 100, 1e-30, 'P01857_CH1', 1, model_span=(0, len(ch1))),
+                Hit('CH2', start + 5, len(sequence), 100, 1e-30, 'P01857_CH2', 1,
+                    model_span=(5, len(ch2) + 1))]
+        references = {'P01857_CH1': ch1, 'P01857_CH2': 'PELLGGPS' + suffix}
+        result, = annotate([Chain('m', 'heavy', sequence)], [hits], references)
+        self.assertEqual([domain['type'] for domain in result['chains'][0]['domains']], ['CH1', 'H', 'CH2'])
+        _, hinge_record, ch2_record = result['domain_annotations']
+        self.assertEqual({site['name'] for site in hinge_record['eu']['substitutions']}, {'C226S', 'C229S'})
+        eu = ch2_record['eu']
+        self.assertEqual(eu['residues'][0]['chain_position'], start + 1)
+        self.assertEqual(eu['residues'][0]['eu'], 232)
+        self.assertEqual([site['name'] for site in eu['deletions']], ['G236del'])
+        self.assertIn('G237A', {site['name'] for site in eu['substitutions']})
 
     def test_numbering_starts_at_hmm_slice_and_ignores_nondiagnostic_residues(self):
         reference = 'ACDEFGHIKLMNPQRSTVWY' * 5
@@ -161,7 +190,7 @@ class EuNumberingTests(unittest.TestCase):
             for identifier, flag, term, signature in rules:
                 if identifier in {'K447del', 'IHH-AAA-CH2', 'IHH-AAA-CH3', 'ARTIG-pos', 'ARTIG-neg'}:
                     continue  # Tail, cross-domain, and paired evidence are covered separately.
-                accession = 'P01861' if identifier in {'L235E', 'cFAE-R409K'} else 'P01857'
+                accession = 'P01861' if identifier in {'L235E', 'cFAE-F405L-R409K'} else 'P01857'
                 positions = eu_positions(accession, kind, 110 if kind == 'CH2' else 104)
                 signature = tuple(site.split('/')[0] for site in signature)
                 with self.subTest(preset=identifier):
@@ -176,12 +205,13 @@ class EuNumberingTests(unittest.TestCase):
                     refs = {profile: ''.join(reference)}
                     result, = annotate([Chain('m', 'test', ''.join(query))], [[hit]], refs)
                     eu = result['chains'][0]['domains'][0]['eu']
-                    self.assertEqual(eu['presets'], [identifier])
                     self.assertEqual({item['name'] for item in eu['substitutions']}, set(signature))
+                    self.assertEqual(eu['presets'], [identifier])
                     self.assertTrue(result['abml'].startswith(f'{kind}{flag}(1)['))
                     mod = f'MOD:{term}, ' if term else ''
                     self.assertIn(f'[{mod}NOTE:{identifier}; @MultiAb:flag]', result['abml'])
-                    expected_role = identifier if identifier.startswith(('KIH-', 'cFAE-')) and identifier not in {'KIH-Y349C', 'KIH-S354C'} else None
+                    is_role = identifier.startswith(('KIH-', 'cFAE-')) and identifier not in {'KIH-Y349C', 'KIH-S354C'}
+                    expected_role = identifier if is_role else None
                     self.assertEqual(eu.get('pairing_role'), expected_role)
                     weak, = annotate([Chain('m', 'test', ''.join(query))], [[replace(hit, evalue=1e-5)]], refs)
                     self.assertNotIn('eu', weak['chains'][0]['domains'][0])
@@ -362,10 +392,11 @@ class EuNumberingTests(unittest.TestCase):
         for upstream, tail, expected, substitutions in (
             (rem_ch1 + hinge, rem_ch3, True, []),
             (rem_ch1 + hinge, rem_ch3.replace('SREEMT', 'SRKEMT'), True, ['E356K']),
-            ('', rem_ch3 + 'G', True, []),
-            ('', rem_ch3 + 'GK', True, []),
-            ('', rem_ch3.replace('HNHY', 'HNRF'), True, ['H435R', 'Y436F']),
+            ('', rem_ch3 + 'G', False, []),
+            ('', rem_ch3 + 'GK', False, []),
+            ('', rem_ch3.replace('HNHY', 'HNRF'), False, ['H435R', 'Y436F']),
             (ch1 + hinge, rem_ch3, False, []),
+            (ch1 + hinge, rem_ch3.replace('SREEMT', 'SRKEMT'), False, ['E356K']),
             (rem_ch1 + hinge, ch3, False, []),
             ('', rem_ch3.replace('SREEMT', 'SREELT'), False, ['D356E']),
             ('', rem_ch3[:25], False, ['D356E', 'L358M']),
@@ -389,7 +420,13 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual(eu['reference'] == 'Y14737', expected)
                 self.assertEqual('[NOTE:@MultiAb:subclass=IgG1 REM]' in result['abml'], expected)
                 self.assertEqual([site['name'] for site in eu['substitutions']], substitutions)
-                if upstream == ch1 + hinge and tail == rem_ch3:
+                if not upstream and tail.startswith(rem_ch3[:25]) and aligned_length == len(rem_ch3):
+                    self.assertEqual(eu['reference_version'], 'G1m17,nG1m1 / IGHG1*03')
+                    self.assertEqual(eu['reference'], 'P01857')
+                    self.assertEqual([(site['eu'], site['reference']) for site in eu['residues'] if site['eu'] in {356, 358}],
+                                     [(356, 'E'), (358, 'M')])
+                    self.assertTrue(any('CH1 EU 214 is unavailable' in note for note in result['pending']))
+                if upstream == ch1 + hinge:
                     self.assertEqual(eu['reference_version'], 'G1m17,nG1m1')
                     self.assertEqual([(site['eu'], site['reference']) for site in eu['residues'] if site['eu'] in {356, 358}],
                                      [(356, 'E'), (358, 'M')])

@@ -2,7 +2,7 @@
 
 **实施状态。** P0-A/B/C 与 P1/P2 已交付。本期包含 EU 编号、带插入码的可变区编号声明、IgG1 REM 参考识别、常规 Fab 参考键、CrossMab 转移边界、Fab 截短提示与只读 dsFv 位点复核。工程提示贯通 Sequences、序列 PDF 和 Batch 诊断。T07 覆盖撤销、重做、SVG 重开、逐链下载，以及 Batch 矢量 PDF 的 Fab 连线端点。证据和限制见[问答与测试盘点](antibody-engineering-qa.md)。
 
-**范围：**重链恒定区只做**人 IgG1、IgG4**；保留已有 IgG1 REM（IGHG1*03）作为 IgG1 同种异型参考。轻链支持人 κ、λ。VH/VL、scFv 和融合接头仅在与本项目的组装、标注或风险提示相关时处理。本期不开发 IgG2/IgG3 工程规则、预设、图谱或验收矩阵；不删除既有导入识别能力，也不把其他亚型静默映射成 IgG1。
+**范围：**重链恒定区只做**人 IgG1、IgG4**；保留已有 IgG1 REM（IGHG1*03）作为 IgG1 同种异型参考。轻链支持人 κ、λ。VH/VL、scFv 和融合接头仅在与本项目的组装、标注或风险提示相关时处理。IgG2 和 IgG3 的导入保留只读亚型证据，并提示复核 Fab 和铰链二硫键及未编号的 CH3 尾部。缺少 CH1 EU 214 证据的 IgG1 片段可使用共享 CH3 参考背景。相关边界与复核行为见[问答与测试盘点](antibody-engineering-qa.md)。
 
 ## 一、代码计划
 
@@ -21,7 +21,8 @@
 | 条件 | 产品行为和证据边界 |
 |---|---|
 | IgG4 234 位、409 位和 S228P | IgG4 **有** EU 234，参考残基是 F，不是该位置缺失。IgG4 FALA 与 IgG1 LALA 分别校验起始残基。IgG1 K409 / IgG4 R409 是背景差异；提示跨亚型移植设计需复核，不预测组装收率。S228P 是稳定化选择，不是 IgG4 或 CrossMab 的必选项，也不新增二硫键。 |
-| IgG1 同种异型 | 以完整参考和位点组合判定兼容性；片段不足时只报告“与某参考一致”。不从单个差异反推天然基因型或设计意图。 |
+| IgG4 cFAE | 以两条不同 CH3 的 EU 405/409 为证据：一侧保留参考 F405/R409，另一侧携带 F405L+R409K。撤下旧的 IgG4 单突变互补逻辑，但保留项目读取和有证据的撤销。该预设不写入铰链突变，也不预断交换结果。 |
+| IgG1 同种异型 | 以完整参考和位点组合判定兼容性；片段不足时只报告“与某参考一致”。CH1 K214 加 CH3 E356/M358 可支持 `G1m17,nG1m1`，还可在有其余参考证据时识别该背景的 E356K；缺少 CH1 时以共享 CH3 参考记录歧义。不从单个差异反推天然基因型或设计意图。 |
 | RF / Protein A、Protein L | RF 作用范围是所选重链的 Fc；同时检查另一条重链和已知 VH3。输出“整分子可能仍结合，取决于配体”，不输出纯化失败。Protein L 看 **Vκ 家族**而不是 Cκ；天然配体报道的人 Vκ1/3/4 与 Vκ2、Vλ 分开提示，家族或商业配体不明则写“未判定”。 |
 | KiH 与工程二硫键 | 普通 KiH 不要求额外 Cys。仅当选择特定的 S354C/Y349C 跨链增强设计时，核对两条不同重链各自的目标位点；单侧出现提示“该设计的伙伴未找到”，不因此证明该 Cys 在样品中游离。 |
 | YTE / LS 与效应功能 | 将 FcRn 设计目标、FcγR/ADCC 和热稳定性分栏。YTE 与增强 ADCC 目标并用可提示需测定，不能宣判互斥，也不能承诺 LS 不影响 ADCC。文档上线前须找到含对照、抗体背景、糖型和测定条件的原始研究。 |
@@ -58,4 +59,5 @@
 | [IgG1 P01857](https://www.uniprot.org/uniprotkb/P01857/entry)、[IgG4 P01861](https://www.uniprot.org/uniprotkb/P01861/entry)、[IgG1 REM Y14737](https://www.ebi.ac.uk/ena/browser/view/Y14737)、[κ P01834](https://www.uniprot.org/uniprotkb/P01834/entry)、[λ P0CG04](https://www.uniprot.org/uniprotkb/P0CG04/entry)；[Vidarsson 等，表 1](https://doi.org/10.3389/fimmu.2014.00520) | 确认所用恒定区参考、序列差异、经典链间键；具体药物另核登记资料。 |
 | [faricimab 的逐键记录](https://rest.kegg.jp/get/D11516)、[IgG4 CrossMab §6.4.2](https://patents.google.com/patent/US20220227876A1/en)、[IgG4 半分子交换研究](https://doi.org/10.1126/science.1144603) | 分别支持已登记的键、特定序列的交换边界、以及 IgG4 的交换行为；三类证据不可互换。 |
 | [VH3–Protein A 结构](https://doi.org/10.1073/pnas.97.10.5399)、[差异亲和纯化对配体的依赖](https://doi.org/10.1002/btpr.2622)、[Protein L 与人 Vκ](https://doi.org/10.1016/S0021-9258%2818%2945867-X) | 用于 RF/VH3 与 Protein L 的条件提示，不外推到所有树脂。 |
-| [KiH 原始设计](https://doi.org/10.1093/protein/9.7.617)、[短 linker 与 diabody](https://doi.org/10.1073/pnas.90.14.6444)、[Asn/Asp 降解的结构依赖](https://doi.org/10.1371/journal.pone.0100736) | 区分设计原理与样品实际状态；具体工程二硫键、加工率和效应功能还需按背景补证。 |
+| [KiH 原始设计](https://doi.org/10.1093/protein/9.7.617)、[短 linker 与 diabody](https://doi.org/10.1073/pnas.90.14.6444)、[Sydow 等：Asn/Asp 降解的结构依赖](https://doi.org/10.1371/journal.pone.0100736) | 区分设计原理与样品实际状态；具体工程二硫键、加工率和效应功能还需按背景补证。 |
+| [Labrijn 等：受控 Fab-arm exchange](https://doi.org/10.1073/pnas.1220145110)、[Vincke 等：VHH 人源化研究](https://doi.org/10.1074/jbc.M806889200) | cFAE 的亚型和构建体背景不可混用；VHH 人源化研究不意味着单一框架规则覆盖全部人源化构建体。导入测试的样本和算法适用条件另见工程问答。 |

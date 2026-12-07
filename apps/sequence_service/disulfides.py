@@ -26,6 +26,7 @@ class Candidate(NamedTuple):
 # EU sites and mature CL termini. REM uses the same IgG1 interchain sites.
 _CANONICAL_ACCESSION = {'Y14737': 'P01857'}
 _HINGE_EU = {'P01857': (226, 229), 'P01861': (226, 229)}
+_REVIEW_SUBCLASSES = {'P01859': 'IgG2', 'P01860': 'IgG3'}
 _CL_TAIL = {'P01834_CL': ('FNRGEC', 214), 'P0CG04_CL': ('VAPTECS', 214),
             'P0DOY2_CL': ('VAPTECS', 214)}
 
@@ -76,7 +77,7 @@ def _fab_ch1_site(name: str, ch1: Region, after: Region, upper: UpperHinge | Non
                   hinges: dict[int, Region]) -> Site | None:
     if upper and upper.eu == 220 and upper.sequence[4] == 'C':
         return Site(name, ch1['id'], ch1['end'] + 5)
-    if accession == 'P01861' or 131 in ch1.get('_consensus_cysteines', {}):
+    if accession == 'P01861':
         return _eu_site(name, ch1, ch1.get('eu', {}), 131)
     if accession == 'P01857' and after.get('type') == 'H' and after['start'] == ch1['end'] + 1:
         eu = hinges.get(after['id'], {})
@@ -103,8 +104,19 @@ def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partne
             continue
         cl_site = _mature_cl(cl_name, cl, sequences[cl_name])
         upper = upper_hinges.get(domain_id)
-        accession = ch1.get('profile', '').partition('_')[0]
+        eu = ch1.get('eu', {})
+        accession = eu.get('reference') or ch1.get('profile', '').partition('_')[0]
         accession = _CANONICAL_ACCESSION.get(accession, accession)
+        alternate = (eu.get('alternate_reference') or '').partition('_')[0]
+        review_subclasses = sorted({_REVIEW_SUBCLASSES[ref] for ref in (accession, alternate)
+                                    if ref in _REVIEW_SUBCLASSES})
+        if review_subclasses:
+            observation = ('both cysteines observed' if cl_site and _eu_site(name, ch1, eu, 131)
+                           else 'local cysteine evidence is incomplete')
+            isomers = ' IgG2 may have A, A/B, or B disulfide isoforms.' if 'IgG2' in review_subclasses else ''
+            pending.append(f'{name} / {cl_name}: Fab disulfide CH1 EU Cys131 / mature CL Cys214 requires '
+                           f'review ({" / ".join(review_subclasses)}; {observation}).{isomers}')
+            continue
         ch1_site = _fab_ch1_site(name, ch1, after, upper, accession, hinges)
         if len(partners[cl_id]) > 1:
             if ch1_site and cl_site:
@@ -113,10 +125,10 @@ def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partne
             else:
                 pending.append(f'{name} / {cl_name}: shared CL Fab disulfide requires review; local cysteine evidence is incomplete.')
         elif ch1_site and cl_site:
-            crossed = upper is not None or previous.get('type') == 'VL' or (
+            predicted = name == cl_name or upper is not None or previous.get('type') == 'VL' or (
                 previous.get('type') == 'L' and any(d['type'] == 'VL' and d['end'] + 1 == previous['start']
                                                    for d in chains[name]['domains']))
-            result.append(Candidate(ch1_site, cl_site, 'predicted' if crossed else 'canonical',
+            result.append(Candidate(ch1_site, cl_site, 'predicted' if predicted else 'canonical',
                                     f'Paired Fab modules · {accession} EU / mature {cl["profile"]} terminus'))
         elif accession in {'P01857', 'P01861'}:
             pending.append(f'{name} / {cl_name}: Fab disulfide requires review; local cysteine evidence is incomplete.')
@@ -141,17 +153,33 @@ def _fc_hinge_candidates(first: str, second: str, left: tuple[Region, Region, Re
     h1, ch2a, _ = left
     h2, ch2b, _ = right
     a, b = hinges.get(h1['id'], {}), hinges.get(h2['id'], {})
-    references = [eu.get('reference', '') for eu in (a, b)]
+    references = [eu.get('reference', h.get('_hinge_accession', '')) for eu, h in ((a, h1), (b, h2))]
     profiles = [domain.get('profile', '').partition('_')[0] for domain in (ch2a, ch2b)]
-    accession = _CANONICAL_ACCESSION.get(references[0], references[0])
-    if not accession or any(_CANONICAL_ACCESSION.get(ref, ref) != accession for ref in (*references, *profiles)):
+    accessions = [_CANONICAL_ACCESSION.get(ref, ref) for ref in (*references, *profiles)]
+    known_subclasses = _HINGE_EU.keys() | _REVIEW_SUBCLASSES.keys()
+    known_profiles = all(ref in known_subclasses for ref in accessions)
+    mixed = known_profiles and len(set(accessions)) > 1
+    if mixed:
+        pending.append(f'{first} / {second}: mixed-subclass Fc requires review (hinge/CH2: '
+                       f'{references[0]}/{profiles[0]} and {references[1]}/{profiles[1]}).')
+    review_subclasses = sorted({_REVIEW_SUBCLASSES[ref] for ref in references if ref in _REVIEW_SUBCLASSES})
+    if review_subclasses:
+        pending.append(f'{first} / {second}: {" / ".join(review_subclasses)} Fc hinge disulfides require review.')
         return []
+    accession = accessions[0]
+    positions = _HINGE_EU.get(accession, ())
+    if not known_profiles or not positions or accessions[1] != accession:
+        if any(references):
+            pending.append(f'{first} / {second}: Fc hinge disulfides require review; compatible hinge references were not resolved.')
+        return []
+    sites = [(_eu_site(first, h1, a, position), _eu_site(second, h2, b, position), position) for position in positions]
+    complete = all(left and right for left, right, _ in sites)
     result = []
-    for position in _HINGE_EU.get(accession, ()):
-        x, y = _eu_site(first, h1, a, position), _eu_site(second, h2, b, position)
-        if x and y:
-            result.append(Candidate(x, y, 'canonical', f'Paired Fc hinge modules · {accession} EU Cys{position}'))
-        else:
+    for x, y, position in sites:
+        if x and y and (not mixed or complete):
+            result.append(Candidate(x, y, 'predicted' if mixed else 'canonical',
+                                    f'Paired Fc hinge modules · {accession} EU Cys{position}'))
+        elif not x or not y:
             pending.append(f'{first} / {second}: Fc hinge EU {position} disulfide requires review.')
     return result
 
@@ -171,12 +199,18 @@ def fc_pairing_role(eu: Region, *, allow_unpaired_artig: bool = False) -> str | 
     return roles[0] if len(roles) == 1 else None
 
 
+def _resolved_non_cysteine(eu: Region, position: int) -> bool:
+    sites = [site['observed'] for site in eu.get('residues', ()) if site['eu'] == position]
+    return not eu.get('alternate_reference') and len(sites) == 1 and sites[0] != 'C'
+
+
 def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[int, Region],
                    pending: list[str], sequences: dict[str, str]) -> list[Candidate]:
     fc = {name: module for name, chain in chains.items() if (module := _fc_modules(chain))}
     ch3 = {name: domain for name, chain in chains.items() if (domain := _unique_ch3(chain))}
     paired = [(pair['knob'], pair['hole']) if 'knob' in pair else tuple(pair['chains']) for pair in pairs]
-    # Identical physical Fc modules also occur in symmetric controls with engineered sites.
+    explicit_pairing = bool(paired)
+    # The two-module fallback supports hinge inference. Generic CH3 bonds need an explicit Fc pair.
     fc_sequences = {sequences[name][hinge['start'] - 1:tail['end']] for name, (hinge, _, tail) in fc.items()}
     if (not paired and len(fc) == 2 and fc.keys() == ch3.keys()
             and (len(fc_sequences) == 1 or all(not fc_pairing_role(domain.get('eu', {})) for domain in ch3.values()))
@@ -188,18 +222,26 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
             result.extend(_fc_hinge_candidates(first, second, fc[first], fc[second], hinges, pending))
         left, right = ch3.get(first, {}), ch3.get(second, {})
         a, b = left.get('eu', {}), right.get('eu', {})
-        roles = fc_pairing_role(a, allow_unpaired_artig=True), fc_pairing_role(b, allow_unpaired_artig=True)
-        if roles not in {('KIH-knob', 'KIH-hole'), ('DDKK-pos', 'DDKK-neg'), ('ARTIG-pos', 'ARTIG-neg')}:
-            continue
-        designs = ('KiH' if roles[0] == 'KIH-knob' else 'DD-KK' if roles[0] == 'DDKK-pos' else 'ART-Ig')
+        roles = frozenset(fc_pairing_role(eu, allow_unpaired_artig=True) for eu in (a, b))
+        design = {
+            frozenset(('KIH-knob', 'KIH-hole')): 'KiH',
+            frozenset(('DDKK-pos', 'DDKK-neg')): 'DD-KK',
+            frozenset(('ARTIG-pos', 'ARTIG-neg')): 'ART-Ig',
+        }.get(roles)
         sites = [(_eu_site(first, left, a, p), _eu_site(second, right, b, q), p, q)
                  for p, q in ((354, 349), (349, 354))]
         resolved = [(x, y, p, q) for x, y, p, q in sites if x and y]
         if len(resolved) == 1:
             x, y, p, q = resolved[0]
-            result.append(Candidate(x, y, 'predicted', f'Complementary {designs} CH3 roles · EU Cys{p} / Cys{q}'))
-        elif any(x or y for x, y, _, _ in sites):
-            pending.append(f'{first} / {second}: {designs} CH3 disulfide requires review; EU Cys354 and Cys349 not uniquely resolved.')
+            if design:
+                source = f'Complementary {design} CH3 roles'
+            elif explicit_pairing and _resolved_non_cysteine(a, q) and _resolved_non_cysteine(b, p):
+                source = 'Paired CH3 domains with complementary cysteines'
+            else:
+                continue
+            result.append(Candidate(x, y, 'predicted', f'{source} · EU Cys{p} / Cys{q}'))
+        elif design and any(x or y for x, y, _, _ in sites):
+            pending.append(f'{first} / {second}: {design} CH3 disulfide requires review; EU Cys354 and Cys349 not uniquely resolved.')
     return result
 
 
@@ -229,7 +271,16 @@ def resolve_disulfides(sequences: dict[str, str], chains: dict[str, Region], fin
 
 def scfab_domain_pairs(domains: list[Region]) -> list[tuple[int, int, int, int]]:
     pairs = []
-    for first, constant, linker, second, other_constant in zip(domains, domains[1:], domains[2:], domains[3:], domains[4:]):
+    for index in range(len(domains) - 4):
+        first, constant = domains[index:index + 2]
+        linker_index = index + 2
+        gap = domains[linker_index]
+        if (constant['type'] == 'CH1' and gap.get('_hinge_accession') == 'P01857'
+                and 5 <= gap['end'] - gap['start'] + 1 <= 6):
+            linker_index += 1
+        if linker_index + 2 >= len(domains):
+            continue
+        linker, second, other_constant = domains[linker_index:linker_index + 3]
         shape = tuple(domain['type'] for domain in (first, constant, linker, second, other_constant))
         if (shape not in (('VH', 'CH1', 'L', 'VL', 'CL'), ('VL', 'CL', 'L', 'VH', 'CH1'))
                 or linker['end'] - linker['start'] + 1 < 30
@@ -240,33 +291,42 @@ def scfab_domain_pairs(domains: list[Region]) -> list[tuple[int, int, int, int]]
     return pairs
 
 
-def intrachain_fv_disulfides(chains: list[Region], sequences: dict[str, str], final: dict[int, str],
-                           partners: dict[int, list[int]], annotations: list[Region], existing: list[Region]) -> list[Region]:
-    """Predict engineered same-chain VH/VL bonds only for paired, exactly numbered sites."""
+def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], final: dict[int, str],
+                             partners: dict[int, list[int]], annotations: list[Region], existing: list[Region]) -> list[Region]:
+    """Predict bonds at exact Kabat sites in uniquely paired VH/VL domains."""
     numbering = {record['domain_id']: mapping for record in annotations
                  for mapping in record.get('variable_numbering', ()) if mapping['scheme'] == 'Kabat'}
-    occupied = {(site['domainId'], site['position']) for bond in existing for site in (bond['left'], bond['right'])}
+    occupied = {(site['chain'], site['chainPosition']) for bond in existing for site in (bond['left'], bond['right'])}
     regions = {chain['name']: chain for chain in chains}
+    domains = {domain['id']: (name, domain) for name, chain in regions.items()
+               for domain in chain['domains'] if 'split' not in domain}
+
+    def endpoint(name: str, domain: Region, position: int) -> Region | None:
+        domain_id = domain['id']
+        matches = [residue for residue in numbering.get(domain_id, {}).get('residues', ())
+                   if residue['position'] == position and not residue['insertion']]
+        if len(matches) != 1 or matches[0]['observed'] != 'C':
+            return None
+        chain_position = domain['start'] + matches[0]['domain_position'] - 1
+        if (name, chain_position) in occupied:
+            return None
+        return _endpoint(Site(name, domain_id, chain_position), regions, sequences, final)
+
     result = []
-    for name, chain in regions.items():
-        domains = {domain['id']: domain for domain in chain['domains'] if 'split' not in domain}
-        for vh_id, vh in domains.items():
-            peers = partners.get(vh_id, ())
-            if vh['type'] != 'VH' or len(peers) != 1:
-                continue
-            vl_id = peers[0]
-            vl = domains.get(vl_id, {})
-            if vl.get('type') != 'VL' or partners.get(vl_id) != [vh_id]:
-                continue
-            sites = []
-            for domain, position in ((vh, 44), (vl, 100)):
-                domain_id = domain['id']
-                matches = [residue['domain_position'] for residue in numbering.get(domain_id, {}).get('residues', ())
-                           if residue['position'] == position and not residue['insertion'] and residue['observed'] == 'C']
-                if len(matches) == 1 and (domain_id, matches[0]) not in occupied:
-                    site = Site(name, domain_id, domain['start'] + matches[0] - 1)
-                    sites.append(_endpoint(site, regions, sequences, final))
-            if len(sites) == 2 and all(sites):
-                result.append(dict(left=sites[0], right=sites[1], evidence='predicted',
-                                   source='Paired intrachain Fv · Kabat VH44C / VL100C'))
+    for vh_id, (vh_name, vh) in domains.items():
+        peers = partners.get(vh_id, ())
+        if vh['type'] != 'VH' or len(peers) != 1 or peers[0] not in domains:
+            continue
+        vl_id = peers[0]
+        vl_name, vl = domains[vl_id]
+        if vl['type'] != 'VL' or partners.get(vl_id) != [vh_id]:
+            continue
+        topology = 'intrachain' if vh_name == vl_name else 'interchain'
+        for heavy_position, light_position in ((44, 100), (105, 43)):
+            left = endpoint(vh_name, vh, heavy_position)
+            right = endpoint(vl_name, vl, light_position)
+            if left and right:
+                result.append(dict(left=left, right=right, evidence='predicted',
+                                   source=f'Paired {topology} Fv · Kabat VH{heavy_position}C / VL{light_position}C'))
+                occupied.update((site['chain'], site['chainPosition']) for site in (left, right))
     return result

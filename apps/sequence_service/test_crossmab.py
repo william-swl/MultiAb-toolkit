@@ -144,6 +144,35 @@ class CrossMabReferenceTests(unittest.TestCase):
         self.assertEqual(eu['unnumbered'], 0)
         self.assert_residue_coverage(chains, result)
 
+    def test_whole_fab_swap_requires_complementary_hinge_boundaries(self) -> None:
+        chains, scans = reference_request()
+        short, long = chains[1], chains[3]
+        ch1_reference = short.sequence[110:208]
+        vl, vh = short.sequence[:109], long.sequence[:129]
+        chains[3] = replace(long, sequence=vl + long.sequence[129:])
+        scans[3] = [scans[1][0], *(replace(hit, start=hit.start - 20, end=hit.end - 20) for hit in scans[3][1:])]
+        scans[1] = [Hit('VH', 0, len(vh), 50, 1e-20, 'human_H', .95),
+                    replace(scans[1][1], start=len(vh), end=len(vh) + len(ch1_reference))]
+        for tail, expected in (('DRVEPKSC', True), ('DRAEPKSC', False), ('DAVEPKSC', False)):
+            with self.subTest(tail=tail):
+                chains[1] = replace(short, sequence=vh + ch1_reference[:-3] + tail)
+                result, = annotate(chains, scans, {'P01857_CH1': ch1_reference})
+                arms = result['structure_annotations']['arms']
+                if expected:
+                    arm, = arms
+                    self.assertEqual((arm['longName'], arm['shortName'], arm['upper']),
+                                     (long.name, short.name, 'EPKSC'))
+                    self.assertCountEqual([(pair['heavy'], pair['light'], pair['evidence'])
+                                           for pair in result['fab_pair_candidates']],
+                                          [(long.name, short.name, 'crossed_fab_swap_modules'),
+                                           ('reference-2', 'reference-4', 'conventional_fab_modules')])
+                    endpoint = frozenset(((short.name, len(chains[1].sequence)), (long.name, 216)))
+                    self.assertEqual(bond_sites(result)[endpoint], 'predicted')
+                else:
+                    self.assertEqual(arms, [])
+                    self.assertEqual(result['fab_pair_candidates'], [])
+                self.assert_residue_coverage(chains, result)
+
     def test_unrecognized_tail_stays_unassigned(self) -> None:
         chains, scans = reference_request()
         chains[1] = replace(chains[1], sequence=chains[1].sequence[:-5] + 'AAAAA')

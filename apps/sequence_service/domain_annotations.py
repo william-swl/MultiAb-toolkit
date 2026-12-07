@@ -180,12 +180,13 @@ def _refresh_evidence(eu: dict, target: DomainSpan, region: dict) -> dict:
                      for key in ('residues', 'substitutions')}}
 
 
-def _refresh_ch3_tail(eu: dict, target: DomainSpan, *, is_chain_terminal: bool) -> dict:
+def _refresh_ch3_tail(eu: dict, target: DomainSpan, *, is_chain_terminal: bool, has_fusion_boundary: bool) -> dict:
     effective = {**eu, **{key: eu[key].copy() for key in ('residues', 'substitutions', 'deletions')}}
     # Recompute the inferred double deletion using the submitted chain context.
     if any(site['eu'] == 446 for site in effective['deletions']):
         effective['deletions'] = [site for site in effective['deletions'] if site['eu'] not in {446, 447}]
-    extend_ch3_tail_eu(effective, target.aseq, target.start, is_chain_terminal=is_chain_terminal)
+    extend_ch3_tail_eu(effective, target.aseq, target.start, is_chain_terminal=is_chain_terminal,
+                       has_fusion_boundary=has_fusion_boundary)
     preset_comments('CH3', effective, ihh_aaa='IHH-AAA-CH3' in eu['presets'])
     return effective
 
@@ -206,7 +207,11 @@ def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imp
         dependencies = _refresh_dependencies(eu, target, regions, context, sequence)
         effective = _refresh_evidence(eu, target, region)
         if target.domain_type == 'CH3':
-            effective = _refresh_ch3_tail(effective, target, is_chain_terminal=is_chain_terminal)
+            referenced = {item['domain_id'] for item in eu.get('dependencies', ())}
+            has_fusion_boundary = any(successor['id'] in referenced and successor['start'] == target.end + 1
+                                      and successor['type'] not in {'X', 'H'} for successor in regions)
+            effective = _refresh_ch3_tail(effective, target, is_chain_terminal=is_chain_terminal,
+                                          has_fusion_boundary=has_fusion_boundary)
         elif target.domain_type == 'CH1' and region['end'] < target.end:
             effective = {**effective, **{key: effective[key].copy() for key in ('residues', 'substitutions')}}
             extend_ch1_upper_hinge_eu(effective, sequence[region['end']:target.end], region['end'] + 1)

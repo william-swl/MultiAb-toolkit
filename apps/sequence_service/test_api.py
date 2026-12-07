@@ -300,6 +300,27 @@ class EvidenceContractTests(EvidenceAssertions):
                 self.assertEqual(eu['presets'], ['K447del'] if deleted and suffix else [])
                 self.assertEqual(eu['unnumbered'], 0)
 
+    def test_domain_refresh_preserves_ch3_fusion_tail_deletions_and_dependency(self) -> None:
+        profile = 'P01861_CH3'
+        reference = ('GQPREPQVYTLPPSQEEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSRLTVDKSRWQE'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSL')
+        linker, payload = 'GGGGS' * 3, 'ACDEFGHIKLMNPQRSTVWY' * 5
+        payload_start = len(reference + linker)
+        hits = [Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference))),
+                Hit('VH', payload_start, payload_start + len(payload), 100, 1e-30, 'human_H', 1)]
+        scanner = FakeScanner(Path('unused'))
+        scanner.eu_references = {profile: reference}
+        target = dict(domain_id=72, domain_type='CH3', aseq=reference)
+        spans = [target, dict(domain_id=73, domain_type='L', aseq=linker),
+                 dict(domain_id=74, domain_type='VH', aseq=payload)]
+        with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=[hits]):
+            status, body = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=spans))))
+        self.assertEqual(status, 200)
+        eu = body['domain_annotation']['eu']
+        self.assertEqual([deletion['name'] for deletion in eu['deletions']], ['G446del', 'K447del'])
+        self.assertEqual(eu['dependencies'], [dict(domain_id=73, aseq_sha256=aseq_sha256(linker))])
+        self.assert_bound_sites(eu, reference)
+
     def _check_eu_refresh(self, molecule: dict, original: dict, refreshed: dict, upstream: dict, target: dict) -> None:
         annotated = original['eu']
         eu = refreshed['eu']
@@ -424,6 +445,99 @@ class DefaultLibraryTests(EvidenceAssertions):
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
 
+    def test_public_vhh_import_with_default_library(self) -> None:
+        v2 = 'independent-full-chain-v2'
+        tandem = public_sequence(v2, 'ozoralizumab', 'tandem-VHH')
+        cases = (
+            ('ozoralizumab-domain-1', tandem[:115], (('VHH', 115),), ('VGLWR',)),
+            ('ozoralizumab', tandem, (('VHH', 115), ('L', 124), ('VHH', 239), ('L', 248), ('VHH', 363)),
+             ('VGLWR', 'VGLWS', 'VGLWR')),
+            ('caplacizumab', public_sequence('independent-full-chain-v1', 'caplacizumab', 'A'),
+             (('VHH', 128), ('L', 131), ('VHH', 259)), ('FGRLW', 'FGRLW')),
+            ('envafolimab', public_sequence(v2, 'envafolimab', 'VHH-Fc'),
+             (('VHH', 128), ('H', 144), ('CH2', 254), ('CH3', 360)), ('FERRW',)),
+        )
+        scanner = self.scanner()
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            for name, sequence, expected, signatures in cases:
+                with self.subTest(name=name):
+                    status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>{name}\n{sequence}')))
+                    self.assertEqual(status, 200)
+                    molecule, = body['molecules']
+                    chain, = molecule['chains']
+                    domains = chain['domains']
+                    self.assertEqual(tuple((d['type'], d['end']) for d in domains), expected)
+                    self.assertEqual([d['start'] for d in domains], [1, *(end + 1 for _, end in expected[:-1])])
+                    self.assertEqual(molecule['fab_pair_candidates'], [])
+                    abml_chain = molecule['abml'].splitlines()[0]
+                    self.assertEqual(re.findall(r'\b(VHH|VH|L|H|CH2|CH3)(?:\.[a-z]+)?\(', abml_chain),
+                                     [kind for kind, _ in expected])
+                    asequences = final_sequences(molecule['abml'])
+                    ids = [int(index) for index in re.findall(r'\((\d+)', abml_chain)]
+                    self.assertEqual(ids, [d['id'] for d in domains])
+                    self.assertEqual(''.join(asequences[index] for index in ids), sequence)
+                    records = [r for r in molecule['domain_annotations'] if 'variable_numbering' in r]
+                    self.assertEqual([(r['domain_id'], r['domain_type']) for r in records],
+                                     [(d['id'], 'VHH') for d in domains if d['type'] == 'VHH'])
+                    self.assertEqual(len(records), len(signatures))
+                    for record, signature in zip(records, signatures):
+                        kabat, imgt = record['variable_numbering']
+                        self.assertEqual((kabat['scheme'], imgt['scheme']), ('Kabat', 'IMGT'))
+                        for evidence in (kabat, imgt):
+                            self.assertEqual(evidence['source'], 'ANARCI')
+                            self.assert_bound_sites(evidence, asequences[record['domain_id']])
+                        sites = {site['position']: site['observed'] for site in imgt['residues'] if not site['insertion']}
+                        self.assertEqual(''.join(sites[pos] for pos in (42, 49, 50, 52, 118)), signature)
+
+    def test_public_nbalfa_exercises_only_the_contextual_42_50_rule(self) -> None:
+        fasta = (ACCEPTANCE / '6i2g-nbalfa-chain-a.fasta').read_text(encoding='ascii')
+        deposited, = recognize.read_chains(fasta, 'fasta')
+        self.assertEqual(sha256(deposited.sequence.encode('ascii')).hexdigest(),
+                         '536976af8d604b4eb27e6762a60920259a0e4ce102287e0891cb39bf1c458e53')
+        # 6I2G entity 1, label-sequence positions 3–124: unchanged VHH domain without the leading SG.
+        domain_sequence = deposited.sequence[2:]
+        scanner = self.scanner()
+        for name, sequence, expected in (
+            ('domain', domain_sequence, [('VHH', 1, 122)]),
+            ('deposited', deposited.sequence, [('X', 1, 2), ('VH', 3, 124)]),
+        ):
+            with self.subTest(name=name):
+                text = f'>{name}\n{sequence}'
+                chains = recognize.read_chains(text, 'fasta')
+                initial, = recognize.annotate(chains, scanner.scan(chains), scanner.eu_references)
+                self.assertEqual([d['type'] for d in initial['chains'][0]['domains'] if d['confidence'] == 'high'], ['VH'])
+                with mock.patch.object(api, 'local_scanner', return_value=scanner):
+                    status, body = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                self.assertEqual(status, 200)
+                molecule, = body['molecules']
+                chain, = molecule['chains']
+                self.assertEqual([(d['type'], d['start'], d['end']) for d in chain['domains']], expected)
+                asequences = final_sequences(molecule['abml'])
+                self.assertEqual(''.join(asequences[d['id']] for d in chain['domains']), sequence)
+                record, = [r for r in molecule['domain_annotations'] if 'variable_numbering' in r]
+                self.assertEqual(record['domain_type'], expected[-1][0])
+                self.assertEqual(asequences[record['domain_id']], domain_sequence)
+                self.assertRegex(molecule['abml'].splitlines()[0], rf'\b{expected[-1][0]}\.[a-z]+\({record["domain_id"]}\)')
+                kabat, imgt = record['variable_numbering']
+                self.assertEqual((kabat['scheme'], imgt['scheme']), ('Kabat', 'IMGT'))
+                for evidence in (kabat, imgt):
+                    self.assertEqual(evidence['source'], 'ANARCI')
+                    self.assert_bound_sites(evidence, domain_sequence)
+                sites = {site['position']: site['observed'] for site in imgt['residues'] if not site['insertion']}
+                self.assertEqual(''.join(sites[pos] for pos in (42, 49, 50, 52, 118)), 'YRRMW')
+
+    def test_public_vhh_import_keeps_conventional_fab_as_vh_vl(self) -> None:
+        fasta = '\n'.join(f'>{chain}\n{public_sequence("patent-truth", "trastuzumab", chain)}' for chain in ('HC', 'LC'))
+        with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
+        self.assertEqual(status, 200)
+        molecule, = body['molecules']
+        self.assertEqual([[d['type'] for d in c['domains']] for c in molecule['chains']],
+                         [['VH', 'CH1', 'H', 'CH2', 'CH3'], ['VL', 'CL']])
+        pair, = molecule['fab_pair_candidates']
+        self.assertEqual((pair['heavy'], pair['light']), ('HC', 'LC'))
+        self.assertNotIn('VHH', molecule['abml'])
+
     def test_public_common_light_and_clinical_igg1_allotype(self) -> None:
         scanner = self.scanner()
         for name, chain_names in (('emicizumab', ('Q499-z121', 'J327-z119', 'L404-k')),
@@ -441,6 +555,41 @@ class DefaultLibraryTests(EvidenceAssertions):
                 ch3 = next(record['eu'] for record in result['domain_annotations'] if record['domain_type'] == 'CH3')
                 self.assertEqual(ch3['reference_version'], 'G1m17,nG1m1')
                 self.assertEqual(ch3['substitutions'], [])
+
+    def test_igg1_k214_keeps_its_ch3_reference_after_e356k_on_import(self) -> None:
+        original = public_sequence('patent-truth', 'trastuzumab', 'HC')
+        scanner = self.scanner()
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{original}')))
+            self.assertEqual(status, 200)
+            molecule, = body['molecules']
+            records = {record['domain_type']: record['eu'] for record in molecule['domain_annotations'] if 'eu' in record}
+            k214, = [site for site in records['CH1']['residues'] if site['eu'] == 214]
+            e356, = [site for site in records['CH3']['residues'] if site['eu'] == 356]
+            self.assertEqual((k214['observed'], e356['reference'], e356['observed']), ('K', 'E', 'E'))
+            index = e356['chain_position'] - 1
+            self.assertEqual(original[index], 'E')
+            edited = original[:index] + 'K' + original[index + 1:]
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{edited}')))
+        self.assertEqual(status, 200)
+        molecule, = body['molecules']
+        ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
+        self.assertEqual((ch3['reference'], ch3['reference_version']), ('P01857', 'G1m17,nG1m1'))
+        self.assertEqual([change['name'] for change in ch3['substitutions']], ['E356K'])
+        self.assertEqual({site['eu']: (site['reference'], site['observed']) for site in ch3['residues']
+                          if site['eu'] in {356, 358}}, {356: ('E', 'K'), 358: ('M', 'M')})
+
+    def test_igg1_fc_fragment_reports_shared_ch3_reference_on_import(self) -> None:
+        # Trastuzumab HC hinge starts at physical position 219 in the frozen mature sequence.
+        fc = public_sequence('patent-truth', 'trastuzumab', 'HC')[218:]
+        with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>Fc\n{fc}')))
+        self.assertEqual(status, 200)
+        molecule, = body['molecules']
+        ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
+        self.assertEqual((ch3['reference'], ch3['reference_version']), ('P01857', 'G1m17,nG1m1 / IGHG1*03'))
+        self.assertEqual(ch3['substitutions'], [])
+        self.assertTrue(any('CH1 EU 214 is unavailable' in note for note in molecule['pending']))
 
     def test_faricimab_import_recognizes_ihh_aaa_and_ch3_terminal_lysine(self) -> None:
         name = 'faricimab'
@@ -521,6 +670,31 @@ class DefaultLibraryTests(EvidenceAssertions):
                     fragment, = short['fragments']
                     self.assertEqual(fragment['start'], 209 if name == 'faricimab' else 210)
                     self.assertEqual(fragment['sequence'], 'EPKSC')
+
+    def test_igg4_cfae_wt_and_double_are_imported_as_a_candidate(self) -> None:
+        wild_type = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')
+        scanner = self.scanner()
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>WT\n{wild_type}')))
+            self.assertEqual(status, 200)
+            molecule, = body['molecules']
+            ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
+            sites = {site['eu']: site for site in ch3['residues'] if site['eu'] in {405, 409}}
+            self.assertEqual({eu: site['observed'] for eu, site in sites.items()}, {405: 'F', 409: 'R'})
+            edited = list(wild_type)
+            for eu, residue in ((405, 'L'), (409, 'K')):
+                edited[sites[eu]['chain_position'] - 1] = residue
+            double = ''.join(edited)
+            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>WT\n{wild_type}\n>double\n{double}')))
+        self.assertEqual(status, 200)
+        molecule, = body['molecules']
+        self.assertEqual(molecule['fc_pair_candidates'], [dict(chains=['double', 'WT'], confidence='tentative',
+                                                               evidence='complementary_cfae_eu_signatures')])
+        ch3_records = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
+        self.assertEqual([eu['reference'] for eu in ch3_records], ['P01861', 'P01861'])
+        self.assertEqual([change['name'] for change in ch3_records[1]['substitutions']], ['F405L', 'R409K'])
+        self.assertNotIn('cFAE-F405L-R409K', ch3_records[0]['presets'])
+        self.assertIn('cFAE-F405L-R409K', ch3_records[1]['presets'])
 
     def test_symmetric_igg4_copies_keep_all_four_canonical_bonds(self) -> None:
         heavy = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')

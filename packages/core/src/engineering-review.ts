@@ -51,8 +51,12 @@ type LocatedSegment = { segment: ChainSequenceSegment; chain: number };
 
 function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSegment[],
   vhhs: readonly LocatedSegment[], ihh: readonly LocatedSegment[]): EngineeringReview[] {
-  const rf = ch3.filter(({ segment }) => euResidue(segment, 435) === 'R' && euResidue(segment, 436) === 'F');
-  const unverified = ch3.filter(({ segment }) => hasAbmlPreset(segment.domain, rfPreset) && !rf.some(site => site.segment === segment));
+  const nativeIgg3 = ch3.filter(({ segment }) => segment.eu?.reference.accession === 'P01860'
+    && euResidue(segment, 435) === 'R' && euResidue(segment, 436) === 'F');
+  const rf = ch3.filter(site => !nativeIgg3.includes(site)
+    && euResidue(site.segment, 435) === 'R' && euResidue(site.segment, 436) === 'F');
+  const unverified = ch3.filter(({ segment }) => hasAbmlPreset(segment.domain, rfPreset)
+    && !rf.some(site => site.segment === segment) && !nativeIgg3.some(site => site.segment === segment));
   const cautions: EngineeringReview[] = unverified.map(({ chain }) => ({ code: 'RF-UNVERIFIED', chains: [chain],
     message: `Chain ${chain} has an RF annotation. EU H435R/Y436F has not been verified for this CH3 sequence.` }));
   if (vhhs.length || ihh.length) {
@@ -60,6 +64,18 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
     const fc = ihh.length ? `IHH-AAA on ${chainList(ihh)} disrupts Fc Protein A binding. Assess the other Fc chain and any variable-domain binding independently.` : '';
     cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs]), message: [fc, variable].filter(Boolean).join(' '),
       sourceUrl: referenceUrls.proteinA });
+  }
+  for (const { chain } of nativeIgg3) {
+    cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
+      message: `Chain ${chain} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.` });
+  }
+  for (const location of ch3) {
+    const { chain, segment } = location;
+    if (!rf.includes(location) && !segment.eu?.evidence?.alternate_reference && segment.eu?.residues.some(site =>
+      site.eu === 435 && site.reference === 'H' && site.observed === 'R')) {
+      cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
+        message: `Chain ${chain} has Fc EU H435R (${evidence(segment)}). Protein A binding by this Fc chain may be reduced.` });
+    }
   }
   if (!rf.length) return cautions;
   const other = ch3.filter(site => !rf.includes(site) && rf.some(rfSite => rfSite.chain !== site.chain));
@@ -125,15 +141,31 @@ function fcPairDesign(a: ChainSequenceSegment, b: ChainSequenceSegment): string 
   return ['DD–KK', 'ART-Ig'][charge];
 }
 
-function cfaeRole(segment: ChainSequenceSegment): '405' | '409' | undefined {
-  if (segment.eu?.evidence?.alternate_reference) return undefined;
-  const rows = segment.eu?.residues;
-  const hasChange = (eu: number, reference: string, observed: string): boolean => rows?.some(site =>
-    site.eu === eu && site.reference === reference && site.observed === observed) ?? false;
-  const f405l = hasChange(405, 'F', 'L');
-  const exchange409 = isIgG4(segment) ? hasChange(409, 'R', 'K') : hasChange(409, 'K', 'R');
-  if (f405l !== exchange409) return f405l ? '405' : '409';
+function cfaeRole(segment: ChainSequenceSegment): 'IgG1-405' | 'IgG1-409' | 'IgG4-WT' | 'IgG4-double' | undefined {
+  const numbering = segment.eu;
+  if (!numbering || numbering.evidence?.alternate_reference) return undefined;
+  const accession = numbering.reference.accession.replace(/-1$/, '');
+  const hasResidue = (eu: number, reference: string, observed: string): boolean => {
+    const sites = numbering.residues.filter(site => site.eu === eu);
+    return sites.length === 1 && sites[0]!.reference === reference && sites[0]!.observed === observed;
+  };
+  const f405l = hasResidue(405, 'F', 'L');
+  if (accession === 'P01861') {
+    const declared = getDomainSubclass(segment.domain);
+    if (declared && declared !== 'IgG4') return undefined;
+    if (f405l && hasResidue(409, 'R', 'K')) return 'IgG4-double';
+    if (hasResidue(405, 'F', 'F') && hasResidue(409, 'R', 'R')) return 'IgG4-WT';
+  } else if (!isIgG4(segment) && ['P01857', 'Y14737'].includes(accession)) {
+    const exchange409 = hasResidue(409, 'K', 'R');
+    if (f405l !== exchange409) return f405l ? 'IgG1-405' : 'IgG1-409';
+  }
   return undefined;
+}
+
+function hasComplementaryCfae(a: ChainSequenceSegment, b: ChainSequenceSegment): boolean {
+  const roles = [cfaeRole(a), cfaeRole(b)];
+  return roles.includes('IgG1-405') && roles.includes('IgG1-409')
+    || roles.includes('IgG4-WT') && roles.includes('IgG4-double');
 }
 
 function kiHReview(scopes: readonly LocatedSegment[][], ch3: readonly LocatedSegment[],
@@ -232,18 +264,33 @@ function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegm
     const igg4 = isIgG4(segment);
     const lowerHinge = matches(segment, { 234: 'A', 235: 'A' });
     const p329g = matches(segment, { 329: 'G' });
-    const lalapg = !igg4 && lowerHinge && p329g;
+    const lalaga = !igg4 && lowerHinge && matches(segment, { 237: 'A' });
+    const lalapg = !igg4 && lowerHinge && p329g && !lalaga;
+    const tm = !igg4 && matches(segment, { 234: 'F', 235: 'E', 331: 'S' });
+    const pva = matches(segment, { 233: 'P', 234: 'V', 235: 'A' }) && euResidue(segment, 236) === undefined
+      && segment.eu?.evidence?.deletions.some(site => site.eu === 236 && site.reference === 'G');
     const signatures = [
-      ...(lowerHinge ? [igg4 ? 'FALA' : lalapg ? 'LALAPG' : 'LALA'] : []),
+      ...(lowerHinge ? [igg4 ? 'FALA' : lalaga ? 'LALAGA' : lalapg ? 'LALAPG' : 'LALA'] : []),
       ...(p329g && !lalapg ? ['P329G'] : []),
+      ...(tm ? ['TM (L234F/L235E/P331S)'] : []),
+      ...(pva ? ['PVA-ΔG236'] : []),
       ...(igg4 && matches(segment, { 235: 'E' }) ? ['L235E (IgG4-PE)'] : []),
-      ...(matches(segment, { 297: 'AGQ' }) ? [`N297${euResidue(segment, 297)}`] : []),
+      ...(matches(segment, { 265: 'A' }) ? ['D265A'] : []),
+      ...(matches(segment, { 236: 'R', 328: 'R' }) ? ['G236R/L328R'] : []),
+      ...(matches(segment, { 297: 'ADGHQS' }) ? [`N297${euResidue(segment, 297)}`] : []),
+      ...(matches(segment, { 299: 'A' }) ? ['T299A'] : []),
     ];
     return signatures.length ? [{ chain, description: `chain ${chain} ${signatures.join('/')}` }] : [];
   });
   const igg4 = fc.filter(({ segment }) => isIgG4(segment));
-  const findings = [...silenced.map(site => site.description), ...(igg4.length ? [`IgG4 Fc on ${chainList(igg4)}`] : [])];
-  return findings.length ? [{ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4]),
+  const igg2 = fc.filter(({ segment }) => segment.eu?.evidence?.reference === 'P01859'
+    && !segment.eu.evidence.alternate_reference);
+  const findings = [
+    ...silenced.map(site => site.description),
+    ...(igg4.length ? [`IgG4 Fc on ${chainList(igg4)}`] : []),
+    ...(igg2.length ? [`IgG2 Fc with typically low ADCC on ${chainList(igg2)}`] : []),
+  ];
+  return findings.length ? [{ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...igg2]),
     message: `ENHANCEADCC conflicts with ${findings.join(', ')}. Review the effector goal for this construct.` }] : [];
 }
 
@@ -286,8 +333,7 @@ function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotation
     if (left.chain === right.chain) return false;
     const a = left.segment.domain.modifiers;
     const b = right.segment.domain.modifiers;
-    const leftRole = cfaeRole(left.segment), rightRole = cfaeRole(right.segment);
-    return (leftRole && rightRole && leftRole !== rightRole) || fcPairDesign(left.segment, right.segment)
+    return hasComplementaryCfae(left.segment, right.segment) || fcPairDesign(left.segment, right.segment)
       || a.includes('>') && b.includes('@') || a.includes('@') && b.includes('>')
       || a.includes('+') && b.includes('_') || a.includes('_') && b.includes('+');
   }));

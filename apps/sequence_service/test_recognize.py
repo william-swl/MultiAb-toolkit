@@ -15,6 +15,26 @@ from .recognize import Hit, ProfileScanner, annotate, annotate_chains, gap_parts
 
 
 class SequenceAnnotationTests(unittest.TestCase):
+    def test_igg2_and_igg3_fab_cysteines_are_reported_for_review(self) -> None:
+        for accession, subclass, alternate in (('P01859', 'IgG2', None), ('P01860', 'IgG3', None),
+                                                ('P01861', 'IgG2', 'P01859_CH1')):
+            with self.subTest(accession=accession, alternate=alternate):
+                heavy, light = 'ACDE', 'FNRGEC'
+                profile = f'{accession}_CH1'
+                ch1 = dict(id=1, type='CH1', start=1, end=4, confidence='high', profile=profile,
+                           eu=dict(profile=profile, alternate_reference=alternate,
+                                   residues=[dict(eu=131, chain_position=2, observed='C')]),
+                           _consensus_cysteines={131: 2})
+                cl = dict(id=2, type='CL', start=1, end=6, confidence='high', profile='P01834_CL')
+                pending: list[str] = []
+                bonds = resolve_disulfides({'heavy': heavy, 'light': light},
+                                           {'heavy': dict(domains=[ch1]), 'light': dict(domains=[cl])},
+                                           {1: heavy, 2: light}, {1: [2], 2: [1]}, [], {}, {}, pending)
+                self.assertEqual(bonds, [])
+                self.assertIn('CH1 EU Cys131 / mature CL Cys214', pending[0])
+                self.assertIn(subclass, pending[0])
+                self.assertEqual('isoforms' in pending[0], subclass == 'IgG2')
+
     def test_numbered_vhh_fc_hallmark_reclassifies_without_renumbering(self) -> None:
         hinge = 'EPKSCDKTHTCPPCPA'
         chains = read_chains(f'>positive\nFERG{hinge}PELLQPRE\n>partial\nFARG{hinge}PELLQPRE\n>negative\nFAVG{hinge}PELLQPRE', 'fasta')
@@ -35,6 +55,53 @@ class SequenceAnnotationTests(unittest.TestCase):
                          [['VHH', 'H', 'CH2', 'CH3']] * 2 + [['VH', 'H', 'CH2', 'CH3']])
         self.assertEqual(result['domain_annotations'][0]['domain_type'], 'VHH')
         self.assertIn('variable_numbering', result['domain_annotations'][0])
+
+    def test_contextual_vhh_hallmarks_in_full_chain_import(self) -> None:
+        linker = 'EAAAK' * 3
+        cases = (
+            ('humanized', 'FARVW', ('VH',), '', ('VHH',)),
+            ('glew_like', 'GLEWR', ('VH',), '', ('VHH',)),
+            ('tandem', 'FARVW', ('VH', 'VH'), linker, ('VHH', 'L', 'VHH')),
+            ('unknown_spacer', 'FARVW', ('VH', 'VH'), 'WVY' * 5, ('VH', 'X', 'VH')),
+            ('long_linker', 'FARVW', ('VH', 'VH'), 'EAAAK' * 9, ('VH', 'L', 'VH')),
+            ('scfv', 'GLEWR', ('VH', 'VL'), linker, ('VH', 'L', 'VL')),
+            ('ch1', 'FARVW', ('VH', 'CH1'), '', ('VH', 'CH1')),
+            ('cl', 'GLEWR', ('VH', 'CL'), '', ('VH', 'CL')),
+            ('fc', 'GLEWR', ('VH', 'CH2', 'CH3'), '', ('VH', 'CH2', 'CH3')),
+            ('ordinary', 'GLEWW', ('VH',), '', ('VH',)),
+            ('missing_fr2_position', 'FRVW', ('VH',), '', ('VH',)),
+            ('inserted_118', 'GLEWR', ('VH',), '', ('VH',)),
+            ('low_confidence', 'FARVW', ('VH',), '', ('VH',)),
+        )
+        for name, first, kinds, spacer, expected in cases:
+            with self.subTest(name=name):
+                sequences = (first, 'GLEWR' if kinds[-1] == 'VH' else 'ACDE', 'FGHI')[:len(kinds)]
+                positions = (42, 49, 50, 52, 118) if name != 'missing_fr2_position' else (42, 50, 52, 118)
+                insertion = 'A' if name == 'inserted_118' else ''
+                start = 0
+                hits = []
+                for kind, sequence in zip(kinds, sequences):
+                    coverage = .7 if name == 'low_confidence' else 1
+                    hits.append(Hit(kind, start, start + len(sequence), 100, 1e-20, kind, coverage))
+                    start += len(sequence) + len(spacer)
+                scanner = SimpleNamespace(scan=lambda _, hits=hits: [hits], eu_references={})
+                chains = read_chains(f'>chain\n{spacer.join(sequences)}', 'fasta')
+
+                def maps(queries: list[tuple[str, str]], positions: tuple[int, ...] = positions,
+                         insertion: str = insertion) -> list[dict]:
+                    return [dict(variable_numbering=[dict(scheme='IMGT', residues=[
+                        dict(position=pos, observed=aa, insertion=insertion if pos == 118 else '')
+                        for pos, aa in zip(positions, seq)])]) for _, seq in queries]
+
+                with patch(f'{__package__}.recognize.number_variable_domains', side_effect=maps) as run:
+                    result, = annotate_chains(chains, scanner)
+                run.assert_called_once_with([(kind, sequence) for kind, sequence in zip(kinds, sequences)
+                                             if kind in {'VH', 'VL'}])
+                self.assertEqual(tuple(d['type'] for d in result['chains'][0]['domains']), expected)
+                self.assertEqual(result['abml'].count('VHH'), expected.count('VHH'))
+                self.assertEqual([record['domain_type'] for record in result['domain_annotations']
+                                  if 'variable_numbering' in record],
+                                 [kind for kind in expected if kind in {'VH', 'VHH', 'VL'}])
 
     def test_complementary_fc_signatures_support_reverse_cysteine_sites(self) -> None:
         for first, second, roles, label in (
@@ -62,6 +129,24 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertIn(f'Complementary {label}', bond['source'])
                 self.assertIn('Cys349 / Cys354', bond['source'])
 
+    def test_hallmark_positive_constant_junction_requires_review_after_reannotation(self) -> None:
+        for kind in ('CH1', 'CL'):
+            with self.subTest(kind=kind):
+                chains = read_chains('>junction\nFERGACDE\n>standalone\nFERG', 'fasta')
+                vh = Hit('VH', 0, 4, 100, 1e-20, 'human_H', 1)
+                constant = Hit(kind, 4, 8, 100, 1e-20, 'constant', 1)
+                scanner = SimpleNamespace(scan=lambda _, hits=[[vh, constant], [vh]]: hits, eu_references={})
+                numbering = dict(variable_numbering=[dict(scheme='IMGT', residues=[
+                    dict(position=site, observed=aa, insertion='') for site, aa in zip((42, 49, 50, 52), 'FERG')])])
+                with patch(f'{__package__}.recognize.number_variable_domains', return_value=[numbering, numbering]) as run:
+                    result, = annotate_chains(chains, scanner)
+                run.assert_called_once()
+                self.assertEqual([[d['type'] for d in chain['domains']] for chain in result['chains']],
+                                 [['VH', kind], ['VHH']])
+                review, = [note for note in result['pending'] if 'VH/VHH classification requires review' in note]
+                self.assertIn('junction:', review)
+                self.assertIn(f'adjacent {kind}', review)
+
     def test_context_keeps_hallmark_positive_fab_and_scfv_as_vh(self) -> None:
         scanner = SimpleNamespace(eu_references={})
         numbering = dict(variable_numbering=[dict(scheme='IMGT', residues=[
@@ -77,8 +162,12 @@ class SequenceAnnotationTests(unittest.TestCase):
                     result, = annotate_chains(chains, scanner)
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']],
                                  ['VH', 'L', 'VL'] if spacer else ['VH', 'CH1'])
+                reviews = [note for note in result['pending'] if 'VH/VHH classification requires review' in note]
                 if spacer:
                     self.assertRegex(result['abml'], r'VH\.a\(1:3\)-L.*-VL\.a\(3:1\)')
+                    self.assertEqual(reviews, [])
+                else:
+                    self.assertEqual(len(reviews), 1)
 
     def test_morrison_linkers_remain_separate_from_ch3_and_variable_domains(self) -> None:
         for linker in ('GSTSGSGKPGSGEGSTKG', 'GGGGSGGGGSGGGGS'):
@@ -90,6 +179,34 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(read_chains(fasta, 'fasta'), [hits])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['CH3', 'L', 'VH'])
                 self.assertIn(f'ASEQ(2)={linker};', result['abml'])
+
+    def test_tandem_vhh_accepts_supported_linker_motifs(self) -> None:
+        for linker, expected in (('EAAAK' * 3, 'VHH'), ('GSTSGSGKPGSGEGSTKG', 'VHH'),
+                                 ('EAAAK' * 9, 'VH'), ('WVY' * 5, 'VH')):
+            with self.subTest(linker=linker):
+                offset = 4 + len(linker)
+                hits = [Hit('VHH', 0, 4, 100, 1e-30, 'vhh', 1), Hit('VH', offset, offset + 4, 100, 1e-30, 'human_H', 1),
+                        Hit('VHH', offset, offset + 4, 98, 1e-30, 'vhh', 1)]
+                result, = annotate(read_chains(f'>tandem\nACDE{linker}FGHI', 'fasta'), [hits])
+                self.assertEqual(result['chains'][0]['domains'][-1]['type'], expected)
+
+    def test_tandem_scfv_import_preserves_adjacent_nonoverlapping_pairs(self) -> None:
+        linker = 'GGGGS' * 3
+        for shape in (('VH', 'VL', 'VH', 'VL'), ('VL', 'VH', 'VL', 'VH'), ('VH', 'VL', 'VH')):
+            with self.subTest(shape=shape):
+                sequence = linker.join(['ACDE', 'FGHI', 'KLMN', 'PQRT'][:len(shape)])
+                hits = [Hit(kind, offset, offset + 4, 100, 1e-30, kind, 1)
+                        for kind, offset in zip(shape, range(0, len(sequence), 4 + len(linker)))]
+                result, = annotate(read_chains(f'>tandem\n{sequence}', 'fasta'), [hits])
+                if len(shape) == 4:
+                    self.assertIn('(1:3)', result['abml'])
+                    self.assertIn('(5:7)', result['abml'])
+                    self.assertNotIn('(3:5)', result['abml'])
+                    notes = [note for note in result['pending'] if 'review potential dimerization' in note]
+                    self.assertEqual(len(notes), 2 if shape[0] == 'VL' else 0)
+                else:
+                    self.assertNotIn('(1:3)', result['abml'])
+                    self.assertTrue(any('competing intrachain VH/VL' in note for note in result['pending']))
 
     def test_scfab_requires_a_long_linker(self) -> None:
         for length in (15, 29, 30, 32):
@@ -103,6 +220,22 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'CH1', 'L', 'VL', 'CL'])
                 self.assertEqual('(2:5)' in result['abml'], length >= 30)
 
+    def test_scfab_import_binds_the_retained_upper_hinge_cysteine(self) -> None:
+        linker = 'GGGGS' * 6
+        for hinge in ('EPKSC', 'EPKSCD'):
+            with self.subTest(hinge=hinge):
+                light_start = 8 + len(hinge + linker)
+                sequence = f'AAAADDDD{hinge}{linker}FFFFFNRGEC'
+                hits = [Hit('VH', 0, 4, 100, 1e-30, 'human_H', 1),
+                        Hit('CH1', 4, 8, 100, 1e-30, 'P01857_CH1', 1),
+                        Hit('VL', light_start, light_start + 4, 100, 1e-30, 'human_K', 1),
+                        Hit('CL', light_start + 4, len(sequence), 100, 1e-30, 'P01834_CL', 1)]
+                result, = annotate(read_chains(f'>scfab\n{sequence}', 'fasta'), [hits])
+                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'CH1', 'H', 'L', 'VL', 'CL'])
+                bond, = result['structure_annotations']['disulfides']
+                self.assertEqual((bond['left']['chainPosition'], bond['right']['chainPosition'], bond['evidence']),
+                                 (13, len(sequence), 'predicted'))
+
     def test_mixed_igg2_igg4_a231_belongs_to_hinge(self) -> None:
         ch1, ch2 = 'ACDE' * 24, 'PEFLGGPS' * 12
         hinge = 'ERKCCVECPPCPA'
@@ -115,6 +248,55 @@ class SequenceAnnotationTests(unittest.TestCase):
         _, hinge_record, ch2_record = result['domain_annotations']
         self.assertEqual((hinge_record['eu']['residues'][-1]['eu'], hinge_record['eu']['residues'][-1]['observed']), (231, 'A'))
         self.assertEqual(ch2_record['eu']['residues'][0]['eu'], 232)
+        self.assertIn('[NOTE:@MultiAb:subclass=IgG2]', result['abml'])
+        self.assertTrue(any('IgG2 Fc hinge disulfides require review' in note for note in result['pending']))
+
+    def test_igg3_nonreference_hinge_marks_repeated_segment_for_review(self) -> None:
+        for hinge, expected in (('CPRCP' * 3, True), ('CPRCP' + 'ACDE' * 3, False)):
+            with self.subTest(hinge=hinge):
+                ch2_start = 4 + len(hinge)
+                hits = [Hit('CH1', 0, 4, 100, 1e-30, 'P01860_CH1', 1),
+                        Hit('CH2', ch2_start, ch2_start + 4, 100, 1e-30, 'P01860_CH2', 1)]
+                result, = annotate(read_chains(f'>heavy\nACDE{hinge}FGHI', 'fasta'), [hits])
+                _, gap, _ = result['chains'][0]['domains']
+                self.assertEqual(gap['type'], 'X')
+                candidate = dict(type='H', evidence='igg3_polymorphic_hinge') if expected else None
+                self.assertEqual(gap.get('candidate'), candidate)
+                self.assertTrue(any('IgG3 Fc hinge is unassigned' in note for note in result['pending']))
+                self.assertEqual(any('Polymorphic hinge candidate' in note for note in result['pending']), expected)
+
+    def test_fc_hinge_bonds_require_compatible_local_evidence(self) -> None:
+        for accession, ch2_ref, present, expected in (
+            ('P01857', 'P01861', True, ['predicted', 'predicted']),
+            ('P01857', 'P01861', False, []),
+            ('P01859', 'P01861', True, []),
+            ('P01860', 'P01861', True, []),
+            ('P01859', 'P01859', True, []),
+            ('P01860', 'P01860', True, []),
+            ('P01861', 'P01861', True, ['canonical', 'canonical']),
+        ):
+            with self.subTest(accession=accession, ch2=ch2_ref, both_sites=present):
+                chain_names = ('a', 'b')
+                hinge = 'CC' if present else 'CS'
+                chains, numbering, final = {}, {}, {}
+                for index, name in enumerate(chain_names):
+                    first = index * 3 + 1
+                    domains = [dict(type=kind, id=first + offset, start=start, end=end, confidence='high', profile=profile)
+                               for offset, (kind, start, end, profile) in enumerate((
+                                   ('H', 1, 2, ''), ('CH2', 3, 3, f'{ch2_ref}_CH2'), ('CH3', 4, 4, f'{ch2_ref}_CH3')))]
+                    chains[name] = dict(domains=domains)
+                    numbering[first] = dict(reference=accession, residues=[
+                        dict(eu=position, chain_position=i + 1, observed=aa)
+                        for i, (position, aa) in enumerate(zip((226, 229), hinge))])
+                    final.update({first: hinge, first + 1: 'A', first + 2: 'A'})
+                pending: list[str] = []
+                bonds = resolve_disulfides(dict.fromkeys(chain_names, hinge + 'AA'), chains, final, {},
+                                           [], {}, numbering, pending)
+                self.assertEqual(any('mixed-subclass Fc requires review' in note for note in pending), accession != ch2_ref)
+                self.assertEqual([bond['evidence'] for bond in bonds], expected)
+                if accession in {'P01859', 'P01860'}:
+                    subclass = 'IgG2' if accession == 'P01859' else 'IgG3'
+                    self.assertTrue(any(f'{subclass} Fc hinge disulfides require review' in note for note in pending))
 
     def test_mutated_lambda_keeps_consensus_cysteine_and_shared_light_reports_each_arm(self) -> None:
         cl_profiles = {key: CL_REFERENCES[key][0] for key in ('P0CG04_CL', 'P0DOY2_CL')}
@@ -172,7 +354,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                     fasta = f'>left\n{left}\n>right\n{sequences[1]}'
                     result, = annotate(read_chains(fasta, 'fasta'), [hits, hits], refs)
                     eus = [chain['domains'][-1]['eu'] for chain in result['chains']]
-                    if symmetric:
+                    if accession == 'P01861':
+                        self.assertEqual(result['fc_pair_candidates'], [])
+                        self.assertEqual([eu['presets'] for eu in eus], [[], []])
+                        self.assertEqual([eu['substitutions'][0]['name'] for eu in eus], [signatures[int(symmetric)], signatures[1]])
+                    elif symmetric:
                         self.assertEqual(result['fc_pair_candidates'], [])
                         if design == 'artig':
                             self.assertEqual([eu['presets'] for eu in eus], [[], []])
@@ -182,6 +368,32 @@ class SequenceAnnotationTests(unittest.TestCase):
                         self.assertEqual(pair['evidence'], f'complementary_{design}_eu_signatures')
                         roles = [f'cFAE-{site}' for site in signatures] if design == 'cfae' else ['ARTIG-pos', 'ARTIG-neg']
                         self.assertEqual([eu['presets'] for eu in eus], [[role] for role in roles])
+
+    def test_igg4_cfae_pairs_double_mutant_with_verified_f405_r409(self) -> None:
+        profile = 'P01861_CH3'
+        ch2 = 'ACDE' * 25
+        ch3 = ('GQPREPQVYTLPPSQEEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSRLTVDKSRWQE'
+               'GNVFSCSVMHEALHNHYTQKSLSLSL')
+        positions = eu_positions('P01861', 'CH3', len(ch3))
+        edited = list(ch3)
+        edited[positions.index(405)] = 'L'
+        edited[positions.index(409)] = 'K'
+        query = ch2 + ''.join(edited)
+        hits = [Hit('CH2', 0, len(ch2), 100, 1e-20, 'P01861_CH2', 1),
+                Hit('CH3', len(ch2), len(query), 100, 1e-20, profile, 1, model_span=(0, len(ch3)))]
+        fasta = f'>wt\n{ch2}{ch3}\n>double\n{query}'
+        result, = annotate(read_chains(fasta, 'fasta'), [hits, hits], {profile: ch3})
+        self.assertEqual(result['fc_pair_candidates'], [dict(chains=['double', 'wt'], confidence='tentative',
+                                                             evidence='complementary_cfae_eu_signatures')])
+        self.assertEqual([chain['domains'][-1]['eu']['presets'] for chain in result['chains']],
+                         [[], ['cFAE-F405L-R409K']])
+        self.assertEqual(infer_fc_pairs([*result['chains'], {**result['chains'][0], 'name': 'competitor'}]), [])
+        wt_eu = result['chains'][0]['domains'][-1]['eu']
+        wt_eu['alternate_reference'] = 'P01857_CH3'
+        self.assertEqual(infer_fc_pairs(result['chains']), [])
+        wt_eu['alternate_reference'] = None
+        wt_eu['residues'] = [site for site in wt_eu['residues'] if site['eu'] != 405]
+        self.assertEqual(infer_fc_pairs(result['chains']), [])
 
     def test_grouped_input_and_invalid_sequences(self):
         fasta = read_chains('>heavy\nACDE\n>light\nFGHI', 'fasta', '中文')
@@ -317,6 +529,15 @@ class SequenceAnnotationTests(unittest.TestCase):
         for upstream, hinge, profile, model_start, ch3_gap, expected in (
             (receptor, 'DKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
             (receptor, 'EPKSCDKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor + 'A', 'THTCPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'HTCPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'CPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'PPCPSCPA', 'P01861_CH2', 0, 0, True),
+            (receptor, 'CPSCPA', 'P01861_CH2', 0, 0, True),
+            (receptor, 'APPAPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'SPSCPA', 'P01861_CH2', 0, 0, True),
+            (receptor, 'PPCPA', 'P01857_CH2', 0, 0, False),
+            (receptor, 'VPPVPA', 'P01857_CH2', 0, 0, False),
             (receptor, 'ESKYGPPCPSCPA', 'P01861_CH2', 0, 0, True),
             (receptor, 'ESKYGPPCPPCPA', 'P01861_CH2', 0, 0, True),
             (receptor, 'DKTHTCAPCPA', 'P01857_CH2', 0, 0, False),
@@ -326,6 +547,8 @@ class SequenceAnnotationTests(unittest.TestCase):
             ('', 'DKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
             ('', 'EPKSCDKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
             ('', 'EPKSSDKTHTCPPCPA', 'P01857_CH2', 0, 0, True),
+            ('', 'EPKSSDKTHTSPPCPA', 'P01857_CH2', 0, 0, True),
+            (receptor, 'ESKYGPPCPPSPA', 'P01861_CH2', 0, 0, True),
         ):
             with self.subTest(hinge=hinge, profile=profile, model_start=model_start, ch3_gap=ch3_gap, upstream=bool(upstream)):
                 ch2_start = len(upstream + hinge)
@@ -437,10 +660,10 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(gap_parts(payload + linker, anchor, None), [('X', None, 30)])
         self.assertEqual(gap_parts(linker, anchor, None), [('X', None, 10)])
 
-    def test_fc_uses_unique_complementary_unambiguous_presets(self):
-        def fc(name, role, alternate=None):
+    def test_fc_uses_unique_complementary_unambiguous_presets(self) -> None:
+        def fc(name: str, role: str | None, alternate: str | None = None, reference: str = 'P01857') -> dict:
             ch2 = dict(type='CH2', confidence='high')
-            eu = dict(alternate_reference=alternate, pairing_role=role)
+            eu = dict(alternate_reference=alternate, pairing_role=role, reference=reference)
             ch3 = dict(type='CH3', confidence='high', eu=eu)
             return dict(name=name, domains=[ch2, ch3])
 
@@ -457,6 +680,13 @@ class SequenceAnnotationTests(unittest.TestCase):
             dict(chains=['left', 'right'], confidence='tentative', evidence='complementary_cfae_eu_signatures'),
         ])
         self.assertEqual(infer_fc_pairs([left, right, fc('extra', 'cFAE-K409R')]), [])
+        legacy_left = fc('left', 'cFAE-F405L', reference='P01861')
+        legacy_right = fc('right', 'cFAE-R409K', reference='P01861')
+        self.assertEqual(infer_fc_pairs([legacy_left, legacy_right]), [])
+        self.assertEqual(infer_fc_pairs([legacy_left, right]), [])
+        self.assertEqual(infer_fc_pairs([fc('left', 'cFAE-F405L', reference=''), right]), [])
+        self.assertEqual(infer_fc_pairs([left, fc('right', 'cFAE-K409R', reference='Y14737')]),
+                         infer_fc_pairs([left, right]))
 
     def test_reference_supported_ch2_extension_resolves_engineered_hinge(self):
         seq = 'ACDEESKYGPPCPPCPAPPVFGHI'
@@ -480,7 +710,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual(eu['residues'][0]['chain_position'], 21)
                 self.assertEqual(eu['unnumbered'], 4 if expected == 'H' else 0)
 
-    def test_common_light_requires_two_distinct_heavy_arms_and_one_light(self):
+    def test_common_light_accepts_one_light_or_two_identical_physical_copies(self) -> None:
         chains = read_chains('>a\nACDEFGHI\n>b\nFGDEFGHI\n>c\nACDE', 'fasta')
         heavy = [Hit(kind, start, start + 2, 50, 1e-20, kind, 1)
                  for start, kind in zip(range(0, 8, 2), ('VH', 'CH1', 'CH2', 'CH3'))]
@@ -498,8 +728,134 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(annotate(same_vh, [heavy, heavy, light])[0]['common_light_pair_candidates'], [])
         extra, = read_chains('>d\nFGHI', 'fasta')
         self.assertEqual(annotate([*chains, extra], [heavy, heavy, light, light])[0]['common_light_pair_candidates'], [])
+        same_light, = read_chains('>d\nACDE', 'fasta')
+        trace: dict = {}
+        result, = annotate([*chains, same_light], [heavy, heavy, light, light], trace=trace)
+        self.assertEqual([(pair['heavy'], pair['light']) for pair in result['common_light_pair_candidates']],
+                         [(['a'], 'c'), (['b'], 'd')])
+        self.assertEqual(trace[chains[0].molecule]['partners'], {1: [9], 9: [1], 2: [10], 10: [2],
+                                                                5: [11], 11: [5], 6: [12], 12: [6]})
 
-    def test_common_light_and_fab_evidence_for_one_arm_are_written_once(self):
+    def test_common_light_accepts_a_recognized_terminal_fusion(self) -> None:
+        chains = read_chains('>a\nACDEFGHIGGGGSKLMN\n>b\nFGDEFGHI\n>c\nACDE', 'fasta')
+        heavy = [Hit(kind, offset, offset + 2, 50, 1e-20, kind, 1)
+                 for kind, offset in zip(('VH', 'CH1', 'CH2', 'CH3'), range(0, 8, 2))]
+        vhh = Hit('VHH', 13, 17, 50, 1e-20, 'VHH', 1)
+        light = [Hit('VL', 0, 2, 50, 1e-20, 'VL', 1), Hit('CL', 2, 4, 50, 1e-20, 'CL', 1)]
+        result, = annotate(chains, [[*heavy, vhh], heavy, light])
+        self.assertEqual([pair['heavy'] for pair in result['common_light_pair_candidates']], [['a', 'b']])
+
+    def test_paired_ch3_bond_requires_complementary_numbered_sites(self) -> None:
+        for roles, left, right, expected in (
+            (('', ''), 'SC', 'CY', 'Paired CH3 domains with complementary cysteines'),
+            (('KIH-hole', 'KIH-knob'), 'SC', 'CY', 'Complementary KiH CH3 roles'),
+            (('', ''), 'CC', 'CY', None),
+            (('', ''), 'C', 'CY', None),
+        ):
+            with self.subTest(roles=roles, left=left, right=right):
+                sequences = {'first': left, 'second': right}
+                chains = {}
+                final = {}
+                for index, ((name, sequence), role) in enumerate(zip(sequences.items(), roles), start=1):
+                    eu = dict(pairing_role=role, residues=[dict(eu=site, chain_position=position, observed=aa)
+                              for position, (site, aa) in enumerate(zip((349, 354)[-len(sequence):], sequence), start=1)])
+                    chains[name] = dict(domains=[dict(id=index, type='CH3', start=1, end=len(sequence),
+                                                      confidence='high', eu=eu)])
+                    final[index] = sequence
+                pairs = [dict(chains=['first', 'second'])]
+                bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, {}, [])
+                if expected:
+                    bond, = bonds
+                    self.assertEqual(bond['evidence'], 'predicted')
+                    self.assertEqual(bond['source'], f'{expected} · EU Cys354 / Cys349')
+                    self.assertEqual((bond['left']['chainPosition'], bond['right']['chainPosition']), (2, 1))
+                else:
+                    self.assertEqual(bonds, [])
+                self.assertEqual(resolve_disulfides(sequences, chains, final, {}, [], {}, {}, []), [])
+
+    def test_implicit_fc_hinge_pair_does_not_establish_generic_ch3_pairing(self) -> None:
+        chains, sequences, final, hinges = {}, {}, {}, {}
+        for index, (name, tail) in enumerate((('first', 'SC'), ('second', 'CY'))):
+            hinge, ch2, ch3 = range(index * 3 + 1, index * 3 + 4)
+            sequences[name] = 'CCA' + tail
+            final.update({hinge: 'CC', ch2: 'A', ch3: tail})
+            hinges[hinge] = dict(reference='P01857', residues=[
+                dict(eu=site, chain_position=position, observed='C') for position, site in enumerate((226, 229), start=1)
+            ])
+            eu = dict(reference='P01857', residues=[dict(eu=site, chain_position=position, observed=aa)
+                      for position, (site, aa) in enumerate(zip((349, 354), tail), start=4)])
+            chains[name] = dict(name=name, domains=[
+                dict(id=hinge, type='H', start=1, end=2, confidence='tentative'),
+                dict(id=ch2, type='CH2', start=3, end=3, confidence='high', profile='P01857_CH2'),
+                dict(id=ch3, type='CH3', start=4, end=5, confidence='high', eu=eu),
+            ])
+
+        self.assertEqual(infer_fc_pairs(list(chains.values())), [])
+        bonds = resolve_disulfides(sequences, chains, final, {}, [], {}, hinges, [])
+        self.assertEqual([bond['evidence'] for bond in bonds], ['canonical', 'canonical'])
+
+        chains['first']['domains'][-1]['eu']['pairing_role'] = 'cFAE-F405L'
+        chains['second']['domains'][-1]['eu']['pairing_role'] = 'cFAE-K409R'
+        pairs = infer_fc_pairs(list(chains.values()))
+        self.assertEqual([pair['evidence'] for pair in pairs], ['complementary_cfae_eu_signatures'])
+        bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, hinges, [])
+        generic, = [bond for bond in bonds if bond['evidence'] == 'predicted']
+        self.assertEqual(generic['source'], 'Paired CH3 domains with complementary cysteines · EU Cys354 / Cys349')
+
+    def test_common_light_accepts_an_n_terminal_scfv_and_a_c_terminal_tag(self) -> None:
+        linker = 'GGGGS' * 3
+        extension = f'KLMN{linker}PQRS{linker}'
+        offset = len(extension)
+        chains = read_chains(f'>a\n{extension}ACDEFGHIHHHHHH\n>b\nFGDEFGHI\n>c\nACDE\n>d\nACDE', 'fasta')
+        heavy = [Hit(kind, start, start + 2, 50, 1e-20, kind, 1)
+                 for kind, start in zip(('VH', 'CH1', 'CH2', 'CH3'), range(0, 8, 2))]
+        fused = [Hit('VH', 0, 4, 50, 1e-20, 'VH', 1),
+                 Hit('VL', 4 + len(linker), 8 + len(linker), 50, 1e-20, 'VL', 1),
+                 *(Hit(hit.kind, hit.start + offset, hit.end + offset, 50, 1e-20, hit.profile, 1) for hit in heavy)]
+        light = [Hit('VL', 0, 2, 50, 1e-20, 'VL', 1), Hit('CL', 2, 4, 50, 1e-20, 'CL', 1)]
+        scans = [fused, heavy, light, light]
+        result, = annotate(chains, scans)
+        self.assertEqual([(pair['heavy'], pair['light']) for pair in result['common_light_pair_candidates']],
+                         [(['a'], 'c'), (['b'], 'd')])
+        unknown_tag = read_chains(f'>a\n{extension}ACDEFGHIWWWWWW\n>b\nFGDEFGHI\n>c\nACDE\n>d\nACDE', 'fasta')
+        result, = annotate(unknown_tag, scans)
+        self.assertEqual(result['common_light_pair_candidates'], [])
+
+    def test_numbered_engineered_fv_bonds_follow_the_resolved_topology(self) -> None:
+        vh = Hit('VH', 0, 4, 50, 1e-20, 'VH', 1)
+        vl = Hit('VL', 0, 4, 50, 1e-20, 'VL', 1)
+        linker = 'GGGGS' * 3
+        light_offset = 4 + len(linker)
+        for name, fasta, scans, inserted, sources in (
+            ('Fab', '>h\nACCDEFGH\n>l\nTCCTKLMN', [[vh, Hit('CH1', 4, 8, 50, 1e-20, 'CH1', 1)],
+                                                    [vl, Hit('CL', 4, 8, 50, 1e-20, 'CL', 1)]], False, 2),
+            ('Fv', '>h\nACCD\n>l\nTCCT', [[vh], [vl]], False, 2),
+            ('scFv', f'>single\nACCD{linker}TCCT', [[vh, Hit('VL', light_offset, light_offset + 4,
+                                                            50, 1e-20, 'VL', 1)]], True, 1),
+            ('competing Fv', '>h\nACCD\n>l\nTCCT\n>other\nTCCT', [[vh], [vl], [vl]], False, 0),
+        ):
+            with self.subTest(name=name):
+                def number(queries: list[tuple[str, str]], inserted: bool = inserted) -> list[dict]:
+                    return [dict(variable_numbering=[dict(scheme='Kabat', residues=[
+                        dict(position=position, domain_position=offset, observed=sequence[offset - 1],
+                             insertion='A' if inserted and position == 43 else '')
+                        for offset, position in enumerate((44, 105) if kind == 'VH' else (100, 43), start=2)
+                    ])]) for kind, sequence in queries]
+
+                scanner = SimpleNamespace(scan=lambda _, scans=scans: scans, eu_references={})
+                with patch(f'{__package__}.recognize.number_variable_domains', side_effect=number):
+                    result, = annotate_chains(read_chains(fasta, 'fasta'), scanner)
+                bonds = result.get('structure_annotations', {}).get('disulfides', [])
+                self.assertEqual(len(bonds), sources)
+                topology = 'intrachain' if name == 'scFv' else 'interchain'
+                for bond, sites in zip(bonds, ('VH44C / VL100C', 'VH105C / VL43C')):
+                    self.assertEqual(bond['evidence'], 'predicted')
+                    self.assertEqual(bond['source'], f'Paired {topology} Fv · Kabat {sites}')
+                    self.assertEqual(bond['left']['chain'] == bond['right']['chain'], name == 'scFv')
+                if sources:
+                    self.assertEqual(result['abml'].splitlines()[0].count(f'{{{sources}}}'), 2)
+
+    def test_common_light_rejects_unresolved_internal_sequence(self) -> None:
         chains = read_chains('>a\nACDEESKYGPPCPPCPAFGHIKL\n>b\nFGDEWWWWWWWWWWWWWFGHIKL\n>c\nACDE', 'fasta')
         heavy = [Hit('VH', 0, 2, 50, 1e-20, 'VH', 1), Hit('CH1', 2, 4, 50, 1e-20, 'CH1', 1),
                  Hit('CH2', 17, 20, 50, 1e-20, 'CH2', 1), Hit('CH3', 20, 23, 50, 1e-20, 'CH3', 1)]
@@ -507,16 +863,16 @@ class SequenceAnnotationTests(unittest.TestCase):
         result, = annotate(chains, [heavy, heavy, light])
         self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'CH1', 'H', 'CH2', 'CH3'])
         self.assertEqual([d['type'] for d in result['chains'][1]['domains']], ['VH', 'CH1', 'X', 'CH2', 'CH3'])
-        self.assertEqual(result['fab_pair_candidates'][0]['heavy'], 'a')
-        self.assertEqual(result['abml'].splitlines()[0],
-                         'VH.a(1:11)-CH1(2:12)-H(3)[LENGTH:13]-CH2(4)-CH3(5)|VH.b(6:11)-CH1(7:12)-X(8)[LENGTH:13]-CH2(9)-CH3(10)|VL(11:1,6)-CL(12:2,7)')
+        self.assertEqual(result['common_light_pair_candidates'], [])
+        self.assertEqual(result['fab_pair_candidates'], [])
+        self.assertTrue(any('competing VH–CH1 and VL–CL modules' in note for note in result['pending']))
 
-    def test_scfv_linker_lengths_distinguish_bite_and_diabody_from_ambiguous_pairs(self) -> None:
+    def test_scfv_linker_lengths_distinguish_tandem_and_diabody_topologies(self) -> None:
         variable = ('ACDE', 'FGHI', 'KLMN', 'PQRS')
         for linkers, expected in (
             (('GGGGS',), {}),
             (('GGGS' * 3, 'GGGGS', 'GGGGS' * 3), {1: [3], 3: [1], 5: [7], 7: [5]}),
-            (('GGGGS' * 3,) * 3, {}),
+            (('GGGGS' * 3,) * 3, {1: [3], 3: [1], 5: [7], 7: [5]}),
             (('EAAAK' * 3,), {1: [3], 3: [1]}),
             (('ASTKGPSVFPLAP',), {1: [3], 3: [1]}),
         ):
@@ -575,7 +931,13 @@ class SequenceAnnotationTests(unittest.TestCase):
             (igg4, 'CH1', 'CH2', 'H'),
             ('ESKYGPPCPPCPA', 'CH1', 'CH2', 'H'),
             ('AAAAAAA' + igg4[7:], 'CH1', 'CH2', 'X'),
-            (igg4.replace('CP', 'AP'), 'CH1', 'CH2', 'X'),
+            (igg4.replace('CP', 'VP'), 'CH1', 'CH2', 'X'),
+            ('EPKSCDKTHTSPPSPA', 'CH1', 'CH2', 'H'),
+            ('EPKSCDKTHTSPPCPA', 'CH1', 'CH2', 'H'),
+            ('EPKSCDKTHTCPPSPA', 'CH1', 'CH2', 'H'),
+            ('EPKSCDKTHTAPPAPA', 'CH1', 'CH2', 'H'),
+            ('DKTHTSPPSPA', 'CH1', 'CH2', 'H'),
+            ('EPKSSDKTHTSPPSPA', 'CH1', 'CH2', 'X'),
             (igg4, 'VH', 'CH2', 'H'),
             (igg1, 'VL', 'CH2', 'H'),
             ('PPCPSCPA', 'CL', 'CH2', 'H'),
@@ -731,8 +1093,12 @@ class SequenceAnnotationTests(unittest.TestCase):
             ('GK', False, [445, 446, 447], []),
             ('G', False, [443, 444, 445, 446], ['K447del']),
             ('GR', False, [445, 446, 447], ['K447R']),
+            ('', True, [443, 444, 445], ['G446del', 'K447del']),
             ('GK', True, [445, 446, 447], []),
             ('G', True, [443, 444, 445, 446], ['K447del']),
+            ('GGGGS', True, [443, 444, 445], ['G446del', 'K447del']),
+            ('GGGGS' * 3, True, [443, 444, 445], ['G446del', 'K447del']),
+            ('G' + 'GGGGS' * 3, True, [443, 444, 445, 446], ['K447del']),
             ('G' + 'GGGGSGGGGSG', True, [443, 444, 445, 446], ['K447del']),
             ('GK' + 'GGGGSGGGGSG', True, [445, 446, 447], []),
             ('GKHHHH', False, [443, 444, 445], []),
@@ -753,11 +1119,48 @@ class SequenceAnnotationTests(unittest.TestCase):
                 if 'GGGGS' in suffix:
                     linker = result['chains'][0]['domains'][1]
                     self.assertEqual(linker['type'], 'L')
-                    self.assertEqual(sequence[linker['start'] - 1:linker['end']], 'GGGGSGGGGSG')
+                    expected_linker = suffix if 'G446del' in changes else suffix.removeprefix('G').removeprefix('K')
+                    self.assertEqual(sequence[linker['start'] - 1:linker['end']], expected_linker)
+                if 'G446del' in changes:
+                    successor = result['chains'][0]['domains'][1]
+                    self.assertEqual([dep['domain_id'] for dep in eu['dependencies']], [successor['id']])
                 self.assertEqual([change['name'] for change in eu['deletions'] + eu['substitutions']], changes)
-                deleted = 'K447del' in changes
+                deleted = changes == ['K447del']
                 self.assertEqual('K447del' in eu['presets'], deleted)
                 self.assertEqual('CH3*(1)[MOD:OTHER, NOTE:K447del; @MultiAb:flag]' in result['abml'], deleted)
+
+    def test_ch3_tail_does_not_take_a_g_from_a_linker_before_an_unprofiled_payload(self) -> None:
+        profile = 'P01857_CH3'
+        reference = ('QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        hit = Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+        linker = 'GGGGS' * 3
+        payload = 'ACDEFGHIKLMNPQRSTVWY' * 5
+        for tail, deletions in (('', ['G446del', 'K447del']), ('G', ['K447del']), ('GK', [])):
+            with self.subTest(tail=tail):
+                sequence = reference + tail + linker + payload
+                result, = annotate(read_chains(f'>Fc-fusion\n{sequence}', 'fasta'), [[hit]], {profile: reference})
+                self.assertEqual([(d['type'], d['end']) for d in result['chains'][0]['domains']],
+                                 [('CH3', len(reference + tail)), ('L', len(reference + tail + linker)), ('X', len(sequence))])
+                self.assertIn(f'ASEQ(2)={linker};', result['abml'])
+                eu = result['domain_annotations'][0]['eu']
+                self.assertEqual([change['name'] for change in eu['deletions']], deletions)
+
+    def test_igg2_and_igg3_ch3_terminal_review_requires_unnumbered_residues(self) -> None:
+        reference = ('QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+                     'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        for accession, subclass in (('P01859', 'IgG2'), ('P01860', 'IgG3')):
+            profile = f'{accession}_CH3'
+            hit = Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
+            for suffix, kinds, unnumbered in (('', ['CH3'], 0), ('GK', ['CH3'], 2), ('HHHH', ['CH3', 'X'], 0)):
+                with self.subTest(subclass=subclass, suffix=suffix):
+                    result, = annotate(read_chains(f'>heavy\n{reference + suffix}', 'fasta'), [[hit]], {profile: reference})
+                    self.assertEqual([domain['type'] for domain in result['chains'][0]['domains']], kinds)
+                    eu = result['domain_annotations'][0]['eu']
+                    self.assertEqual(eu['unnumbered'], unnumbered)
+                    self.assertEqual(eu['deletions'], [])
+                    message = f'{subclass} CH3 C-terminal tail has unnumbered residues'
+                    self.assertEqual(any(message in note for note in result['pending']), bool(suffix))
 
     def test_ch3_tail_without_numbered_eu_445_does_not_report_deletion(self) -> None:
         profile = 'P01857_CH3'
