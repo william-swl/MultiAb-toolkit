@@ -45,7 +45,9 @@ const entries: readonly FcMutationEntry[] = [
   { id: 'KiH disulfide', name: 'KiH disulfide', domain: 'CH3', presets: ['KIH-S354C', 'KIH-Y349C'] },
   symmetric('YTE', 'CH2'), symmetric('LS', 'CH3'),
   ...['LALA', 'LALAPG', 'P329G', 'FALA', 'N297A', 'N297Q', 'N297G'].map(id => symmetric(id, 'CH2')),
-  symmetric('L235E', 'CH2', 'L235E (IgG4-PE)'),
+  symmetric('L235E', 'CH2'),
+  { id: 'IgG4-PE', name: 'IgG4-PE', domain: 'CH2', domainLabel: 'H + CH2', presets: ['L235E'], supportedSubclasses: ['IgG4'],
+    parts: [{ domain: 'CH2', preset: 'L235E' }, { domain: 'H', preset: 'S228P' }] },
   { id: 'KiH', name: 'KiH', domain: 'CH3', presets: ['KIH-knob', 'KIH-hole'] },
   { id: 'cFAE', name: 'cFAE (DuoBody)', domain: 'CH3', presets: ['cFAE-F405L', 'cFAE-K409R', IGG4_CFAE_PRESET, 'cFAE-R409K'] },
   { id: 'Charge pair (DD–KK)', name: 'Charge pair (DD–KK)', domain: 'CH3', presets: ['DDKK-pos', 'DDKK-neg'] },
@@ -618,6 +620,7 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
     };
     const localExtra = extra(target).map(extraState).filter(Boolean);
     const partnerExtra = extra(other).map(extraState).filter(Boolean);
+    if (entry.id === 'IgG4-PE' && !(local && localExtra.length === 1 || partner && partnerExtra.length === 1)) return [];
     if (!local && !partner && !localExtra.length && !partnerExtra.length) return [];
     const localState = local ? state(target, local) : undefined;
     const partnerState = other && partner ? state(other, partner) : undefined;

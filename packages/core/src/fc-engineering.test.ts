@@ -205,7 +205,7 @@ test('keeps Fc groups, site coloring, and subclass restrictions in sync', () => 
     for (const preset of entry.presets) if (preset) expect(fcPresetCategory(preset)).toBe(group.id);
     for (const subclass of HUMAN_SUBCLASSES) {
       const m = typed(`${entry.domain}(1)-${entry.domain === 'CH3' ? 'CH2' : 'CH3'}(2)`, subclass, [0]);
-      const terminal = entry.domain === 'CH3' ? typed('CH3(1)', subclass, [0]) : m;
+      const terminal = entry.id === 'IgG4-PE' ? typed(pair, subclass) : entry.domain === 'CH3' ? typed('CH3(1)', subclass, [0]) : m;
       const result = planFcMutationAction(terminal, entry.id);
       const supported = entry.supportedSubclasses?.includes(subclass) ?? true;
       if (entry.id === 'cFAE' && subclass === 'IgG4') expect(result.reason).toMatch(/unique IgG4 Fc partner/);
@@ -266,7 +266,17 @@ test('managed AbML presets replace every direct rival but keep nonconflicting no
   expect(hasAbmlPreset(rf, preset('RF'))).toBe(true);
 });
 
-test('IgG4-PE coexists with S228P and P329G, but replaces FALA', () => {
+test('toggles both PE sites together and preserves the standalone L235E action', () => {
+  const original = typed(pair, 'IgG4');
+  const applied = toggle(original, 'IgG4-PE', 'none');
+  for (const chain of [0, 1]) {
+    expect(active(applied, chain, 0, 'S228P')?.local).toBe('S228P');
+    expect(active(applied, chain, 1, 'L235E')?.local).toBe('L235E');
+  }
+  expect(serializeAbml(toggle(applied, 'IgG4-PE', 'all'))).toBe(serializeAbml(original));
+});
+
+test('L235E coexists with S228P and P329G, but replaces FALA', () => {
   const original = toggle(toggle(typed(pair, 'IgG4'), 'S228P'), 'P329G');
   const fala = toggle(original, 'FALA');
   const pe = toggle(fala, 'L235E');

@@ -259,7 +259,7 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
   return reviews;
 }
 
-function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[]): EngineeringReview[] {
+function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[], hinges: readonly LocatedSegment[]): EngineeringReview[] {
   const silenced = ch2.flatMap(({ segment, chain }) => {
     const igg4 = isIgG4(segment);
     const lowerHinge = matches(segment, { 234: 'A', 235: 'A' });
@@ -269,12 +269,14 @@ function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegm
     const tm = !igg4 && matches(segment, { 234: 'F', 235: 'E', 331: 'S' });
     const pva = matches(segment, { 233: 'P', 234: 'V', 235: 'A' }) && euResidue(segment, 236) === undefined
       && segment.eu?.evidence?.deletions.some(site => site.eu === 236 && site.reference === 'G');
+    const peHinge = hinges.some(site => site.chain === chain && site.segment.domainIndex + 1 === segment.domainIndex
+      && isIgG4(site.segment) && euResidue(site.segment, 228) === 'P');
     const signatures = [
       ...(lowerHinge ? [igg4 ? 'FALA' : lalaga ? 'LALAGA' : lalapg ? 'LALAPG' : 'LALA'] : []),
       ...(p329g && !lalapg ? ['P329G'] : []),
       ...(tm ? ['TM (L234F/L235E/P331S)'] : []),
       ...(pva ? ['PVA-ΔG236'] : []),
-      ...(igg4 && matches(segment, { 235: 'E' }) ? ['L235E (IgG4-PE)'] : []),
+      ...(igg4 && matches(segment, { 235: 'E' }) ? [peHinge ? 'IgG4-PE (S228P/L235E)' : 'L235E'] : []),
       ...(matches(segment, { 265: 'A' }) ? ['D265A'] : []),
       ...(matches(segment, { 236: 'R', 328: 'R' }) ? ['G236R/L328R'] : []),
       ...(matches(segment, { 297: 'ADGHQS' }) ? [`N297${euResidue(segment, 297)}`] : []),
@@ -392,6 +394,6 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
   }
   return [...proteinAReview(ch3, byKind('VH'), byKind('VHH'), ihh), ...byKind('VL').map(proteinLReview),
     ...kiHReview(scopes, ch3, bonds), ...hingeReview(byKind('H'), ch3, units), ...fcRnReview(fc, ihh, enhancedAdcc),
-    ...(enhancedAdcc ? effectorReview(ch2, fc) : []), ...hybrids, ...crossMabReview(molecule, annotations, scopes),
+    ...(enhancedAdcc ? effectorReview(ch2, fc, byKind('H')) : []), ...hybrids, ...crossMabReview(molecule, annotations, scopes),
     ...reviewDsFv(chains), ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex)))];
 }

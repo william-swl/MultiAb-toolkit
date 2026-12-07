@@ -424,9 +424,18 @@ test('requires explicit EU G236 deletion evidence for PVA-ΔG236', async () => {
   expect(await reviews(source, 'EFFECTOR-CONFLICT')).toEqual([]);
 });
 
+test('names PE only with P228 and E235 on the same IgG4 chain', async () => {
+  const ch2 = editEu(HEAVY_REFERENCES.IgG4.CH2.sequence, 232, { 235: 'E' });
+  const source = `H(1)${igg4}-CH2(2)${igg4}[MOD:ENHANCEADCC]\nASEQ(1)=ESKYGPPCPPCPA;ASEQ(2)=${ch2};`;
+  expect((await reviews(source, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('IgG4-PE');
+  for (const other of [source.replace('PPCPA;', 'PSCPA;'), source.replace('-CH2', '|CH2')]) {
+    expect((await reviews(other, 'EFFECTOR-CONFLICT'))[0]?.message).not.toContain('IgG4-PE');
+  }
+});
+
 test.each([
   ['IgG4', igg4, { 234: 'A', 235: 'A', 329: 'G' }, 'FALA/P329G'],
-  ['IgG4', igg4, { 235: 'E' }, 'L235E (IgG4-PE)'],
+  ['IgG4', igg4, { 235: 'E' }, 'L235E'],
   ['IgG1', igg1, { 234: 'A', 235: 'A', 329: 'G' }, 'LALAPG'],
 ] as const)('names the %s effector signature without hiding independent edits', async (subclass, note, mutations, signature) => {
   const sequence = editEu(HEAVY_REFERENCES[subclass].CH2.sequence, 232, mutations);

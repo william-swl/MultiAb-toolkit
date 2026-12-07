@@ -982,36 +982,44 @@ def _fc_pair_signature(eu: dict) -> str | None:
     return role or ('IgG4-WT-405-409' if igg4_cfae_sites(eu) == ('F', 'R') else None)
 
 
-def infer_fc_pairs(chains: list[dict]) -> list[dict]:
+def _adjacent_fc_signature(chain: dict, pending: list[str]) -> tuple[str, str] | None:
+    domains = chain['domains']
+    fc = [region for region in domains if region['type'] in {'CH2', 'CH3'}]
+    if [d['type'] for d in fc] != ['CH2', 'CH3'] or any(d['confidence'] != 'high' for d in fc):
+        return None
+    ch2, ch3 = fc
+    eu = ch3.get('eu', {})
+    role = _fc_pair_signature(eu)
+    if not role:
+        return None
+    if domains.index(ch3) != domains.index(ch2) + 1 or ch2.get('end', 0) + 1 != ch3.get('start', 1):
+        pending.append(f'{chain["name"]}: CH3 signature {role}; CH2 and CH3 are separated. '
+                       'Review the intervening segment before assigning Fc pairing or disulfides.')
+        return None
+    return role, eu.get('reference', '')
+
+
+def infer_fc_pairs(chains: list[dict], pending: list[str] | None = None) -> list[dict]:
+    notes = [] if pending is None else pending
     signatures: dict[str, list[str]] = {}
-    references: dict[str, str] = {}
     for chain in chains:
-        domains = [region for region in chain['domains'] if region['type'] != 'X']
-        fc = [region for region in domains if region['type'] in {'CH2', 'CH3'}]
-        if (len(fc) != 2 or domains[domains.index(fc[0]) + 1] is not fc[1]
-                or [region['type'] for region in fc] != ['CH2', 'CH3']
-                or any(region['confidence'] != 'high' for region in fc)):
-            continue
-        eu = fc[-1].get('eu', {})
-        references[chain['name']] = eu.get('reference', '')
-        if role := _fc_pair_signature(eu):
+        if signature := _adjacent_fc_signature(chain, notes):
+            role, reference = signature
+            if role in {'cFAE-F405L', 'cFAE-K409R'} and reference not in {'P01857', 'Y14737'}:
+                continue
             signatures.setdefault(role, []).append(chain['name'])
-    knobs = signatures.get('KIH-knob', [])
-    holes = signatures.get('KIH-hole', [])
-    if len(knobs) == len(holes) == 1:
-        return [dict(knob=knobs[0], hole=holes[0], confidence='tentative', evidence='complementary_kih_eu_signatures')]
     pairs = []
-    left = signatures.get('cFAE-F405L', [])
-    right = signatures.get('cFAE-K409R', [])
-    if len(left) == len(right) == 1 and all(references[name] in {'P01857', 'Y14737'} for name in (left[0], right[0])):
-        pairs.append(dict(chains=[left[0], right[0]], confidence='tentative', evidence='complementary_cfae_eu_signatures'))
     for first, second, design in (
+        ('KIH-knob', 'KIH-hole', 'kih'), ('cFAE-F405L', 'cFAE-K409R', 'cfae'),
         ('cFAE-F405L-R409K', 'IgG4-WT-405-409', 'cfae'),
         ('DDKK-pos', 'DDKK-neg', 'ddkk'), ('ARTIG-pos', 'ARTIG-neg', 'artig'),
     ):
         left, right = signatures.get(first, []), signatures.get(second, [])
         if len(left) == len(right) == 1:
-            pairs.append(dict(chains=[left[0], right[0]], confidence='tentative', evidence=f'complementary_{design}_eu_signatures'))
+            partners = dict(knob=left[0], hole=right[0]) if design == 'kih' else dict(chains=[left[0], right[0]])
+            pairs.append(dict(**partners, confidence='tentative', evidence=f'complementary_{design}_eu_signatures'))
+        elif left and right:
+            notes.append(f'Competing {design} Fc partners ({", ".join(left)} / {", ".join(right)}) require review.')
     return pairs
 
 
@@ -1562,7 +1570,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         pairs = infer_fab_pairs(annotated, arms, common_light_pairs, records, pending, swapped)
         for pair in pairs:
             pending.append(f'Tentative Fab pairing: {pair["heavy"]} / {pair["light"]}.')
-        fc_pairs = infer_fc_pairs(annotated)
+        fc_pairs = infer_fc_pairs(annotated, pending)
         _record_fc_pairs(fc_pairs, regions, pending)
         for pair in common_light_pairs:
             heavy_names = ', '.join(pair['heavy'])

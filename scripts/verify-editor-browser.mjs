@@ -1104,7 +1104,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.match(await entryText('LALA'), /IgG1 \/ IgG1 REM only/);
     assert.match(await entryText('LALAPG'), /IgG1 \/ IgG1 REM only/);
     assert.match(await entryText('FALA'), /IgG4 only/);
-    assert.match(await entryText('L235E (IgG4-PE)'), /IgG4 only/);
+    assert.match(await entryText('L235E'), /IgG4 only/);
     if (subclass === 'IgG1') {
       assert.doesNotMatch(await entryText('S228P'), /current subclass is IgG1/);
       await assertDisabledPresetHint('S228P', undefined, 'IgG4 only · current subclass is IgG1');

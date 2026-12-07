@@ -680,6 +680,16 @@ class SequenceAnnotationTests(unittest.TestCase):
             dict(chains=['left', 'right'], confidence='tentative', evidence='complementary_cfae_eu_signatures'),
         ])
         self.assertEqual(infer_fc_pairs([left, right, fc('extra', 'cFAE-K409R')]), [])
+        combined = [knob, hole, left, right]
+        expected = infer_fc_pairs([knob, hole]) + infer_fc_pairs([left, right])
+        self.assertEqual(infer_fc_pairs(combined), expected)
+        self.assertEqual(infer_fc_pairs(combined[::-1]), expected)
+        pending = []
+        self.assertEqual(infer_fc_pairs([*combined, fc('extra', 'KIH-hole')], pending), expected[1:])
+        self.assertIn('Competing kih', pending[0])
+        knob['domains'].insert(1, dict(type='X', start=101, end=300))
+        self.assertEqual(infer_fc_pairs(combined, pending), expected[1:])
+        self.assertIn('CH3 signature KIH-knob', pending[-1])
         legacy_left = fc('left', 'cFAE-F405L', reference='P01861')
         legacy_right = fc('right', 'cFAE-R409K', reference='P01861')
         self.assertEqual(infer_fc_pairs([legacy_left, legacy_right]), [])

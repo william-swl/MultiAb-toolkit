@@ -19,7 +19,7 @@ export const ABML_PRESETS: readonly AbmlPreset[] = [
   { id: 'LALAPG', name: 'LALAPG', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'P329G', name: 'P329G', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'FALA', name: 'FALA', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
-  { id: 'L235E', name: 'L235E (IgG4-PE)', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
+  { id: 'L235E', name: 'L235E', domain: 'CH2', flag: '*', term: 'NOFCGR', scope: 'fc' },
   { id: 'cFAE-F405L', name: 'cFAE F405L', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
   { id: 'cFAE-K409R', name: 'cFAE K409R', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
   { id: 'cFAE-R409K', name: 'cFAE R409K', domain: 'CH3', flag: '*', term: 'OTHER', scope: 'selected' },
