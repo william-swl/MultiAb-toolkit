@@ -72,7 +72,7 @@ feature = "抗体工程提示"
 run = "npm test -- packages/core/src/engineering-review.test.ts"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["packages/core/src/**", "apps/web/src/chain-sequence-panel.tsx", "scripts/verify-chain-downloads.mjs", "scripts/verify-batch-browser.mjs", "docs/feature-map.md", "docs/antibody-engineering-qa.md", "docs/igg1-igg4-engineering-plan.md"]
+files = ["packages/core/src/**", "apps/web/src/chain-sequence-panel.tsx", "scripts/verify-chain-downloads.mjs", "scripts/verify-batch-browser.mjs", "docs/feature-map.md", "docs/antibody-engineering-qa.md"]
 verify = true
 
 [[command]]
