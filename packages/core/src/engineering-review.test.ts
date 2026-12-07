@@ -232,12 +232,12 @@ test('labels Fc N297 where EU coordinates are resolved and skips inferred sequen
   expect(await reviews(nat, 'N-SEQUON')).toEqual([]);
   expect(await reviews(source.replace('NST', 'NPT'), 'FC-N297-GLYCAN')).toEqual([]);
   const plusThreeProline = source.replace('NSTY', 'NATP');
-  expect(await reviews(plusThreeProline, 'FC-N297-GLYCAN')).toEqual([]);
+  expect((await reviews(plusThreeProline, 'FC-N297-GLYCAN'))[0]?.message).toContain('following Pro');
   expect(await reviews(plusThreeProline, 'N-SEQUON')).toEqual([]);
   expect((await reviews(source, 'ASN-MOTIF')).map(note => note.message).join()).not.toContain('NS 66-67');
   expect((await reviews(`CH2(1)${igg1}`, 'N-SEQUON'))).toEqual([]);
-  expect((await reviews('X-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))).toEqual([]);
-  expect((await reviews('X[LENGTH:9007199254740991]-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))).toEqual([]);
+  expect((await reviews('X-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))[0]?.message).toContain('X(2) residues 1-3');
+  expect((await reviews('X[LENGTH:9007199254740991]-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))[0]?.message).toContain('X(2) residues 1-3');
 });
 
 const dsFvNote = '[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]';
@@ -303,9 +303,9 @@ test('keeps sequence review informational through Batch results, CSV and HTML', 
 const editEu = (seq: string, first: number, edits: Readonly<Record<number, string>>): string =>
   [...seq].map((residue, index) => edits[first + index] ?? residue).join('');
 
-test('excludes proline at +3 and scans motifs across supplied/reference junctions', () => {
+test('qualifies proline at +3 and scans motifs across supplied/reference junctions', () => {
   const model = parseAbml(`X(1)|X(2)-X(3)|X(4)-CH2(5)${igg1}|X(6)\nASEQ(1)=NGTP;ASEQ(2)=NGT;ASEQ(3)=P;ASEQ(4)=NG;ASEQ(6)=NGT;`).molecule;
-  expect(reviewAntibodyEngineering(model).filter(note => note.code === 'N-SEQUON').map(note => note.chains)).toEqual([[4]]);
+  expect(reviewAntibodyEngineering(model).filter(note => note.code === 'N-SEQUON').map(note => note.chains)).toEqual([[1], [2], [4]]);
   const template = parseAbml('X(1)-VL[NOTE:@MultiAb:lightType=lambda]\nASEQ(1)=NA;').molecule;
   expect(reviewAntibodyEngineering(template).find(note => note.code === 'N-SEQUON')?.message).toContain('NAS 1-3 (junction)');
 });

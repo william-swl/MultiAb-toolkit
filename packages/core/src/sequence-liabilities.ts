@@ -26,7 +26,7 @@ const constantPairs: Partial<Record<string, readonly [number, number]>> = {
 };
 const constantKinds = new Set(['CH1', 'CH2', 'CH3', 'CH4', 'CL', 'H']);
 type MotifCode = keyof typeof motifRules;
-type Residue = { aa: string; position: number; segment: ChainSequenceSegment; region: string; reference: string | undefined };
+type Residue = { aa: string; position: number; relative: boolean; segment: ChainSequenceSegment; region: string; reference: string | undefined };
 
 function isFvJunction(left?: ChainSequenceSegment, right?: ChainSequenceSegment): boolean {
   return left?.domain.split === undefined && right?.domain.split === undefined &&
@@ -62,7 +62,11 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
     if (hits.examples.length < 20) hits.examples.push(example);
   }
   function location(first: Residue, last: Residue): string {
-    return `${first.position}-${last.position} (${first.segment === last.segment ? first.segment.domain.type : 'junction'})${first.region}`;
+    if (first.relative && first.segment !== last.segment) {
+      return `segment ${first.segment.domainIndex + 1} residue ${first.position} to segment ${last.segment.domainIndex + 1} residue ${last.position} (junction)${first.region}`;
+    }
+    const prefix = first.relative ? `${first.segment.domain.type}(${first.segment.domain.id ?? `segment ${first.segment.domainIndex + 1}`}) residues ` : '';
+    return `${prefix}${first.position}-${last.position} (${first.segment === last.segment ? first.segment.domain.type : 'junction'})${first.region}`;
   }
 
   const window: Residue[] = [];
@@ -70,9 +74,9 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
     const [first, second, third, fourth] = window;
     if (!first || !second) return;
     const pair = first.aa + second.aa;
-    const sequon = first.aa === 'N' && second.aa !== 'P' && third !== undefined && /^[ST]$/.test(third.aa) && fourth?.aa !== 'P';
+    const sequon = first.aa === 'N' && second.aa !== 'P' && third !== undefined && /^[ST]$/.test(third.aa);
     const fcN297 = sequon && first.segment === third.segment && first.segment.domain.type === 'CH2'
-      && first.segment.eu?.residues.some(site => site.eu === 297 && site.chainPosition === first.position);
+      && first.segment.eu?.residues.some(site => site.eu === 297 && (first.relative ? site.domainPosition : site.chainPosition) === first.position);
     const suppliedPair = first.segment.origin === 'aseq' || second.segment.origin === 'aseq';
     const conservedConstant = first.segment === second.segment && constantKinds.has(first.segment.domain.type)
       && first.reference === first.aa && second.reference === second.aa;
@@ -86,7 +90,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
     }
     if (suppliedPair && pair === 'DP') record('ASP-PRO', `${pair} ${location(first, second)}`);
     if (sequon) {
-      const example = `${pair}${third.aa} ${location(first, third)}`;
+      const example = `${pair}${third.aa} ${location(first, third)}${fourth?.aa === 'P' ? ' (following Pro reduces glycosylation likelihood)' : ''}`;
       if (fcN297) record('FC-N297-GLYCAN', `${example} / Fc EU N297`);
       else if (suppliedPair || third.segment.origin === 'aseq') record('N-SEQUON', example);
     }
@@ -133,7 +137,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
     if (!sequence || origin === 'unknown') {
       if (length !== 0) flushMotifs();
     } else {
-      if (start === null) flushMotifs();
+
       const maps = segment.variableNumbering?.maps;
       const imgt = maps?.find(map => map.scheme === 'IMGT');
       const variable = imgt ?? maps?.find(map => map.scheme === 'Kabat');
@@ -196,13 +200,12 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
           const detail = isolated.has(local) ? ' (isolated canonical Cys)' : interchain ? ' (unresolved interchain Cys)' : '';
           record('EXTRA-CYS', `${cysLocation(local)} (${label})${region}${detail}`);
         }
-        if (start === null) continue;
-        const position = start + local;
+        const position = (start ?? 0) + local;
         if (/^[MW]$/.test(aa) && (region === ' [CDR]' || aa === 'M' &&
           (domain.type === 'CH2' && c?.eu === 252 || domain.type === 'CH3' && c?.eu === 428))) {
-          record('OXIDATION', `${aa}${position} (${label})${region}`);
+          record('OXIDATION', `${aa}${cysLocation(local)} (${label})${region}`);
         }
-        window.push({ aa, position, segment, region, reference: c?.reference });
+        window.push({ aa, position, relative: start === null, segment, region, reference: c?.reference });
         if (window.length === 4) {
           scanMotifs();
           window.shift();
