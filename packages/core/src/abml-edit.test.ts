@@ -94,29 +94,47 @@ test('copying an Fc chain preserves internal split IDs and pairs free Fc positio
   expect(validateAbml(copied)).toEqual([]);
   expect(copied.chains[1]?.domains.map(({ id }) => id)).toEqual([6, 7, 6, 8, 9, 10]);
   expect(copied.sequences.map(({ id }) => id)).toEqual([1, 6]);
-  expect(copied.chains[1]?.domains[3]).toMatchObject({ disulfides: [2], partners: [3] });
+  expect(copied.chains[1]?.domains[3]).toMatchObject({ disulfides: [], partners: [3] });
 });
 
 test('copies a heavy chain with a Fab hinge bond and adds only an H–H and CH3–CH3 pair', () => {
   const { molecule } = parseAbml('VH(1:6)-CH1(2:7)-H(3:7){1}-CH2(4)-CH3(5)|VL(6:1)-CL(7:2,3){0,1}');
   const copy = copyAbmlChain(molecule, 0);
-  expect(copy.chains[0]?.domains[2]).toMatchObject({ partners: [7, 10], disulfides: [1, 2] });
+  expect(copy.chains[0]?.domains[2]).toMatchObject({ partners: [7, 10], disulfides: [1, 0] });
   expect(copy.chains[2]?.domains.slice(2)).toMatchObject([
-    { partners: [3], disulfides: [2] }, { partners: [] }, { partners: [5] },
+    { partners: [3], disulfides: [] }, { partners: [] }, { partners: [5] },
   ]);
   expect(copyAbmlChain(copy, 0).chains[3]?.domains[2]?.partners).toEqual([]);
 });
 
-test.each([['SPPA', []], ['SPPC', [1]]] as const)('uses the supplied hinge Cys count in %s', (sequence, disulfides) => {
-  const { molecule } = parseAbml(`H(1)-CH2(2)-CH3(3)\nASEQ(1)=${sequence};`);
-  expect(copyAbmlChain(molecule, 0).chains[1]?.domains[0]).toMatchObject({ partners: [1], disulfides });
-});
+test.each(['SPPA', 'SPPC', 'EPKSCDKTHTCPPCPA', 'EPKSCDKTHTSPPSPA', 'ERKCCVECPPCP', 'ESKYGPPCPSCPA'])(
+  'copying a chain does not infer hinge disulfides from sequence %s', sequence => {
+    const { molecule } = parseAbml(`H(1)-CH2(2)-CH3(3)\nASEQ(1)=${sequence};`);
+    const before = serializeAbml(molecule);
+    const copied = copyAbmlChain(molecule, 0);
+    expect(copied.chains[0]?.domains[0]).toMatchObject({ partners: [4], disulfides: [] });
+    expect(copied.chains[1]?.domains[0]).toMatchObject({ partners: [1], disulfides: [] });
+    expect(summarizeAbml(copied).disulfideCount).toBe(0);
+    expect(copied.sequences.map(record => record.value)).toEqual([sequence, sequence]);
+    expect(serializeAbml(molecule)).toBe(before);
+  },
+);
 
-test('reserves the supplied Cys already declared for the original Fab bond', () => {
+test('copy preserves the original Fab bond without declaring a new hinge disulfide', () => {
   const { molecule } = parseAbml('H(1:2){1}|CL(2:1){1}\nASEQ(1)=CPPC;');
   const copy = copyAbmlChain(molecule, 0);
-  expect(copy.chains[0]?.domains[0]).toMatchObject({ partners: [2, 3], disulfides: [1, 1] });
-  expect(copy.chains[2]?.domains[0]).toMatchObject({ partners: [1], disulfides: [1] });
+  expect(copy.chains[0]?.domains[0]).toMatchObject({ partners: [2, 3], disulfides: [1, 0] });
+  expect(copy.chains[2]?.domains[0]).toMatchObject({ partners: [1], disulfides: [] });
+  expect(summarizeAbml(copy).disulfideCount).toBe(1);
+});
+
+test('copy retains explicit intrachain disulfides with remapped endpoints', () => {
+  const { molecule } = parseAbml('VH(1:3){1}-L(2)-VL(3:1){1}-H(4)-CH2(5)-CH3(6)');
+  const copied = copyAbmlChain(molecule, 0);
+  expect(copied.chains[1]?.domains[0]).toMatchObject({ id: 7, partners: [9], disulfides: [1] });
+  expect(copied.chains[1]?.domains[2]).toMatchObject({ id: 9, partners: [7], disulfides: [1] });
+  expect(summarizeAbml(copied).disulfideCount).toBe(2);
+  expect(validateAbml(copied)).toEqual([]);
 });
 
 test('leaves IgG4 S354C Fc chains unpaired when copied', () => {

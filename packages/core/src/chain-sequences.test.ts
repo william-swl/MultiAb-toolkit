@@ -22,7 +22,7 @@ test.each([
   expect(createHash('sha256').update(chain!.sequence!).digest('hex')).toBe(digest);
 });
 
-test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3WD5_2', [6,3,9]], ['VL[NOTE:@MultiAb:lightType=lambda]', 'WO2025128706A1_4', [6,3,11]]] as const)('masks exactly the three IMGT CDRs of %s', (input, accession, cdrLengths) => {
+test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3WD5_2', [6,3,9]], ['VL[NOTE:@MultiAb:lightType=lambda]', 'WO2025128706A1_3', [6,3,11]]] as const)('masks exactly the three IMGT CDRs of %s', (input, accession, cdrLengths) => {
   const s = chains(input)[0]!.segments[0]!;
   expect(s.accession).toBe(accession);
   expect(s.regions.map(r => r.name)).toEqual(['FR1','CDR1','FR2','CDR2','FR3','CDR3','FR4']);

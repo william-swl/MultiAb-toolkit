@@ -58,6 +58,8 @@ python3 -m unittest apps.sequence_service.test_eu_numbering apps.sequence_servic
 
 在 POSIX 环境安装 `requirements.txt` 中固定的 ANARCI，并让工作进程能通过 `PATH` 找到 HMMER 3.4 的 `hmmscan`。`MULTIAB_HMMSCAN` 只为结构域识别指定程序路径。服务对最终 VH、VL 和 VHH ASEQ 尝试生成 Kabat 和 IMGT，并保留插入码、工具版本和未编号的残基数。
 
+由 IMGT 特征启发式从 VH 升级的 VHH 同时返回域级 `classification`，记录候选类型、`strict` / `contextual` 规则、实际位点和 `tentative` 分类置信度。原始 HMM 域命中置信度在 `profile_confidence` 中保留；`contextual` 候选的域 `confidence` 降为 `tentative`。`pending` 明示分类不能证明骆驼科来源或自主抗原结合，编辑器与批量导入沿用既有复核提示显示。此项不改变域边界、实际序列或编号。
+
 全链响应在 `molecules[].domain_annotations` 返回各域的证据。每份 EU、Kabat 或 IMGT 映射都带有该域的 ASEQ 摘要。残基以一基 `domain_position` 记录。全链 EU 映射可附原始输入的 `chain_position`。依赖其他域的 EU 映射同时记录对应域 ID 和摘要。编号失败在该域的 `unavailable` 中说明，其他域仍可返回证据。
 
 刷新使用同一 `POST /v1/annotate`，请求传 `format: "domain"`、`domain_id`、`domain_type` 和 `aseq`。需要链上下文时，`context.domains` 按物理链顺序提供各域的相同三项字段，含当前域一次。服务在 `domain_annotation` 返回新证据。项目 SVG 保存证据供离线恢复。[编号使用说明](antibody-engineering-qa.md#如何使用工程提示)

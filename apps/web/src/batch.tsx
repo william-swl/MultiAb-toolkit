@@ -19,9 +19,9 @@ const STATUS: Record<BatchResult['status'], { label: string; icon: IconName }> =
 const TABLE_TYPES = '.csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type Filter = 'all' | BatchResult['status'];
 
-interface BatchProps { active: boolean; onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
+interface BatchProps { onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
 
-export function Batch({ active, onMode, theme, onToggleTheme }: BatchProps) {
+export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
   const [table, setTable] = useState<BatchTable>();
@@ -83,11 +83,11 @@ export function Batch({ active, onMode, theme, onToggleTheme }: BatchProps) {
   }, [busy]);
 
   useEffect(() => {
-    if (!active || (!table && !busy && !editing && !rows.length)) return;
+    if (!table && !busy && !editing && !rows.length) return;
     const confirmUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener('beforeunload', confirmUnload);
     return () => window.removeEventListener('beforeunload', confirmUnload);
-  }, [active, table, busy, editing, rows.length]);
+  }, [table, busy, editing, rows.length]);
 
   function run(task: string, request: BatchRequest) {
     const instance = worker.current;

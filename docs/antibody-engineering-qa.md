@@ -15,6 +15,8 @@
 
 **首个缺口已修复：**旧通用模板在切到 IgG1 后仍画 CH1–CL。现在未选亚型时只显示域配对；选定亚型后按臂显示参考 S–S，IgG1 连上铰链、IgG4 连 CH1。参考键与声明键分开计数。显式声明保留；端点和常规参考冲突时提示复核。核心和 Editor 的默认 Auto-pair 只做非共价配对；显式打开核心 API 的旧计数选项仍是域级示意。已有项目文本不做静默迁移。[新模板](../packages/core/src/abml-library.ts#L15) · [参考规则](../packages/core/src/reference-disulfides.ts) · [实际 SVG 坐标测试](../packages/core/src/abml-render.test.ts#L11)
 
+**Copy chain** 保留已有链内声明键和原链的其他连接；新副本与原链之间只建立域级配对，不依据 Cys 数量自动声明 H–H 二硫键，具体连接须另行注释。
+
 ## 四个优先问答
 
 **Q1. 常规人 IgG1 与 IgG4 的 Fab 轻重链二硫键画在哪里？** 采用常见 EU 编号，人 IgG1 重链端为上铰链 Cys220，人 IgG4 重链端为 CH1 的 Cys131。另一端在轻链恒定区靠近 C 端的配对 Cys。图库这三个实例均为 κ 链；保留 λ 链为独立用例，按实际序列定位。域级图应连到相应部位；显示残基编号时同时给出编号体系和物理链坐标。[人 IgG 亚型结构，Vidarsson 等](https://doi.org/10.3389/fimmu.2014.00520) · [图库的具体分子来源](../apps/web/src/gallery.ts#L73)
@@ -57,6 +59,8 @@
 导入时，VHH 的严格判定仍要求 IMGT 42、49、50、52 四个位点中至少三个符合特征。严格证据与紧邻的 CH1 或 CL 冲突且没有已解析的 VL 配对时，序列服务保留 VH 标注并在 `pending` 提示复核。已配对的 VH–VL 沿用原有分类。
 
 独立单域或由已识别的 3–40 aa 接头相连的串联单域，可使用较宽的 IMGT 证据。四个 FR2 位点都须有明确的无插入码残基记录，并满足 Vincke 型的 42 位 F/Y 与 50 位 R/C，或 GLEW-like 型的 118 位 R（无插入码）。这条规则仅适用于无已解析 VL 配对的高置信域，Fc 融合和带未解析片段的链仍沿用 HMM 及严格位点证据。
+
+这些 IMGT 规则给出 **VHH 分类候选**，不能证明骆驼科来源或无需轻链的自主抗原结合。服务在升级域的 `classification` 中记录 `strict` / `contextual` 规则、实际位点、ANARCI 来源和 `tentative` 分类置信度，并在导入复核列表显示说明。原始域命中的高置信度单列为 `profile_confidence`；较宽规则产生的域显示为 `confidence: tentative`，严格规则仍保留原域命中置信度。真实 HMMER / ANARCI 回归包括常规 trastuzumab VH、仅引入 W118R 的同源序列和严格位点阳性的 envafolimab，并逐链核对输出序列完整保留。人源 VH 衍生单域与 VHH 不宜仅凭一个特征位点混同。[VHH 与其他单域的区别，Evers 等](https://pmc.ncbi.nlm.nih.gov/articles/PMC12591594/)
 
 串联 scFv 导入按不重叠的相邻模块记录暂定配对。有竞争配对或反向短接头时会提示复核。单链 Fab 保留的 IgG1 上铰链可参与候选键定位。两条重链各有唯一 Fab 臂、且两条常规轻链序列完全相同时，导入为每个轻链副本保留独立记录，并标注其显示配对可互换。识别到的末端融合域不妨碍共同轻链判定，但未知内部片段不会被当作常规间隔。
 

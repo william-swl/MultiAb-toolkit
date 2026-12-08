@@ -30,7 +30,7 @@ function App() {
   }, [theme]);
   return <>
     <div hidden={view !== 'editor'}><Editor theme={theme} onToggleTheme={onToggleTheme} onMode={onMode} /></div>
-    {hasBatch && <div hidden={view !== 'batch'}><Batch active={view === 'batch'} theme={theme} onToggleTheme={onToggleTheme} onMode={onMode} /></div>}
+    {hasBatch && <div hidden={view !== 'batch'}><Batch theme={theme} onToggleTheme={onToggleTheme} onMode={onMode} /></div>}
   </>;
 }
 

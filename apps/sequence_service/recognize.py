@@ -1667,8 +1667,9 @@ def _numbering_key(record: dict, sequence: str) -> tuple[str, str]:
     return ('VH' if kind == 'VHH' else kind, sequence)
 
 
-def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str, str], dict]) -> set[tuple[str, str, int, int]]:
-    hits = set()
+def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str, str], dict]
+                   ) -> dict[tuple[str, str, int, int], Literal['strict', 'contextual']]:
+    hits = {}
     for molecule in molecules:
         supported = {record['domain_id']: _vhh_hallmark(numbering[_numbering_key(record, sequence)])
                      for record, sequence in trace[molecule['id']]['variable_queries'] if record['domain_type'] == 'VH'}
@@ -1691,9 +1692,35 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                         f'{after["type"]} with no resolved VL partner.')
                     continue
                 alignment = domain.get('junction_adjustment', {})
-                hits.add((molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
-                          alignment.get('alignment_end', domain['end'])))
+                key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
+                       alignment.get('alignment_end', domain['end']))
+                hits[key] = support
     return hits
+
+
+def _publish_vhh_classifications(molecule: dict, promotions: dict[tuple[str, str, int, int], str]) -> None:
+    records = {record['domain_id']: record for record in molecule['domain_annotations']}
+    for chain in molecule['chains']:
+        for domain in chain['domains']:
+            alignment = domain.get('junction_adjustment', {})
+            key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
+                   alignment.get('alignment_end', domain['end']))
+            rule = promotions.get(key)
+            if domain['type'] != 'VHH' or rule is None:
+                continue
+            imgt = next(record for record in records[domain['id']]['variable_numbering'] if record['scheme'] == 'IMGT')
+            sites = [dict(position=site['position'], observed=site['observed']) for site in imgt['residues']
+                     if site['position'] in {42, 49, 50, 52, 118} and not site['insertion']]
+            domain['profile_confidence'] = domain['confidence']
+            domain['classification'] = dict(candidate='VHH', confidence='tentative', rule=rule,
+                                            source='ANARCI', observed_sites=sites)
+            if rule == 'contextual':
+                domain['confidence'] = 'tentative'
+            observed = ', '.join(f'{site["position"]}{site["observed"]}' for site in sites)
+            molecule['pending'].append(
+                f'{chain["name"]}: VHH classification candidate at residues {domain["start"]}–{domain["end"]} '
+                f'({rule} IMGT hallmark heuristic: {observed}). High profile confidence supports variable-domain '
+                'detection; this does not establish camelid origin or autonomous antigen binding.')
 
 
 def _variable_queries(molecules: list[dict], trace: dict) -> list[tuple[dict, str]]:
@@ -1724,4 +1751,5 @@ def annotate_chains(chains: list[Chain], scanner: ProfileScanner) -> list[dict]:
         record.update(numbering[_numbering_key(record, sequence)])
     for molecule in molecules:
         _add_numbered_fv_bonds(molecule, trace[molecule['id']])
+        _publish_vhh_classifications(molecule, hallmark_hits)
     return molecules

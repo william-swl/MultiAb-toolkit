@@ -392,14 +392,9 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
     const paired = otherDomains.some(peer => peer.id !== undefined && (domain.type !== 'H' || peer.type === 'H')
       && (domain.partners.includes(peer.id) || peer.partners.includes(domain.id!)));
     if (paired || domain.type === 'CH3' && domain.partners.length > 0) continue;
-    const explicit = domain.type === 'H' ? molecule.sequences.find(seq => seq.id === domain.id && seq.kind === 'ASEQ') : undefined;
-    let count = domain.type === 'H' ? 2 : 0;
-    if (explicit) {
-      const reserved = [...declaredDisulfidesForDomain(molecule, domain.id).values()].reduce((sum, bonds) => sum + bonds, 0);
-      const cysteines = (explicit.value.match(/C/gi) ?? []).length;
-      count = Math.max(0, Math.min(count, cysteines - reserved));
-    }
-    result = setAbmlPair(result, domain.id, id, count);
+    // Copying can suggest a symmetric association, but Cys count alone does not
+    // establish hinge connectivity. Only existing intrachain bonds are copied.
+    result = setAbmlPair(result, domain.id, id, 0);
   }
   return result;
 }

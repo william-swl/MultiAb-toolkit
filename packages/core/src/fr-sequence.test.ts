@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
-import { setDomainAseq } from './abml-edit.js';
+import { setAbmlPair, setDomainAseq } from './abml-edit.js';
 import { ABML_PRESETS, setAbmlPreset, visibleAbmlComments } from './abml-presets.js';
 import { serializeAbml } from './abml-serializer.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
 import { assembleChains } from './chain-sequences.js';
-import { readStructureAnnotations } from './crossmab.js';
+import { readStructureAnnotations, residueDisulfideDetails } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
 import { bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendVariableNumbering, DomainAnnotation } from './domain-annotations.js';
@@ -109,6 +109,86 @@ function domainEvidence(id: 1 | 2, sequence: string, scheme: BackendVariableNumb
 function supplied(heavy: string, light: string, extra = '') {
   return molecule(`${single}[NOTE:@MultiAb:lightType=lambda]\nASEQ(1)=${heavy};\nASEQ(2)=${light};${extra}`);
 }
+
+test.each([[1, 2, 3, 1], [2, 2, 3, 1], [1, 2, 2, 3], [1, 3, 2, 2]] as const)(
+  'rejects an occupied dsFv endpoint even within the same domain pair (%i:%i to %i:%i)', async (leftId, leftPosition, rightId, rightPosition) => {
+    const original = molecule(`${single}|H(3)\nASEQ(1)=ACC;ASEQ(2)=ACC;ASEQ(3)=C;`);
+    const base = setAbmlPair(original, leftId, rightId, 1);
+    const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'ACC'), domainEvidence(2, 'ACC')]);
+    const endpoint = (domainId: number, position: number) => ({ domainId, position, sequence: domainId === 3 ? 'C' : 'ACC',
+      chain: String(domainId), chainPosition: position });
+    const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+      left: endpoint(leftId, leftPosition), right: endpoint(rightId, rightPosition), evidence: 'annotated', source: 'existing connectivity',
+    }] };
+    expect(residueDisulfideDetails(base, annotations)).toHaveLength(1);
+    const before = serializeAbml(base);
+    expect(applyFrPreset(base, annotations, findFvUnits(base)[0]!, bindings)).toMatchObject({
+      ok: false, reason: expect.stringContaining('already participates in another disulfide'),
+    });
+    expect(serializeAbml(base)).toBe(before);
+    expect(residueDisulfideDetails(base, annotations)).toHaveLength(1);
+  });
+
+test('allows the exact existing dsFv residue connection and remains idempotent', async () => {
+  const base = setAbmlPair(supplied('AC', 'AC'), 1, 2, 1);
+  const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 2, position: 2, sequence: 'AC', chain: 'B', chainPosition: 2 },
+    right: { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 }, evidence: 'annotated', source: 'existing dsFv',
+  }] };
+  const unit = findFvUnits(base)[0]!;
+  const applied = good(applyFrPreset(base, annotations, unit, bindings));
+  expect(residueDisulfideDetails(applied.molecule, applied.annotations)).toHaveLength(1);
+  expect(summarizeAbml(applied.molecule, applied.annotations).disulfideCount).toBe(1);
+  expect(good(applyFrPreset(applied.molecule, applied.annotations, unit, bindings))).toEqual(applied);
+});
+
+test('keeps a locally occupied Cys reserved when upstream chain length is unresolved', async () => {
+  const base = setAbmlPair(molecule(`X(4)-${single}|H(3)\nASEQ(1)=AC;ASEQ(2)=AQ;ASEQ(3)=C;`), 1, 3, 1);
+  const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AQ')]);
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 },
+    right: { domainId: 3, position: 1, sequence: 'C', chain: 'C', chainPosition: 1 }, evidence: 'annotated', source: 'local connectivity',
+  }] };
+  expect(residueDisulfideDetails(base, annotations)).toEqual([]);
+  expect(applyFrPreset(base, annotations, findFvUnits(base)[0]!, bindings)).toMatchObject({
+    ok: false, reason: expect.stringContaining('already participates in another disulfide'),
+  });
+  const stale = { ...annotations, disulfides: annotations.disulfides!.map(bond => ({ ...bond,
+    left: { ...bond.left, sequence: 'CC' },
+  })) };
+  expect(applyFrPreset(base, stale, findFvUnits(base)[0]!, bindings).ok).toBe(true);
+});
+
+test('does not hide a competing endpoint behind an earlier exact dsFv annotation', async () => {
+  let base = molecule(`${single}|H(3)\nASEQ(1)=AC;ASEQ(2)=AC;ASEQ(3)=C;`);
+  base = setAbmlPair(setAbmlPair(base, 1, 2, 1), 1, 3, 1);
+  const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
+  const left = { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 };
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [
+    { left, right: { domainId: 2, position: 2, sequence: 'AC', chain: 'B', chainPosition: 2 }, evidence: 'annotated', source: 'dsFv' },
+    { left, right: { domainId: 3, position: 1, sequence: 'C', chain: 'C', chainPosition: 1 }, evidence: 'annotated', source: 'competing bond' },
+  ] };
+  expect(residueDisulfideDetails(base, annotations)).toHaveLength(1);
+  expect(applyFrPreset(base, annotations, findFvUnits(base)[0]!, bindings)).toMatchObject({
+    ok: false, reason: expect.stringContaining('already participates in another disulfide'),
+  });
+});
+
+test('reopens and reverses saved lambda FR edits using the former accession', () => {
+  const base = molecule(`${single}[NOTE:@MultiAb:lightType=lambda]`);
+  const unit = findFvUnits(base)[0]!;
+  const applied = good(applyFrPreset(base, undefined, unit));
+  const saved = molecule(serializeAbml(applied.molecule).replaceAll('WO2025128706A1_3', 'WO2025128706A1_4'));
+  const segment = assembleChains(saved)[1]!.segments[0]!;
+  expect(segment.source).toContain('SEQ ID NO 3');
+  expect(segment.mutationWarnings).toEqual([]);
+  expect(segment.sequence).toBe(assembleChains(applied.molecule)[1]!.sequence);
+  expect(frPresetStatus(saved, unit).status).toBe('applied');
+  expect(serializeAbml(good(removeFrPreset(saved, undefined, unit)).molecule)).toBe(serializeAbml(base));
+  const light = saved.chains[1]!.domains[0]!;
+  expect(() => changeFrLightType(light, 'kappa')).not.toThrow();
+});
 
 test('edits only verified Kabat positions and can immediately remove managed edits after the old bindings go stale', async () => {
   const base = supplied('AD', 'AG');

@@ -71,6 +71,16 @@ test('does not number unknown, truncated or unsupported domains by inference', (
   const edited = sequence.replace(/^E/, 'A');
   expect(referenceVariableNumbering(accession, edited)[0]?.residues[0]).toMatchObject({ observed: 'A', chainPosition: null });
 });
+
+test('uses the correct faricimab source while accepting the former lambda accession', () => {
+  const reference = FRAMEWORK_REFERENCES.lambda;
+  expect(reference.accession).toBe('WO2025128706A1_3');
+  expect(reference.source).toContain('SEQ ID NO 3');
+  const current = referenceVariableNumbering(reference.accession, reference.sequence);
+  const legacy = referenceVariableNumbering('WO2025128706A1_4', reference.sequence);
+  expect(legacy).toEqual(current);
+  expect(legacy[0]?.source).toContain('WO2025128706A1_3');
+});
 async function chains(source: string, records: readonly DomainAnnotation[] = [vh]): Promise<ReturnType<typeof assembleChains>> {
   const molecule = mol(source);
   return assembleChains(molecule, await bindDomainAnnotations(molecule, records));

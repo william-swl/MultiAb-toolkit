@@ -445,6 +445,41 @@ class DefaultLibraryTests(EvidenceAssertions):
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
 
+    def test_vhh_heuristics_preserve_sequence_and_report_classification_uncertainty(self) -> None:
+        vh = public_sequence('patent-truth', 'trastuzumab', 'HC').split('ASTKGPS')[0]
+        self.assertEqual((len(vh), vh[109]), (120, 'W'))
+        mutant = vh[:109] + 'R' + vh[110:]  # IMGT W118R in the conventional VH.
+        strict = public_sequence('independent-full-chain-v2', 'envafolimab', 'VHH-Fc')
+        cases = (('conventional', vh, 'VH', None), ('W118R', mutant, 'VHH', 'contextual'),
+                 ('strict', strict, 'VHH', 'strict'))
+        with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+            for name, sequence, kind, rule in cases:
+                with self.subTest(name=name):
+                    status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>{name}\n{sequence}')))
+                    self.assertEqual(status, 200)
+                    molecule, = body['molecules']
+                    chain, = molecule['chains']
+                    domain = chain['domains'][0]
+                    self.assertEqual(domain['type'], kind)
+                    sequences = final_sequences(molecule['abml'])
+                    self.assertEqual(''.join(sequences[d['id']] for d in chain['domains']), sequence)
+                    reviews = [note for note in molecule['pending'] if 'VHH classification candidate' in note]
+                    if rule is None:
+                        self.assertNotIn('classification', domain)
+                        self.assertEqual(reviews, [])
+                        continue
+                    self.assertEqual(domain['profile_confidence'], 'high')
+                    self.assertEqual(domain['confidence'], 'tentative' if rule == 'contextual' else 'high')
+                    classification = domain['classification']
+                    self.assertEqual((classification['candidate'], classification['confidence'], classification['rule']),
+                                     ('VHH', 'tentative', rule))
+                    self.assertEqual(classification['source'], 'ANARCI')
+                    observed = {site['position']: site['observed'] for site in classification['observed_sites']}
+                    self.assertEqual(''.join(observed[pos] for pos in (42, 49, 50, 52, 118)),
+                                     'VGLWR' if rule == 'contextual' else 'FERRW')
+                    self.assertEqual(len(reviews), 1)
+                    self.assertIn('does not establish camelid origin or autonomous antigen binding', reviews[0])
+
     def test_public_vhh_import_with_default_library(self) -> None:
         v2 = 'independent-full-chain-v2'
         tandem = public_sequence(v2, 'ozoralizumab', 'tandem-VHH')

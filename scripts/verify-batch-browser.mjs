@@ -55,10 +55,13 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   };
 
   await until(() => evaluate("location.href !== 'about:blank' && !!document.querySelector('.editor-app')"), 'editor ready');
+  const unloadPrevented = () => evaluate("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+  assert.equal(await unloadPrevented(), false, 'No Batch work needs an unload guard initially');
   await evaluate(`window.Worker = class extends Worker {
     constructor(...args) { super(...args); window.testBatchWorker = this; }
   }; true`);
   await click('Batch');
+  assert.equal(await unloadPrevented(), false, 'Opening an empty Batch does not add an unload guard');
   await click('Dark theme');
   assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app').dataset.theme"), 'dark');
   await click('Light theme');
@@ -72,12 +75,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'English mapping');
   await click('Render rows');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rendered');
-  const unloadPrevented = () => evaluate("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
   assert.equal(await unloadPrevented(), true);
   await click('Editor');
-  await until(async () => !(await unloadPrevented()), 'Batch unload guard removed in Editor');
+  assert.equal(await unloadPrevented(), true, 'Loaded Batch work remains protected while Editor is visible');
   await click('Batch');
-  await until(unloadPrevented, 'Batch unload guard restored');
+  assert.equal(await unloadPrevented(), true, 'Returning to Batch keeps its unload guard');
   assert.match(await status(), /Rendered 3 \/ 3 rows/);
   await click('Re-render rows');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rerendered without duplicates');
@@ -171,6 +173,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match((await download('multiab.svg')).toString(), /ASEQ\(1\)=ACDE;/);
   await setSequence('FGHI');
   await rowButton('Save row');
+  await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'edited row saved');
+  await click('Editor');
+  assert.equal(await unloadPrevented(), true, 'Saved Batch row edits remain protected while Editor is visible');
+  await click('Batch');
   await click('中文样本甲');
   assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)\nASEQ(1)=FGHI;');
   await click('Cancel row edit');

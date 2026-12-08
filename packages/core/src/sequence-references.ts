@@ -14,6 +14,11 @@ export interface SequenceReference {
   readonly regions: readonly SequenceRegion[];
 }
 
+/** Saved lambda framework edits used the wrong patent sequence identifier before this correction. */
+export function canonicalFrameworkAccession(accession: string | undefined): string | undefined {
+  return accession === 'WO2025128706A1_4' ? 'WO2025128706A1_3' : accession;
+}
+
 // UniProtKB, 2026-11-04 entry revisions; sequence version refers to the parent entry.
 // Coordinates in the source label are 1-based inclusive. These are contiguous *assembly*
 // segments: H includes all residues between CH1 and CH2, and CH3 includes the secreted GK
@@ -92,5 +97,5 @@ export const FRAMEWORK_REFERENCES = {
   VH: framework('3WD5', 3, 'Human adalimumab VH', ['EVQLVESGGGLVQPGRSLRLSCAAS', 8, 'MHWVRQAPGKGLEWVSA', 8, 'DYADSVEGRFTISRDNAKNSLYLDMNSLRAEDTAVYYC', 14, 'WGQGTLVTVSS']),
   kappa: framework('3WD5', 2, 'Human adalimumab Vκ', ['DIQMTQSPSSLSASVGDRVTITCRAS', 6, 'LAWYQQKPGKAPKLLIY', 3, 'TLQSGVPSRFSGSGSGTDFTLTISSLQPEDVATYYC', 9, 'FGQGTKVEIK']),
   lambda: maskedFramework(['SYVLTQPPSVSVAPGQTARITCGGN', 6, 'VHWYQQKPGQAPVLVVY', 3, 'DRPSGIPERFSGSNSGNTATLTISRVEAGDEADYYC', 11, 'FGGGTKLTVL'],
-    'WO2025128706A1_4', 'https://patents.google.com/patent/WO2025128706A1/en', 'Human faricimab Ang-2 Vλ (IGLV3-21, SEQ ID NO 4)'),
+    'WO2025128706A1_3', 'https://patents.google.com/patent/WO2025128706A1/en', 'Human faricimab Ang-2 Vλ (IGLV3-21, SEQ ID NO 3)'),
 } as const;

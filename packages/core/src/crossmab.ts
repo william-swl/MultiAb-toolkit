@@ -5,6 +5,9 @@ import { sha256Ascii } from './sha256-ascii.js';
 import type { DomainAddress } from './abml-edit.js';
 import { assembleChains } from './chain-sequences.js';
 import { observedLinkerChange } from './junction-annotations.js';
+import type { DisulfideEndpoint, ResidueDisulfide } from './residue-disulfide-evidence.js';
+import { boundResidueDisulfides } from './residue-disulfide-evidence.js';
+export type { DisulfideEndpoint, ResidueDisulfide } from './residue-disulfide-evidence.js';
 
 export interface CrossMabArm {
   readonly ch1: number;
@@ -34,21 +37,6 @@ export interface CrossMabBoundaryOptions {
   readonly endpoints?: CrossMabEndpoints;
   readonly ch1Eu?: BackendEuNumbering;
   readonly annotations?: StructureAnnotations;
-}
-
-export interface DisulfideEndpoint {
-  readonly domainId: number;
-  readonly position: number;
-  readonly sequence: string;
-  readonly chain: string;
-  readonly chainPosition: number;
-}
-
-export interface ResidueDisulfide {
-  readonly left: DisulfideEndpoint;
-  readonly right: DisulfideEndpoint;
-  readonly evidence: 'annotated' | 'canonical' | 'predicted';
-  readonly source: string;
 }
 
 export interface StructureAnnotations {
@@ -247,25 +235,22 @@ export interface ResidueDisulfideDetail {
 
 export function residueDisulfideDetails(molecule: AbmlMolecule, annotations?: StructureAnnotations): ResidueDisulfideDetail[] {
   if (!annotations?.disulfides?.length) return [];
-  const sites = new Map<number, { domain: AbmlDomain; chain: number; start: number | null; sequence: string | null } | null>();
+  const sites = new Map<number, { chain: number; start: number | null; sequence: string | null } | null>();
   for (const { chainIndex, segments } of assembleChains(molecule)) {
     let offset: number | null = 0;
     for (const { domain, sequence, origin, length } of segments) {
       if (domain.id !== undefined) sites.set(domain.id, sites.has(domain.id) || domain.split !== undefined ? null : {
-        domain, chain: chainIndex, start: offset, sequence: origin === 'aseq' ? sequence : null,
+        chain: chainIndex, start: offset, sequence: origin === 'aseq' ? sequence : null,
       });
       offset = offset === null || length === null ? null : offset + length;
     }
   }
   const used = new Set<string>();
-  return annotations.disulfides.flatMap(bond => {
+  return boundResidueDisulfides(molecule, annotations.disulfides).flatMap(bond => {
     const left = sites.get(bond.left.domainId);
     const right = sites.get(bond.right.domainId);
-    if (!left || !right || bond.left.domainId === bond.right.domainId || left.sequence !== bond.left.sequence || right.sequence !== bond.right.sequence
-      || left.start === null || right.start === null || left.sequence?.[bond.left.position - 1] !== 'C' || right.sequence?.[bond.right.position - 1] !== 'C') return [];
-    const link = left.domain.partners.indexOf(bond.right.domainId);
-    const reverse = right.domain.partners.indexOf(bond.left.domainId);
-    if (!((left.domain.disulfides[link] ?? 0) > 0 && (right.domain.disulfides[reverse] ?? 0) > 0)) return [];
+    if (!left || !right || left.start === null || right.start === null
+      || left.sequence !== bond.left.sequence || right.sequence !== bond.right.sequence) return [];
     const keys = [bond.left, bond.right].map(site => `${site.domainId}:${site.position}`);
     if (keys.some(key => used.has(key))) return [];
     keys.forEach(key => used.add(key));

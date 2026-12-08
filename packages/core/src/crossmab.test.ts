@@ -5,6 +5,19 @@ import type { StructureAnnotations } from '@multiab/core';
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
   'ASEQ(1)=AAAA;', 'ASEQ(2)=DKKV;', 'ASEQ(3)=EPKSCDKT;', 'ASEQ(6)=LLLL;', 'ASEQ(7)=GEC;'].join('\n');
 
+test('does not display a residue bond when a stale junction invalidates its assembled segment', () => {
+  const text = 'VH(1)-CH1(2:3){1}|CL(3:2){1}\nASEQ(1)=AA;ASEQ(2)=AC;ASEQ(3)=C;';
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 2, position: 2, sequence: 'AC', chain: 'A', chainPosition: 4 },
+    right: { domainId: 3, position: 1, sequence: 'C', chain: 'B', chainPosition: 1 }, evidence: 'annotated', source: 'fixture',
+  }] };
+  expect(residueDisulfideDetails(parseAbml(text).molecule, annotations)).toHaveLength(1);
+  const stale = parseAbml(text.replace('CH1(2:3){1}', 'CH1(2:3){1}[NOTE:@MultiAb:junction=edit:v1:insert:S:VH:CH1:ASEQ:2:AC]')).molecule;
+  expect(assembleChains(stale)[0]!.segments[1]!.sequence).toBeNull();
+  expect(residueDisulfideDetails(stale, annotations)).toEqual([]);
+  expect(validatedStructureAnnotations(stale, annotations)).toBeUndefined();
+});
+
 test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the bond to the moved upper hinge', () => {
   const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
   const annotations: StructureAnnotations = { version: 1, arms: [arm] };

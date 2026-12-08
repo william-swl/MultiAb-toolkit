@@ -3,6 +3,7 @@ import type { DomainAddress } from './abml-edit.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import type { StructureAnnotations } from './crossmab.js';
+import { boundResidueDisulfides } from './residue-disulfide-evidence.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 import { aminoAcid, markPrefix, readMark, role, roles, suppliedIndex } from './fr-edit-evidence.js';
@@ -10,7 +11,7 @@ import type { FrMark, Role } from './fr-edit-evidence.js';
 import type { MutationCategory } from './mutation-categories.js';
 import { getDomainLightType, hasMetadata, lightTypeKey, setDomainLightType } from './sequence-metadata.js';
 import type { HumanLightType } from './sequence-references.js';
-import { FRAMEWORK_REFERENCES, LEGACY_LAMBDA_FRAMEWORK } from './sequence-references.js';
+import { canonicalFrameworkAccession, FRAMEWORK_REFERENCES, LEGACY_LAMBDA_FRAMEWORK } from './sequence-references.js';
 import type { SequenceReference } from './sequence-references.js';
 import { referenceVariableNumbering } from './variable-numbering.js';
 
@@ -122,7 +123,7 @@ function substitution(sequence: string, index: number, residue: string): string 
 }
 
 function checkMark(mark: FrMark, sequence: string, kind: Role, framework?: SequenceReference): void {
-  const valid = framework ? mark.mode === 'ref' && mark.signature === framework.accession
+  const valid = framework ? mark.mode === 'ref' && canonicalFrameworkAccession(mark.signature) === framework.accession
     && sequence === framework.sequence && mark.index === frameworkIndex(framework, kind) && sequence[mark.index] === mark.from
     : mark.mode === 'aseq' && mark.signature === sequence && sequence[mark.index] === 'C';
   if (!valid) throw Error(`Stale or conflicting FR ownership for ${kind}.`);
@@ -199,9 +200,9 @@ function resolveEndpoint(molecule: AbmlMolecule, address: FvAddress, kind: Role,
   const selectedFramework = aseq.length ? undefined : frameworkFor(domain);
   // Reference changes don't rewrite ASEQ. Permit deleting a known old projection
   // (not reapplying it onto a new framework) if the selector has since changed.
-  if (allowOldFramework && !aseq.length && mark?.mode === 'ref' && mark.signature !== selectedFramework?.accession) {
+  if (allowOldFramework && !aseq.length && mark?.mode === 'ref' && canonicalFrameworkAccession(mark.signature) !== selectedFramework?.accession) {
     const previous = (kind === 'VH' ? [FRAMEWORK_REFERENCES.VH] : [FRAMEWORK_REFERENCES.kappa, FRAMEWORK_REFERENCES.lambda, LEGACY_LAMBDA_FRAMEWORK])
-      .find(ref => ref.accession === mark.signature);
+      .find(ref => ref.accession === canonicalFrameworkAccession(mark.signature));
     if (previous) {
       checkMark(mark, previous.sequence, kind, previous);
       return { address, domain, kind, mark, framework: previous, sequence: previous.sequence, status: 'applied',
@@ -301,6 +302,13 @@ export function applyFrPreset(molecule: AbmlMolecule, annotations: StructureAnno
     requireUnit(molecule, unit);
     const h = resolveEndpoint(molecule, unit.vh, 'VH', bindings);
     const l = resolveEndpoint(molecule, unit.vl, 'VL', bindings);
+    for (const bond of boundResidueDisulfides(molecule, annotations?.disulfides)) {
+      const matches = (site: typeof bond.left, target: ResolvedEndpoint) =>
+        site.domainId === target.address.id && site.position === target.index + 1;
+      if (matches(bond.left, h) && matches(bond.right, l) || matches(bond.left, l) && matches(bond.right, h)) continue;
+      const occupied = [h, l].find(target => matches(bond.left, target) || matches(bond.right, target));
+      if (occupied) throw Error(`${occupied.kind} Kabat ${roles[occupied.kind].position} already participates in another disulfide. Resolve that connection before applying dsFv.`);
+    }
     if (h.mark && l.mark) return { ok: true, molecule, annotations };
     const addsBond = !pairBondCounts(molecule, unit).some(count => count > 0);
     const edits = new Map<number, Edit>();

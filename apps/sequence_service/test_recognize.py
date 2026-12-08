@@ -55,6 +55,10 @@ class SequenceAnnotationTests(unittest.TestCase):
                          [['VHH', 'H', 'CH2', 'CH3']] * 2 + [['VH', 'H', 'CH2', 'CH3']])
         self.assertEqual(result['domain_annotations'][0]['domain_type'], 'VHH')
         self.assertIn('variable_numbering', result['domain_annotations'][0])
+        classified = [chain['domains'][0] for chain in result['chains'][:2]]
+        self.assertEqual([(d['confidence'], d['profile_confidence'], d['classification']['rule']) for d in classified],
+                         [('high', 'high', 'strict')] * 2)
+        self.assertNotIn('classification', result['chains'][2]['domains'][0])
 
     def test_contextual_vhh_hallmarks_in_full_chain_import(self) -> None:
         linker = 'EAAAK' * 3
@@ -102,6 +106,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([record['domain_type'] for record in result['domain_annotations']
                                   if 'variable_numbering' in record],
                                  [kind for kind in expected if kind in {'VH', 'VHH', 'VL'}])
+                candidates = [domain for domain in result['chains'][0]['domains'] if domain['type'] == 'VHH']
+                self.assertEqual([(d['confidence'], d['profile_confidence'], d['classification']['rule']) for d in candidates],
+                                 [('tentative', 'high', 'contextual')] * expected.count('VHH'))
+                self.assertEqual(len([note for note in result['pending'] if 'VHH classification candidate' in note]),
+                                 expected.count('VHH'))
 
     def test_complementary_fc_signatures_support_reverse_cysteine_sites(self) -> None:
         for first, second, roles, label in (
