@@ -9,7 +9,15 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .eu_numbering import alignment_positions
-from .recognize import IGHG_HINGES, KINDS, MAX_CHAINS, ProfileScanner, annotate, fc_chain_names, normalize_chain
+from .recognize import (
+    IGHG_HINGES,
+    KINDS,
+    MAX_CHAINS,
+    ProfileScanner,
+    annotate,
+    fc_chain_names,
+    normalize_chain,
+)
 
 
 def read_truth(source):
@@ -54,10 +62,16 @@ def score(expected, predicted, details=False):
     mismatches = [key for key, domains in expected.items() if domains != actual[key]]
     wrong_molecules = {identifier for identifier, _ in mismatches}
     chain_count, molecule_count = len(expected) - len(mismatches), len(ids) - len(wrong_molecules)
-    result = dict(chains=len(expected), exact_domain_order_chains=chain_count, chain_accuracy=chain_count / len(expected),
-                  molecules=len(ids), exact_domain_order_molecules=molecule_count, molecule_accuracy=molecule_count / len(ids))
+    result = {
+        'chains': len(expected),
+        'exact_domain_order_chains': chain_count,
+        'chain_accuracy': chain_count / len(expected),
+        'molecules': len(ids),
+        'exact_domain_order_molecules': molecule_count,
+        'molecule_accuracy': molecule_count / len(ids),
+    }
     if details:
-        result['mismatches'] = [dict(id=key[0], chain=key[1], expected=expected[key], predicted=actual[key]) for key in mismatches]
+        result['mismatches'] = [{'id': key[0], 'chain': key[1], 'expected': expected[key], 'predicted': actual[key]} for key in mismatches]
     return result
 
 
@@ -69,7 +83,7 @@ def score_annotations(labels, chains, expected, predicted):
     relationship_fields = {'fab_pairs', 'fc_pairs', 'common_light_pairs', 'split_groups'}
 
     def count_matches(field, truth, candidates):
-        counts = relationship_scores.setdefault(field, dict(molecules=0, expected=0, candidates=0, matched=0))
+        counts = relationship_scores.setdefault(field, {'molecules': 0, 'expected': 0, 'candidates': 0, 'matched': 0})
         counts['molecules'] += 1
         counts['expected'] += len(truth)
         counts['candidates'] += len(candidates)
@@ -183,9 +197,17 @@ def score_annotations(labels, chains, expected, predicted):
             count_matches('split_groups', truth_groups, predicted_groups)
     result = {}
     if boundary_count or skipped:
-        result['boundaries'] = dict(scored=boundary_count, skipped_domain_order=skipped, exact=exact,
-                                    mean_absolute_start_error=absolute_start / boundary_count if boundary_count else None,
-                                    mean_absolute_end_error=absolute_end / boundary_count if boundary_count else None)
+        result['boundaries'] = {
+            'scored': boundary_count,
+            'skipped_domain_order': skipped,
+            'exact': exact,
+            'mean_absolute_start_error': absolute_start / boundary_count
+            if boundary_count
+            else None,
+            'mean_absolute_end_error': absolute_end / boundary_count
+            if boundary_count
+            else None,
+        }
     return {**result, **relationship_scores}
 
 
@@ -223,10 +245,16 @@ def constant_junction_projection(sequence, domains, references):
         mapping = alignment_positions(reference, query)
         boundary = next((index for index in range(1, len(mapping))
                          if mapping[index - 1:index + 1] == [len(left_ref) - 1, len(left_ref)]), None)
-        projected.append(dict(left=kinds[0], right=kinds[1], reference=accession,
-                              left_id=left['id'], right_id=right['id'],
-                              observed_right_start=right['start'], reference_convention='HMM model intervals',
-                              projected_right_start=start + boundary if boundary is not None else None))
+        projected.append({
+            'left': kinds[0],
+            'right': kinds[1],
+            'reference': accession,
+            'left_id': left['id'],
+            'right_id': right['id'],
+            'observed_right_start': right['start'],
+            'reference_convention': 'HMM model intervals',
+            'projected_right_start': start + boundary if boundary is not None else None,
+        })
     return projected
 
 
@@ -242,14 +270,14 @@ def diagnostic_details(chains, expected, annotations, predicted, trace, referenc
             name, observed = chain['name'], chain['domains']
             key = identifier, name
             hit_details = trace[key]
-            chain_details.append(dict(
-                name=name, expected_order=expected[key],
-                truth_boundaries=truth.get('boundaries', {}).get(name),
-                raw_hits=[asdict(hit) for hit in hit_details['hits']],
-                selected_hits=[asdict(hit) for hit in hit_details['selected']],
-                final_domains=observed,
-                reference_junctions=constant_junction_projection(sequences[key], observed, references),
-            ))
+            chain_details.append({
+                'name': name, 'expected_order': expected[key],
+                'truth_boundaries': truth.get('boundaries', {}).get(name),
+                'raw_hits': [asdict(hit) for hit in hit_details['hits']],
+                'selected_hits': [asdict(hit) for hit in hit_details['selected']],
+                'final_domains': observed,
+                'reference_junctions': constant_junction_projection(sequences[key], observed, references),
+            })
         relationships = {}
         for field in ('fab_pairs', 'fc_pairs', 'common_light_pairs'):
             if field not in truth:
@@ -264,11 +292,20 @@ def diagnostic_details(chains, expected, annotations, predicted, trace, referenc
             else:
                 observed = {(pair['heavy'], pair['light']) for pair in candidates}
                 expected_edges = {tuple(pair) for pair in truth[field]}
-            relationships[field] = dict(expected=sorted(expected_edges), observed=sorted(observed),
-                                        missing=sorted(expected_edges - observed), extra=sorted(observed - expected_edges))
-        details.append(dict(id=identifier, chains=chain_details, relationships=relationships,
-                            partners=trace[identifier]['partners'], pending=molecule['pending']))
-    return dict(hit_coordinates='zero-based half-open', domain_coordinates='one-based inclusive', molecules=details)
+            relationships[field] = {
+                'expected': sorted(expected_edges),
+                'observed': sorted(observed),
+                'missing': sorted(expected_edges - observed),
+                'extra': sorted(observed - expected_edges),
+            }
+        details.append({
+            'id': identifier,
+            'chains': chain_details,
+            'relationships': relationships,
+            'partners': trace[identifier]['partners'],
+            'pending': molecule['pending'],
+        })
+    return {'hit_coordinates': 'zero-based half-open', 'domain_coordinates': 'one-based inclusive', 'molecules': details}
 
 
 def sha256(path):
@@ -294,8 +331,13 @@ def main():
         trace = {} if args.diagnostics else None
         predicted = scan_in_batches(scanner, chains, args.batch_size, trace=trace)
         result = score(expected, predicted, args.details)
-        result['provenance'] = dict(truth_sha256=sha256(args.truth_csv), hmm_sha256=sha256(scanner.database),
-                                    profile_map_sha256=hashlib.sha256(json.dumps(scanner.profiles, sort_keys=True).encode()).hexdigest())
+        result['provenance'] = {
+            'truth_sha256': sha256(args.truth_csv),
+            'hmm_sha256': sha256(scanner.database),
+            'profile_map_sha256': hashlib.sha256(
+                json.dumps(scanner.profiles, sort_keys=True).encode()
+            ).hexdigest(),
+        }
         if scanner.eu_reference_path:
             result['provenance']['eu_reference_sha256'] = sha256(scanner.eu_reference_path)
         annotations = {}

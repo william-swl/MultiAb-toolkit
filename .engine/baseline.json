@@ -168,21 +168,6 @@
         "def gap_parts(sequence, left, right):": 1,
         "def read_chains(text, form, molecule_id='Molecule 1'):": 1
       }
-    },
-    "ruff:SIM102": {
-      "apps/sequence_service/recognize.py": {
-        "if hit is None and len(hits) >= 2 and hits[-2].kind == 'VL' and previous.kind == 'CH1':": 1,
-        "if hit.kind == 'VHH' and any(other.kind in {'CH1', 'CL'} and other.high_confidence": 1,
-        "if len(sequence) == len(ref) and sequence.startswith(('ERKC', 'ERKS')) and sequence[7] == sequence[10] == 'C':": 1
-      }
-    },
-    "ruff:SIM117": {
-      "apps/sequence_service/test_api.py": {
-        "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):": 1,
-        "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)):": 1,
-        "with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database, 'missing-hmmscan-binary')):": 1,
-        "with mock.patch.object(api, 'local_scanner', side_effect=OSError('missing')):": 1
-      }
     }
   },
   "shared_rules": {

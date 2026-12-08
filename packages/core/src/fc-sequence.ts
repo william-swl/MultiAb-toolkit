@@ -243,11 +243,14 @@ export function hasIgg4CfaeWildTypeSites(molecule: AbmlMolecule, domain: AbmlDom
 }
 
 function importedCoordinates(r: Rule, eu: BackendEuNumbering | undefined, sequence: string, resolve: ResolveCoordinates,
-  owned: ReadonlyMap<Mark, readonly number[]>): readonly number[] | null {
+  owned: ReadonlyMap<Mark, readonly number[]>, domain?: AbmlDomain): readonly number[] | null {
   if (!eu || eu.alternate_reference) return null;
+  const preset = ABML_PRESETS.find(({ id }) => id === r.id);
+  if (isRetiredFcPreset(r.id, euReferenceSubclass(eu.reference) ?? null)
+    && !(domain && preset && hasAbmlPreset(domain, preset))) return null;
   // The same substitution can occur outside an ART-Ig design. Import the role
   // only when the sequence service has verified a complementary partner.
-  if (r.id.startsWith('ARTIG-') && !eu.presets?.includes(r.id)) return null;
+  if ((r.id.startsWith('ARTIG-') || r.id === 'IHH-AAA-CH3') && !eu.presets?.includes(r.id)) return null;
   const coords = resolve(r, true);
   if (!coords || coords.some((i, j) => (sequence[i] ?? '') !== r.sites[j]!.to)) return null;
   // Match the backend's precedence, including the ART-Ig (+) signature that is
@@ -272,7 +275,7 @@ export function hasImportedFcPreset(m: AbmlMolecule, chain: number, index: numbe
   if (!sc || !coordinates(r, sc) || invalid) return false;
   try {
     const { sequence, supplied, resolve } = residueSource(m, d, sc, r.kind, eu);
-    return supplied && Boolean(importedCoordinates(r, eu, sequence, resolve, ownedCoordinates(list, sc, true, sequence, resolve)));
+    return supplied && Boolean(importedCoordinates(r, eu, sequence, resolve, ownedCoordinates(list, sc, true, sequence, resolve), d));
   } catch {
     return false;
   }
@@ -308,7 +311,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   const { sequence, supplied, resolve } = residueSource(m, d, sc, r.kind, eu);
   const owned = ownedCoordinates(mk.list, sc, supplied, sequence, resolve);
   const mark = mk.list.find(e => e.rule.id === presetId);
-  const imported = supplied && importedCoordinates(r, eu, sequence, resolve, owned);
+  const imported = supplied && importedCoordinates(r, eu, sequence, resolve, owned, d);
   if (enabled && (mark || imported) && !replaceImportedId) return m;
   if (enabled && isRetiredFcPreset(presetId, sc)) throw Error('This IgG4 cFAE preset has been retired.');
   if (enabled && presetId === IGG4_CFAE_PRESET && !hasIgg4CfaeWildTypeSites(m, d, eu)) {
@@ -365,7 +368,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   const retainedImports = new Set<string>();
   for (const other of rules.filter(conflicts)) {
     const preset = ABML_PRESETS.find(p => p.id === other.id)!;
-    const otherImported = supplied && importedCoordinates(other, eu, sequence, resolve, owned);
+    const otherImported = supplied && importedCoordinates(other, eu, sequence, resolve, owned, d);
     if (other.id === replaceImportedId) continue;
     if (otherImported) {
       // Charge and cFAE designs are alternative roles, not independent substitutions.

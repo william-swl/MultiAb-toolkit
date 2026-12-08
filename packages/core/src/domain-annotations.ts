@@ -152,7 +152,7 @@ export async function aseqSha256(sequence: string): Promise<string> {
 type DomainSite = { chain: number; index: number; domain: AbmlDomain };
 type AseqDomain = DomainAnnotationInput & { sites: readonly DomainSite[] };
 
-function aseqDomains(molecule: AbmlMolecule): ReadonlyMap<number, AseqDomain> {
+export function aseqDomains(molecule: AbmlMolecule): ReadonlyMap<number, AseqDomain> {
   const records = new Map<number, string | undefined>();
   const sites = new Map<number, DomainSite[]>();
   for (const { id, kind, value } of molecule.sequences) if (kind === 'ASEQ') {
@@ -319,13 +319,13 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
       if (previous.length > sequence.length && terminal?.domain_position === previous.length
         && terminal.reference === 'K' && terminal.observed === 'K'
         && !deletions.some(site => site.eu === 447)
-        && (previous.slice(0, -1) === sequence || managedPreset(newDomain, 'K447del'))) {
+        && previous.slice(0, -1) === sequence) {
         residues = residues.filter(site => site !== terminal);
         deletions = [...deletions, { eu: 447, reference: 'K', name: 'K447del' }];
       } else if (!terminal && sequence.length > previous.length && sequence.endsWith('K')
         && residues.some(site => site.eu === 446 && site.domain_position === previous.length && site.reference === 'G')
         && deletions.some(site => site.eu === 447 && site.reference === 'K' && site.name === 'K447del')
-        && (sequence.slice(0, -1) === previous || managedPreset(oldDomain, 'K447del'))) {
+        && sequence.slice(0, -1) === previous) {
         residues = [...residues, { domain_position: sequence.length, eu: 447, reference: 'K', observed: 'K' }];
         deletions = deletions.filter(site => site.eu !== 447);
       } else return undefined;
@@ -347,9 +347,17 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
   const substitutions = residues.filter(site => site.observed !== site.reference).map(site => ({ ...site,
     name: `${site.reference}${site.eu}${site.insertion ?? ''}${site.observed}` }));
   const signature = new Set([...substitutions, ...deletions].map(site => site.name));
-  const presets = fcRules.filter(rule => rule.kind === type
+  const matched = fcRules.filter(rule => rule.kind === type
     && (managedPreset(newDomain, rule.id) || source.presets?.includes(rule.id))
     && rule.sites.every(({ from, eu, to }) => from.split('/').some(residue => signature.has(`${residue}${eu}${to || 'del'}`)))).map(rule => rule.id);
+  const presets = matched.filter(id => {
+    if (id === 'LALA' || id === 'P329G') return !matched.includes('LALAPG');
+    if (id.startsWith('ARTIG-')) return !matched.includes(id.replace('ARTIG-', 'DDKK-'));
+    if (id === 'cFAE-F405L' || id === 'cFAE-R409K') return !matched.includes('cFAE-F405L-R409K');
+    if (id === 'K447del') return !signature.has('G446del');
+    if (id === 'L235E') return /^P01861(?:-1)?$/.test(source.reference);
+    return true;
+  });
   return { ...source, aseq_sha256: digest, residues, unnumbered: sequence.length - residues.length, substitutions, deletions,
     ...(source.presets !== undefined || presets.length ? { presets } : {}) };
 }

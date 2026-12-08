@@ -1,4 +1,4 @@
-import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, parseAbml, readDomainAnnotations, readStructureAnnotations, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, parseAbml, readDomainAnnotations, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -20,14 +20,55 @@ export function canSetFcSubclass({ provenance }: EditorProject): boolean {
   return provenance?.backendAnnotation === undefined;
 }
 
+export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'gallery', abml: string,
+  { annotations, domainAnnotations }: EditorProject): EditorProvenance {
+  const molecule = parseAbml(abml).molecule;
+  const hasEvidence = validatedStructureAnnotations(molecule, annotations)
+    || [...bindDomainAnnotationsSync(molecule, domainAnnotations).values()].some(binding => binding.eu || binding.variable_numbering.length);
+  return { source, ...(hasEvidence ? { backendAnnotation: 'whole-chain' } : {}) };
+}
+
+export function keepsImportedSequence(previous: AbmlMolecule, next: AbmlMolecule): boolean {
+  const anchors = (molecule: AbmlMolecule) => {
+    const types = new Map(molecule.chains.flatMap(({ domains }) => domains.map(({ id, type }) => [id, type] as const)));
+    const sequences = molecule.sequences.filter(record => record.kind === 'ASEQ');
+    const heavy = sequences.filter(({ id }) => ['VH', 'VHH'].includes(types.get(id) ?? ''));
+    const records = (items: typeof sequences) => new Map(items.map(({ id, value }) => [`${types.get(id)}:${id}`, value.toUpperCase()]));
+    return { heavy: records(heavy), all: records(sequences) };
+  };
+  function similar(a: string, b: string): boolean {
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 3) return false;
+    if (a.length === b.length) return [...a].filter((residue, index) => residue !== b[index]).length <= 2;
+    let prefix = 0;
+    while (prefix < Math.min(a.length, b.length) && a[prefix] === b[prefix]) prefix++;
+    let suffix = 0;
+    while (prefix + suffix < Math.min(a.length, b.length) && a.at(-suffix - 1) === b.at(-suffix - 1)) suffix++;
+    return Math.max(a.length, b.length) - prefix - suffix <= 2;
+  }
+  function shared(before: Map<string, string>, after: Map<string, string>): number {
+    const identical = new Set(before.values());
+    return [...after].filter(([key, sequence]) => identical.has(sequence) || similar(before.get(key) ?? '', sequence)).length;
+  }
+  const before = anchors(previous);
+  const after = anchors(next);
+  if (before.heavy.size && after.heavy.size) return shared(before.heavy, after.heavy) > 0;
+  const overlap = shared(before.all, after.all);
+  return overlap > 0 && overlap * 2 >= Math.max(before.all.size, after.all.size);
+}
+
 function readProvenance(value: unknown, annotations?: StructureAnnotations, domains?: readonly DomainAnnotation[]): EditorProvenance | undefined {
+  const hasEvidence = Boolean(annotations?.arms.length || annotations?.disulfides?.length
+    || domains?.some(record => record.eu || record.variable_numbering?.length));
   if (value && typeof value === 'object' && 'source' in value) {
     const source = EDITOR_SOURCES.find(candidate => candidate === value.source);
     const backend = 'backendAnnotation' in value ? value.backendAnnotation : undefined;
     const backendAnnotation = BACKEND_ANNOTATIONS.find(candidate => candidate === backend);
-    if (source && (backend === undefined || backendAnnotation)) return { source, ...(backendAnnotation ? { backendAnnotation } : {}) };
+    if (source && (backend === undefined || backendAnnotation)) {
+      return { source, ...(backendAnnotation && (backendAnnotation !== 'whole-chain' || hasEvidence) ? { backendAnnotation } : {}) };
+    }
   }
-  if (domains?.length || annotations?.arms.length || annotations?.disulfides?.length) return { source: 'unknown', backendAnnotation: 'legacy' };
+  if (hasEvidence) return { source: 'unknown', backendAnnotation: 'legacy' };
   return undefined;
 }
 export interface EditorSnapshot extends EditorProject { readonly text: string; readonly validText: string; readonly pins: Pins }
@@ -175,9 +216,19 @@ export function attachAutomaticNumbering(history: History, results: readonly Num
     const matched = entries.filter(({ target, annotation }) => annotation.domain_id === target.input.domain_id
       && annotation.domain_type === target.input.domain_type && matchesNumberingTarget(molecule, target));
     const previous = snapshot.domainAnnotations ?? [];
-    const additions = matched.filter(({ annotation }) => !previous.some(item => item.domain_id === annotation.domain_id));
-    const applied = additions.map(({ annotation }) => annotation);
-    return { snapshot: applied.length ? withNumbering(snapshot, molecule, [...previous, ...applied], applied) : snapshot, matched };
+    const bindings = bindDomainAnnotationsSync(molecule, previous);
+    const applied = matched.flatMap(({ annotation }) => {
+      const current = bindings.get(annotation.domain_id);
+      const previousMaps = current?.variable_numbering ?? [];
+      const freshMaps = annotation.variable_numbering ?? [];
+      const improved = annotation.eu && !current?.eu || freshMaps.some(map => !previousMaps.some(item => item.scheme === map.scheme));
+      if (current?.status === 'valid' && !improved) return [];
+      const retainedMaps = previousMaps.filter(map => !freshMaps.some(item => item.scheme === map.scheme));
+      return [{ ...annotation, ...(current?.eu && !annotation.eu ? { eu: current.eu } : {}),
+        ...(retainedMaps.length ? { variable_numbering: [...freshMaps, ...retainedMaps] } : {}) }];
+    });
+    const replaced = new Set(applied.map(record => record.domain_id));
+    return { snapshot: applied.length ? withNumbering(snapshot, molecule, [...previous.filter(record => !replaced.has(record.domain_id)), ...applied], applied) : snapshot, matched };
   }
   const present = attach(history.present, results);
   if (present.snapshot === history.present) return history;

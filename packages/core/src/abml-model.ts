@@ -8,9 +8,9 @@ export const REFERENCE_FAB_NOTE = '@MultiAb:referenceFab';
 export type AbmlDomainType = (typeof ABML_DOMAIN_TYPES)[number] | 'CH5';
 export type AbmlModifier = (typeof ABML_MODIFIERS)[number];
 
-export function isDomainModifierAllowed(type: AbmlDomainType, modifier: AbmlModifier): boolean {
+export function isDomainModifierAllowed(type: AbmlDomainType, modifier: AbmlModifier, hasCH4 = false): boolean {
   if (modifier === '*') return true;
-  if (modifier === '!') return type === 'CH2';
+  if (modifier === '!') return type === 'CH2' || hasCH4 && type === 'CH3';
   if (modifier === '>' || modifier === '@') return type === 'CH3';
   return type === 'CH3' || type === 'CH1' || type === 'CL';
 }

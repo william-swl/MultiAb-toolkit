@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 import logging
 import os
 import shutil
 import subprocess
 from functools import lru_cache
 from threading import BoundedSemaphore
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal, Optional, Union
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,13 +14,35 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .domain_annotations import EU_TYPES, DomainSpan, eu_unavailable, identity, normalize_aseq, refresh_eu
-from .recognize import MAX_CHAINS, MAX_INPUT, MAX_RESIDUES, Chain, ProfileScanner, UnsupportedProfileDomainError, annotate, annotate_chains, read_chains
-from .variable_numbering import VARIABLE_TYPES, number_variable_domains
+from .domain_annotations import (
+    EU_TYPES,
+    DomainSpan,
+    eu_unavailable,
+    identity,
+    normalize_aseq,
+    refresh_eu,
+)
+from .recognize import (
+    MAX_CHAINS,
+    MAX_INPUT,
+    MAX_RESIDUES,
+    Chain,
+    ProfileScanner,
+    UnsupportedProfileDomainError,
+    annotate,
+    annotate_chains,
+    read_chains,
+)
+from .variable_numbering import (
+    VARIABLE_TYPES,
+    check_numbering_runtime,
+    number_variable_domains,
+)
 
 logger = logging.getLogger('uvicorn.error')
 MAX_BODY_BYTES = 4 * MAX_INPUT + 4096
 scan_slots = BoundedSemaphore(2)
+domain_slots = BoundedSemaphore(2)
 
 
 class AnnotationBodyLimit:
@@ -57,7 +81,8 @@ class AnnotationBodyLimit:
 app = FastAPI(title='MultiAb sequence annotations', version='1')
 app.add_middleware(AnnotationBodyLimit)
 origins = [origin.strip() for origin in os.environ.get('MULTIAB_WEB_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173').split(',') if origin.strip() and origin.strip() != '*']
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=['GET', 'POST'], allow_headers=['Content-Type'])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=['GET', 'POST'], allow_headers=['Content-Type'],
+                   expose_headers=['Retry-After'])
 
 
 class AnnotationRequest(BaseModel):
@@ -114,10 +139,10 @@ class ChainContext(BaseModel):
 class DomainAnnotationRequest(SubmittedDomain):
     format: Literal['domain']
     context: Union[ChainContext, None] = None
-    is_chain_terminal: bool | None = None
+    is_chain_terminal: Optional[bool] = None
 
     @model_validator(mode='after')
-    def validate_target(self) -> 'DomainAnnotationRequest':
+    def validate_target(self) -> DomainAnnotationRequest:
         if self.context is None:
             return self
         target = next((domain for domain in self.context.domains if domain.domain_id == self.domain_id), None)
@@ -148,7 +173,7 @@ class EuDeletion(BaseModel):
     eu: int
     reference: str
     name: str
-    canonical_gap: Literal[True] | None = None
+    canonical_gap: Optional[Literal[True]] = None
 
 
 class EuAnnotation(BaseModel):
@@ -232,9 +257,14 @@ def readiness():
             with open(f'{scanner.database}.{ext}', 'rb') as index:
                 if not index.read(1):
                     raise ValueError('Empty pressed database index')
-        return {'status': 'ready'}
     except (OSError, ValueError) as error:
         raise scanner_unavailable('readiness check', error) from error
+    try:
+        check_numbering_runtime()
+    except (OSError, ValueError, ImportError, subprocess.SubprocessError) as error:
+        logger.warning('ANARCI readiness check failed (%s)', type(error).__name__)
+        raise HTTPException(503, 'ANARCI numbering unavailable; check the pinned ANARCI and HMMER installations.') from error
+    return {'status': 'ready'}
 
 
 def _annotate_chains(chains: list[Chain]) -> dict:
@@ -280,11 +310,12 @@ def run_annotation(request: Annotated[Union[AnnotationRequest, DomainAnnotationR
             chains = read_chains(request.text, request.format, request.id)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
-    if not scan_slots.acquire(blocking=False):
+    slots = domain_slots if isinstance(request, DomainAnnotationRequest) else scan_slots
+    if not slots.acquire(blocking=False):
         raise HTTPException(503, 'Sequence service is busy. Retry shortly.', headers={'Retry-After': '2'})
     try:
         if isinstance(request, DomainAnnotationRequest):
             return {'domain_annotation': _annotate_domain(request)}
         return _annotate_chains(chains)
     finally:
-        scan_slots.release()
+        slots.release()

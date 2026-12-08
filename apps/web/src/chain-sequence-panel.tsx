@@ -321,6 +321,10 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
     const warnings = new Map<string, string>();
+    function variableBefore(segments: readonly Segment[], index: number): Segment | undefined {
+      const prior = segments[index - 1];
+      return prior?.domain.type === 'L' && (prior.length === 1 || prior.length === 2) ? segments[index - 2] : prior;
+    }
     function compare(v: Segment | undefined, c: Segment | undefined, clChain: number, vlChain: number, crossed = false): void {
       if (v?.domain.type !== 'VL' || c?.domain.type !== 'CL' || v.domain.split !== undefined || c.domain.split !== undefined) return;
       const vl = getDomainLightType(v.domain);
@@ -352,12 +356,12 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
       if (typed.length === 1 && target?.segment.domain.partners.includes(id)) return target;
     }
     for (const chain of chains) for (const c of chain.segments) {
-      const vh = chain.segments[c.domainIndex - 1];
+      const vh = variableBefore(chain.segments, c.domainIndex);
       if (c.domain.type !== 'CL' || vh?.domain.type !== 'VH' || warnings.has(`${chain.chainIndex}:${c.domainIndex}`)) continue;
       const pairedCh1 = uniquePartner(c, 'CH1');
       const pairedVl = uniquePartner(vh, 'VL');
       if (!pairedCh1 || !pairedVl || pairedCh1.chain === chain.chainIndex || pairedVl.chain !== pairedCh1.chain
-          || pairedVl.segment.domainIndex + 1 !== pairedCh1.segment.domainIndex
+          || variableBefore(chains[pairedCh1.chain]!.segments, pairedCh1.segment.domainIndex) !== pairedVl.segment
           || uniquePartner(pairedCh1.segment, 'CL')?.segment !== c || uniquePartner(pairedVl.segment, 'VH')?.segment !== vh) continue;
       compare(pairedVl.segment, c, chain.chainIndex, pairedVl.chain, true);
     }
@@ -456,11 +460,20 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
       else {
         const { chainSequencePdf } = await import('./chain-sequence-pdf');
         const selections = unique ? groups.map((group, index) => ({
-          chain: group.representative, name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`,
-        })) : chains.map(chain => ({ chain, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate) }));
-        const pdfChains = selections.map(({ chain, name, source }) => {
+          chain: group.representative, members: group.chains, aligned: group.aligned,
+          name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`,
+        })) : chains.map(chain => ({ chain, members: [chain], aligned: true, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate) }));
+        const memberWarnings: string[] = [];
+        const pdfChains = selections.map(({ chain, members, aligned, name, source }) => {
           if (chain.sequence === null) throw new Error(`The sequence for ${name} is unresolved.`);
+          if (!aligned) {
+            memberWarnings.push(`${name}: ${structureWarning}`);
+            for (const member of members.filter(item => item !== chain)) for (const segment of member.segments) {
+              memberWarnings.push(...warnings(member, segment).map(note => `Chain ${member.chainIndex + 1} / ${domainName(segment)}: ${note}`));
+            }
+          }
           let offset = 0;
+          const fullRuns: SequenceTextRun[] = [];
           const domains = chain.segments.map(segment => {
             const length = segment.sequence?.length ?? 0;
             const start = offset + 1;
@@ -468,22 +481,26 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
             const projection = projections[chain.chainIndex]![segment.domainIndex]!;
             const deletions = segment.changes.filter(change => !change.to).map(change =>
               `Deletion: ${changeSignature(change, segment) ?? change.presetId ?? `${change.from} at domain residue ${change.index + 1}`}`);
+            const folded = segment.origin === 'unknown' && length > 250;
+            fullRuns.push(folded ? { text: '', placeholderLength: length } : { text: segment.sequence ?? '' });
+            const chainWarnings = (aligned ? members : [chain]).flatMap(member => warnings(member, member.segments[segment.domainIndex]!)
+              .map(note => members.length === 1 ? note : `Chain ${member.chainIndex + 1}: ${note}`));
             return {
               name: domainName(segment), range: length ? `Residues ${start}-${offset} / ${length} aa` : '0 aa',
-              notes: [...warnings(chain, segment), ...deletions],
-              runs: pdfRuns(segment, projection),
+              notes: [...new Set(chainWarnings), ...deletions],
+              runs: folded ? [{ text: '', placeholderLength: length }] : pdfRuns(segment, projection),
             };
           });
-          return { name, source, sequence: chain.sequence, domains };
+          return { name, source, sequenceLength: chain.sequence.length, fullRuns, domains };
         });
         const notes = [aseqKey, `${cdrKey} X: unknown residue, not a predicted amino acid.`,
           'Bold colored residues show substitutions and insertions.'];
-        if (unique) notes.push('Domain annotations describe the first physical chain in each group.');
+        if (unique) notes.push('Each group shows its first physical chain and warnings from all members.');
         const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
         const pdf = await chainSequencePdf({
           formatSvg: getFormatSvg(), formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
           chains: pdfChains, legend: notes,
-          review: [...truncationWarnings, ...engineeringReview.map(formatEngineeringReview)],
+          review: [...new Set(memberWarnings), ...truncationWarnings, ...engineeringReview.map(formatEngineeringReview)],
         });
         downloadBlob(pdf, 'multiab-chains.pdf');
       }

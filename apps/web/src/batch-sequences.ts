@@ -12,6 +12,8 @@ export function sequenceBatchColumns(table: BatchTable, abmlColumn: number): num
 }
 
 const csvField = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+const CSV_HEADER = 'ID,Chain,Sequence';
+const MAX_BATCH_CHARACTERS = 400_000;
 
 function sequenceGroups(table: BatchTable, columns: readonly number[]): Map<string, string[]> {
   const groups = new Map<string, string[]>();
@@ -33,9 +35,10 @@ export async function annotateBatchSequences(table: BatchTable, columns: readonl
   const result: SequenceMolecule[] = [];
   let ids: string[] = [];
   let lines: string[] = [];
+  let characters = CSV_HEADER.length;
 
   async function submit(): Promise<void> {
-    const response = await annotateSequenceCsv(['ID,Chain,Sequence', ...lines].join('\r\n'), endpoint);
+    const response = await annotateSequenceCsv([CSV_HEADER, ...lines].join('\r\n'), endpoint);
     if (response.length !== ids.length || response.some((molecule, index) => molecule.id !== ids[index])) {
       throw new Error('The sequence service did not return the requested molecule IDs in order.');
     }
@@ -43,12 +46,16 @@ export async function annotateBatchSequences(table: BatchTable, columns: readonl
     progress(result.length, groups.size);
     ids = [];
     lines = [];
+    characters = CSV_HEADER.length;
   }
 
   for (const [id, chainLines] of groups) {
-    if (lines.length + chainLines.length > MAX_SEQUENCE_CHAINS) await submit();
+    const size = chainLines.reduce((count, line) => count + Array.from(line).length + 2, 0);
+    if (CSV_HEADER.length + size > MAX_BATCH_CHARACTERS) throw new Error(`“${id}” exceeds ${MAX_BATCH_CHARACTERS.toLocaleString('en-US')} CSV characters.`);
+    if (lines.length + chainLines.length > MAX_SEQUENCE_CHAINS || characters + size > MAX_BATCH_CHARACTERS) await submit();
     ids.push(id);
     lines.push(...chainLines);
+    characters += size;
   }
   if (lines.length) await submit();
   return result;

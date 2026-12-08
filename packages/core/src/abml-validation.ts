@@ -1,4 +1,4 @@
-import { isDomainModifierAllowed } from './abml-model.js';
+import { isDomainModifierAllowed, supportsDomainSpecificity } from './abml-model.js';
 import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDiagnostic, AbmlDomain, AbmlMolecule, AbmlSpan } from './abml-model.js';
 
@@ -30,8 +30,10 @@ export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
       if (split !== undefined && !integer(split, 1)) report('invalid-split', 'Split index must be a positive safe integer', span);
       if (id !== undefined && !integer(id, 1)) report('invalid-id', 'Domain ID must be a positive safe integer', span);
       if (domain.specificity !== undefined && !/^[a-z]+$/i.test(domain.specificity)) report('invalid-specificity', 'Specificity must contain letters only', span);
+      if (domain.specificity !== undefined && !supportsDomainSpecificity(type)) report('invalid-specificity', `${type} does not support specificity`, span);
       if (modifiers.some((flag) => !modifiersAllowed.has(flag))) report('invalid-modifier', 'Unknown modification symbol', span);
       if (id === undefined && partners.length) report('unnumbered-partner', 'Domains with partners require an explicit ID', span);
+      if (id === undefined && disulfides.length) report('unnumbered-disulfide', 'Disulfide counts require a domain reference', span);
       if (partners.some((partner) => !integer(partner, 1))) report('invalid-partner', 'Partner IDs must be positive safe integers', span);
       if (disulfides.some((count) => !integer(count, 0))) report('invalid-disulfide', 'Disulfide counts must be nonnegative safe integers', span);
       for (const group of domain.commentGroups) {
@@ -61,6 +63,10 @@ export function hasFvSpecificityMismatch(first: AbmlDomain, second: AbmlDomain):
   const a = first.specificity?.toLowerCase();
   const b = second.specificity?.toLowerCase();
   return fv && !!a && !!b && !Array.from(a).some(letter => b.includes(letter));
+}
+
+export function groupDomainSpecificity(parts: readonly AbmlDomain[]): string | undefined {
+  return [...new Set(parts.flatMap(part => [...(part.specificity?.toLowerCase() ?? '')]))].sort().join('') || undefined;
 }
 
 const reversedDomainOrders = new Set(['CH3:CH2', 'CL:VL', 'CH1:VH']);
@@ -132,7 +138,8 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
   }
   const bonds = new Map<string, number>();
   const reviewedPairs = new Set<string>();
-  for (const { domains } of molecule.chains) {
+  const hasCH4 = molecule.chains.map(({ domains }) => domains.some(domain => domain.type === 'CH4'));
+  for (const [chain, { domains }] of molecule.chains.entries()) {
     for (const domain of domains) {
       const { id, modifiers, partners, disulfides, span, type } = domain;
       const flags = new Set(modifiers);
@@ -141,8 +148,8 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         report('conflicting-modifiers', 'Conflicting modification symbols', span);
       }
       for (const flag of flags) {
-        if (isDomainModifierAllowed(type, flag)) continue;
-        if (flag === '!') report('invalid-glycan-modifier', '! is only valid on CH2', span);
+        if (isDomainModifierAllowed(type, flag, hasCH4[chain])) continue;
+        if (flag === '!') report('invalid-glycan-modifier', '! requires CH2 or CH3 on a CH4-containing chain', span);
         else report('invalid-domain-modifier', `${flag} cannot be used on ${type}`, span);
       }
       if (disulfides.length > 0 && disulfides.length !== partners.length) {
@@ -162,19 +169,25 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
           if (prior === undefined) bonds.set(pair, count);
           else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');
         }
-        const peer = ids.get(partner)?.parts.find(part => part.partners.includes(id)) ?? ids.get(partner)?.parts[0];
-        if (!peer || reviewedPairs.has(pair)) continue;
+        const opposite = ids.get(partner);
+        if (!opposite || reviewedPairs.has(pair)) continue;
+        const ownParts = ids.get(id)!.parts;
+        const peer = opposite.parts[0]!;
         reviewedPairs.add(pair);
         const pairType = [type, peer.type].sort().join(':');
-        const bonded = (count ?? 0) > 0 || (peer.disulfides[peer.partners.indexOf(id)] ?? 0) > 0;
+        const bonded = ownParts.some(part => (part.disulfides[part.partners.indexOf(partner)] ?? 0) > 0)
+          || opposite.parts.some(part => (part.disulfides[part.partners.indexOf(id)] ?? 0) > 0);
         if (unusualDomainPairs.has(pairType) || [type, peer.type].some(value => value === 'L' || value === 'C')
-          || pairType === 'CH2:CH2' && bonded) {
+          || pairType === 'CH2:CH2' && bonded && !(hasCH4[chain] && hasCH4[opposite.chain])) {
           report('unusual-domain-pair', `Review the ${type}–${peer.type} ${bonded ? 'disulfide' : 'pairing'}.`, span, 'warning');
         }
-        if (hasFvSpecificityMismatch(domain, peer)) {
-          report('fv-specificity-mismatch', `VH and VL have disjoint specificities (${domain.specificity} and ${peer.specificity}).`, span, 'warning');
+        const ownSpec = groupDomainSpecificity(ownParts);
+        const peerSpec = groupDomainSpecificity(opposite.parts);
+        if (ownSpec && peerSpec && hasFvSpecificityMismatch({ ...domain, specificity: ownSpec }, { ...peer, specificity: peerSpec })) {
+          report('fv-specificity-mismatch', `VH and VL have disjoint specificities (${ownSpec} and ${peerSpec}).`, span, 'warning');
         }
-        const sameInterface = sameInterfaceModifiers.filter(flag => flags.has(flag) && peer.modifiers.includes(flag));
+        const sameInterface = sameInterfaceModifiers.filter(flag => ownParts.some(part => part.modifiers.includes(flag))
+          && opposite.parts.some(part => part.modifiers.includes(flag)));
         if (sameInterface.length) {
           report('incompatible-interface', `Paired domains share incompatible interface modifiers (${sameInterface.join(', ')}).`, span, 'warning');
         }
@@ -185,8 +198,8 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         if (comment.key === 'TYPE' && !(type === 'X' ? extraTypes.has(value) : type === 'C' && chemicalTypes.has(value))) {
           report('invalid-type-term', `Invalid TYPE value for ${type}: ${value}`, comment.span, 'warning');
         }
-        if (comment.key === 'LENGTH' && !/^\d+$/.test(value)) {
-          report('invalid-length', 'LENGTH must be an unsigned integer', comment.span, 'warning');
+        if (comment.key === 'LENGTH' && (!/^\d+$/.test(value) || !integer(Number(value), 1))) {
+          report('invalid-length', 'LENGTH must be a positive integer', comment.span);
         }
       }
     }
@@ -194,10 +207,16 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
   const sequenceKeys = new Set<string>();
   for (const sequence of molecule.sequences) {
     const key = `${sequence.kind}:${sequence.id}`;
-    const owner = ids.get(sequence.id)?.parts[0];
+    const parts = ids.get(sequence.id)?.parts;
+    const owner = parts?.[0];
     if (!owner) report('dangling-sequence', `Sequence domain ${sequence.id} does not exist`, sequence.span);
-    else if (owner.type === 'C' && sequence.kind === 'ASEQ') {
-      report('chemical-linker-aseq', 'A chemical crosslinker (C) cannot have an amino acid sequence.', sequence.span);
+    else if (owner.type === 'C') {
+      report(`chemical-linker-${sequence.kind.toLowerCase()}`, 'A chemical crosslinker (C) cannot have a sequence.', sequence.span);
+    } else if (sequence.kind === 'ASEQ' && parts) {
+      const lengths = parts.map(part => Number(part.commentGroups.flat().find(({ key }) => key === 'LENGTH')?.value));
+      if (lengths.every(length => integer(length, 1)) && lengths.reduce((sum, length) => sum + length, 0) !== sequence.value.length) {
+        report('aseqlength-mismatch', `Declared LENGTH differs from ASEQ(${sequence.id}).`, sequence.span, 'warning');
+      }
     }
     if (sequenceKeys.has(key)) report('duplicate-sequence', `Duplicate ${sequence.kind} for domain ${sequence.id}`, sequence.span);
     sequenceKeys.add(key);

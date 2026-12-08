@@ -1,6 +1,6 @@
 """Conservative classification of the free kappa scFv junction residue."""
-from collections.abc import Mapping, Sequence
 import re
+from collections.abc import Mapping, Sequence
 
 # Kappa FR4 terminus: support the observed framework variants while requiring
 # the entire motif to end at the VL boundary, immediately before the orphan R.

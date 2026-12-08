@@ -113,7 +113,8 @@ function AppliedMutation({ mutation, molecule, selection, euByDomain, annotation
         () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'single', euByDomain, annotations),
           warnings: mutation.removeWarning ? [mutation.removeWarning] : [] }))}
       {mutation.canRemoveChain && action(mutation.chainImported ? 'Revert chain' : 'Remove chain', mutation.removeChainReason,
-        () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'chain', euByDomain, annotations) }))}
+        () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'chain', euByDomain, annotations),
+          warnings: mutation.removeChainWarning ? [mutation.removeChainWarning] : [] }))}
       {hasPartner && action(imported ? 'Revert pair' : 'Remove pair', mutation.removePairReason,
         () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'pair', euByDomain, annotations) }))}
       {canSwap && action('Swap', mutation.swapReason, () => planDomainFcMutationSwap(molecule, selection, mutation, euByDomain, annotations))}

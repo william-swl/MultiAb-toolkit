@@ -7,24 +7,47 @@ export function downloadBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function printHtml(html: string) {
+export function printHtml(html: string): Promise<void> {
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const printFrame = document.createElement('iframe');
   printFrame.title = 'MultiAb print preview';
   printFrame.style.cssText = 'position:fixed;width:1px;height:1px;bottom:0;left:0;border:0;opacity:0';
-  printFrame.onload = async () => {
-    const view = printFrame.contentWindow;
-    if (!view) return;
-    await view.document.fonts.ready;
-    view.addEventListener('afterprint', () => {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let started = false;
+    let timer: number;
+    const finish = (error?: unknown) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       printFrame.remove();
       URL.revokeObjectURL(url);
-    }, { once: true });
-    view.focus();
-    view.print();
-  };
-  printFrame.src = url;
-  document.body.append(printFrame);
+      if (error) reject(error);
+      else resolve();
+    };
+    timer = window.setTimeout(() => finish(new Error('The print preview could not load in time.')), 15_000);
+    printFrame.onerror = () => finish(new Error('The print preview could not load.'));
+    printFrame.onload = async () => {
+      if (done || started) return;
+      started = true;
+      try {
+        const view = printFrame.contentWindow;
+        if (!view) throw new Error('The print window is unavailable.');
+        await view.document.fonts.ready;
+        if (done) return;
+        clearTimeout(timer);
+        timer = window.setTimeout(() => finish(), 120_000);
+        view.addEventListener('afterprint', () => finish(), { once: true });
+        view.focus();
+        view.print();
+        resolve();
+      } catch (error) { finish(error); }
+    };
+    try {
+      printFrame.src = url;
+      document.body.append(printFrame);
+    } catch (error) { finish(error); }
+  });
 }
 
 export async function diagramPng(svg: string): Promise<Blob> {
@@ -51,7 +74,7 @@ export async function diagramPng(svg: string): Promise<Blob> {
 
 export async function exportDiagram(svg: string, format: 'svg' | 'png' | 'pdf') {
   if (format === 'pdf') {
-    printHtml(`<!doctype html><html><meta charset="utf-8"><title>MultiAb diagram</title><style>@page{size:landscape;margin:12mm}html,body{margin:0}svg{display:block;max-width:100%;max-height:160mm;width:auto;height:auto;margin:auto;print-color-adjust:exact}</style>${svg}</html>`);
+    await printHtml(`<!doctype html><html><meta charset="utf-8"><title>MultiAb diagram</title><style>@page{size:landscape;margin:12mm}html,body{margin:0}svg{display:block;max-width:100%;max-height:160mm;width:auto;height:auto;margin:auto;print-color-adjust:exact}</style>${svg}</html>`);
   } else {
     const blob = format === 'png' ? await diagramPng(svg) : new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     downloadBlob(blob, `multiab.${format}`);

@@ -193,8 +193,21 @@ class IntrachainDisulfideTests(unittest.TestCase):
                                       Hit('VL', len(heavy + linker), len(chains[0].sequence), 50, 1e-20, 'human_K', .95)]]
 
         def maps(queries: list[tuple[str, str]], insertion: str) -> list[dict]:
-            return [{'variable_numbering': [{'scheme': 'Kabat', 'residues': [dict(domain_position=position,
-                       position=position, insertion=insertion if kind == 'VL' else '', observed=sequence[position - 1])]}]}
+            return [{
+                'variable_numbering': [
+                    {
+                        'scheme': 'Kabat',
+                        'residues': [
+                            {
+                                'domain_position': position,
+                                'position': position,
+                                'insertion': insertion if kind == 'VL' else '',
+                                'observed': sequence[position - 1],
+                            }
+                        ],
+                    }
+                ]
+            }
                     for kind, sequence in queries for position in [44 if kind == 'VH' else 100]]
 
         for insertion in ('', 'A'):

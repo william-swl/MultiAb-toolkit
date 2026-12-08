@@ -33,4 +33,9 @@ test('preserves informational notes and row status through sequence import, edit
   for (const row of reply!.rows) expect(csv).toContain(`"${row.id}","${row.status}"`);
   expect(csv).toContain('Check pairing');
   expect(csv).toContain('Specificity unconfirmed.');
+  const editedInput = { ...reply!.rows[1]!, source: 'VHH.b(1)' };
+  await send({ kind: 'edit', row: editedInput, pins: {} });
+  const edited = replies.find(r => r.kind === 'edited')?.row;
+  expect(edited?.status).toBe('pass');
+  expect(edited?.sequenceNotes).toBeUndefined();
 });

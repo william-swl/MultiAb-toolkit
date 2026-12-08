@@ -1,4 +1,4 @@
-import { HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
+import { HEAVY_REFERENCES, LAMBDA_CONSTANT_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
 import type { ConstantDomain } from './sequence-references.js';
 
 type NumberableConstantDomain = ConstantDomain | 'CL';
@@ -32,7 +32,6 @@ const ch3Body = `1.3 1.2 1.1 1-30 35-45 45.1 45.2 45.3 45.4 ${cdMiddle} ${cdRetu
 const kappa = `${cdStart} 45.4 45.5 ${cdMiddle} 84.5 ${cdReturn} 85-110 113-126`;
 const lambda = `1.5 ${cdStart} 45.4 45.5 ${cdMiddle} ${cdReturn} 85-109 114-127`;
 const lambdaPositions = '107A 108-168 170-200 203-215';
-const lambda2Sequence = 'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSKQSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS';
 
 function expand(spec: string): string[] {
   return spec.split(' ').flatMap(token => {
@@ -113,8 +112,7 @@ const references = new Map<string, Readonly<Partial<Record<NumberableConstantDom
   ['P01860', heavy('P01860', igg3)],
   ['P01861', heavy('P01861', templateHeavy('IgG4'))],
   ['P01834', { CL: rows(LIGHT_REFERENCES.kappa.sequence, '108-214', kappa) }],
-  ['P0CG04', { CL: rows(LIGHT_REFERENCES.lambda.sequence, lambdaPositions, lambda) }],
-  ['P0DOY2', { CL: rows(lambda2Sequence, lambdaPositions, lambda) }],
+  ...LAMBDA_CONSTANT_REFERENCES.map(({ accession, sequence }) => [accession, { CL: rows(sequence, lambdaPositions, lambda) }] as const),
 ]);
 
 function canonicalAccession(accession: string | undefined): string | undefined {
@@ -132,7 +130,7 @@ export function referenceConstantNumbering(accession: string | undefined, domain
 export function constantReferenceCoordinateSystem(accession: string | undefined): ConstantReferenceCoordinateSystem | undefined {
   const key = canonicalAccession(accession);
   if (key === undefined || !references.has(key)) return undefined;
-  return key === 'P0CG04' || key === 'P0DOY2' ? 'Kabat' : 'EU';
+  return LAMBDA_CONSTANT_REFERENCES.some(({ accession }) => accession === key) ? 'Kabat' : 'EU';
 }
 
 /** Look up a site by its already verified EU coordinate (Kabat for Cλ). */

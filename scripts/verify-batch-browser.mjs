@@ -327,7 +327,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click(expected[0].id);
     assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), expected[0].abml);
     await click('Modification');
-    assert.equal(await evaluate(`${subclassSelect}.disabled`), true);
+    assert.equal(await evaluate(`${subclassSelect}.disabled`), true, 'This fixture has no Fc chain');
     await click('Save row');
     await rename(join(directory, 'multiab-results.csv'), join(directory, 'mixed-results.csv'));
     await click('Results CSV');
@@ -343,7 +343,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const annotatedSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-*.svg'], { encoding: 'utf8' });
     const annotated = await projectMetadata(annotatedSvg);
     assert.equal(annotated.abml, expected[0].abml);
-    assert.deepEqual(annotated.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
+    assert.deepEqual(annotated.provenance, { source: 'batch-sequences' });
     assert.ok(!(annotated.annotations.domains ?? []).some(domain => ['H', 'CH2', 'CH3'].includes(domain.domain_type) && domain.eu));
 
     await click('Download batch PDF');

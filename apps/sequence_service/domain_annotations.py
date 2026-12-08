@@ -52,7 +52,7 @@ class DomainSpan:
 
 
 def identity(domain_id: int, kind: str) -> dict:
-    return dict(domain_id=domain_id, domain_type=kind)
+    return {'domain_id': domain_id, 'domain_type': kind}
 
 
 def eu_unavailable(record: dict, reason: str) -> dict:
@@ -91,7 +91,7 @@ def bind_eu(eu: dict, span: DomainSpan, dependencies: list[dict], *, keep_chain_
 
 
 def dependency_fingerprints(ids: Iterable[int], sequences: dict[int, str]) -> list[dict]:
-    return [dict(domain_id=domain_id, aseq_sha256=aseq_sha256(sequences[domain_id])) for domain_id in sorted(ids)]
+    return [{'domain_id': domain_id, 'aseq_sha256': aseq_sha256(sequences[domain_id])} for domain_id in sorted(ids)]
 
 
 def _import_eu(record: dict, domain: dict, span: DomainSpan, chain: str, sequences: dict[int, str],

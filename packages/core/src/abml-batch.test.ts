@@ -23,6 +23,13 @@ describe('batch import and reports', () => {
     expect(() => batchTableFromSheet([['ID', 'AbML'], ...Array.from({ length: MAX_BATCH_ROWS + 1 }, () => ['1', 'VHH'])])).toThrow(/at most 5000/);
   });
 
+  it('allows literal quotes inside TSV cells and removes trailing empty rows', () => {
+    expect(readBatchTable('ID\tAbML\tNotes\n1\tVHH\tKeep "a" and "b"\n\t\t\n', '\t').rows)
+      .toEqual([['1', 'VHH', 'Keep "a" and "b"']]);
+    expect(batchTableFromSheet([['ID', 'AbML'], ['1', 'VHH'], ['', ' ']]).rows).toEqual([['1', 'VHH']]);
+    expect(readBatchTable('ID\tAbML\tNotes\n1\tVHH\t"open quote', '\t').rows).toEqual([['1', 'VHH', '"open quote']]);
+  });
+
   it('keeps duplicate IDs, failed and blank records, and guards spreadsheet and HTML contexts', () => {
     const result = rows('ID,AbML\n<one>,VHH.a(1)\n<one>,BROKEN\n=SUM(1),\n');
     expect(result.map(({ status }) => status)).toEqual(['pass', 'error', 'error']);

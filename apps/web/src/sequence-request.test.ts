@@ -77,9 +77,41 @@ test('carries domain evidence separately from structure evidence in both molecul
   await expect(annotateSequenceCsv('ID,Chain,Sequence', DEFAULT_ANNOTATION_URL)).resolves.toEqual([expected]);
 });
 
-test('an invalid optional domain annotation does not make a full molecule unreadable', async () => {
+test('preserves the topology and reports invalid optional evidence', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [{ ...molecule, domain_annotations: [{ domain_id: '1' }] }] })));
-  await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual(molecule);
+  await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual({
+    ...molecule, pending: [...molecule.pending, 'The sequence service returned unreadable domain annotations.'],
+  });
+});
+
+test('retries a busy domain request after Retry-After', async () => {
+  const domain = await sampleDomain();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 503, headers: { 'Retry-After': '0' } }))
+    .mockResolvedValueOnce(Response.json({ domain_annotation: domain }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual(domain);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test('caps simultaneous domain requests globally and removes an aborted queued request', async () => {
+  const domain = await sampleDomain();
+  const release: (() => void)[] = [];
+  const fetch = vi.fn(() => new Promise<Response>(resolve => release.push(() => resolve(Response.json({ domain_annotation: domain })))));
+  vi.stubGlobal('fetch', fetch);
+  const controller = new AbortController();
+  const first = annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, signal());
+  const second = annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, signal());
+  const aborted = expect(annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  const next = annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, signal());
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  controller.abort();
+  await aborted;
+  release[0]!();
+  await first;
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  release[1]!();
+  release[2]!();
+  await Promise.all([second, next]);
 });
 
 test('refresh posts only the captured domain and context to the selected endpoint', async () => {

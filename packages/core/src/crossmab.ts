@@ -235,26 +235,37 @@ export interface ResidueDisulfideDetail {
 
 export function residueDisulfideDetails(molecule: AbmlMolecule, annotations?: StructureAnnotations): ResidueDisulfideDetail[] {
   if (!annotations?.disulfides?.length) return [];
-  const sites = new Map<number, { chain: number; start: number | null; sequence: string | null } | null>();
+  const sites = new Map<number, { chain: number; start: number | null; sequence: string; part: number }[]>();
   for (const { chainIndex, segments } of assembleChains(molecule)) {
     let offset: number | null = 0;
     for (const { domain, sequence, origin, length } of segments) {
-      if (domain.id !== undefined) sites.set(domain.id, sites.has(domain.id) || domain.split !== undefined ? null : {
-        chain: chainIndex, start: offset, sequence: origin === 'aseq' ? sequence : null,
-      });
+      if (domain.id !== undefined && origin === 'aseq' && sequence !== null) {
+        const parts = sites.get(domain.id) ?? [];
+        parts.push({ chain: chainIndex, start: offset, sequence, part: domain.split ?? 0 });
+        sites.set(domain.id, parts);
+      }
       offset = offset === null || length === null ? null : offset + length;
     }
   }
+  const locate = (site: DisulfideEndpoint): { position: number; chain: number } | undefined => {
+    const parts = sites.get(site.domainId)?.toSorted((a, b) => a.part - b.part);
+    if (parts?.map(part => part.sequence).join('') !== site.sequence) return undefined;
+    let position = site.position;
+    for (const part of parts) {
+      if (position <= part.sequence.length) return part.start === null ? undefined : { chain: part.chain, position: part.start + position };
+      position -= part.sequence.length;
+    }
+    return undefined;
+  };
   const used = new Set<string>();
   return boundResidueDisulfides(molecule, annotations.disulfides).flatMap(bond => {
-    const left = sites.get(bond.left.domainId);
-    const right = sites.get(bond.right.domainId);
-    if (!left || !right || left.start === null || right.start === null
-      || left.sequence !== bond.left.sequence || right.sequence !== bond.right.sequence) return [];
+    const left = locate(bond.left);
+    const right = locate(bond.right);
+    if (!left || !right) return [];
     const keys = [bond.left, bond.right].map(site => `${site.domainId}:${site.position}`);
     if (keys.some(key => used.has(key))) return [];
     keys.forEach(key => used.add(key));
-    return [{ bond, leftPosition: left.start + bond.left.position, rightPosition: right.start + bond.right.position,
+    return [{ bond, leftPosition: left.position, rightPosition: right.position,
       leftChain: left.chain, rightChain: right.chain }];
   });
 }
@@ -416,8 +427,8 @@ export function fabCrossoverTopology(molecule: AbmlMolecule) {
     const heavy = priorVariable(ch1);
     const light = priorVariable(cl);
     const domains = molecule.chains[cl.chain]!.domains;
-    const crossConstant = domains[cl.index + 1]?.type === 'H' || domains.some(domain => domain.type === 'CH3');
-    const kind = heavy === 'VH' && light === 'VL' ? 'Conventional Fab'
+    const crossConstant = domains[cl.index + 1]?.type === 'H' || domains.slice(cl.index + 1).some(domain => domain.type === 'CH3');
+    const kind = heavy === 'VH' && light === 'VL' ? crossConstant ? 'CrossMab Fab' : 'Conventional Fab'
       : heavy === 'VL' && light === 'VH' ? crossConstant ? 'CrossMab CH1–CL' : 'CrossMab VH–VL' : undefined;
     const fcChain = crossConstant ? cl.chain : ch1.chain;
     return kind ? [{ ch1, cl, kind, fcChain }] : [];

@@ -24,7 +24,7 @@ const referenceUrls = {
   subclasses: 'https://doi.org/10.3389/fimmu.2014.00520',
   YTE: 'https://doi.org/10.1074/jbc.M604292200',
   LS: 'https://doi.org/10.1038/nbt.1601',
-  IHH: 'https://doi.org/10.3389/fimmu.2014.00520',
+  IHH: 'https://doi.org/10.1002/%28SICI%291521-4141%28199909%2929%3A09%3C2819%3A%3AAID-IMMU2819%3E3.0.CO%3B2-6',
   crossMab: 'https://doi.org/10.1073/pnas.1019002108',
 };
 
@@ -55,6 +55,8 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
     && euResidue(segment, 435) === 'R' && euResidue(segment, 436) === 'F');
   const rf = ch3.filter(site => !nativeIgg3.includes(site)
     && euResidue(site.segment, 435) === 'R' && euResidue(site.segment, 436) === 'F');
+  const vh3 = vhs.filter(({ segment }) => family(segment) === 'IGHV3');
+  const vhContribution = vh3.length ? `Declared VH3 on ${chainList(vh3)} may support variable-domain binding.` : '';
   const unverified = ch3.filter(({ segment }) => hasAbmlPreset(segment.domain, rfPreset)
     && !rf.some(site => site.segment === segment) && !nativeIgg3.some(site => site.segment === segment));
   const cautions: EngineeringReview[] = unverified.map(({ chain }) => ({ code: 'RF-UNVERIFIED', chains: [chain],
@@ -62,34 +64,37 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
   if (vhhs.length || ihh.length) {
     const variable = vhhs.length ? `VHH on ${chainList(vhhs)} may contribute to Protein A binding depending on its family and the ligand.` : '';
     const fc = ihh.length ? `IHH-AAA on ${chainList(ihh)} disrupts Fc Protein A binding. Assess the other Fc chain and any variable-domain binding independently.` : '';
-    cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs]), message: [fc, variable].filter(Boolean).join(' '),
+    cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs, ...vh3]), message: [fc, variable, vhContribution].filter(Boolean).join(' '),
       sourceUrl: referenceUrls.proteinA });
   }
   for (const { chain } of nativeIgg3) {
-    cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
-      message: `Chain ${chain} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.` });
+    cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([{ chain }, ...vh3]), sourceUrl: referenceUrls.proteinA,
+      message: [`Chain ${chain} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.`, vhContribution].filter(Boolean).join(' ') });
   }
   for (const location of ch3) {
     const { chain, segment } = location;
-    if (!rf.includes(location) && !segment.eu?.evidence?.alternate_reference && segment.eu?.residues.some(site =>
-      site.eu === 435 && site.reference === 'H' && site.observed === 'R')) {
+    const site = segment.eu?.residues.find(site => site.eu === 435 && site.reference === 'H' && 'RAQE'.includes(site.observed) && site.observed);
+    if (!rf.includes(location) && !ihh.includes(location) && !segment.eu?.evidence?.alternate_reference && site) {
       cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
-        message: `Chain ${chain} has Fc EU H435R (${evidence(segment)}). Protein A binding by this Fc chain may be reduced.` });
+        message: `Chain ${chain} has Fc EU H435${site.observed} (${evidence(segment)}). Protein A binding by this Fc chain may be reduced.` });
     }
   }
   if (!rf.length) return cautions;
   const other = ch3.filter(site => !rf.includes(site) && rf.some(rfSite => rfSite.chain !== site.chain));
   const native = other.filter(({ segment }) => euResidue(segment, 435) === 'H' && euResidue(segment, 436) === 'Y');
-  const vh3 = vhs.filter(({ segment }) => family(segment) === 'IGHV3');
+  const knownWeak = other.filter(site => nativeIgg3.includes(site) || ihh.includes(site));
   const unknown = vhs.filter(({ segment }) => !family(segment)?.startsWith('IGHV'));
   const chains = chainNumbers([...rf, ...other, ...vh3, ...unknown, ...vhhs]);
   const describe = ({ chain, segment }: LocatedSegment): string => `chain ${chain} (${evidence(segment)})`;
   const components = [
     `RF at Fc EU 435/436 on ${rf.map(describe).join(', ')}.`,
+    chainNumbers(rf).length === 2 && ch3.every(site => rf.includes(site))
+      ? 'Neither Fc chain retains the native Protein A binding sites. Fc-mediated binding is expected to be lost.' : '',
     native.length ? `H435/Y436 on ${native.map(describe).join(', ')} may retain Fc binding.` : '',
-    rf.some(site => !ch3.some(candidate => candidate.chain !== site.chain)) || other.length > native.length
+    knownWeak.length ? `Fc Protein A binding is expected to be weak or lost on ${knownWeak.map(describe).join(', ')}.` : '',
+    rf.some(site => !ch3.some(candidate => candidate.chain !== site.chain)) || other.length > native.length + knownWeak.length
       ? 'Protein A contribution from other Fc chains is unresolved.' : '',
-    vh3.length ? `Declared VH3 on ${vh3.map(({ chain }) => `chain ${chain}`).join(', ')} may support variable-domain binding.` : '',
+    vhContribution,
     vhhs.length ? `VHH on ${chainList(vhhs)} may also support variable-domain binding.` : '',
     unknown.length ? 'Variable-domain contribution is unresolved for VH regions without a declared family.' : '',
     'Whole-molecule Protein A binding depends on the construct and ligand.',
@@ -210,10 +215,13 @@ function isIgG4(segment: ChainSequenceSegment): boolean {
     || segment.domain.type === 'H' && segment.sequence != null && [HEAVY_REFERENCES.IgG4.H.sequence, 'ESKYGPPCPPCPA'].includes(segment.sequence);
 }
 
+function hinge228(segment: ChainSequenceSegment): string | undefined {
+  return euResidue(segment, 228)
+    ?? (['ESKYGPPCPSCPA', 'ESKYGPPCPPCPA'].includes(segment.sequence ?? '') ? segment.sequence?.[9] : undefined);
+}
+
 function hingeReview(hinges: readonly LocatedSegment[], ch3: readonly LocatedSegment[], units: ReturnType<typeof findFcUnits>): EngineeringReview[] {
   const igg4 = hinges.filter(({ segment }) => isIgG4(segment));
-  const hinge228 = (segment: ChainSequenceSegment) => euResidue(segment, 228)
-    ?? (['ESKYGPPCPSCPA', 'ESKYGPPCPPCPA'].includes(segment.sequence ?? '') ? segment.sequence?.[9] : undefined);
   const notes: EngineeringReview[] = igg4.flatMap(({ segment, chain }) => {
     const residue = hinge228(segment);
     if (residue !== 'S' && residue !== 'P') return [];
@@ -225,7 +233,7 @@ function hingeReview(hinges: readonly LocatedSegment[], ch3: readonly LocatedSeg
   for (const { segment, chain } of ch3) {
     if (!isIgG4(segment)) continue;
     const residue = euResidue(segment, 409);
-    if (residue !== 'R' && residue !== 'K' && residue !== 'D') continue;
+    if (!residue || !/^[ACDEFGHIKLMNPQRSTVWY]$/.test(residue)) continue;
     notes.push({ code: 'IGG4-CH3', chains: [chain], sourceUrl: referenceUrls.subclasses,
       message: `Chain ${chain} IgG4 CH3 EU ${residue}409. ${residue === 'R'
         ? 'Native Arg409 contributes to Fab-arm exchange.' : `R409${residue} changes the CH3 interface. Assess pairing and Fab-arm exchange in this construct.`}` });
@@ -256,13 +264,32 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
   }
   for (const { chain } of ihh) reviews.push({ code: 'FCRN-DESIGN', chains: [chain], sourceUrl: referenceUrls.IHH,
     message: `Chain ${chain} IHH-AAA, EU I253A/H310A/H435A. This signature reduces FcRn binding and can shorten half-life.` });
+  for (const chain of chainNumbers(sites)) {
+    const local = sites.filter(site => site.chain === chain);
+    const altered = local.flatMap(({ segment }) => segment.eu?.residues.filter(site =>
+      (site.eu === 253 && site.reference === 'I' || site.eu === 310 && site.reference === 'H') && site.observed === 'A'
+      || site.eu === 435 && site.reference === 'H' && /^[AQ]$/.test(site.observed)) ?? []);
+    if (!altered.length) continue;
+    const complete = ihh.some(site => site.chain === chain);
+    const names = [...new Set(altered.map(({ reference, eu, observed }) => `${reference}${eu}${observed}`))];
+    if (!complete) reviews.push({ code: 'FCRN-DESIGN', chains: [chain], sourceUrl: referenceUrls.IHH,
+      message: `Chain ${chain} FcRn interface substitutions ${names.join('/')}. These sites may reduce FcRn binding. Verify the net effect in the assembled molecule.` });
+    if (local.some(({ segment }) => segment.domain.type === 'CH2' && matches(segment, { 252: 'Y', 254: 'T', 256: 'E' })
+      || segment.domain.type === 'CH3' && matches(segment, { 428: 'L', 434: 'S' }))) {
+      reviews.push({ code: 'FCRN-CONFLICT', chains: [chain], sourceUrl: referenceUrls.IHH,
+        message: `Chain ${chain} combines YTE or LS with ${complete ? 'IHH-AAA' : names.join('/')}. Verify the net effect on FcRn binding and half-life.` });
+    }
+  }
   return reviews;
 }
 
-function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[], hinges: readonly LocatedSegment[]): EngineeringReview[] {
+function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[], hinges: readonly LocatedSegment[], declaredAdcc: boolean): EngineeringReview[] {
+  const cdc: EngineeringReview[] = [];
+  const adcc = ch2.filter(({ segment }) => matches(segment, { 239: 'D', 332: 'E' }));
   const silenced = ch2.flatMap(({ segment, chain }) => {
     const igg4 = isIgG4(segment);
-    const lowerHinge = matches(segment, { 234: 'A', 235: 'A' });
+    const residue234 = segment.eu?.residues.find(site => site.eu === 234);
+    const lowerHinge = residue234?.reference === (igg4 ? 'F' : 'L') && matches(segment, { 234: 'A', 235: 'A' });
     const p329g = matches(segment, { 329: 'G' });
     const lalaga = !igg4 && lowerHinge && matches(segment, { 237: 'A' });
     const lalapg = !igg4 && lowerHinge && p329g && !lalaga;
@@ -270,17 +297,26 @@ function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegm
     const pva = matches(segment, { 233: 'P', 234: 'V', 235: 'A' }) && euResidue(segment, 236) === undefined
       && segment.eu?.evidence?.deletions.some(site => site.eu === 236 && site.reference === 'G');
     const peHinge = hinges.some(site => site.chain === chain && site.segment.domainIndex + 1 === segment.domainIndex
-      && isIgG4(site.segment) && euResidue(site.segment, 228) === 'P');
+      && isIgG4(site.segment) && hinge228(site.segment) === 'P');
+    const n297 = euResidue(segment, 297) ?? '';
+    const t299 = euResidue(segment, 299) ?? '';
+    const p329 = euResidue(segment, 329) ?? '';
+    const sigma = lowerHinge && !igg4 && matches(segment, { 237: 'A', 238: 'S', 268: 'A', 330: 'S', 331: 'S' });
+    const cdcSites = [[322, 'A', 'K322A'], [329, 'G', 'P329G'], [331, 'S', 'P331S']] as const;
+    const suppressed = cdcSites.filter(([eu, aa]) => euResidue(segment, eu) === aa).map(([, , label]) => label);
+    if (suppressed.length) cdc.push({ code: 'CDC-DESIGN', chains: [chain],
+      message: `Chain ${chain} carries ${suppressed.join('/')} at sites associated with reduced C1q binding or CDC. Verify complement activity for this construct.` });
     const signatures = [
-      ...(lowerHinge ? [igg4 ? 'FALA' : lalaga ? 'LALAGA' : lalapg ? 'LALAPG' : 'LALA'] : []),
-      ...(p329g && !lalapg ? ['P329G'] : []),
+      ...(lowerHinge ? [igg4 ? 'FALA' : sigma ? 'IgG1σ' : lalaga ? 'LALAGA' : lalapg ? 'LALAPG' : 'LALA'] : []),
+      ...(/^[GASR]$/.test(p329) && !lalapg ? [`P329${p329}`] : []),
       ...(tm ? ['TM (L234F/L235E/P331S)'] : []),
       ...(pva ? ['PVA-ΔG236'] : []),
-      ...(igg4 && matches(segment, { 235: 'E' }) ? [peHinge ? 'IgG4-PE (S228P/L235E)' : 'L235E'] : []),
+      ...(!tm && matches(segment, { 235: 'E' }) ? [peHinge ? 'IgG4-PE (S228P/L235E)' : 'L235E'] : []),
       ...(matches(segment, { 265: 'A' }) ? ['D265A'] : []),
       ...(matches(segment, { 236: 'R', 328: 'R' }) ? ['G236R/L328R'] : []),
-      ...(matches(segment, { 297: 'ADGHQS' }) ? [`N297${euResidue(segment, 297)}`] : []),
-      ...(matches(segment, { 299: 'A' }) ? ['T299A'] : []),
+      ...(/^[ACDEFGHIKLMPQRSTVWY]$/.test(n297) ? [`N297${n297}`] : []),
+      ...(matches(segment, { 298: 'P' }) ? ['S298P'] : []),
+      ...(/^[ACDEFGHIKLMNPQRVWY]$/.test(t299) ? [`T299${t299}`] : []),
     ];
     return signatures.length ? [{ chain, description: `chain ${chain} ${signatures.join('/')}` }] : [];
   });
@@ -292,8 +328,13 @@ function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegm
     ...(igg4.length ? [`IgG4 Fc on ${chainList(igg4)}`] : []),
     ...(igg2.length ? [`IgG2 Fc with typically low ADCC on ${chainList(igg2)}`] : []),
   ];
-  return findings.length ? [{ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...igg2]),
-    message: `ENHANCEADCC conflicts with ${findings.join(', ')}. Review the effector goal for this construct.` }] : [];
+  const enhanced = adcc.map(({ segment, chain }) => {
+    const name = matches(segment, { 236: 'A', 330: 'L' }) ? 'GASDALIE' : matches(segment, { 330: 'L' }) ? 'DLE' : 'SDIE';
+    return `chain ${chain} ${name}`;
+  });
+  if (findings.length && (declaredAdcc || enhanced.length)) cdc.push({ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...igg2, ...adcc]),
+    message: `${declaredAdcc ? 'ENHANCEADCC' : enhanced.join(', ')} conflicts with ${findings.join(', ')}. Review the effector goal for this construct.` });
+  return cdc;
 }
 
 function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined, scopes: readonly LocatedSegment[][]): EngineeringReview[] {
@@ -365,13 +406,14 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
   const hybrids: EngineeringReview[] = fcJunctions.flatMap(({ left, right }) => {
     if (!left.segment.eu || !right.segment.eu || isIgG4(left.segment) === isIgG4(right.segment)) return [];
     const accessions = [left.segment, right.segment].map(site => site.eu!.reference.accession.replace(/-1$/, ''));
-    if (!accessions.every(accession => ['P01857', 'Y14737', 'P01861'].includes(accession))
+    if (!accessions.every(accession => ['P01857', 'Y14737', 'P01859', 'P01860', 'P01861'].includes(accession))
       || !accessions.includes('P01861') || left.segment.eu.evidence?.alternate_reference || right.segment.eu.evidence?.alternate_reference) return [];
     const positions = [left.segment, right.segment].flatMap(site => site.eu!.residues.filter(residue => residue.eu === 341));
     const boundary = left.segment.origin === 'reference' && right.segment.origin === 'reference'
       ? 'The template projection includes EU G341 once.' : positions.length === 1 && positions[0]?.observed === 'G'
       ? 'Numbering shows one EU G341.' : 'Review the supplied junction for a missing or duplicated EU G341.';
-    return [{ code: 'HYBRID-FC-BOUNDARY', chains: [right.chain], message: `Chain ${right.chain} joins IgG1 and IgG4 Fc references. ${boundary}` }];
+    const partner = accessions.includes('P01859') ? 'IgG2' : accessions.includes('P01860') ? 'IgG3' : 'IgG1';
+    return [{ code: 'HYBRID-FC-BOUNDARY', chains: [right.chain], message: `Chain ${right.chain} joins ${partner} and IgG4 Fc references. ${boundary}` }];
   });
   const enhancedAdcc = sites.some(({ segment }) => segment.domain.commentGroups.flat().some(({ key, value }) =>
     key === 'MOD' && value.trim().toUpperCase() === 'ENHANCEADCC'));
@@ -394,6 +436,6 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
   }
   return [...proteinAReview(ch3, byKind('VH'), byKind('VHH'), ihh), ...byKind('VL').map(proteinLReview),
     ...kiHReview(scopes, ch3, bonds), ...hingeReview(byKind('H'), ch3, units), ...fcRnReview(fc, ihh, enhancedAdcc),
-    ...(enhancedAdcc ? effectorReview(ch2, fc, byKind('H')) : []), ...hybrids, ...crossMabReview(molecule, annotations, scopes),
+    ...effectorReview(ch2, fc, byKind('H'), enhancedAdcc), ...hybrids, ...crossMabReview(molecule, annotations, scopes),
     ...reviewDsFv(chains), ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex)))];
 }

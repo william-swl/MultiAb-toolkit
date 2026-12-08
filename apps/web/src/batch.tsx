@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { MAX_BATCH_BYTES } from '@multiab/core';
+import { inferBatchMapping, MAX_BATCH_BYTES } from '@multiab/core';
 import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
@@ -211,6 +211,13 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
         <div className="batch-step" data-current={step === 2 || undefined} aria-disabled={!table}>
           {sequenceColumns && table ? <>
             <h2><span className="step-number">2</span>Annotate sequences</h2>
+            {inferBatchMapping(table).abml >= 0 && <label className="field stacked">AbML column
+              <select value={-1} disabled={!!busy || workerFailed} onChange={event => {
+                setMapping({ ...mapping, abml: Number(event.target.value) });
+                resetRows();
+              }}><option value={-1}>Choose a column</option>{table.headers.map((header, index) =>
+                <option key={index} value={index}>{header || `Column ${index + 1}`}</option>)}</select>
+            </label>}
             <label className="field stacked">Sequence service URL
               <input type="url" value={sequenceEndpoint} disabled={!!busy || workerFailed} onChange={(event) => setSequenceEndpoint(event.target.value)} />
             </label>

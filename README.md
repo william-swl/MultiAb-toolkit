@@ -36,11 +36,13 @@ npm run multiab -- render input.csv -o out.pdf
 
 ## 序列导入与开发
 
+**Editor → Library** 提供 53 个可编辑构型。新增 IgA、IgM、IgE、F(ab′)₂、BiTE、DART、DVD-Ig、CrossMab CH1–CL、IgG–scFv、VHH–Fc 和共轻链 IgG。通用 IgG、Fc 和 Fab 在选择参考亚型前显示域配对。选择 IgG1、IgG1 REM 或 IgG4 后，符合参考的 Fab 和成对铰链可显示对应 S–S。[模板与成键规则](docs/antibody-engineering-qa.md)
+
 在 **Editor → Gallery** 查看已知抗体的构型、修饰及来源，可将参考构型加载到画布。在 **Editor → Start from sequences** 逐链粘贴序列或上传多链 FASTA，经 FastAPI/HMMER 服务解析后复核，并载入一个 AbML 分子。服务配置、测试和批量序列 API 见[序列服务](docs/stage-5-status.md)。
 
 打开 **Editor → Sequences**，可按 N→C 方向查看每条物理链。点击 VH 或 VL 可查看模板框架和用 `X` 遮盖的三个 CDR，或通过 **Apply ASEQ** 输入实际序列。按链选择重链亚型或轻链类型后，恒定域旁会显示参考来源。结构图用色相标记特异性，用深浅区分 VH 与 VL。
 
-在 **Modification** 中选择链、亚型和 Fc 预设可编辑相应残基。序列面板和 Help 说明二硫键相关、FcRn 相关、效应功能相关及其他改动的颜色。逐链序列可通过 **Download FASTA** 或 **Download PDF** 导出；含模板的链会标明来源，PDF 保留残基配色。
+在 **Modification** 中选择链、亚型和 Fc 预设可编辑相应残基。序列面板和 Help 说明二硫键相关、FcRn 相关、效应功能相关及其他改动的颜色。逐链序列可通过 **Download FASTA** 或 **Download PDF** 导出。含模板的链会标明来源。PDF 保留残基配色、中文和希腊字母，并将超长未知残基占位段折叠为长度说明。
 
 项目目标、里程碑和系统架构见[路线图](.specs/roadmap.md)。核心 API、编辑器和批量处理的入口见[功能地图](docs/feature-map.md)。本地测试、构建和 CI 配置见[开发说明](docs/development.md)。
 

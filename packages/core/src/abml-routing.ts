@@ -9,6 +9,22 @@ function length(points: readonly DiagramPoint[]): number {
   return segments(points).reduce((total, [[x0, y0], [x1, y1]]) => total + Math.hypot(x1 - x0, y1 - y0), 0);
 }
 
+export function offsetRoute(points: readonly DiagramPoint[], offset: number): DiagramPoint[] {
+  const path = points.filter(([x, y], index) => index === 0 || x !== points[index - 1]![0] || y !== points[index - 1]![1]);
+  const normals = segments(path).map(([[ax, ay], [bx, by]]): DiagramPoint => {
+    const length = Math.hypot(bx - ax, by - ay);
+    return [(ay - by) / length, (bx - ax) / length];
+  });
+  return path.map(([x, y], index) => {
+    const a = normals[index - 1] ?? normals[index];
+    const b = normals[index] ?? a;
+    if (!a || !b) return [x, y];
+    const denominator = 1 + a[0] * b[0] + a[1] * b[1];
+    if (denominator < 0.25) return [x + b[0] * offset, y + b[1] * offset];
+    return [x + (a[0] + b[0]) * offset / denominator, y + (a[1] + b[1]) * offset / denominator];
+  });
+}
+
 export function routeInteraction(a: DiagramPoint, b: DiagramPoint, obstacles: readonly DiagramBox[], bounds: DiagramBox, detour: boolean): readonly DiagramPoint[] {
   const clear = (from: DiagramPoint, to: DiagramPoint): boolean => !obstacles.some(box => segmentHitsBox(from, to, box, 2.5));
   if (!detour && clear(a, b)) return [a, b];

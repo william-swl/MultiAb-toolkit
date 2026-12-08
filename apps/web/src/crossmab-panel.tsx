@@ -74,7 +74,7 @@ function BoundaryForm({ details, suggestedUpper, save }: {
   save: (upper: string | null, source: string, options: CrossMabBoundaryOptions) => void;
 }) {
   const arm = details?.arm;
-  const initialUpper = arm?.upper ?? suggestedUpper;
+  const initialUpper = arm ? arm.upper : suggestedUpper;
   const [transfer, setTransfer] = useState(initialUpper ? 'fragment' : initialUpper === '' ? 'none' : 'unknown');
   const [upper, setUpper] = useState(initialUpper ?? '');
   const [source, setSource] = useState(arm?.source ?? '');

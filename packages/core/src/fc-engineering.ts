@@ -158,6 +158,8 @@ export interface AppliedDomainMutation {
   readonly chainImported?: boolean;
   readonly pairImported?: boolean;
   readonly removeChainReason?: string;
+  readonly removeChainWarning?: string;
+  readonly importedParts?: readonly DomainAddress[];
 }
 
 type FcPresetState = 'sequence' | 'annotation' | 'imported';
@@ -450,7 +452,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       let result = molecule;
       for (const [target, id] of targets) {
         try {
-          const replace = enabled && id === 'P329G' && stateOf(target, 'LALAPG') === 'imported' ? 'LALAPG' : undefined;
+          const replace = enabled && (id === 'P329G' || id === 'LALA') && stateOf(target, 'LALAPG') === 'imported' ? 'LALAPG' : undefined;
           result = setPreset(result, target, id, enabled, layer, euByDomain, replace, notes => {
             overrideNotes.push(`Chain ${target.address.chain + 1} · ${notes.join(', ')}`);
           });
@@ -480,9 +482,9 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     const result = state === 'all' ? stage(active, false) : stage(additions, true);
     const rf = entry.id === 'RF' ? rfOverwrite(molecule, result, additions.map(([target]) => target), euByDomain) : undefined;
     const warnings = new Set(additions.flatMap(([target, id]) => {
-      const combined = id === 'P329G' && stateOf(target, 'LALAPG');
+      const combined = (id === 'P329G' || id === 'LALA') && stateOf(target, 'LALAPG');
       return combined === 'sequence' || combined === 'imported'
-        ? [`Chain ${target.address.chain + 1}: LALAPG already includes P329G. Switching to P329G alone removes L234A/L235A.`]
+        ? [`Chain ${target.address.chain + 1}: LALAPG already includes ${id}. Switching to ${id} alone removes ${id === 'P329G' ? 'L234A/L235A' : 'P329G'}.`]
         : fcRnWarnings(molecule, target, id, stateOf);
     }));
     [...cfaeWarnings, ...(rf?.warnings ?? [])].forEach(warning => warnings.add(warning));
@@ -618,8 +620,10 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
       const id = appliedPreset(site, entry, state);
       return id ? state(site, id) : undefined;
     };
-    const localExtra = extra(target).map(extraState).filter(Boolean);
-    const partnerExtra = extra(other).map(extraState).filter(Boolean);
+    const localParts = extra(target);
+    const partnerParts = extra(other);
+    const localExtra = localParts.map(extraState).filter(Boolean);
+    const partnerExtra = partnerParts.map(extraState).filter(Boolean);
     if (entry.id === 'IgG4-PE' && !(local && localExtra.length === 1 || partner && partnerExtra.length === 1)) return [];
     if (!local && !partner && !localExtra.length && !partnerExtra.length) return [];
     const localState = local ? state(target, local) : undefined;
@@ -629,6 +633,7 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
     const pairImported = chainImported || partnerState === 'imported' || partnerExtra.includes('imported');
     const mutation: AppliedDomainMutation = { entry, local, partner, hasPartner: Boolean(other), localState, partnerState,
       canRemoveChain, chainImported, pairImported,
+      importedParts: [...localParts, ...partnerParts].filter(site => extraState(site) === 'imported').map(site => site.address),
       canSwap: Boolean(other && !entry.annotationOnly && (entry.presets[1] || entry.id === 'RF')
         && local !== partner) };
     const removeReason = local ? disabledReason(() => removeDomainFcMutation(molecule, address, mutation, 'single', euByDomain, annotations)) : undefined;
@@ -641,7 +646,9 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
           ? 'Removing one KiH cysteine breaks the engineered CH3 disulfide and leaves an unpaired cysteine that may form an unintended bond.'
           : undefined
       : undefined;
-    return [{ ...mutation, ...(removeWarning ? { removeWarning } : {}),
+    const removeChainWarning = entry.id === 'IgG4-PE' && local && partner && localExtra.length && partnerExtra.length
+      ? 'Removing IgG4-PE from one chain leaves an asymmetric IgG4 hinge and may increase Fab-arm exchange.' : undefined;
+    return [{ ...mutation, ...(removeWarning ? { removeWarning } : {}), ...(removeChainWarning ? { removeChainWarning } : {}),
       ...(removeReason ? { removeReason } : {}), ...(removePairReason ? { removePairReason } : {}),
       ...(removeChainReason ? { removeChainReason } : {}), ...(swapReason ? { swapReason } : {}) }];
   });
@@ -677,6 +684,9 @@ export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAd
     const layer = id ? state(target, id) : undefined;
     if (target.domain === local.domain) requireCurrentImport(layer, mutation.localState);
     if (target.domain === partner?.domain) requireCurrentImport(layer, mutation.partnerState);
+    if (mutation.importedParts?.some(({ chain, index }) => chain === target.address.chain && index === target.address.index)) {
+      requireCurrentImport(layer, 'imported');
+    }
     if (id && layer) {
       if (!isRetiredFcPreset(id, inferredDomainSubclass(target.domain, euByDomain))) {
         requireVerifiedRole(molecule, target, entry, layer);

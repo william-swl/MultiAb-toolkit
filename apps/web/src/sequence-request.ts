@@ -117,15 +117,63 @@ async function postAnnotation(input: { text: string; format: 'fasta' | 'csv' } |
   signal?.throwIfAborted();
   // Full-chain imports can spend up to 60 seconds scanning and 30 more in ANARCI.
   const timeout = AbortSignal.timeout(input.format === 'domain' ? 75_000 : 105_000);
-  const response = await fetch(url, {
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const send = () => fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout, body: JSON.stringify(input),
+    signal: requestSignal, body: JSON.stringify(input),
   });
+  let response = await send();
+  for (let attempt = 0; input.format === 'domain' && response.status === 503 && attempt < 2; attempt++) {
+    const header = response.headers.get('Retry-After');
+    const seconds = header !== null && /^\d+$/.test(header) ? Number(header) : NaN;
+    const date = header === null ? NaN : Date.parse(header);
+    const delay = Number.isFinite(seconds) ? seconds * 1000 : Number.isFinite(date) ? date - Date.now() : 1000 * 2 ** attempt;
+    await response.body?.cancel();
+    await abortableDelay(Math.max(0, Math.min(10_000, delay)), requestSignal);
+    response = await send();
+  }
   if (!response.ok) {
     const detail = errorDetail(await response.json().catch(() => null));
     throw new Error(`Sequence service returned ${response.status}${detail ? `: ${detail}` : ''}`);
   }
   return response.json();
+}
+
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+const domainQueue: (() => void)[] = [];
+let activeDomainRequests = 0;
+
+async function withDomainSlot<T>(signal: AbortSignal, job: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const start = () => {
+      signal.removeEventListener('abort', abort);
+      activeDomainRequests++;
+      resolve();
+    };
+    const abort = () => {
+      domainQueue.splice(domainQueue.indexOf(start), 1);
+      reject(signal.reason);
+    };
+    if (activeDomainRequests < 2) start();
+    else {
+      domainQueue.push(start);
+      signal.addEventListener('abort', abort, { once: true });
+    }
+  });
+  try { return await job(); }
+  finally {
+    activeDomainRequests--;
+    domainQueue.shift()?.();
+  }
 }
 
 async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
@@ -138,7 +186,11 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
     const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
     const domainAnnotations = readDomainAnnotations('domain_annotations' in molecule ? molecule.domain_annotations : undefined);
     const { id, abml, pending, specificity_note } = molecule;
-    return { id, abml, pending, specificity_note,
+    const issues = [
+      ...(!annotations && 'structure_annotations' in molecule && molecule.structure_annotations != null ? ['structure'] : []),
+      ...(!domainAnnotations && 'domain_annotations' in molecule && molecule.domain_annotations != null ? ['domain'] : []),
+    ].map(kind => `The sequence service returned unreadable ${kind} annotations.`);
+    return { id, abml, pending: [...pending, ...issues], specificity_note,
       ...(annotations?.arms.length || annotations?.disulfides?.length ? { annotations } : {}),
       ...(domainAnnotations?.length ? { domainAnnotations } : {}) };
   });
@@ -155,7 +207,7 @@ export async function annotateSequenceCsv(text: string, endpoint: string): Promi
 }
 
 export async function annotateDomain(input: DomainAnnotationRequest, endpoint: string, signal: AbortSignal): Promise<DomainAnnotation> {
-  const body = await postAnnotation({ ...input, format: 'domain' }, endpoint, signal);
+  const body = await withDomainSlot(signal, () => postAnnotation({ ...input, format: 'domain' }, endpoint, signal));
   const result = body && typeof body === 'object' && 'domain_annotation' in body
     ? readDomainAnnotations([body.domain_annotation])?.[0] : undefined;
   if (!result || result.domain_id !== input.domain_id || result.domain_type !== input.domain_type) {

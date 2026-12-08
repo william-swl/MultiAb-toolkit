@@ -7,7 +7,7 @@ import {
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
-import { assess, attachAutomaticNumbering, canSetFcSubclass, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
 import { FcMutationPanel, type MutationDisclosureOverrides } from './fc-mutation-panel';
@@ -113,6 +113,12 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('info');
   const [mutationDisclosure, setMutationDisclosure] = useState<MutationDisclosureOverrides>({});
   const { confirm, confirmDialog } = useConfirmDialog();
+  const latestSnapshot = useRef(history.present);
+  useLayoutEffect(() => { latestSnapshot.current = history.present; }, [history.present]);
+  async function confirmCurrent(options: Parameters<typeof confirm>[0]): Promise<boolean> {
+    const snapshot = history.present;
+    return snapshot === latestSnapshot.current && await confirm(options) && snapshot === latestSnapshot.current;
+  }
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [drawer, setDrawer] = useState<'sequences' | 'palette'>();
   const chainsOpen = drawer === 'sequences';
@@ -405,9 +411,11 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       automaticNumbering.current.delete(controller);
     }
     setHistory((prior) => {
-      const next = valid ? validatedStructureAnnotations(result.molecule, annotationInput === undefined ? prior.present.annotations : annotationInput ?? undefined)
+      const unrelated = valid && typing && Boolean(prior.present.provenance?.backendAnnotation)
+        && !keepsImportedSequence(assess(prior.present.validText).molecule, result.molecule);
+      const next = valid ? validatedStructureAnnotations(result.molecule, annotationInput === undefined && !unrelated ? prior.present.annotations : annotationInput ?? undefined)
         : prior.present.annotations;
-      const records = prior.present.domainAnnotations;
+      const records = unrelated ? undefined : prior.present.domainAnnotations;
       let domains = records;
       if (valid) {
         if (domainAnnotationInput === 'carry') {
@@ -415,7 +423,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         } else if (domainAnnotationInput !== undefined) domains = domainAnnotationInput ?? undefined;
         else if (records) domains = retainDomainAnnotations(result.molecule, records);
       }
-      const source = (valid && provenance) || prior.present.provenance;
+      const source = (valid && provenance) || (unrelated ? { source: 'abml-paste' as const } : prior.present.provenance);
       return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : importedPins ?? {},
         ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}),
         ...(source ? { provenance: source } : {}) }, merge);
@@ -459,14 +467,29 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const next = exchangeCrossMabArm(text, details);
     if (next === text) return;
     if (!details.crossed && details.arm.upper === '' && details.arm.hingeSequence.startsWith('EPKSC')
-      && !await confirm({
+      && !await confirmCurrent({
         title: 'Create CrossMab arm without upper-hinge transfer?',
         body: 'The IgG1 upper hinge EPKSC contains Cys220. With this edit, the CL cysteine and hinge Cys220 stay on the long chain and the short chain can lack its interchain cysteine.',
         confirmLabel: 'Create CrossMab arm',
       })) return;
-    const changed: StructureAnnotations = { ...annotations, version: 1, arms: (annotations?.arms ?? []).map((arm) =>
-      arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm) };
-    commitText(next, true, false, changed);
+    const affected = new Set([details.arm.ch1, details.arm.cl, details.arm.hinge]);
+    const moved = new Set([details.arm.ch1, details.arm.cl, details.ch1JunctionLinker?.id]);
+    const retainedBonds = (annotations?.disulfides ?? []).flatMap(bond => {
+      const left = moved.has(bond.left.domainId);
+      const right = moved.has(bond.right.domainId);
+      if (left !== right) return [];
+      return left ? [{ ...bond, evidence: 'predicted' as const }] : [bond];
+    });
+    const changed: StructureAnnotations = { version: 1, arms: (annotations?.arms ?? []).map((arm) =>
+      arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm),
+      disulfides: retainedBonds };
+    const model = assess(next).molecule;
+    const retained = domainAnnotations?.filter(record => !affected.has(record.domain_id)
+      && !record.eu?.dependencies?.some(dependency => affected.has(dependency.domain_id)));
+    commitText(next, true, false, changed, retained ?? null);
+    const targets = model.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
+      id !== undefined && (affected.has(id) || domainAnnotations?.some(record => record.domain_id === id && !retained?.includes(record))) ? [{ chain, index }] : []));
+    if (targets.length) void autoNumberDomains(model, targets);
     select(`c${details.cl.chain}d${details.cl.index + Number(!!details.ch1JunctionLinker)}`);
     setNotice(details.crossed ? 'Restored the conventional arrangement on the selected arm.'
       : details.arm.upper ? 'Exchanged CH1 and its upper hinge with CL on the selected arm.' : 'Exchanged CH1 and CL on the selected arm.');
@@ -576,7 +599,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             edited = setAbmlPair(edited, loss.left, loss.right, next);
             removed += count - next;
           }
-          if (removed && !await confirm({
+          if (removed && !await confirmCurrent({
             title: 'Save sequence and remove affected bonds?',
             body: `This edit removes cysteines from ${removed} declared disulfide bond${removed === 1 ? '' : 's'}.`,
             confirmLabel: 'Save sequence', danger: true,
@@ -658,7 +681,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     if (!canEdit || !canSetFcSubclass(history.present)) return;
     try {
       const review = reviewFcSubclassBatch(current.molecule, chains, subclass, euByDomain);
-      if (review.conflicts.length && !await confirm({
+      if (review.conflicts.length && !await confirmCurrent({
         title: 'Change subclass and remove conflicting edits?',
         body: <><p>Changing reference subclass to {subclass ?? 'unspecified'} conflicts with these managed edits.</p>
           <ul>{review.conflicts.map((conflict, index) => <li key={index}>{conflict}</li>)}</ul></>,
@@ -678,7 +701,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       const valid = validatedStructureAnnotations(next, updated);
       if (((annotations?.arms.length ?? 0) > (valid?.arms.length ?? 0)
         || (annotations?.disulfides?.length ?? 0) > (valid?.disulfides?.length ?? 0))
-        && !await confirm({
+        && !await confirmCurrent({
           title: 'Apply junction edit and remove affected annotations?',
           body: 'This junction edit removes curated Fab boundary or cysteine evidence.',
           confirmLabel: 'Apply junction edit', danger: true,
@@ -700,7 +723,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     try {
       const resetJunction = domain.type === 'CL' && getJunctionEdit(domain)
         && !molecule.sequences.some(record => record.kind === 'ASEQ' && record.id === domain.id);
-      if (resetJunction && !await confirm({
+      if (resetJunction && !await confirmCurrent({
         title: 'Change light chain type?', body: 'Changing this CL reference resets its junction edit.',
         confirmLabel: 'Change light chain type', danger: true,
       })) return;
@@ -717,7 +740,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         const molecule = current.molecule;
         const warnings = disulfideEditWarnings(molecule, assembleChains(molecule, bindings), active, bondTarget, count ?? 1,
           residueBonds.map(({ bond }) => bond));
-        if (warnings.length && !await confirm({
+        if (warnings.length && !await confirmCurrent({
           title: 'Declare disulfide?', body: <ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>,
           confirmLabel: 'Declare disulfide',
         })) return;
@@ -1009,7 +1032,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     displayModel.chains[chain]?.domains[index + 1]).find(domain => domain?.type === 'H');
   const hingeAseq = selectedHinge?.id === undefined ? undefined : displayModel.sequences.find(record => record.kind === 'ASEQ' && record.id === selectedHinge.id)?.value;
   const selectedCh1Eu = selectedFab?.ch1.domain.id === undefined ? undefined : euByDomain?.get(selectedFab.ch1.domain.id);
-  const suggestedUpper = hingeAseq?.startsWith('EPKSC') ? 'EPKSC'
+  const selectedCh1Aseq = displayModel.sequences.find(record => record.kind === 'ASEQ' && record.id === selectedFab?.ch1.domain.id)?.value;
+  const suggestedUpper = hingeAseq?.startsWith('EPKSC') || selectedFab?.kind === 'CrossMab CH1–CL' && selectedCh1Aseq?.endsWith('EPKSC') ? 'EPKSC'
     : selectedCh1Eu?.reference === 'P01861' || hingeAseq?.startsWith('ESKYG') ? '' : undefined;
   const availableCommentKeys = ABML_COMMENT_KEYS.filter(key => key !== 'ANTI' || (chosen && supportsDomainSpecificity(chosen.type)));
   const selectedCommentKey = availableCommentKeys.find(key => key === commentKey) ?? 'NOTE';
@@ -1058,7 +1082,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     if (!chosen) return undefined;
     return <div className="modifiers" role="group" aria-label="Domain modifiers">{flags.map(flag => {
       const owners = ABML_PRESETS.filter(preset => preset.flag === flag && hasAbmlPreset(chosen, preset));
-      const allowed = isDomainModifierAllowed(chosen.type, flag);
+      const hasCH4 = active && displayModel.chains[active.chain]?.domains.some(domain => domain.type === 'CH4');
+      const allowed = isDomainModifierAllowed(chosen.type, flag, hasCH4);
       const rival = flag === '>' ? '@' : flag === '@' ? '>' : flag === '+' ? '_' : flag === '_' ? '+' : undefined;
       const managedRival = rival && ABML_PRESETS.some(preset => preset.flag === rival && hasAbmlPreset(chosen, preset));
       const reason = !canEdit ? 'Fix the AbML errors to edit modifiers.'
@@ -1080,7 +1105,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       onEndpointConfirmed={changeAnnotationEndpoint}
       onLoad={({ abml, id, annotations, domainAnnotations }) => {
         openTab('source');
-        loadText(abml, id, { annotations, domainAnnotations, provenance: { source: 'sequences', backendAnnotation: 'whole-chain' } });
+        loadText(abml, id, { annotations, domainAnnotations, provenance: sequenceProvenance('sequences', abml, { annotations, domainAnnotations }) });
       }}/>}
     <TopBar mode="editor" theme={theme} onToggleTheme={onToggleTheme} onMode={onMode && ((mode) => {
       if (mode !== 'editor') cancelNumberingRefresh();
@@ -1100,7 +1125,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       </div>
       {batch && <div className="row">
         <button type="button" data-hint="Return to Batch without saving this row" onClick={async () => {
-          if (sameSnapshot(batch.snapshot, history.present) || await confirm({
+          if (sameSnapshot(batch.snapshot, history.present) || await confirmCurrent({
             title: 'Discard changes to this row?', body: 'Returning to Batch will discard changes made since opening this row.',
             confirmLabel: 'Discard changes', danger: true,
           })) batch.onCancel();
@@ -1327,7 +1352,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
                     if (!type || chosen.type === type) return;
                     const hasRecords = chosen.id !== undefined && current.molecule.sequences.some(record => record.id === chosen.id);
                     if ((hasRecords || chosen.partners.length || chosen.commentGroups.length || chosen.specificity || chosen.modifiers.length)
-                      && !await confirm({
+                      && !await confirmCurrent({
                         title: 'Change domain type?', body: 'The edit clears incompatible sequence, pairings, disulfides and annotations.',
                         confirmLabel: 'Change domain type', danger: true,
                       })) return;

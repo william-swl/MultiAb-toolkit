@@ -7,6 +7,7 @@ const entries = [...source.matchAll(/^([^\r\n]+)\r?\n-{3,}\r?\n([\s\S]*?)(?=\r?\
   .map(([, label = '', input = '']) => [label, input.trim()] as const);
 
 const legacyDuplicates: Record<string, number> = { 'Dock and Lock': 3, 'IgG-IgG': 1 };
+const legacyModifierErrors: Record<string, number> = { 'Orthagonal IgG': 11 };
 
 test('reads the complete supplement rather than a partial sample', () => {
   expect(entries).toHaveLength(31);
@@ -17,7 +18,10 @@ test.each(entries)('%s parses and round-trips', (label, input) => {
   const parsed = parseAbml(input, { strict: true });
   expect(parsed.diagnostics).toEqual([]);
   const errors = validateAbml(parsed.molecule).filter(({ severity }) => severity === 'error');
-  expect(errors.map(({ code }) => code)).toEqual(Array<string>(legacyDuplicates[label] ?? 0).fill('duplicate-id'));
+  expect(errors.map(({ code }) => code)).toEqual([
+    ...Array<string>(legacyDuplicates[label] ?? 0).fill('duplicate-id'),
+    ...Array<string>(legacyModifierErrors[label] ?? 0).fill('invalid-domain-modifier'),
+  ]);
   const canonical = serializeAbml(parsed.molecule);
   const reparsed = parseAbml(canonical, { strict: true });
   expect(reparsed.diagnostics).toEqual([]);

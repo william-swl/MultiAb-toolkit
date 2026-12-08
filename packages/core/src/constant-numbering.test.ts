@@ -80,17 +80,20 @@ test('uses Eu for kappa and official Kabat coordinates for lambda without fabric
   for (const gap of [107, 169, 201, 202, 216]) expect(constantImgtPosition('P0CG04', 'CL', gap)).toBeUndefined();
 });
 
-test('uses the same Kabat and IMGT correspondence for lambda-2 and lambda-1', () => {
-  const lambda2 = referenceConstantNumbering('P0DOY2', 'CL');
+test.each([
+  ['P0DOY2', 'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88'],
+  ['P0DOY3', '0d50632346799b4c292bd08dd280e716cc170ffa9134dfe45804c2bd56fdd822'],
+])('uses the lambda-1 Kabat and IMGT mapping for %s', (accession, digest) => {
+  const lambda2 = referenceConstantNumbering(accession, 'CL');
   const lambda1 = referenceConstantNumbering('P0CG04', 'CL');
-  expect(constantReferenceCoordinateSystem('P0DOY2')).toBe('Kabat');
+  expect(constantReferenceCoordinateSystem(accession)).toBe('Kabat');
   expect(lambda2).toHaveLength(106);
   expect(lambda2.map(({ position, eu, imgt }) => ({ position, eu, imgt })))
     .toEqual(lambda1.map(({ position, eu, imgt }) => ({ position, eu, imgt })));
   const sequence = lambda2.map(row => row.reference).join('');
-  expect(createHash('sha256').update(sequence).digest('hex')).toBe('c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88');
-  expect(constantReferencePosition('P0DOY2', 'CL', '1.5')).toBe('107A');
-  expect(constantImgtPosition('P0DOY2', 'CL', 215)).toBe('127');
+  expect(createHash('sha256').update(sequence).digest('hex')).toBe(digest);
+  expect(constantReferencePosition(accession, 'CL', '1.5')).toBe('107A');
+  expect(constantImgtPosition(accession, 'CL', 215)).toBe('127');
 });
 
 test('does not supply a constant label for unknown or wrong references or domains', () => {

@@ -60,7 +60,7 @@
 
 | 模块 | 文件 | 核心职责 |
 |---|---|---|
-| **HTTP API 与并发控制** | [`api.py`](../apps/sequence_service/api.py) | 提供 `GET /healthz` 就绪检查与 `POST /v1/annotate`（支持全链 `fasta`/`csv` 与单域刷新 `domain`）；限制请求体 ≤ 2,004,096 字节、单进程最多 2 路并发扫描、拒绝含退役 TCR 域的旧模型库。 |
+| **HTTP API 与并发控制** | [`api.py`](../apps/sequence_service/api.py) | 提供 `GET /healthz` 就绪检查与 `POST /v1/annotate`（支持全链 `fasta`/`csv` 与单域刷新 `domain`）；每个进程为全链扫描和单域刷新各设两个独立并发槽。服务限制请求体 ≤ 2,004,096 字节，并拒绝含退役 TCR 域的模型库。 |
 | **结构域识别与装配推理** | [`recognize.py`](../apps/sequence_service/recognize.py) | 调用 `hmmscan` 扫全链，完成重叠消歧、边界微调、铰链/接头/未知区/拆分域识别、Fab/CrossMab/Fc/共轻链/scFv 配对推理、特异性分组与最终 AbML 生成。 |
 | **恒定域与铰链 EU 编号** | [`eu_numbering.py`](../apps/sequence_service/eu_numbering.py) | 将高置信恒定域与已识别铰链比对到固定 UniProt 参考，输出 EU 坐标、替换、内部缺失、IgG1 REM（`Y14737`）参考切换及 Fc/铰链工程预设签名。 |
 | **可变域 Kabat / IMGT 编号** | [`variable_numbering.py`](../apps/sequence_service/variable_numbering.py) | 在独立 POSIX 子进程中调用固定版本 ANARCI，为最终 `VH`/`VL`/`VHH` 的 `ASEQ` 生成 Kabat 与 IMGT 编号及插入码。 |
@@ -91,7 +91,7 @@ export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
 export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 ```
 
-让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8274` 启动服务，与前端默认地址 `http://localhost:8274/v1/annotate` 的端口一致。可访问 `http://127.0.0.1:8274/healthz` 检查结构域扫描所需的程序和模型索引。
+让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8274` 启动服务，与前端默认地址 `http://localhost:8274/v1/annotate` 的端口一致。`MULTIAB_HMMSCAN` 可显式指定两个管线共用的程序。`GET /healthz` 检查结构域模型、索引、固定 ANARCI 版本及其模型摘要和索引，以及 HMMER 3.4。
 
 如果浏览器已保存旧地址，在 **Editor → Start from sequences → Sequence service URL** 中改用 `http://localhost:8274/v1/annotate`，并确认该地址。Batch 也可在 **Sequence service URL** 中指定新地址。
 
@@ -110,7 +110,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 ### 2.2 全链导入（`format: "fasta" | "csv"`）
 
-- **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 分组以 `csv` 格式发送。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
+- **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 完整分组，以 `csv` 格式发送。每批最多 128 条链和 400,000 个序列化 CSV 字符。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
 - **后端响应**：返回 `{ molecules: [...] }`，每个分子包含：
   - `id`、`abml`、`pending`、`specificity_note`
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
@@ -118,7 +118,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable`）
   - `structure_annotations`（可选）包含局部证据支持的 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。已解析、符合经典位点表且两端均为半胱氨酸的键可标记为 `canonical`，符合局部工程位点或 CrossMab 拓扑的候选键标记为 `predicted`。存在配对或位点歧义时写入 `pending`；纯序列输入不会被标记为有来源确认的 `annotated`。CH3 配对本身不产生二硫键。
 - **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。CVL006 仅提供公开拓扑，因缺少可核实的完整链序列而直接显示拓扑。
-- **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 严格结构校验后，将 `abml`、`pending`、`specificity_note`、`annotations` 与 `domainAnnotations` 一并写入编辑器快照和撤销历史。
+- **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 校验后，将结构和编号证据一并写入快照及历史。无效附加证据写入 `pending`，拓扑仍可载入。缺少有效结构或编号证据的导入不锁定 Fc 参考选择。
 
 ### 2.3 单域刷新（`format: "domain"`）
 
@@ -132,7 +132,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
    - 可变域直接调用 `number_variable_domains()`；
    - 恒定域/铰链将 `context.domains` 拼接为临时链，复用与全链导入完全相同的 `hmmscan` + `annotate()` 管线，再由 `refresh_eu()` 核对目标区间与依赖后返回 `{ domain_annotation }`；
    - 对不支持编号的域类型或缺少链上下文的铰链，返回带具体原因的 `unavailable`。
-3. **防乱序与写回校验**（[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L143-L162)、[`editor-state.ts`](../apps/web/src/editor-state.ts#L93-L106)）：
+3. **前端请求调度与写回校验**（[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L143-L162)、[`editor-state.ts`](../apps/web/src/editor-state.ts#L93-L106)）：
+   - 全局两路队列统一调度单域请求。遇到 `503` 按 `Retry-After` 或 1、2 秒退避重试两次。排队和退避均可取消。
    - 收到响应后，前端先核对 `domain_id`、`domain_type`、响应中的 `aseq_sha256` 及每个 `dependency` 的指纹与本次请求一致；
    - 写回历史前，再次调用 `matchesNumberingTarget()` 确认当前画布仍处于有效文本状态且目标域与上下文未被用户继续改动、撤销或切换项目，防止迟到响应覆盖最新编辑。
 
@@ -154,10 +155,12 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 | 覆盖档（`--coverage`） | 包含的模型 |
 |---|---|
-| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`） |
-| **`original`** | 历史基准档：不含 λ1/λ2 CL（仅 κ CL），用于复现早期评测 |
+| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`）、λ3 CL（`P0DOY3`） |
+| **`original`** | 历史基准档：仅含 κ CL，用于复现早期评测 |
 | **`extended`** | 在基础库上增加 IgG2（`P01859`）、IgG3（`P01860`）、λ1（`P0CG04`）、IgM（`P01871` CH1–CH4） |
-| **`broad`** | 在 `extended` 上增加 λ2（`P0DOY2`）及基于 3 条 RCSB 骆驼科结构（`1MEL_1`、`3K1K_2`、`4KRL_1`）用 `alpaca_H` 引导比对构建的 `rcsb_camelid_VHH` |
+| **`broad`** | 在 `extended` 上增加 λ2（`P0DOY2`）、λ3（`P0DOY3`）及基于 3 条 RCSB 骆驼科结构（`1MEL_1`、`3K1K_2`、`4KRL_1`）用 `alpaca_H` 引导比对构建的 `rcsb_camelid_VHH` |
+
+旧模型库按其现有 profiles 工作。包含已知 λ CL profile、但旧 EU 文件缺少相应 CL 参考时，服务核对 HMM 共识与固定参考摘要，验证后恢复编号。
 
 > 若 `profiles.json` 仍含退役 TCR 域（`VA`/`CA`/`VB`/`CB`/`VG`/`CG`/`VD`/`CD`），`GET /healthz` 和 `POST /v1/annotate` 的全链导入（`fasta` / `csv`）会返回 `503`，并提示重建模型库。需扫描模型库的单域 EU 刷新遇到该配置错误时，返回 `200`，并在 `domain_annotation.unavailable` 中说明本地扫描失败。单域可变域刷新直接调用 ANARCI。
 
@@ -179,8 +182,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
    - 参考规则：对已收录的 **MGD21**（`PDB 5NST entity 2` 前 250 aa，校验 `MGD21_MODULE_SHA256`），按公开结构标注输出 `'1` / `'2` 拆分 VH 并记录 `split_reference`。
    - 拆分域两段共用一个 `domain_id` 和拼接后的唯一 `ASEQ(id)`，各自用 `[LENGTH:...]` 记录物理段长。
 3. **边界微调（`junction_adjustment`）**：
-   - 链首最多 2 个残基若被高置信可变域的 HMM 包络覆盖，则并入该域；
-   - 高置信可变域与恒定域之间若差 1–2 个残基，查看 HMM 包络及已知 FR4 / 恒定域首端参考（如 κ VL–CL、Fab 交界），有支持才调整并保留原始比对坐标；若观察到已知 Fab 交界 `S` 插入/替换，写入 `junction_observation` 与 `@MultiAb:junction=observed:v1:...`。
+   - 链首最多 2 个残基若被高置信可变域的 HMM 包络覆盖，则并入该域。紧邻可变域的 15–30 aa 前导若以 M 起始、前体疏水核心和末端小残基符合保守判据，则保留为带信号肽候选标记的 `X`，并允许共轻链及独立 Fv 配对。
+   - 高置信可变域与恒定域之间若差 1–2 个残基，查看 HMM 包络及已知 FR4 / 恒定域首端参考（如 κ VL–CL、Fab 交界），有支持才调整并保留原始比对坐标；已回收的恒定域残基随修正后的模型起点编号。若观察到已知 Fab 交界 `S` 插入/替换，写入 `junction_observation` 与 `@MultiAb:junction=observed:v1:...`。
 4. **间隙归类（`H`、`L`、`X`）**：
    - **铰链（`H`）**：识别 `CH1`/`CL` 与 `CH2` 之间、`VHH` 之后、`CH1` 后链末端（≥7 aa 前缀）、受体–Fc 中相邻 CH2/CH3 之前、或紧跟 Gly/Ser 接头之后的已知 IgG 铰链（标为 `tentative`）；
    - **接头（`L`）**：符合长度、富 Gly/Ser 组成及上下文条件的内部区段（标为 `tentative`）；
@@ -205,18 +208,18 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 ### 4.1 恒定域与铰链：EU 编号（[`eu_numbering.py`](../apps/sequence_service/eu_numbering.py)）
 
-适用域：`CH1`、`H`、`CH2`、`CH3`（需配置 `MULTIAB_EU_REFERENCE` 指向与 `reference.hmm` 摘要一致的 `eu-references.json`）。
+适用域：`CH1`、`H`、`CH2`、`CH3`、`CL`（Cλ 使用 Kabat 坐标）（需配置 `MULTIAB_EU_REFERENCE` 指向与 `reference.hmm` 摘要一致的 `eu-references.json`）。
 
 1. **截取参考片段**：对高置信 `CH1`/`CH2`/`CH3` 命中，按 `hmmscan` 给出的 `model_span` 切出对应 UniProt 参考子串；铰链 `H` 则按铰链识别阶段建立的偏移与 `HINGE_POSITIONS`（IgG1/2/4）对齐。
 2. **全最优路径无歧义比对（`alignment_evidence`）**：
    - 使用 Needleman-Wunsch 全局比对（匹配 +3、错配 -2、空位 -4），并回溯**所有**最优路径；
    - 仅当某残基在所有最优路径中映射到**唯一**参考位点时才赋予 EU 编号，歧义位点与插入位点记入 `unnumbered`；
    - 要求一致性 ≥ 75%、与参考段长度差 ≤ 16；仅当内部缺失两端均有锚定且所有最优路径一致时才写入 `deletions`。
-3. **EU 坐标换算**：按 `EU_MODULES` 映射起始位点（`CH1` 从 118 起；`P01857`/`P01860` 为 CH2=232、CH3=342；`P01859` IgG2 为 CH2=231 且跳过 E233、CH3=342；`P01861` IgG4 为 CH2=232、CH3=341）。
-4. **IgG1 KDL（`P01857`）到 REM（`Y14737` / `IGHG1*03`）的链级切换**：
-   - `select_rem_references()` 检查相邻高置信 `P01857` `CH2–CH3`（CH2 无歧义）：若 `CH3` 覆盖 ≥ 80%、同时观测到 `356E` 与 `358M`，且在区分位点上相对 IgG2/3/4 均领先 ≥ 2 位（`favors_rem()`），则将该 Fc 模块（及紧邻 IgG1 铰链、以及满足 `214R` 的紧邻 `CH1`）的参考切换为 `Y14737`，重算 `substitutions` 避免将天然等位基因差异误报为工程突变，并在 AbML 写入 `[NOTE:@MultiAb:subclass=IgG1 REM]`，同时在 `EuProvenance` 中记录这些域的相互依赖。
+3. **EU 坐标换算**：按 `EU_MODULES` 映射起始位点（`CH1` 从 118 起；`P01857`/`P01860` 为 CH2=232、CH3=342；`P01859` IgG2 为 CH2=231 且跳过 G236、CH3=342；`P01861` IgG4 为 CH2=232、CH3=341）。
+4. **链级 IgG1 同种异型消歧**：
+   - 核对相邻高置信 `P01857` CH2/CH3、至少 80% 的 CH3 覆盖及区分位点。与参考一致的 CH1 R214 支持 `Y14737`。CH1 K214 或缺少 CH1 而仍有充分区分证据时，按已知或共享的 nG1m1 背景编号 CH3，保留 E356K 等实际改变。编号依赖以域指纹记录。
 5. **工程预设签名匹配（`preset_comments`）**：
-   - 依据 EU 替换自动识别 `YTE`、`LALAPG`、`LALA`（命中 LALAPG 时省略重复 LALA）、`N297A`、`N297G`、`LS`、`RF`、`KIH-knob`、`KIH-hole` 以及 IgG4 铰链 `S228P`；若存在 `alternate_reference` 歧义，仅允许所有候选一致支持的 KIH 预设通过。
+   - CH2 与 CH3 的 IHH-AAA 配对须双向绑定依赖域指纹。依据 EU 替换自动识别 `YTE`、`LALAPG`、`LALA`（命中 LALAPG 时省略重复 LALA）、`N297A`、`N297G`、`LS`、`RF`、`KIH-knob`、`KIH-hole` 以及 IgG4 铰链 `S228P`；若存在 `alternate_reference` 歧义，仅允许所有候选一致支持的 KIH 预设通过。
 6. **绑定到最终 `ASEQ`（[`domain_annotations.py`](../apps/sequence_service/domain_annotations.py#L70-L106)）**：
    - `bind_eu()` 将原始 `chain_position` 投影为 1-based `domain_position`，逐残基校验与最终 `ASEQ` 完全匹配，附上 `aseq_sha256`、`source: "MultiAb HMMER"`、`source_version: "1"` 与 `dependencies`。
 
@@ -226,10 +229,10 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 1. **严格锁定的隔离运行环境**：
    - 必须在 POSIX 环境下运行，通过 `subprocess.Popen(..., start_new_session=True)` 启动独立子进程执行编号，超时预算 **30 秒**；超时时用 `os.killpg(..., SIGKILL)` 整组清理子进程及其派生的 `hmmscan`，并保留此前已写入 `output.jsonl` 的已完成域结果。
-   - 子进程启动时严格校验三项版本与完整性：`anarci == 2026.2.13.2`、`ALL.hmm` SHA-256 匹配固定值、以及 `PATH` 中的 `hmmscan` 为 `HMMER 3.4`。
+   - 子进程启动时严格校验三项版本与完整性：`anarci == 2026.2.13.2`、`ALL.hmm` SHA-256 匹配固定值且压制索引完整，同时确认 `MULTIAB_HMMSCAN` 或 `PATH` 选择的程序为 HMMER 3.4。失败时记录有限长度 stderr，变量编号不可用时保留已完成结果。
 2. **去重、分批与二分容错**：
    - 同一批请求中相同的 `(domain_type, aseq)` 先去重再编号；每批最多 **24** 条，强制 `HMMER_NCPU=1`。
-   - 若整批解析出现异常，通过递归二分（`_batch_results`）隔离异常序列，确保单条失败不吞掉同批其他域的结果。
+   - 若整批解析出现异常，通过递归二分（`_batch_results`）隔离异常序列，确保单条失败不吞掉同批其他域的结果。子进程为最终失败项记录异常类型和调用位置，日志中的回溯使用固定错误信息。[隔离与日志测试](../apps/sequence_service/test_api.py)
 3. **双体系编号与逐残基强校验**：
    - 调用 ANARCI 的 `run_hmmer()` → `check_for_j(..., 'imgt')` → 分别以 `kabat` 和 `imgt` 执行 `number_sequences_from_alignment()`；
    - 要求仅命中 **1** 个可变域且链型匹配（`VL` 仅允许 `K`/`L`，`VH`/`VHH` 仅允许 `H`）；
@@ -250,3 +253,10 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
    - 若旧文件里仍残留 `@MultiAb:variableNumbering=` 手工注释，前端不再将其作为有效服务端证据使用，而是给出明确提示，引导用户通过后端刷新升级为可验证编号。
 3. **不触发重注的纯编辑操作**：
    - 调整画布布局/固定位置、增删配对线、修改普通文本注释不会改变 `ASEQ` 指纹，编号与证据完整保留，**零网络请求**。
+
+## 6. 审计回归与导出
+
+- **语法和图形。** 拆分域按实际位置绑定残基证据。二硫键偏移采用每段的法向量，相邻线段在拐点斜接。SVG 最终视口纳入曲线、多键路径和标签。共轻链价态按互配 VH/VL 的特异性交集统计。[AbML 语法](../docs/abml-grammar.md) · [几何和模板测试](../packages/core/src/abml-render.test.ts)
+- **工程审查。** 审查使用已绑定的编号、链结构和证据依赖，提示 Fc 效应、Protein A、FcRn 及铰链和 CrossMab 设计风险。[规则和测试索引](../docs/antibody-engineering-qa.md)
+- **批量和导出。** 批量表支持在含 AbML 和序列列的表中切换映射，编辑行后更新诊断并清除过期的导入说明。逐链 PDF 和批量 PDF 共用 Unicode 字体，逐链 Unique 视图汇总物理链警告。Chromium CLI 为内容加载、渲染评估和打印各提供 120 秒预算。[批量数据测试](../apps/web/src/batch-worker.test.ts) · [逐链 PDF 验收](../scripts/verify-chain-downloads.mjs)
+- **静态检查和验收。** 仓库可直接运行固定版本的 `ruff check .`。浏览器验收同时启动参考模型服务和模拟服务。模拟服务创建自己的临时 HMM 与索引，清空继承的 EU 参考路径，避免把参考模型的 EU 文件与模拟 HMM 混用。[验收工作流](../.github/workflows/vibe-engine.yml) · [模拟服务](../apps/sequence_service/mock_acceptance.py)

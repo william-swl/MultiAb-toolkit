@@ -9,7 +9,13 @@ import zipfile
 from pathlib import Path
 
 from .build_reference_profiles import (
-    BROAD_REFERENCES, CONSTANT_REFERENCES, COVERAGES, DEFAULT_REFERENCES, EXTENDED_REFERENCES, VHH_REFERENCES, build,
+    BROAD_REFERENCES,
+    CONSTANT_REFERENCES,
+    COVERAGES,
+    DEFAULT_REFERENCES,
+    EXTENDED_REFERENCES,
+    VHH_REFERENCES,
+    build,
 )
 
 WHEEL_URL = ('https://files.pythonhosted.org/packages/1e/50/1345543216a281cab84030a73ee4918b87e7249679926392d8fa44cb9420/'
@@ -63,6 +69,6 @@ def fetch_and_build(output: Path, coverage: str = 'default') -> None:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='New directory under an existing parent.')
-    parser.add_argument('--coverage', choices=COVERAGES, default='default', help='Default: κ, λ1 and λ2 CL')
+    parser.add_argument('--coverage', choices=COVERAGES, default='default', help='Default: κ, λ1, λ2 and λ3 CL')
     args = parser.parse_args()
     fetch_and_build(args.output.resolve(), args.coverage)

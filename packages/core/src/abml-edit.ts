@@ -5,6 +5,7 @@ import { markPrefix, retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, setDomainLightType, setDomainSubclass, subclassKey } from './sequence-metadata.js';
+import { hasFvSpecificityMismatch } from './abml-validation.js';
 
 export { NEW_SPAN, newAbmlComment } from './abml-model.js';
 export const DEFAULT_LINKER_SEQUENCE = 'GGGGSGGGGSGGGGS';
@@ -54,6 +55,7 @@ export function normalizeDomainAseq(sequence: string): string {
 }
 
 const sequenceEditPrefixes = ['@MultiAb:variableFamily=', '@MultiAb:variableNumbering=', '@MultiAb:junction='];
+const bondPrefixes = ['@multiab:kihdisulfide=', '@multiab:referencefabbond=', '@multiab:referencehingebond='];
 const typeEditPrefixes = [...sequenceEditPrefixes, '@MultiAb:fcEdit:', '@MultiAb:frEdit:', '@MultiAb:kihDisulfide=',
   '@MultiAb:dsFv=', '@MultiAb:referenceFab'];
 
@@ -84,6 +86,7 @@ function stripChangedSequenceMetadata(domain: AbmlDomain, before: string | undef
     if (key !== 'NOTE') return true;
     const note = value.trim();
     if (sequenceEditPrefixes.some(prefix => note.startsWith(prefix))) return false;
+    if (bondPrefixes.some(prefix => note.toLowerCase().startsWith(prefix)) || note.toLowerCase().startsWith('@multiab:dsfv=')) return false;
     if (note.startsWith(markPrefix)) return false;
     if (note.startsWith('@MultiAb:fcEdit:')) {
       const preset = ABML_PRESETS.find(item => item.id === note.split(':')[4]);
@@ -145,11 +148,13 @@ export function setAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress
   const domain = molecule.chains[address.chain]?.domains[address.index];
   if (!domain || domain.type === type) return molecule;
   const id = domain.id;
-  const peers = molecule.chains.flatMap(chain => chain.domains).filter(candidate =>
+  const peers = molecule.chains.flatMap(({ domains }) => domains.map(candidate => ({ candidate, hasCH4: domains.some(part => part.type === 'CH4') }))).filter(({ candidate }) =>
     candidate.id !== undefined && candidate.id !== id && (domain.partners.includes(candidate.id) || (id !== undefined && candidate.partners.includes(id))));
-  for (const peer of peers) if (id !== undefined) {
+  const hasCH4 = type === 'CH4' || molecule.chains[address.chain]!.domains.some(part => part !== domain && part.type === 'CH4');
+  for (const { candidate: peer, hasCH4: extendedPeer } of peers) if (id !== undefined) {
     const pair = [type, peer.type].sort().join(':');
-    if (!['VH:VL', 'CH1:CL', 'CL:H', 'H:H', 'CH3:CH3'].includes(pair)) molecule = setAbmlPair(molecule, id, peer.id!, null);
+    if (!['VH:VL', 'CH1:CL', 'CL:H', 'H:H', 'CH3:CH3', 'CH4:CH4', 'CHS:J', 'CHS:CHS'].includes(pair)
+      && !(pair === 'CH2:CH2' && hasCH4 && extendedPeer)) molecule = setAbmlPair(molecule, id, peer.id!, null);
     else if (domain.disulfides[domain.partners.indexOf(peer.id!)] || peer.disulfides[peer.partners.indexOf(id)]) {
       molecule = setAbmlPair(molecule, id, peer.id!, 0);
     }
@@ -169,9 +174,9 @@ export function setAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress
       return true;
     })).filter(group => group.length);
     return { ...rest, type, ...(keepSpecificity && specificity ? { specificity } : {}), commentGroups,
-      modifiers: part.modifiers.filter(flag => isDomainModifierAllowed(type, flag)) };
+      modifiers: part.modifiers.filter(flag => isDomainModifierAllowed(type, flag, hasCH4)) };
   });
-  return { ...updated, sequences: updated.sequences.filter(record => record.id !== id) };
+  return cleanBondOwnership({ ...updated, sequences: updated.sequences.filter(record => record.id !== id) });
 }
 
 export function createAbmlDomain(type: AbmlDomainType): AbmlDomain {
@@ -183,7 +188,8 @@ export function updateAbmlDomains(molecule: AbmlMolecule, update: (domain: AbmlD
 }
 
 export function numberAbmlForEditing(molecule: AbmlMolecule): AbmlMolecule {
-  const assigned = new Set(molecule.chains.flatMap(({ domains }) => domains.flatMap(({ id }) => id === undefined ? [] : [id])));
+  const assigned = new Set([...molecule.sequences.map(({ id }) => id), ...molecule.chains.flatMap(({ domains }) =>
+    domains.flatMap(({ id, partners }) => id === undefined ? partners : [id, ...partners]))]);
   let next = 1;
   return updateAbmlDomains(molecule, (domain) => {
     if (domain.id !== undefined) return domain;
@@ -259,11 +265,31 @@ export function deleteAbmlDomains(molecule: AbmlMolecule, targets: readonly Doma
     return domains.length === chain.domains.length ? chain : { ...chain, domains };
   }).filter(({ domains }) => domains.length > 0);
   const result = { ...molecule, chains };
-  if (!removedIds.size) return result;
-  return updateAbmlDomains({ ...result, sequences: molecule.sequences.filter(({ id }) => !removedIds.has(id)) }, (domain) => {
+  if (!removedIds.size) return cleanBondOwnership(result);
+  return cleanBondOwnership(updateAbmlDomains({ ...result, sequences: molecule.sequences.filter(({ id }) => !removedIds.has(id)) }, (domain) => {
     if (!domain.partners.some(partner => removedIds.has(partner))) return domain;
     const kept = domain.partners.map((partner, i) => ({ partner, bond: domain.disulfides[i] ?? 0 })).filter(({ partner }) => !removedIds.has(partner));
     return { ...domain, partners: kept.map(({ partner }) => partner), disulfides: domain.disulfides.length ? kept.map(({ bond }) => bond) : [] };
+  }));
+}
+
+function cleanBondOwnership(molecule: AbmlMolecule): AbmlMolecule {
+  const typeById = new Map(molecule.chains.flatMap(({ domains }) => domains.flatMap(domain => domain.id === undefined ? [] : [[domain.id, domain.type] as const])));
+  return updateAbmlDomains(molecule, (domain, { chain, index }) => {
+    const groups = domain.commentGroups.map(group => group.filter(({ key, value }) => {
+      if (key !== 'NOTE') return true;
+      const note = value.trim().toLowerCase();
+      if (!bondPrefixes.some(prefix => note.startsWith(prefix))) return true;
+      const hinge = molecule.chains[chain]!.domains[index + 1];
+      const id = note.endsWith('=h') && hinge?.type === 'H' ? hinge.id : domain.id;
+      if (id === undefined) return false;
+      const counts = declaredDisulfidesForDomain(molecule, id);
+      if (note.startsWith('@multiab:referencefabbond=')) return domain.type === 'CH1' && [...counts].some(([peer, count]) => count && typeById.get(peer) === 'CL');
+      const peer = Number(note.slice(note.lastIndexOf(note.includes('owned:') ? ':' : '=') + 1));
+      return Boolean(counts.get(peer)) && typeById.get(peer) === domain.type;
+    })).filter(group => group.length);
+    return groups.length === domain.commentGroups.length && groups.every((group, i) => group.length === domain.commentGroups[i]?.length)
+      ? domain : { ...domain, commentGroups: groups };
   });
 }
 
@@ -371,14 +397,17 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
     });
     return {
       ...domain, ...(id === undefined ? {} : { id: copied.get(id) ?? id }),
+      span: NEW_SPAN,
+      commentGroups: domain.commentGroups.map(group => group.filter(({ key, value }) => key !== 'NOTE'
+        || !bondPrefixes.some(prefix => value.trim().toLowerCase().startsWith(prefix)))).filter(group => group.length),
       partners: partners.map(({ target }) => target), disulfides: domain.disulfides.length ? partners.map(({ value }) => value) : [],
     };
   });
   const sequences = [...molecule.sequences, ...molecule.sequences.flatMap((sequence) => {
     const id = copied.get(sequence.id);
-    return id === undefined ? [] : [{ ...sequence, id }];
+    return id === undefined ? [] : [{ ...sequence, id, span: NEW_SPAN }];
   })];
-  let result: AbmlMolecule = { ...molecule, chains: [...molecule.chains, { ...chain, domains }], sequences };
+  let result: AbmlMolecule = { ...molecule, chains: [...molecule.chains, { ...chain, domains, span: NEW_SPAN }], sequences };
   const asymmetric = chain.domains.some(domain => domain.modifiers.some(flag => ['>', '@', '+', '_'].includes(flag)) ||
     cfaePresets.some(preset => hasAbmlPreset(domain, preset)) ||
     domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && /\b(?:S354C|Y349C)\b/.test(value)) ||
@@ -387,11 +416,11 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
   if (asymmetric) return result;
   const otherDomains = molecule.chains.flatMap((entry, index) => index === chainIndex ? [] : entry.domains);
   for (const domain of chain.domains) {
-    if (domain.id === undefined || domain.type !== 'H' && domain.type !== 'CH3') continue;
+    if (domain.id === undefined || !['H', 'CH3', 'CH4'].includes(domain.type)) continue;
     const id = copied.get(domain.id)!;
     const paired = otherDomains.some(peer => peer.id !== undefined && (domain.type !== 'H' || peer.type === 'H')
       && (domain.partners.includes(peer.id) || peer.partners.includes(domain.id!)));
-    if (paired || domain.type === 'CH3' && domain.partners.length > 0) continue;
+    if (paired || (domain.type === 'CH3' || domain.type === 'CH4') && domain.partners.length > 0) continue;
     // Copying can suggest a symmetric association, but Cys count alone does not
     // establish hinge connectivity. Only existing intrachain bonds are copied.
     result = setAbmlPair(result, domain.id, id, 0);
@@ -399,16 +428,18 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
   return result;
 }
 
-const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL', VL: 'VH', CH1: 'CL', CL: 'CH1', H: 'H', CH3: 'CH3' };
+const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL', VL: 'VH', CH1: 'CL', CL: 'CH1', H: 'H', CH3: 'CH3', CH4: 'CH4' };
 
 export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false): AbmlMolecule {
-  const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) => domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 ? [] : [{ id: domain.id, domain, chain }]));
+  const paired = new Set(molecule.chains.flatMap(({ domains }) => domains.flatMap(({ partners }) => partners)));
+  const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) =>
+    domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 || paired.has(domain.id) ? [] : [{ id: domain.id, domain, chain }]));
   const byId = new Map(domains.map(candidate => [candidate.id, candidate]));
   const potentials = new Map<number, number[]>();
   for (const a of domains) {
     const candidates = domains.filter((b) => a.id !== b.id && b.domain.type === complementary[a.domain.type] &&
       (a.domain.type !== b.domain.type || a.chain !== b.chain) &&
-      (a.domain.specificity === undefined || b.domain.specificity === undefined || a.domain.specificity === b.domain.specificity));
+      !hasFvSpecificityMismatch(a.domain, b.domain));
     potentials.set(a.id, candidates.map(({ id }) => id));
   }
   let result = molecule;
@@ -420,10 +451,15 @@ export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false):
       const other = byId.get(peer)!;
       const heavy = domain.type === 'CH1' ? { id, domain, chain }
         : other.domain.type === 'CH1' ? other : undefined;
-      const subclass = chain !== other.chain && heavy ? getDomainSubclass(heavy.domain) : null;
-      const count = includeDisulfides ? domain.type === 'H' ? 2 : subclass === 'IgG4' ? 1 : 0 : 0;
+      const subclass = (site: AbmlDomain) => getDomainSubclass(site) ?? site.commentGroups.flat().find(({ key, value }) =>
+        key === 'NOTE' && /^@MultiAb:subclass=IgG[23]$/i.test(value.trim()))?.value.trim().slice(subclassKey.length);
+      const heavySubclass = chain !== other.chain && heavy ? subclass(heavy.domain) : undefined;
+      const hingeSubclass = domain.type === 'H' ? subclass(domain) : undefined;
+      const hingeCounts: Record<string, number> = { IgG1: 2, 'IgG1 REM': 2, IgG2: 4, IgG3: 11, IgG4: 2 };
+      const count = !includeDisulfides ? 0 : hingeSubclass && hingeSubclass === subclass(other.domain) ? hingeCounts[hingeSubclass] ?? 0
+        : heavySubclass && ['IgG2', 'IgG3', 'IgG4'].includes(heavySubclass) ? 1 : 0;
       result = setAbmlPair(result, id, peer, count);
-      if (includeDisulfides && heavy && (subclass === 'IgG1' || subclass === 'IgG1 REM')) {
+      if (includeDisulfides && heavy && (heavySubclass === 'IgG1' || heavySubclass === 'IgG1 REM')) {
         const chainDomains = molecule.chains[heavy.chain]!.domains;
         const hinge = chainDomains[chainDomains.indexOf(heavy.domain) + 1];
         if (hinge?.type === 'H' && hinge.id !== undefined) {

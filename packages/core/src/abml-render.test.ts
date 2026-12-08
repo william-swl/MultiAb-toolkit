@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml } from '@multiab/core';
+import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 
@@ -68,9 +68,32 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv as 
   expect(svg).toContain('data-linker="c0d0:c0d2"');
 });
 
-test('ships 42 distinct construction strings', () => {
-  expect(ABML_LIBRARY).toHaveLength(42);
-  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(42);
+test('ships 53 distinct construction strings including the new antibody formats', () => {
+  expect(ABML_LIBRARY).toHaveLength(53);
+  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(53);
+  expect(ABML_LIBRARY.map(({ id }) => id)).toEqual(expect.arrayContaining(['iga', 'igm', 'ige', 'fab2', 'bite', 'dart', 'dvd-ig', 'crossmab', 'igg-scfv', 'vhh-fc', 'common-light-igg']));
+});
+
+test('binds a residue-level split-domain bond to the physical segment owning its cysteine', () => {
+  const { molecule } = parseAbml("VH'1.a(1:2){1}[LENGTH:2]-X(3)[LENGTH:3]-VH'2.a(1)[LENGTH:2]|VL.a(2:1){1}\nASEQ(1)=ADGC;ASEQ(2)=CS;");
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, sequence: 'ADGC', position: 4, chain: 'a', chainPosition: 7 },
+    right: { domainId: 2, sequence: 'CS', position: 1, chain: 'b', chainPosition: 1 },
+    evidence: 'predicted', source: 'Fixture',
+  }] };
+  expect(residueDisulfideDetails(molecule, validatedStructureAnnotations(molecule, annotations))).toMatchObject([{ leftPosition: 7, rightPosition: 1 }]);
+  expect(renderAbmlSvg(molecule, { annotations })).toContain('data-interaction="c0d2:c1d0" data-disulfide="predicted" data-bond-count="1"');
+  expect(summarizeAbml(molecule, annotations).disulfideCount).toBe(1);
+});
+
+test('projects a reference hinge only after choosing matching subclasses for both template halves', () => {
+  const { molecule } = parseAbml(ABML_LIBRARY.find(entry => entry.id === 'fc-base')!.abml);
+  expect(summarizeAbml(molecule).disulfideCount).toBe(0);
+  const one = reviewFcSubclass(molecule, 0, 'IgG1').molecule;
+  expect(summarizeAbml(one).disulfideCount).toBe(0);
+  const pair = reviewFcSubclass(one, 1, 'IgG1 REM').molecule;
+  expect(summarizeAbml(pair).disulfideCount).toBe(2);
+  expect(summarizeAbml(reviewFcSubclass(pair, 0, null).molecule).disulfideCount).toBe(0);
 });
 
 test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', ({ abml, title }) => {
@@ -452,9 +475,9 @@ test('switching a reference Fab to IgG1 REM draws the H–CL bond, and clearing 
   expect(renderAbmlSvg(reviewFcSubclass(rem, 0, null).molecule, { comments: false })).toBe(baseline);
 });
 
-test('split library templates export masked placeholders with the cut centered in CDR3', () => {
+test('split library templates export the complete masked VHH with a framework cut', () => {
   const { sequence, regions } = FRAMEWORK_REFERENCES.VHH;
-  const cdr3 = regions.find(region => region.name === 'CDR3')!;
+  const fr1 = regions.find(region => region.name === 'FR1')!;
   for (const entry of ABML_LIBRARY.filter(entry => entry.id.endsWith('-split-appendage'))) {
     const { molecule } = parseAbml(entry.abml);
     const chains = assembleChains(molecule);
@@ -462,8 +485,8 @@ test('split library templates export masked placeholders with the cut centered i
     const split = chains[0]!.segments.filter(s => s.domain.split !== undefined);
     expect(split.map(s => s.origin)).toEqual(['framework', 'framework']);
     const cut = split[0]!.length!;
-    expect(cut).toBeGreaterThan(cdr3.start);
-    expect(cut).toBeLessThan(cdr3.end);
+    expect(cut).toBeGreaterThan(fr1.start);
+    expect(cut).toBeLessThan(fr1.end);
     expect(split.map(s => s.sequence).join('')).toBe(sequence);
   }
 });

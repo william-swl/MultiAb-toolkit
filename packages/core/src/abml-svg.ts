@@ -3,7 +3,7 @@ import { diagramComments, diagramNodeBoxes, domainAnchor, layoutAbml } from './a
 import type { DiagramEdge, DiagramNode, DiagramLayout } from './abml-layout.js';
 import { attachedGlycan } from './abml-geometry.js';
 import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
-import { bondLabelBox, placeBondLabel, routeInteraction } from './abml-routing.js';
+import { bondLabelBox, offsetRoute, placeBondLabel, routeInteraction } from './abml-routing.js';
 import { ABML_PRESETS, MOD_TERM_LABELS, visibleAbmlComments } from './abml-presets.js';
 import { describeDomainMutations } from './fc-engineering.js';
 import type { DomainMutationDescription, EuByDomain } from './fc-engineering.js';
@@ -60,18 +60,14 @@ function bondLabel(text: string, [x, y]: DiagramPoint, theme: ReturnType<typeof 
 
 type BondStatus = ResidueDisulfide['evidence'] | 'declared';
 
-function bondPaths(points: readonly DiagramPoint[], count: number, stroke: string): string {
-  const start = points[0]!;
-  const end = points[points.length - 1]!;
-  const dx = end[0] - start[0];
-  const dy = end[1] - start[1];
-  const length = Math.hypot(dx, dy) || 1;
+function bondPaths(points: readonly DiagramPoint[], count: number, stroke: string, include: (point: DiagramPoint) => void): string {
   // Keep pathological AbML counts renderable. The label still reports the full count.
   const tracks = Math.min(count, 64);
   const step = Math.min(5, 22 / Math.max(tracks - 1, 1));
   return Array.from({ length: tracks }, (_, i) => {
     const offset = (i - (tracks - 1) / 2) * step;
-    const path = points.map(([x, y]): DiagramPoint => [x - dy * offset / length, y + dx * offset / length]);
+    const path = offsetRoute(points, offset);
+    path.forEach(include);
     return path.length === 2
       ? `<line data-bond-line="true" x1="${path[0]![0]}" y1="${path[0]![1]}" x2="${path[1]![0]}" y2="${path[1]![1]}" ${stroke}/>`
       : `<path data-bond-line="true" d="${pathData(path)}" ${stroke}/>`;
@@ -136,33 +132,65 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     if (!labels) return '';
     const position = placeBondLabel(text, points, labelObstacles, drawingBounds);
     if (!position) return '';
-    labelObstacles.push(bondLabelBox(text, ...position));
+    const box = bondLabelBox(text, ...position);
+    labelObstacles.push(box);
+    include(box, 2);
     return bondLabel(text, position, theme);
   };
-  const nodesById = new Map<number, DiagramNode | undefined>();
+  const nodesById = new Map<number, DiagramNode[]>();
   for (const node of layout.nodes) {
     const id = node.domain.id;
-    if (id !== undefined) nodesById.set(id, nodesById.has(id) ? undefined : node);
+    if (id === undefined) continue;
+    const group = nodesById.get(id) ?? [];
+    group.push(node);
+    nodesById.set(id, group);
   }
+  for (const [id, group] of nodesById) {
+    if (group.length === 1) continue;
+    const first = group[0]!;
+    if (group.some(node => node.chain !== first.chain || node.domain.type !== first.domain.type || node.domain.split === undefined)
+      || new Set(group.map(node => node.domain.split)).size !== group.length) nodesById.delete(id);
+    else group.sort((a, b) => a.domain.split! - b.domain.split!);
+  }
+  const firstNode = (id: number) => nodesById.get(id)?.[0];
+  const endpointNode = ({ domainId, position }: ResidueDisulfide['left']): DiagramNode | undefined => {
+    const group = nodesById.get(domainId) ?? [];
+    let remaining = position;
+    for (const node of group) {
+      const domain = molecule.chains[node.chain]?.domains[node.index];
+      const length = Number(domain?.commentGroups.flat().find(({ key }) => key === 'LENGTH')?.value);
+      if (remaining <= length) return node;
+      remaining -= length;
+    }
+    return group[0];
+  };
   const evidenceByPair = new Map<string, ResidueDisulfide[]>();
   const edges: DiagramEdge[] = [...layout.edges];
-  const pairEdges = new Set(layout.edges.filter(({ kind }) => kind === 'interaction').map(({ from, to }) => [from, to].sort().join(':')));
+  const pairEdges = new Map(layout.edges.flatMap(({ from, to, kind }, index) => {
+    const a = nodes.get(from)?.domain.id;
+    const b = nodes.get(to)?.domain.id;
+    return kind === 'interaction' && a !== undefined && b !== undefined ? [[disulfideKey(a, b), index] as const] : [];
+  }));
   for (const bond of options.annotations?.disulfides ?? []) {
-    const left = nodesById.get(bond.left.domainId);
-    const right = nodesById.get(bond.right.domainId);
-    if (!left || !right || left.key === right.key) continue;
+    const left = endpointNode(bond.left);
+    const right = endpointNode(bond.right);
+    if (!left || !right || bond.left.domainId === bond.right.domainId) continue;
     const key = disulfideKey(bond.left.domainId, bond.right.domainId);
     const evidence = evidenceByPair.get(key) ?? [];
+    const priorIndex = pairEdges.get(key);
+    if (priorIndex === undefined) {
+      pairEdges.set(key, edges.length);
+      edges.push({ from: left.key, to: right.key, kind: 'interaction', disulfides: 0 });
+    } else if (!evidence.length) {
+      const prior = edges[priorIndex]!;
+      const forward = nodes.get(prior.from)?.domain.id === bond.left.domainId;
+      edges[priorIndex] = { ...prior, from: forward ? left.key : right.key, to: forward ? right.key : left.key };
+    }
     evidence.push(bond);
     evidenceByPair.set(key, evidence);
-    const edgeKey = [left.key, right.key].sort().join(':');
-    if (!pairEdges.has(edgeKey)) {
-      edges.push({ from: left.key, to: right.key, kind: 'interaction', disulfides: 0 });
-      pairEdges.add(edgeKey);
-    }
   }
   const euByDomain: EuByDomain = new Map((options.domainAnnotations ?? []).flatMap(record =>
-    record.eu && nodesById.get(record.domain_id)?.domain.type === record.domain_type ? [[record.domain_id, record.eu] as const] : []));
+    record.eu && firstNode(record.domain_id)?.domain.type === record.domain_type ? [[record.domain_id, record.eu] as const] : []));
   const chainTag = (chain: number) => options.interactive ? ` data-chain="${chain}"` : '';
   const hasLinkers = layout.nodes.some(node => node.domain.type === 'L');
   const reference = options.automaticLayout ?? (options.layout && hasLinkers ? layoutAbml(molecule, false) : layout);
@@ -239,7 +267,8 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const description = `${a.domain.type} to ${b.domain.type} · ${count} disulfide bond${count === 1 ? '' : 's'} · ${status}`;
     const armId = fab ? ` data-bond="${fab.arm.ch1}"` : '';
     const stroke = `fill="none" stroke="${theme.bond}" stroke-width="${count > 4 ? 1.5 : 2.5}" stroke-linecap="round" stroke-linejoin="round"`;
-    svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${bondPaths(points, count, stroke)}</g>`);
+    const paths = bondPaths(points, count, stroke, ([x, y]) => include({ x, y, width: 0, height: 0 }, 3));
+    svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${paths}</g>`);
     if (fab || trackEvidence.includes('predicted') || count > 4 || Math.hypot(end[0] - start[0], end[1] - start[1]) >= 90) {
       bondLabels.push(label(count === 1 ? 'S–S' : `S–S×${count}`, points));
     }
@@ -259,9 +288,10 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const hoverMutations = options.interactive ? mutationHover(mutations, modifiers) : [];
     const hoverComments = options.interactive && source ? [...new Set(visibleAbmlComments(source).flatMap(({ key, value, managed }) => {
       const text = value.trim();
-      if (!text || key === 'LENGTH' || (key === 'NOTE' && activeIds.has(text))) return [];
-      if (key === 'MOD' && activePresets.some(preset => preset.term === text) && (managed || Object.hasOwn(MOD_TERM_LABELS, text))) return [];
-      const label = key === 'MOD' && Object.hasOwn(MOD_TERM_LABELS, text) ? MOD_TERM_LABELS[text] : text;
+      const term = text.toUpperCase();
+      if (!text || key === 'LENGTH' || (key === 'NOTE' && [...activeIds].some(id => id.toLowerCase() === text.toLowerCase()))) return [];
+      if (key === 'MOD' && activePresets.some(preset => preset.term === term) && (managed || Object.hasOwn(MOD_TERM_LABELS, term))) return [];
+      const label = key === 'MOD' && Object.hasOwn(MOD_TERM_LABELS, term) ? MOD_TERM_LABELS[term] : text;
       return [`${key}: ${label}`];
     }))] : [];
     const hover = options.interactive ? ` data-domain-hint="${multilineAttribute(description)}"`
@@ -294,8 +324,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     }
     if (labels && type !== 'L') {
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
-      const confirmed = domain.id === undefined || nodesById.get(domain.id) !== node ? undefined : euByDomain.get(domain.id)?.presets;
-      const labelPresets = (options.interactive ? activePresets : ABML_PRESETS.filter(item => item.domain === type && confirmed?.includes(item.id)))
+      const confirmed = domain.id === undefined || firstNode(domain.id) !== node ? undefined : euByDomain.get(domain.id)?.presets;
+      const labelPresets = (options.interactive ? activePresets : ABML_PRESETS.filter(item => item.domain === type
+        && confirmed?.some(id => id.trim().toLowerCase() === item.id.toLowerCase())))
         .filter(item => item.term);
       const detail = specificity === undefined ? labelPresets.map(({ name }) => name).join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
       const mutationLabel = options.interactive && specificity === undefined && labelPresets.length ? ` data-mutation-label="${xml(detail)}"` : '';
@@ -319,6 +350,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   }
   svg.push(...bondLabels);
   if (callouts) for (const { x, y, width: w, height: h, lines } of layout.labels) {
+    include({ x, y, width: w, height: h }, 2);
     svg.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${theme.fill}" stroke="${theme.frame}"/>`);
     lines.forEach((line, index) => svg.push(`<text x="${x + 12}" y="${y + 17 + index * 16}" font-size="12" fill="${index ? theme.muted : theme.text}">${xml(line)}</text>`));
   }

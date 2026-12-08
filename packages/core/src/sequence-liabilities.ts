@@ -171,7 +171,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
           return aa === 'C' && !hasAnnotatedCys(local) &&
             (!site || site.insertion.trim() || !variablePair.includes(site.position)) ? [{ local, site }] : [];
         });
-        const early = extra.filter(({ site }) => site && site.position >= 33 && site.position <= 55);
+        const early = extra.filter(({ site }) => site && site.position >= 27 && site.position <= 65);
         const late = extra.filter(({ site }) => site && site.position >= 105 && site.position <= 117);
         if (early.length > 0 && early.length === late.length && extra.length === early.length + late.length) {
           for (const { local } of extra) candidateVhhCys.add(local);
@@ -191,8 +191,9 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         const v = numberedVariable.get(local);
         const c = numberedConstant.get(local);
         const label = `${domain.type}${v ? ` ${variable!.scheme} ${v.position}${v.insertion.trim()}` : c ? ` ${eu!.coordinateSystem ?? 'EU'} ${c.position}` : ''}`;
-        const interchain = domain.type === 'H' && (c?.eu === 220 || c?.eu === 226 || c?.eu === 229)
-          || domain.type === 'CH1' && c?.eu === 131 || domain.type === 'CL' && c?.position === '214';
+        const interchain = domain.type === 'H' && (c?.eu === 220 || c?.eu === 226 || c?.eu === 229
+          || c?.eu === 219 && eu?.reference.accession === 'P01859')
+          || domain.type === 'CH1' && (c?.eu === 131 || c?.eu === 220) || domain.type === 'CL' && c?.position === '214';
         const unnumbered = origin === 'aseq' && !v && !c;
         if (aa === 'C' && !hasAnnotatedCys(local) && !candidateVhhCys.has(local)
           && (isolated.has(local) || domain.type === 'L' || unnumbered || origin === 'aseq' && interchain

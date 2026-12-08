@@ -9,7 +9,14 @@ from dataclasses import replace
 from pathlib import Path
 
 from .eu_numbering import (
-    CL_REFERENCES, PRESET_RULES, alignment_evidence, alignment_positions, annotate_eu, eu_positions, map_eu, read_eu_references,
+    CL_REFERENCES,
+    PRESET_RULES,
+    alignment_evidence,
+    alignment_positions,
+    annotate_eu,
+    eu_positions,
+    map_eu,
+    read_eu_references,
 )
 from .recognize import Chain, Hit, annotate
 
@@ -41,6 +48,18 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual(evidence['alternate_reference'], alternate.profile)
                 self.assertEqual(sites, {131: 14} if offset == 0 else {})
 
+    def test_ch3_near_tie_with_shifted_boundary_uses_the_adjacent_ch2_reference(self) -> None:
+        common = 'ACDEFGHIKLMNPQRSTVWY' * 5
+        query = 'G' + common[:-1] + 'K'
+        refs = {'P01857_CH3': common, 'P01861_CH3': 'G' + common, 'P01861_CH2': common}
+        left = Hit('CH2', 0, 50, 100, 1e-30, 'P01861_CH2', 1, model_span=(0, 50))
+        primary = Hit('CH3', 51, 51 + len(common), 100, 1e-30, 'P01857_CH3', 1, model_span=(0, len(common)))
+        alternate = replace(primary, start=50, profile='P01861_CH3', score=97, model_span=(0, len(common) + 1))
+        evidence = annotate_eu('A' * 50 + query, primary, [primary, alternate], refs, left)
+        self.assertEqual(evidence['reference'], 'P01861')
+        self.assertEqual(evidence['alternate_reference'], 'P01857_CH3')
+        self.assertEqual(evidence['residues'][0]['eu'], 342)
+
     def test_numbering_handles_subclass_boundaries_and_ighg2_gap(self):
         self.assertEqual(eu_positions('P01857', 'CH1', 98)[-1], 215)
         self.assertEqual(eu_positions('P01859', 'CH2', 110)[:5], [231, 232, 233, 234, 235])
@@ -65,8 +84,8 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual(result['reference'], accession)
                 self.assertEqual(result['reference_sha256'], hashlib.sha256(reference.encode('ascii')).hexdigest())
                 chain_position, eu, residue = expected
-                self.assertEqual(result['residues'][2], dict(chain_position=chain_position, eu=eu,
-                                                           reference=residue, observed=residue))
+                self.assertEqual(result['residues'][2], {'chain_position': chain_position, 'eu': eu,
+                                                           'reference': residue, 'observed': residue})
                 self.assertEqual(result['substitutions'], [])
 
     def test_alignment_keeps_only_unambiguous_query_positions(self):
@@ -88,6 +107,7 @@ class EuNumberingTests(unittest.TestCase):
             ('P01857', 'PELLGGPS', 'PEAAAPS', {'L234A', 'L235A', 'G237A'}),
             ('P01857', 'PELLGGPS', 'PPVAAPS', {'E233P', 'L234V', 'L235A', 'G237A'}),
             ('P01857', 'PELLGGPS', 'PPAAGPS', {'E233P', 'L234A', 'L235A'}),
+            ('P01857', 'PELLGGPS', 'PPAAGAT', {'E233P', 'L234A', 'L235A', 'P238A', 'S239T'}),
             ('Y14737', 'PELLGGPS', 'PEAAAPS', {'L234A', 'L235A', 'G237A'}),
             ('P01857', 'PELLGGPS', 'PPAAGGPS', {'E233P', 'L234A', 'L235A'}),
             ('P01859', 'APPVAGPS', 'APPAAGPS', {'V234A'}),
@@ -101,7 +121,7 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual({site['name'] for site in eu['substitutions']}, edits)
                 self.assertEqual(eu['unnumbered'], 0)
                 has_gap = len(query) < len(reference)
-                expected = [dict(eu=236, reference='G', name='G236del', canonical_gap=True)] if has_gap else []
+                expected = [{'eu': 236, 'reference': 'G', 'name': 'G236del', 'canonical_gap': True}] if has_gap else []
                 self.assertEqual(eu['deletions'], expected)
                 sites = {site['eu']: site['observed'] for site in eu['residues']}
                 self.assertEqual(236 in sites, not has_gap and accession != 'P01859')
@@ -111,12 +131,12 @@ class EuNumberingTests(unittest.TestCase):
         ch1 = 'ACDE' * 24
         hinge = 'EPKSCDKTHTSPPSPA'
         suffix = 'VFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVL'
-        ch2 = 'PPAAAPS' + suffix
+        ch2 = 'PPAAAAT' + suffix
         start = len(ch1 + hinge)
         sequence = ch1 + hinge + ch2
         hits = [Hit('CH1', 0, len(ch1), 100, 1e-30, 'P01857_CH1', 1, model_span=(0, len(ch1))),
-                Hit('CH2', start + 5, len(sequence), 100, 1e-30, 'P01857_CH2', 1,
-                    model_span=(5, len(ch2) + 1))]
+                Hit('CH2', start + 6, len(sequence), 100, 1e-30, 'P01857_CH2', 1,
+                    model_span=(7, len(ch2) + 1))]
         references = {'P01857_CH1': ch1, 'P01857_CH2': 'PELLGGPS' + suffix}
         result, = annotate([Chain('m', 'heavy', sequence)], [hits], references)
         self.assertEqual([domain['type'] for domain in result['chains'][0]['domains']], ['CH1', 'H', 'CH2'])
@@ -135,7 +155,7 @@ class EuNumberingTests(unittest.TestCase):
         hit = Hit('CH2', 2, len(sequence) - 2, 100, 1e-30, 'P01857_CH2', 0.95, model_span=(3, len(reference) - 2))
         result, = annotate([Chain('m', 'test', sequence)], [[hit]], {hit.profile: reference})
         eu = result['chains'][0]['domains'][1]['eu']
-        self.assertEqual(eu['residues'][0], dict(chain_position=3, eu=235, reference='E', observed='E'))
+        self.assertEqual(eu['residues'][0], {'chain_position': 3, 'eu': 235, 'reference': 'E', 'observed': 'E'})
         self.assertEqual(eu['residues'][-1]['chain_position'], len(sequence) - 2)
         self.assertEqual(eu['substitutions'], [])
         self.assertEqual(eu['presets'], [])
@@ -181,8 +201,14 @@ class EuNumberingTests(unittest.TestCase):
                 result, = annotate([Chain('m', 'test', observed + reference[1:])], [[hit]], {profile: reference})
                 record, = result['domain_annotations']
                 eu = record['eu']
-                self.assertEqual(eu['residues'][0], dict(domain_position=1, chain_position=1, eu=107,
-                                                         insertion='A', observed=observed, reference='G'))
+                self.assertEqual(eu['residues'][0], {
+                    'domain_position': 1,
+                    'chain_position': 1,
+                    'eu': 107,
+                    'insertion': 'A',
+                    'observed': observed,
+                    'reference': 'G',
+                })
                 self.assertEqual([site['name'] for site in eu['substitutions']], names)
 
     def test_all_supported_presets_require_complete_reference_relative_signatures(self):
@@ -325,7 +351,7 @@ class EuNumberingTests(unittest.TestCase):
                 record = next(record for record in result['domain_annotations'] if record['domain_type'] == 'H')
                 eu = record['eu']
                 anchor = next(site for site in eu['residues'] if site['eu'] == 228)
-                self.assertEqual(anchor, dict(domain_position=10, chain_position=14, eu=228, reference='S', observed=observed))
+                self.assertEqual(anchor, {'domain_position': 10, 'chain_position': 14, 'eu': 228, 'reference': 'S', 'observed': observed})
                 expected = ['S228P'] if observed == 'P' else []
                 self.assertEqual([item['name'] for item in eu['substitutions']], expected)
                 self.assertEqual(eu['presets'], expected)
@@ -339,7 +365,7 @@ class EuNumberingTests(unittest.TestCase):
         result, = annotate([Chain('m', 'test', sequence)], [[ch1, selected, alternate]], {selected.profile: 'PEFLGGPS'})
         _, hinge, ch2 = result['chains'][0]['domains']
         self.assertEqual((hinge['type'], hinge['end'], ch2['start']), ('H', 17, 18))
-        self.assertEqual(hinge['eu']['substitutions'], [dict(chain_position=14, eu=228, reference='S', observed='P', name='S228P')])
+        self.assertEqual(hinge['eu']['substitutions'], [{'chain_position': 14, 'eu': 228, 'reference': 'S', 'observed': 'P', 'name': 'S228P'}])
 
     def test_terminal_igg4_hinge_retains_eu_228_when_present(self) -> None:
         ch1 = Hit('CH1', 0, 4, 100, 1e-20, 'P01861_CH1', 1, model_span=(0, 4))
@@ -350,7 +376,7 @@ class EuNumberingTests(unittest.TestCase):
                 eu = hinge['eu']
                 positions = {site['eu']: site['observed'] for site in eu['residues']}
                 self.assertEqual(positions.get(228), expected)
-                self.assertEqual(eu['dependencies'], [dict(domain_id=1, aseq_sha256=hashlib.sha256(b'ACDE').hexdigest())])
+                self.assertEqual(eu['dependencies'], [{'domain_id': 1, 'aseq_sha256': hashlib.sha256(b'ACDE').hexdigest()}])
 
     def test_numbering_uses_supported_hinge_offset(self):
         hinge = 'EPKSCDKTHTCPPCPA'
@@ -370,8 +396,8 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual(region['type'], 'H')
                 eu = region['eu']
                 first = 'E' if eu_start == 216 else 'K'
-                self.assertEqual(eu['residues'][0], dict(chain_position=chain_start, eu=eu_start, reference=first, observed=first))
-                self.assertEqual(eu['residues'][-1], dict(chain_position=boundary, eu=231, reference='A', observed='A'))
+                self.assertEqual(eu['residues'][0], {'chain_position': chain_start, 'eu': eu_start, 'reference': first, 'observed': first})
+                self.assertEqual(eu['residues'][-1], {'chain_position': boundary, 'eu': 231, 'reference': 'A', 'observed': 'A'})
                 self.assertEqual(eu['unnumbered'], unnumbered)
                 self.assertEqual(eu['substitutions'], [])
 
@@ -436,7 +462,7 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertNotIn('[NOTE:@MultiAb:subclass=IgG1]', result['abml'])
                     self.assertTrue(all(domain['eu']['reference'] == 'Y14737' for domain in domains))
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')
-                    self.assertEqual(eu['residues'][14], dict(chain_position=end + 15, eu=356, reference='E', observed='K' if 'E356K' in substitutions else 'E'))
+                    self.assertEqual(eu['residues'][14], {'chain_position': end + 15, 'eu': 356, 'reference': 'E', 'observed': 'K' if 'E356K' in substitutions else 'E'})
                     deleted = tail.endswith('PG')
                     self.assertEqual(eu['presets'], ['RF'] if 'H435R' in substitutions else ['K447del'] if deleted else [])
                     if len(tail) > aligned_length:
@@ -453,7 +479,7 @@ class EuNumberingTests(unittest.TestCase):
         for record in molecule['domain_annotations']:
             self.assertEqual(record['eu']['reference'], 'Y14737')
             self.assertEqual(record['eu']['aseq_sha256'], fingerprints[record['domain_id']])
-            self.assertEqual(record['eu']['dependencies'], [dict(domain_id=domain_id, aseq_sha256=digest)
+            self.assertEqual(record['eu']['dependencies'], [{'domain_id': domain_id, 'aseq_sha256': digest}
                                                            for domain_id, digest in fingerprints.items() if domain_id != record['domain_id']])
 
     def test_reference_file_must_match_hmm_and_profile_types(self):
@@ -462,7 +488,7 @@ class EuNumberingTests(unittest.TestCase):
             database.write_bytes(b'test model')
             path = database.with_suffix('.json')
             refs = {'P01857_CH1': 'A' * 98}
-            path.write_text(json.dumps(dict(hmm_sha256=hashlib.sha256(database.read_bytes()).hexdigest(), references=refs)))
+            path.write_text(json.dumps({'hmm_sha256': hashlib.sha256(database.read_bytes()).hexdigest(), 'references': refs}))
             self.assertEqual(read_eu_references(path, database, {'P01857_CH1': 'CH1'}), refs)
             with self.assertRaisesRegex(ValueError, 'Invalid EU reference profile'):
                 read_eu_references(path, database, {'P01857_CH1': 'CH2'})
@@ -488,7 +514,7 @@ class EuNumberingTests(unittest.TestCase):
             def read_fixture(names: list[str], profile_types: dict[str, str], supplied: dict[str, str]) -> dict[str, str]:
                 hmm = b''.join(blocks[name].replace(b'P0DOY2_CL-altered', b'P0DOY2_CL') for name in names)
                 database.write_bytes(hmm)
-                original = json.dumps(dict(hmm_sha256=hashlib.sha256(hmm).hexdigest(), references=supplied))
+                original = json.dumps({'hmm_sha256': hashlib.sha256(hmm).hexdigest(), 'references': supplied})
                 path.write_text(original, encoding='ascii')
                 references = read_eu_references(path, database, profile_types)
                 self.assertEqual(path.read_text(encoding='ascii'), original)

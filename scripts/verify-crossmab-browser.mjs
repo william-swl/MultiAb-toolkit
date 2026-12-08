@@ -62,6 +62,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${q(endpoint)});
     field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await waitText('dialog .sequence-service-settings summary', endpoint);
   await click('Annotate sequences');
   await until(() => evaluate(`(() => {
     const error = document.querySelector('dialog [role=alert]');
@@ -115,7 +116,18 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 1 && title.endsWith('predicted')));
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide=canonical]').length`), 2);
   assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label="Disulfide evidence"]'))`), false);
-  const selectDomain = (key) => evaluate(`document.querySelector('.diagram [data-node="' + ${q(key)} + '"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, detail: 2 }))`);
+  const selectDomain = (key) => evaluate(`(() => {
+    const target = document.querySelector('.diagram [data-node="' + ${q(key)} + '"]');
+    const viewport = target.closest('.viewport');
+    const setCapture = viewport.setPointerCapture;
+    viewport.setPointerCapture = () => {};
+    const options = { bubbles: true, button: 0, pointerId: 10 };
+    try { target.dispatchEvent(new PointerEvent('pointerdown', options)); }
+    finally {
+      viewport.dispatchEvent(new PointerEvent('pointerup', options));
+      viewport.setPointerCapture = setCapture;
+    }
+  })()`);
   await selectDomain('c2d2');
   const evidence = '[aria-label="Disulfide evidence"]';
   await waitText(evidence, 'Cys232');
@@ -129,6 +141,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
 
   const crossArm = 'div:not([hidden]) > .app [aria-label="Fab transfer details"]';
   await selectDomain('c1d2');
+  await click('Edit in Modification');
   await waitText(crossArm, '209–213 · chain end');
   assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
   assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').textContent.includes('EPKSC')`), true);
@@ -147,9 +160,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     };
   })()`);
   assert.deepEqual(crossedLayout, { aligned: true, gap: 22, labelOverlap: false });
-  await click('Modification');
   await waitText('.cs-junction', 'Observed insertion (S) is already included in the Linker ASEQ.');
-  await click('Info');
   await click('Comments');
   await click('Fit');
   if (process.env.MULTIAB_CROSSMAB_SCREENSHOT) {

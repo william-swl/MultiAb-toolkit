@@ -1,1 +1,5 @@
 target-version = "py39"
+
+[lint.pyupgrade]
+# FastAPI and Pydantic evaluate annotations at runtime.
+keep-runtime-typing = true

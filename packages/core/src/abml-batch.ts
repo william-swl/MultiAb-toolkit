@@ -23,6 +23,9 @@ export interface BatchResult extends BatchInput {
 }
 
 export function checkBatchTable(table: BatchTable): BatchTable {
+  let rowCount = table.rows.length;
+  while (rowCount && table.rows[rowCount - 1]!.every(value => !value.trim())) rowCount--;
+  if (rowCount < table.rows.length) table = { ...table, rows: table.rows.slice(0, rowCount) };
   if (!table.headers.length || !table.rows.length) throw new Error('Include a header and at least one data row.');
   if (table.rows.length > MAX_BATCH_ROWS) throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} data rows.`);
   return table;
@@ -44,6 +47,9 @@ export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable
   let field = '';
   let quoted = false;
   let closed = false;
+  let lastNonemptyRow = 0;
+  let rowCount = 0;
+  const tsvQuotedField = /"(?:[^"]|"")*"(?=\t|\r|\n|$)/y;
   function nextField() {
     row.push(field);
     field = '';
@@ -52,8 +58,12 @@ export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable
   function nextRow() {
     nextField();
     if (row.length > 1 || row[0]?.trim()) {
-      if (rows.length > MAX_BATCH_ROWS) throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} data rows.`);
-      rows.push(row);
+      rowCount++;
+      if (rowCount <= MAX_BATCH_ROWS + 1) rows.push(row);
+      if (row.some(value => value.trim())) {
+        if (rowCount > MAX_BATCH_ROWS + 1) throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} data rows.`);
+        lastNonemptyRow = rows.length;
+      }
     }
     row = [];
   }
@@ -67,13 +77,17 @@ export function readBatchTable(input: string, separator: ',' | '\t'): BatchTable
     else if (char === '\n' || char === '\r') {
       nextRow();
       if (char === '\r' && input[i + 1] === '\n') i++;
-    } else if (char === '"' && !field && !closed) quoted = true;
-    else if (closed || char === '"') throw new Error(`Unexpected character in tabular record ${rows.length + 1}.`);
+    } else if (char === '"' && !field && !closed) {
+      tsvQuotedField.lastIndex = i;
+      if (separator === ',' || tsvQuotedField.test(input)) quoted = true;
+      else field += char;
+    }
+    else if (separator === ',' && (closed || char === '"')) throw new Error(`Unexpected character in tabular record ${rows.length + 1}.`);
     else field += char;
   }
   if (quoted) throw new Error(`Unclosed quoted field in tabular record ${rows.length + 1}.`);
   nextRow();
-  const [headers = [], ...data] = rows;
+  const [headers = [], ...data] = rows.slice(0, lastNonemptyRow);
   return checkBatchTable({ headers: headers.map((header) => header.trim()), rows: data });
 }
 
@@ -101,11 +115,13 @@ export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages };
-    const status = issues.some(({ severity }) => severity === 'warning') ? 'warning' : 'pass';
-    const hasSequenceEvidence = molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
+    const hasSequenceEvidence = Boolean(options?.annotations || boundNumbering?.size) || molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
       domains.some(({ commentGroups }) => commentGroups.flat().some(({ key, value }) =>
-        key === 'NOTE' && /^@MultiAb:(?:subclass=|lightType=|variableFamily=|kihDisulfide=|dsFv=)/.test(value.trim()))));
-    if (hasSequenceEvidence) messages.push(...reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, boundNumbering)).map(formatEngineeringReview));
+        key === 'NOTE' && /^@MultiAb:(?:subclass=|lightType=|variableFamily=|kihDisulfide=|dsFv=|junction=|fcEdit:|frEdit:)/i.test(value.trim()))));
+    const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, boundNumbering)) : [];
+    messages.push(...reviews.map(formatEngineeringReview));
+    const status = issues.some(({ severity }) => severity === 'warning')
+      || reviews.some(({ code }) => /CONFLICT|BOUNDARY|UNVERIFIED|PAIRING|SYMMETRY/.test(code)) ? 'warning' : 'pass';
     return { ...input, status, messages, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
   } catch (error) {
     return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };

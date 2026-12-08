@@ -28,7 +28,7 @@ _CANONICAL_ACCESSION = {'Y14737': 'P01857'}
 _HINGE_EU = {'P01857': (226, 229), 'P01861': (226, 229)}
 _REVIEW_SUBCLASSES = {'P01859': 'IgG2', 'P01860': 'IgG3'}
 _CL_TAIL = {'P01834_CL': ('FNRGEC', 214), 'P0CG04_CL': ('VAPTECS', 214),
-            'P0DOY2_CL': ('VAPTECS', 214)}
+            'P0DOY2_CL': ('VAPTECS', 214), 'P0DOY3_CL': ('VAPTECS', 214)}
 
 
 def _endpoint(site: Site, chains: dict[str, Region], inputs: dict[str, str], final: dict[int, str]) -> Region | None:
@@ -49,7 +49,7 @@ def _endpoint(site: Site, chains: dict[str, Region], inputs: dict[str, str], fin
         return None
     if sequence != inputs[site.chain][domain['start'] - 1:domain['start'] - 1 + len(sequence)]:
         return None
-    return dict(domainId=site.domain, position=offset + 1, sequence=sequence, chain=site.chain, chainPosition=site.position)
+    return {'domainId': site.domain, 'position': offset + 1, 'sequence': sequence, 'chain': site.chain, 'chainPosition': site.position}
 
 
 def _eu_site(name: str, domain: Region, eu: Region, position: int) -> Site | None:
@@ -65,11 +65,13 @@ def _mature_cl(name: str, cl: Region, sequence: str) -> Site | None:
         return None
     tail, position = reference
     offset = len(tail) - tail.index('C') - 1
+    eu = cl.get('eu')
     observed = sequence[cl['end'] - len(tail):cl['end']]
     if len(observed) != len(tail) or sum(a != b for a, b in zip(observed, tail)) > 1 or observed[tail.index('C')] != 'C':
+        if offset == 1 and eu and eu.get('coordinate_system') == 'Kabat':
+            return _eu_site(name, cl, eu, position)
         return None
     local_site = Site(name, cl['id'], cl['end'] - offset)
-    eu = cl.get('eu')
     return local_site if not eu or _eu_site(name, cl, eu, position) == local_site else None
 
 
@@ -77,7 +79,7 @@ def _fab_ch1_site(name: str, ch1: Region, after: Region, upper: UpperHinge | Non
                   hinges: dict[int, Region]) -> Site | None:
     if upper and upper.eu == 220 and upper.sequence[4] == 'C':
         return Site(name, ch1['id'], ch1['end'] + 5)
-    if accession == 'P01861':
+    if accession in {'P01860', 'P01861'}:
         return _eu_site(name, ch1, ch1.get('eu', {}), 131)
     if accession == 'P01857' and after.get('type') == 'H' and after['start'] == ch1['end'] + 1:
         eu = hinges.get(after['id'], {})
@@ -109,7 +111,7 @@ def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partne
         accession = _CANONICAL_ACCESSION.get(accession, accession)
         alternate = (eu.get('alternate_reference') or '').partition('_')[0]
         review_subclasses = sorted({_REVIEW_SUBCLASSES[ref] for ref in (accession, alternate)
-                                    if ref in _REVIEW_SUBCLASSES})
+                                    if ref == 'P01859'})
         if review_subclasses:
             observation = ('both cysteines observed' if cl_site and _eu_site(name, ch1, eu, 131)
                            else 'local cysteine evidence is incomplete')
@@ -220,6 +222,8 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
     for first, second in paired:
         if first in fc and second in fc:
             result.extend(_fc_hinge_candidates(first, second, fc[first], fc[second], hinges, pending))
+        elif first in fc or second in fc:
+            pending.append(f'{first} / {second}: Fc hinge disulfides require review; one hinge could not be resolved.')
         left, right = ch3.get(first, {}), ch3.get(second, {})
         a, b = left.get('eu', {}), right.get('eu', {})
         roles = frozenset(fc_pairing_role(eu, allow_unpaired_artig=True) for eu in (a, b))
@@ -240,7 +244,10 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
             else:
                 continue
             result.append(Candidate(x, y, 'predicted', f'{source} · EU Cys{p} / Cys{q}'))
-        elif design and any(x or y for x, y, _, _ in sites):
+        elif design and (any(x or y for x, y, _, _ in sites) or any(
+            eu.get('alternate_reference') and any(cysteine_chain_positions(eu, position) for position in (349, 354))
+            for eu in (a, b)
+        )):
             pending.append(f'{first} / {second}: {design} CH3 disulfide requires review; EU Cys354 and Cys349 not uniquely resolved.')
     return result
 
@@ -265,7 +272,7 @@ def resolve_disulfides(sequences: dict[str, str], chains: dict[str, Region], fin
             linked = partners.setdefault(left, [])
             if right not in linked:
                 linked.append(right)
-        result.append(dict(left=a, right=b, evidence=evidence, source=source))
+        result.append({'left': a, 'right': b, 'evidence': evidence, 'source': source})
     return result
 
 
@@ -326,7 +333,11 @@ def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], fi
             left = endpoint(vh_name, vh, heavy_position)
             right = endpoint(vl_name, vl, light_position)
             if left and right:
-                result.append(dict(left=left, right=right, evidence='predicted',
-                                   source=f'Paired {topology} Fv · Kabat VH{heavy_position}C / VL{light_position}C'))
+                result.append({
+                    'left': left,
+                    'right': right,
+                    'evidence': 'predicted',
+                    'source': f'Paired {topology} Fv · Kabat VH{heavy_position}C / VL{light_position}C',
+                })
                 occupied.update((site['chain'], site['chainPosition']) for site in (left, right))
     return result

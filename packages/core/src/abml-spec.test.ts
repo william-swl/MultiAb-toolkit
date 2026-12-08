@@ -69,3 +69,16 @@ test.each(['DISULFIDE', 'NOGLYCOS', 'NOFCGR', 'OTHER'])(
     expect(serializePortableAbml(molecule)).toBe(source);
   },
 );
+test('validates class-specific CH3 glycan edits and CH2 bonds', () => {
+  const extended = parseAbml('CH2(1:3){1}-CH3!-CH4|CH2(3:1){1}-CH3!-CH4').molecule;
+  expect(validateAbml(extended)).toEqual([]);
+  const igg = parseAbml('CH2(1:3){1}-CH3!|CH2(3:1){1}-CH3').molecule;
+  expect(validateAbml(igg).map(issue => issue.code)).toEqual(expect.arrayContaining(['invalid-glycan-modifier', 'unusual-domain-pair']));
+});
+
+test('rejects missing bond references, invalid specificity and zero lengths', () => {
+  expect(parseAbml('VH{1}').diagnostics.some(issue => issue.severity === 'error')).toBe(true);
+  expect(validateAbml(parseAbml('H.a(1)[LENGTH:0]').molecule).map(issue => issue.code)).toEqual(expect.arrayContaining(['invalid-length', 'invalid-specificity']));
+  expect(validateAbml(parseAbml('C(1)\nDSEQ(1)=AAA;').molecule).some(issue => issue.severity === 'error')).toBe(true);
+  expect(validateAbml(parseAbml('VH(1)[LENGTH:4]\nASEQ(1)=AAA;').molecule)).toContainEqual(expect.objectContaining({ code: 'aseqlength-mismatch', severity: 'warning' }));
+});

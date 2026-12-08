@@ -36,7 +36,7 @@ class TerminalKappaLinkerTests(unittest.TestCase):
                 self.assertIn(f'ASEQ({domains[-1]["id"]})={tail};', result['abml'])
 
     def test_rejects_missing_fr4_witness_and_ambiguous_scfv(self) -> None:
-        vl = dict(type='VL', profile='human_K', confidence='high', id=3, start=1, end=10)
+        vl = {'type': 'VL', 'profile': 'human_K', 'confidence': 'high', 'id': 3, 'start': 1, 'end': 10}
         sequence = 'FGAGTKLELKR'
         self.assertTrue(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3)]))
         self.assertFalse(is_terminal_kappa_linker('FGAGTKLELAR', 10, [vl], [(1, 3)]))

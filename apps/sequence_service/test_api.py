@@ -16,9 +16,8 @@ from unittest import mock
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from . import api, variable_numbering
+from . import api, recognize, variable_numbering
 from .domain_annotations import aseq_sha256, normalize_aseq
-from . import recognize
 from .recognize import Hit
 from .test_crossmab import bond_sites, reference_request
 
@@ -68,17 +67,23 @@ class ServiceContractTests(unittest.TestCase):
             database.write_bytes(b'models')
             for extension in ('h3f', 'h3i', 'h3m', 'h3p'):
                 Path(f'{database}.{extension}').write_bytes(b'x')
-            with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)):
+            with (mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)),
+                  mock.patch.object(api, 'check_numbering_runtime') as runtime):
                 self.assertEqual(api.readiness(), {'status': 'ready'})
-            Path(f'{database}.h3m').write_bytes(b'')
-            with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)):
+                runtime.assert_called_once_with()
+                runtime.side_effect = ValueError('ANARCI version mismatch')
                 with self.assertRaises(HTTPException) as caught:
                     api.readiness()
+                self.assertEqual(caught.exception.status_code, 503)
+            Path(f'{database}.h3m').write_bytes(b'')
+            with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database)), self.assertRaises(HTTPException) as caught:
+                api.readiness()
             self.assertEqual(caught.exception.status_code, 503)
             Path(f'{database}.h3m').write_bytes(b'x')
-            with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(database, 'missing-hmmscan-binary')):
-                with self.assertRaises(HTTPException):
-                    api.readiness()
+            with mock.patch.object(
+                api, 'local_scanner', return_value=FakeScanner(database, 'missing-hmmscan-binary'),
+            ), self.assertRaises(HTTPException):
+                api.readiness()
 
     def test_failure_log_names_the_operation_without_paths_or_sequences(self):
         secret = 'ACDEFGHIKLMNPQRSTVWY'
@@ -98,9 +103,8 @@ class ServiceContractTests(unittest.TestCase):
         with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):
             result = api.run_annotation(request)
         self.assertEqual([molecule['id'] for molecule in result['molecules']], ['sample'])
-        with mock.patch.object(api, 'local_scanner', side_effect=OSError('missing')):
-            with self.assertRaises(HTTPException) as caught:
-                api.run_annotation(request)
+        with mock.patch.object(api, 'local_scanner', side_effect=OSError('missing')), self.assertRaises(HTTPException) as caught:
+            api.run_annotation(request)
         self.assertEqual(caught.exception.status_code, 503)
 
     def test_legacy_profile_map_reports_how_to_rebuild(self) -> None:
@@ -125,9 +129,10 @@ class ServiceContractTests(unittest.TestCase):
 
     def test_invalid_sequences_are_client_errors(self):
         request = api.AnnotationRequest(text='>heavy\nAC1', format='fasta')
-        with mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):
-            with self.assertRaises(HTTPException) as caught:
-                api.run_annotation(request)
+        with mock.patch.object(
+            api, 'local_scanner', return_value=FakeScanner(Path('unused')),
+        ), self.assertRaises(HTTPException) as caught:
+            api.run_annotation(request)
         self.assertEqual(caught.exception.status_code, 422)
 
     def test_annotation_limits_queued_scans_and_unknown_fields(self):
@@ -141,6 +146,35 @@ class ServiceContractTests(unittest.TestCase):
             self.assertEqual(caught.exception.status_code, 503)
             self.assertEqual(caught.exception.headers, {'Retry-After': '2'})
             slots.release.assert_not_called()
+
+    def test_domain_refresh_has_independent_capacity(self) -> None:
+        request = api.DomainAnnotationRequest(format='domain', domain_id=1, domain_type='VH', aseq='ACDE')
+        failure = {'unavailable': ['Numbering failed']}
+        with mock.patch.object(api, 'scan_slots') as slots, mock.patch.object(api, 'number_variable_domains', return_value=[failure]):
+            slots.acquire.return_value = False
+            self.assertEqual(api.run_annotation(request)['domain_annotation']['unavailable'], failure['unavailable'])
+            slots.acquire.assert_not_called()
+
+    def test_vhh_reclassification_survives_missing_second_pass_imgt(self) -> None:
+        from .recognize import _publish_vhh_classifications
+
+        domain = {'id': 1, 'type': 'VHH', 'start': 1, 'end': 20, 'confidence': 'high'}
+        molecule = {
+            'id': 'm',
+            'chains': [{'name': 'a', 'domains': [domain]}],
+            'pending': [],
+            'domain_annotations': [{'domain_id': 1, 'unavailable': ['Timed out']}],
+        }
+        _publish_vhh_classifications(molecule, {('m', 'a', 0, 20): 'strict'})
+        self.assertEqual(domain['classification']['rule'], 'strict')
+        self.assertIn('IMGT', molecule['pending'][0])
+
+    def test_imgt_serine52_can_supply_the_third_strict_vhh_hallmark(self) -> None:
+        from .recognize import _vhh_hallmark
+
+        residues = [{'position': position, 'observed': residue, 'insertion': ''}
+                    for position, residue in ((42, 'Y'), (49, 'Q'), (50, 'G'), (52, 'S'))]
+        self.assertEqual(_vhh_hallmark({'variable_numbering': [{'scheme': 'IMGT', 'residues': residues}]}), 'strict')
 
     def test_request_limit_counts_streamed_bytes_before_calling_the_app(self):
         async def run(parts):
@@ -200,7 +234,7 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(set(evidence), {'domain_id', 'domain_type', 'eu', 'variable_numbering', 'unavailable'})
 
     def test_refresh_validates_schema_and_canonicalizes_ascii_aseq(self) -> None:
-        target = dict(domain_id=123, domain_type='VH', aseq=' aC\tbX\nzj\vu\fo\r')
+        target = {'domain_id': 123, 'domain_type': 'VH', 'aseq': ' aC\tbX\nzj\vu\fo\r'}
         self.assertEqual(normalize_aseq(target['aseq']), 'ACBXZJUO')
         self.assertEqual(aseq_sha256(normalize_aseq(target['aseq'])),
                          'd464b8338f9406201d3cec6bbc14269dc0e88ad22dc45d39613d26bcde8c8b70')
@@ -231,26 +265,26 @@ class EvidenceContractTests(EvidenceAssertions):
         hit3 = Hit('CH3', len(ch2), len(ch2 + ch3), 100, 1e-30, 'P01857_CH3', 1, model_span=(0, len(ch3)))
         scanner = FakeScanner(Path('unused'))
         scanner.eu_references = {'P01861_CH2': ch2, 'P01857_CH3': original, 'P01861_CH3': alternate}
-        upstream = dict(domain_id=81, domain_type='CH2', aseq=ch2)
-        target = dict(domain_id=72, domain_type='CH3', aseq=ch3)
+        upstream = {'domain_id': 81, 'domain_type': 'CH2', 'aseq': ch2}
+        target = {'domain_id': 72, 'domain_type': 'CH3', 'aseq': ch3}
         alt_hit = replace(hit3, profile='P01861_CH3', score=96)
         with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=[[hit2, hit3, alt_hit]]):
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>Fc\n{ch2 + ch3}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>Fc\n{ch2 + ch3}'}))
             self.assertEqual(status, 200)
             molecule, = body['molecules']
             _, annotated = molecule['domain_annotations']
-            status, refreshed = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=[upstream, target]))))
+            status, refreshed = asyncio.run(_http_post(dict(format='domain', **target, context={'domains': [upstream, target]})))
             self.assertEqual(status, 200)
             self._check_eu_refresh(molecule, annotated, refreshed['domain_annotation'], upstream, target)
 
             edited = {**upstream, 'aseq': 'F' + ch2[1:]}
-            changed = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=[edited, target]))))[1]['domain_annotation']
+            changed = asyncio.run(_http_post(dict(format='domain', **target, context={'domains': [edited, target]})))[1]['domain_annotation']
             self.assertEqual(changed['eu']['aseq_sha256'], annotated['eu']['aseq_sha256'])
-            self.assertEqual(changed['eu']['dependencies'], [dict(domain_id=81, aseq_sha256=aseq_sha256(edited['aseq']))])
+            self.assertEqual(changed['eu']['dependencies'], [{'domain_id': 81, 'aseq_sha256': aseq_sha256(edited['aseq'])}])
 
             # The caller's target would eat the last residue of the preceding recognized constant domain.
             mislabeled_target = {**target, 'aseq': ch2[-1] + ch3}
-            mismatched = dict(format='domain', **mislabeled_target, context=dict(domains=[{**upstream, 'aseq': ch2[:-1]}, mislabeled_target]))
+            mismatched = dict(format='domain', **mislabeled_target, context={'domains': [{**upstream, 'aseq': ch2[:-1]}, mislabeled_target]})
             unavailable = asyncio.run(_http_post(mismatched))[1]['domain_annotation']
             self.assertIn('could not verify', unavailable['unavailable'][0])
             self.assertNotIn('eu', unavailable)
@@ -276,12 +310,12 @@ class EvidenceContractTests(EvidenceAssertions):
         ):
             with self.subTest(suffix=suffix, terminal=terminal, with_context=with_context):
                 sequence = reference + suffix
-                target = dict(domain_id=72, domain_type='CH3', aseq=sequence)
+                target = {'domain_id': 72, 'domain_type': 'CH3', 'aseq': sequence}
                 request = dict(format='domain', **target)
                 if terminal is not None:
                     request['is_chain_terminal'] = terminal
                 if with_context:
-                    request['context'] = dict(domains=[target, dict(domain_id=73, domain_type='X', aseq='MHHHHHH')])
+                    request['context'] = {'domains': [target, {'domain_id': 73, 'domain_type': 'X', 'aseq': 'MHHHHHH'}]}
                 with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=[[hit]]):
                     status, body = asyncio.run(_http_post(request))
                 self.assertEqual(status, 200)
@@ -293,9 +327,9 @@ class EvidenceContractTests(EvidenceAssertions):
                 self.assertNotIn('chain_position', eu['residues'][-1])
                 expected = []
                 if deleted and not suffix:
-                    expected.append(dict(eu=446, reference='G', name='G446del'))
+                    expected.append({'eu': 446, 'reference': 'G', 'name': 'G446del'})
                 if deleted:
-                    expected.append(dict(eu=447, reference='K', name='K447del'))
+                    expected.append({'eu': 447, 'reference': 'K', 'name': 'K447del'})
                 self.assertEqual(eu['deletions'], expected)
                 self.assertEqual(eu['presets'], ['K447del'] if deleted and suffix else [])
                 self.assertEqual(eu['unnumbered'], 0)
@@ -310,15 +344,15 @@ class EvidenceContractTests(EvidenceAssertions):
                 Hit('VH', payload_start, payload_start + len(payload), 100, 1e-30, 'human_H', 1)]
         scanner = FakeScanner(Path('unused'))
         scanner.eu_references = {profile: reference}
-        target = dict(domain_id=72, domain_type='CH3', aseq=reference)
-        spans = [target, dict(domain_id=73, domain_type='L', aseq=linker),
-                 dict(domain_id=74, domain_type='VH', aseq=payload)]
+        target = {'domain_id': 72, 'domain_type': 'CH3', 'aseq': reference}
+        spans = [target, {'domain_id': 73, 'domain_type': 'L', 'aseq': linker},
+                 {'domain_id': 74, 'domain_type': 'VH', 'aseq': payload}]
         with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=[hits]):
-            status, body = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=spans))))
+            status, body = asyncio.run(_http_post(dict(format='domain', **target, context={'domains': spans})))
         self.assertEqual(status, 200)
         eu = body['domain_annotation']['eu']
         self.assertEqual([deletion['name'] for deletion in eu['deletions']], ['G446del', 'K447del'])
-        self.assertEqual(eu['dependencies'], [dict(domain_id=73, aseq_sha256=aseq_sha256(linker))])
+        self.assertEqual(eu['dependencies'], [{'domain_id': 73, 'aseq_sha256': aseq_sha256(linker)}])
         self.assert_bound_sites(eu, reference)
 
     def _check_eu_refresh(self, molecule: dict, original: dict, refreshed: dict, upstream: dict, target: dict) -> None:
@@ -328,8 +362,8 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(annotated['reference'], 'P01861')
         self.assertEqual(eu['reference'], annotated['reference'])
         self.assertEqual(eu['alternate_reference'], 'P01857_CH3')
-        self.assertEqual(annotated['dependencies'], [dict(domain_id=1, aseq_sha256=aseq_sha256(upstream['aseq']))])
-        self.assertEqual(eu['dependencies'], [dict(domain_id=81, aseq_sha256=aseq_sha256(upstream['aseq']))])
+        self.assertEqual(annotated['dependencies'], [{'domain_id': 1, 'aseq_sha256': aseq_sha256(upstream['aseq'])}])
+        self.assertEqual(eu['dependencies'], [{'domain_id': 81, 'aseq_sha256': aseq_sha256(upstream['aseq'])}])
         self.assert_bound_sites(eu, target['aseq'])
         self.assertEqual(eu['residues'], [{key: val for key, val in site.items() if key != 'chain_position'} for site in annotated['residues']])
         self.assertEqual(eu['substitutions'][0]['domain_position'], 1)
@@ -350,7 +384,7 @@ class EvidenceContractTests(EvidenceAssertions):
         unavailable = variable_numbering.unavailable_maps(variable_numbering.RUNTIME_ERROR)
         with mock.patch.object(api, 'local_scanner', return_value=scanner), mock.patch.object(scanner, 'scan', return_value=hits), \
                 mock.patch.object(recognize, 'number_variable_domains', side_effect=lambda queries: [unavailable for _ in queries]) as number:
-            status, response = asyncio.run(_http_post(dict(format='fasta', text='\n'.join(f'>{chain.name}\n{chain.sequence}' for chain in chains))))
+            status, response = asyncio.run(_http_post({'format': 'fasta', 'text': '\n'.join(f'>{chain.name}\n{chain.sequence}' for chain in chains)}))
         self.assertEqual(status, 200)
         molecule, = response['molecules']
         short = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-3')
@@ -378,7 +412,7 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(len(molecule['structure_annotations']['arms']), 1)
 
     def test_unavailable_reasons_distinguish_context_configuration_and_runtime(self) -> None:
-        item = dict(format='domain', domain_id=1, domain_type='H', aseq='EPKSCDKTHTCPPCPA')
+        item = {'format': 'domain', 'domain_id': 1, 'domain_type': 'H', 'aseq': 'EPKSCDKTHTCPPCPA'}
         for domain, reason in [('H', 'requires ordered chain context'), ('X', 'does not apply'),
                                ('CL', 'no EU reference bundle'), ('CH2', 'no EU reference bundle')]:
             with self.subTest(domain=domain), mock.patch.object(api, 'local_scanner', return_value=FakeScanner(Path('unused'))):
@@ -406,15 +440,37 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual(duplicate, first)
         self.assertTrue(all('timed out' in reason for reason in second['unavailable']))
 
+    def test_worker_isolates_batch_failure_with_redacted_traceback(self) -> None:
+        engine = mock.Mock()
+        private_detail = 'private HMMER parser input'
+        engine.run_hmmer.side_effect = [
+            RuntimeError(private_detail), RuntimeError(private_detail), [(None, [], [])],
+        ]
+
+        with self.assertLogs('uvicorn.error', level=logging.WARNING) as logs:
+            failed, no_hit = variable_numbering._batch_results(engine, [('VH', 'ACDE'), ('VL', 'HGKI')], 0)
+
+        self.assertEqual(failed, variable_numbering.unavailable_maps(variable_numbering.RUNTIME_ERROR))
+        self.assertEqual(no_hit, variable_numbering.unavailable_maps('ANARCI found no variable-domain hit.'))
+        self.assertEqual(engine.run_hmmer.call_args_list, [
+            mock.call([('domain0', 'ACDE'), ('domain1', 'HGKI')], ncpu=1),
+            mock.call([('domain0', 'ACDE')], ncpu=1),
+            mock.call([('domain1', 'HGKI')], ncpu=1),
+        ])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn('Traceback', logs.output[0])
+        self.assertIn('RuntimeError', logs.output[0])
+        self.assertNotIn(private_detail, logs.output[0])
+
     def test_real_anarci_insertions_partial_coverage_and_no_hit(self) -> None:
-        variable_numbering._load_runtime()
+        variable_numbering.check_numbering_runtime()
         # Faricimab VH from the public patent fixture, with a Kabat insertion
         # loop and an IMGT loop insertion. Add or trim termini only.
         chains, _ = reference_request()
         sequence = next(chain.sequence[:129] for chain in chains if chain.name == 'reference-1')
         for submitted, first, last in (('MMMMMM' + sequence + 'SSSSGGGGSSSS', 7, 135), (sequence[13:-10], 1, 92)):
             with self.subTest(length=len(submitted)):
-                status, payload = asyncio.run(_http_post(dict(format='domain', domain_id=20, domain_type='VH', aseq=submitted)))
+                status, payload = asyncio.run(_http_post({'format': 'domain', 'domain_id': 20, 'domain_type': 'VH', 'aseq': submitted}))
                 self.assertEqual(status, 200)
                 annotation = payload['domain_annotation']
                 self.assertEqual(annotation['domain_id'], 20)
@@ -426,11 +482,11 @@ class EvidenceContractTests(EvidenceAssertions):
                     self.assert_bound_sites(evidence, submitted)
                     self.assertEqual((evidence['source'], evidence['source_version']), ('ANARCI', variable_numbering.ANARCI_VERSION))
                     self.assertEqual((evidence['residues'][0]['domain_position'], evidence['residues'][-1]['domain_position']), (first, last))
-        no_hit = asyncio.run(_http_post(dict(format='domain', domain_id=20, domain_type='VH', aseq='GHKP' * 8)))[1]['domain_annotation']
+        no_hit = asyncio.run(_http_post({'format': 'domain', 'domain_id': 20, 'domain_type': 'VH', 'aseq': 'GHKP' * 8}))[1]['domain_annotation']
         self.assertNotIn('variable_numbering', no_hit)
         self.assertTrue(all('no variable-domain hit' in reason for reason in no_hit['unavailable']))
         vhh = public_sequence('independent-full-chain-v1', 'caplacizumab', 'A')[:128]
-        status, payload = asyncio.run(_http_post(dict(format='domain', domain_id=32, domain_type='VHH', aseq=vhh)))
+        status, payload = asyncio.run(_http_post({'format': 'domain', 'domain_id': 32, 'domain_type': 'VHH', 'aseq': vhh}))
         self.assertEqual(status, 200)
         self.assertEqual([evidence['scheme'] for evidence in payload['domain_annotation']['variable_numbering']], ['Kabat', 'IMGT'])
         for evidence in payload['domain_annotation']['variable_numbering']:
@@ -455,7 +511,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
             for name, sequence, kind, rule in cases:
                 with self.subTest(name=name):
-                    status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>{name}\n{sequence}')))
+                    status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>{name}\n{sequence}'}))
                     self.assertEqual(status, 200)
                     molecule, = body['molecules']
                     chain, = molecule['chains']
@@ -496,7 +552,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
             for name, sequence, expected, signatures in cases:
                 with self.subTest(name=name):
-                    status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>{name}\n{sequence}')))
+                    status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>{name}\n{sequence}'}))
                     self.assertEqual(status, 200)
                     molecule, = body['molecules']
                     chain, = molecule['chains']
@@ -542,7 +598,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 initial, = recognize.annotate(chains, scanner.scan(chains), scanner.eu_references)
                 self.assertEqual([d['type'] for d in initial['chains'][0]['domains'] if d['confidence'] == 'high'], ['VH'])
                 with mock.patch.object(api, 'local_scanner', return_value=scanner):
-                    status, body = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                    status, body = asyncio.run(_http_post({'format': 'fasta', 'text': text}))
                 self.assertEqual(status, 200)
                 molecule, = body['molecules']
                 chain, = molecule['chains']
@@ -564,7 +620,7 @@ class DefaultLibraryTests(EvidenceAssertions):
     def test_public_vhh_import_keeps_conventional_fab_as_vh_vl(self) -> None:
         fasta = '\n'.join(f'>{chain}\n{public_sequence("patent-truth", "trastuzumab", chain)}' for chain in ('HC', 'LC'))
         with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': fasta}))
         self.assertEqual(status, 200)
         molecule, = body['molecules']
         self.assertEqual([[d['type'] for d in c['domains']] for c in molecule['chains']],
@@ -579,7 +635,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                                   ('trastuzumab', ('HC', 'LC'))):
             with self.subTest(name=name), mock.patch.object(api, 'local_scanner', return_value=scanner):
                 fasta = '\n'.join(f'>{chain}\n{public_sequence("patent-truth", name, chain)}' for chain in chain_names)
-                status, body = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
+                status, body = asyncio.run(_http_post({'format': 'fasta', 'text': fasta}))
             self.assertEqual(status, 200)
             result, = body['molecules']
             if name == 'emicizumab':
@@ -595,7 +651,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         original = public_sequence('patent-truth', 'trastuzumab', 'HC')
         scanner = self.scanner()
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{original}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{original}'}))
             self.assertEqual(status, 200)
             molecule, = body['molecules']
             records = {record['domain_type']: record['eu'] for record in molecule['domain_annotations'] if 'eu' in record}
@@ -605,7 +661,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             index = e356['chain_position'] - 1
             self.assertEqual(original[index], 'E')
             edited = original[:index] + 'K' + original[index + 1:]
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{edited}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{edited}'}))
         self.assertEqual(status, 200)
         molecule, = body['molecules']
         ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
@@ -618,7 +674,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         # Trastuzumab HC hinge starts at physical position 219 in the frozen mature sequence.
         fc = public_sequence('patent-truth', 'trastuzumab', 'HC')[218:]
         with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>Fc\n{fc}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>Fc\n{fc}'}))
         self.assertEqual(status, 200)
         molecule, = body['molecules']
         ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
@@ -631,7 +687,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         retained = public_sequence('patent-holdout-truth', name, 'ANG2-HC')
         clipped = public_sequence('patent-holdout-truth', name, 'VEGF-HC')[:-1]
         with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>retained\n{retained}\n>clipped\n{clipped}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>retained\n{retained}\n>clipped\n{clipped}'}))
         self.assertEqual(status, 200)
         molecule, = body['molecules']
         sequences = final_sequences(molecule['abml'])
@@ -642,6 +698,9 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertIn('IHH-AAA-CH2', ch2['eu']['presets'])
                 eu = ch3['eu']
                 self.assertIn('IHH-AAA-CH3', eu['presets'])
+                for source, partner in ((ch2, ch3), (ch3, ch2)):
+                    self.assertIn({'domain_id': partner['domain_id'], 'aseq_sha256': sha256(sequences[partner['domain_id']].encode('ascii')).hexdigest()},
+                                  source['eu']['dependencies'])
                 self.assertEqual('K447del' in eu['presets'], not lysine)
                 self.assertEqual(eu['residues'][-1]['eu'], 447 if lysine else 446)
                 self.assert_bound_sites(eu, sequences[ch3['domain_id']])
@@ -678,7 +737,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                     sequences['independent-light-copy'] = sequences['CD20-LC']
                 with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
                     text = '\n'.join(f'>{chain}\n{sequence}' for chain, sequence in sequences.items())
-                    status, payload = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                    status, payload = asyncio.run(_http_post({'format': 'fasta', 'text': text}))
                 self.assertEqual(status, 200)
                 molecule, = payload['molecules']
                 self.assertEqual(bond_sites(molecule), {frozenset((a, b)): evidence for a, b, evidence in expected})
@@ -710,7 +769,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         wild_type = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')
         scanner = self.scanner()
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>WT\n{wild_type}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>WT\n{wild_type}'}))
             self.assertEqual(status, 200)
             molecule, = body['molecules']
             ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
@@ -720,11 +779,14 @@ class DefaultLibraryTests(EvidenceAssertions):
             for eu, residue in ((405, 'L'), (409, 'K')):
                 edited[sites[eu]['chain_position'] - 1] = residue
             double = ''.join(edited)
-            status, body = asyncio.run(_http_post(dict(format='fasta', text=f'>WT\n{wild_type}\n>double\n{double}')))
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>WT\n{wild_type}\n>double\n{double}'}))
         self.assertEqual(status, 200)
         molecule, = body['molecules']
-        self.assertEqual(molecule['fc_pair_candidates'], [dict(chains=['double', 'WT'], confidence='tentative',
-                                                               evidence='complementary_cfae_eu_signatures')])
+        self.assertEqual(molecule['fc_pair_candidates'], [{
+            'chains': ['double', 'WT'],
+            'confidence': 'tentative',
+            'evidence': 'complementary_cfae_eu_signatures',
+        }])
         ch3_records = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
         self.assertEqual([eu['reference'] for eu in ch3_records], ['P01861', 'P01861'])
         self.assertEqual([change['name'] for change in ch3_records[1]['substitutions']], ['F405L', 'R409K'])
@@ -738,7 +800,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
             for order in orders:
                 text = '\n'.join(f'>{name}\n{heavy if name.startswith("HC") else light}' for name in order)
-                status, payload = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                status, payload = asyncio.run(_http_post({'format': 'fasta', 'text': text}))
                 self.assertEqual(status, 200)
                 molecule, = payload['molecules']
                 self.assertEqual({pair['evidence'] for pair in molecule['fab_pair_candidates']}, {'equivalent_fab_copies'})
@@ -754,21 +816,21 @@ class DefaultLibraryTests(EvidenceAssertions):
             with self.subTest(prefix=prefix), mock.patch.object(api, 'local_scanner', return_value=scanner):
                 self.assertIn('PELLGGPS', heavy)
                 edited = heavy.replace('PELLGGPS', prefix, 1)
-                status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{edited}')))
+                status, response = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{edited}'}))
                 self.assertEqual(status, 200)
                 item, = response['molecules']
                 record = next(record for record in item['domain_annotations'] if record['domain_type'] == 'CH2')
                 self.assertTrue(final_sequences(item['abml'])[record['domain_id']].startswith(prefix))
                 eu = record['eu']
                 self.assertEqual({site['name'] for site in eu['substitutions'] if 233 <= site['eu'] <= 235}, changes)
-                self.assertEqual(eu['deletions'], [dict(eu=236, reference='G', name='G236del', canonical_gap=True)])
+                self.assertEqual(eu['deletions'], [{'eu': 236, 'reference': 'G', 'name': 'G236del', 'canonical_gap': True}])
 
     def test_lambda_fab_connects_c214_to_igg1_or_igg4(self) -> None:
         light = public_sequence('independent-full-chain-v2', 'avelumab', 'LC')
         for name, heavy_end in (('avelumab', 220), ('dupilumab', 131)):
             with self.subTest(name=name), mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
                 heavy = public_sequence('independent-full-chain-v2', name, 'HC')
-                status, payload = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{heavy}\n>LC\n{light}')))
+                status, payload = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{heavy}\n>LC\n{light}'}))
                 self.assertEqual(status, 200)
                 molecule, = payload['molecules']
                 bond, = molecule['structure_annotations']['disulfides']
@@ -792,14 +854,14 @@ class DefaultLibraryTests(EvidenceAssertions):
                 rem = ch3[:14] + residue + ch3[15:16] + 'M' + ch3[17:]
                 heavy = source_heavy[:variable.end] + ch1 + 'EPKSCDKTHTCPPCPA' + ch2 + rem + 'GK'
                 text = f'>HC1\n{heavy}\n>LC1\n{light}\n>HC2\n{heavy}\n>LC2\n{light}'
-                status, payload = asyncio.run(_http_post(dict(format='fasta', text=text)))
+                status, payload = asyncio.run(_http_post({'format': 'fasta', 'text': text}))
                 self.assertEqual(status, 200)
                 molecule, = payload['molecules']
                 self.assertEqual(list(bond_sites(molecule).values()), ['canonical'] * 4)
                 self.assertEqual([record['eu']['reference'] for record in molecule['domain_annotations']
                                   if record['domain_type'] in {'CH1', 'H', 'CH2', 'CH3'}], ['Y14737'] * 8)
 
-    def test_default_model_classifies_independent_kappa_lambda1_and_lambda2_chains(self) -> None:
+    def test_default_model_classifies_independent_kappa_and_three_lambda_constants(self) -> None:
         release = Path(RELEASE_MODELS)
         bundle = json.loads((release / 'eu-references.json').read_text())
         bundle['references'] = {name: seq for name, seq in bundle['references'].items() if not name.endswith('_CL')}
@@ -812,13 +874,19 @@ class DefaultLibraryTests(EvidenceAssertions):
         self.assertEqual(manifest['hmm_sha256'], sha256(scanner.database.read_bytes()).hexdigest())
         self.assertEqual(manifest['anarci_hmm_sha256'], variable_numbering.ANARCI_MODEL_SHA256)
         self.assertEqual(set(manifest['profiles']), set(scanner.profiles))
-        profiles = {'P01834_CL', 'P0CG04_CL', 'P0DOY2_CL'}
+        profiles = {'P01834_CL', 'P0CG04_CL', 'P0DOY2_CL', 'P0DOY3_CL'}
         self.assertEqual({profile for profile, kind in scanner.profiles.items() if kind == 'CL'}, profiles)
         for suffix in ('h3f', 'h3i', 'h3m', 'h3p'):
             self.assertGreater(scanner.database.with_suffix(f'.hmm.{suffix}').stat().st_size, 0)
+        sequence = 'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSKQSNNKYAASSYLSLTPEQWKSHKSYSCQVTHEGSTVEKTVAPTECS'
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, refreshed = asyncio.run(_http_post({'format': 'domain', 'domain_type': 'CL', 'domain_id': 42, 'aseq': sequence}))
+        self.assertEqual(status, 200)
+        eu = refreshed['domain_annotation']['eu']
+        self.assertEqual((eu['reference'], eu['coordinate_system'], eu['residues'][-2]['eu']), ('P0DOY3', 'Kabat', 214))
         # Independently sourced GSRS full-chain entries (provenance in the v2/v4 manifests).
         samples = (
-            ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL', (2, 109, 214)),
+            ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL', (1, 108, 214)),
             ('independent-full-chain-v2', 'dupilumab', 'LC', 112, 219, 'human_K', 'P01834_CL', (1, 108, 214)),
             ('independent-full-chain-v2', 'avelumab', 'LC', 110, 216, 'human_L', 'P0CG04_CL', (1, 107, 215)),
             ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL', (1, 107, 215)),
@@ -826,7 +894,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         for corpus, molecule, chain, junction, length, variable, constant, positions in samples:
             with self.subTest(molecule=molecule), mock.patch.object(api, 'local_scanner', return_value=scanner):
                 sequence = public_sequence(corpus, molecule, chain)
-                status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>{chain}\n{sequence}')))
+                status, response = asyncio.run(_http_post({'format': 'fasta', 'text': f'>{chain}\n{sequence}'}))
                 self.assertEqual(status, 200)
                 item, = response['molecules']
                 self.assertEqual([(d['type'], d['start'], d['end'], d['profile']) for d in item['chains'][0]['domains']],
@@ -838,7 +906,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 for evidence in vl['variable_numbering']:
                     self.assert_bound_sites(evidence, sequence[:junction])
                 self.assertNotIn('unavailable', cl)
-                target = dict(domain_type='CL', domain_id=42, aseq=sequence[junction:])
+                target = {'domain_type': 'CL', 'domain_id': 42, 'aseq': sequence[junction:]}
                 imported = cl['eu']
                 self.assert_bound_sites(imported, target['aseq'])
                 self.assertEqual(imported.get('coordinate_system', 'EU'),
@@ -864,7 +932,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         scanner = self.scanner()
         sequence = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
-            status, response = asyncio.run(_http_post(dict(format='fasta', text=f'>HC\n{sequence}')))
+            status, response = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{sequence}'}))
             self.assertEqual(status, 200)
             molecule, = response['molecules']
             self.assertEqual(molecule['abml'].count('[NOTE:@MultiAb:subclass=IgG4]'), 4)
@@ -872,11 +940,11 @@ class DefaultLibraryTests(EvidenceAssertions):
             imported = hinge_record['eu']
             domains = molecule['chains'][0]['domains']
             asequences = final_sequences(molecule['abml'])
-            context = [dict(domain_id=100 + d['id'], domain_type=d['type'], aseq=asequences[d['id']]) for d in domains]
+            context = [{'domain_id': 100 + d['id'], 'domain_type': d['type'], 'aseq': asequences[d['id']]} for d in domains]
             hinge_index = next(i for i, domain in enumerate(context) if domain['domain_type'] == 'H')
             target = context[hinge_index]
-            status, refreshed = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=context))))
-            fc_status, fc_only = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=context[hinge_index:]))))
+            status, refreshed = asyncio.run(_http_post(dict(format='domain', **target, context={'domains': context})))
+            fc_status, fc_only = asyncio.run(_http_post(dict(format='domain', **target, context={'domains': context[hinge_index:]})))
         self.assertEqual(status, 200)
         self.assertEqual(fc_status, 200)
         eu = refreshed['domain_annotation']['eu']
@@ -885,7 +953,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         self.assert_bound_sites(eu, target['aseq'])
         self.assertEqual(eu['reference'], 'P01861')
         self.assertEqual(eu['presets'], ['S228P'])
-        self.assertEqual(eu['substitutions'], [dict(domain_position=10, eu=228, reference='S', observed='P', name='S228P')])
+        self.assertEqual(eu['substitutions'], [{'domain_position': 10, 'eu': 228, 'reference': 'S', 'observed': 'P', 'name': 'S228P'}])
         self.assertEqual(eu['residues'], [{key: val for key, val in site.items() if key != 'chain_position'}
                                          for site in imported['residues']])
         self.assertEqual(eu['dependencies'], [{**dep, 'domain_id': 100 + dep['domain_id']} for dep in imported['dependencies']])
@@ -894,7 +962,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         scanner = self.scanner()
         sequence = public_sequence('split-structure-truth', 'MGD21 (5NST)')
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
-            status, payload = asyncio.run(_http_post(dict(format='fasta', text=f'>heavy\n{sequence}')))
+            status, payload = asyncio.run(_http_post({'format': 'fasta', 'text': f'>heavy\n{sequence}'}))
         self.assertEqual(status, 200)
         molecule, = payload['molecules']
         parts = [domain for domain in molecule['chains'][0]['domains'] if domain.get('split')]
@@ -912,7 +980,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         chains, _ = reference_request()
         fasta = '\n'.join(f'>{chain.name}\n{chain.sequence}' for chain in chains)
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
-            status, result = asyncio.run(_http_post(dict(format='fasta', text=fasta)))
+            status, result = asyncio.run(_http_post({'format': 'fasta', 'text': fasta}))
             self.assertEqual(status, 200)
             molecule, = result['molecules']
             arm, = molecule['structure_annotations']['arms']
@@ -920,10 +988,10 @@ class DefaultLibraryTests(EvidenceAssertions):
             chain = next(chain for chain in molecule['chains'] if chain['name'] == arm['longName'])
             old = next(record['eu'] for record in molecule['domain_annotations'] if record['domain_id'] == arm['hinge'])
             sequences = final_sequences(molecule['abml'])
-            context = [dict(domain_id=100 + d['id'], domain_type=d['type'], aseq=sequences[d['id']]) for d in chain['domains']]
+            context = [{'domain_id': 100 + d['id'], 'domain_type': d['type'], 'aseq': sequences[d['id']]} for d in chain['domains']]
             target = next(domain for domain in context if domain['domain_type'] == 'H')
             self.assertEqual(''.join(domain['aseq'] for domain in context), next(c.sequence for c in chains if c.name == arm['longName']))
-            status, response = asyncio.run(_http_post(dict(format='domain', **target, context=dict(domains=context))))
+            status, response = asyncio.run(_http_post(dict(format='domain', **target, context={'domains': context})))
         self.assertEqual(status, 200)
         self.assertEqual(response['domain_annotation']['domain_id'], target['domain_id'])
         refreshed = response['domain_annotation']['eu']

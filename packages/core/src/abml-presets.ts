@@ -49,7 +49,8 @@ const presetMarker = '@MultiAb:preset';
 const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'],
   ['charge-positive', 'charge-negative', 'DDKK-pos', 'DDKK-neg', 'ARTIG-pos', 'ARTIG-neg'],
   ['IHH-AAA-CH3', 'RF'], ['LALA', 'LALAPG', 'FALA', 'L235E'], ['LALAPG', 'P329G'],
-  ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'], ['N297A', 'N297G', 'N297Q']];
+  ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'], ['N297A', 'N297G', 'N297Q'],
+  ['DDKK-neg', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'], ['YTE', 'IHH-AAA-CH2'], ['LS', 'IHH-AAA-CH3']];
 
 export const areExclusiveAbmlPresets = (a: string, b: string): boolean =>
   a !== b && exclusive.some(ids => ids.includes(a) && ids.includes(b));
@@ -57,14 +58,16 @@ export const areExclusiveAbmlPresets = (a: string, b: string): boolean =>
 function parsePresetNote(comment: AbmlComment, domain: AbmlDomainType) {
   if (comment.key !== 'NOTE') return undefined;
   const parts = comment.value.split(';');
-  const tokens = parts.map((part) => part.trim());
-  const markerIndex = tokens.findIndex((token) => token === flagMarker || token === presetMarker);
-  if (markerIndex < 0 || tokens.slice(markerIndex + 1).some((token) => token === flagMarker || token === presetMarker)) return undefined;
+  const tokens = parts.map((part) => part.trim().toLowerCase());
+  const ownedFlag = flagMarker.toLowerCase();
+  const ownedPreset = presetMarker.toLowerCase();
+  const markerIndex = tokens.findIndex((token) => token === ownedFlag || token === ownedPreset);
+  if (markerIndex < 0 || tokens.slice(markerIndex + 1).some((token) => token === ownedFlag || token === ownedPreset)) return undefined;
   // A managed note identifies exactly one preset; ambiguous or unknown notes are manual text.
-  const matches = ABML_PRESETS.filter(({ id }) => tokens.includes(id));
+  const matches = ABML_PRESETS.filter(({ id }) => tokens.includes(id.toLowerCase()));
   const preset = matches[0];
   if (matches.length !== 1 || !preset || preset.domain !== domain) return undefined;
-  return { parts, markerIndex, presetIndex: tokens.indexOf(preset.id), preset, ownsFlag: tokens[markerIndex] === flagMarker };
+  return { parts, markerIndex, presetIndex: tokens.indexOf(preset.id.toLowerCase()), preset, ownsFlag: tokens[markerIndex] === ownedFlag };
 }
 
 export const MOD_TERM_LABELS: Readonly<Partial<Record<string, string>>> = Object.freeze({
@@ -87,9 +90,9 @@ export function visibleAbmlComments(domain: AbmlDomain): VisibleAbmlComment[] {
   return domain.commentGroups.flatMap((group, groupIndex) => {
     const managedNotes = group.map(comment => parsePresetNote(comment, domain.type));
     const managedMods = new Set(managedNotes.flatMap(note => note?.preset.term
-      ? [group.findIndex(comment => comment.key === 'MOD' && comment.value === note.preset.term)] : []));
+      ? [group.findIndex(comment => comment.key === 'MOD' && comment.value.trim().toUpperCase() === note.preset.term)] : []));
     return group.flatMap((comment, commentIndex) => {
-      if (comment.key === 'NOTE' && comment.value.trimStart().startsWith('@MultiAb:')) return [];
+      if (comment.key === 'NOTE' && /^\s*@MultiAb:/i.test(comment.value)) return [];
       const note = managedNotes[commentIndex];
       const value = note ? note.parts.filter((_, index) => index !== note.markerIndex).join(';').trim() : comment.value;
       return [{ ...comment, value, groupIndex, commentIndex, managed: !!note || managedMods.has(commentIndex) }];
@@ -101,7 +104,7 @@ export function visibleAbmlComments(domain: AbmlDomain): VisibleAbmlComment[] {
 // historical annotation, but does not establish ownership of a flag or MOD term.
 function isBareLegacyCfaeNote(comment: AbmlComment, domain: AbmlDomain, preset: AbmlPreset): boolean {
   return domain.type === 'CH3' && preset.id === 'cFAE-R409K'
-    && comment.key === 'NOTE' && comment.value.trim() === preset.id;
+    && comment.key === 'NOTE' && comment.value.trim().toLowerCase() === preset.id.toLowerCase();
 }
 
 export function hasAbmlPreset(domain: AbmlDomain, preset: AbmlPreset): boolean {

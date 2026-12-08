@@ -1,6 +1,6 @@
 import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
 import type { BatchInput, BatchMapping, BatchResult, BatchTable } from '@multiab/core';
-import { pinLayout, svgMetadata } from './editor-state';
+import { pinLayout, sequenceProvenance, svgMetadata } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
 import { annotateBatchSequences } from './batch-sequences';
 
@@ -45,7 +45,8 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     console.warn('Could not bind numbering evidence for this batch row.');
     return undefined;
   }) : undefined;
-  const row = renderBatchRow(input, {
+  const { id, index, source, original } = input;
+  const row = renderBatchRow({ id, index, source, original }, {
     ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule), pins) } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     metadata: svgMetadata(input.source, project),
@@ -80,10 +81,13 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       await renderRows(molecules, ({ id, abml, pending, specificity_note, annotations, domainAnnotations }, index) => {
         const notes = { pending, information: specificity_note };
         return renderProjectRow({ id, index, source: abml, original: abml },
-          { annotations, domainAnnotations, provenance: { source: 'batch-sequences', backendAnnotation: 'whole-chain' } }, undefined, notes);
+          { annotations, domainAnnotations, provenance: sequenceProvenance('batch-sequences', abml, { annotations, domainAnnotations }) }, undefined, notes);
       });
     } else if (data.kind === 'edit') {
-      const row = await renderProjectRow(data.row, data, data.pins, rendered[data.row.index]?.sequenceNotes);
+      const previous = rendered[data.row.index];
+      const keepNotes = previous?.source === data.row.source && JSON.stringify(previous.annotations) === JSON.stringify(data.annotations)
+        && JSON.stringify(previous.domainAnnotations) === JSON.stringify(data.domainAnnotations);
+      const row = await renderProjectRow(data.row, data, data.pins, keepNotes ? previous.sequenceNotes : undefined);
       rendered[row.index] = row;
       reply({ kind: 'edited', row });
     } else {

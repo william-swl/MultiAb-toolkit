@@ -173,8 +173,10 @@ test('autopair does not guess among multiple candidates', () => {
   const input = 'VH.a(1)|VL.a(2)|VL.a(3)|VHH.b(4)';
   expect(serializeAbml(autoPairAbml(parseAbml(input).molecule))).toBe(input);
   expect(serializeAbml(autoPairAbml(parseAbml('VH.a(1)|VL.a(2)').molecule))).toBe('VH.a(1:2)|VL.a(2:1)');
+  expect(serializeAbml(autoPairAbml(parseAbml('VH.a(1)|VL.ab(2)').molecule))).toBe('VH.a(1:2)|VL.ab(2:1)');
+  expect(serializeAbml(autoPairAbml(parseAbml('VH.a(1)|VL.a(2)|VH.b(3:2)').molecule))).toBe('VH.a(1)|VL.a(2)|VH.b(3:2)');
   expect(serializeAbml(autoPairAbml(parseAbml('H(1)-CH2(2)-CH3(3)|H(4)-CH2(5)-CH3(6)').molecule, true)))
-    .toBe('H(1:4){2}-CH2(2)-CH3(3:6)|H(4:1){2}-CH2(5)-CH3(6:3)');
+    .toBe('H(1:4)-CH2(2)-CH3(3:6)|H(4:1)-CH2(5)-CH3(6:3)');
 });
 
 test('deleting the final domain clears its sequence', () => {

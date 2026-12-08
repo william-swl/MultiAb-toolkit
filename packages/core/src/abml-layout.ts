@@ -73,6 +73,7 @@ function unpairedCrossMabEnd(short: readonly AbmlDomain[], long: readonly AbmlDo
 function roleOf(domains: readonly AbmlDomain[]): ChainRole {
   const values = new Set(domains.map(({ type }) => type));
   if (values.has('CH2') && (values.has('CH3') || values.has('CH4'))) return 'fc';
+  if (values.has('CL') && values.has('VL') && !values.has('CH1')) return 'light';
   if (values.has('VH') && values.has('VL')) return 'scfv';
   if (values.has('VH') && (values.has('CH1') || values.has('CL'))) return 'fab';
   if (values.has('VL') && (values.has('CL') || values.has('CH1'))) return 'light';
@@ -236,9 +237,10 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     const preference = (i: number): number => (links[i]?.get(first.i) ?? 0) - (links[i]?.get(second.i) ?? 0);
     const ordered = [...shorts].sort((a, b) => preference(b.i) - preference(a.i) || a.i - b.i);
     const lanes: DiagramBox[][] = [[], []];
-    for (const [index, { i, domains }] of ordered.entries()) {
+    let unpaired = 0;
+    for (const { i, domains } of ordered) {
       const score = preference(i);
-      const side = score === 0 ? (index === 0 ? 0 : 1) : score > 0 ? 0 : 1;
+      const side = score === 0 ? unpaired++ % 2 : score > 0 ? 0 : 1;
       const heavy = side === 0 ? first : second;
       const heavyOffset = fcRow - (fcIndices[side] ?? 0);
       const paired = new Map<number, number>();

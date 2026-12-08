@@ -3,6 +3,7 @@ import 'svg2pdf.js';
 import { MUTATION_CATEGORIES } from '@multiab/core';
 import { addPdfOutline } from './pdf-outline';
 import type { PdfBookmark } from './pdf-outline';
+import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
 /** Runs remain selectable text, including residues drawn in different colors. */
 type MutationCategoryId = (typeof MUTATION_CATEGORIES)[number]['id'];
@@ -11,6 +12,7 @@ export interface SequenceTextRun {
   readonly text: string;
   readonly color?: string;
   readonly category?: MutationCategoryId;
+  readonly placeholderLength?: number;
 }
 export interface PdfSequenceDomain {
   readonly name: string;
@@ -22,7 +24,8 @@ export interface PdfSequenceDomain {
 export interface PdfSequenceChain {
   readonly name: string;
   readonly source: string;
-  readonly sequence: string;
+  readonly sequenceLength: number;
+  readonly fullRuns: readonly SequenceTextRun[];
   readonly domains: readonly PdfSequenceDomain[];
 }
 interface SequenceReport {
@@ -33,13 +36,13 @@ interface SequenceReport {
   readonly review: readonly string[];
 }
 
-// Normalize the reference symbols that are absent from the standard PDF fonts.
-const printable = (text: string): string => text.replaceAll('κ', 'kappa').replaceAll('λ', 'lambda').replaceAll('′', "'").replaceAll('−', '-');
-
 export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: 'MultiAb chain sequences' });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
+  await preparePdfFont(doc, [report.formatCaption, ...report.legend, ...report.review, ...report.chains.flatMap(chain => [
+    chain.name, chain.source, ...chain.domains.flatMap(domain => [domain.name, domain.range, domain.source ?? '', ...domain.notes]),
+  ])].join('\n'));
 
   const margin = 38, pageHeight = doc.internal.pageSize.getHeight();
   const right = doc.internal.pageSize.getWidth() - margin, width = right - margin;
@@ -56,19 +59,24 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     doc.text(`${doc.getNumberOfPages()}`, right, 37, { align: 'right' });
     doc.setDrawColor(rule).line(margin, 48, right, 48);
     y = 67;
-    if (continued && context) paragraph(`${context} (continued)`, 9, true, muted);
+    if (continued && context) {
+      const heading = context.length > 90 ? `${context.slice(0, 87)}...` : context;
+      paragraph(`${heading} (continued)`, 9, true, muted);
+    }
   }
   function space(height: number): void {
     if (y + height > bottom) page(true);
   }
   function paragraph(text: string, size = 9, bold = false, color = ink): void {
-    const weight = bold ? 'bold' : 'normal';
+    const unicode = usesPdfUnicode(text);
+    const family = unicode ? PDF_UNICODE_FONT : 'helvetica';
+    const weight = bold && !unicode ? 'bold' : 'normal';
     const lineHeight = size + 4;
-    doc.setFont('helvetica', weight).setFontSize(size);
-    const lines: string[] = doc.splitTextToSize(printable(text), width);
+    doc.setFont(family, weight).setFontSize(size);
+    const lines: string[] = doc.splitTextToSize(text, width);
     for (const line of lines) {
       space(lineHeight);
-      doc.setFont('helvetica', weight).setFontSize(size).setTextColor(color);
+      doc.setFont(family, weight).setFontSize(size).setTextColor(color);
       doc.text(line, margin, y, { baseline: 'top' });
       y += lineHeight;
     }
@@ -83,6 +91,11 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const lineHeight = 14;
     let column = 0;
     for (const run of runs) {
+      if (run.placeholderLength !== undefined) {
+        if (column) { y += lineHeight; column = 0; }
+        paragraph(`${run.placeholderLength.toLocaleString('en-US')} unknown residues (declared LENGTH)`, 9, false, muted);
+        continue;
+      }
       for (let i = 0; i < run.text.length;) {
         if (column === 0) space(lineHeight);
         const count = Math.min(columns - column, run.text.length - i);
@@ -105,8 +118,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
   const svgWidth = Number(element.getAttribute('width')), svgHeight = Number(element.getAttribute('height'));
   if (element.localName !== 'svg' || !svgWidth || !svgHeight) throw new Error('Could not render the Format diagram.');
-  element.setAttribute('font-family', 'helvetica');
-  for (const node of element.querySelectorAll('text')) node.textContent = printable(node.textContent ?? '');
+  await preparePdfSvg(doc, element);
   const scale = Math.min(width / svgWidth, (bottom - y) / svgHeight, 2.25);
   const diagramWidth = svgWidth * scale;
   await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
@@ -125,19 +137,19 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     context = chain.name;
     const chapter = bookmark(chain.name);
     paragraph(chain.name, 18, true);
-    paragraph(`${chain.sequence.length} aa / ${chain.source}`, 10, false, muted);
+    paragraph(`${chain.sequenceLength} aa / ${chain.source}`, 10, false, muted);
     y += 8;
     space(32);
     bookmark('Full-length sequence', chapter);
     paragraph('Full-length sequence', 11, true);
-    residues([{ text: chain.sequence }]);
+    residues(chain.fullRuns);
     y += 14;
 
     const domainLeadHeight = (domain: PdfSequenceDomain): number => {
       const headingAndResidues = 14 + 14;
       if (!domain.source) return headingAndResidues;
-      doc.setFont('helvetica', 'normal').setFontSize(9);
-      const sourceLines: string[] = doc.splitTextToSize(printable(domain.source), width);
+      doc.setFont(usesPdfUnicode(domain.source) ? PDF_UNICODE_FONT : 'helvetica', 'normal').setFontSize(9);
+      const sourceLines: string[] = doc.splitTextToSize(domain.source, width);
       return headingAndResidues + sourceLines.length * 13;
     };
     const first = chain.domains[0];

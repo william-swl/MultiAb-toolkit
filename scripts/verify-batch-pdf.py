@@ -3,7 +3,6 @@
 import argparse
 import subprocess
 
-
 EXPECTED = (
     ('Structure overview',),
     ('中文样本甲', 'VHH.a(1)'),

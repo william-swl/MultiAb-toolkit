@@ -1,7 +1,7 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { getDomainSubclass } from './sequence-metadata.js';
 import { newAbmlComment, REFERENCE_FAB_NOTE } from './abml-model.js';
-import { setAbmlPair, updateAbmlDomains } from './abml-edit.js';
+import { declaredDisulfidesForDomain, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import { HEAVY_REFERENCES } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
@@ -98,11 +98,46 @@ export function fabSubclassBondWarnings(molecule: AbmlMolecule, chain: number): 
 }
 
 const managedFabBond = '@MultiAb:referenceFabBond=';
+const managedHingeBond = '@MultiAb:referenceHingeBond=';
+
+function isReferenceFab(domain?: AbmlDomain): boolean {
+  return domain?.commentGroups.flat().some(({ key, value }) => key === 'NOTE'
+    && value.trim().toLowerCase() === REFERENCE_FAB_NOTE.toLowerCase()) ?? false;
+}
+
+function updateReferenceHinge(molecule: AbmlMolecule, changedChain: number): AbmlMolecule {
+  const hinges = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain, index) =>
+    domain.type === 'H' && domain.id !== undefined && domain.split === undefined
+      ? [{ chain, domain, id: domain.id, reference: isReferenceFab(domain) || isReferenceFab(domains[index - 1]) }]
+      : []));
+  for (const a of hinges) {
+    const b = hinges.find(peer => peer.chain !== a.chain && (a.domain.partners.includes(peer.id) || peer.domain.partners.includes(a.id)));
+    if (!b || a.id >= b.id || ![a.chain, b.chain].includes(changedChain)) continue;
+    if (hinges.filter(peer => peer.chain !== a.chain && (a.domain.partners.includes(peer.id) || peer.domain.partners.includes(a.id))).length !== 1
+      || hinges.filter(peer => peer.chain !== b.chain && (b.domain.partners.includes(peer.id) || peer.domain.partners.includes(b.id))).length !== 1) continue;
+    const marker = `${managedHingeBond}${b.id}`;
+    const owned = a.domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value.trim() === marker);
+    const sc = (domain: AbmlDomain) => getDomainSubclass(domain)?.replace(' REM', '');
+    const subclass = sc(a.domain);
+    const canProject = a.reference && b.reference && (subclass === 'IgG1' || subclass === 'IgG4') && sc(b.domain) === subclass
+      && !molecule.sequences.some(({ id }) => id === a.id || id === b.id);
+    const existing = declaredDisulfidesForDomain(molecule, a.id).get(b.id) ?? 0;
+    if (!owned && canProject && !existing) {
+      molecule = setAbmlPair(molecule, a.id, b.id, 2);
+      molecule = updateAbmlDomains(molecule, domain => domain.id === a.id ? { ...domain,
+        commentGroups: [...domain.commentGroups, [newAbmlComment('NOTE', marker)]] } : domain);
+    } else if (owned && (!canProject || existing !== 2)) {
+      if (existing === 2) molecule = setAbmlPair(molecule, a.id, b.id, 0);
+      molecule = updateAbmlDomains(molecule, domain => domain.id === a.id ? { ...domain,
+        commentGroups: domain.commentGroups.map(group => group.filter(({ key, value }) => key !== 'NOTE' || value.trim() !== marker)).filter(group => group.length) } : domain);
+    }
+  }
+  return molecule;
+}
 
 /** Set a reference bond only for an opted-in, sequence-free library Fab. */
 export function updateReferenceFabBond(molecule: AbmlMolecule, chain: number): AbmlMolecule {
-  const selected = molecule.chains[chain]?.domains.filter(domain => domain.type === 'CH1' &&
-    domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value === REFERENCE_FAB_NOTE)) ?? [];
+  const selected = molecule.chains[chain]?.domains.filter(domain => domain.type === 'CH1' && isReferenceFab(domain)) ?? [];
   for (const domain of selected) {
     const old = domain.commentGroups.flat().find(({ key, value }) => key === 'NOTE' && value.startsWith(managedFabBond));
     if (!old) continue;
@@ -128,5 +163,5 @@ export function updateReferenceFabBond(molecule: AbmlMolecule, chain: number): A
     molecule = updateAbmlDomains(molecule, d => d.id !== ch1.domain.id ? d : ({ ...d,
       commentGroups: [...d.commentGroups, [newAbmlComment('NOTE', `${managedFabBond}${heavy.domain.type}`)]] }));
   }
-  return molecule;
+  return updateReferenceHinge(molecule, chain);
 }

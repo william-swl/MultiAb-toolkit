@@ -30,7 +30,7 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
     const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
     // NOTE consumes everything up to ], so it must be the last entry of its group.
     const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => {
-      const ownership = sequential && key === 'NOTE' && /^(@MultiAb:kihDisulfide=owned:)(\d+)$/.exec(value);
+      const ownership = sequential && key === 'NOTE' && /^(@MultiAb:(?:kihDisulfide=owned:|referenceHingeBond=))(\d+)$/i.exec(value.trim());
       return `${key}:${ownership ? `${ownership[1]}${remap(Number(ownership[2]))}` : value}`;
     }).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
@@ -44,9 +44,7 @@ export function serializePortableAbml(molecule: AbmlMolecule): string {
   return serializeAbml({ ...molecule, chains: molecule.chains.map(chain => ({ ...chain, domains: chain.domains.map(domain => ({
     ...domain, commentGroups: domain.commentGroups.map(group => group.flatMap(comment => {
       if (comment.key !== 'NOTE') return [comment];
-      if (comment.value.trimStart().startsWith('@MultiAb:')) return [];
-      // Managed presets append a private ownership token to an otherwise portable note.
-      const value = comment.value.replace(/;\s*@MultiAb:(?:flag|preset)(?=\s*(?:;|$))/g, '').trim();
+      const value = comment.value.split(';').filter(part => !/^\s*@MultiAb:/i.test(part)).join(';').trim();
       return value ? [{ ...comment, value }] : [];
     })).filter(group => group.length),
   })) })) });

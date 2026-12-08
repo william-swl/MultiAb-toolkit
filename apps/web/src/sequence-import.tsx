@@ -166,7 +166,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
           <button type="button" disabled={busy} onClick={() => void annotate(symmetricIggChains(chains)
             .map((chain, index) => ({ ...chain, key: chains[index]?.key ?? nextKey.current++ })), true)}>Assemble symmetric IgG (×2 copies)</button>
         </>}
-        <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} theme={theme} label="Inferred antibody format"/>
+        <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label="Inferred antibody format"/>
         {result.notes.length > 0 && <ul>{result.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
       </section>}
       <footer className="row wrap end">

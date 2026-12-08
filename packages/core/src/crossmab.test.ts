@@ -242,3 +242,10 @@ test('distinguishes a variable crossover and warns when both Fab arms are crosse
   expect(fabCrossoverTopology(molecule).map(arm => arm.kind)).toEqual(['CrossMab VH–VL', 'CrossMab CH1–CL']);
   expect(reviewAntibodyEngineering(molecule).map(review => review.code)).toEqual(expect.arrayContaining(['CROSSMAB-SYMMETRY', 'CROSSMAB-FC-PAIRING']));
 });
+
+test('calls a whole Fab crossover only when the CL side carries the downstream Fc', () => {
+  const crossed = parseAbml('VH(1)-CH1(2:4)|VL(3)-CL(4:2)-H(5)-CH2(6)-CH3(7)').molecule;
+  expect(fabCrossoverTopology(crossed)).toMatchObject([{ kind: 'CrossMab Fab', fcChain: 1 }]);
+  const upstream = parseAbml('VH(1)-CH1(2:5)|CH3(3)-VL(4)-CL(5:2)').molecule;
+  expect(fabCrossoverTopology(upstream)).toMatchObject([{ kind: 'Conventional Fab', fcChain: 0 }]);
+});

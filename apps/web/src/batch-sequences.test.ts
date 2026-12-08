@@ -46,4 +46,19 @@ describe('Batch sequence tables', () => {
       .rejects.toThrow('requested molecule IDs in order');
     expect(progress).not.toHaveBeenCalled();
   });
+
+  it('splits by serialized CSV length without splitting a molecule', async () => {
+    const sequence = 'ACDE'.repeat(600);
+    const id = '样'.repeat(200);
+    const chain = '列'.repeat(198);
+    const rows = Array.from({ length: 128 }, (_, index) => [id, `${chain}${index}`, sequence]);
+    // Trimming is separate from serialization, and doubling literal quotes can push 128 rows past the budget.
+    const quoted = '"'.repeat(200);
+    for (const row of rows) row[0] = quoted;
+    const second = rows.splice(80).map(([, name, aseq]) => ['another', name!, `${aseq}${'A'.repeat(900)}`]);
+    const send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response(quoted)).mockResolvedValueOnce(response('another'));
+    await annotateBatchSequences({ headers, rows: [...rows, ...second] }, columns, endpoint, vi.fn());
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [, options] of send.mock.calls) expect(Array.from(JSON.parse(String(options?.body)).text).length).toBeLessThanOrEqual(400_000);
+  });
 });

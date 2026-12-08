@@ -550,13 +550,18 @@ test('IHH-AAA acts atomically across CH2 and CH3 and permits chain or domain rem
 
 test('reverts imported IHH-AAA on all domains and precisely restores its H435A after removing RF', async () => {
   const specs = [2, 3, 5, 6].map((id): ImportedDomain => id === 2 || id === 5
-    ? [id, 'CH2', 'IgG1', { 253: 'A', 310: 'A' }] : [id, 'CH3', 'IgG1', { 435: 'A' }]);
+    ? [id, 'CH2', 'IgG1', { 253: 'A', 310: 'A' }, ['IHH-AAA-CH2']] : [id, 'CH3', 'IgG1', { 435: 'A' }, ['IHH-AAA-CH3']]);
   const notes = pair.replace(/(CH[23])(\([^)]+\))/g, (_, kind, address) => `${kind}*${address}[NOTE:IHH-AAA-${kind}; @MultiAb:flag]`);
   const { original, maps, records } = await importedFixture(notes, specs);
   const plan = planFcMutationAction(original, 'IHH-AAA', undefined, maps);
   expect(plan).toMatchObject({ state: 'all', imported: true });
   expect(plan.molecule?.sequences.map(seq => seq.value)).toEqual(specs.map(([, kind]) => HEAVY_REFERENCES.IgG1[kind].sequence));
   expect(serializeAbml(plan.molecule!)).not.toContain('IHH-AAA');
+  const local = { chain: 0, index: 1 };
+  const active = listDomainFcMutations(original, local, maps).find(item => item.entry.id === 'IHH-AAA')!;
+  const stale = new Map(maps);
+  stale.delete(3);
+  expect(() => removeDomainFcMutation(original, local, active, 'chain', stale)).toThrow(/Verified backend EU numbering/);
   const selection = { chain: 0, index: 2 };
   const rf = planFcMutationAction(original, 'RF', selection, maps);
   expect(rf.overrideNote).toContain('A435 → R435');
@@ -564,6 +569,18 @@ test('reverts imported IHH-AAA on all domains and precisely restores its H435A a
   const carried = await carryMaps(original, rf.molecule!, records);
   const restored = planFcMutationAction(rf.molecule!, 'RF', selection, carried.maps).molecule!;
   expect(serializeAbml(restored)).toBe(serializeAbml(original));
+});
+
+test('switches LALAPG to LALA for imported and managed sequences and reports the restored P329', async () => {
+  const { original, maps } = await importedFixture('CH2*(1)[NOTE:LALAPG; @MultiAb:flag]', [
+    [1, 'CH2', 'IgG1', { 234: 'A', 235: 'A', 329: 'G' }, ['LALAPG']],
+  ]);
+  for (const [input, evidence] of [[original, maps], [toggle(molecule('CH2(1)[NOTE:@MultiAb:subclass=IgG1]'), 'LALAPG'), undefined]] as const) {
+    const result = planFcMutationAction(input, 'LALA', { chain: 0, index: 0 }, evidence);
+    expect(result.warnings?.[0]).toContain('removes P329G');
+    expect(serializeAbml(result.molecule!)).not.toContain('NOTE:LALAPG');
+    expect(serializeAbml(result.molecule!)).toContain('NOTE:LALA');
+  }
 });
 
 test('reverting imported N297Q restores the glycan glyph', async () => {

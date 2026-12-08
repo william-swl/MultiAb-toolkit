@@ -21,7 +21,7 @@ function euFixture(source: string): DomainAnnotation[] {
     const ref = lambda ? LIGHT_REFERENCES.lambda : HEAVY_REFERENCES[subclass][domain.type];
     const rows = domain.type === 'CH3' ? [349, 354, 356, 366, 367, 368, 392, 399, 405, 407, 409, 425, 428, 434, 435, 436, 439, 446, 447]
       .map(eu => [eu - (subclass === 'IgG4' ? 340 : 341), eu] as const)
-      : domain.type === 'CH2' ? [233, 234, 235, 236, 237, 252, 253, 254, 256, 261, 265, 297, 299, 310, 315, 316, 321, 328, 329, 331].map(eu => [eu - 231, eu] as const)
+      : domain.type === 'CH2' ? [233, 234, 235, 236, 237, 239, 252, 253, 254, 256, 261, 265, 297, 298, 299, 310, 315, 316, 321, 322, 328, 329, 330, 331, 332].map(eu => [eu - 231, eu] as const)
         : domain.type === 'CH1' ? [[14, 131]] as const
           : lambda ? [[28, 134], [29, 135], [87, 194], [ref.sequence.length - 1, 214]] as const
             : [220, 226, 228, 229].map(eu => [eu - (subclass === 'IgG4' ? 218 : 215), eu] as const);
@@ -68,6 +68,16 @@ test.each([
   const [both] = await reviews(source.replace(`ASEQ(2)=${humanCh3}`, `ASEQ(2)=${rf}`), 'RF-PROTEIN-A');
   expect(both?.chains).toEqual([1, 2]);
   expect(both?.message).not.toContain('may retain Fc binding');
+  expect(both?.message).toContain('Neither Fc chain retains the native Protein A binding sites');
+});
+
+test('reviews isolated H435 substitutions and a disrupted glycosylation sequon', async () => {
+  const single = `CH3(1)${igg1}\nASEQ(1)=${humanCh3.replace('HNHY', 'HNQY')};`;
+  expect((await reviews(single, 'PROTEIN-A'))[0]?.message).toContain('H435Q');
+  expect((await reviews(single, 'FCRN-DESIGN'))[0]?.message).toContain('H435Q');
+  const ch2 = HEAVY_REFERENCES.IgG1.CH2.sequence.replace('NST', 'NPT');
+  const glycan = `CH2(1)${igg1}[MOD:ENHANCEADCC]\nASEQ(1)=${ch2};`;
+  expect((await reviews(glycan, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('S298P');
 });
 
 test('keeps RF labels and tandem CH3 domains distinct from evidence on another physical chain', async () => {
@@ -396,13 +406,15 @@ test.each([
   expect(await reviews(source.replace('[MOD:ENHANCEADCC]', ''), 'EFFECTOR-CONFLICT')).toEqual([]);
 });
 
-test('requires the complete TM and G236R/L328R residue patterns', async () => {
+test('reports isolated L235E without inferring TM or G236R/L328R from partial signatures', async () => {
   const reference = HEAVY_REFERENCES.IgG1.CH2.sequence;
   const tmPartial = editEu(reference, 232, { 234: 'F', 235: 'E' });
   const g236r = editEu(reference, 232, { 236: 'R' });
   const l328r = editEu(reference, 232, { 328: 'R' });
   const source = `CH2(1)${igg1}[MOD:ENHANCEADCC]|CH2(2)${igg1}|CH2(3)${igg1}\nASEQ(1)=${tmPartial};ASEQ(2)=${g236r};ASEQ(3)=${l328r};`;
-  expect(await reviews(source, 'EFFECTOR-CONFLICT')).toEqual([]);
+  const [review] = await reviews(source, 'EFFECTOR-CONFLICT');
+  expect(review?.message).toContain('L235E');
+  expect(review?.message).not.toMatch(/TM|G236R\/L328R/);
 });
 
 test('requires explicit EU G236 deletion evidence for PVA-ΔG236', async () => {

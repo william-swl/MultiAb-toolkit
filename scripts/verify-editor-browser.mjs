@@ -313,15 +313,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await paste(' ', false), false);
   assert.equal(await subclassLocked(), false);
   const genericBonds = await renderedBondLines();
+  assert.equal(genericBonds.length, 0);
   await chooseSubclass('IgG1');
   await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'IgG1 subclass applied');
-  assert.deepEqual(await renderedBondLines(), genericBonds);
+  const igg1Bonds = await renderedBondLines();
+  assert.equal(igg1Bonds.length, 4);
   await chooseSubclass('IgG4');
   await until(() => evaluate(`${subclassField}.value === 'IgG4'`), 'IgG4 subclass applied');
-  assert.deepEqual(await renderedBondLines(), genericBonds);
+  const igg4Bonds = await renderedBondLines();
+  assert.equal(igg4Bonds.length, 4);
+  assert.notDeepEqual(igg4Bonds, igg1Bonds);
   await button('Undo');
   await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'Undo restores the IgG1 subclass');
-  assert.deepEqual(await renderedBondLines(), genericBonds);
+  assert.deepEqual(await renderedBondLines(), igg1Bonds);
   await button('CH35');
   await chooseSubclass('IgG4');
   const pairedSubclass = (await text()).split('|');
@@ -956,8 +960,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   })()`);
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
-  await until(() => evaluate("document.querySelectorAll('.library-card').length === 42"), 'library thumbnails');
-  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 42);
+  await until(() => evaluate("document.querySelectorAll('.library-card').length === 53"), 'library thumbnails');
+  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 53);
   assert.equal(await evaluate("document.querySelector('.chain-outline')"), null);
   const beforeLibrary = await text();
   await evaluate("document.querySelector('.library-card[title=\"IgG · Base\"]').click()");
@@ -1524,9 +1528,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await until(() => evaluate("Boolean(document.querySelector('dialog .sequence-result'))"), 'successful synthetic import preview');
     await button('Load into Editor');
     await until(() => evaluate("!document.querySelector('dialog')"), 'sequence dialog closed');
-    assert.equal(await subclassLocked(), true);
+    assert.equal(await subclassLocked(), false);
     assert.equal(await evaluate(`${subclassField}.value`), 'IgG1');
-    assert.deepEqual((await snapshot()).provenance, { source: 'sequences', backendAnnotation: 'whole-chain' });
+    assert.deepEqual((await snapshot()).provenance, { source: 'sequences' });
     assert.equal((await snapshot()).domainAnnotations, undefined);
     assert.equal(await disabled('YTE'), false);
   }
@@ -1536,8 +1540,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await subclassLocked(), false);
   await dropSvg(importedSvg, 'annotated-without-numbering.svg');
   await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded annotated-without-numbering.svg')"), 'annotated project reopened');
-  assert.equal(await subclassLocked(), true);
-  assert.deepEqual((await snapshot()).provenance, { source: 'sequences', backendAnnotation: 'whole-chain' });
+  assert.equal(await subclassLocked(), false);
+  assert.deepEqual((await snapshot()).provenance, { source: 'sequences' });
   await evaluate('window.galleryAttempts = []');
   for (const [name, isOnline] of [['Dupilumab', true], ['CVL006', false]]) {
     await button('Gallery');
@@ -1562,8 +1566,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
         && preview.getBoundingClientRect().bottom <= preview.closest('.side-body').getBoundingClientRect().bottom;
     })()`), true, 'Gallery action and preview are visible without scrolling');
     await button('Open in Editor');
-    assert.equal(await subclassLocked(), isOnline);
-    assert.deepEqual((await snapshot()).provenance, { source: 'gallery', ...(isOnline ? { backendAnnotation: 'whole-chain' } : {}) });
+    assert.equal(await subclassLocked(), false);
+    assert.deepEqual((await snapshot()).provenance, { source: 'gallery' });
   }
   console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and online/offline Gallery.');
   const springFixture = 'VH(1)-L(2)-L(3)-VL(4)\nASEQ(1)=AC;\nASEQ(2)=GG;\nASEQ(3)=GS;\nASEQ(4)=VS;';

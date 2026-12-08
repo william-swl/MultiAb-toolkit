@@ -17,6 +17,11 @@ describe('AbML summary', () => {
       unresolvedVariableDomains: [{ id: 1 }, { id: 2 }] });
   });
 
+  test('reports only the shared specificity of each common-light arm', () => {
+    const { molecule } = parseAbml('VH.a(1:3)|VH.b(2:3)|VL.ab(3:1,2)');
+    expect(summarizeAbml(molecule)).toMatchObject({ valency: 2, specificityValency: { a: 1, b: 1 } });
+  });
+
   test('counts a multispecific Fv and labelled X domains, including ANTI-only domains', () => {
     const { molecule } = parseAbml('VH.ab(1:2)-X.b[TYPE:FUSION,ANTI:HER2]-X[ANTI:CD3]-X|VL.ab(2:1)');
     const summary = summarizeAbml(molecule);

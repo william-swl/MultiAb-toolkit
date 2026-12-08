@@ -34,7 +34,12 @@ def create_fixture(directory):
         writer = csv.writer(output)
         writer.writerow(['ID', 'Chain', 'Sequence', 'Domains'])
         writer.writerows([('模拟配对', 'a', alpha, 'VH'), ('模拟配对', 'b', beta, 'VL'), ('模拟未识别', 'a', 'ACDE', 'X')])
-    return truth, dict(MULTIAB_HMM_DATABASE=str(database), MULTIAB_HMM_PROFILES=str(mapping), MULTIAB_HMMSCAN='hmmscan')
+    return truth, {
+        'MULTIAB_HMM_DATABASE': str(database),
+        'MULTIAB_HMM_PROFILES': str(mapping),
+        'MULTIAB_HMMSCAN': 'hmmscan',
+        'MULTIAB_EU_REFERENCE': '',
+    }
 
 
 def run(directory):

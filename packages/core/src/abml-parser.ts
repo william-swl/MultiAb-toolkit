@@ -135,15 +135,17 @@ class Parser {
 
     let id: number | undefined;
     let partners: number[] = [];
+    let disulfides: number[] = [];
     if (this.take('(')) {
       id = this.integer(1);
       if (this.take(':')) partners = this.integers(1);
       this.need(')');
-    }
-    let disulfides: number[] = [];
-    if (this.take('{')) {
-      disulfides = this.integers(0);
-      this.need('}');
+      if (this.take('{')) {
+        disulfides = this.integers(0);
+        this.need('}');
+      }
+    } else if (this.char === '{') {
+      this.fail('unnumbered-disulfide', 'Disulfide counts require a domain reference');
     }
     const commentGroups: AbmlComment[][] = [];
     while (this.char === '[') commentGroups.push(this.comments());

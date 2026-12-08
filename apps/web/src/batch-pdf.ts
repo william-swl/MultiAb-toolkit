@@ -3,29 +3,8 @@ import type { BatchResult } from '@multiab/core';
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
 
-const FONT = 'NotoSansSC';
-const FONT_FILE = 'NotoSansSC.ttf';
-let fontData: Promise<string> | undefined;
+import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
-function loadFont() {
-  fontData ??= (async () => {
-    const response = await fetch(new URL('./NotoSansSC.ttf.gzip', import.meta.url));
-    if (!response.ok || !response.body) throw new Error('Could not load the PDF font.');
-    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-    const blob = await new Response(stream).blob();
-    return new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-      reader.onerror = () => reject(new Error('Could not decode the PDF font.'));
-      reader.readAsDataURL(blob);
-    });
-  })().catch((error: unknown) => { fontData = undefined; throw error; });
-  return fontData;
-}
-
-// Standard PDF fonts cover Latin-1 and common punctuation. Map the two diagram symbols they lack.
-const clean = (text: string) => text.replaceAll('\u2032', "'").replaceAll('\u2212', '-');
-const usesUnicode = (text: string) => /[^\u0000-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026]/u.test(clean(text));
 // The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
 const diagramKey = (svg: string) => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
 const margin = 34;
@@ -39,20 +18,14 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
   const links: { page: number; index: number; x: number; y: number; width: number; height: number }[] = [];
   const details: number[] = [];
   const diagrams = new Map<string, SVGElement>();
-  const prepare = async (value: string) => {
-    if (usesUnicode(value) && !doc.getFontList()[FONT]) {
-      doc.addFileToVFS(FONT_FILE, await loadFont());
-      doc.addFont(FONT_FILE, FONT, 'normal');
-    }
-  };
-  function text(raw: string, x: number, y: number, size: number, maxWidth = width) {
-    const value = clean(raw);
-    doc.setFont(usesUnicode(value) ? FONT : 'helvetica', 'normal');
-    doc.setFontSize(size);
-    const lineHeight = size * 1.2;
-    const lines = doc.splitTextToSize(value, maxWidth) as string[];
+  function wrap(value: string, size: number, maxWidth = width, asciiFont = 'helvetica'): string[] {
+    doc.setFont(usesPdfUnicode(value) ? PDF_UNICODE_FONT : asciiFont, 'normal').setFontSize(size);
+    return doc.splitTextToSize(value, maxWidth) as string[];
+  }
+  function text(value: string, x: number, y: number, size: number, maxWidth = width) {
+    const lines = wrap(value, size, maxWidth);
     doc.text(lines, x, y, { lineHeightFactor: 1.2 });
-    return y + lines.length * lineHeight;
+    return y + lines.length * size * 1.2;
   }
   function heading(title: string, caption: string) {
     const y = text(title, margin, 56, 19);
@@ -63,15 +36,7 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     let element = diagrams.get(key);
     if (!element) {
       element = parser.parseFromString(svg, 'image/svg+xml').documentElement as unknown as SVGElement;
-      element.setAttribute('font-family', 'helvetica');
-      for (const node of element.querySelectorAll('text')) {
-        node.textContent = clean(node.textContent ?? '');
-        if (usesUnicode(node.textContent)) {
-          await prepare(node.textContent);
-          node.setAttribute('font-family', FONT);
-          node.setAttribute('font-weight', 'normal');
-        }
-      }
+      await preparePdfSvg(doc, element);
       if (diagrams.size < 128) diagrams.set(key, element);
     }
     const intrinsicWidth = Number(element.getAttribute('width'));
@@ -85,7 +50,8 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     links.push({ page: doc.getCurrentPageInfo().pageNumber, index, x, y, width: w, height: h });
   }
   function shorten(value: string, max: number) {
-    return value.length <= max ? value : `${value.slice(0, max - 3)}...`;
+    const chars = Array.from(value);
+    return chars.length <= max ? value : `${chars.slice(0, max - 3).join('')}...`;
   }
   const issues = rows.filter(({ status }) => status !== 'pass');
   for (let offset = 0; offset < rows.length; offset += 24) {
@@ -96,7 +62,7 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
       const x = margin + (slot % 4) * 133;
       const y = top + Math.floor(slot / 4) * 108;
       const title = shorten(row.id, 28);
-      await prepare(title);
+      await preparePdfFont(doc, title);
       doc.setDrawColor(216, 226, 220);
       doc.roundedRect(x, y, 127, 102, 4, 4);
       text(title, x + 5, y + 12, 8, 117);
@@ -110,25 +76,34 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
   for (const [index, row] of rows.entries()) {
     doc.addPage();
     details[row.index] = doc.getCurrentPageInfo().pageNumber;
-    await prepare(row.id);
-    let y = heading(row.id, `Row ${row.index + 1} - ${row.status}`);
+    await preparePdfFont(doc, row.id);
+    let y = 56;
+    const title = wrap(row.id, 19);
+    for (const line of title) {
+      if (y + 23 > bottom) { doc.addPage(); y = 50; }
+      doc.text(line, margin, y);
+      y += 23;
+    }
+    if (y + 30 > bottom) { doc.addPage(); y = 50; }
+    y = text(`Row ${row.index + 1} - ${row.status}`, margin, y + 2, 10) + 10;
     if (row.svg) {
+      if (y + 330 > bottom) { doc.addPage(); y = 50; }
       await diagram(row.svg, margin, y, width, 315);
       y += 330;
     }
     if (row.summary) {
+      if (y + 26 > bottom) { doc.addPage(); y = 50; }
       const { chainCount, domainCount, valency, disulfideCount } = row.summary;
       y = text(`Chains ${chainCount}   Domains ${domainCount}   Valency ${valency ?? 'Unresolved'}   Disulfides ${disulfideCount}`, margin, y, 9) + 12;
     }
     const source = ['Original AbML', row.original, ...(row.source === row.original ? [] : ['', 'Edited AbML', row.source])];
     const extra = row.summary ? batchSummaryFields(row.summary).map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
-    const content = clean([...(extra ? [extra, ''] : []), ...row.messages, ...(row.messages.length ? [''] : []), ...source].join('\n'));
-    await prepare(content);
-    doc.setFont(usesUnicode(content) ? FONT : 'courier', 'normal');
-    doc.setFontSize(8);
-    const lines = doc.splitTextToSize(content, width) as string[];
+    const content = [...(extra ? [extra, ''] : []), ...row.messages, ...(row.messages.length ? [''] : []), ...source].join('\n');
+    await preparePdfFont(doc, content);
+    const lines = wrap(content, 8, width, 'courier');
     for (let line = 0; line < lines.length;) {
-      const count = Math.max(1, Math.floor((bottom - y) / 10));
+      if (y + 10 > bottom) { doc.addPage(); y = 50; }
+      const count = Math.floor((bottom - y) / 10);
       doc.text(lines.slice(line, line + count), margin, y, { lineHeightFactor: 1.25 });
       line += count;
       if (line < lines.length) {
@@ -142,16 +117,18 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     }
   }
   const warnings = issues.filter(({ status }) => status === 'warning').length;
-  for (let offset = 0; offset < Math.max(issues.length, 1); offset += 20) {
+  function newIssuesPage(): number {
     doc.addPage();
-    const y = heading('Errors and warnings', `${rows.length - issues.length} passed - ${warnings} warnings - ${issues.length - warnings} errors`);
-    for (const [index, row] of issues.slice(offset, offset + 20).entries()) {
-      const caption = shorten(`${row.index + 1}. ${row.id} - ${row.status} - ${row.messages[0] ?? ''}`, 150);
-      await prepare(caption);
-      const top = y + index * 34;
-      text(caption, margin, top, 9);
-      link(row.index, margin, top - 9, width, 32);
-    }
+    return heading('Errors and warnings', `${rows.length - issues.length} passed - ${warnings} warnings - ${issues.length - warnings} errors`);
+  }
+  let issueY = newIssuesPage();
+  for (const row of issues) {
+    const caption = shorten(`${row.index + 1}. ${row.id} - ${row.status} - ${row.messages[0] ?? ''}`, 150);
+    await preparePdfFont(doc, caption);
+    const height = wrap(caption, 9).length * 10.8 + 10;
+    if (issueY + height > bottom) issueY = newIssuesPage();
+    link(row.index, margin, issueY - 9, width, height);
+    issueY = text(caption, margin, issueY, 9) + 10;
   }
   for (const { page, index, x, y, width: w, height } of links) {
     const pageNumber = details[index];

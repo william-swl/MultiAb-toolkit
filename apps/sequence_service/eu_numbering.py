@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,7 +24,7 @@ EU_MODULES = {
 }
 # IMGT Hu_IGKCnber / Hu_IGLCnber. Eu's light chain is kappa. The lambda
 # table uses Kabat instead, and its first coordinate is 107A.
-LAMBDA_CL_ACCESSIONS = frozenset({'P0CG04', 'P0DOY2'})
+LAMBDA_CL_ACCESSIONS = frozenset({'P0CG04', 'P0DOY2', 'P0DOY3'})
 CL_POSITIONS = {
     'P01834': tuple(range(108, 215)),
     **dict.fromkeys(LAMBDA_CL_ACCESSIONS, (*range(107, 169), *range(170, 201), *range(203, 216))),
@@ -31,19 +32,24 @@ CL_POSITIONS = {
 # Mature UniProt CL modules and their pinned SHA-256 digests.
 CL_REFERENCES = {
     'P01834_CL': (
-        'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQD'
-        'SKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC',
+        ('RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQD'
+         'SKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC'),
         'd591c34db571eedb43a8703ef3c4eec2b68b12c0a614bbc8f8a8e7d42febb272',
     ),
     'P0CG04_CL': (
-        'GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSK'
-        'QSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS',
+        ('GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSK'
+         'QSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS'),
         'bd20a21a242db2b85bd3d1e9eb7985db8c6763865253e5695380047d04279dca',
     ),
     'P0DOY2_CL': (
-        'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSK'
-        'QSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS',
+        ('GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSK'
+         'QSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS'),
         'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88',
+    ),
+    'P0DOY3_CL': (
+        ('GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSK'
+         'QSNNKYAASSYLSLTPEQWKSHKSYSCQVTHEGSTVEKTVAPTECS'),
+        '0d50632346799b4c292bd08dd280e716cc170ffa9134dfe45804c2bd56fdd822',
     ),
 }
 AMINO_ACIDS = frozenset('ACDEFGHIKLMNPQRSTVWY')
@@ -82,12 +88,12 @@ PRESET_RULES = {
 }
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 IGG1_LOWER_HINGE_REFERENCE = 'PELLGGPS'
-IGG1_CANONICAL_GAP = re.compile(r'P[EP][ACDEFGHIKLMNPQRSTVWY]{2}[GA]PS')
+IGG1_CANONICAL_GAP = re.compile(r'P[EP][ACDEFGHIKLMNPQRSTVWY]{2}[GA](?:PS|[ACDEFGHIKLMNPQRSTVWY]{2}(?=VFLF))')
 AMBIGUOUS_CYSTEINE_SITES = {
     ('CH1', frozenset({'P01859_CH1', 'P01861_CH1'})): 131,
-    ('CL', frozenset({'P0CG04_CL', 'P0DOY2_CL'})): 214,
 }
-CH3_TAIL_ANCHORS = {'P01857': 'P', 'Y14737': 'P', 'P01861': 'L'}
+LAMBDA_PROFILES = frozenset(f'{accession}_CL' for accession in LAMBDA_CL_ACCESSIONS)
+CH3_TAIL_ANCHORS = {'P01857': 'P', 'Y14737': 'P', 'P01859': 'P', 'P01860': 'P', 'P01861': 'L'}
 
 
 def eu_positions(accession: str, kind: str, length: int) -> list[int]:
@@ -104,7 +110,7 @@ def eu_positions(accession: str, kind: str, length: int) -> list[int]:
 
 def _cl_consensus(block: bytes) -> bytes:
     # HMMER3/f match rows have 20 emissions, MAP, CONS, RF, MM, and CS.
-    rows = re.findall(rb'^[ \t]+(\d+[ \t]+[^\r\n]+)', block, re.M)
+    rows = re.findall(rb'^[ \t]+(\d+[ \t]+[^\r\n]+)', block, re.MULTILINE)
     residues = []
     for index, row in enumerate(rows, 1):
         fields = row.split()
@@ -119,8 +125,8 @@ def _recover_cl_references(hmm: bytes, missing: set[str]) -> dict[str, str]:
         return {}
     names = {name.encode('ascii'): name for name in missing}
     consensus = {}
-    for block in re.split(rb'^//[ \t]*\r?$', hmm, flags=re.M):
-        match = re.search(rb'^NAME[ \t]+(\S+)[ \t]*\r?$', block, re.M)
+    for block in re.split(rb'^//[ \t]*\r?$', hmm, flags=re.MULTILINE):
+        match = re.search(rb'^NAME[ \t]+(\S+)[ \t]*\r?$', block, re.MULTILINE)
         if not match or match[1] not in names:
             continue
         name = names[match[1]]
@@ -204,11 +210,24 @@ def _context_preference(hit: Hit, previous: Hit | ReferenceSplitPart | None, ref
     if not (hit.kind == 'CH3' and previous and previous.kind == 'CH2' and previous.high_confidence
             and previous.profile in references and 0 <= hit.start - previous.end <= 3):
         return None
-    compatible = [candidate for candidate in candidates if (candidate.start, candidate.end) == (hit.start, hit.end)]
+    compatible = [candidate for candidate in candidates if abs(candidate.start - hit.start) <= 1 and candidate.end == hit.end]
     if compatible and context_hits is not None:
         context_hits.append(previous)
     return next((candidate for candidate in compatible
                  if candidate.profile.partition('_')[0] == previous.profile.partition('_')[0]), None)
+
+
+def _record_consensus_cysteine(annotation: dict, hit: Hit, candidates: list[Hit], sequence: str,
+                               references: dict[str, str], consensus: dict[int, int]) -> None:
+    profiles = frozenset(candidate.profile for candidate in [hit, *candidates])
+    position = 214 if hit.kind == 'CL' and profiles <= LAMBDA_PROFILES else AMBIGUOUS_CYSTEINE_SITES.get((hit.kind, profiles))
+    if position is None:
+        return
+    sites = cysteine_chain_positions(annotation, position)
+    if len(sites) == 1 and all(
+        cysteine_chain_positions(map_eu(sequence[c.start:c.end], c, references) or {}, position) == sites for c in candidates
+    ):
+        consensus[position] = sites[0]
 
 
 def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[str, str],
@@ -222,10 +241,10 @@ def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[s
                   and candidate.high_confidence and candidate.model_span is not None
                   and hit.score - candidate.score <= 6
                   and 5 * (min(hit.end, candidate.end) - max(hit.start, candidate.start)) >= 4 * (hit.end - hit.start)]
-    query = sequence[hit.start:hit.end]
+    domain_start = hit.start
     exact = [candidate for candidate in [hit, *candidates]
-             if (candidate.start, candidate.end) == (hit.start, hit.end)
-             and query == references[candidate.profile][slice(*candidate.model_span)]]
+             if candidate.end == hit.end and abs(candidate.start - hit.start) <= (hit.kind == 'CH3')
+             and sequence[candidate.start:candidate.end] == references[candidate.profile][slice(*candidate.model_span)]]
     if len(exact) == 1:
         hit, = exact
         candidates = []
@@ -237,18 +256,15 @@ def annotate_eu(sequence: str, hit: Hit, raw_hits: list[Hit], references: dict[s
             candidates = [hit, *(candidate for candidate in candidates if candidate is not preferred)]
             hit = preferred
     alternate = max(candidates, key=lambda candidate: (candidate.score, candidate.profile), default=None)
-    annotation = map_eu(query, hit, references)
+    if hit.start < domain_start:
+        first, last = hit.model_span
+        hit = replace(hit, start=domain_start, model_span=(first + domain_start - hit.start, last))
+    annotation = map_eu(sequence[hit.start:hit.end], hit, references)
     if annotation is None:
         return None
     annotation['alternate_reference'] = alternate.profile if alternate else None
     if candidates and consensus_cysteines is not None:
-        profiles = frozenset(candidate.profile for candidate in [hit, *candidates])
-        if position := AMBIGUOUS_CYSTEINE_SITES.get((hit.kind, profiles)):
-            sites = [cysteine_chain_positions(annotation, position)]
-            sites.extend(cysteine_chain_positions(map_eu(sequence[c.start:c.end], c, references) or {}, position)
-                         for c in candidates)
-            if len(sites[0]) == 1 and all(site == sites[0] for site in sites):
-                consensus_cysteines[position] = sites[0][0]
+        _record_consensus_cysteine(annotation, hit, candidates, sequence, references, consensus_cysteines)
     if hit.kind == 'CH3':
         role = fc_role(annotation)
         if role and all(fc_role(map_eu(sequence[candidate.start:candidate.end], candidate, references)) == role
@@ -303,8 +319,8 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
                      and positions[:8] == list(range(232, 240)) and segment.startswith(IGG1_LOWER_HINGE_REFERENCE)
                      and IGG1_CANONICAL_GAP.match(query) is not None)
     if canonical_gap:
-        # The scoped motifs retain P232 and P238/S239. Use the engineering
-        # convention of placing the single-residue gap at EU 236.
+        # The shortened motif is anchored by P232 and either P238/S239 or the
+        # conserved V240–F243 flank. Place its single-residue gap at EU 236.
         suffix, deletions = alignment_evidence(segment[8:], query[7:])
         mapping = [0, 1, 2, 3, 5, 6, 7, *(i + 8 if i is not None else None for i in suffix)]
         deletion_indices = [4, *(i + 8 for i in deletions)]
@@ -321,7 +337,7 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
             continue
         position = positions[index]
         expected = segment[index]
-        site = dict(chain_position=i, eu=position, reference=expected, observed=observed)
+        site = {'chain_position': i, 'eu': position, 'reference': expected, 'observed': observed}
         insertion = 'A' if accession in LAMBDA_CL_ACCESSIONS and position == 107 else ''
         if insertion:
             site['insertion'] = insertion
@@ -329,13 +345,25 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
         if observed != expected and observed in AMINO_ACIDS:
             substitutions.append(dict(site, name=f'{expected}{position}{insertion}{observed}'))
     # Only internal deletions are represented, so the leading 107A cannot be one.
-    annotation = dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
-                      profile=hit.profile, residues=residues, unnumbered=len(query) - len(residues),
-                      substitutions=substitutions, deletions=[dict(eu=positions[i], reference=segment[i],
-                                                                   name=f'{segment[i]}{positions[i]}del',
-                                                                   **({'canonical_gap': True} if canonical_gap and i == 4 else {}))
-                                                          for i in deletion_indices],
-                      presets=[])
+    annotation = {
+        'scheme': 'EU',
+        'reference': accession,
+        'reference_sha256': hashlib.sha256(reference.encode('ascii')).hexdigest(),
+        'profile': hit.profile,
+        'residues': residues,
+        'unnumbered': len(query) - len(residues),
+        'substitutions': substitutions,
+        'deletions': [
+            dict(
+                eu=positions[i],
+                reference=segment[i],
+                name=f'{segment[i]}{positions[i]}del',
+                **({'canonical_gap': True} if canonical_gap and i == 4 else {}),
+            )
+            for i in deletion_indices
+        ],
+        'presets': [],
+    }
     if accession in LAMBDA_CL_ACCESSIONS:
         annotation['coordinate_system'] = 'Kabat'
     return annotation
@@ -360,12 +388,25 @@ def annotate_hinge_eu(query: str, start: int, accession: str, reference: str,
     substitutions = []
     aligned = zip(positions[reference_offset:], reference[reference_offset:], query[query_offset:])
     for i, (position, expected, observed) in enumerate(aligned, start + query_offset):
-        residues.append(dict(chain_position=i, eu=position, reference=expected, observed=observed))
+        residues.append({'chain_position': i, 'eu': position, 'reference': expected, 'observed': observed})
         if expected != observed and observed in AMINO_ACIDS:
-            substitutions.append(dict(chain_position=i, eu=position, reference=expected, observed=observed,
-                                      name=f'{expected}{position}{observed}'))
-    return dict(scheme='EU', reference=accession, reference_sha256=hashlib.sha256(reference.encode('ascii')).hexdigest(),
-                residues=residues, unnumbered=len(query) - len(residues), substitutions=substitutions, deletions=[], presets=[])
+            substitutions.append({
+                'chain_position': i,
+                'eu': position,
+                'reference': expected,
+                'observed': observed,
+                'name': f'{expected}{position}{observed}',
+            })
+    return {
+        'scheme': 'EU',
+        'reference': accession,
+        'reference_sha256': hashlib.sha256(reference.encode('ascii')).hexdigest(),
+        'residues': residues,
+        'unnumbered': len(query) - len(residues),
+        'substitutions': substitutions,
+        'deletions': [],
+        'presets': [],
+    }
 
 
 # ENA Y14737, translation over nucleotides 507–1496, relative to the pinned
@@ -476,7 +517,9 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
         ch1_index = index - (2 if index and domains[index - 1]['type'] == 'H' else 1)
         ch1_allele = (observed_eu(domains[ch1_index]).get(214)
                       if ch1_index >= 0 and domains[ch1_index]['type'] == 'CH1' else None)
-        rem_356 = observed.get(356) == 'E' or (ch1_allele in {'K', 'R'} and observed.get(356) == 'K')
+        no_ch1 = ch1_index < 0 or domains[ch1_index]['type'] != 'CH1'
+        rem_356 = (observed.get(356) == 'E' or observed.get(356) == 'K'
+                   and (ch1_allele in {'K', 'R'} or no_ch1 and observed.get(445) == 'P' and observed.get(409) == 'K'))
         if (len(observed) < 0.8 * len(ch3_reference)
                 or not rem_356 or observed.get(358) != 'M'
                 or not favors_rem(observed, ch3_reference, references)):
@@ -502,31 +545,39 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
 
 def extend_ch3_tail_eu(eu: dict[str, Any], domain_seq: str, domain_start: int, *,
                        is_chain_terminal: bool, has_fusion_boundary: bool = False) -> None:
-    """Number a secretion tail immediately after verified EU 445 (one-based domain start)."""
+    """Number a secretion tail after verified EU 444 or 445 (one-based domain start)."""
     anchor = CH3_TAIL_ANCHORS.get(eu['reference'])
     if not anchor or eu.get('alternate_reference') or not eu['residues']:
         return
     last = eu['residues'][-1]
     offset = last['chain_position'] - domain_start
+    if (last['eu'] == 444 and offset >= 4 and domain_seq[offset - 4:offset + 2] == 'SLSLS' + anchor
+            and all(site['eu'] == 440 + index and site['observed'] == residue
+                    and site['chain_position'] == last['chain_position'] - 4 + index
+                    for index, (site, residue) in enumerate(zip(eu['residues'][-5:], 'SLSLS')))):
+        last = {'chain_position': last['chain_position'] + 1, 'eu': 445, 'reference': anchor, 'observed': anchor}
+        eu['residues'].append(last)
+        offset += 1
+        eu['unnumbered'] = len(domain_seq) - len(eu['residues'])
     if (last['eu'] != 445 or last['reference'] != anchor or last['observed'] != anchor
             or not 0 <= offset < len(domain_seq) or domain_seq[offset] != anchor):
         return
     tail = domain_seq[offset + 1:]
     if not tail and (is_chain_terminal or has_fusion_boundary):
-        eu['deletions'].extend([dict(eu=446, reference='G', name='G446del'),
-                                dict(eu=447, reference='K', name='K447del')])
+        eu['deletions'].extend([{'eu': 446, 'reference': 'G', 'name': 'G446del'},
+                                {'eu': 447, 'reference': 'K', 'name': 'K447del'}])
         return
     deleted = tail == 'G'
     if not deleted and not (len(tail) == 2 and tail[0] == 'G' and tail[1] in AMINO_ACIDS):
         return
     for index, (expected, observed) in enumerate(zip('GK', tail), 1):
         position = 445 + index
-        site = dict(chain_position=last['chain_position'] + index, eu=position, reference=expected, observed=observed)
+        site = {'chain_position': last['chain_position'] + index, 'eu': position, 'reference': expected, 'observed': observed}
         eu['residues'].append(site)
         if observed != expected:
             eu['substitutions'].append(dict(site, name=f'{expected}{position}{observed}'))
     if deleted:
-        eu['deletions'].append(dict(eu=447, reference='K', name='K447del'))
+        eu['deletions'].append({'eu': 447, 'reference': 'K', 'name': 'K447del'})
     eu['unnumbered'] = len(domain_seq) - len(eu['residues'])
 
 
@@ -541,7 +592,7 @@ def ihh_aaa_domains(domains: list[dict]) -> set[int]:
     for ch2, ch3 in zip(domains, domains[1:]):
         if (ch2['type'], ch3['type']) != ('CH2', 'CH3') or ch2['end'] + 1 != ch3['start']:
             continue
-        if all((eu := domain.get('eu')) and eu['reference'] in CH3_TAIL_ANCHORS
+        if all((eu := domain.get('eu')) and eu['reference'] in EU_MODULES
                and not eu.get('alternate_reference') and _matches_signature(eu, signature)
                for domain, signature in ((ch2, ('I253A', 'H310A')), (ch3, ('H435A',)))):
             selected.update((ch2['id'], ch3['id']))
@@ -566,7 +617,7 @@ def preset_comments(kind: str, eu: dict[str, Any], *, ihh_aaa: bool = False) -> 
         if identifier.startswith('IHH-AAA-') and not ihh_aaa:
             continue
         # Prefer complete DD–KK signatures over overlapping ART-Ig signatures.
-        if flag in '+_' and (eu['reference'] not in CH3_TAIL_ANCHORS or '+' in flags or '_' in flags):
+        if flag in '+_' and (eu['reference'] not in EU_MODULES or '+' in flags or '_' in flags):
             continue
         if not _matches_signature(eu, signature) or (identifier in {'LALA', 'P329G'} and 'LALAPG' in presets):
             continue

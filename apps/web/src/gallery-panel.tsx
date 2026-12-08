@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { assess } from './editor-state';
+import { assess, sequenceProvenance } from './editor-state';
 import type { EditorProject } from './editor-state';
 import { GALLERY } from './gallery';
 import { annotateSequences } from './sequence-request';
@@ -50,7 +50,7 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
         <h3>{entry.name}</h3>
         <button type="button" className="primary" data-hint="Load this reference into the canvas" disabled={!preview} onClick={() => {
           if (preview) onPick(preview, entry.name, { annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
-            provenance: { source: 'gallery', ...(molecule ? { backendAnnotation: 'whole-chain' } : {}) } });
+            provenance: sequenceProvenance('gallery', preview, molecule ?? {}) });
         }}>Open in Editor</button>
       </header>
       {active && (preview ? <StructurePreview abml={preview} theme={theme} label={`${entry.name} format`}

@@ -33,8 +33,10 @@ LAMBDA1_REFERENCE = ('P0CG04', 'bd20a21a242db2b85bd3d1e9eb7985db8c6763865253e569
                      (('CL', 1, 106),))
 LAMBDA2_REFERENCE = ('P0DOY2', 'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838b676533db72bcc88',
                      (('CL', 1, 106),))
+LAMBDA3_REFERENCE = ('P0DOY3', '0d50632346799b4c292bd08dd280e716cc170ffa9134dfe45804c2bd56fdd822',
+                     (('CL', 1, 106),))
 COVERAGES = ('default', 'original', 'extended', 'broad')
-DEFAULT_REFERENCES = (*CONSTANT_REFERENCES, LAMBDA1_REFERENCE, LAMBDA2_REFERENCE)
+DEFAULT_REFERENCES = (*CONSTANT_REFERENCES, LAMBDA1_REFERENCE, LAMBDA2_REFERENCE, LAMBDA3_REFERENCE)
 EXTENDED_REFERENCES = (
     ('P01859', 'f54c38491497f5445fc6e49cf190017d90473e81e1e6b461a10faddfb06d2c0c',
      (('CH1', 1, 98), ('CH2', 111, 220), ('CH3', 221, 324))),
@@ -44,7 +46,7 @@ EXTENDED_REFERENCES = (
     ('P01871', '2b13e604d6f174adae12877fe7d7f57d867860a3227319adae3cf359fbb73bd0',
      (('CH1', 1, 105), ('CH2', 106, 217), ('CH3', 218, 323), ('CH4', 324, 452))),
 )
-BROAD_REFERENCES = (LAMBDA2_REFERENCE,)
+BROAD_REFERENCES = (LAMBDA2_REFERENCE, LAMBDA3_REFERENCE)
 VHH_REFERENCES = (
     ('1MEL_1', '56a649a04633f89796f086ac9e45674bfefe0d6f4ab634ee6d7acada364f6096', 1, 133),
     ('3K1K_2', '646dbe655cf1c0fef1ac6b4e92aa6f17d659734c7f0439d65a11caf0f7719de9', 3, 117),
@@ -112,19 +114,19 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
                 if name in profiles:
                     continue
                 fragment = sequence[first - 1:last]
-                if accession in {'P01857', 'P01859', 'P01860', 'P01861', 'P01834', 'P0CG04', 'P0DOY2'}:
+                if kind == 'CL' or accession in {'P01857', 'P01859', 'P01860', 'P01861'}:
                     eu_references[name] = fragment
                 fasta.write_text(f'>{name}\n{fragment}\n', encoding='ascii')
                 run('hmmbuild', '--cpu', '1', '--seed', '42', '-n', name, hmm, fasta)
                 # Strip the build timestamp so identical profiles have identical digests.
-                blocks.append(re.sub(r'^DATE[^\n]*\n', '', hmm.read_text(encoding='ascii'), flags=re.M))
+                blocks.append(re.sub(r'^DATE[^\n]*\n', '', hmm.read_text(encoding='ascii'), flags=re.MULTILINE))
                 profiles[name] = kind
         if coverage == 'broad':
             alignment = Path(temp) / 'vhh.sto'
             vhh_alignment(broad_dir or uniprot_dir, anarci_hmm, fasta, alignment)
             name = 'rcsb_camelid_VHH'
             run('hmmbuild', '--cpu', '1', '--seed', '42', '-n', name, hmm, alignment)
-            blocks.append(re.sub(r'^DATE[^\n]*\n', '', hmm.read_text(encoding='ascii'), flags=re.M))
+            blocks.append(re.sub(r'^DATE[^\n]*\n', '', hmm.read_text(encoding='ascii'), flags=re.MULTILINE))
             profiles[name] = 'VHH'
         output.mkdir()
         database = output / 'reference.hmm'
@@ -132,18 +134,23 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
         run('hmmpress', database)
         (output / 'profiles.json').write_text(json.dumps(profiles, indent=2) + '\n', encoding='ascii')
         hmm_sha256 = hashlib.sha256(database.read_bytes()).hexdigest()
-        eu_bundle = dict(hmm_sha256=hmm_sha256, references=eu_references)
+        eu_bundle = {'hmm_sha256': hmm_sha256, 'references': eu_references}
         (output / 'eu-references.json').write_text(json.dumps(eu_bundle, indent=2) + '\n', encoding='ascii')
         hmmer = re.search(r'HMMER ([\d.]+)', run('hmmpress', '-h'))
-        manifest = dict(coverage=coverage, hmm_sha256=hmm_sha256, anarci_hmm_sha256=ANARCI_SHA256,
-                        hmmer_version=hmmer[1] if hmmer else None, profiles=list(profiles))
+        manifest = {
+            'coverage': coverage,
+            'hmm_sha256': hmm_sha256,
+            'anarci_hmm_sha256': ANARCI_SHA256,
+            'hmmer_version': hmmer[1] if hmmer else None,
+            'profiles': list(profiles),
+        }
         (output / 'model-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='ascii')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('anarci_hmm', type=Path, help='Pinned ANARCI ALL.hmm')
-    parser.add_argument('uniprot_dir', type=Path, help='Directory with P01857, P01861, P01834 and (by default) P0CG04 and P0DOY2 JSON')
+    parser.add_argument('uniprot_dir', type=Path, help='Directory with P01857, P01861, P01834 and (by default) P0CG04, P0DOY2 and P0DOY3 JSON')
     parser.add_argument('output', type=Path, help='New directory for the HMM database and profile map')
     parser.add_argument('--coverage', choices=COVERAGES, help='Default: default (κ, λ1, λ2 CL); directory flags retain their historical selection')
     parser.add_argument('--extended-refs', type=Path, help='Directory with P01859, P01860, P0CG04 and P01871 JSON')

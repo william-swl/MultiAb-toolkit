@@ -6,6 +6,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 
 const STARTUP_TIMEOUT = 30_000;
 const STOP_TIMEOUT = 2_000;
+const LONG_REQUESTS = new Set(['Page.printToPDF', 'Page.setDocumentContent', 'Runtime.evaluate']);
 
 function abortable(promise, signal) {
   return new Promise((resolve, reject) => {
@@ -112,7 +113,7 @@ export async function withChromium(chrome, run, { signal: callerSignal } = {}) {
       const requestId = ++id;
       const timer = setTimeout(() => {
         removeWaiter(requestId)?.reject(new Error(`Chromium timed out on ${method}.`));
-      }, method === 'Page.printToPDF' ? 120_000 : 15_000);
+      }, LONG_REQUESTS.has(method) ? 120_000 : 15_000);
       waiters.set(requestId, { resolve, reject, timer });
       try {
         socket.send(JSON.stringify({ id: requestId, method, params }));
