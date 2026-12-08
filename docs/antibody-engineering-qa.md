@@ -32,7 +32,7 @@
 
 实际链坐标采用从 1 起算的闭区间，来自仓库收录的 WO2025128706A1，SEQ ID NO 1 与 3。常规臂作同分子对照，SEQ ID NO 2 中 `DKKVEPKSC` 后续接 `DKTHTCPPC`，SEQ ID NO 4 以 `FNRGEC` 结尾。序列可核对接头及 Cys 身份，图中具体成键关系采用本例给出的结构注释。图上的 Fc 汇总本侧铰链之后的区域，图元长度不代表残基数。[仓库对照序列](../apps/sequence_service/acceptance/patent-holdout-truth.csv) · [专利对照记录](stage-5-patent-benchmark.md) · [WO2025128706A1](https://patents.google.com/patent/WO2025128706A1/en)
 
-[常规臂与交叉臂并排示意图](prototypes/crossmab-domain-map.svg)
+[常规臂与交叉臂并排示意图](../.specs/prototype/crossmab-domain-map.svg)
 
 
 **Q3. IgG1 和 IgG4 两条重链之间应画几条铰链二硫键？** 两者的经典完整参考均为 **2 条 H–H 桥**；这里不计 H–L 和域内键，同一桥不因两条链各声明一次而重复计数。IgG4 的氧化还原与半分子状态会影响实际连接。图例应区分“指定参考结构的期望数”和“此样品的实验观察数”。[亚型结构与铰链差异，Vidarsson 等](https://doi.org/10.3389/fimmu.2014.00520)

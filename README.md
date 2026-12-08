@@ -42,7 +42,7 @@ npm run multiab -- render input.csv -o out.pdf
 
 在 **Modification** 中选择链、亚型和 Fc 预设可编辑相应残基。序列面板和 Help 说明二硫键相关、FcRn 相关、效应功能相关及其他改动的颜色。逐链序列可通过 **Download FASTA** 或 **Download PDF** 导出；含模板的链会标明来源，PDF 保留残基配色。
 
-核心 API、编辑器和批量处理的入口见[功能地图](docs/feature-map.md)。本地测试、构建和 CI 配置见[开发说明](docs/development.md)。
+项目目标、里程碑和系统架构见[路线图](.specs/roadmap.md)。核心 API、编辑器和批量处理的入口见[功能地图](docs/feature-map.md)。本地测试、构建和 CI 配置见[开发说明](docs/development.md)。
 
 ## 许可
 

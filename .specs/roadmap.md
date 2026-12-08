@@ -1,6 +1,31 @@
-# 前后端架构、序列结构域检测与编号说明
+# MultiAb Toolkit 路线图
 
-本文档基于当前代码仓实现，完整说明 MultiAb Toolkit 中**后端与前端的职责划分**、**前后端信息传递与数据契约**，以及**后端结构域（Domain）检测、切分、装配推理与残基编号**的具体机制。
+## 目标（Goal）
+
+让用户用 AbML 或抗体序列建立可编辑的构型图，复核结构与编号依据，并导出单个分子或批量结果。
+
+## 项目边界（Scope）
+
+- 核心包负责 AbML 1.3 的解析、校验、布局及跨浏览器和 Node 的共享逻辑。
+- 浏览器编辑器负责构型编辑、序列复核和交互渲染。浏览器和 CLI 均支持表格批量处理与导出。
+- 序列服务负责抗体域识别、装配推断和残基编号。编辑器根据当前序列与上下文校验服务证据，再展示相应结果。
+
+## 技术栈
+
+- Web 和核心包使用 TypeScript、React、Vite、SVG 和 npm workspaces。
+- 序列服务使用 Python、FastAPI、HMMER 和 ANARCI。
+- 测试和质量门禁使用 Vitest、Python unittest、vibe-engine、Chromium 和 GitHub Actions。[本地开发与质量门禁](../docs/development.md)
+
+## 里程碑
+
+- [x] AbML 解析和核心校验。[阶段 1](../docs/stage-1-acceptance.md)
+- [x] 构型布局与 SVG 渲染。[阶段 2](../docs/stage-2-acceptance.md)
+- [x] 浏览器交互编辑与导出。[阶段 3](../docs/stage-3-acceptance.md)
+- [x] 表格批量渲染和报告导出。[阶段 4](../docs/stage-4-acceptance.md)
+- [x] 序列导入、域注释和编号服务接入。[阶段 5 现状和覆盖范围](../docs/stage-5-status.md)
+- [ ] 为编辑器和批量界面补全中英文状态原型及设计 tokens，并落实语言切换、持久化和语言资源键校验。
+
+下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
 
 ---
 
