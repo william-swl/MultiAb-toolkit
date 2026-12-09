@@ -107,6 +107,94 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
+  const pdfPath = join(directory, 'multiab-chains.pdf');
+  // docs/feature-map.md#构型导出的备注与突变标签
+  async function verifyDiagramExports() {
+    const note = 'Retained project note';
+    const exportAbml = `CH3(1)[NOTE:${note}]|VHH(2)\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
+    const exportPins = { c0d0: { x: -15, y: 20 } };
+    const residues = [[405, 'F', 'L'], [428, 'M', 'L'], [434, 'N', 'S'], [435, 'H', 'R'], [436, 'Y', 'F']]
+      .map(([eu, reference, observed], i) => ({ domain_position: i + 1, eu, reference, observed, name: `${reference}${eu}${observed}` }));
+    const hash = value => createHash('sha256').update(value).digest('hex');
+    const exportProject = { format: 'MultiAb project', version: 2, abml: exportAbml, pins: exportPins, annotations: { domains: [{
+      domain_id: 1, domain_type: 'CH3', eu: { scheme: 'EU', reference: 'P01857', aseq_sha256: hash('LLSRF'), reference_sha256: hash('FMNHY'),
+        residues, substitutions: residues, deletions: [], unnumbered: 0, presets: ['LS', 'cFAE-F405L', 'RF'] },
+    }] } };
+    const dropExport = (svg) => evaluate(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File([${JSON.stringify(svg)}], 'export-regression.svg', { type: 'image/svg+xml' }));
+      document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
+    })()`);
+    await dropExport(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(exportProject)}</metadata></svg>`);
+    await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
+    await click('Export SVG');
+    const svgPath = join(directory, 'multiab.svg');
+    const exportSvg = await until(() => readFile(svgPath, 'utf8'), 'diagram SVG with Comments enabled');
+    assert.doesNotMatch(exportSvg.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), new RegExp(note));
+    await unlink(svgPath);
+    await click('Export PNG');
+    const pngPath = join(directory, 'multiab.png');
+    const exportPng = await until(() => readFile(pngPath), 'diagram PNG with Comments enabled');
+    await unlink(pngPath);
+    await evaluate(`Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
+      const png = await item.getType('image/png');
+      window.exportClipboardHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer())),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      delete navigator.clipboard.write;
+    }})`);
+    await click('Copy diagram image');
+    assert.equal(await wait('window.exportClipboardHash'), hash(exportPng));
+    await click('Comments');
+    await click('Export PNG');
+    assert.deepEqual(await until(() => readFile(pngPath), 'diagram PNG with Comments disabled'), exportPng);
+    await unlink(pngPath);
+    await click('Export SVG');
+    assert.equal(await until(() => readFile(svgPath, 'utf8'), 'diagram SVG with Comments disabled'), exportSvg);
+    await unlink(svgPath);
+    await click('Comments');
+    await input(sourceField, 'VHH');
+    await wait(`document.querySelectorAll('.diagram [data-node]').length === 1`);
+    await dropExport(exportSvg);
+    await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
+    assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).pins"), exportPins);
+    await click('Sequences');
+    await click('Download PDF');
+    const exportSequencePdf = await until(() => readFile(pdfPath), 'sequence PDF with dense CH labels');
+    assert.match(pdfStructure(exportSequencePdf).format, /\[1\] Chain 1, CH3/);
+    assert.match(pdfStructure(exportSequencePdf).format, /LS \/ cFAE F405L \/ RF/);
+    await unlink(pdfPath);
+    if (process.env.MULTIAB_TEST_DIAGRAM_SEQUENCE_PDF) await writeFile(process.env.MULTIAB_TEST_DIAGRAM_SEQUENCE_PDF, exportSequencePdf);
+    const printMarkup = await evaluate(`(async () => {
+      const append = document.body.append;
+      let url;
+      document.body.append = frame => { url = frame.src; };
+      try { ${button('Export PDF')}.click(); }
+      finally { document.body.append = append; }
+      return fetch(url).then(response => response.text());
+    })()`);
+    await evaluate("localStorage.removeItem('multiab.editor.v1')");
+    await request('Page.navigate', { url: 'about:blank' });
+    const { frameTree: printTree } = await request('Page.getFrameTree');
+    await request('Page.setDocumentContent', { frameId: printTree.frame.id, html: printMarkup });
+    assert.equal(await evaluate(`(() => {
+      const key = document.querySelector('[data-pdf-mutation-key]');
+      const bounds = key.ownerSVGElement.viewBox.baseVal;
+      const box = key.getBBox();
+      return box.x >= bounds.x && box.y >= bounds.y && box.x + box.width <= bounds.x + bounds.width
+        && box.y + box.height <= bounds.y + bounds.height;
+    })()`), true, 'the mutation key fits inside the exported SVG');
+    const printPdf = Buffer.from((await request('Page.printToPDF', { printBackground: true, preferCSSPageSize: true })).data, 'base64');
+    assert.equal([...printPdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
+    const printPath = join(directory, 'diagram.pdf');
+    await writeFile(printPath, printPdf);
+    const printedText = pdfText(printPath).replace(/\s+/g, ' ');
+    assert.match(printedText, /\[1\] Chain 1, CH3 \(ID 1\) LS \/ cFAE F405L \/ RF/);
+    if (process.env.MULTIAB_TEST_DIAGRAM_PDF) await writeFile(process.env.MULTIAB_TEST_DIAGRAM_PDF, printPdf);
+    await request('Page.navigate', { url: base.href });
+    await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
+  }
+  await verifyDiagramExports();
+
   await input('[aria-label="AbML source"]', 'VH-CH1-H-CH2-CH3|VL-CL|VL-CH1|VH-CL|VHH-L[LENGTH:3]-VHH');
   await click('Sequences');
   await wait(`document.querySelectorAll('.cs-sequence').length === 14`);
@@ -115,7 +203,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const lightSource = 'VL(1)[NOTE:@MultiAb:lightType=kappa]-CL(2)[NOTE:@MultiAb:lightType=lambda]';
   await input('[aria-label="AbML source"]', lightSource);
   const mismatchText = await wait(`document.querySelector('.cs-warning')?.textContent.match(/^Light type mismatch.*/)?.[0]`);
-  const pdfPath = join(directory, 'multiab-chains.pdf');
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'PDF with domain warning');
   const warningPdf = pdfText(pdfPath).replace(/\s+/g, ' ');
@@ -164,7 +251,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const firstConstant = residue(row('Select CH1(2) in chain 1'), 0);
   for (const [subclass, first] of [['IgG1', 'A'], ['IgG1 REM', 'A'], ['IgG4', 'A']]) {
     await input(sourceField, `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;`);
-    assert.match(await hover(firstConstant), new RegExp(`^${first} CH1.*IMGT [\\d.]+EU 118.*reference template`));
+    await hover(firstConstant, new RegExp(`^${first} CH1.*IMGT [\\d.]+EU 118.*reference template`));
   }
   const chains = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
   assert.ok(chains[0].startsWith('ACDEFGHIK'));

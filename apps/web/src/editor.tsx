@@ -964,30 +964,31 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     updatePins(next);
   }
 
-  function exportSvg(metadata: boolean) {
+  function exportSvg(format: (typeof FORMATS)[number]) {
     const { selected: _, ...withoutSelection } = options;
-    const layout = display.Comments ? pinLayout(layoutAbml(displayModel, true, bindings), pins) : committedLayout;
-    return renderAbmlSvg(displayModel, { ...withoutSelection, layout, interactive: false, theme: 'light',
-      ...(metadata ? { metadata: svgMetadata(validText, history.present) } : {}) });
+    const comments = format === 'pdf' && display.Comments;
+    const layout = comments ? pinLayout(layoutAbml(displayModel, true, bindings), pins) : committedLayout;
+    return renderAbmlSvg(displayModel, { ...withoutSelection, layout, comments, interactive: false, theme: 'light', pdfMutationKey: format === 'pdf',
+      ...(format === 'svg' ? { metadata: svgMetadata(validText, history.present) } : {}) });
   }
 
   function sequenceFormatSvg(): string {
     return renderAbmlSvg(displayModel, { layout: committedLayout, automaticLayout: automatic, theme: 'light', comments: false,
-      chainLabels: true, glycans: display.Glycans, ...(annotations ? { annotations } : {}),
+      chainLabels: true, glycans: display.Glycans, pdfMutationKey: true, ...(annotations ? { annotations } : {}),
       ...(bindings ? { bindings } : {}) });
   }
 
   async function download(format: (typeof FORMATS)[number]) {
     try {
       if (!displayModel.chains.length) return;
-      await exportDiagram(exportSvg(format === 'svg'), format);
+      await exportDiagram(exportSvg(format), format);
       notify(format === 'pdf' ? 'Choose Save as PDF in the print dialog.' : `${format.toUpperCase()} export started.`, 'info');
     } catch (error) { notify(error instanceof Error ? error.message : 'Export failed.', 'error'); }
   }
 
   async function copyImage() {
     try {
-      const png = await diagramPng(exportSvg(false));
+      const png = await diagramPng(exportSvg('png'));
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       notify('Diagram image copied. Paste it into slides or documents.', 'success');
     } catch { notify('This browser blocked image copying. Use PNG export instead.', 'error'); }

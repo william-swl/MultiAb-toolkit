@@ -18,6 +18,7 @@ export interface DiagramRenderOptions {
   readonly labels?: boolean;
   readonly chainLabels?: boolean;
   readonly comments?: boolean;
+  readonly pdfMutationKey?: boolean;
   readonly glycans?: boolean;
   readonly metadata?: string;
   readonly title?: string;
@@ -276,6 +277,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     }
   }
   const slots = specificitySlots(layout.nodes.flatMap(({ domain }) => domain.specificity ? [domain.specificity] : []));
+  const mutationKey: { domain: string; names: string[] }[] = [];
   for (const node of layout.nodes) {
     const { x, y, width: w, height: h, domain, fcInward, glycanDirection } = node;
     const { type, split, specificity, modifiers } = domain;
@@ -329,10 +331,15 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     if (labels && type !== 'L') {
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
       const confirmed = domain.id === undefined || firstNode(domain.id) !== node ? undefined : eu?.presets;
-      const labels = described.filter(({ id }) => ABML_PRESETS.some(item => item.id === id && item.term)
-        && (options.interactive || confirmed?.includes(id) || id.startsWith('IHH-AAA-')));
-      const detail = specificity === undefined ? labels.map(({ name }) => name).join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
-      const mutationLabel = options.interactive && specificity === undefined && labels.length ? ` data-mutation-label="${xml(detail)}"` : '';
+      const presetNames = described.filter(({ id }) => ABML_PRESETS.some(item => item.id === id && item.term)
+        && (options.interactive || confirmed?.includes(id) || id.startsWith('IHH-AAA-'))).map(({ name }) => name);
+      let detail = specificity === undefined ? presetNames.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
+      if (options.pdfMutationKey && specificity === undefined && /^CH\d$/.test(type) && detail.length > 13) {
+        const address = domain.id === undefined ? `domain ${node.index + 1}` : `ID ${domain.id}`;
+        mutationKey.push({ domain: `Chain ${node.chain + 1}, ${short} (${address})`, names: presetNames });
+        detail = `[${mutationKey.length}]`;
+      }
+      const mutationLabel = options.interactive && specificity === undefined && presetNames.length ? ` data-mutation-label="${xml(detail)}"` : '';
       const hinge = type === 'H';
       const tx = hinge ? cx + (fcInward ?? 1) * 8 : cx;
       const anchor = hinge ? fcInward === -1 ? 'end' : 'start' : 'middle';
@@ -357,6 +364,31 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     include({ x, y, width: w, height: h }, 2);
     svg.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${theme.fill}" stroke="${theme.frame}"/>`);
     lines.forEach((line, index) => svg.push(`<text x="${x + 12}" y="${y + 17 + index * 16}" font-size="12" fill="${index ? theme.muted : theme.text}">${xml(line)}</text>`));
+  }
+  if (mutationKey.length) {
+    const width = Math.min(340, Math.max(180, right - left - 24));
+    const x = (left + right - width) / 2, keyTop = bottom;
+    let y = keyTop + 12;
+    svg.push('<g data-pdf-mutation-key="true">');
+    for (const [index, { domain, names }] of mutationKey.entries()) {
+      svg.push(`<text x="${x}" y="${y}" font-size="11" font-weight="700" fill="${theme.text}">${xml(`[${index + 1}] ${domain}`)}</text>`);
+      const lines: string[] = [];
+      let line = '';
+      for (const name of names) {
+        const joined = line ? `${line} / ${name}` : name;
+        // Keep names intact and allow for wide characters in the PDF font.
+        if (line && joined.length * 7 > width) { lines.push(line); line = name; }
+        else line = joined;
+      }
+      lines.push(line);
+      for (const labelLine of lines) {
+        y += 15;
+        svg.push(`<text x="${x}" y="${y}" font-size="11" fill="${theme.text}">${xml(labelLine)}</text>`);
+      }
+      y += 20;
+    }
+    svg.push('</g>');
+    include({ x, y: keyTop, width, height: y - keyTop - 12 }, 6);
   }
   svg.push('</svg>');
   const x = Math.floor(left), y = Math.floor(top);

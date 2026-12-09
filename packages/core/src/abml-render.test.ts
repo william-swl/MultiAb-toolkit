@@ -25,6 +25,40 @@ test('both diagram and export discard annotation presets when ASEQ changes', () 
   expect(svg).not.toContain('Reduces FcγR / C1q effector function');
 });
 
+// docs/feature-map.md#构型导出的备注与突变标签
+test('keys dense CH mutation labels by physical chain and domain in PDFs', () => {
+  const residues = [
+    { domain_position: 1, eu: 354, observed: 'C', reference: 'S', name: 'S354C' },
+    { domain_position: 2, eu: 405, observed: 'L', reference: 'F', name: 'F405L' },
+    { domain_position: 3, eu: 428, observed: 'L', reference: 'M', name: 'M428L' },
+    { domain_position: 4, eu: 434, observed: 'S', reference: 'N', name: 'N434S' },
+    { domain_position: 5, eu: 435, observed: 'R', reference: 'H', name: 'H435R' },
+    { domain_position: 6, eu: 436, observed: 'F', reference: 'Y', name: 'Y436F' },
+  ];
+  const single = 'CH3(1)[NOTE:Fixture note]';
+  const source = `${single}|CH3(2)|CH3(3)\nASEQ(1)=CLLSRF; ASEQ(2)=CLLSRF; ASEQ(3)=CLLSRF;`;
+  const { molecule } = parseAbml(source);
+  const domainAnnotations: readonly DomainAnnotation[] = [1, 2, 3].map(domain_id => ({ domain_id, domain_type: 'CH3', eu: {
+    scheme: 'EU', reference: 'P01857', aseq_sha256: digest('CLLSRF'), reference_sha256: digest('SFMNHY'),
+    residues, substitutions: residues, deletions: [], unnumbered: 0,
+    presets: domain_id === 2 ? ['LS'] : ['LS', 'cFAE-F405L', 'RF', 'KIH-S354C'],
+  } }));
+  const options = { domainAnnotations, comments: false };
+  const image = renderAbmlSvg(molecule, options);
+  const pdf = renderAbmlSvg(molecule, { ...options, pdfMutationKey: true });
+  expect(image).toMatch(/textLength="[^"]+"[^>]*>LS \/ cFAE F405L \/ RF \/ S354C<\/text>/);
+  expect(pdf).not.toContain('textLength=');
+  expect(pdf.match(/data-node="c0d0"[\s\S]*?<\/g>/)?.[0]).toContain('>[1]</text>');
+  expect(pdf.match(/data-node="c1d0"[\s\S]*?<\/g>/)?.[0]).toContain('>LS</text>');
+  expect(pdf.match(/data-node="c2d0"[\s\S]*?<\/g>/)?.[0]).toContain('>[2]</text>');
+  expect(pdf).toContain('[1] Chain 1, CH3 (ID 1)');
+  expect(pdf).toContain('[2] Chain 3, CH3 (ID 3)');
+  expect(pdf.match(/>LS \/ cFAE F405L \/ RF \/ S354C<\/text>/g)).toHaveLength(2);
+  expect(renderAbmlSvg(molecule, { ...options, pdfMutationKey: true, labels: false })).not.toMatch(/\[1\]|cFAE F405L/);
+  const narrow = renderAbmlSvg(parseAbml(`${single}\nASEQ(1)=CLLSRF;`).molecule, { ...options, pdfMutationKey: true });
+  expect(narrow).toMatch(/>LS \/ cFAE F405L \/ RF<\/text>\n<text [^>]*>S354C<\/text>/);
+});
+
 test.each([['NST', 1], ['AST', 0], ['DST', 0], ['NSA', 0], ['NPT', 0], ['NGTP', 1]] as const)(
   'uses the current EU 297 sequon %s for the SVG and its layout footprint', (motif, expected) => {
     const molecule = parseAbml(`CH2(1)-CH3|X\nASEQ(1)=${motif};`).molecule;

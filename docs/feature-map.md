@@ -25,6 +25,12 @@
 - 什么结果算通过：拆分域编号、多值二硫键、注释正文和序列字段在往返期间保留；重新编号同步更新伙伴与序列引用；错误诊断定位到原文，并在后续域恢复解析。`[ADC]` 和 `^` 在严格与兼容模式下均返回退役错误。`C` 绑定 ASEQ 属于错误；拓扑倒置、错配或多配对等返回告警，仍可保存。错配的 VH–VL 不计入有效价态。
 - 证据：命令输出和 `.engine/evidence/test.json`。
 
+## 构型导出的备注与突变标签
+
+- **Export PNG**、**Export SVG** 和 **Copy diagram image** 使用画布已保存的域位置，输出无备注栏的构型图。SVG 的项目元数据保留 AbML 备注、注释和固定位置，重开时可继续编辑。
+- **Export PDF** 和 **Download PDF** 首页的 Format 图沿用已验证的 CH 突变标签。超过域内单行容量的标签显示为 `[1]` 等编号，按物理链和结构域在图下列出完整名称，换行时保留各突变名的完整性。构型打印中的普通备注随 **Comments** 开关，域内标签及对应的编号清单随 **Labels** 开关。
+- [构型渲染单测](../packages/core/src/abml-render.test.ts)核对短标签和编号清单。[Chromium 下载验收](../scripts/verify-chain-downloads.mjs)核对 PNG 与剪贴板图像、SVG 及项目恢复、打印 PDF 和序列 PDF 首页。
+
 ## 批量预览及导出
 
 - 入口：工作台 **Batch**、`packages/core/src/abml-batch.ts`、`bin/multiab.mjs`。Web Worker 导入 CSV、TSV 或 XLSX 并渲染。Web 直接下载矢量 PDF，CLI 用 Chromium 生成报告。
