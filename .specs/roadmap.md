@@ -187,7 +187,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
    - 参考规则：对已收录的 **MGD21**（`PDB 5NST entity 2` 前 250 aa，校验 `MGD21_MODULE_SHA256`），按公开结构标注输出 `'1` / `'2` 拆分 VH 并记录 `split_reference`。
    - 拆分域两段共用一个 `domain_id` 和拼接后的唯一 `ASEQ(id)`，各自用 `[LENGTH:...]` 记录物理段长。
 3. **边界微调（`junction_adjustment`）**：
-   - 链首最多 2 个残基若被高置信可变域的 HMM 包络覆盖，则并入该域。紧邻可变域的 15–30 aa 前导若以 M 起始、前体疏水核心和末端小残基符合保守判据，则保留为带信号肽候选标记的 `X`，并允许共轻链及独立 Fv 配对。
+   - 高置信、非拆分的 VH、VL 和 VHH 可在链首、前导 `X` 或接头后恢复 HMM 包络支持的 1–3 个 N 端残基，受模型起点与上游域终点约束。优先保留精确标准接头及参考支持的 CH1 上铰链、CH3 尾段，记录原始坐标和边界依据。紧邻可变域的 15–30 aa 前导若以 M 起始、前体疏水核心和末端小残基符合保守判据，则保留为带信号肽候选标记的 `X`，并允许共轻链及独立 Fv 配对。[规则和测试](../docs/antibody-engineering-qa.md#可变域-n-端与接头边界)
    - 高置信可变域与恒定域之间若差 1–2 个残基，查看 HMM 包络及已知 FR4 / 恒定域首端参考（如 κ VL–CL、Fab 交界），有支持才调整并保留原始比对坐标；已回收的恒定域残基随修正后的模型起点编号。若观察到已知 Fab 交界 `S` 插入/替换，写入 `junction_observation` 与 `@MultiAb:junction=observed:v1:...`。
 4. **间隙归类（`H`、`L`、`X`）**：
    - **铰链（`H`）**：识别 `CH1`/`CL` 与 `CH2` 之间、`VHH` 之后、`CH1` 后链末端（≥7 aa 前缀）、受体–Fc 中相邻 CH2/CH3 之前、或紧跟 Gly/Ser 接头之后的已知 IgG 铰链（标为 `tentative`）；
@@ -262,6 +262,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 ## 6. 审计回归与导出
 
+- **可变域 N 端边界。** 默认本地模型在七套基准上逐链核对 235 条链。贝林妥欧单抗的精确区间从 5/7 提升到 7/7，Nebratamig 融合重链从 10/17 提升到 14/17。全部链的域顺序与配对结果一致。[基准记录](../docs/stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
 - **语法和图形。** 拆分域按实际位置绑定残基证据。二硫键偏移采用每段的法向量，相邻线段在拐点斜接。SVG 最终视口纳入曲线、多键路径和标签。共轻链价态按互配 VH/VL 的特异性交集统计。[AbML 语法](../docs/abml-grammar.md) · [几何和模板测试](../packages/core/src/abml-render.test.ts)
 - **工程审查。** 审查使用已绑定的编号、链结构和证据依赖，提示 Fc 效应、Protein A、FcRn 及铰链和 CrossMab 设计风险。[规则和测试索引](../docs/antibody-engineering-qa.md)
 - **批量和导出。** 批量表支持在含 AbML 和序列列的表中切换映射，编辑行后更新诊断并清除过期的导入说明。逐链 PDF 和批量 PDF 共用 Unicode 字体，逐链 Unique 视图汇总物理链警告。Chromium CLI 为内容加载、渲染评估和打印各提供 120 秒预算。[批量数据测试](../apps/web/src/batch-worker.test.ts) · [逐链 PDF 验收](../scripts/verify-chain-downloads.mjs)

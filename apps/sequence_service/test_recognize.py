@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import csv
 import io
+import json
+import os
 import random
 import shutil
 import subprocess
@@ -13,6 +16,7 @@ from unittest.mock import patch
 
 from .benchmark import read_truth, scan_in_batches, score, score_annotations
 from .disulfides import resolve_disulfides
+from .domain_annotations import aseq_sha256
 from .eu_numbering import CL_REFERENCES, eu_positions
 from .recognize import (
     Chain,
@@ -1214,17 +1218,21 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertTrue(result['abml'].replace('\n', '').count('ASEQ') == len(expected))
 
     def test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start(self):
-        chains = read_chains('>tandem\nACDEFGHIEPKSCDGGGSVWKLSSNPQR', 'fasta')
-        upstream = [Hit('VH', 0, 4, 50, 1e-20, 'vh', 0.95),
-                    Hit('CH1', 4, 8, 50, 1e-20, 'P01857_CH1', 0.95),
-                    Hit('VL', 18, 22, 50, 1e-20, 'vl', 0.95, (18, 23))]
-        for model_start, expected, start in ((0, 'L', 23), (1, 'X', 24)):
-            with self.subTest(model_start=model_start):
-                constant = Hit('CH1', 24, 28, 50, 1e-20, 'P01857_CH1', 0.95, (24, 28), (model_start, 10))
-                result, = annotate(chains, [[*upstream, constant]])
-                domains = result['chains'][0]['domains']
-                self.assertEqual([d['type'] for d in domains], ['VH', 'CH1', 'H', 'L', 'VL', expected, 'CH1'])
-                self.assertEqual((domains[-2]['start'], domains[-2]['end']), (start, 24))
+        upstream = [Hit('VH', 0, 4, 50, 1e-20, 'vh', 0.95), Hit('CH1', 4, 8, 50, 1e-20, 'P01857_CH1', 0.95)]
+        for clipped in (0, 1):
+            prefix = 'A' * clipped
+            chains = read_chains(f'>tandem\nACDEFGHIEPKSCDGGGS{prefix}VWKLSSNPQR', 'fasta')
+            light = Hit('VL', 18 + clipped, 22 + clipped, 50, 1e-20, 'vl', 0.95, (18, 23 + clipped), (clipped, 100))
+            for model_start, expected, start in ((0, 'L', 23), (1, 'X', 24)):
+                with self.subTest(model_start=model_start, clipped=clipped):
+                    seam = 24 + clipped
+                    constant = Hit('CH1', seam, seam + 4, 50, 1e-20, 'P01857_CH1', 0.95,
+                                   (seam, seam + 4), (model_start, 10))
+                    result, = annotate(chains, [[*upstream, light, constant]])
+                    domains = result['chains'][0]['domains']
+                    self.assertEqual([d['type'] for d in domains], ['VH', 'CH1', 'H', 'L', 'VL', expected, 'CH1'])
+                    self.assertEqual(domains[-3]['start'], 19)
+                    self.assertEqual((domains[-2]['start'], domains[-2]['end']), (start + clipped, seam))
 
     def test_tandem_vhh_requires_matching_boundaries_and_supported_linkers(self):
         first = Hit('VHH', 0, 4, 50, 1e-20, 'vhh', 0.95)
@@ -1255,16 +1263,173 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(chains, [hits])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['CH1', expected, 'CH2'])
 
-    def test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain(self):
-        for start, envelope, joins in ((1, (0, 5), True), (2, (0, 6), True), (1, (1, 5), False), (3, (0, 7), False)):
-            with self.subTest(start=start, envelope=envelope):
+    # Boundary rules and fixture expectations: docs/antibody-engineering-qa.md, 可变域 N 端与接头边界.
+    def test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain(self) -> None:
+        for start, envelope, model_span, evalue, coverage, joins in (
+            (1, (0, 5), (1, 127), 1e-20, 0.95, True),
+            (2, (0, 6), (2, 127), 1e-20, 0.95, True),
+            (3, (0, 7), (3, 127), 1e-20, 0.95, True),
+            (4, (0, 8), (4, 127), 1e-20, 0.95, False),
+            (1, (1, 5), (1, 127), 1e-20, 0.95, False),
+            (1, None, (1, 127), 1e-20, 0.95, False),
+            (1, (0, 5), None, 1e-20, 0.95, False),
+            (2, (0, 6), (1, 127), 1e-20, 0.95, False),
+            (1, (0, 5), (1, 127), 1e-7, 0.95, False),
+            (1, (0, 5), (1, 127), 1e-20, 0.79, False),
+        ):
+            with self.subTest(start=start, envelope=envelope, model_span=model_span, evalue=evalue, coverage=coverage):
                 chain = read_chains('>light\nAACDEFGHI', 'fasta')
-                hit = Hit('VL', start, start + 4, 50, 1e-20, 'variable', 0.95, envelope)
+                hit = Hit('VL', start, start + 4, 50, evalue, 'variable', coverage, envelope, model_span)
                 result, = annotate(chain, [[hit]])
                 first = result['chains'][0]['domains'][0]
                 self.assertEqual((first['type'], first['start']) == ('VL', 1), joins)
                 if not joins:
                     self.assertEqual(first['type'], 'X')
+
+    def test_variable_nterm_restores_linkers_or_respects_a_preceding_gap(self) -> None:
+        g4s = 'GGGGS'
+        for left, profile, spacer, variable, kind, clipped, lookback, expected_spacer in (
+            ('VH', 'human_H', g4s * 3, 'AIQLTQ', 'VL', 1, 1, ('L',)),
+            ('VH', 'human_H', 'GSTSGSGKPGSGEGSTKG', 'AIQLTQ', 'VL', 1, 1, ('L',)),
+            ('VH', 'human_H', g4s * 3, 'LPVLTQ', 'VL', 2, 2, ('L',)),
+            ('VH', 'human_H', 'EAAAK' * 3, 'AYDMTQ', 'VL', 3, 3, ('L',)),
+            ('VH', 'human_H', 'GSSGSSGSGSGGQ', 'SYELTQ', 'VL', 2, 2, ('L',)),
+            ('VH', 'human_H', 'GSSGSSGSGSGGQ', 'AIQLTQ', 'VL', 1, 1, ('L',)),
+            ('VH', 'human_H', g4s, 'DIKLQQ', 'VH', 1, 1, ('L',)),
+            ('VL', 'human_K', g4s * 2, 'QSVEESGGG', 'VH', 3, 3, ('L',)),
+            ('VH', 'human_H', 'GGGPGSSG', 'QVQLVES', 'VHH', 1, 1, ('L',)),
+            ('CH1', 'P01857_CH1', 'EPKSCD' + g4s * 2, 'AIQLTQ', 'VL', 1, 1, ('H', 'L')),
+            (None, '', 'METDTLLLWVLLLWVPGSTG', 'AIQLTQ', 'VL', 1, 1, ('X',)),
+            ('VH', 'human_H', '', 'DIKLQQ', 'VH', 1, 2, ()),
+        ):
+            with self.subTest(spacer=spacer, variable=variable, left=left):
+                prefix = 'ACDE' if left else ''
+                start = len(prefix + spacer) + clipped
+                sequence = prefix + spacer + variable
+                hit = Hit(kind, start, len(sequence), 100, 1e-30, 'variable', 1,
+                          (start - lookback, len(sequence)), (clipped, 128))
+                hits = [Hit(left, 0, len(prefix), 100, 1e-30, profile, 1), hit] if left else [hit]
+                molecule, = annotate([Chain('m', 'A', sequence)], [hits])
+                domains = molecule['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in domains], [*([left] if left else []), *expected_spacer, kind])
+                self.assertEqual(domains[-1]['start'], len(prefix + spacer) + 1)
+                self.assertEqual(domains[-1]['junction_adjustment']['alignment_start'], start + 1)
+                self.assertIn(f"ASEQ({domains[-1]['id']})={variable};", molecule['abml'])
+                exact = left and spacer and spacer not in {'GSSGSSGSGSGGQ', 'GGGPGSSG'}
+                evidence = 'exact linker boundary' if exact else 'HMM envelope'
+                self.assertTrue(any(evidence in note for note in molecule['pending']))
+
+    def test_variable_nterm_preserves_the_longest_exact_linker_in_the_envelope(self) -> None:
+        for spacer in ('GGGGS', 'GGGGS' * 3, 'GSTSGSGKPGSGEGSTKG', 'ASTKGP', 'EAAAK' * 3, 'EPKSCD' + 'GGGGS' * 2):
+            for variable, clipped in (('IQLTQ', 0), ('QVLTQ', 1)):
+                with self.subTest(spacer=spacer, variable=variable):
+                    sequence = 'ACDE' + spacer + variable
+                    cut = 4 + len(spacer)
+                    left, profile = ('CH1', 'P01857_CH1') if spacer.startswith('EPKSCD') else ('VH', 'human_H')
+                    anchor = Hit(left, 0, 4, 100, 1e-30, profile, 1)
+                    hit = Hit('VL', cut + clipped, len(sequence), 100, 1e-30, 'human_K', 1,
+                              (cut - 1, len(sequence)), (clipped + 1, 127))
+                    molecule, = annotate([Chain('m', 'A', sequence)], [[anchor, hit]])
+                    *_, linker, light = molecule['chains'][0]['domains']
+                    self.assertEqual((linker['type'], linker['end'], light['start']), ('L', cut, cut + 1))
+                    self.assertEqual('junction_adjustment' in light, bool(clipped))
+
+    def test_variable_nterm_protects_the_reference_supported_ch3_tail(self) -> None:
+        profile = 'P01857_CH3'
+        ch3 = ('QPREPQVYTLPPSRDELTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQ'
+               'GNVFSCSVMHEALHNHYTQKSLSLSP')
+        anchor = Hit('CH3', 0, len(ch3), 100, 1e-30, profile, 1, model_span=(0, len(ch3)))
+        for tail, spacer, variable, clipped, lookback in (
+            ('GK', '', 'IQLTQ', 0, 2),
+            ('GK', 'ASTKGP', 'AIQLTQ', 1, 1),
+            ('', 'GGGGS' * 3, 'AIQLTQ', 1, 1),
+        ):
+            with self.subTest(tail=tail, spacer=spacer):
+                tail_end = len(ch3 + tail)
+                cut = tail_end + len(spacer)
+                sequence = ch3 + tail + spacer + variable
+                start = cut + clipped
+                light = Hit('VL', start, len(sequence), 100, 1e-30, 'human_K', 1,
+                            (start - lookback, len(sequence)), (lookback, 127))
+                molecule, = annotate([Chain('m', 'A', sequence)], [[anchor, light]], {profile: ch3})
+                domains = molecule['chains'][0]['domains']
+                expected = [('CH3', 1, tail_end)]
+                if spacer:
+                    expected.append(('L', tail_end + 1, cut))
+                expected.append(('VL', cut + 1, len(sequence)))
+                self.assertEqual([(d['type'], d['start'], d['end']) for d in domains], expected)
+                eu = next(r['eu'] for r in molecule['domain_annotations'] if r['domain_id'] == domains[0]['id'])
+                self.assertEqual([d['name'] for d in eu['deletions']], [] if tail else ['G446del', 'K447del'])
+
+    def test_variable_nterm_and_observed_fab_seam_report_both_sources(self) -> None:
+        prefix = 'ACDEGGGGS'
+        variable = 'DIKLQQWGQGTLVTVSS'
+        cut = len(prefix + variable)
+        sequence = prefix + variable + 'SASTKGPSVFPLA'
+        hits = [
+            Hit('VL', 0, 4, 50, 1e-20, 'human_K', 1),
+            Hit('VH', len(prefix) + 1, cut + 1, 50, 1e-20, 'human_H', 1, (len(prefix), cut + 1), (1, 128)),
+            Hit('CH1', cut + 1, len(sequence), 50, 1e-20, 'P01857_CH1', 1, model_span=(0, 98)),
+        ]
+        molecule, = annotate([Chain('m', 'A', sequence)], [hits])
+        _, linker, vh, ch1 = molecule['chains'][0]['domains']
+        self.assertEqual((linker['end'], vh['start'], vh['end'], ch1['start']), (len(prefix), len(prefix) + 1, cut, cut + 1))
+        self.assertEqual(ch1['junction_observation']['operation'], 'insert')
+        self.assertIn('A: tentative VH junction boundary from exact linker boundary and matched Fab variable and constant reference flanks.',
+                      molecule['pending'])
+
+    @unittest.skipUnless(os.environ.get('MULTIAB_NUMBERING_TEST_MODELS'), 'requires the default local HMM library')
+    def test_variable_nterm_with_default_hmmer_and_anarci(self) -> None:
+        models = Path(os.environ['MULTIAB_NUMBERING_TEST_MODELS'])
+        scanner = ProfileScanner(models / 'reference.hmm', json.loads((models / 'profiles.json').read_text()),
+                                 eu_reference_path=models / 'eu-references.json')
+        acceptance = Path(__file__).parent / 'acceptance'
+        public = {}
+        for dataset in ('patent-truth', 'patent-holdout-truth', 'independent-full-chain-v2', 'independent-full-chain-v3'):
+            with (acceptance / f'{dataset}.csv').open(encoding='utf-8-sig', newline='') as source:
+                public.update({(row['ID'], row['Chain']): row['Sequence'] for row in csv.DictReader(source)})
+        light = public['amivantamab', 'EGFR-LC'][:107]
+        eptinezumab = public['eptinezumab', 'LC'][:112]
+        heavy = public['trastuzumab', 'HC'][:120]
+        ch1 = scanner.eu_references['P01857_CH1']
+        ch3 = scanner.eu_references['P01857_CH3']
+        g4s = 'GGGGS'
+        examples = (
+            ('g4s', heavy, g4s * 3, light, ('VH', 'L', 'VL')),
+            ('whitlow', heavy, 'GSTSGSGKPGSGEGSTKG', light, ('VH', 'L', 'VL')),
+            ('eaaak', heavy, 'EAAAK' * 3, light, ('VH', 'L', 'VL')),
+            ('clipped-ch3', ch3, g4s * 3, light, ('CH3', 'L', 'VL')),
+            ('ch1-hinge', ch1, 'EPKSCD' + g4s * 2, light, ('CH1', 'H', 'L', 'VL')),
+            ('leader', '', 'METDTLLLWVLLLWVPGSTG', light, ('X', 'VL')),
+            ('custom-ai', heavy, 'GSSGSSGSGSGGQ', light, ('VH', 'L', 'VL')),
+            ('custom-sy', heavy, 'GSSGSSGSGSGGQ', 'SYE' + light[3:], ('VH', 'L', 'VL')),
+            ('imgt-1-iqltq', heavy, g4s * 3, light[1:], ('VH', 'L', 'VL')),
+            ('imgt-1-qvltq', heavy, g4s * 3, eptinezumab, ('VH', 'L', 'VL')),
+            ('blinatumomab', public['blinatumomab', 'tandem-scFv'][:250], g4s,
+             public['blinatumomab', 'tandem-scFv'][255:374], ('VL', 'L', 'VH', 'L', 'VH')),
+            ('nebratamig', public['nebratamig', 'fusion-HC'][:246], g4s * 2,
+             public['nebratamig', 'fusion-HC'][256:371], ('VL', 'L', 'VH', 'L', 'VH')),
+        )
+        queries = [Chain(name, 'A', left + spacer + right) for name, left, spacer, right, _ in examples]
+        molecules = annotate_chains(queries, scanner)
+        for (name, left, spacer, right, order), query, molecule in zip(examples, queries, molecules, strict=True):
+            with self.subTest(name=name):
+                domains = molecule['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in domains], list(order))
+                self.assertEqual(domains[-1]['start'], len(left + spacer) + 1)
+                if name == 'clipped-ch3':
+                    self.assertEqual(domains[0]['end'], len(ch3))
+                    ch3_eu = next(r['eu'] for r in molecule['domain_annotations'] if r['domain_id'] == domains[0]['id'])
+                    self.assertEqual([d['name'] for d in ch3_eu['deletions']], ['G446del', 'K447del'])
+                records = dict(line.removesuffix(';').split('=') for line in molecule['abml'].splitlines()[1:])
+                self.assertEqual(''.join(records[f"ASEQ({d['id']})"] for d in domains), query.sequence)
+                self.assertEqual(records[f"ASEQ({domains[-1]['id']})"], right)
+                evidence = next(r for r in molecule['domain_annotations'] if r['domain_id'] == domains[-1]['id'])
+                self.assertEqual([m['scheme'] for m in evidence['variable_numbering']], ['Kabat', 'IMGT'])
+                for mapping in evidence['variable_numbering']:
+                    self.assertEqual(mapping['aseq_sha256'], aseq_sha256(right))
+                    for residue in mapping['residues']:
+                        self.assertEqual(residue['observed'], right[residue['domain_position'] - 1])
 
     def test_ch3_terminal_extension_requires_a_supported_anchored_tail(self):
         for aligned, tail, kind, evalue, expected in (

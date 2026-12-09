@@ -285,3 +285,19 @@ a6cb55e9edd551f8b0d386c75f91a6c3f408018b6da54ef1554c49d8f3818014
 53437ec7816747ac8caf9cec399cbc66c17c7211f7d13153d17016dc4b3f802d
 8dff8402e38f4e669b1dda55216c79b899d0b0c118f088c6a51d85e856e4f41b
 ```
+
+## 可变域 N 端与标准接头边界回归
+
+在基线 `3582d8a` 与修复后版本上，用同一套 `reference/sequence-models/` 默认模型和冻结真值复跑。沿用当前域词表，v2 排除 Tebentafusp、v3 排除 Brenetafusp，各移除两条 TCR 链及对应的分子标注。使用 `python -m apps.sequence_service.benchmark <truth.csv> --annotations <annotations.json> --details --diagnostics`，将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 与 `MULTIAB_EU_REFERENCE` 分别指向本地 `reference.hmm`、`profiles.json` 与 `eu-references.json`。专利初始样本省略 `--annotations`。快照记录实际输入摘要、坐标和配对计分。[回归快照](../apps/sequence_service/acceptance/variable-nterm-linker-boundary-regression.json)
+
+| 输入 | 域顺序精确，链 | 域顺序精确，分子 | 精确区间，修复前 → 修复后 |
+| --- | ---: | ---: | ---: |
+| 专利初始样本 | 7/7 | 3/3 | 无区间标注 |
+| 专利留出样本 | 8/9 | 3/4 | 5/7 → 7/7 |
+| 全链 v1 | 6/8 | 2/3 | 11/11 → 11/11 |
+| 全链 v2 | 63/72 | 27/32 | 100/149 → 100/149 |
+| 全链 v3 | 68/77 | 28/36 | 98/159 → 102/159 |
+| 全链 v4 | 59/61 | 30/32 | 18/18 → 18/18 |
+| 5NST 拆分域样本 | 1/1 | 1/1 | 3/3 → 3/3 |
+
+按一基闭区间比较全部 235 条链。贝林妥欧单抗的 VH 起点从第 257 位移至第 256 位，恢复首位 D 并保留完整单重复 G4S 接头。Nebratamig 融合重链的两处 VH 起点从 134、260 移至 132、257，分别恢复 RS 与 QSV。该链精确区间从 10/17 升至 14/17，起点和终点的绝对误差总和各从 7 降至 2 个残基。其余 233 条链的最终区间相同。全部链的域顺序、HMM 命中、配对结果和拆分域计分一致。修复针对这批已见样本，属于回归验证。[边界规则与测试](antibody-engineering-qa.md#可变域-n-端与接头边界)

@@ -82,6 +82,14 @@ CrossMab Fab（Fc 长链为 `VL–CL–H–CH2–CH3`，短链为 `VH–CH1`）�
 
 T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经证实的家族、`NPT`、掩码、跨链伪基序、`NGTP` 和内置末端候选。M5 验收还核对 Cλ 的 Kabat 标签、IgG1/IgG4 两方向模板边界只保留一个 G341、IgG4 模板提示及 IHH-AAA/VHH 的 Protein A 提示。M1/M3 的 Cλ Cys214、REM Fab/铰链键、非末端 K447del、IgG2 ΔG236 和 ds-scFv 分别在服务端定位、核心装配或往返用例中核对。逐链导出核对 FASTA、域后突变与两套配色。Batch PDF 核对工程提示和 Fab 键线的矢量坐标。[核心回归](../packages/core/src/engineering-review.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
 
+## 可变域 N 端与接头边界
+
+整链识别对高置信度（E-value ≤ 10⁻⁸ 且模型覆盖率 ≥ 0.8）的非拆分 VH、VL 和 VHH 检查原始 HMM 比对起点。坐标按零基计算，最早候选起点为 `max(上游命中终点, HMM 包络起点)`，链首以 0 为上游终点。候选区须有 1–3 个残基，且长度不得超过零基 HMM 模型起点，即比对跳过的模型位点数。缺少包络或模型区间、低置信度及超出长度的命中均保留原始起点。对应测试为 `test_envelope_supported_n_terminal_residue_joins_the_first_variable_domain` 和 `test_variable_nterm_restores_linkers_or_respects_a_preceding_gap`。[边界测试](../apps/sequence_service/test_recognize.py)
+
+已有完整匹配的标准接头保留原切点。否则从原比对起点向 N 端逐位检查，使用保留最长标准接头的切点。标准接头包括仓库定义的 G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、Bird 和 DVD 接头。检查也覆盖参考支持的 CH3 尾段之后及 CH1 上铰链之后。前一域后无匹配接头时，按包络恢复自定义接头或未知前导区之后的可变域残基，并保留参考支持的 CH3 尾段。比如标准接头之后的 `IQLTQ` 或 `QVLTQ` 缺少 IMGT 首位残基，接头末端的 S 仍归接头。对应测试为 `test_variable_nterm_preserves_the_longest_exact_linker_in_the_envelope` 和 `test_variable_nterm_protects_the_reference_supported_ch3_tail`。[接头和 CH3 测试](../apps/sequence_service/test_recognize.py)
+
+`junction_adjustment` 保留原始一基比对坐标，`pending` 说明依据是 HMM 包络还是精确接头边界。恢复的残基写入可变域的 `ASEQ`，ANARCI 对最终序列编号。包络与接头匹配给出暂定边界，信号肽切割位置仍需独立证据。真实模型的 `test_variable_nterm_with_default_hmmer_and_anarci` 核对逐段拼回输入、两套编号与 ASEQ 的绑定以及 CH3 双删除。短 Fab 接头和同一可变域两端均调整时的证据，分别由 `test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start` 和 `test_variable_nterm_and_observed_fab_seam_report_both_sources` 覆盖。[端到端测试](../apps/sequence_service/test_recognize.py) · [七套基准](stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
+
 ## VHH 真实样本验收
 
 设置 `MULTIAB_NUMBERING_TEST_MODELS` 指向含 `reference.hmm`、`profiles.json` 和 `eu-references.json` 的默认模型目录，再运行 `sh scripts/test-sequence-service.sh`。这组验收经 `POST /v1/annotate` 提交仓库冻结的公开序列，使用真实 HMMER 和 ANARCI，不替换扫描或编号结果。断言域边界、AbML 逐段拼回原序列，以及 Kabat/IMGT 编号绑定到对应 ASEQ。

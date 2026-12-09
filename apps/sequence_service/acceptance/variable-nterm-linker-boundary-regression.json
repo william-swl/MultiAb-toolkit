@@ -1,0 +1,518 @@
+{
+  "baseline_commit": "3582d8a",
+  "model_directory": "reference/sequence-models",
+  "domain_coordinates": "one-based inclusive",
+  "hit_coordinates": "zero-based half-open",
+  "datasets": {
+    "patent-truth": {
+      "excluded_tcr_molecules": [],
+      "provenance": {
+        "truth_sha256": "7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65"
+      },
+      "chains_compared": 7,
+      "chains_with_changed_domains": 0,
+      "exact_domain_order_chains": 7,
+      "molecules": 3,
+      "exact_domain_order_molecules": 3,
+      "annotation_scores": {}
+    },
+    "patent-holdout": {
+      "excluded_tcr_molecules": [],
+      "provenance": {
+        "truth_sha256": "48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65",
+        "annotation_truth_sha256": "dc3c35df126d8d0d6717c0e2981f7347be02df722ab738433481394ec592873c"
+      },
+      "chains_compared": 9,
+      "chains_with_changed_domains": 1,
+      "exact_domain_order_chains": 8,
+      "molecules": 4,
+      "exact_domain_order_molecules": 3,
+      "annotation_scores": {
+        "fab_pairs": {
+          "molecules": 1,
+          "expected": 2,
+          "candidates": 2,
+          "matched": 2
+        }
+      },
+      "boundaries_before": {
+        "scored": 7,
+        "skipped_domain_order": 0,
+        "exact": 5,
+        "mean_absolute_start_error": 0.14285714285714285,
+        "mean_absolute_end_error": 0.14285714285714285
+      },
+      "boundaries_after": {
+        "scored": 7,
+        "skipped_domain_order": 0,
+        "exact": 7,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      }
+    },
+    "independent-full-chain-v1": {
+      "excluded_tcr_molecules": [],
+      "provenance": {
+        "truth_sha256": "ccaf652f3f3b983ac690e3850b6aa46ed0be354837471d6eca004ebfbc13adef",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65",
+        "annotation_truth_sha256": "98c937c4d700392b2bb3c3bb7fdc3974b90c943cc1e6240b1390b3fdefd4b42c"
+      },
+      "chains_compared": 8,
+      "chains_with_changed_domains": 0,
+      "exact_domain_order_chains": 6,
+      "molecules": 3,
+      "exact_domain_order_molecules": 2,
+      "annotation_scores": {
+        "split_groups": {
+          "molecules": 1,
+          "expected": 0,
+          "candidates": 0,
+          "matched": 0
+        },
+        "fc_pairs": {
+          "molecules": 2,
+          "expected": 2,
+          "candidates": 1,
+          "matched": 1
+        },
+        "common_light_pairs": {
+          "molecules": 2,
+          "expected": 2,
+          "candidates": 0,
+          "matched": 0
+        },
+        "fab_pairs": {
+          "molecules": 1,
+          "expected": 2,
+          "candidates": 0,
+          "matched": 0
+        }
+      },
+      "boundaries_before": {
+        "scored": 11,
+        "skipped_domain_order": 6,
+        "exact": 11,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      },
+      "boundaries_after": {
+        "scored": 11,
+        "skipped_domain_order": 6,
+        "exact": 11,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      }
+    },
+    "independent-full-chain-v2": {
+      "excluded_tcr_molecules": [
+        "Tebentafusp"
+      ],
+      "provenance": {
+        "truth_sha256": "20c4bb06d8fec5ae9ff8ce2456dc5337203feecc9e0cb77986c147648a5f5140",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65",
+        "annotation_truth_sha256": "551d9aa7355b8636dceb1b1b55e24d3568170a9ce2e7abf362952eddeb80bbe4"
+      },
+      "chains_compared": 72,
+      "chains_with_changed_domains": 0,
+      "exact_domain_order_chains": 63,
+      "molecules": 32,
+      "exact_domain_order_molecules": 27,
+      "annotation_scores": {
+        "fab_pairs": {
+          "molecules": 27,
+          "expected": 33,
+          "candidates": 23,
+          "matched": 23
+        },
+        "fc_pairs": {
+          "molecules": 7,
+          "expected": 7,
+          "candidates": 4,
+          "matched": 4
+        },
+        "common_light_pairs": {
+          "molecules": 7,
+          "expected": 2,
+          "candidates": 0,
+          "matched": 0
+        },
+        "eu_positions": {
+          "molecules": 11,
+          "expected": 30,
+          "candidates": 28,
+          "matched": 28
+        },
+        "eu_changes": {
+          "molecules": 11,
+          "expected": 30,
+          "candidates": 64,
+          "matched": 23
+        },
+        "split_groups": {
+          "molecules": 6,
+          "expected": 0,
+          "candidates": 0,
+          "matched": 0
+        }
+      },
+      "boundaries_before": {
+        "scored": 149,
+        "skipped_domain_order": 34,
+        "exact": 100,
+        "mean_absolute_start_error": 0.2080536912751678,
+        "mean_absolute_end_error": 0.22818791946308725
+      },
+      "boundaries_after": {
+        "scored": 149,
+        "skipped_domain_order": 34,
+        "exact": 100,
+        "mean_absolute_start_error": 0.2080536912751678,
+        "mean_absolute_end_error": 0.22818791946308725
+      }
+    },
+    "independent-full-chain-v3": {
+      "excluded_tcr_molecules": [
+        "Brenetafusp"
+      ],
+      "provenance": {
+        "truth_sha256": "9a9e10351117b3993ed2b3b35f76fb98505709c56bca774681e286edc619e41c",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65",
+        "annotation_truth_sha256": "4b56d0ac6c9d864d6b750c70b188a692e215379bd06d7b0166a255aa4f4847aa"
+      },
+      "chains_compared": 77,
+      "chains_with_changed_domains": 1,
+      "exact_domain_order_chains": 68,
+      "molecules": 36,
+      "exact_domain_order_molecules": 28,
+      "annotation_scores": {
+        "fab_pairs": {
+          "molecules": 35,
+          "expected": 40,
+          "candidates": 32,
+          "matched": 32
+        },
+        "fc_pairs": {
+          "molecules": 36,
+          "expected": 4,
+          "candidates": 2,
+          "matched": 2
+        },
+        "common_light_pairs": {
+          "molecules": 36,
+          "expected": 2,
+          "candidates": 2,
+          "matched": 2
+        },
+        "split_groups": {
+          "molecules": 36,
+          "expected": 0,
+          "candidates": 0,
+          "matched": 0
+        },
+        "eu_positions": {
+          "molecules": 1,
+          "expected": 2,
+          "candidates": 2,
+          "matched": 2
+        },
+        "eu_changes": {
+          "molecules": 1,
+          "expected": 2,
+          "candidates": 3,
+          "matched": 2
+        }
+      },
+      "boundaries_before": {
+        "scored": 159,
+        "skipped_domain_order": 18,
+        "exact": 98,
+        "mean_absolute_start_error": 0.27044025157232704,
+        "mean_absolute_end_error": 0.27044025157232704
+      },
+      "boundaries_after": {
+        "scored": 159,
+        "skipped_domain_order": 18,
+        "exact": 102,
+        "mean_absolute_start_error": 0.2389937106918239,
+        "mean_absolute_end_error": 0.2389937106918239
+      }
+    },
+    "independent-full-chain-v4": {
+      "excluded_tcr_molecules": [],
+      "provenance": {
+        "truth_sha256": "53437ec7816747ac8caf9cec399cbc66c17c7211f7d13153d17016dc4b3f802d",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65",
+        "annotation_truth_sha256": "65f3d70fd32be1788762944dcb1fb9811c8ffa668dffb0ec0b39ec196f756039"
+      },
+      "chains_compared": 61,
+      "chains_with_changed_domains": 0,
+      "exact_domain_order_chains": 59,
+      "molecules": 32,
+      "exact_domain_order_molecules": 30,
+      "annotation_scores": {
+        "fab_pairs": {
+          "molecules": 32,
+          "expected": 29,
+          "candidates": 29,
+          "matched": 29
+        },
+        "fc_pairs": {
+          "molecules": 32,
+          "expected": 0,
+          "candidates": 0,
+          "matched": 0
+        },
+        "common_light_pairs": {
+          "molecules": 32,
+          "expected": 0,
+          "candidates": 0,
+          "matched": 0
+        },
+        "split_groups": {
+          "molecules": 32,
+          "expected": 0,
+          "candidates": 0,
+          "matched": 0
+        }
+      },
+      "boundaries_before": {
+        "scored": 18,
+        "skipped_domain_order": 1,
+        "exact": 18,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      },
+      "boundaries_after": {
+        "scored": 18,
+        "skipped_domain_order": 1,
+        "exact": 18,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      }
+    },
+    "split-structure": {
+      "excluded_tcr_molecules": [],
+      "provenance": {
+        "truth_sha256": "8dff8402e38f4e669b1dda55216c79b899d0b0c118f088c6a51d85e856e4f41b",
+        "hmm_sha256": "8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830",
+        "profile_map_sha256": "a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672",
+        "eu_reference_sha256": "012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65",
+        "annotation_truth_sha256": "c6e169fc351f7169c6ac0712841d7d9a0073df02b28ec420a8d79456246f6f10"
+      },
+      "chains_compared": 1,
+      "chains_with_changed_domains": 0,
+      "exact_domain_order_chains": 1,
+      "molecules": 1,
+      "exact_domain_order_molecules": 1,
+      "annotation_scores": {
+        "split_groups": {
+          "molecules": 1,
+          "expected": 1,
+          "candidates": 1,
+          "matched": 1
+        }
+      },
+      "boundaries_before": {
+        "scored": 3,
+        "skipped_domain_order": 0,
+        "exact": 3,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      },
+      "boundaries_after": {
+        "scored": 3,
+        "skipped_domain_order": 0,
+        "exact": 3,
+        "mean_absolute_start_error": 0.0,
+        "mean_absolute_end_error": 0.0
+      }
+    }
+  },
+  "changed_chains": [
+    {
+      "dataset": "patent-holdout",
+      "id": "blinatumomab",
+      "chain": "tandem-scFv",
+      "annotated_intervals": 7,
+      "before": {
+        "exact": 5,
+        "absolute_start_error": 1,
+        "absolute_end_error": 1
+      },
+      "after": {
+        "exact": 7,
+        "absolute_start_error": 0,
+        "absolute_end_error": 0
+      },
+      "changes": [
+        {
+          "domain": "L",
+          "truth": [
+            251,
+            255
+          ],
+          "before": [
+            251,
+            256
+          ],
+          "after": [
+            251,
+            255
+          ]
+        },
+        {
+          "domain": "VH",
+          "truth": [
+            256,
+            374
+          ],
+          "before": [
+            257,
+            374
+          ],
+          "after": [
+            256,
+            374
+          ],
+          "junction_adjustment": {
+            "alignment_start": 257,
+            "alignment_end": 374,
+            "confidence": "tentative"
+          },
+          "envelope": [
+            255,
+            374
+          ],
+          "model_span": [
+            1,
+            128
+          ]
+        }
+      ],
+      "added_pending_messages": [
+        "tandem-scFv: tentative VH junction boundary from exact linker boundary."
+      ]
+    },
+    {
+      "dataset": "independent-full-chain-v3",
+      "id": "nebratamig",
+      "chain": "fusion-HC",
+      "annotated_intervals": 17,
+      "before": {
+        "exact": 10,
+        "absolute_start_error": 7,
+        "absolute_end_error": 7
+      },
+      "after": {
+        "exact": 14,
+        "absolute_start_error": 2,
+        "absolute_end_error": 2
+      },
+      "changes": [
+        {
+          "domain": "L",
+          "truth": [
+            112,
+            131
+          ],
+          "before": [
+            112,
+            133
+          ],
+          "after": [
+            112,
+            131
+          ]
+        },
+        {
+          "domain": "VH",
+          "truth": [
+            132,
+            246
+          ],
+          "before": [
+            134,
+            246
+          ],
+          "after": [
+            132,
+            246
+          ],
+          "junction_adjustment": {
+            "alignment_start": 134,
+            "alignment_end": 246,
+            "confidence": "tentative"
+          },
+          "envelope": [
+            131,
+            246
+          ],
+          "model_span": [
+            3,
+            128
+          ]
+        },
+        {
+          "domain": "L",
+          "truth": [
+            247,
+            256
+          ],
+          "before": [
+            247,
+            259
+          ],
+          "after": [
+            247,
+            256
+          ]
+        },
+        {
+          "domain": "VH",
+          "truth": [
+            257,
+            371
+          ],
+          "before": [
+            260,
+            371
+          ],
+          "after": [
+            257,
+            371
+          ],
+          "junction_adjustment": {
+            "alignment_start": 260,
+            "alignment_end": 371,
+            "confidence": "tentative"
+          },
+          "envelope": [
+            256,
+            371
+          ],
+          "model_span": [
+            4,
+            128
+          ]
+        }
+      ],
+      "added_pending_messages": [
+        "fusion-HC: tentative VH junction boundary from exact linker boundary."
+      ]
+    }
+  ]
+}

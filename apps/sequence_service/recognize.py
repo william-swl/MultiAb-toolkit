@@ -66,6 +66,7 @@ IGG3_HINGE = re.compile(r'ELKTPLGDTTHTCPRCP(?:EPKSCDTPPPCPRCP){1,3}A')
 IGG2_HINGE = re.compile(r'ERK[CSA]{2}VECPPCP')
 HYDROPHOBIC = frozenset('AILMFWVY')
 REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}|(?:EAAAK)+')
+SINGLE_GS_LINKER = re.compile(r'G{3,5}S')
 SCFV_LINKERS = frozenset(('GSTSGSGKPGSGEGSTKG', 'GGGGSGGGGSGGGGS'))  # Whitlow 218 and Bird
 DVD_LINKERS = frozenset(('ASTKGP', 'ASTKGPSVFPLAP', 'TVAAP', 'TVAAPSVFIFPP', 'AKTTPKLEEGEFSEAR'))
 # IgG1/IgG4 Fc end in SLSLS followed by P or L and the secreted-chain GK tail.
@@ -396,11 +397,6 @@ def junction_bounds(hits, short_fab_linker):
         if left.end <= left_end <= right_start <= right.start:
             ends[index] = left_end
             starts[index + 1] = right_start
-    first = hits[0] if hits else None
-    if (first and first.kind in VARIABLE and first.high_confidence and 1 <= first.start <= 2
-            and first.envelope and first.envelope[0] == 0):
-        # Envelope-supported N-terminal residues belong to the variable domain.
-        starts[0] = 0
     return list(zip(starts, ends))
 
 
@@ -586,11 +582,15 @@ def gap_kind(sequence: str, left: Hit | ReferenceSplitPart | SimpleNamespace | N
     return 'X', None
 
 
+def _is_standard_linker(sequence: str) -> bool:
+    return (REPEATED_LINKER.fullmatch(sequence) is not None or SINGLE_GS_LINKER.fullmatch(sequence) is not None
+            or sequence in SCFV_LINKERS | DVD_LINKERS)
+
+
 def _is_linker(sequence: str, left: Hit | ReferenceSplitPart | SimpleNamespace, right: Hit | ReferenceSplitPart) -> bool:
     eligible = (left.kind in VARIABLE and right.kind in VARIABLE | {'CH2'}
                 or left.kind in {'CH1', 'CL', 'CH3'} and right.kind in VARIABLE)
-    if (eligible and left.high_confidence and right.high_confidence
-            and (REPEATED_LINKER.fullmatch(sequence) or sequence in DVD_LINKERS | SCFV_LINKERS)):
+    if eligible and left.high_confidence and right.high_confidence and _is_standard_linker(sequence):
         return True
     return 4 <= len(sequence) <= 100 and sum(sequence.count(c) for c in 'GS') / len(sequence) >= 0.65
 
@@ -651,6 +651,15 @@ def _unprofiled_fusion_linker_length(sequence: str) -> int:
     return linker.end() if linker and linker.end() >= 10 and len(sequence) - linker.end() >= 20 else 0
 
 
+def _ch1_hinge_linker(sequence: str, left: Hit | ReferenceSplitPart) -> tuple[int, HingeMatch] | None:
+    for accession, ref, core in IGHG_HINGES:
+        if core is not None and left.profile == f'{accession}_CH1':
+            for size in (5, 6):
+                if sequence.startswith(ref[:size]) and _is_standard_linker(sequence[size:]):
+                    return size, (accession, ref, 0, 0)
+    return None
+
+
 def gap_parts(sequence, left, right):
     """Split a gap into (kind, hinge reference, length) regions; usually it is one region."""
     kind, reference = gap_kind(sequence, left, right)
@@ -666,13 +675,9 @@ def gap_parts(sequence, left, right):
     if right and right.high_confidence:
         if {left.kind, right.kind} == {'VH', 'VL'} and REPEATED_LINKER.fullmatch(sequence):
             return [('L', None, len(sequence))]
-        if left.kind == 'CH1' and right.kind in VARIABLE:
-            for accession, ref, core in IGHG_HINGES:
-                if core is not None and left.profile == f'{accession}_CH1':
-                    for size in (5, 6):
-                        tether = sequence[size:]
-                        if sequence.startswith(ref[:size]) and REPEATED_LINKER.fullmatch(tether):
-                            return [('H', (accession, ref, 0, 0), size), ('L', None, len(tether))]
+        if left.kind == 'CH1' and right.kind in VARIABLE and (hinge := _ch1_hinge_linker(sequence, left)):
+            size, witness = hinge
+            return [('H', witness, size), ('L', None, len(sequence) - size)]
         if left.profile == 'P01857_CH1' and right.profile == 'P01859_CH2':
             accession, ref, _ = IGHG_HINGES[0]
             if sequence == ref[:-1]:
@@ -740,7 +745,7 @@ def complete_ch2_starts(sequence, hits, raw_hits):
     return starts
 
 
-def has_short_fab_linker(sequence, hits):
+def has_short_fab_linker(sequence: str, hits: list[Hit], variable_starts: dict[int, tuple[int, str]]) -> bool:
     """Recognize a short linker before a complete CH1 in a tethered tandem Fab."""
     if len(hits) < 4 or tuple(hit.kind for hit in hits[:4]) != ('VH', 'CH1', 'VL', 'CH1'):
         return False
@@ -751,7 +756,8 @@ def has_short_fab_linker(sequence, hits):
             or not second_constant.model_span or second_constant.model_span[0] != 0
             or not second_constant.envelope or second_constant.envelope[0] != second_constant.start):
         return False
-    tether = sequence[first_constant.end:light.start]
+    start, _ = variable_starts.get(2, (light.start, ''))
+    tether = sequence[first_constant.end:start]
     return [kind for kind, _, _ in gap_parts(tether, first_constant, light)] == ['H', 'L']
 
 
@@ -819,11 +825,53 @@ def ch3_tail_end(sequence: str, hit: Hit, boundary: int, references: dict[str, s
     if sequence[end:boundary].startswith('K'):
         end += 1
     suffix = sequence[end:boundary]
-    if end > hit.end and (not suffix or REPEATED_LINKER.match(suffix)
-                          or (boundary < len(sequence) and 4 <= len(suffix) <= 100
-                              and sum(suffix.count(residue) for residue in 'GS') / len(suffix) >= 0.65)):
+    if end > hit.end and (
+        not suffix or REPEATED_LINKER.match(suffix)
+        or (boundary < len(sequence) and (
+            _is_standard_linker(suffix)
+            or (4 <= len(suffix) <= 100 and sum(suffix.count(residue) for residue in 'GS') / len(suffix) >= 0.65)
+        ))
+    ):
         return end
     return None
+
+
+def _has_standard_linker_before(sequence: str, left: Hit | ReferenceSplitPart, cut: int,
+                                references: dict[str, str]) -> bool:
+    gap = sequence[left.end:cut]
+    if _is_standard_linker(gap):
+        return True
+    if left.kind == 'CH1' and left.high_confidence:
+        return _ch1_hinge_linker(gap, left) is not None
+    if isinstance(left, Hit) and (tail := ch3_tail_end(sequence, left, cut, references)) is not None:
+        return _is_standard_linker(sequence[tail:cut])
+    return False
+
+
+def _variable_nterm_starts(sequence: str, hits: list[Hit | ReferenceSplitPart],
+                           split: tuple | None, references: dict[str, str]) -> dict[int, tuple[int, str]]:
+    starts = {}
+    for index, hit in enumerate(hits):
+        if (not isinstance(hit, Hit) or hit.kind not in VARIABLE or not hit.high_confidence
+                or (split and hit in split) or not hit.envelope or not hit.model_span):
+            continue
+        left = hits[index - 1] if index else None
+        earliest = max(left.end if left else 0, hit.envelope[0])
+        if not 1 <= hit.start - earliest <= min(3, hit.model_span[0]):
+            continue
+        if left is not None:
+            # The first exact match retains the longest linker, including an already exact gap.
+            cut = next((cut for cut in range(hit.start, earliest - 1, -1)
+                        if _has_standard_linker_before(sequence, left, cut, references)), None)
+            if cut is not None:
+                if cut < hit.start:
+                    starts[index] = cut, 'exact linker boundary'
+                continue
+            if isinstance(left, Hit) and (tail := ch3_tail_end(sequence, left, hit.start, references)) is not None:
+                earliest = max(earliest, tail)
+        if earliest < hit.start:
+            starts[index] = earliest, 'HMM envelope'
+    return starts
 
 
 FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
@@ -887,12 +935,13 @@ def fab_arms(chains):
     return arms
 
 
-PreparedChain = tuple[Chain, list[Hit], list[Hit | ReferenceSplitPart], list[tuple[int, int]], tuple | None, str, bool]
+PreparedChain = tuple[Chain, list[Hit], list[Hit | ReferenceSplitPart], list[tuple[int, int]], tuple | None, str, bool,
+                      dict[int, tuple[int, str]]]
 FabModules = dict[tuple[str, tuple[str, str]], list[tuple[tuple[int, int], bool]]]
 
 
 def _preview_fab_regions(prepared: PreparedChain) -> dict:
-    chain, _, hits, bounds, split, _, _ = prepared
+    chain, _, hits, bounds, split, _, _, _ = prepared
     regions = []
     for index, (hit, (start, end)) in enumerate(zip(hits, bounds)):
         if regions and start > regions[-1]['end']:
@@ -930,7 +979,7 @@ def _crossed_module_pair(prepared: list[PreparedChain], pending: list[str],
                          references: dict[str, str]) -> CrossedModule | None:
     """Locate crossed modules and test whether their hinge boundaries complement one another."""
     previews = [_preview_fab_regions(item) for item in prepared]
-    by_name = {chain.name: (chain, hits, bounds) for chain, _, hits, bounds, _, _, _ in prepared}
+    by_name = {chain.name: (chain, hits, bounds) for chain, _, hits, bounds, _, _, _, _ in prepared}
     arms = fab_arms(previews)
     vh = [(name, module) for (name, shape), candidates in arms.items() if shape == ('VH', 'CL') for module in candidates]
     vl = [(name, module) for (name, shape), candidates in arms.items() if shape == ('VL', 'CH1') for module in candidates]
@@ -1459,15 +1508,18 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 source = f' from {MGD21_SPLIT_SOURCE}' if reference_split else ''
                 pending.append(f'{chain.name}: tentative split {split[0].kind} at '
                                f'{split[0].start + 1}–{split[0].end} and {split[1].start + 1}–{split[1].end}{source}.')
-            short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits)
+            variable_starts = _variable_nterm_starts(chain.sequence, hits, split, eu_references)
+            short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits, variable_starts)
             bounds = junction_bounds(hits, short_fab_linker)
-            prepared.append((chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker))
+            for index, (start, _) in variable_starts.items():
+                bounds[index] = start, bounds[index][1]
+            prepared.append((chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker, variable_starts))
             if trace is not None:
                 trace[molecule, chain.name] = {'hits': raw_hits, 'selected': profile_hits if reference_split else hits}
         crossed_modules = _crossed_module_pair(prepared, pending, eu_references)
         upper_hinges: dict[int, UpperHinge] = {}
         local_hinge_eu: dict[int, dict] = {}
-        for chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker in prepared:
+        for chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker, variable_starts in prepared:
             split_id = None
             domains, tokens = [], []
             hit_ids: dict[Hit | ReferenceSplitPart, int] = {}
@@ -1661,10 +1713,12 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             evidence = 'alternate CH2 profile'
                         elif index in fab_junctions or index + 1 in fab_junctions and end != hit.end:
                             evidence = 'matched Fab variable and constant reference flanks'
+                            if index in variable_starts:
+                                evidence = f'{variable_starts[index][1]} and {evidence}'
                         elif index in kappa_adjusted:
                             evidence = 'matched kappa variable and constant reference flanks'
                         else:
-                            evidence = 'HMM envelope'
+                            _, evidence = variable_starts.get(index, (start, 'HMM envelope'))
                         pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')
                     if terminal_extension:
                         domain['terminal_extension'] = terminal_extension
