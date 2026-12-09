@@ -203,7 +203,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, 'dark theme preview text meets AA contrast');
     await button('取消');
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
-    await button('Start from sequences');
+    await button('从序列开始');
     assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
     await selectLanguage('en');
     await button('Cancel');
@@ -573,9 +573,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   };
   await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
   for (const theme of ['light', 'dark']) {
-    if (theme === 'dark') await button('Dark theme');
+    if (theme === 'dark') await button('深色主题');
     await evaluate("window.annotationMode = 'partial'");
-    await button('Start from sequences');
+    await button(theme === 'dark' ? '从序列开始' : 'Start from sequences');
     assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), theme === 'light' ? 'en' : 'zh');
     await selectLanguage('en');
     await upload(fasta);

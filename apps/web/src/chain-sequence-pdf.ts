@@ -31,17 +31,18 @@ export interface PdfSequenceDomain {
 export interface PdfSequenceChain {
   readonly name: string;
   readonly source: string;
-  readonly sequenceLength: number;
+  readonly sequenceLength: number | null;
   readonly notes: readonly string[];
   readonly fullRuns: readonly SequenceTextRun[];
   readonly domains: readonly PdfSequenceDomain[];
 }
-interface SequenceReport {
-  readonly moleculeName?: string;
-  readonly formatSvg: string;
+export interface SequenceReport {
+  readonly moleculeName?: string | undefined;
+  readonly formatSvg?: string | undefined;
   readonly formatCaption: string;
   readonly chains: readonly PdfSequenceChain[];
   readonly legend: readonly string[];
+  readonly diagnostics?: readonly string[];
   readonly cdrScheme: 'IMGT' | 'Kabat';
 }
 
@@ -50,7 +51,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: report.moleculeName || 'MultiAb chain sequences' });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
-  await preparePdfFont(doc, [report.moleculeName ?? '', report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
+  await preparePdfFont(doc, [report.moleculeName ?? '', report.formatCaption, ...report.legend, ...(report.diagnostics ?? []), ...report.chains.flatMap(chain => [
     chain.name, chain.source, ...chain.notes, ...chain.domains.flatMap(domain => [
       domain.name, domain.range, domain.source ?? '', ...domain.notes, ...domain.mutations.map(({ label }) => label),
     ]),
@@ -157,16 +158,23 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   if (report.moleculeName) paragraph(report.moleculeName, 23, true);
   paragraph('Format', report.moleculeName ? 15 : 23, true);
   paragraph(report.formatCaption, 10, false, muted);
-  y += 16;
-  const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
-  const svgWidth = Number(element.getAttribute('width')), svgHeight = Number(element.getAttribute('height'));
-  if (element.localName !== 'svg' || !svgWidth || !svgHeight) throw new Error('Could not render the Format diagram.');
-  await preparePdfSvg(doc, element);
-  const scale = Math.min(width / svgWidth, (bottom - y) / svgHeight, 2.25);
-  const diagramWidth = svgWidth * scale;
-  await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
-
-  page(true);
+  if (report.formatSvg) {
+    y += 16;
+    const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
+    const svgWidth = Number(element.getAttribute('width')), svgHeight = Number(element.getAttribute('height'));
+    if (element.localName !== 'svg' || !svgWidth || !svgHeight) throw new Error('Could not render the Format diagram.');
+    await preparePdfSvg(doc, element);
+    const scale = Math.min(width / svgWidth, (bottom - y) / svgHeight, 2.25);
+    const diagramWidth = svgWidth * scale;
+    await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
+    page(true);
+  }
+  if (report.diagnostics?.length) {
+    bookmark('Diagnostics');
+    paragraph('Diagnostics', 12, true);
+    for (const note of report.diagnostics) paragraph(note);
+    if (report.chains.length) page(true);
+  }
   for (const [index, chain] of report.chains.entries()) {
     if (index) {
       context = '';
@@ -180,13 +188,14 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     context = chain.name;
     const chapter = bookmark(chain.name);
     paragraph(chain.name, 18, true);
-    paragraph(`${chain.sequenceLength} aa / ${chain.source}`, 10, false, muted);
+    paragraph(`${chain.sequenceLength === null ? 'Length unresolved' : `${chain.sequenceLength} aa`} / ${chain.source}`, 10, false, muted);
     for (const note of chain.notes) paragraph(note);
     y += 8;
     space(32);
     bookmark('Full-length sequence', chapter);
     paragraph('Full-length sequence', 11, true);
-    residues(chain.fullRuns);
+    if (chain.fullRuns.length) residues(chain.fullRuns);
+    else paragraph('Full-length sequence unresolved. Available residues are shown by domain.');
     y += 14;
 
     const domainLeadHeight = (domain: PdfSequenceDomain): number => {

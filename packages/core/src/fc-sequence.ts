@@ -66,7 +66,7 @@ export function isRetiredFcPreset(presetId: string, subclass: HumanSubclass | nu
 
 function euReferenceSubclass(reference: string | undefined): HumanSubclass | undefined {
   if (reference === 'P01857' || reference === 'P01857-1') return 'IgG1';
-  if (reference === 'Y14737') return 'IgG1 REM';
+  if (reference === 'Y14737') return 'IgG1(REM)';
   if (reference === 'P01861' || reference === 'P01861-1') return 'IgG4';
   return undefined;
 }

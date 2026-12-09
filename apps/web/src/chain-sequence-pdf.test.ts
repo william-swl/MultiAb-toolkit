@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { applyFcPreset, assembleChains, parseAbml } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
-import { pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-panel';
+import { batchSequencePdfZip, buildChainSequenceReport, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
 import { chainSequencePdf } from './chain-sequence-pdf';
 import { moleculeFilename } from './export';
 
@@ -190,4 +190,45 @@ test('writes CDR fills before selectable text in both sequence sections and pagi
   const titles = [...raw.matchAll(/\/Title <FEFF([\da-f]+)>/gi)].map(([, hex]) =>
     hex!.match(/.{4}/g)!.map(unit => String.fromCharCode(parseInt(unit, 16))).join(''));
   expect(titles).toEqual(['Format', 'Full-length sequence', 'VH(1)', 'X(2)', 'Domain details', 'Chain 1', 'Sequence guide']);
+});
+
+// docs/feature-map.md#批量预览及导出
+test('builds chain reports from the current row and writes one PDF per row, including unresolved rows', async () => {
+  vi.stubGlobal('DOMParser', class {
+    parseFromString() {
+      return { documentElement: { localName: 'svg', getAttribute: () => '100', setAttribute: () => {}, querySelectorAll: () => [] } };
+    }
+  });
+  const source = 'VHH(1)|X(2)-X(3)\nASEQ(1)=FGHI;\nASEQ(3)=KMNP;';
+  const formatSvg = '<svg width="100" height="100"/>';
+  const report = buildChainSequenceReport({ molecule: abml(source), moleculeName: 'Renamed', formatSvg });
+  expect(report.chains[0]).toMatchObject({ sequenceLength: 4, fullRuns: [{ text: 'FGHI' }] });
+  expect(report.chains[1]).toMatchObject({ sequenceLength: null, fullRuns: [], domains: [
+    { range: 'Length unresolved', runs: [] }, { range: '4 aa / chain position unresolved', runs: [{ text: 'KMNP' }] },
+  ] });
+
+  const progress = vi.fn();
+  const archive = await batchSequencePdfZip([
+    { id: 'Renamed', index: 0, source, original: 'VHH(1)\nASEQ(1)=ACDE;', svg: formatSvg, status: 'warning', messages: [] },
+    { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Invalid AbML'] },
+  ], progress);
+  const bytes = await archive.arrayBuffer();
+  const view = new DataView(bytes);
+  const PDFs: { name: string; pdf: Blob }[] = [];
+  for (let cursor = 0; view.getUint32(cursor, true) === 0x04034b50;) {
+    const size = view.getUint32(cursor + 18, true);
+    const nameStart = cursor + 30;
+    const dataStart = nameStart + view.getUint16(cursor + 26, true);
+    const name = new TextDecoder().decode(bytes.slice(nameStart, dataStart));
+    PDFs.push({ name, pdf: new Blob([bytes.slice(dataStart, dataStart + size)]) });
+    cursor = dataStart + size;
+  }
+  expect(PDFs.map(({ name }) => name)).toEqual(['1-Renamed-chains.pdf', '2-Unrenderable-chains.pdf']);
+  const current = await pdfStreams(PDFs[0]!.pdf);
+  const invalid = await pdfStreams(PDFs[1]!.pdf);
+  expect(current.raw).toContain('/Title (Renamed)');
+  expect(current.streams.join('\n')).toContain('(FGHI) Tj');
+  expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
+  expect(invalid.streams.join('\n')).toContain('(Invalid AbML) Tj');
+  expect(progress.mock.calls).toEqual([[1], [2]]);
 });

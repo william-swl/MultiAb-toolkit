@@ -922,6 +922,7 @@ def fab_arms(chains):
     for chain in chains:
         domains = chain['domains']
         tethered = {domain_id for pair in intrachain_variable_pairs(domains) for domain_id in pair}
+        tethered.update(domain_id for vh, vl, _, _ in scfab_domain_pairs(domains) for domain_id in (vh, vl))
         anchors = [region for region in domains if region['type'] not in {'X', 'L'}]
         for variable, constant in zip(anchors, anchors[1:]):
             shape = variable['type'], constant['type']
@@ -945,8 +946,11 @@ def _preview_fab_regions(prepared: PreparedChain) -> dict:
     for index, (hit, (start, end)) in enumerate(zip(hits, bounds)):
         if regions and start > regions[-1]['end']:
             gap_start = regions[-1]['end']
-            for kind, _, size in gap_parts(chain.sequence[gap_start:start], hits[index - 1], hit):
-                regions.append({'type': kind, 'start': gap_start + 1, 'end': gap_start + size})
+            for kind, hinge, size in gap_parts(chain.sequence[gap_start:start], hits[index - 1], hit):
+                region = {'type': kind, 'start': gap_start + 1, 'end': gap_start + size}
+                if hinge:
+                    region['_hinge_accession'] = hinge[0]
+                regions.append(region)
                 gap_start += size
         region = _hit_region(hit, index, start, end)
         if split and hit in split:
@@ -1043,6 +1047,9 @@ def _equivalent_fab_copies(chains: list[dict], arms: FabModules, records: dict[i
                 continue
             (variable, constant), _ = arms[name, shape][0]
             signature = (records[variable], records[constant])
+            prefix = domains[:by_id[variable]]
+            if tuple(d['type'] for d in prefix) == (shape[0], 'L'):
+                signature += tuple(records[d['id']] for d in prefix)
             if shape[1] == 'CH1':
                 after = domains[by_id[constant] + 1:]
                 if after:
@@ -1227,8 +1234,19 @@ def _standalone_fv_pair(chains: list[dict]) -> tuple[int, int] | None:
     return (domains['VH'], domains['VL']) if domains.keys() == {'VH', 'VL'} else None
 
 
+def _dvd_outer_domain(domains: list[dict], kind: str, inner: int) -> int | None:
+    if len(domains) >= 3:
+        outer, linker, variable = domains[:3]
+        if ((outer['type'], linker['type'], variable['type']) == (kind, 'L', kind)
+                and variable['id'] == inner and outer['confidence'] == 'high' and 'split' not in outer
+                and outer['end'] + 1 == linker['start'] and linker['end'] + 1 == variable['start']):
+            return outer['id']
+    return None
+
+
 def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):
     ch3_ids = {chain['name']: d['id'] for chain in chains for d in chain['domains'] if d['type'] == 'CH3'}
+    chain_domains = {chain['name']: chain['domains'] for chain in chains}
     partners = {}
     variable_pairs = []
     linked_arms = set()
@@ -1237,7 +1255,7 @@ def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, ar
         partners.setdefault(left, []).append(right)
         partners.setdefault(right, []).append(left)
 
-    def fab(heavy_name, light_name, shape):
+    def fab(heavy_name: str, light_name: str, shape: tuple[str, str], equivalent: bool = False) -> None:
         (vh, heavy_constant), _ = arms[heavy_name, shape][0]
         (vl, light_constant), _ = arms[light_name, FAB_SHAPES[shape]][0]
         if (vh, vl) in linked_arms:
@@ -1246,14 +1264,20 @@ def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, ar
         variable_pairs.append((vh, vl))
         link(vh, vl)
         link(heavy_constant, light_constant)
+        if equivalent:
+            outer_vh = _dvd_outer_domain(chain_domains[heavy_name], 'VH', vh)
+            outer_vl = _dvd_outer_domain(chain_domains[light_name], 'VL', vl)
+            if outer_vh is not None and outer_vl is not None:
+                variable_pairs.append((outer_vh, outer_vl))
+                link(outer_vh, outer_vl)
+                pending.append(f'{heavy_name} / {light_name}: tentative outer DVD-Ig variable-domain pairing.')
 
     for pair in fab_pairs:
         shape = ('VH', 'CL') if pair['evidence'] == 'crossed_fab_modules' else ('VH', 'CH1')
         first, second = pair['heavy'], pair['light']
-        if (first, shape) in arms and (second, FAB_SHAPES[shape]) in arms:
-            fab(first, second, shape)
-        else:
-            fab(second, first, shape)
+        if (first, shape) not in arms or (second, FAB_SHAPES[shape]) not in arms:
+            first, second = second, first
+        fab(first, second, shape, equivalent=pair['evidence'] == 'equivalent_fab_copies')
     for pair in common_light_pairs:
         for heavy in pair['heavy']:
             fab(heavy, pair['light'], ('VH', 'CH1'))
@@ -1331,7 +1355,7 @@ def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tu
         tokens[index] = (kind + flags + prefix[len(kind):], domain_id, existing + comments)
 
 
-HEAVY_SUBCLASSES = {'P01857': 'IgG1', 'Y14737': 'IgG1 REM', 'P01859': 'IgG2', 'P01860': 'IgG3', 'P01861': 'IgG4'}
+HEAVY_SUBCLASSES = {'P01857': 'IgG1', 'Y14737': 'IgG1(REM)', 'P01859': 'IgG2', 'P01860': 'IgG3', 'P01861': 'IgG4'}
 LIGHT_PROFILES = {'human_K': 'kappa', 'human_L': 'lambda', 'P01834_CL': 'kappa',
                   'P0CG04_CL': 'lambda', 'P0DOY2_CL': 'lambda', 'P0DOY3_CL': 'lambda'}
 
@@ -1370,7 +1394,7 @@ def _reference_metadata(molecule: dict, light_types: dict[int, str]) -> dict[int
 def _usable_hinge_reference(accession: str, left: Hit | ReferenceSplitPart | None,
                             right: Hit | ReferenceSplitPart | None, references: dict[str, str]) -> bool:
     if right is None:
-        # A recognized terminal IgG4 hinge fragment can be anchored by CH1 alone.
+        # A matched Fab or F(ab')₂ terminal hinge is anchored by its own CH1.
         return (left is not None and left.high_confidence
                 and left.profile == f'{accession}_CH1' and left.profile in references)
     if right.kind != 'CH2' or not right.high_confidence:
@@ -1644,7 +1668,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         if accession in {'P01859', 'P01860'} and hit and hit.kind == 'CH2':
                             pending.append(f'{chain.name}: {HEAVY_SUBCLASSES[accession]} Fc hinge disulfides require review.')
                         eu = annotate_hinge_eu(seq, position + 1, accession, reference, reference_offset, query_offset)
-                        usable = _usable_hinge_reference(accession, previous, alternate_ch2 or hit, eu_references)
+                        anchor = alternate_ch2 or hit
+                        if len(parts) == 2 and parts[1][0] == 'L' and parts[0][0] == 'H':
+                            # Matched CH1 upper hinge followed by a linker into a variable domain.
+                            anchor = None
+                        usable = _usable_hinge_reference(accession, previous, anchor, eu_references)
                         if eu and (usable or previous is None or previous.kind != 'CH1' or previous.profile == f'{accession}_CH1'):
                             local_hinge_eu[next_id] = eu
                         if eu and usable:

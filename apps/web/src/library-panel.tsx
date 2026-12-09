@@ -1,45 +1,69 @@
 import { useMemo, useState } from 'react';
 import { ABML_LIBRARY, parseAbml, renderAbmlSvg } from '@multiab/core';
+import type { AbmlLibraryEntry, LibraryGroup } from '@multiab/core';
+import { sequenceImportResources, sequenceImportText } from './sequence-import-language';
+import type { SequenceImportLanguage } from './sequence-import-language';
 import { Icon } from './ui';
 
 const thumbnails = new Map<string, string>();
+const groupLabels = {
+  core: 'libraryCore',
+  '1+1': 'libraryOneOne',
+  '1+2': 'libraryOneTwo',
+  '2+2': 'libraryTwoTwo',
+  blocks: 'libraryBlocks',
+} as const satisfies Record<LibraryGroup, keyof typeof sequenceImportResources.en.translation>;
 
-function thumbnail(abml: string, theme: 'light' | 'dark') {
-  const key = `${theme}\n${abml}`;
+function thumbnail({ id, abml, annotations, domainAnnotations }: AbmlLibraryEntry, theme: 'light' | 'dark') {
+  const key = `${theme}:${id}`;
   let url = thumbnails.get(key);
   if (!url) {
-    const svg = renderAbmlSvg(parseAbml(abml).molecule, { theme, labels: false, comments: false, glycans: true });
+    const svg = renderAbmlSvg(parseAbml(abml).molecule, {
+      theme, labels: false, comments: false, glycans: true, ...(annotations ? { annotations } : {}), domainAnnotations,
+    });
     url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     thumbnails.set(key, url);
   }
   return url;
 }
 
-export function LibraryPanel({ theme, active, onPick }: { active: boolean; theme: 'light' | 'dark'; onPick: (abml: string, title: string) => void }) {
+function searchText(text: string) {
+  return text.normalize('NFKC').toLowerCase().replace(/[‐‑–—−]/g, '-').replace(/[′’]/g, "'");
+}
+
+export function LibraryPanel({ theme, active, language, onPick }: {
+  active: boolean; theme: 'light' | 'dark'; language: SequenceImportLanguage; onPick: (entry: AbmlLibraryEntry) => void;
+}) {
   const [query, setQuery] = useState('');
+  const t = sequenceImportText(language);
   const groups = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const result = new Map<string, typeof ABML_LIBRARY[number][]>();
+    const words = searchText(query).split(/\s+/).filter(Boolean);
+    const result = new Map<LibraryGroup, AbmlLibraryEntry[]>();
     for (const entry of ABML_LIBRARY) {
-      const haystack = `${entry.title} ${entry.id}`.toLowerCase();
-      if (!words.every((word) => haystack.includes(word))) continue;
+      const key = groupLabels[entry.group];
+      const groups = Object.values(sequenceImportResources).map(({ translation }) => translation[key]);
+      const haystack = searchText([entry.title, entry.id, entry.subclass, ...groups].join(' '));
+      if (!words.every(word => haystack.includes(word))) continue;
       result.set(entry.group, [...(result.get(entry.group) ?? []), entry]);
     }
     return [...result];
   }, [query]);
 
-  return <div className="library-panel">
-    <label className="search-field library-search"><Icon name="search"/><input aria-label="Search library" type="search" placeholder={`Search ${ABML_LIBRARY.length} structures`} value={query} onChange={(event) => setQuery(event.target.value)}/></label>
-    {groups.length === 0 && <p className="hint">No structure matches “{query}”. Try a format such as scFv or Fab.</p>}
+  return <div className="library-panel" lang={language}>
+    <label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
+      type="search" placeholder={t('libraryPlaceholder', { count: ABML_LIBRARY.length })}
+      value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
+    {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })}</p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
-      <h3>{group}</h3>
-      <div className="library-grid">{entries.map(({ id, title, abml, description }) => {
-        const name = title.includes(' · ') ? title.slice(title.indexOf(' · ') + 3) : title;
-        return <button type="button" key={id} className="library-card" title={description ?? title} aria-label={title.startsWith(group) ? title : `${group} · ${title}`} onClick={() => onPick(abml, title)}>
-          {active && <img src={thumbnail(abml, theme)} alt="" loading="lazy"/>}
-          <span>{name}</span>{description && <span className="hint">{description}</span>}
-        </button>;
-      })}</div>
+      <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{entries.length}</span></div>
+      <div className="library-grid">{entries.map(entry => <button type="button" key={entry.id} data-library-id={entry.id}
+        className="library-card" aria-label={[entry.title, entry.subclass].filter(Boolean).join(' · ')} onClick={() => onPick(entry)}>
+        {active && <img src={thumbnail(entry, theme)} alt="" loading="lazy"/>}
+        <span className="library-card-foot">
+          <span className="library-card-name">{entry.title}</span>
+          {entry.subclass && <span className="subclass-badge" data-subclass={entry.subclass}>{entry.subclass}</span>}
+        </span>
+      </button>)}</div>
     </section>)}
   </div>;
 }

@@ -455,11 +455,11 @@ export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false):
         key === 'NOTE' && /^@MultiAb:subclass=IgG[23]$/i.test(value.trim()))?.value.trim().slice(subclassKey.length);
       const heavySubclass = chain !== other.chain && heavy ? subclass(heavy.domain) : undefined;
       const hingeSubclass = domain.type === 'H' ? subclass(domain) : undefined;
-      const hingeCounts: Record<string, number> = { IgG1: 2, 'IgG1 REM': 2, IgG2: 4, IgG3: 11, IgG4: 2 };
+      const hingeCounts: Record<string, number> = { IgG1: 2, 'IgG1(REM)': 2, IgG2: 4, IgG3: 11, IgG4: 2 };
       const count = !includeDisulfides ? 0 : hingeSubclass && hingeSubclass === subclass(other.domain) ? hingeCounts[hingeSubclass] ?? 0
         : heavySubclass && ['IgG2', 'IgG3', 'IgG4'].includes(heavySubclass) ? 1 : 0;
       result = setAbmlPair(result, id, peer, count);
-      if (includeDisulfides && heavy && (heavySubclass === 'IgG1' || heavySubclass === 'IgG1 REM')) {
+      if (includeDisulfides && heavy && (heavySubclass === 'IgG1' || heavySubclass === 'IgG1(REM)')) {
         const chainDomains = molecule.chains[heavy.chain]!.domains;
         const hinge = chainDomains[chainDomains.indexOf(heavy.domain) + 1];
         if (hinge?.type === 'H' && hinge.id !== undefined) {

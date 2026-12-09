@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -23,7 +25,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   const click = async (label) => {
-    const expr = `Array.from(document.querySelectorAll('button')).find(button => button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
+    const expr = `Array.from(document.querySelectorAll('button')).find(button => !button.closest('[inert]') && button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
     await until(() => evaluate(`(() => { const button = ${expr}; if (!button) return false; button.click(); return true; })()`), label);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
   };
@@ -36,7 +38,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   })()`), `upload ${name}`);
-  const subclassSelect = `document.querySelector('div:not([hidden]) > .app [aria-label="Fc preset subclass"]')`;
+  const subclassSelect = `document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label="Fc preset subclass"]')`;
   const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
   const status = () => evaluate("document.querySelector('.batch-main [role=status]')?.textContent");
   const setEndpoint = (endpoint) => evaluate(`(() => {
@@ -60,10 +62,74 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await evaluate(`window.Worker = class extends Worker {
     constructor(...args) { super(...args); window.testBatchWorker = this; }
   }; true`);
+  const original = await evaluate("document.querySelector('.editor-app textarea[aria-label=\"AbML source\"]').value");
+  const topBar = "document.querySelector('.topbar')";
+  await evaluate(`window.sharedTopBar = ${topBar}; true`);
+  const geometry = () => evaluate(`(() => {
+    const { x, y, width, height } = document.querySelector('.editor-app .viewport').getBoundingClientRect();
+    return { x, y, width, height };
+  })()`);
+  await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view')).transform === 'none'"), 'initial editor transition completes');
+  const viewport = await geometry();
+
+  await click('Start from sequences');
+  const modalFrame = () => evaluate(`(() => {
+    const dialog = document.querySelector('.sequence-dialog');
+    return [...dialog.querySelectorAll('header, footer')].map(node => node.getBoundingClientRect().top);
+  })()`);
+  const frame = await modalFrame();
+  for (let i = 0; i < 3; i++) await click('Add chain');
+  await until(() => evaluate(`(() => {
+    const dialog = document.querySelector('.sequence-dialog');
+    return dialog.querySelector('.sequence-dialog-body').scrollTop > 0
+      && document.activeElement === dialog.querySelector('li:last-child textarea');
+  })()`), 'new chain scrolls and takes focus');
+  assert.deepEqual(await modalFrame(), frame);
+  await evaluate(`(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['>Replacement\\nACDE'], 'replacement.fasta'));
+    document.querySelector('.sequence-dialog header').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  })()`);
+  await until(() => evaluate(`(() => {
+    const rows = document.querySelectorAll('.sequence-chains li');
+    return rows.length === 1 && rows[0].querySelector('textarea').value === 'ACDE';
+  })()`), 'dialog header drop replaces the entire chain list');
+  await click('Cancel');
+
+  await click('Clear canvas');
+  await until(() => evaluate("Boolean(document.querySelector('.toast-action'))"), 'clear notification includes Undo');
+  const toast = await evaluate(`(() => {
+    const layer = document.querySelector('.toast-layer');
+    const { right, bottom } = layer.getBoundingClientRect();
+    const bounds = layer.firstElementChild.getBoundingClientRect();
+    return { x: bounds.left + 20, y: bounds.top + 18, right: innerWidth - right, bottom: innerHeight - bottom };
+  })()`);
+  assert.equal(toast.right, 12);
+  assert.equal(toast.bottom, 12);
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toast.x, y: toast.y });
+  await until(() => evaluate("Boolean(document.querySelector('.toast[data-paused]'))"), 'toast timer paused by hover');
+  await new Promise(resolve => setTimeout(resolve, 3650));
+  assert.equal(await evaluate("Boolean(document.querySelector('.toast-action'))"), true);
+  await evaluate("document.querySelector('.toast-dismiss').focus()");
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 20, y: 20 });
+  assert.equal(await evaluate("Boolean(document.querySelector('.toast[data-paused]'))"), true, 'focus keeps the timer paused after the pointer leaves');
+  await evaluate("document.querySelector('.toast-dismiss').blur()");
+  await until(() => evaluate("!document.querySelector('.toast')"), 'success notification expires when both pause conditions clear');
+  await click('Undo');
+  assert.equal(await evaluate("document.querySelector('.editor-app textarea[aria-label=\"AbML source\"]').value"), original);
+
+  await click('Batch');
+  assert.equal(await evaluate(`window.sharedTopBar === ${topBar}`), true);
+  await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view[inert]')).visibility === 'hidden'"), 'inactive editor fades out');
+  const inactiveViewport = await geometry();
+  assert.deepEqual([inactiveViewport.width, inactiveViewport.height], [viewport.width, viewport.height], 'inactive canvas keeps its measured size');
+  await click('Editor');
+  await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view[data-active=true]')).transform === 'none'"), 'editor transition completes');
+  assert.deepEqual(await geometry(), viewport);
   await click('Batch');
   assert.equal(await unloadPrevented(), false, 'Opening an empty Batch does not add an unload guard');
   await click('Dark theme');
-  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app').dataset.theme"), 'dark');
+  assert.equal(await evaluate("document.querySelector('.application').dataset.theme"), 'dark');
   await click('Light theme');
 
   const referenceFab = subclass => `VH(1)-CH1(2:5)[NOTE:@MultiAb:referenceFab][NOTE:@MultiAb:subclass=${subclass}]-H(3)[NOTE:@MultiAb:subclass=${subclass}]|VL(4)-CL(5:2)`;
@@ -72,7 +138,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     ...['IgG1', 'IgG4'].map(subclass => `${subclass},"${referenceFab(subclass)}"`),
   ];
   await upload(`ID,AbML\r\n${englishRows.join('\r\n')}\r\n`, 'english.csv');
-  await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'English mapping');
+  await until(() => evaluate("document.querySelectorAll('.batch-main .mapping select:not(:disabled)').length === 2"), 'English mapping');
   await click('Render rows');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rendered');
   assert.equal(await unloadPrevented(), true);
@@ -92,37 +158,38 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   }
   await request('Emulation.clearDeviceMetricsOverride');
   await click('Open structure for row 1: English one');
-  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing row English one/);
-  const currentName = "document.querySelector('div:not([hidden]) > .app .molecule-name-field input')";
-  assert.equal(await evaluate(`${currentName}.value`), '');
+  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing English one/);
+  const currentName = "document.querySelector('.workspace-view[data-active=true] > .editor-app .molecule-name-field input')";
+  assert.equal(await evaluate(`${currentName}.value`), 'English one');
   await evaluate(`${currentName}.focus()`);
+  await evaluate(`${currentName}.select()`);
   await request('Input.insertText', { text: 'Row-only title' });
   await until(() => evaluate(`document.activeElement === ${currentName} && ${currentName}.value === 'Row-only title'`), 'typing a row name');
   await evaluate(`${currentName}.blur()`);
-  await click('Save row');
-  await click('Open structure for row 1: English one');
+  await click('Back to Batch');
+  await click('Open structure for row 1: Row-only title');
   assert.equal(await evaluate(`${currentName}.value`), 'Row-only title');
   await click('SVG');
   assert.match((await download('Row-only title.svg')).toString(), /data-molecule-name="true"[^>]*><tspan[^>]*>Row-only title/);
-  await click('Cancel row edit');
+  await click('Back to Batch');
   await click('Edit row 2: IgG1');
-  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing row IgG1/);
-  assert.equal(await evaluate(`${currentName}.value`), '');
-  await click('Cancel row edit');
+  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing IgG1/);
+  assert.equal(await evaluate(`${currentName}.value`), 'IgG1');
+  await click('Back to Batch');
   await click('Light theme');
-  await click('Download batch PDF');
+  await click('Batch summary PDF');
   const englishPdf = await download('multiab-batch.pdf');
   assert.equal(englishPdf.subarray(0, 5).toString(), '%PDF-');
   assert.deepEqual(await evaluate("performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => name.includes('NotoSansSC'))"), []);
   assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
   const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
-  assert.doesNotMatch(streams.join('\n'), /Row-only title/);
+  assert.match(streams.join('\n'), /Row-only title/);
   // PDF operators use intrinsic diagram coordinates. The two Fab notes must not add a bond.
   const igg1Path = /63(?:\.0*)? 137(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
   const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
   const igg1Page = streams.find(stream => stream.includes('(IgG1) Tj') && stream.includes('(Row 2 - pass) Tj'));
   const igg4Page = streams.find(stream => stream.includes('(IgG4) Tj') && stream.includes('(Row 3 - pass) Tj'));
-  const declaredPage = streams.find(stream => stream.includes('(English one) Tj') && stream.includes('(Row 1 - pass) Tj'));
+  const declaredPage = streams.find(stream => stream.includes('(Row-only title) Tj') && stream.includes('(Row 1 - pass) Tj'));
   assert.match(declaredPage ?? '', igg4Path, 'Declared CH1 to CL disulfide is drawn in the detail PDF');
   for (const page of [igg1Page, igg4Page]) {
     assert.ok(page, 'Expected an exported row for the subclass fixture');
@@ -138,35 +205,35 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
   assert.equal(await evaluate(`${subclassSelect}.value`), 'IgG1');
   await evaluate(`(() => {
-    const field = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
+    const field = document.querySelector('.workspace-view[data-active=true] > .editor-app textarea[aria-label="AbML source"]');
     field.select();
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', field.value);
     field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
   })()`);
   assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
-  await click('Save row');
+  await click('Back to Batch');
   await click('Subclass source');
   await click('Modification');
   assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
-  await click('Cancel row edit');
+  await click('Back to Batch');
 
   await upload(csv, 'mixed.csv');
-  await until(() => evaluate("document.querySelectorAll('.batch-main select:not(:disabled)').length === 2"), 'batch mapping');
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.batch-main select')].map(select => select.value)"), ['0', '1']);
+  await until(() => evaluate("document.querySelectorAll('.batch-main .mapping select:not(:disabled)').length === 2"), 'batch mapping');
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.batch-main .mapping select')].map(select => select.value)"), ['0', '1']);
   await click('Render rows');
   await click('错误样本');
-  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), retiredAbml);
-  await click('Cancel row edit');
+  assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), retiredAbml);
+  await click('Back to Batch');
   await click('中文样本甲');
   await evaluate(`(() => {
-    const input = document.querySelector('div:not([hidden]) > .app [aria-label="AbML source"]');
+    const input = document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label="AbML source"]');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'VHH.c(1)');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   const rowButton = async (label) => {
     const { x, y } = await evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find((item) => item.offsetWidth && item.textContent === ${JSON.stringify(label)});
+      const button = [...document.querySelectorAll('button')].find((item) => !item.closest('[inert]') && item.offsetWidth && item.textContent === ${JSON.stringify(label)});
       const rect = button.getBoundingClientRect();
       return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     })()`);
@@ -174,25 +241,25 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   };
   await click('VHH1');
-  assert.equal(await evaluate(`!!document.querySelector('div:not([hidden]) > .app [aria-label="Domain ASEQ"]')`), false);
+  assert.equal(await evaluate(`!!document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label="Domain ASEQ"]')`), false);
   const setSequence = (value) => evaluate(`(() => {
-    const field = document.querySelector('div:not([hidden]) > .app [aria-label="AbML source"]');
+    const field = document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label="AbML source"]');
     field.focus();
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify('VHH.c(1)\nASEQ(1)=' + value + ';')});
     field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await setSequence('ACDE');
   await rowButton('SVG');
-  assert.match((await download('multiab.svg')).toString(), /ASEQ\(1\)=ACDE;/);
+  assert.match((await download('中文样本甲.svg')).toString(), /ASEQ\(1\)=ACDE;/);
   await setSequence('FGHI');
-  await rowButton('Save row');
+  await rowButton('Back to Batch');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'edited row saved');
   await click('Editor');
   assert.equal(await unloadPrevented(), true, 'Saved Batch row edits remain protected while Editor is visible');
   await click('Batch');
   await click('中文样本甲');
-  assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)\nASEQ(1)=FGHI;');
-  await click('Cancel row edit');
+  assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)\nASEQ(1)=FGHI;');
+  await click('Back to Batch');
   await click('Results CSV');
   const results = (await download('multiab-results.csv')).toString();
   const [header] = results.split(/\r?\n/);
@@ -217,7 +284,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 
-  await click('Download batch PDF');
+  await click('Batch summary PDF');
   const pdf = await download('multiab-batch.pdf');
   const pdfText = pdf.toString('latin1');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
@@ -255,16 +322,16 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await upload((await readFile(xlsx)).toString('base64'), 'sample.xlsx', true);
   await click('Render rows');
   await click('工作簿样本');
-  await click('Cancel row edit');
+  await click('Back to Batch');
 
   await upload('Name\tAbML\nTSV sample\tVHH.a(1)\n', 'sample.tsv');
   await click('Render rows');
   await click('TSV sample');
-  await click('Cancel row edit');
+  await click('Back to Batch');
   await upload('Name,Expression,Alternate\n' + Array.from({ length: 1000 }, (_, i) => `Sample ${i + 1},VH.a(1:6)-CH1(2:7){1}-H(3:10){2}-CH2(4:11)-CH3(5:12)|VL.a(6:1)-CL(7:2){1}|VH.a(8:13)-CH1(9:14){1}-H(10:3){2}-CH2(11:4)-CH3(12:5)|VL.a(13:8)-CL(14:9){1},Alternate ${i + 1}`).join('\n'), 'scale.csv');
-  await until(() => evaluate("document.querySelectorAll('.batch-main select option').length === 8"), 'CSV mapping');
+  await until(() => evaluate("document.querySelectorAll('.batch-main .mapping select option').length === 8"), 'CSV mapping');
   await evaluate(`(() => {
-    const selects = document.querySelectorAll('.batch-main select');
+    const selects = document.querySelectorAll('.batch-main .mapping select');
     selects[1].value = '1';
     selects[1].dispatchEvent(new Event('change', { bubbles: true }));
     window.frameGaps = [];
@@ -290,7 +357,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
 
   if (process.env.MULTIAB_TEST_LARGE_PDF === '1') {
     const startedPdf = performance.now();
-    await click('Download batch PDF');
+    await click('Batch summary PDF');
     const scalePdf = await until(() => readFile(join(directory, 'multiab-batch.pdf')), '1,000-row PDF', 60000);
     assert.equal([...scalePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1043);
     console.log(`1,000-row PDF downloaded in ${Math.round(performance.now() - startedPdf)} ms (${scalePdf.length} bytes).`);
@@ -304,11 +371,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Next');
   await click('Edit row 21: Invalid 21');
   await evaluate(`(() => {
-    const source = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
+    const source = document.querySelector('.workspace-view[data-active=true] > .editor-app textarea[aria-label="AbML source"]');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(source, 'VHH.a');
     source.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await click('Save row');
+  await click('Back to Batch');
   await until(() => evaluate("document.querySelector('.batch-pages span')?.textContent === 'Page 1 of 1'"), 'clamped error page');
   assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 20);
 
@@ -319,10 +386,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const [header, first, second, third] = (await readFile(join(folder, 'mock-truth.csv'), 'utf8')).trim().split(/\r?\n/);
     const expected = JSON.parse(await readFile(join(folder, 'mock-response.json'), 'utf8')).molecules;
     await upload('ID,Chain,Sequence\nInvalid,chain,AC1\n', 'invalid-sequences.csv');
-    await until(() => evaluate("!!document.querySelector('.batch-main input[type=url]')"), 'sequence columns detected');
+    await until(() => evaluate("[...document.querySelectorAll('.batch-main button')].some(button => button.textContent === 'Annotate and render')"), 'sequence columns detected');
     assert.equal(await setEndpoint(endpoint), true);
     await click('Annotate and render');
-    await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('Invalid amino-acid sequence')"), 'API error retained');
+    await until(() => evaluate("document.querySelector('.batch-main .alert')?.textContent.includes('Invalid amino-acid sequence')"), 'API error retained');
     assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 0);
 
     await upload([header, first, third, second].join('\r\n'), 'molecule-sequences.csv');
@@ -330,18 +397,18 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(async () => (await status())?.includes('Rendered 2 molecules'), 'two annotated molecules');
     assert.equal(await setEndpoint(new URL('/batch-rerun-missing', endpoint).href), true);
     await click('Re-annotate and render');
-    await until(() => evaluate("!!document.querySelector('.batch-main [role=alert]')"), 'changed endpoint fails on re-annotation');
+    await until(() => evaluate("!!document.querySelector('.batch-main .alert')"), 'changed endpoint fails on re-annotation');
     assert.equal(await setEndpoint(endpoint), true);
-    await click('Annotate and render');
+    await click('Re-annotate and render');
     await until(async () => (await status())?.includes('Rendered 2 molecules'), 're-annotation recovers without another upload');
     const displayed = await evaluate("Array.from(document.querySelectorAll('.batch-table tbody tr'), row => ({ id: row.querySelector('th button.link').textContent, diagram: row.querySelector('img').naturalWidth, notes: row.lastElementChild.textContent }))");
     assert.deepEqual(displayed.map(({ id }) => id), expected.map(({ id }) => id));
     assert.ok(displayed.every(({ diagram, notes }) => diagram > 0 && notes.includes('Stoichiometry is not inferred')));
     await click(expected[0].id);
-    assert.equal(await evaluate("document.querySelector('div:not([hidden]) > .app [aria-label=\"AbML source\"]').value"), expected[0].abml);
+    assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), expected[0].abml);
     await click('Modification');
     assert.equal(await evaluate(`${subclassSelect}.disabled`), true, 'This fixture has no Fc chain');
-    await click('Save row');
+    await click('Back to Batch');
     await rename(join(directory, 'multiab-results.csv'), join(directory, 'mixed-results.csv'));
     await click('Results CSV');
     const sequenceResults = (await download('multiab-results.csv')).toString();
@@ -359,7 +426,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.deepEqual(annotated.provenance, { source: 'batch-sequences' });
     assert.ok(!(annotated.annotations.domains ?? []).some(domain => ['H', 'CH2', 'CH3'].includes(domain.domain_type) && domain.eu));
 
-    await click('Download batch PDF');
+    await click('Batch summary PDF');
     const sequencePdf = await download('multiab-batch.pdf');
     assert.equal([...sequencePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 4);
     console.log('Batch sequence CSV acceptance passed with FastAPI/HMMER: invalid input, interleaved chains, two diagrams, Editor, CSV and PDF.');
@@ -378,19 +445,18 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Sequences');
     const hover = async type => {
       await evaluate(`(() => {
-        const editor = document.querySelector('div:not([hidden]) > .app');
+        const editor = document.querySelector('.workspace-view[data-active=true] > .editor-app');
         const domain = editor.querySelector('[aria-label^="Select ${type}("]')?.closest('.cs-domain');
         const site = domain?.querySelector('.cs-residue[data-residue="10"]');
         site?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       })()`);
-      return evaluate(`document.querySelector('div:not([hidden]) > .app .cs-residue-tooltip')?.textContent ?? ''`);
+      return evaluate(`document.querySelector('.workspace-view[data-active=true] > .editor-app .cs-residue-tooltip')?.textContent ?? ''`);
     };
     await until(async () => /Kabat \d+[A-Z]*IMGT \d+[A-Z]*.*backend annotation/.test(await hover('VH')), 'verified backend Kabat and IMGT tooltip');
     await until(async () => /IMGT [\d.]+EU \d+.*backend annotation/.test(await hover('CH1')), 'verified backend EU and IMGT C-domain tooltip');
 
-    await rename(join(directory, 'multiab.svg'), join(directory, 'previous-row.svg'));
     await rowButton('SVG');
-    const before = await projectMetadata((await download('multiab.svg')).toString());
+    const before = await projectMetadata((await download('trastuzumab.svg')).toString());
     assert.equal(before.version, 2);
     assert.deepEqual(before.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
     const sequences = new Map(Array.from(before.abml.matchAll(/ASEQ\((\d+)\)=([A-Z]+);/g), ([, id, aseq]) => [Number(id), aseq]));
@@ -406,11 +472,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const updated = before.abml.replace(/VH[^\r\n|]*?(?=-)/, '$&[NOTE:Batch review]');
     assert.notEqual(updated, before.abml);
     await evaluate(`(() => {
-      const source = document.querySelector('div:not([hidden]) > .app textarea[aria-label="AbML source"]');
+      const source = document.querySelector('.workspace-view[data-active=true] > .editor-app textarea[aria-label="AbML source"]');
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(source, ${JSON.stringify(updated)});
       source.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
-    await click('Save row');
+    await click('Back to Batch');
     await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
     await click('SVG ZIP');
     await download('multiab-svg.zip');
@@ -420,13 +486,142 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     console.log('Batch numbering acceptance passed: real EU, Kabat and IMGT, exact ASEQ binding, row edit and project SVG ZIP.');
   }
 
+  // A dedicated loopback fixture exercises the Worker from the browser without external sequence data.
+  const calls = [];
+  const server = createServer(async (req, res) => {
+    const cors = { 'Access-Control-Allow-Origin': base.origin, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' };
+    if (req.method === 'OPTIONS') { res.writeHead(204, cors).end(); return; }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { text } = JSON.parse(Buffer.concat(chunks).toString());
+    const groups = new Map();
+    for (const line of text.split('\r\n').slice(1)) {
+      const [, id, chain, sequence] = line.match(/^"([^"]+)","([^"]+)","([A-Z]+)"$/);
+      const records = groups.get(id) ?? [];
+      records.push({ chain, sequence });
+      groups.set(id, records);
+    }
+    calls.push([...groups]);
+    const molecules = [...groups].map(([id, records]) => {
+      const abml = id === 'IgG-half' ? records.length === 1 ? 'H(1)-CH2(2)-CH3(3)'
+        : 'H(1:4)-CH2(2)-CH3(3)|H(4:1)-CH2(5)-CH3(6)' : `VHH(1)\nASEQ(1)=${records[0].sequence};`;
+      return { id, abml, pending: [], specificity_note: '' };
+    });
+    res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ molecules }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    assert.equal(await setEndpoint(`http://127.0.0.1:${server.address().port}/v1/annotate`), true);
+    const uploadFasta = (files, drop = false) => evaluate(`(() => {
+      const input = document.querySelector('.batch-main input[multiple]');
+      const dataTransfer = new DataTransfer();
+      for (const [name, text] of ${JSON.stringify(files)}) dataTransfer.items.add(new File([text], name));
+      if (${drop}) input.closest('label').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+      else {
+        input.files = dataTransfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    const names = () => evaluate("[...document.querySelectorAll('.batch-table tbody .link')].map(link => link.textContent)");
+    await uploadFasta([['IgG-half.fa', '>HC\nACDE'], ['VHH.fasta', '>A\nQRST']], true);
+    await until(async () => (await status())?.includes('Rendered 2 molecules'), 'FASTA replace and rendering');
+    assert.deepEqual(await names(), ['IgG-half', 'VHH']);
+    assert.deepEqual(calls.map(groups => groups.map(([id, chains]) => [id, chains.length])), [[['IgG-half', 1], ['VHH', 1]], [['IgG-half', 2]]]);
+    assert.equal(await evaluate("document.querySelector('.batch-table .paired-tag').textContent"), 'Auto-paired');
+
+    await click('Rename VHH');
+    const setName = (selector, name) => evaluate(`(() => {
+      const input = document.querySelector(${JSON.stringify(selector)});
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await setName('.inline-name-input', 'Bench');
+    await click('Save name');
+    await click('Bench');
+    assert.equal(await evaluate(`${currentName}.value`), 'Bench');
+    const setRowSource = (value) => evaluate(`(() => {
+      const input = document.querySelector('.batch-row-view textarea[aria-label="AbML source"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await setRowSource('VHH(1)\nASEQ(1)=FGHI;');
+    await setName('.batch-row-view .molecule-name-field input', 'Latest construct');
+    await evaluate(`${currentName}.blur()`);
+    await click('Batch');
+    await click('IgG-half');
+    assert.equal(await evaluate("document.querySelector('.topbar [aria-label=Undo]').disabled"), true, 'another row has its own empty history');
+    await click('Back to Batch');
+    await click('Latest construct');
+    assert.equal(await evaluate(`${currentName}.value`), 'Latest construct');
+    await click('History');
+    await click('1. Initial state');
+    assert.equal(await evaluate(`${currentName}.value`), 'VHH');
+    await click('4. Rename molecule');
+    assert.equal(await evaluate(`${currentName}.value`), 'Latest construct');
+    assert.match(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), /FGHI/);
+    await click('Back to Batch');
+
+    await click('Append');
+    await evaluate("document.querySelector('.switch-control input').click()");
+    await uploadFasta([['IgG-half.faa', '>HC\nACDE']]);
+    await until(async () => (await status())?.includes('Rendered 3 molecules'), 'FASTA append preserves edited rows');
+    assert.deepEqual(await names(), ['IgG-half', 'Latest construct', 'IgG-half (2)']);
+    assert.equal(calls.length, 3, 'disabled auto-pair makes only one request for this upload');
+
+    await click('Download all PDFs (ZIP)');
+    const zip = 'multiab-chain-reports.zip';
+    await download(zip);
+    const listing = execFileSync('unzip', ['-Z1', join(directory, zip)], { encoding: 'utf8' }).trim().split('\n');
+    assert.deepEqual(listing, ['1-IgG-half-chains.pdf', '2-Latest construct-chains.pdf', '3-IgG-half (2)-chains.pdf']);
+    const editedPdf = execFileSync('unzip', ['-p', join(directory, zip), listing[1]]);
+    assert.match(editedPdf.toString('latin1'), /\/Title \(Latest construct\)/);
+    assert.match(pdfStreams(editedPdf).map(([, stream]) => stream).join('\n'), /\(FGHI\) Tj/);
+
+    await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'previous-summary.pdf')).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    await click('Batch summary PDF');
+    assert.match(pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream).join('\n'), /Latest construct/);
+
+    await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
+    await click('Dark theme');
+    const chooseLanguage = language => evaluate(`(() => {
+      const field = document.querySelector('.batch-language');
+      field.value = ${JSON.stringify(language)};
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await chooseLanguage('zh');
+    await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
+    assert.equal(await evaluate(`(() => {
+      const header = document.querySelector('.topbar');
+      const section = document.querySelector('.batch-main .batch-setup');
+      return header.scrollWidth <= innerWidth && section.getBoundingClientRect().right <= innerWidth
+        && document.querySelector('.compact-dropzone').textContent.includes('拖入 FASTA');
+    })()`), true);
+    if (process.env.MULTIAB_UX_SCREENSHOT) {
+      const shot = await request('Page.captureScreenshot', { format: 'png' });
+      await writeFile(process.env.MULTIAB_UX_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+    }
+    await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.equal(await evaluate(`['.workspace-view', '.sliding-thumb'].every(selector =>
+      getComputedStyle(document.querySelector(selector)).transitionDuration === '0s')`), true);
+    await request('Emulation.setEmulatedMedia', { features: [] });
+    await chooseLanguage('en');
+    await click('Light theme');
+    await request('Emulation.clearDeviceMetricsOverride');
+  } finally {
+    server.close();
+  }
+
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");
-  await until(() => evaluate("document.querySelector('.batch-main [role=alert]')?.textContent.includes('worker stopped')"), 'worker failure shown');
+  await until(() => evaluate("document.querySelector('.batch-main .alert')?.textContent.includes('worker stopped')"), 'worker failure shown');
   assert.equal(await evaluate(`(() => {
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
       [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
-        .filter((button) => !['Download batch PDF', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
+        .filter((button) => !['Batch summary PDF', 'Download all PDFs (ZIP)', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);

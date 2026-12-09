@@ -36,7 +36,6 @@
         "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 4,
         "def complete_ch2_starts(sequence, hits, raw_hits):": 3,
         "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 6,
-        "def fab(heavy_name, light_name, shape):": 3,
         "def fab_arms(chains):": 1,
         "def fc_chain_names(pair):": 1,
         "def gap_parts(sequence, left, right):": 3,

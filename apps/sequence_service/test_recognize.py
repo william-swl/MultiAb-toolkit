@@ -383,6 +383,28 @@ class SequenceAnnotationTests(unittest.TestCase):
                                    {1: heavy, 2: light}, {1: [2], 2: [1]}, [], {}, {}, [])
         self.assertEqual([(bond['left']['position'], bond['right']['position']) for bond in bonds], [(2, 6)])
 
+    def test_fab2_requires_two_paired_terminal_igg1_hinges(self) -> None:
+        heavy, light = 'ACDEFGHI', 'WYVTFNRGEC'
+        heavy_hits = [Hit('VH', 0, 4, 50, 1e-20, 'human_H', 1),
+                      Hit('CH1', 4, 8, 50, 1e-20, 'P01857_CH1', 1, model_span=(0, 4))]
+        light_hits = [Hit('VL', 0, 4, 50, 1e-20, 'human_K', 1),
+                      Hit('CL', 4, 10, 50, 1e-20, 'P01834_CL', 1)]
+        for tail, two_arms, expected in (
+            ('EPKSCDKTHTCPPC', True, [(19, 19), (22, 22)]),
+            ('EPKSCDKTHTCPPS', True, []),
+            ('EPKSCDKTHTCPPC', False, []),
+        ):
+            with self.subTest(tail=tail, two_arms=two_arms):
+                records = [('H1', heavy + tail, heavy_hits), ('L1', light, light_hits)]
+                if two_arms:
+                    records += [('H2', heavy + tail, heavy_hits), ('L2', light, light_hits)]
+                result, = annotate([Chain('fab', name, seq) for name, seq, _ in records],
+                                   [hits for _, _, hits in records], {'P01857_CH1': 'FGHI'})
+                bonds = result.get('structure_annotations', {}).get('disulfides', [])
+                interheavy = [(bond['left']['chainPosition'], bond['right']['chainPosition']) for bond in bonds
+                              if all(bond[side]['chain'].startswith('H') for side in ('left', 'right'))]
+                self.assertEqual(interheavy, expected)
+
     def test_fc_hinge_bonds_require_compatible_local_evidence(self) -> None:
         for accession, ch2_ref, present, expected in (
             ('P01857', 'P01861', True, ['predicted', 'predicted']),

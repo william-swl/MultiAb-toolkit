@@ -36,7 +36,7 @@ npm run multiab -- render input.csv -o out.pdf
 
 ## 序列导入与开发
 
-**Editor → Library** 提供 53 个可编辑构型。新增 IgA、IgM、IgE、F(ab′)₂、BiTE、DART、DVD-Ig、CrossMab CH1–CL、IgG–scFv、VHH–Fc 和共轻链 IgG。通用 IgG、Fc 和 Fab 在选择参考亚型前显示域配对。选择 IgG1、IgG1 REM 或 IgG4 后，符合参考的 Fab 和成对铰链可显示对应 S–S。[模板与成键规则](docs/antibody-engineering-qa.md)
+**Editor → Library** 提供 24 个可离线载入的序列构型，分为常规构型、1+1、1+2、2+2 和常用元件。默认打开带完整注释的 IgG1。构型卡片和编辑器共用固定序列及服务端生成的二硫键、交叉臂和编号证据。重链参考名统一为 IgG1、IgG1(REM) 和 IgG4。 [固定序列与成键规则](docs/antibody-engineering-qa.md#library-固定参考序列)
 
 在 **Editor → Gallery** 查看已知抗体的构型、修饰及来源，可将参考构型加载到画布。在 **Editor → Start from sequences** 逐链粘贴序列或上传多链 FASTA，经 FastAPI/HMMER 服务解析后复核，并载入一个 AbML 分子。服务配置、测试和批量序列 API 见[序列服务](docs/stage-5-status.md)。
 

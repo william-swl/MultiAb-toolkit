@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 
-const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
+const defaultIgG = 'VH.a(1:6)-CH1(2:7)[NOTE:@MultiAb:referenceFab]-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)[NOTE:@MultiAb:referenceFab]-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
 const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
 
 // docs/feature-map.md#分子名称与单分子导出
@@ -111,7 +111,7 @@ test('keeps default auto-pair noncovalent and does not project a reference onto 
   expect(renderAbmlSvg(selected)).not.toContain('data-reference-fab');
 });
 
-test.each(['IgG1', 'IgG1 REM'] as const)('reviews %s Fab truncation without projecting a bond on supplied chains', subclass => {
+test.each(['IgG1', 'IgG1(REM)'] as const)('reviews %s Fab truncation without projecting a bond on supplied chains', subclass => {
   const ch1 = HEAVY_REFERENCES[subclass].CH1.sequence;
   for (const [tail, retained] of [['', false], ['EPKS', false], ['EPKSC', true]] as const) {
     const source = `VH(1)-CH1(2:4)[NOTE:@MultiAb:subclass=${subclass}]${tail ? '-H(5)' : ''}|VL(3)-CL(4:2)\nASEQ(2)=${ch1};${tail ? `ASEQ(5)=${tail};` : ''}`;
@@ -150,10 +150,21 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv as 
   expect(svg).toContain('data-linker="c0d0:c0d2"');
 });
 
-test('ships 53 distinct construction strings including the new antibody formats', () => {
-  expect(ABML_LIBRARY).toHaveLength(53);
-  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(53);
-  expect(ABML_LIBRARY.map(({ id }) => id)).toEqual(expect.arrayContaining(['iga', 'igm', 'ige', 'fab2', 'bite', 'dart', 'dvd-ig', 'crossmab', 'igg-scfv', 'vhh-fc', 'common-light-igg']));
+// docs/antibody-engineering-qa.md#library-固定参考序列
+const expectedLibrary = {
+  core: { igg1: [2, 4, 0], 'igg1-rem': [2, 4, 0], igg4: [2, 4, 0], 'vhh-fc-igg1': [2, 2, 0], 'vhh-fc-igg4': [2, 2, 0] },
+  '1+1': { 'igg1-kih-crossmab-ch1-cl': [2, 5, 1], 'igg1-kih-crossmab-fab': [2, 5, 1], 'igg1-kih-crossmab-vh-vl': [2, 5, 0],
+    'common-light-igg1-kih': [2, 5, 0], 'fab-scfv-fc-igg1-kih': [2, 4, 0], bite: [2, 0, 0], 'tandem-vhh-1-1': [2, 0, 0] },
+  '1+2': { 'igg1-kih-crossmab-2-1': [3, 6, 1], 'igg1-scfv-kih-2-1': [3, 5, 0], 'tandem-vhh-1-1-1': [3, 0, 0] },
+  '2+2': { 'igg1-scfv-2-2': [4, 4, 0], 'igg1-vhh-2-2': [4, 4, 0], 'dvd-ig-igg1': [4, 4, 0] },
+  blocks: { 'fab-igg1': [1, 1, 0], 'fab-igg4': [1, 1, 0], 'fab2-igg1': [2, 4, 0], 'fc-igg1': [0, 2, 0], 'fc-igg4': [0, 2, 0], scfv: [1, 0, 0] },
+} as const;
+const expectedLibraryCounts = new Map(Object.values(expectedLibrary).flatMap(group => Object.entries(group)));
+
+test('ships 24 distinct formats in the approved catalog order', () => {
+  expect(ABML_LIBRARY.map(({ group, id }) => [group, id])).toEqual(
+    Object.entries(expectedLibrary).flatMap(([group, ids]) => Object.keys(ids).map(id => [group, id])));
+  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(24);
 });
 
 test('binds a residue-level split-domain bond to the physical segment owning its cysteine', () => {
@@ -169,21 +180,30 @@ test('binds a residue-level split-domain bond to the physical segment owning its
 });
 
 test('projects a reference hinge only after choosing matching subclasses for both template halves', () => {
-  const { molecule } = parseAbml(ABML_LIBRARY.find(entry => entry.id === 'fc-base')!.abml);
+  const { molecule } = parseAbml('H(1:4)[NOTE:@MultiAb:referenceFab]-CH2(2)-CH3(3:6)|H(4:1)[NOTE:@MultiAb:referenceFab]-CH2(5)-CH3(6:3)');
   expect(summarizeAbml(molecule).disulfideCount).toBe(0);
   const one = reviewFcSubclass(molecule, 0, 'IgG1').molecule;
   expect(summarizeAbml(one).disulfideCount).toBe(0);
-  const pair = reviewFcSubclass(one, 1, 'IgG1 REM').molecule;
+  const pair = reviewFcSubclass(one, 1, 'IgG1(REM)').molecule;
   expect(summarizeAbml(pair).disulfideCount).toBe(2);
   expect(summarizeAbml(reviewFcSubclass(pair, 0, null).molecule).disulfideCount).toBe(0);
 });
 
-test.each(ABML_LIBRARY)('$id renders without overlap or out-of-bounds labels', ({ abml, title }) => {
+test.each(ABML_LIBRARY)('$id renders all annotated bonds without overlap and preserves valency', ({ id, abml, title, annotations, domainAnnotations }) => {
   const { molecule, diagnostics } = parseAbml(abml, { strict: true });
   expect(diagnostics).toEqual([]);
   expect(validateAbml(molecule)).toEqual([]);
-  expect(checkDiagramGeometry(layoutAbml(molecule))).toEqual([]);
-  expect(renderAbmlSvg(molecule, { title })).toBe(renderAbmlSvg(parseAbml(abml).molecule, { title }));
+  const bindings = bindDomainAnnotationsSync(molecule, domainAnnotations);
+  expect(checkDiagramGeometry(layoutAbml(molecule, true, bindings))).toEqual([]);
+  const [valency, bonds, transferredArms] = expectedLibraryCounts.get(id)!;
+  const details = residueDisulfideDetails(molecule, validatedStructureAnnotations(molecule, annotations));
+  expect(details).toHaveLength(bonds);
+  expect(annotations?.arms.length ?? 0).toBe(transferredArms);
+  expect(summarizeAbml(molecule, annotations)).toMatchObject({ valency, disulfideCount: bonds });
+  const options = { title, ...(annotations ? { annotations } : {}), domainAnnotations };
+  const svg = renderAbmlSvg(molecule, options);
+  expect([...svg.matchAll(/data-bond-count="(\d+)"/g)].reduce((sum, match) => sum + Number(match[1]), 0)).toBe(bonds);
+  expect(svg).toBe(renderAbmlSvg(parseAbml(abml).molecule, options));
 });
 
 function springPath(svg: string): string {
@@ -542,8 +562,8 @@ test('warns when a tandem IgG1 Fab has no adjacent hinge and keeps its declared 
   expect(summarizeAbml(molecule).disulfideCount).toBe(1);
 });
 
-test('library Fab declares no undefined subclass bond; IgG4 selection installs one and clearing removes it', () => {
-  const { molecule } = parseAbml(ABML_LIBRARY.find(entry => entry.id === 'fab-base')!.abml);
+test('manual reference Fab declares no subclass bond until IgG4 is selected', () => {
+  const { molecule } = parseAbml('VH.a(1:3)-CH1(2:4)[NOTE:@MultiAb:referenceFab]|VL.a(3:1)-CL(4:2)');
   expect(summarizeAbml(molecule).disulfideCount).toBe(0);
   const igg4 = reviewFcSubclass(molecule, 0, 'IgG4').molecule;
   expect(summarizeAbml(igg4).disulfideCount).toBe(1);
@@ -551,11 +571,11 @@ test('library Fab declares no undefined subclass bond; IgG4 selection installs o
   expect(summarizeAbml(reviewFcSubclass(igg4, 0, null).molecule).disulfideCount).toBe(0);
 });
 
-test('switching a reference Fab to IgG1 REM draws the H–CL bond, and clearing restores the original SVG', () => {
-  const { molecule } = parseAbml(defaultIgG.replace('CH1(2:7)', 'CH1(2:7)[NOTE:@MultiAb:referenceFab]'));
+test('switching a reference Fab to IgG1(REM) draws the H–CL bond, and clearing restores the original SVG', () => {
+  const { molecule } = parseAbml(defaultIgG);
   const baseline = renderAbmlSvg(molecule, { comments: false });
   expect(baseline).not.toContain('data-disulfide');
-  const rem = reviewFcSubclass(molecule, 0, 'IgG1 REM').molecule;
+  const rem = reviewFcSubclass(molecule, 0, 'IgG1(REM)').molecule;
   const layout = layoutAbml(rem, false);
   const [hinge, light] = [3, 7].map(id => layout.nodes.find(node => node.domain.id === id)!);
   const bond = renderAbmlSvg(rem, { layout, comments: false }).match(/<g data-interaction="c0d2:c1d1"[^\n]+/)?.[0];
@@ -564,38 +584,15 @@ test('switching a reference Fab to IgG1 REM draws the H–CL bond, and clearing 
   expect(renderAbmlSvg(reviewFcSubclass(rem, 0, null).molecule, { comments: false })).toBe(baseline);
 });
 
-test('split library templates export the complete masked VHH with a framework cut', () => {
-  const { sequence, regions } = FRAMEWORK_REFERENCES.VHH;
-  const fr1 = regions.find(region => region.name === 'FR1')!;
-  for (const entry of ABML_LIBRARY.filter(entry => entry.id.endsWith('-split-appendage'))) {
-    const { molecule } = parseAbml(entry.abml);
-    const chains = assembleChains(molecule);
-    expect(exportChainsFasta(chains)).toContain('TEMPLATE');
-    const split = chains[0]!.segments.filter(s => s.domain.split !== undefined);
-    expect(split.map(s => s.origin)).toEqual(['framework', 'framework']);
-    const cut = split[0]!.length!;
-    expect(cut).toBeGreaterThan(fr1.start);
-    expect(cut).toBeLessThan(fr1.end);
-    expect(split.map(s => s.sequence).join('')).toBe(sequence);
-  }
-});
-
-test('two-sided templates are polypeptides and asymmetric Fc templates have a complementary CH3 interface', () => {
-  for (const entry of ABML_LIBRARY) {
-    const domains = parseAbml(entry.abml).molecule.chains.flatMap(chain => chain.domains);
-    if (entry.id.endsWith('-asymmetric')) {
-      expect(domains[0]?.type).toBe('VHH');
-      expect(entry.abml.split('|')[0]).toMatch(/X\[TYPE:FUSION\]$/);
-      expect(domains.some(domain => domain.type === 'C')).toBe(false);
-    }
-    if (entry.group !== 'Fc' && entry.group !== 'IgG') continue;
-    expect(domains.filter(domain => domain.type === 'CH2').map(domain => domain.partners)).toEqual([[], []]);
-    for (const type of ['H', 'CH3'] as const) {
-      const pair = domains.filter(domain => domain.type === type);
-      expect(pair.map(domain => domain.partners)).toEqual([[pair[1]!.id], [pair[0]!.id]]);
-      if (type === 'CH3') expect(pair.map(domain => domain.modifiers)).toEqual(entry.id.endsWith('-base') ? [[], []] : [['>'], ['@']]);
-    }
-  }
+test('a manual framework split exports the same masked VHH', () => {
+  const { sequence } = FRAMEWORK_REFERENCES.VHH;
+  const cut = 12;
+  const { molecule } = parseAbml(`VHH'1.a(1)[LENGTH:${cut},NOTE:@MultiAb:splitVhhTemplate]-L[LENGTH:15]-VHH'2.a(1)[LENGTH:${sequence.length - cut}]`);
+  const chains = assembleChains(molecule);
+  expect(exportChainsFasta(chains)).toContain('TEMPLATE');
+  const split = chains[0]!.segments.filter(s => s.domain.split !== undefined);
+  expect(split.map(s => s.origin)).toEqual(['framework', 'framework']);
+  expect(split.map(s => s.sequence).join('')).toBe(sequence);
 });
 
 test('still reads a legacy directly paired CH2 dimer without diagnostics', () => {

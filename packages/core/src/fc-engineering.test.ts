@@ -109,7 +109,7 @@ test('reports mixed subclass, reviews all conflicts, and keeps legacy charge ann
 });
 
 test.each([
-  ['YTE', 'IgG1', 1], ['LALAPG', 'IgG1', 1], ['N297A', 'IgG1 REM', 1], ['S228P', 'IgG4', 0], ['K447del', 'IgG1', 2],
+  ['YTE', 'IgG1', 1], ['LALAPG', 'IgG1', 1], ['N297A', 'IgG1(REM)', 1], ['S228P', 'IgG4', 0], ['K447del', 'IgG1', 2],
 ] as const)('completes and removes %s across two Fc units', (id, subclass, index) => {
   const original = typed(double, subclass, [0, 1, 2, 3]);
   const oneSide = applyFcPreset(original, 2, index, id, true);
@@ -288,7 +288,7 @@ test('L235E coexists with S228P and P329G, but replaces FALA', () => {
   expect(planFcMutationAction(typed(pair), 'L235E').reason).toMatch(/IgG4 only/);
 });
 
-test.each(['IgG1', 'IgG1 REM'] as const)('applies, completes, swaps and reverts cFAE on %s', async subclass => {
+test.each(['IgG1', 'IgG1(REM)'] as const)('applies, completes, swaps and reverts cFAE on %s', async subclass => {
   const secondary = 'cFAE-K409R';
   const reference = HEAVY_REFERENCES[subclass].CH3.sequence;
   const original = typed(pair, subclass);
@@ -408,7 +408,7 @@ test('reverts imported S228P, clears preset metadata, and rejects stale maps and
 
 test('offers both completion and reversion for a partially imported Fc pair', async () => {
   const { original, maps } = await importedFixture(pair, [
-    [2, 'CH2', 'IgG1 REM', { 234: 'A', 235: 'A' }], [5, 'CH2', 'IgG1 REM', {}],
+    [2, 'CH2', 'IgG1(REM)', { 234: 'A', 235: 'A' }], [5, 'CH2', 'IgG1(REM)', {}],
   ]);
   const plan = planFcMutationAction(original, 'LALA', undefined, maps);
   expect(plan).toMatchObject({ state: 'partial', imported: true });

@@ -41,13 +41,13 @@ test.each<FrozenCase>([
   ['IgG1', 'CH2', 'N297G', '65:NG', 'effector'], ['IgG1', 'CH2', 'N297Q', '65:NQ', 'effector'],
   ['IgG1', 'CH2', 'P329G', '97:PG', 'effector'], ['IgG4', 'CH2', 'FALA', '2:FA 3:LA', 'effector'],
   ['IgG4', 'CH2', 'L235E', '3:LE', 'effector'],
-  ['IgG1', 'CH3', 'cFAE-F405L', '63:FL', 'kih'], ['IgG1 REM', 'CH3', 'cFAE-K409R', '67:KR', 'kih'],
+  ['IgG1', 'CH3', 'cFAE-F405L', '63:FL', 'kih'], ['IgG1(REM)', 'CH3', 'cFAE-K409R', '67:KR', 'kih'],
   ['IgG4', 'CH3', 'cFAE-F405L-R409K', '64:FL 68:RK', 'kih'],
   ['IgG1', 'CH3', 'RF', '93:HR 94:YF', 'other'], ['IgG1', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'],
-  ['IgG1 REM', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'], ['IgG4', 'CH3', 'LS', '87:ML 93:NS', 'fcrn'],
+  ['IgG1(REM)', 'CH3', 'LS', '86:ML 92:NS', 'fcrn'], ['IgG4', 'CH3', 'LS', '87:ML 93:NS', 'fcrn'],
   ['IgG1', 'CH3', 'KIH-knob', '24:TW', 'kih'], ['IgG1', 'CH3', 'KIH-hole', '24:TS 26:LA 65:YV', 'kih'],
   ['IgG1', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
-  ['IgG1 REM', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1 REM', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
+  ['IgG1(REM)', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1(REM)', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
   ['IgG4', 'CH3', 'KIH-S354C', '13:SC', 'disulfide'], ['IgG4', 'CH3', 'KIH-Y349C', '8:YC', 'disulfide'],
   ['IgG4', 'H', 'S228P', '9:SP', 'disulfide'],
 ])('%s %s %s edits exactly the specified template offsets (%s)', (sc, kind, id, signature, category) => {
@@ -65,7 +65,7 @@ test.each<FrozenCase>([
   expect(serializeAbml(applyFcPreset(edited, 0, 0, id, false))).toBe(serializeAbml(original));
 });
 
-test.each(['IgG1', 'IgG1 REM'])('does not apply the IgG4 double mutation to %s', subclass => {
+test.each(['IgG1', 'IgG1(REM)'])('does not apply the IgG4 double mutation to %s', subclass => {
   expect(() => applyFcPreset(mol(text('CH3', subclass)), 0, 0, 'cFAE-F405L-R409K', true)).toThrow(/IgG4 only/);
 });
 
@@ -80,7 +80,7 @@ test.each([['cFAE-F405L', 64, 'F', 'L'], ['cFAE-R409K', 68, 'R', 'K']] as const)
     expect(serializeAbml(applyFcPreset(old, 0, 0, id, false))).toBe(serializeAbml(original));
   });
 
-test.each<HumanSubclass>(['IgG1', 'IgG1 REM', 'IgG4'])('swaps supplied %s KiH disulfide roles with one verified EU map', async subclass => {
+test.each<HumanSubclass>(['IgG1', 'IgG1(REM)', 'IgG4'])('swaps supplied %s KiH disulfide roles with one verified EU map', async subclass => {
   const reference = HEAVY_REFERENCES[subclass].CH3;
   const sites = contiguousSites(reference.sequence, subclass === 'IgG4' ? 341 : 342);
   const original = mol(`${text('CH3', subclass)}\nASEQ(1)=${reference.sequence};`);
@@ -114,9 +114,9 @@ test('uses backend EU and current chain coordinates independently for the suppli
   expect(assembleChains(applyFcPreset(original, 0, 2, 'FALA', true))[0]!.segments[2]!.sequence![2]).toBe('A');
 });
 
-test('uses the verified IgG1 REM allotype without inferring substitutions from a different selected template', async () => {
-  const rem = HEAVY_REFERENCES['IgG1 REM'].CH1;
-  const reference = mol(`${text('CH1', 'IgG1 REM')}\nASEQ(1)=${rem.sequence};`);
+test('uses the verified IgG1(REM) allotype without inferring substitutions from a different selected template', async () => {
+  const rem = HEAVY_REFERENCES['IgG1(REM)'].CH1;
+  const reference = mol(`${text('CH1', 'IgG1(REM)')}\nASEQ(1)=${rem.sequence};`);
   const verified = await fixture(reference, 1, rem, contiguousSites(rem.sequence, 118));
   const edited = reviewFcSubclass(reference, 0, 'IgG1').molecule;
   expect(edited.sequences).toBe(reference.sequences);
@@ -297,7 +297,7 @@ test('stale ownership cannot overwrite manually replaced ASEQ even with freshly 
   expect(segment(corrupted).sequence).toBe(corrupted.sequences[0]!.value);
 });
 
-test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s K447del updates frozen templates without EU numbering', subclass => {
+test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s K447del updates frozen templates without EU numbering', subclass => {
   const { sequence } = HEAVY_REFERENCES[subclass].CH3;
   const template = text('CH3', subclass);
   const original = mol(`${template}|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]`);
@@ -329,7 +329,7 @@ test('edits and reverts measured CH3 lysine without changing a downstream linker
   expect(removed.sequences.map(({ value }) => value)).toEqual([reference.sequence.slice(0, -1), 'GGGGSGGGGS', 'QVQL']);
 });
 
-test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('%s supplied K447del requires a verified terminal site and explicit deletion to undo', async subclass => {
+test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s supplied K447del requires a verified terminal site and explicit deletion to undo', async subclass => {
   const reference = HEAVY_REFERENCES[subclass].CH3;
   const length = reference.sequence.length;
   const withAseq = (residues: string) => mol(`${text('CH3', subclass)}[LENGTH:${residues.length}]|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]\nASEQ(1)=${residues};`);

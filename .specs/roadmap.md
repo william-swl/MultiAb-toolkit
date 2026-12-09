@@ -7,7 +7,7 @@
 ## 项目边界（Scope）
 
 - 核心包负责 AbML 1.3 的解析、校验、布局及跨浏览器和 Node 的共享逻辑。
-- 浏览器编辑器负责构型编辑、序列复核和交互渲染。浏览器和 CLI 均支持表格批量处理与导出。
+- 浏览器编辑器负责构型编辑、序列复核和交互渲染。浏览器支持表格和多 FASTA 批量处理、逐分子编辑及导出。CLI 支持表格批量处理与导出。
 - 序列服务负责抗体域识别、装配推断和残基编号。编辑器根据当前序列与上下文校验服务证据，再展示相应结果。
 
 ## 技术栈
@@ -23,8 +23,10 @@
 - [x] 浏览器交互编辑与导出。[阶段 3](../docs/stage-3-acceptance.md)
 - [x] 表格批量渲染和报告导出。[阶段 4](../docs/stage-4-acceptance.md)
 - [x] 序列导入、域注释和编号服务接入。[阶段 5 现状和覆盖范围](../docs/stage-5-status.md)
+- [x] 24 个固定序列构型离线载入、真实模型快照校验、F(ab′)₂ 铰链注释和可撤销的非 IgG 标签清理。[Library 规则和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 - [x] 分子命名随项目恢复，单分子图片、FASTA 与 PDF 显示名称。[界面及验收](../docs/feature-map.md#分子名称与单分子导出)
 - [x] 单分子图片省去备注栏，PDF 用编号关联密集的 CH 突变标签。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
+- [x] 工作区共用顶栏，支持 FASTA 拖放、历史跳转和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
 - [ ] 为编辑器和批量界面补全中英文状态原型及设计 tokens，并落实语言切换、持久化和语言资源键校验。
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
@@ -64,7 +66,7 @@
 |---|---|---|
 | **HTTP API 与并发控制** | [`api.py`](../apps/sequence_service/api.py) | 提供 `GET /healthz` 就绪检查与 `POST /v1/annotate`（支持全链 `fasta`/`csv` 与单域刷新 `domain`）；每个进程为全链扫描和单域刷新各设两个独立并发槽。服务限制请求体 ≤ 2,004,096 字节，并拒绝含退役 TCR 域的模型库。 |
 | **结构域识别与装配推理** | [`recognize.py`](../apps/sequence_service/recognize.py) | 调用 `hmmscan` 扫全链，完成重叠消歧、边界微调、铰链/接头/未知区/拆分域识别、Fab/CrossMab/Fc/共轻链/scFv 配对推理、特异性分组与最终 AbML 生成。 |
-| **恒定域与铰链 EU 编号** | [`eu_numbering.py`](../apps/sequence_service/eu_numbering.py) | 将高置信恒定域与已识别铰链比对到固定 UniProt 参考，输出 EU 坐标、替换、内部缺失、IgG1 REM（`Y14737`）参考切换及 Fc/铰链工程预设签名。 |
+| **恒定域与铰链 EU 编号** | [`eu_numbering.py`](../apps/sequence_service/eu_numbering.py) | 将高置信恒定域与已识别铰链比对到固定 UniProt 参考，输出 EU 坐标、替换、内部缺失、IgG1(REM)（`Y14737`）参考切换及 Fc/铰链工程预设签名。 |
 | **可变域 Kabat / IMGT 编号** | [`variable_numbering.py`](../apps/sequence_service/variable_numbering.py) | 在独立 POSIX 子进程中调用固定版本 ANARCI，为最终 `VH`/`VL`/`VHH` 的 `ASEQ` 生成 Kabat 与 IMGT 编号及插入码。 |
 | **域级证据绑定与单域刷新** | [`domain_annotations.py`](../apps/sequence_service/domain_annotations.py) | 计算标准化 `ASEQ` 的 SHA-256 指纹，把 EU 与可变域编号绑定到最终 AbML 的 `domain_id`，记录跨域上下文依赖，并处理编辑器的单域重注请求。 |
 | **CrossMab 边界与链间键** | [`crossmab.py`](../apps/sequence_service/crossmab.py)、[`disulfides.py`](../apps/sequence_service/disulfides.py) | 在已解析的域拓扑和局部参考坐标上判断上铰链归属、经典键和候选键。不按药物名或整链指纹匹配。 |
@@ -78,9 +80,9 @@
   - 通过 `bindDomainAnnotations()` 校对 `domain_id`、`domain_type`、`aseq_sha256`、逐残基一致性和 EU 上下文依赖，将每个域的状态判定为 `valid`、`stale`、`unavailable` 或 `not-annotated`；
   - 仅在 `ASEQ` 有效且编号通过校验时展示 EU/Kabat/IMGT 坐标及依赖位点的工程审查结论；上游插入残基时，前端仅动态重算当前展示用的物理链位置，不令下游未改域的编号失效。
 - **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
-- **模板和价态。** IgA、IgM、IgE 模板通过项目元数据保留所属类别，缺失的重链恒定域序列保持未知。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
+- **模板和价态。** 手工或旧 AbML 的 IgA、IgM、IgE 域标签仍阻止 IgG 参考投影，Editor 提供双语提醒和一次可撤销清除。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
-- **纯前端离线模板模式**：在未连接后端、用户从内置抗体模板起步时，可按域级 `@MultiAb:subclass` / `@MultiAb:lightType` 展示参考模板序列与 Fc 预设投影；一旦涉及实际 `ASEQ` 的残基编号，仍以服务端证据为准。
+- **Library 离线构型。** 内置 24 个参考序列构型，分为常规、1+1、1+2、2+2 和元件五组。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为具备两对 Fab 且两链具备 EU Cys226/Cys229 的 IgG1 F(ab′)₂ 标注两条 H–H 键。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 
 - **固定模型验收。** CI 在质量门禁前准备默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、SVG 恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 
@@ -111,7 +113,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 | 载体 | 定位 | 承载内容 | 不承载内容 |
 |---|---|---|---|
-| **AbML** | 可编辑、可复制、可跨工具交换的分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、`ASEQ(id)`、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、轻量域级声明（如 `IgG1 REM`、交界观察） | 逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
+| **AbML** | 可编辑、可复制、可跨工具交换的分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、`ASEQ(id)`、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、轻量域级声明（如 `IgG1(REM)`、交界观察） | 逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
 | **JSON** | 机器消费的权威计算结果与证据账本 | `domain_annotations`（每域的 EU / Kabat / IMGT 逐残基映射、指纹、依赖与不可用原因）、`chains`（域扫描坐标、置信度、profile、边界调整）、`pending`（待复核项）、`*_pair_candidates`、`structure_annotations`（参考二硫键） | — |
 
 ### 2.2 全链导入（`format: "fasta" | "csv"`）

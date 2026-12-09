@@ -97,7 +97,7 @@ jobs:
           node scripts/verify-editor-browser.mjs
           node scripts/verify-editor-import-browser.mjs
           MULTIAB_CROSSMAB_URL="$MULTIAB_GALLERY_TEST_URL" node scripts/verify-crossmab-browser.mjs
-          node scripts/verify-chain-downloads.mjs
+          MULTIAB_REM_URL="$MULTIAB_GALLERY_TEST_URL" node scripts/verify-chain-downloads.mjs
           node scripts/verify-batch-browser.mjs
           python3 scripts/verify-batch-pdf.py "$MULTIAB_TEST_PDF"
       - name: Guard PR baseline

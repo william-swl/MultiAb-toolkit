@@ -117,7 +117,10 @@ function updateReferenceHinge(molecule: AbmlMolecule, changedChain: number): Abm
       || hinges.filter(peer => peer.chain !== b.chain && (b.domain.partners.includes(peer.id) || peer.domain.partners.includes(b.id))).length !== 1) continue;
     const marker = `${managedHingeBond}${b.id}`;
     const owned = a.domain.commentGroups.flat().some(({ key, value }) => key === 'NOTE' && value.trim() === marker);
-    const sc = (domain: AbmlDomain) => getDomainSubclass(domain)?.replace(' REM', '');
+    const sc = (domain: AbmlDomain) => {
+      const value = getDomainSubclass(domain);
+      return value === 'IgG1(REM)' ? 'IgG1' : value;
+    };
     const subclass = sc(a.domain);
     const canProject = a.reference && b.reference && (subclass === 'IgG1' || subclass === 'IgG4') && sc(b.domain) === subclass
       && !molecule.sequences.some(({ id }) => id === a.id || id === b.id);
@@ -135,7 +138,7 @@ function updateReferenceHinge(molecule: AbmlMolecule, changedChain: number): Abm
   return molecule;
 }
 
-/** Set a reference bond only for an opted-in, sequence-free library Fab. */
+/** Set a reference bond only for an opted-in, sequence-free reference Fab. */
 export function updateReferenceFabBond(molecule: AbmlMolecule, chain: number): AbmlMolecule {
   const selected = molecule.chains[chain]?.domains.filter(domain => domain.type === 'CH1' && isReferenceFab(domain)) ?? [];
   for (const domain of selected) {

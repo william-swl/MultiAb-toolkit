@@ -5,7 +5,7 @@ import { HEAVY_REFERENCES, LIGHT_REFERENCES, referenceEuPosition } from './seque
 
 const domains = ['CH1', 'H', 'CH2', 'CH3'] as const;
 
-test.each(['IgG1', 'IgG1 REM', 'IgG4'] as const)('matches every residue and EU coordinate in the existing %s assembly templates', subclass => {
+test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('matches every residue and EU coordinate in the existing %s assembly templates', subclass => {
   for (const domain of domains) {
     const { accession, sequence } = HEAVY_REFERENCES[subclass][domain];
     const rows = referenceConstantNumbering(accession, domain);

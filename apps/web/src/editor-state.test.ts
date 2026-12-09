@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { aseqSha256, bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
+import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { jumpToHistory } from './editor-state';
 import type { History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)\nASEQ(3)=AC;\nASEQ(8)=GI;\nASEQ(9)=RS;';
@@ -16,6 +17,22 @@ const structure: StructureAnnotations = { version: 1, arms: [], disulfides: [{
 }] };
 
 afterEach(() => vi.unstubAllGlobals());
+
+test('opens the annotated Library IgG1 at startup and preserves Library provenance through storage and SVG', () => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
+  const igg = ABML_LIBRARY[0]!;
+  expect(igg.id).toBe('igg1');
+  const initial = loadHistory().present;
+  expect(initial).toEqual({ text: igg.abml, validText: igg.abml, pins: {}, ...libraryProject(igg) });
+  expect(initial.provenance).toEqual({ source: 'library', backendAnnotation: 'whole-chain' });
+  expect(canSetFcSubclass(initial)).toBe(false);
+  const cross = ABML_LIBRARY.find(({ id }) => id === 'igg1-kih-crossmab-2-1')!;
+  const project = libraryProject(cross);
+  const loaded = { text: cross.abml, validText: cross.abml, pins: {}, ...project };
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(loaded) });
+  expect(loadHistory().present).toEqual(loaded);
+  expect(readSvgMetadata(svgMetadata(cross.abml, project))).toEqual({ abml: cross.abml, ...project });
+});
 
 test('history restores the last valid rendering and saved pins', () => {
   const before: History = { past: [], future: [], present: { text: 'VH', validText: 'VH', pins: { c0d0: { x: 4, y: 7 } } } };
@@ -82,7 +99,7 @@ test('numbering-only refresh edits are undoable without losing other evidence or
   const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
   const annotation = { domain_id: 8, domain_type: 'CH2', unavailable: ['No match'] };
   const updated = recordNumberingResult(before, { chain: 1, index: 0, input }, annotation);
-  expect(updated.present).toEqual({ ...snapshot, domainAnnotations: [staleDomain, annotation] });
+  expect(updated.present).toEqual({ ...snapshot, actionLabel: 'historyNumbering', domainAnnotations: [staleDomain, annotation] });
   expect(travel(updated, 'undo')).toEqual({ ...before, future: [updated.present] });
   expect(travel(travel(updated, 'undo'), 'redo')).toEqual(updated);
   expect(recordNumberingResult(updated, { chain: 1, index: 0, input }, { ...annotation })).toBe(updated);
@@ -99,7 +116,7 @@ test('matches the current domain and submitted context before merging a refresh'
   }
   const unrelated = history(abml.replace('VH(3)', 'VH(3)[NOTE:Keep this]').replace('ASEQ(3)=AC;', 'ASEQ(3)=AD;'));
   expect(recordNumberingResult(unrelated, target, { ...annotation, domain_id: 9 })).toBe(unrelated);
-  expect(recordNumberingResult(unrelated, target, annotation).present).toEqual({ ...unrelated.present, domainAnnotations: [annotation] });
+  expect(recordNumberingResult(unrelated, target, annotation).present).toEqual({ ...unrelated.present, actionLabel: 'historyNumbering', domainAnnotations: [annotation] });
 });
 
 test('automatic numbering follows its edit through unrelated history without creating an Undo step', () => {
@@ -239,4 +256,22 @@ test('drops old linker pins when loading history and opening or saving a project
   const metadata = { format: 'MultiAb project', version: 2, abml, annotations: {}, pins };
   expect(readSvgMetadata(JSON.stringify(metadata))).toEqual({ abml, pins: expected });
   expect(JSON.parse(svgMetadata(abml, { pins }))).toEqual({ ...metadata, pins: expected });
+});
+
+test('labels recorded changes and jumps backward and forward without dropping any history', () => {
+  const initial: History = { past: [], present: { text: 'VHH.a', validText: 'VHH.a', pins: {} }, future: [] };
+  const renamed = record(initial, { ...initial.present, moleculeName: 'Construct A' }, false, 'historyRename');
+  const pinned = record(renamed, { ...renamed.present, pins: { c0d0: { x: 20, y: 3 } } }, false, 'historyPin');
+
+  expect(pinned.present.actionLabel).toBe('historyPin');
+  expect(pinned.past[1]?.actionLabel).toBe('historyRename');
+  expect(record(pinned, pinned.present, false, 'historySource')).toBe(pinned);
+  expect(jumpToHistory(pinned, 2)).toBe(pinned);
+  expect(jumpToHistory(pinned, -1)).toBe(pinned);
+  expect(jumpToHistory(pinned, 0.5)).toBe(pinned);
+  expect(jumpToHistory(pinned, 3)).toBe(pinned);
+  const oldest = jumpToHistory(pinned, 0);
+  expect(oldest).toEqual({ ...initial, future: [renamed.present, pinned.present] });
+  expect(jumpToHistory(oldest, 2)).toEqual(pinned);
+  expect(travel(jumpToHistory(oldest, 1), 'redo')).toEqual(pinned);
 });

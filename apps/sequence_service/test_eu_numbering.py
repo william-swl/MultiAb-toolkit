@@ -444,7 +444,7 @@ class EuNumberingTests(unittest.TestCase):
                 domains = result['chains'][0]['domains']
                 eu = domains[-1]['eu']
                 self.assertEqual(eu['reference'] == 'Y14737', expected)
-                self.assertEqual('[NOTE:@MultiAb:subclass=IgG1 REM]' in result['abml'], expected)
+                self.assertEqual('[NOTE:@MultiAb:subclass=IgG1(REM)]' in result['abml'], expected)
                 self.assertEqual([site['name'] for site in eu['substitutions']], substitutions)
                 if not upstream and tail.startswith(rem_ch3[:25]) and aligned_length == len(rem_ch3):
                     self.assertEqual(eu['reference_version'], 'G1m17,nG1m1 / IGHG1*03')
@@ -458,7 +458,7 @@ class EuNumberingTests(unittest.TestCase):
                                      [(356, 'E'), (358, 'M')])
                     self.assertEqual(domains[0]['eu']['residues'][-2]['observed'], 'K')
                 if expected:
-                    self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG1 REM]'), len(domains))
+                    self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG1(REM)]'), len(domains))
                     self.assertNotIn('[NOTE:@MultiAb:subclass=IgG1]', result['abml'])
                     self.assertTrue(all(domain['eu']['reference'] == 'Y14737' for domain in domains))
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')

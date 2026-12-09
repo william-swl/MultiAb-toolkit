@@ -1,5 +1,5 @@
 import { newAbmlComment } from './abml-model.js';
-import type { AbmlDomain } from './abml-model.js';
+import type { AbmlComment, AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { HUMAN_SUBCLASSES } from './sequence-references.js';
 import type { HumanLightType, HumanSubclass } from './sequence-references.js';
 
@@ -23,9 +23,30 @@ export function getDomainSubclass(d: AbmlDomain): HumanSubclass | null {
   return HUMAN_SUBCLASSES.find(subclass => subclass === v) ?? null;
 }
 
+function nonIggSubclass(comment: AbmlComment) {
+  const note = comment.value.trim();
+  if (comment.key !== 'NOTE' || !note.startsWith(subclassKey)) return undefined;
+  const value = note.slice(subclassKey.length);
+  return value === 'IgA' || value === 'IgM' || value === 'IgE' ? value : undefined;
+}
+
 export function isNonIggConstant(domain: AbmlDomain): boolean {
-  const value = metadata(domain, subclassKey);
-  return value === 'IgA' || value === 'IgM' || value === 'IgE';
+  return domain.commentGroups.some(group => group.some(nonIggSubclass));
+}
+
+export function findNonIggConstantDomains(molecule: AbmlMolecule) {
+  return molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain, index) => {
+    const subclasses = domain.commentGroups.flat().map(nonIggSubclass).filter(value => value !== undefined);
+    return subclasses.length ? [{ chain, index, subclasses }] : [];
+  }));
+}
+
+export function clearNonIggSubclasses(molecule: AbmlMolecule): AbmlMolecule {
+  return { ...molecule, chains: molecule.chains.map(chain => ({
+    ...chain, domains: chain.domains.map(domain => isNonIggConstant(domain) ? {
+      ...domain, commentGroups: domain.commentGroups.map(group => group.filter(note => !nonIggSubclass(note))).filter(group => group.length),
+    } : domain),
+  })) };
 }
 export function setDomainSubclass(d: AbmlDomain, v: HumanSubclass | null): AbmlDomain {
   if (v !== null && !HUMAN_SUBCLASSES.includes(v)) throw new Error('Unsupported human IgG subclass');

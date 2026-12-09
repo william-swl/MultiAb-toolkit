@@ -144,6 +144,39 @@ def _fc_modules(chain: Region) -> tuple[Region, Region, Region] | None:
     return modules[0] if len(modules) == 1 else None
 
 
+def _fab2_hinge_candidates(chains: dict[str, Region], sequences: dict[str, str], partners: dict[int, list[int]],
+                           hinges: dict[int, Region], pending: list[str]) -> list[Candidate]:
+    arms = []
+    light_ids = set()
+    for name, chain in chains.items():
+        domains = chain['domains']
+        shape = tuple(d['type'] for d in domains)
+        if shape == ('VL', 'CL') and all(d['confidence'] == 'high' for d in domains):
+            light_ids.add(domains[-1]['id'])
+        if shape != ('VH', 'CH1', 'H'):
+            continue
+        vh, ch1, hinge = domains
+        eu = hinges.get(hinge['id'], {})
+        if (vh['confidence'] == ch1['confidence'] == 'high' and ch1.get('profile') == 'P01857_CH1'
+                and ch1['end'] + 1 == hinge['start'] and hinge['end'] == len(sequences[name])
+                and eu.get('reference') == 'P01857'):
+            arms.append((name, ch1['id'], hinge, eu))
+    if len(chains) != 4 or len(arms) != 2 or len(light_ids) != 2:
+        return []
+    assigned = [light for _, ch1, _, _ in arms for light in partners.get(ch1, ())]
+    if len(assigned) != 2 or set(assigned) != light_ids or any(len(partners[light]) != 1 for light in light_ids):
+        return []
+    (first, _, left, left_eu), (second, _, right, right_eu) = arms
+    sites = [(_eu_site(first, left, left_eu, position), _eu_site(second, right, right_eu, position), position)
+             for position in _HINGE_EU['P01857']]
+    if any(a is None or b is None for a, b, _ in sites):
+        if any(a and b for a, b, _ in sites):
+            pending.append(f"{first} / {second}: F(ab')₂ hinge disulfides require both EU Cys226 and Cys229.")
+        return []
+    return [Candidate(a, b, 'canonical', f"Paired F(ab')₂ hinges · P01857 EU Cys{position}")
+            for a, b, position in sites if a and b]
+
+
 def _unique_ch3(chain: Region) -> Region:
     domains = [d for d in chain['domains'] if d['type'] == 'CH3' and d['confidence'] == 'high']
     return domains[0] if len(domains) == 1 else {}
@@ -256,6 +289,7 @@ def resolve_disulfides(sequences: dict[str, str], chains: dict[str, Region], fin
                        partners: dict[int, list[int]], fc_pairs: list[Region], upper_hinges: dict[int, UpperHinge],
                        local_hinges: dict[int, Region], pending: list[str]) -> list[Region]:
     candidates = _fab_candidates(chains, sequences, partners, upper_hinges, local_hinges, pending)
+    candidates += _fab2_hinge_candidates(chains, sequences, partners, local_hinges, pending)
     candidates += _fc_candidates(chains, fc_pairs, local_hinges, pending, sequences)
     # Count physical sites, not (site, domain) tuples, and refuse all competitors rather than taking the first.
     occupied = Counter((site.chain, site.position) for pair in candidates for site in pair[:2])

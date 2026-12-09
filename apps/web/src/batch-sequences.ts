@@ -1,6 +1,8 @@
+import { MAX_BATCH_ROWS, MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName } from '@multiab/core';
 import type { BatchTable } from '@multiab/core';
-import { annotateSequenceCsv, MAX_SEQUENCE_CHAINS } from './sequence-request';
-import type { SequenceMolecule } from './sequence-request';
+import { annotateSequenceCsv, duplicateSymmetricChains, FASTA_FILE_PATTERN, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { assess } from './editor-state';
+import type { SequenceChain, SequenceMolecule } from './sequence-request';
 
 // Preserve the existing AbML workflow for tables that also have an AbML column.
 export function sequenceBatchColumns(table: BatchTable, abmlColumn: number): number[] | undefined {
@@ -11,27 +13,89 @@ export function sequenceBatchColumns(table: BatchTable, abmlColumn: number): num
   return required.map((name) => names.indexOf(name));
 }
 
+export type BatchUploadMode = 'replace' | 'append';
+export interface BatchSequenceInput { id: string; chains: SequenceChain[] }
+export interface BatchFastaMolecule extends SequenceMolecule { autoPaired?: true }
+
 const csvField = (value: string): string => `"${value.replaceAll('"', '""')}"`;
 const CSV_HEADER = 'ID,Chain,Sequence';
 const MAX_BATCH_CHARACTERS = 400_000;
 
-function sequenceGroups(table: BatchTable, columns: readonly number[]): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
+function sequenceGroups(table: BatchTable, columns: readonly number[]): Map<string, SequenceChain[]> {
+  const groups = new Map<string, SequenceChain[]>();
   for (const [index, row] of table.rows.entries()) {
-    const fields = columns.map((column) => row[column]?.trim() ?? '');
-    const [id] = fields;
-    if (!id || fields.some((value) => !value)) throw new Error(`Data row ${index + 1} needs an ID, Chain and Sequence.`);
-    const lines = groups.get(id) ?? [];
-    lines.push(fields.map(csvField).join(','));
-    groups.set(id, lines);
-    if (lines.length > MAX_SEQUENCE_CHAINS) throw new Error(`“${id}” has more than ${MAX_SEQUENCE_CHAINS} chains.`);
+    const [id, name, sequence] = columns.map((column) => row[column]?.trim() ?? '');
+    if (!id || !name || !sequence) throw new Error(`Data row ${index + 1} needs an ID, Chain and Sequence.`);
+    const chains = groups.get(id) ?? [];
+    chains.push({ name, sequence });
+    groups.set(id, chains);
+    if (chains.length > MAX_SEQUENCE_CHAINS) throw new Error(`“${id}” has more than ${MAX_SEQUENCE_CHAINS} chains.`);
   }
   return groups;
 }
 
+export async function readBatchFasta(files: readonly File[], existingNames: readonly string[], mode: BatchUploadMode): Promise<BatchSequenceInput[]> {
+  const names = new Set(mode === 'append' ? existingNames : []);
+  if (!files.length || files.some(file => !FASTA_FILE_PATTERN.test(file.name))) throw new Error('Choose only .fa, .faa, .fasta or .fas files.');
+  if (files.length + (mode === 'append' ? existingNames.length : 0) > MAX_BATCH_ROWS) {
+    throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} molecules.`);
+  }
+  const inputs: BatchSequenceInput[] = [];
+  for (const file of files) {
+    const base = normalizeMoleculeName(file.name.replace(FASTA_FILE_PATTERN, '')) || 'Molecule';
+    let id = base;
+    for (let copy = 2; names.has(id); copy++) {
+      const suffix = ` (${copy})`;
+      id = normalizeMoleculeName(base.slice(0, MAX_MOLECULE_NAME_LENGTH - suffix.length)) + suffix;
+    }
+    names.add(id);
+    try {
+      inputs.push({ id, chains: await readFasta(file) });
+    } catch (error) {
+      throw new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return inputs;
+}
+
+export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], endpoint: string, autoPair: boolean,
+  progress: (done: number, total: number) => void): Promise<BatchFastaMolecule[]> {
+  const groups = new Map(inputs.map(({ id, chains }) => [id, chains]));
+  const initial = await annotateGroups(groups, endpoint, progress);
+  if (!autoPair) return initial;
+
+  const candidates = new Map<string, SequenceChain[]>();
+  for (const result of initial) {
+    const { molecule, diagnostics } = assess(result.abml);
+    const chains = groups.get(result.id)!;
+    if (diagnostics.some(({ severity }) => severity === 'error') || molecule.chains.length !== chains.length
+      || chains.length * 2 > MAX_SEQUENCE_CHAINS || inspectSymmetricFcCandidate(molecule, result.domainAnnotations) !== 'symmetric') continue;
+    candidates.set(result.id, duplicateSymmetricChains(chains));
+  }
+  if (!candidates.size) return initial;
+
+  progress(initial.length, initial.length + candidates.size);
+  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size));
+  const replacements = new Map(assembled.map(result => [result.id, result]));
+  return initial.map(result => {
+    const replacement = replacements.get(result.id);
+    if (!replacement) return result;
+    const { molecule, diagnostics } = assess(replacement.abml);
+    const expected = candidates.get(result.id)!.length;
+    if (molecule.chains.length !== expected || diagnostics.some(({ severity }) => severity === 'error')) {
+      throw new Error(`“${result.id}” did not return a valid ${expected}-chain structure after symmetric Fc pairing.`);
+    }
+    return { ...replacement, autoPaired: true };
+  });
+}
+
 export async function annotateBatchSequences(table: BatchTable, columns: readonly number[], endpoint: string,
   progress: (done: number, total: number) => void): Promise<SequenceMolecule[]> {
-  const groups = sequenceGroups(table, columns);
+  return annotateGroups(sequenceGroups(table, columns), endpoint, progress);
+}
+
+async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain[]>, endpoint: string,
+  progress: (done: number, total: number) => void): Promise<SequenceMolecule[]> {
   const result: SequenceMolecule[] = [];
   let ids: string[] = [];
   let lines: string[] = [];
@@ -49,7 +113,8 @@ export async function annotateBatchSequences(table: BatchTable, columns: readonl
     characters = CSV_HEADER.length;
   }
 
-  for (const [id, chainLines] of groups) {
+  for (const [id, chains] of groups) {
+    const chainLines = chains.map(({ name, sequence }) => [id, name, sequence].map(csvField).join(','));
     const size = chainLines.reduce((count, line) => count + Array.from(line).length + 2, 0);
     if (CSV_HEADER.length + size > MAX_BATCH_CHARACTERS) throw new Error(`“${id}” exceeds ${MAX_BATCH_CHARACTERS.toLocaleString('en-US')} CSV characters.`);
     if (lines.length + chainLines.length > MAX_SEQUENCE_CHAINS || characters + size > MAX_BATCH_CHARACTERS) await submit();

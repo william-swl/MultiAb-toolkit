@@ -17,13 +17,13 @@ const bondWithSource = /Reference 2 Cys213 ↔ Reference 4 Cys236 · predicted b
 
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const q = JSON.stringify;
-  const source = () => evaluate(`document.querySelector('div:not([hidden]) > .app [aria-label="AbML source"]').value`);
+  const source = () => evaluate(`document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label="AbML source"]').value`);
   const click = (label, arm) => until(() => evaluate(`(() => {
     const arm = ${q(arm ?? '')};
     const group = [...document.querySelectorAll('[role=tabpanel]:not([hidden]) .fc-mutation-group > summary')]
       .find(heading => heading.textContent.trim() === 'CrossMab')?.parentElement;
     const row = arm ? [...(group?.querySelectorAll('li') ?? [])].find(item => item.textContent.includes(arm)) : document;
-    const element = [...(row?.querySelectorAll('button') ?? [])].find(button => button.offsetWidth && !button.disabled &&
+    const element = [...(row?.querySelectorAll('button') ?? [])].find(button => !button.closest('[inert]') && button.offsetWidth && !button.disabled &&
       !button.closest('fieldset[disabled]') && (button.textContent.trim() === ${q(label)} || button.getAttribute('aria-label') === ${q(label)}));
     if (!element) return false;
     element.click();
@@ -37,7 +37,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   const dropSvg = (svg) => evaluate(`(() => {
-    const canvas = document.querySelector('div:not([hidden]) > .app .viewport');
+    const canvas = document.querySelector('.workspace-view[data-active=true] > .editor-app .viewport');
     const files = new DataTransfer();
     files.items.add(new File([${q(svg)}], 'reopened.svg', { type: 'image/svg+xml' }));
     canvas.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
@@ -109,7 +109,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   console.log('E03 CrossMab controls passed. Create and restore without selecting a domain.');
   await click('Info');
 
-  const fcBonds = () => evaluate(`[...document.querySelectorAll('div:not([hidden]) > .app .diagram [data-disulfide]')]
+  const fcBonds = () => evaluate(`[...document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-disulfide]')]
     .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
     .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
   const assertSolidBonds = async () => assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length`), 0);
@@ -143,7 +143,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const records = new Map(parts.slice(1).map((record) => /^ASEQ\((\d+)\)=([A-Z]+);$/.exec(record)).filter(Boolean).map((match) => match.slice(1)));
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
-  const crossArm = 'div:not([hidden]) > .app [aria-label="Fab transfer details"]';
+  const crossArm = '.workspace-view[data-active=true] > .editor-app [aria-label="Fab transfer details"]';
   await selectDomain('c1d2');
   await click('Edit in Modification');
   await waitText(crossArm, '209–213 · chain end');
@@ -212,12 +212,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Render rows');
   await click('CrossMab');
   await dropSvg(saved);
-  await until(() => evaluate(`document.querySelectorAll('div:not([hidden]) > .app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'project SVG reopened in batch row');
+  await until(() => evaluate(`document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'project SVG reopened in batch row');
   assert.deepEqual(await fcBonds(), originalFcBonds);
   await assertSolidBonds();
-  await click('Save row');
+  await click('Back to Batch');
   await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');
-  await click('Download batch PDF');
+  await click('Batch summary PDF');
   const pdf = await download('multiab-batch.pdf');
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, Ref, RefObject } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
+import { sequenceImportText } from './sequence-import-language';
+import type { SequenceImportLanguage } from './sequence-import-language';
 
 const PATHS = {
+  history: 'M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v5l3 2',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
@@ -152,26 +155,55 @@ function restoreConfirmationFocus(opener: Element | null): void {
   }
 }
 
-interface ToastProps {
-  message: string;
+export interface ToastNotification {
+  message: string | ((language: SequenceImportLanguage) => string);
   tone: 'info' | 'success' | 'warning' | 'error';
-  onDismiss: () => void;
-  action?: { label: string; onClick: () => void };
+  action?: () => void;
 }
 
-export function Toast({ message, tone, onDismiss, action }: ToastProps): ReactElement {
+export function Toast({ message, tone, action, language, onDismiss }: ToastNotification & {
+  language: SequenceImportLanguage;
+  onDismiss: () => void;
+}): ReactElement {
+  const t = sequenceImportText(language);
+  const announcement = typeof message === 'string' ? message : message(language);
+  const duration = tone === 'warning' || tone === 'error' ? 7000 : 3500;
+  const remaining = useRef(duration);
+  const toast = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
-  useEffect(() => {
-    // Mount the live region before adding its first announcement.
-    const frame = window.requestAnimationFrame(() => setText(message));
-    return () => window.cancelAnimationFrame(frame);
-  }, [message]);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
 
-  return <div className="toast" data-tone={tone}>
+  useEffect(() => {
+    // Allow assistive technology to discover the live region before announcing.
+    const frame = window.requestAnimationFrame(() => {
+      setText(announcement);
+      setHovered(Boolean(toast.current?.matches(':hover')));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [announcement]);
+
+  useEffect(() => {
+    if (paused) return;
+    const start = performance.now();
+    const timeout = window.setTimeout(onDismiss, remaining.current);
+    return () => {
+      remaining.current = Math.max(0, remaining.current - (performance.now() - start));
+      window.clearTimeout(timeout);
+    };
+  }, [onDismiss, paused]);
+
+  return <div className="toast" ref={toast} data-tone={tone} data-paused={paused || undefined}
+    onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+    onFocus={() => setFocused(true)} onBlur={event => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocused(false);
+    }}>
     <Icon name={tone === 'success' ? 'check' : tone}/>
     <div className="toast-message" role={tone === 'error' ? 'alert' : 'status'} aria-atomic="true">{text}</div>
-    {action && <button type="button" className="toast-action" onClick={action.onClick}>{action.label}</button>}
-    <IconButton className="icon-button toast-dismiss" icon="close" label="Dismiss notification" onClick={onDismiss}/>
+    {action && <button type="button" className="toast-action" onClick={action}>{t('undo')}</button>}
+    <IconButton className="icon-button toast-dismiss" icon="close" label={t('dismissToast')} onClick={() => onDismiss()}/>
+    <div className="toast-progress" aria-hidden="true" style={{ animationDuration: `${duration}ms` }}/>
   </div>;
 }
 
@@ -382,17 +414,22 @@ export function ResizeHandle({ label, orientation, value, min, max, defaultValue
     onPointerDown={startDrag} onDoubleClick={() => onChange(clamp(defaultValue))} onKeyDown={onKeyDown}/>;
 }
 
-export interface TopBarProps {
-  mode: 'editor' | 'batch';
+export type WorkspaceMode = 'editor' | 'batch';
+
+interface TopBarProps {
+  mode: WorkspaceMode;
   theme: 'light' | 'dark';
+  language: SequenceImportLanguage;
   onToggleTheme: () => void;
-  onMode?: ((mode: 'editor' | 'batch') => void) | undefined;
-  children?: ReactNode;
-  context?: ReactNode;
+  onMode: (mode: WorkspaceMode) => void;
+  actionsRef: Ref<HTMLDivElement>;
 }
 
-export function TopBar({ mode, theme, onToggleTheme, onMode, children, context }: TopBarProps) {
-  return <header className="topbar">
+export function TopBar({ mode, theme, language, onToggleTheme, onMode, actionsRef }: TopBarProps) {
+  const header = useRef<HTMLElement>(null);
+  const t = sequenceImportText(language);
+  return <header className="topbar" ref={header}>
+    <ButtonHints root={header}/>
     <div className="brand">
       <div className="brand-badge" aria-hidden="true">
         <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
@@ -407,13 +444,14 @@ export function TopBar({ mode, theme, onToggleTheme, onMode, children, context }
         <p className="brand-tag">AbML 1.3</p>
       </div>
     </div>
-    {context ?? (onMode && <nav className="segmented" aria-label="Workspace">
-      <button type="button" aria-pressed={mode === 'editor'} onClick={() => onMode('editor')}>Editor</button>
-      <button type="button" aria-pressed={mode === 'batch'} onClick={() => onMode('batch')}>Batch</button>
-    </nav>)}
+    <nav className="sliding-segmented" aria-label={t('workspace')} data-mode={mode}>
+      <span className="sliding-thumb" aria-hidden="true"/>
+      <button type="button" aria-pressed={mode === 'editor'} onClick={() => onMode('editor')}>{t('editor')}</button>
+      <button type="button" aria-pressed={mode === 'batch'} onClick={() => onMode('batch')}>{t('batch')}</button>
+    </nav>
     <div className="topbar-actions">
-      {children}
-      <IconButton icon={theme === 'light' ? 'moon' : 'sun'} label={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={onToggleTheme}/>
+      <div className="workspace-actions" ref={actionsRef}/>
+      <IconButton icon={theme === 'light' ? 'moon' : 'sun'} label={t(theme === 'light' ? 'darkTheme' : 'lightTheme')} onClick={onToggleTheme}/>
     </div>
   </header>;
 }

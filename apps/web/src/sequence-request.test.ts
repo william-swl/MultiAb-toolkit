@@ -242,7 +242,7 @@ test.each([
   ['KiH hole', 'P01857', ['T366S', 'L368A', 'Y407V'], 'heterodimer'],
   ['partial KiH hole', 'P01857', ['T366S'], 'symmetric'],
   ['IgG1 cFAE', 'P01857', ['K409R'], 'heterodimer'],
-  ['IgG1 REM cFAE', 'Y14737', ['F405L'], 'heterodimer'],
+  ['IgG1(REM) cFAE', 'Y14737', ['F405L'], 'heterodimer'],
   ['IgG4 cFAE', 'P01861', ['F405L', 'R409K'], 'heterodimer'],
   ['isolated IgG4 R409K', 'P01861', ['R409K'], 'symmetric'],
   ['IgG4 F405L alone', 'P01861', ['F405L'], 'symmetric'],

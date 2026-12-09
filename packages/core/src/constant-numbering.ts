@@ -107,7 +107,7 @@ function templateHeavy(subclass: keyof typeof HEAVY_REFERENCES): Readonly<Record
 
 const references = new Map<string, Readonly<Partial<Record<NumberableConstantDomain, readonly ConstantReferenceResidue[]>>>>([
   ['P01857', heavy('P01857', templateHeavy('IgG1'))],
-  ['Y14737', heavy('Y14737', templateHeavy('IgG1 REM'))],
+  ['Y14737', heavy('Y14737', templateHeavy('IgG1(REM)'))],
   ['P01859', heavy('P01859', igg2)],
   ['P01860', heavy('P01860', igg3)],
   ['P01861', heavy('P01861', templateHeavy('IgG4'))],

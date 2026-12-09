@@ -1,5 +1,5 @@
 /** Bundled protein references; no network or patient/molecule data needed at runtime. */
-export const HUMAN_SUBCLASSES = ['IgG1', 'IgG1 REM', 'IgG4'] as const;
+export const HUMAN_SUBCLASSES = ['IgG1', 'IgG1(REM)', 'IgG4'] as const;
 export type HumanSubclass = (typeof HUMAN_SUBCLASSES)[number];
 export type HumanLightType = 'kappa' | 'lambda';
 export type ConstantDomain = 'CH1' | 'H' | 'CH2' | 'CH3';
@@ -39,11 +39,11 @@ const igg1 = {
 // Y14737 translation, nucleotides 507–1496. The CH1 boundary alanine precedes the annotated C_region.
 function remReference(base: SequenceReference, sequence: string = base.sequence): SequenceReference {
   return { ...base, sequence, accession: 'Y14737', version: 'IGHG1*03', sourceUrl: 'https://www.ebi.ac.uk/ena/browser/view/Y14737',
-    source: `Human IgG1 REM (IGHG1*03, ENA Y14737), ${base.source.slice(base.source.lastIndexOf('residues'))}` };
+    source: `Human IgG1(REM) (IGHG1*03, ENA Y14737), ${base.source.slice(base.source.lastIndexOf('residues'))}` };
 }
 export const HEAVY_REFERENCES: Readonly<Record<HumanSubclass, Readonly<Record<ConstantDomain, SequenceReference>>>> = {
   IgG1: igg1,
-  'IgG1 REM': {
+  'IgG1(REM)': {
     CH1: remReference(igg1.CH1, igg1.CH1.sequence.replace(/KKV$/, 'KRV')),
     H: remReference(igg1.H),
     CH2: remReference(igg1.CH2),

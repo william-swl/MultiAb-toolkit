@@ -3,6 +3,8 @@ import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, 
 import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, StructureAnnotations } from '@multiab/core';
 
 export const MAX_SEQUENCE_CHAINS = 128;
+export const FASTA_FILE_PATTERN = /\.(fa|faa|fasta|fas)$/i;
+export const FASTA_FILE_TYPES = '.fa,.faa,.fasta,.fas';
 const MAX_INPUT = 500_000;
 const MAX_RESIDUES = 2_500;
 const LINE_BREAK = /[\r\n\v\f\u001c-\u001e\u0085\p{Zl}\p{Zp}]/u;
@@ -60,11 +62,10 @@ export async function readFasta(file: File): Promise<SequenceChain[]> {
     }
   }
   if (!chains.length) throw new Error('The FASTA file contains no sequence records.');
-  toFasta(chains);
-  return chains;
+  return normalizedChains(chains);
 }
 
-function toFasta(chains: readonly SequenceChain[]): string {
+function normalizedChains(chains: readonly SequenceChain[]): SequenceChain[] {
   if (!chains.length || chains.length > MAX_SEQUENCE_CHAINS) throw new Error(`Provide 1–${MAX_SEQUENCE_CHAINS} chains.`);
   const names = new Set<string>();
   return chains.map(({ name, sequence }, index) => {
@@ -79,8 +80,8 @@ function toFasta(chains: readonly SequenceChain[]): string {
     if (residues.length > MAX_RESIDUES || !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/i.test(residues)) {
       throw new Error(`“${label}” needs a valid amino-acid sequence of up to ${MAX_RESIDUES.toLocaleString('en-US')} residues.`);
     }
-    return `>${label}\n${residues.toUpperCase()}`;
-  }).join('\n');
+    return { name: label, sequence: residues.toUpperCase() };
+  });
 }
 
 const heterodimerPresets = ABML_PRESETS.filter(({ id }) =>
@@ -226,7 +227,8 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
 }
 
 export async function annotateSequences(chains: readonly SequenceChain[], endpoint: string, signal: AbortSignal): Promise<SequenceMolecule> {
-  const [first, ...rest] = await requestAnnotation(toFasta(chains), 'fasta', endpoint, signal);
+  const fasta = normalizedChains(chains).map(({ name, sequence }) => `>${name}\n${sequence}`).join('\n');
+  const [first, ...rest] = await requestAnnotation(fasta, 'fasta', endpoint, signal);
   if (!first || rest.length) throw new Error('The sequence service must return exactly one molecule.');
   return first;
 }

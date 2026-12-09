@@ -44,7 +44,7 @@ name = "sequence-test"
 run = "sh scripts/test-sequence-service.sh"
 gates = ["commit", "ci"]
 timeout = 60
-files = ["apps/sequence_service/**", "scripts/test-sequence-service.sh", "engine.toml"]
+files = ["apps/sequence_service/**", "scripts/test-sequence-service.sh", "scripts/generate-library-snapshots.py", "packages/core/src/abml-library-sequences.ts", "packages/core/src/abml-library-snapshots.json", "engine.toml"]
 
 [ruff]
 extend_select = ["E722", "S110", "S112", "T100", "PT010", "PT011", "PT012", "PT015", "PT017", "ANN001", "ANN201", "ASYNC210", "ASYNC230", "ASYNC251", "RUF006", "S113", "S501", "S506", "S602", "S307", "SIM", "UP", "C901"]
@@ -86,7 +86,7 @@ verify = true
 
 [[command]]
 name = "rem-reference"
-feature = "IgG1 REM 参考识别"
+feature = "IgG1(REM) 参考识别"
 run = "python3 -m unittest apps.sequence_service.test_eu_numbering -v && npm test -- packages/core/src/fc-sequence.test.ts"
 gates = ["hook", "commit", "ci"]
 timeout = 60

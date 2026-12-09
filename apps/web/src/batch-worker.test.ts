@@ -47,3 +47,57 @@ test('preserves informational notes and row status through sequence import, edit
   expect(edited?.status).toBe('pass');
   expect(edited?.sequenceNotes).toBeUndefined();
 });
+
+// docs/feature-map.md#批量预览及导出
+test('commits FASTA replace and append atomically and exports the latest renamed and edited rows', async () => {
+  vi.resetModules();
+  const worker = new EventTarget();
+  const replies: BatchReply[] = [];
+  vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
+  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+    const { text } = JSON.parse(String(init.body));
+    const data = String(text).split('\r\n').slice(1);
+    const id = JSON.parse(data[0]!.split(',')[0]!) as string;
+    const abml = data.length === 1 ? 'H(1)-CH2(2)-CH3(3)' : 'H(1:4)-CH2(2)-CH3(3)|H(4:1)-CH2(5)-CH3(6)';
+    return Response.json({ molecules: [{ id, abml, pending: [], specificity_note: 'Review specificity.' }] });
+  });
+  vi.stubGlobal('fetch', fetch);
+  await import('./batch-worker');
+
+  async function send(data: BatchRequest, end: 'done' | 'error' = 'done') {
+    replies.length = 0;
+    worker.dispatchEvent(new MessageEvent('message', { data }));
+    await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe(end));
+  }
+
+  const input = {
+    kind: 'fasta', files: [new File(['>HC\nACDE'], 'Batch.fasta')], mode: 'replace', autoPair: true,
+    endpoint: 'http://localhost:8274/v1/annotate', language: 'en',
+  } as const;
+  await send({ ...input, files: [...input.files] });
+  expect(replies.find(reply => reply.kind === 'fastaRows')?.rows[0]).toMatchObject({ id: 'Batch', index: 0, autoPaired: true,
+    annotationEndpoint: input.endpoint, summary: { chainCount: 2 } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+
+  await send({ kind: 'rename', index: 0, name: 'Renamed' });
+  const renamed = replies.find(reply => reply.kind === 'edited')!.row;
+  expect(renamed).toMatchObject({ id: 'Renamed', moleculeName: 'Renamed', importedId: 'Batch', autoPaired: true });
+  expect(renamed.messages).toContain('Sequence import: Review specificity.');
+
+  const source = 'X(1)\nASEQ(1)=FGHI;';
+  await send({ kind: 'edit', row: { ...renamed, id: 'Batch', source }, pins: { c0d0: { x: 15, y: 5 } }, moleculeName: 'Batch' });
+  const edited = replies.find(reply => reply.kind === 'edited')?.row;
+  expect(edited).toMatchObject({ id: 'Batch', importedId: 'Batch', source, pins: { c0d0: { x: 15, y: 5 } } });
+  expect(edited?.svg).toContain('&quot;moleculeName&quot;:&quot;Batch&quot;');
+
+  await send({ ...input, files: [...input.files], mode: 'append', autoPair: false });
+  expect(replies.find(reply => reply.kind === 'fastaRows')?.rows[0]).toMatchObject({ id: 'Batch (2)', index: 1, summary: { chainCount: 1 } });
+
+  await send({ ...input, files: [new File(['Invalid'], 'broken.fa')] }, 'error');
+  await send({ kind: 'export', format: 'csv' });
+  const csv = replies.find(reply => reply.kind === 'exported')?.content;
+  expect(csv).toContain('"Batch","pass","X(1)');
+  expect(csv).toContain('ASEQ(1)=FGHI;');
+  expect(csv).toContain('"Batch (2)"');
+  expect(csv).not.toContain('"Renamed"');
+});

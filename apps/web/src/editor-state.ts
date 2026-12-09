@@ -1,5 +1,6 @@
+import type { HistoryAction } from './sequence-import-language';
 import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
-import type { AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
+import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -23,12 +24,16 @@ export function canSetFcSubclass({ provenance }: EditorProject): boolean {
   return provenance?.backendAnnotation === undefined;
 }
 
-export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'gallery', abml: string,
+export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'gallery' | 'library', abml: string,
   { annotations, domainAnnotations }: EditorProject): EditorProvenance {
   const molecule = parseAbml(abml).molecule;
   const hasEvidence = validatedStructureAnnotations(molecule, annotations)
     || [...bindDomainAnnotationsSync(molecule, domainAnnotations).values()].some(binding => binding.eu || binding.variable_numbering.length);
   return { source, ...(hasEvidence ? { backendAnnotation: 'whole-chain' } : {}) };
+}
+
+export function libraryProject({ abml, annotations, domainAnnotations }: AbmlLibraryEntry): EditorProject {
+  return { annotations, domainAnnotations, provenance: sequenceProvenance('library', abml, { annotations, domainAnnotations }) };
 }
 
 export function keepsImportedSequence(previous: AbmlMolecule, next: AbmlMolecule): boolean {
@@ -74,10 +79,14 @@ function readProvenance(value: unknown, annotations?: StructureAnnotations, doma
   if (hasEvidence) return { source: 'unknown', backendAnnotation: 'legacy' };
   return undefined;
 }
-export interface EditorSnapshot extends EditorProject { readonly text: string; readonly validText: string; readonly pins: Pins }
+export interface EditorSnapshot extends EditorProject { readonly text: string; readonly validText: string; readonly pins: Pins; readonly actionLabel?: HistoryAction }
 export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
-export const INITIAL = ABML_LIBRARY.find(({ id }) => id === 'igg-base')?.abml ?? 'VHH.a';
 export const STORAGE_KEY = 'multiab.editor.v1';
+
+function initialHistory(text?: string): History {
+  const entry = ABML_LIBRARY[0]!;
+  return { past: [], present: { text: text ?? entry.abml, validText: entry.abml, pins: {}, ...libraryProject(entry) }, future: [] };
+}
 
 export function assess(input: string) {
   if (!input.trim()) return { molecule: { chains: [], adc: false, sequences: [] }, diagnostics: [] };
@@ -86,16 +95,15 @@ export function assess(input: string) {
 }
 
 export function loadHistory(): History {
-  const fallback: EditorSnapshot = { text: INITIAL, validText: INITIAL, pins: {}, provenance: { source: 'library' } };
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return { past: [], present: fallback, future: [] };
+    if (!stored) return initialHistory();
     const data: unknown = JSON.parse(stored);
-    if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') return { past: [], present: fallback, future: [] };
+    if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') return initialHistory();
     const validText = 'validText' in data && typeof data.validText === 'string' ? data.validText : undefined;
     const valid = validText === undefined ? undefined : assess(validText);
     if (!valid || validText === undefined || valid.diagnostics.some(({ severity }) => severity === 'error')) {
-      return { past: [], present: { ...fallback, text: data.text }, future: [] };
+      return initialHistory(data.text);
     }
     const positions = readPins('pins' in data ? data.pins : undefined, valid.molecule);
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
@@ -109,7 +117,7 @@ export function loadHistory(): History {
       ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
       ...(provenance ? { provenance } : {}) }, future: [] };
   } catch {
-    return { past: [], present: fallback, future: [] };
+    return initialHistory();
   }
 }
 
@@ -178,11 +186,12 @@ export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boole
   });
 }
 
-export function record(history: History, present: EditorSnapshot, merge = false): History {
+export function record(history: History, present: EditorSnapshot, merge = false, actionLabel?: HistoryAction): History {
   if (Object.keys(present.pins).length && present.validText !== history.present.validText) {
     present = { ...present, pins: readPins(present.pins, assess(present.validText).molecule) };
   }
   if (sameSnapshot(history.present, present)) return history;
+  if (actionLabel) present = { ...present, actionLabel };
   if (merge && history.past.length && !history.future.length) return { ...history, present };
   return { past: [...history.past.slice(-79), history.present], present, future: [] };
 }
@@ -215,7 +224,7 @@ export function recordNumberingResult(history: History, target: NumberingTarget,
   const previous = snapshot.domainAnnotations ?? [];
   const domainAnnotations = previous.some(item => item.domain_id === annotation.domain_id)
     ? previous.map(item => item.domain_id === annotation.domain_id ? annotation : item) : [...previous, annotation];
-  return record(history, withNumbering(snapshot, molecule, domainAnnotations, [annotation]));
+  return record(history, withNumbering(snapshot, molecule, domainAnnotations, [annotation]), false, 'historyNumbering');
 }
 
 interface NumberingResult {
@@ -267,6 +276,12 @@ export function travel(history: History, direction: 'undo' | 'redo'): History {
   }
   const [next, ...future] = history.future;
   return next ? { past: [...history.past, history.present], present: next, future } : history;
+}
+
+export function jumpToHistory(history: History, index: number): History {
+  if (!Number.isInteger(index) || index < 0 || index > history.past.length + history.future.length || index === history.past.length) return history;
+  const timeline = [...history.past, history.present, ...history.future];
+  return { past: timeline.slice(0, index), present: timeline[index]!, future: timeline.slice(index + 1) };
 }
 
 export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = true): Pins {

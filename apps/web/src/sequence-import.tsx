@@ -1,11 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
-import { annotateSequences, duplicateSymmetricChains, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import type { LanguagePreference } from './sequence-import-language';
+import { Icon } from './ui';
 import { StructurePreview } from './structure-preview';
 
 type DraftChain = SequenceChain & { key: number };
@@ -16,6 +17,9 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
   onEndpointConfirmed: (endpoint: string) => void;
 }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const newChain = useRef<HTMLTextAreaElement>(null);
+  const addedKey = useRef<number>(undefined);
   const preview = useRef<HTMLElement>(null);
   const serviceSettings = useRef<HTMLDetailsElement>(null);
   const title = useId();
@@ -24,6 +28,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
   const [chains, setChains] = useState<DraftChain[]>([FIRST_CHAIN]);
   const [endpoint, setEndpoint] = useState(initialEndpoint);
   const [busy, setBusy] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const [message, setMessage] = useState<string | { count: number; expected: number }>('');
   const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[]; fcCandidate: ReturnType<typeof inspectSymmetricFcCandidate> }>();
   const t = sequenceImportText(language);
@@ -36,7 +41,28 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
     return () => request.current?.abort();
   }, []);
 
-  useEffect(() => { if (result) preview.current?.focus(); }, [result]);
+  useEffect(() => {
+    if (!result) return;
+    preview.current?.focus({ preventScroll: true });
+    scrollTo(preview.current);
+  }, [result]);
+
+  useLayoutEffect(() => {
+    if (addedKey.current === undefined) return;
+    addedKey.current = undefined;
+    newChain.current?.focus({ preventScroll: true });
+    scrollTo(newChain.current?.closest('li') ?? null);
+  }, [chains]);
+
+  function scrollTo(element: HTMLElement | null) {
+    const scroller = body.current;
+    if (!scroller || !element) return;
+    const frame = scroller.getBoundingClientRect();
+    const target = element.getBoundingClientRect();
+    if (target.top < frame.top || target.bottom > frame.bottom) {
+      scroller.scrollTo({ top: scroller.scrollTop + target.top - frame.top - 12 });
+    }
+  }
 
   function updateChains(next: DraftChain[]): void {
     setChains(next);
@@ -46,12 +72,17 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
 
   function addChain() {
     const key = nextKey.current++;
+    addedKey.current = key;
     let number = key;
     while (chains.some(({ name }) => name.trim() === `Chain ${number}`)) number++;
     updateChains([...chains, { key, name: `Chain ${number}`, sequence: '' }]);
   }
 
-  async function importFile(file: File) {
+  async function importFiles(files: FileList) {
+    if (busy || !files.length) return;
+    const file = files[0]!;
+    if (files.length !== 1) { setMessage(t('singleFasta')); return; }
+    if (!FASTA_FILE_PATTERN.test(file.name)) { setMessage(t('batchFastaTypes')); return; }
     setBusy(true);
     setMessage('');
     setResult(undefined);
@@ -108,7 +139,15 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
     }
   }
 
-  return <dialog className="sequence-dialog" lang={language} ref={dialog} aria-labelledby={title} onClose={onClose}>
+  return <dialog className="sequence-dialog sequence-import-dialog" lang={language} ref={dialog} aria-labelledby={title} onClose={onClose} data-dropping={dropping || undefined}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+      if (!busy) setDropping(true);
+    }}
+    onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }}
+    onDrop={event => { event.preventDefault(); setDropping(false); void importFiles(event.dataTransfer.files); }}>
     <header>
       <div className="row wrap">
         <h2 id={title}>{t('title')}</h2>
@@ -119,60 +158,63 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
       <p className="hint">{t('instructions')}</p>
     </header>
     <form onSubmit={submit}>
-      <fieldset disabled={busy}>
-        <button type="button" data-hint={t('useExampleHint')}
-          onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })))}>{t('useExample')}</button>
-        <label className="field stacked">{t('upload')} <span className="hint">{t('uploadHint')}</span>
-          <input type="file" aria-label={t('upload')} accept=".fa,.faa,.fasta,.fas" onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) void importFile(file);
-          }}/>
-        </label>
-        <ol className="sequence-chains" aria-label={t('moleculeChains')}>{chains.map(({ key, name, sequence }, index) => <li key={key}>
-          <div className="sequence-chain-heading">
-            <label className="field stacked">{t('chainName', { number: index + 1 })}<input value={name} maxLength={200} onChange={(event) => {
+      <div className="sequence-dialog-body" ref={body}>
+        <fieldset disabled={busy}>
+          <button type="button" data-hint={t('useExampleHint')}
+            onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })))}>{t('useExample')}</button>
+          <label className="compact-dropzone" data-dropping={dropping || undefined} data-disabled={busy || undefined}>
+            <input type="file" aria-label={t('upload')} accept={FASTA_FILE_TYPES} onChange={event => {
+              if (event.currentTarget.files) void importFiles(event.currentTarget.files);
+              event.currentTarget.value = '';
+            }}/>
+            <Icon name="upload" size={22}/>
+            <span><strong>{t('dropFasta')}</strong><small>{t('uploadHint')}</small></span>
+          </label>
+          <ol className="sequence-chains" aria-label={t('moleculeChains')}>{chains.map(({ key, name, sequence }, index) => <li key={key}>
+            <div className="sequence-chain-heading">
+              <label className="field stacked">{t('chainName', { number: index + 1 })}<input value={name} maxLength={200} onChange={(event) => {
+                const next = event.currentTarget.value;
+                updateChains(chains.map((chain, row) => row === index ? { ...chain, name: next } : chain));
+              }}/></label>
+              <button type="button" aria-label={t('removeChain', { number: index + 1 })} disabled={chains.length === 1}
+                data-hint={chains.length === 1 ? t('keepChain') : t('removeHint', { number: index + 1 })}
+                onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>{t('remove')}</button>
+            </div>
+            <label className="field stacked">{t('sequence')}<textarea ref={key === addedKey.current ? newChain : undefined} aria-label={t('chainSequence', { number: index + 1 })} rows={4} value={sequence} spellCheck={false} placeholder={t('sequencePlaceholder')} onChange={(event) => {
               const next = event.currentTarget.value;
-              updateChains(chains.map((chain, row) => row === index ? { ...chain, name: next } : chain));
+              updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
             }}/></label>
-            <button type="button" aria-label={t('removeChain', { number: index + 1 })} disabled={chains.length === 1}
-              data-hint={chains.length === 1 ? t('keepChain') : t('removeHint', { number: index + 1 })}
-              onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>{t('remove')}</button>
-          </div>
-          <label className="field stacked">{t('sequence')}<textarea aria-label={t('chainSequence', { number: index + 1 })} rows={4} value={sequence} spellCheck={false} placeholder={t('sequencePlaceholder')} onChange={(event) => {
-            const next = event.currentTarget.value;
-            updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
-          }}/></label>
-        </li>)}</ol>
-        <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS}
-          data-hint={chains.length >= MAX_SEQUENCE_CHAINS ? t('limit', { number: MAX_SEQUENCE_CHAINS }) : t('addHint')} onClick={addChain}>{t('addChain')}</button>
-        <details className="sequence-service-settings" ref={serviceSettings}>
-          <summary>{t('service', { endpoint })}</summary>
-          <label className="field stacked sequence-service">{t('serviceUrl')}<input type="url" required value={endpoint} onInvalid={() => {
-            if (serviceSettings.current) serviceSettings.current.open = true;
-          }} onChange={(event) => {
-            setEndpoint(event.currentTarget.value);
-            setResult(undefined);
-            setMessage('');
-          }}/></label>
-          <p className="hint">{t('serviceHint')}</p>
-        </details>
-      </fieldset>
-      {message && <p className="alert" role="alert">{typeof message === 'string' ? message : t('assemblyMismatch', message)}</p>}
-      {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label={t('preview')}>
-        <h3>{t('heading')}</h3>
-        <p className="hint">{t('count')}</p>
-        {result.fcCandidate === 'heterodimer' && <p className="hint">{t('heterodimer')}</p>}
-        {result.fcCandidate === 'symmetric' && <>
-          <p className="hint">{t('symmetric')}</p>
-          <button type="button" disabled={busy} onClick={() => void annotate(duplicateSymmetricChains(chains)
-            .map((chain, index) => ({ ...chain, key: chains[index]?.key ?? nextKey.current++ })), true)}>
-            {t('assemble', { input: chains.length, output: 2 * chains.length })}
-          </button>
-        </>}
-        <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label={t('inferredFormat')}/>
-        {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
-      </section>}
+          </li>)}</ol>
+          <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS}
+            data-hint={chains.length >= MAX_SEQUENCE_CHAINS ? t('limit', { number: MAX_SEQUENCE_CHAINS }) : t('addHint')} onClick={addChain}>{t('addChain')}</button>
+          <details className="sequence-service-settings" ref={serviceSettings}>
+            <summary>{t('service', { endpoint })}</summary>
+            <label className="field stacked sequence-service">{t('serviceUrl')}<input type="url" required value={endpoint} onInvalid={() => {
+              if (serviceSettings.current) serviceSettings.current.open = true;
+            }} onChange={(event) => {
+              setEndpoint(event.currentTarget.value);
+              setResult(undefined);
+              setMessage('');
+            }}/></label>
+            <p className="hint">{t('serviceHint')}</p>
+          </details>
+        </fieldset>
+        {message && <p className="alert" role="alert">{typeof message === 'string' ? message : t('assemblyMismatch', message)}</p>}
+        {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label={t('preview')}>
+          <h3>{t('heading')}</h3>
+          <p className="hint">{t('count')}</p>
+          {result.fcCandidate === 'heterodimer' && <p className="hint">{t('heterodimer')}</p>}
+          {result.fcCandidate === 'symmetric' && <>
+            <p className="hint">{t('symmetric')}</p>
+            <button type="button" disabled={busy} onClick={() => void annotate(duplicateSymmetricChains(chains)
+              .map((chain, index) => ({ ...chain, key: chains[index]?.key ?? nextKey.current++ })), true)}>
+              {t('assemble', { input: chains.length, output: 2 * chains.length })}
+            </button>
+          </>}
+          <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label={t('inferredFormat')}/>
+          {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+        </section>}
+      </div>
       <footer className="row wrap end">
         <button type="button" data-hint={t('cancelHint')} onClick={() => dialog.current?.close()}>{t('cancel')}</button>
         <button type="submit" className={result ? undefined : 'primary'} disabled={busy}

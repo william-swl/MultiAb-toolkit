@@ -6,6 +6,8 @@ import json
 import logging
 import os
 import re
+import subprocess
+import sys
 import unittest
 from dataclasses import replace
 from hashlib import sha256
@@ -500,6 +502,11 @@ class EvidenceContractTests(EvidenceAssertions):
 
 @unittest.skipUnless(RELEASE_MODELS, 'set MULTIAB_NUMBERING_TEST_MODELS to a freshly built default reference library')
 class DefaultLibraryTests(EvidenceAssertions):
+    def test_library_snapshots_match_real_annotation_route(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        subprocess.run([sys.executable, str(root / 'scripts/generate-library-snapshots.py'), '--check',
+                        '--models', RELEASE_MODELS], cwd=root, check=True)
+
     def scanner(self, eu_reference_path: Path | None = None) -> api.ProfileScanner:
         release = Path(RELEASE_MODELS)
         profiles = json.loads((release / 'profiles.json').read_text())

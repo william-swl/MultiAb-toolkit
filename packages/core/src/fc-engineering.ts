@@ -122,7 +122,7 @@ function mutationEntrySites(entry: FcMutationEntry): string[] {
   if (entry.id === 'cFAE') {
     const [primary, secondary] = entry.presets;
     return [
-      `IgG1 / IgG1 REM: ${formatFcRuleSites(primary)} × ${formatFcRuleSites(secondary ?? '')}`,
+      `IgG1 / IgG1(REM): ${formatFcRuleSites(primary)} × ${formatFcRuleSites(secondary ?? '')}`,
       `IgG4: ${formatFcRuleSites(IGG4_CFAE_PRESET)} × unedited IgG4 CH3`,
     ];
   }

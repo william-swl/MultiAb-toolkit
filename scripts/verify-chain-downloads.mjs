@@ -285,7 +285,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('chain 1, CH1')`);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
   const firstConstant = residue(row('Select CH1(2) in chain 1'), 0);
-  for (const [subclass, first] of [['IgG1', 'A'], ['IgG1 REM', 'A'], ['IgG4', 'A']]) {
+  for (const [subclass, first] of [['IgG1', 'A'], ['IgG1(REM)', 'A'], ['IgG4', 'A']]) {
     await input(sourceField, `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;`);
     await hover(firstConstant, new RegExp(`^${first} CH1.*IMGT [\\d.]+EU 118.*reference template`));
   }
@@ -679,8 +679,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
 
   if (process.env.MULTIAB_REM_URL) {
     const endpoint = loopbackEndpoint(process.env.MULTIAB_REM_URL);
-    // ENA Y14737 Fc, in mature chain order with the terminal GK intact.
-    const sequence = 'PELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG' +
+    // ENA Y14737 CH1–Fc. CH1 supplies EU R214 to distinguish the REM allotype.
+    const sequence = 'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKRV' +
+      'EPKSCDKTHTCPPCPAPELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG' +
       'QPREPQVYTLPPSREEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSPGK';
     await click('Start from sequences');
     await input('dialog input[type=url]', endpoint);
@@ -688,28 +689,26 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('Annotate sequences');
     await click('Load into Editor');
     await click('Modification');
-    await wait(`document.querySelector('[aria-label="Fc preset subclass"]')?.value === 'IgG1 REM'`);
+    await wait(`document.querySelector('[aria-label="Fc preset subclass"]')?.value === 'IgG1(REM)'`);
     if (await evaluate(`document.querySelector('[aria-label="Sequences"]')?.getAttribute('aria-expanded') === 'false'`)) {
       await click('Sequences');
     }
     await wait("document.querySelector('.cs-sequence code') !== null");
     assert.equal(await evaluate("[...document.querySelectorAll('.cs-sequence code')].map(el => el.textContent).join('')"), sequence);
     assert.equal(await evaluate("document.querySelectorAll('.cs-residue-change').length"), 0);
-    assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(2\)\[NOTE:@MultiAb:subclass=IgG1 REM\]/);
+    assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(4\)\[NOTE:@MultiAb:subclass=IgG1\(REM\)\]/);
     console.log('REM browser acceptance passed: real HMM annotation, reference choice, exact supplied residues and no false mutation highlights.');
   }
   // UniProt Ig-like 1 domains for P01876, P01871 and P01854, respectively.
-  for (const [isotype, format, sequence] of [
-    ['IgA', 'H₂L₂ subunit', 'PKVFPLSLCSTQPDGNVVIACLVQGFFPQEPLSVTWSESGQGVTARNFPPSQDASGDLYTTSSQLTLPATQCLAGKSVTCHVKHYTNPSQDVT'],
-    ['IgM', 'H₂L₂ subunit', 'PTLFPLVSCENSPSDTSSVAVGCLAQDFLPDSITFSWKYKNNSDISSTRGFPSVLRGGKYAATSQVLLPSKDVMQGTDEHVVCKVQHPNGNKEKNVP'],
-    ['IgE', 'H₂L₂', 'PSVFPLTRCCKNIPSNATSVTLGCLATGYFPEPVMVTWDTGSLNGTTMTLPATTLTLSGHYATISLLTVSGAWAKQMFTCRVAHTPSSTDWVDNKTFS'],
+  for (const [isotype, sequence] of [
+    ['IgA', 'PKVFPLSLCSTQPDGNVVIACLVQGFFPQEPLSVTWSESGQGVTARNFPPSQDASGDLYTTSSQLTLPATQCLAGKSVTCHVKHYTNPSQDVT'],
+    ['IgM', 'PTLFPLVSCENSPSDTSSVAVGCLAQDFLPDSITFSWKYKNNSDISSTRGFPSVLRGGKYAATSQVLLPSKDVMQGTDEHVVCKVQHPNGNKEKNVP'],
+    ['IgE', 'PSVFPLTRCCKNIPSNATSVTLGCLATGYFPEPVMVTWDTGSLNGTTMTLPATTLTLSGHYATISLLTVSGAWAKQMFTCRVAHTPSSTDWVDNKTFS'],
   ]) {
-    await click('Library');
-    await wait(`!!document.querySelector(${JSON.stringify(`.library-card[title="${isotype} · ${format}"]`)})`);
-    await evaluate(`document.querySelector(${JSON.stringify(`.library-card[title="${isotype} · ${format}"]`)}).click()`);
+    const source = `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${isotype}]-CH2(3)[NOTE:@MultiAb:subclass=${isotype}]`;
+    await input(sourceField, source);
     if (await evaluate(`${button('Sequences')}.getAttribute('aria-expanded') === 'false'`)) await click('Sequences');
-    const source = await sourceValue();
-    assert.match(source, new RegExp(`@MultiAb:subclass=${isotype}`));
+    await wait(`document.querySelector('.non-igg-banner')?.textContent.includes('${isotype}')`);
     const ch1 = row('Select CH1(2) in chain 1');
     await wait(`!!${ch1} && ${button('Download FASTA')}.disabled`);
     assert.equal(await evaluate(`${ch1}.querySelector('.cs-sequence code')?.textContent ?? ''`), '');
