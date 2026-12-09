@@ -20,7 +20,7 @@ export * from './sequence-references.js';
 export * from './crossmab.js';
 export { parseAbml } from './abml-parser.js';
 export { validateAbml } from './abml-validation.js';
-export { serializeAbml, serializePortableAbml } from './abml-serializer.js';
+export { serializeAbml, serializePortableAbml, serializeStructureAbml } from './abml-serializer.js';
 export { summarizeAbml } from './abml-summary.js';
 export type { AbmlBindingSite, AbmlSummary } from './abml-summary.js';
 export { checkDiagramGeometry, diagramNodeBoxes, layoutAbml } from './abml-layout.js';

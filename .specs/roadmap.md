@@ -28,6 +28,7 @@
 - [x] 单分子图片省去备注栏，PDF 用编号关联密集的 CH 突变标签。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
 - [x] 工作区共用顶栏，支持 FASTA 拖放、历史跳转和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
 - [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态只列异常原因，CSV 和 PDF 保留完整诊断。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
+- [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按阶梯对称向两侧外展；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)
 - [ ] 为编辑器和批量界面补全中英文状态原型及设计 tokens，并落实语言切换、持久化和语言资源键校验。
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
@@ -114,15 +115,15 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 | 载体 | 定位 | 承载内容 | 不承载内容 |
 |---|---|---|---|
-| **AbML** | 可编辑、可复制、可跨工具交换的分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、`ASEQ(id)`、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、轻量域级声明（如 `IgG1(REM)`、交界观察） | 逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
-| **JSON** | 机器消费的权威计算结果与证据账本 | `domain_annotations`（每域的 EU / Kabat / IMGT 逐残基映射、指纹、依赖与不可用原因）、`chains`（域扫描坐标、置信度、profile、边界调整）、`pending`（待复核项）、`*_pair_candidates`、`structure_annotations`（参考二硫键） | — |
+| **AbML** | 可编辑、可复制、可跨工具交换的纯结构分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、轻量域级声明（如 `IgG1(REM)`、交界观察） | 逐域 `ASEQ` 序列文本、逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
+| **JSON** | 机器消费的权威计算结果与证据账本 | `domain_sequences`（域 ID 到最终 `ASEQ` 的映射）、`domain_annotations`（每域的 EU / Kabat / IMGT 逐残基映射、指纹、依赖与不可用原因）、`chains`（域扫描坐标、置信度、profile、边界调整）、`pending`（待复核项）、`*_pair_candidates`、`structure_annotations`（参考二硫键） | — |
 
 ### 2.2 全链导入（`format: "fasta" | "csv"`）
 
 - **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 完整分组，以 `csv` 格式发送。每批最多 128 条链和 400,000 个序列化 CSV 字符。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
 - **对称 Fc 组装**：全链注释预览中，对只有一个未配对 Fc 单元、一个未拆分 CH3 且缺少异源二聚化特征的候选，用户可将 `N` 条输入链复制为 `2N ≤ 128` 条具名记录并重新注释。带异源二聚化特征的单条 Fc 提示补充互补链。服务返回预期链数后才更新预览。导入弹窗支持英文和简体中文，语言偏好保存在本地。[功能规则与验收](../docs/feature-map.md#对称-fc-序列导入)
 - **后端响应**：返回 `{ molecules: [...] }`，每个分子包含：
-  - `id`、`abml`、`pending`（完整识别说明）、`warnings`（含代码、说明和可选域 ID）、`specificity_note`
+  - `id`、`abml`（纯结构拓扑）、`domain_sequences`（逐域 `ASEQ` 映射）、`pending`（完整识别说明）、`warnings`（含代码、说明和可选域 ID）、`specificity_note`
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
   - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable` 和可选的 `classification_review`）
@@ -152,8 +153,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **统一指纹规则**（[`domain_annotations.py`](../apps/sequence_service/domain_annotations.py#L19-L28)、[`domain-annotations.ts`](../packages/core/src/domain-annotations.ts#L124-L137)）：去除 ASCII 空白（`\t\n\v\f\r `）→ 校验合法氨基酸字符并转大写（保留模糊残基原字母）→ 计算 UTF-8/ASCII 字节的小写十六进制 SHA-256。
 - **域级依赖失效**：若某域的 EU 编号依赖其他域（例如 REM 判定依赖相邻 `CH2`/`CH3`/`CH1`），`eu.dependencies` 记录相关域的 `{ domain_id, aseq_sha256 }`。只要任一依赖域被修改、删除或移出同一条链，对应 EU 映射即变为 `stale`，而其他独立证据继续有效；删除域时会通过 `retainDomainAnnotations()` 标记 `missing_dependency: true`，防止后续 ID 复用时误复活旧证据。
 - **两档导出**：
-  - **复制 / 导出纯 AbML**（[`abml-serializer.ts`](../packages/core/src/abml-serializer.ts#L41-L51) 的 `serializePortableAbml()`）：剥离所有 `@MultiAb:` 私有注释与所有权标记，输出兼容 `abYdraw` 的标准纯文本 AbML。
-  - **导出项目 SVG（v2）**（[`editor-state.ts`](../apps/web/src/editor-state.ts#L44-L67)）：将 `{ format: "MultiAb project", version: 2, abml, annotations: { structure, domains } }` 写入 SVG `<metadata>`，支持离线重开完整恢复结构注释与逐域编号（同时向后兼容纯文本 AbML 与 v1 结构注释 SVG）。
+  - **复制 / 导出纯 AbML**（[`abml-serializer.ts`](../packages/core/src/abml-serializer.ts#L45-L55) 的 `serializePortableAbml()`）：剥离所有 `@MultiAb:` 私有注释、所有权标记与内联序列，输出兼容 `abYdraw` 的标准纯结构文本 AbML。
+  - **导出项目 SVG（v2）**（[`editor-state.ts`](../apps/web/src/editor-state.ts#L160-L175)）：将 `{ format: "MultiAb project", version: 2, abml, sequences, annotations: { structure, domains } }` 写入 SVG `<metadata>`，支持离线重开完整恢复域序列、结构注释与逐域编号（同时兼容读入外部含 `ASEQ` 的纯文本 AbML 与 v1 结构注释 SVG）。
 
 ---
 

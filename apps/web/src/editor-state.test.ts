@@ -5,7 +5,13 @@ import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequen
 import { jumpToHistory } from './editor-state';
 import type { History } from './editor-state';
 
-const abml = 'VH(3)|CH2(8)-CH3(9)\nASEQ(3)=AC;\nASEQ(8)=GI;\nASEQ(9)=RS;';
+const abml = 'VH(3)|CH2(8)-CH3(9)';
+const sequences = [
+  { kind: 'ASEQ' as const, id: 3, value: 'AC' },
+  { kind: 'ASEQ' as const, id: 8, value: 'GI' },
+  { kind: 'ASEQ' as const, id: 9, value: 'RS' },
+];
+const legacyAbml = `${abml}\nASEQ(3)=AC;\nASEQ(8)=GI;\nASEQ(9)=RS;`;
 const staleDomain: DomainAnnotation = { domain_id: 3, domain_type: 'VH', variable_numbering: [{
   scheme: 'Kabat', source: 'ANARCI', source_version: '1', aseq_sha256: '0'.repeat(64),
   residues: [{ domain_position: 1, position: 1, insertion: '', observed: 'A' }], unnumbered: 1,
@@ -45,13 +51,13 @@ test('history restores the last valid rendering and saved pins', () => {
 
 // docs/feature-map.md#分子名称与单分子导出
 test('records the molecule name independently of AbML and restores it from storage and project SVG', () => {
-  const before: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
+  const before: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };
   const moleculeName = '候选分子 <A&B>';
   const named = record(before, { ...before.present, moleculeName });
   expect(travel(named, 'undo')).toEqual({ ...before, future: [named.present] });
   expect(travel(travel(named, 'undo'), 'redo')).toEqual(named);
   expect(record(named, { ...named.present })).toBe(named);
-  expect(readSvgMetadata(svgMetadata(abml, { moleculeName: `  ${moleculeName}\n` }))).toEqual({ abml, moleculeName });
+  expect(readSvgMetadata(svgMetadata(abml, { sequences, moleculeName: `  ${moleculeName}\n` }))).toEqual({ abml, sequences, moleculeName });
   expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
   for (const [value, expected] of [[undefined, undefined], [17, undefined], ['\t', undefined],
     [` ${moleculeName} `, moleculeName], ['候'.repeat(99), '候'.repeat(80)]]) {
@@ -62,31 +68,32 @@ test('records the molecule name independently of AbML and restores it from stora
 
 test('opens plain and v1 project metadata and writes v2 structure and numbering independently', async () => {
   expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
+  expect(readSvgMetadata(svgMetadata(legacyAbml))).toEqual({ abml, sequences });
   const provenance = { source: 'unknown', backendAnnotation: 'legacy' };
-  expect(readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 1, abml, annotations: structure })))
-    .toEqual({ abml, annotations: structure, provenance });
-  expect(readSvgMetadata(svgMetadata(abml, { annotations: structure }))).toEqual({ abml, annotations: structure, provenance });
+  expect(readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 1, abml: legacyAbml, annotations: structure })))
+    .toEqual({ abml, sequences, annotations: structure, provenance });
+  expect(readSvgMetadata(svgMetadata(abml, { sequences, annotations: structure }))).toEqual({ abml, sequences, annotations: structure, provenance });
   const evidence = [staleDomain];
-  const metadata = svgMetadata(abml, { domainAnnotations: evidence });
-  expect(JSON.parse(metadata)).toEqual({ format: 'MultiAb project', version: 2, abml, annotations: { domains: evidence } });
+  const metadata = svgMetadata(abml, { sequences, domainAnnotations: evidence });
+  expect(JSON.parse(metadata)).toEqual({ format: 'MultiAb project', version: 2, abml, sequences, annotations: { domains: evidence } });
   const reopened = readSvgMetadata(metadata);
-  expect(reopened).toEqual({ abml, domainAnnotations: evidence, provenance: { source: 'unknown', backendAnnotation: 'legacy' } });
-  expect((await bindDomainAnnotations(assess(reopened.abml).molecule, reopened.domainAnnotations)).get(3)?.stale).toEqual(['Kabat']);
-  expect(readSvgMetadata(svgMetadata(abml, { annotations: structure, domainAnnotations: evidence }))).toEqual({ abml, annotations: structure, domainAnnotations: evidence, provenance: reopened.provenance });
+  expect(reopened).toEqual({ abml, sequences, domainAnnotations: evidence, provenance: { source: 'unknown', backendAnnotation: 'legacy' } });
+  expect((await bindDomainAnnotations(assess(reopened.abml, reopened.sequences).molecule, reopened.domainAnnotations)).get(3)?.stale).toEqual(['Kabat']);
+  expect(readSvgMetadata(svgMetadata(abml, { sequences, annotations: structure, domainAnnotations: evidence }))).toEqual({ abml, sequences, annotations: structure, domainAnnotations: evidence, provenance: reopened.provenance });
 });
 
 test('rejects an unreadable SVG numbering list and isolates damaged entries in a readable list', () => {
   expect(() => readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml,
     annotations: { domains: { ...staleDomain, variable_numbering: ['Kabat'] } },
   }))).toThrow('invalid domain annotations');
-  const recovered = readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml,
+  const recovered = readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml, sequences,
     annotations: { domains: [staleDomain, { domain_id: 8, domain_type: 'CH2', eu: {} }] },
   }));
-  expect(recovered).toMatchObject({ abml, domainAnnotations: [staleDomain], domainNumberingIssues: [{ kind: 'damaged-domain', id: 8 }] });
+  expect(recovered).toMatchObject({ abml, sequences, domainAnnotations: [staleDomain], domainNumberingIssues: [{ kind: 'damaged-domain', id: 8 }] });
 });
 
 test('restores saved numbering records and pins beside an invalid draft', () => {
-  const present = { text: 'VH-BROKEN', validText: abml, pins: { c0d0: { x: 4, y: 7 } }, annotations: structure, domainAnnotations: [staleDomain] };
+  const present = { text: 'VH-BROKEN', validText: abml, sequences, pins: { c0d0: { x: 4, y: 7 } }, annotations: structure, domainAnnotations: [staleDomain] };
   const getItem = vi.fn().mockReturnValue(JSON.stringify(present));
   vi.stubGlobal('localStorage', { getItem });
   expect(loadHistory()).toEqual({ past: [], present: { ...present, provenance: { source: 'unknown', backendAnnotation: 'legacy' } }, future: [] });
@@ -94,9 +101,9 @@ test('restores saved numbering records and pins beside an invalid draft', () => 
 });
 
 test('numbering-only refresh edits are undoable without losing other evidence or layout', () => {
-  const snapshot = { text: abml, validText: abml, pins: { c0d0: { x: 4, y: 7 } }, annotations: structure, domainAnnotations: [staleDomain] };
+  const snapshot = { text: abml, validText: abml, sequences, pins: { c0d0: { x: 4, y: 7 } }, annotations: structure, domainAnnotations: [staleDomain] };
   const before: History = { past: [], future: [], present: snapshot };
-  const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
+  const input = domainAnnotationRequest(assess(abml, sequences).molecule, 1, 0)!;
   const annotation = { domain_id: 8, domain_type: 'CH2', unavailable: ['No match'] };
   const updated = recordNumberingResult(before, { chain: 1, index: 0, input }, annotation);
   expect(updated.present).toEqual({ ...snapshot, actionLabel: 'historyNumbering', domainAnnotations: [staleDomain, annotation] });
@@ -107,13 +114,14 @@ test('numbering-only refresh edits are undoable without losing other evidence or
 
 // docs/antibody-engineering-qa.md#vhvhh-分类与复核
 test('numbering refresh retains an unresolved VH/VHH review for the same ASEQ', async () => {
-  const text = 'VHH(1)\nASEQ(1)=AC;';
-  const molecule = assess(text).molecule;
+  const text = 'VHH(1)';
+  const seq = [{ kind: 'ASEQ' as const, id: 1, value: 'AC' }];
+  const molecule = assess(text, seq).molecule;
   const input = domainAnnotationRequest(molecule, 0, 0)!;
   const target = { chain: 0, index: 0, input };
   const review: DomainAnnotation = { domain_id: 1, domain_type: 'VHH',
     classification_review: { current: 'VHH', alternate: 'VH', rule: 'topology' } };
-  const history: History = { past: [], future: [], present: { text, validText: text, pins: {}, domainAnnotations: [review] } };
+  const history: History = { past: [], future: [], present: { text, validText: text, sequences: seq, pins: {}, domainAnnotations: [review] } };
   const annotation: DomainAnnotation = { domain_id: 1, domain_type: 'VHH',
     variable_numbering: [{ ...staleDomain.variable_numbering![0]!, aseq_sha256: await aseqSha256('AC') }] };
   const expected = { ...review, variable_numbering: annotation.variable_numbering };
@@ -122,25 +130,26 @@ test('numbering refresh retains an unresolved VH/VHH review for the same ASEQ', 
 });
 
 test('matches the current domain and submitted context before merging a refresh', () => {
-  const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
+  const input = domainAnnotationRequest(assess(abml, sequences).molecule, 1, 0)!;
   const annotation = { domain_id: 8, domain_type: 'CH2', unavailable: ['No match'] };
   const target = { chain: 1, index: 0, input };
-  const history = (text: string, validText = text): History => ({ past: [], future: [], present: { text, validText, pins: {} } });
-  for (const changed of [history(abml.replace('ASEQ(8)=GI;', 'ASEQ(8)=GL;')), history(abml.replace('ASEQ(9)=RS;', 'ASEQ(9)=TS;')),
-    history('VH-BROKEN', abml), history('VH(3)\nASEQ(3)=AC;')]) {
+  const history = (text: string, seqs = sequences, validText = text): History => ({ past: [], future: [], present: { text, validText, sequences: seqs, pins: {} } });
+  const replaceSeq = (id: number, value: string) => sequences.map(item => item.id === id ? { ...item, value } : item);
+  for (const changed of [history(abml, replaceSeq(8, 'GL')), history(abml, replaceSeq(9, 'TS')),
+    history('VH-BROKEN', sequences, abml), history('VH(3)', [sequences[0]!])]) {
     expect(recordNumberingResult(changed, target, annotation)).toBe(changed);
   }
-  const unrelated = history(abml.replace('VH(3)', 'VH(3)[NOTE:Keep this]').replace('ASEQ(3)=AC;', 'ASEQ(3)=AD;'));
+  const unrelated = history(abml.replace('VH(3)', 'VH(3)[NOTE:Keep this]'), replaceSeq(3, 'AD'));
   expect(recordNumberingResult(unrelated, target, { ...annotation, domain_id: 9 })).toBe(unrelated);
   expect(recordNumberingResult(unrelated, target, annotation).present).toEqual({ ...unrelated.present, actionLabel: 'historyNumbering', domainAnnotations: [annotation] });
 });
 
 test('automatic numbering follows its edit through unrelated history without creating an Undo step', () => {
-  const original: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
-  const editedText = abml.replace('ASEQ(8)=GI;', 'ASEQ(8)=GL;');
-  const edited = record(original, { ...original.present, text: editedText, validText: editedText });
+  const original: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };
+  const editedSequences = sequences.map(item => item.id === 8 ? { ...item, value: 'GL' } : item);
+  const edited = record(original, { ...original.present, sequences: editedSequences });
   const unrelated = record(edited, { ...edited.present, pins: { c0d0: { x: 1, y: 2 } } });
-  const input = domainAnnotationRequest(assess(editedText).molecule, 1, 0)!;
+  const input = domainAnnotationRequest(assess(abml, editedSequences).molecule, 1, 0)!;
   const results = [{ target: { chain: 1, index: 0, input }, annotation: { domain_id: 8, domain_type: 'CH2' } }];
   expect(attachAutomaticNumbering(original, results)).toBe(original);
   const numbered = attachAutomaticNumbering(unrelated, results);
@@ -152,7 +161,7 @@ test('automatic numbering follows its edit through unrelated history without cre
 });
 
 test('a provenance-only change is recorded and survives project export and local recovery', () => {
-  const before: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
+  const before: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };
   const pasted = record(before, { ...before.present, provenance: { source: 'abml-paste' } });
   expect(canSetFcSubclass(pasted.present)).toBe(true);
   expect(canSetFcSubclass(travel(pasted, 'undo').present)).toBe(true);
@@ -166,9 +175,9 @@ test('a provenance-only change is recorded and survives project export and local
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(present) });
     expect(loadHistory().present).toEqual(present);
   }
-  expect(readSvgMetadata(svgMetadata(abml, { provenance: { source: 'sequences', backendAnnotation: 'whole-chain' } })).provenance)
+  expect(readSvgMetadata(svgMetadata(abml, { sequences, provenance: { source: 'sequences', backendAnnotation: 'whole-chain' } })).provenance)
     .toEqual({ source: 'sequences' });
-  const invalidProvenance = JSON.stringify({ format: 'MultiAb project', version: 2, abml, annotations: {},
+  const invalidProvenance = JSON.stringify({ format: 'MultiAb project', version: 2, abml, sequences, annotations: {},
     provenance: { source: 'abml-paste', backendAnnotation: 'unrecognized' } });
   expect(canSetFcSubclass(readSvgMetadata(invalidProvenance))).toBe(true);
 });
@@ -200,8 +209,8 @@ test.each(['H', 'CH2', 'CH3', 'CH1', 'VH', 'VL'])('only an applied, bound Fc res
 });
 
 test('automatic numbering does not lock an earlier document with the same submitted target', async () => {
-  const present = { text: abml, validText: abml, pins: {}, provenance: { source: 'abml-paste' } } as const;
-  const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
+  const present = { text: abml, validText: abml, sequences, pins: {}, provenance: { source: 'abml-paste' } } as const;
+  const input = domainAnnotationRequest(assess(abml, sequences).molecule, 1, 0)!;
   const history = { past: [{ ...present, provenance: { source: 'abml-paste' } } as const, present],
     present: { ...present, pins: { c0d0: { x: 1, y: 2 } } }, future: [] };
   const numbered = attachAutomaticNumbering(history, [{ target: { chain: 1, index: 0, input }, annotation: await validEvidence(8, 'CH2', 'GI') }]);
@@ -211,9 +220,9 @@ test('automatic numbering does not lock an earlier document with the same submit
 });
 
 test('automatic numbering replaces an unavailable or stale record for the current ASEQ', async () => {
-  const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
+  const input = domainAnnotationRequest(assess(abml, sequences).molecule, 1, 0)!;
   const annotation = await validEvidence(8, 'CH2', 'GI');
-  const present = { text: abml, validText: abml, pins: {}, domainAnnotations: [await validEvidence(8, 'CH2', 'IG')] };
+  const present = { text: abml, validText: abml, sequences, pins: {}, domainAnnotations: [await validEvidence(8, 'CH2', 'IG')] };
   const updated = attachAutomaticNumbering({ past: [], present, future: [] }, [{ target: { chain: 1, index: 0, input }, annotation }]);
   expect(updated.present.domainAnnotations).toEqual([annotation]);
 });

@@ -49,8 +49,9 @@ def public_sequence(corpus: str, molecule: str, chain: str | None = None) -> str
                     if row['ID'] == molecule and (chain is None or row['Chain'] == chain))
 
 
-def final_sequences(abml: str) -> dict[int, str]:
-    return {int(domain_id): sequence for domain_id, sequence in re.findall(r'ASEQ\((\d+)\)=([A-Z]+);', abml)}
+def final_sequences(molecule: dict) -> dict[int, str]:
+    assert 'ASEQ(' not in molecule['abml']
+    return {int(domain_id): sequence for domain_id, sequence in molecule['domain_sequences'].items()}
 
 
 class FakeScanner:
@@ -402,7 +403,7 @@ class EvidenceContractTests(EvidenceAssertions):
         records = {record['domain_id']: record for record in molecule['domain_annotations']}
         self.assertIn('runtime failed', records[vl['id']]['unavailable'][0])
         eu = records[ch1['id']]['eu']
-        final = final_sequences(molecule['abml'])[ch1['id']]
+        final = final_sequences(molecule)[ch1['id']]
         self.assertEqual(final, original + 'EPKSC')
         self.assert_bound_sites(eu, final)
         self.assertEqual(eu['unnumbered'], 0)
@@ -413,7 +414,7 @@ class EvidenceContractTests(EvidenceAssertions):
         crossed = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-1')
         cl = next(domain for domain in crossed['domains'] if domain['type'] == 'CL')
         cl_eu = records[cl['id']]['eu']
-        self.assert_bound_sites(cl_eu, final_sequences(molecule['abml'])[cl['id']])
+        self.assert_bound_sites(cl_eu, final_sequences(molecule)[cl['id']])
         self.assertEqual(cl_eu['reference'], 'P01834')
         self.assertEqual([site['eu'] for site in cl_eu['residues']], list(range(108, 215)))
         self.assertEqual(len(molecule['structure_annotations']['arms']), 1)
@@ -562,7 +563,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                     chain, = molecule['chains']
                     domain = chain['domains'][0]
                     self.assertEqual(domain['type'], kind)
-                    sequences = final_sequences(molecule['abml'])
+                    sequences = final_sequences(molecule)
                     self.assertEqual(''.join(sequences[d['id']] for d in chain['domains']), sequence)
                     reviews = [note for note in molecule['pending'] if 'VHH classification candidate' in note]
                     evidence = next(r for r in molecule['domain_annotations'] if r['domain_id'] == domain['id'])
@@ -617,7 +618,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                     abml_chain = molecule['abml'].splitlines()[0]
                     self.assertEqual(re.findall(r'\b(VHH|VH|L|H|CH2|CH3)(?:\.[a-z]+)?\(', abml_chain),
                                      [kind for kind, _ in expected])
-                    asequences = final_sequences(molecule['abml'])
+                    asequences = final_sequences(molecule)
                     ids = [int(index) for index in re.findall(r'\((\d+)', abml_chain)]
                     self.assertEqual(ids, [d['id'] for d in domains])
                     self.assertEqual(''.join(asequences[index] for index in ids), sequence)
@@ -657,7 +658,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 molecule, = body['molecules']
                 chain, = molecule['chains']
                 self.assertEqual([(d['type'], d['start'], d['end']) for d in chain['domains']], expected)
-                asequences = final_sequences(molecule['abml'])
+                asequences = final_sequences(molecule)
                 self.assertEqual(''.join(asequences[d['id']] for d in chain['domains']), sequence)
                 record, = [r for r in molecule['domain_annotations'] if 'variable_numbering' in r]
                 self.assertEqual(record['domain_type'], expected[-1][0])
@@ -780,7 +781,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>retained\n{retained}\n>clipped\n{clipped}'}))
         self.assertEqual(status, 200)
         molecule, = body['molecules']
-        sequences = final_sequences(molecule['abml'])
+        sequences = final_sequences(molecule)
         evidence = {record['domain_id']: record for record in molecule['domain_annotations']}
         for chain, lysine in zip(molecule['chains'], (True, False)):
             with self.subTest(chain=chain['name']):
@@ -800,7 +801,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>heavy\n{sequence}'}))
             self.assertEqual(status, 200)
             molecule, = body['molecules']
-            sequences = final_sequences(molecule['abml'])
+            sequences = final_sequences(molecule)
             ch2, ch3 = ({'domain_id': domain['id'], 'domain_type': domain['type'], 'aseq': sequences[domain['id']]}
                         for domain in molecule['chains'][0]['domains'] if domain['type'] in {'CH2', 'CH3'})
             for context, combined in (([ch2, ch3], True), ([ch2, {'domain_id': 99, 'domain_type': 'X', 'aseq': 'M' * 20}, ch3], False),
@@ -849,7 +850,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(status, 200)
                 molecule, = payload['molecules']
                 self.assertEqual(bond_sites(molecule), {frozenset((a, b)): evidence for a, b, evidence in expected})
-                asequences = final_sequences(molecule['abml'])
+                asequences = final_sequences(molecule)
                 for bond in molecule['structure_annotations']['disulfides']:
                     for site in (bond['left'], bond['right']):
                         self.assertIn(site['chainPosition'], chain_sites[site['chain']])
@@ -902,7 +903,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                                  [('VL', 1, len(vl)), ('L', len(vl) + 1, linker_end),
                                   ('CH1', linker_end + 1, linker_end + len(constant))])
                 vl_domain, linker_domain, ch1_domain = chain['domains']
-                sequences = final_sequences(molecule['abml'])
+                sequences = final_sequences(molecule)
                 self.assertEqual([sequences[d['id']] for d in chain['domains']], [vl, spacer, constant])
                 self.assertIn(f"L({linker_domain['id']})[LENGTH:{len(spacer)}]", molecule['abml'])
                 ref = 'A' if offset else '-'
@@ -977,7 +978,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(status, 200)
                 item, = response['molecules']
                 record = next(record for record in item['domain_annotations'] if record['domain_type'] == 'CH2')
-                self.assertTrue(final_sequences(item['abml'])[record['domain_id']].startswith(prefix))
+                self.assertTrue(final_sequences(item)[record['domain_id']].startswith(prefix))
                 eu = record['eu']
                 self.assertEqual({site['name'] for site in eu['substitutions'] if 233 <= site['eu'] <= 235}, changes)
                 self.assertEqual(eu['deletions'], [{'eu': 236, 'reference': 'G', 'name': 'G236del', 'canonical_gap': True}])
@@ -1096,7 +1097,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             hinge_record = next(record for record in molecule['domain_annotations'] if record['domain_type'] == 'H')
             imported = hinge_record['eu']
             domains = molecule['chains'][0]['domains']
-            asequences = final_sequences(molecule['abml'])
+            asequences = final_sequences(molecule)
             context = [{'domain_id': 100 + d['id'], 'domain_type': d['type'], 'aseq': asequences[d['id']]} for d in domains]
             hinge_index = next(i for i, domain in enumerate(context) if domain['domain_type'] == 'H')
             target = context[hinge_index]
@@ -1125,7 +1126,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         parts = [domain for domain in molecule['chains'][0]['domains'] if domain.get('split')]
         self.assertEqual([(part['split'], part['start'], part['end']) for part in parts], [(1, 1, 98), (2, 235, 250)])
         final = sequence[:98] + sequence[234:250]
-        self.assertEqual(final_sequences(molecule['abml'])[parts[0]['id']], final)
+        self.assertEqual(final_sequences(molecule)[parts[0]['id']], final)
         variable, = [record for record in molecule['domain_annotations'] if record['domain_type'] == 'VH']
         self.assertEqual(variable['domain_id'], parts[0]['id'])
         self.assertEqual([map_['scheme'] for map_ in variable['variable_numbering']], ['Kabat', 'IMGT'])
@@ -1144,7 +1145,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             self.assertEqual(arm['longName'], 'reference-1')
             chain = next(chain for chain in molecule['chains'] if chain['name'] == arm['longName'])
             old = next(record['eu'] for record in molecule['domain_annotations'] if record['domain_id'] == arm['hinge'])
-            sequences = final_sequences(molecule['abml'])
+            sequences = final_sequences(molecule)
             context = [{'domain_id': 100 + d['id'], 'domain_type': d['type'], 'aseq': sequences[d['id']]} for d in chain['domains']]
             target = next(domain for domain in context if domain['domain_type'] == 'H')
             self.assertEqual(''.join(domain['aseq'] for domain in context), next(c.sequence for c in chains if c.name == arm['longName']))

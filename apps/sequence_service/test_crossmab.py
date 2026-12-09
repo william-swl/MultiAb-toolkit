@@ -39,8 +39,9 @@ def bond_sites(result: dict) -> dict[frozenset[tuple[str, int]], str]:
 
 class CrossMabReferenceTests(unittest.TestCase):
     def assert_residue_coverage(self, chains: list[Chain], result: dict) -> None:
-        sequences = dict(re.findall(r'ASEQ\((\d+)\)=([A-Z]+);', result['abml']))
-        chains_text = result['abml'].splitlines()[0].split('|')
+        self.assertNotIn('ASEQ(', result['abml'])
+        sequences = result['domain_sequences']
+        chains_text = result['abml'].split('|')
         for sequence, text, chain in zip(chains, chains_text, result['chains']):
             self.assertEqual(''.join(sequences[index] for index in re.findall(r'\((\d+)', text)), sequence.sequence)
             regions = sorted(chain['domains'] + chain.get('fragments', []), key=lambda region: region['start'])
@@ -94,7 +95,7 @@ class CrossMabReferenceTests(unittest.TestCase):
         domains = result['chains'][0]['domains']
         self.assertEqual([(d['type'], d['start'], d['end']) for d in domains],
                          [('VL', 1, 108), ('L', 109, 110), ('CH1', 111, 208), ('X', 209, 213)])
-        self.assertIn(f"ASEQ({domains[1]['id']})=SS;", result['abml'])
+        self.assertEqual(result['domain_sequences'][str(domains[1]['id'])], 'SS')
         self.assertEqual(domains[2]['junction_observation']['variable_flank'], 'FGGGTKLTVL')
         self.assertEqual([(site['eu'], site['chain_position']) for site in domains[2]['eu']['residues']],
                          list(zip(range(118, 216), range(111, 209))))
@@ -112,7 +113,7 @@ class CrossMabReferenceTests(unittest.TestCase):
         result, = annotate([fragment], [[fragment_hit]])
         first, ch1_domain, *_ = result['chains'][0]['domains']
         self.assertEqual((first['type'], first['start'], first['end']), ('X', 1, 2))
-        self.assertIn(f"ASEQ({first['id']})=SS;", result['abml'])
+        self.assertEqual(result['domain_sequences'][str(first['id'])], 'SS')
         self.assertNotIn('junction_observation', ch1_domain)
         self.assert_residue_coverage([fragment], result)
 

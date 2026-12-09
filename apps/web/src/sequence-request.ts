@@ -1,6 +1,6 @@
 import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, findFcUnits, hasAbmlPreset,
-  inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readStructureAnnotations } from '@multiab/core';
-import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, StructureAnnotations } from '@multiab/core';
+  inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readDomainSequences, readStructureAnnotations } from '@multiab/core';
+import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, DomainSequence, StructureAnnotations } from '@multiab/core';
 
 export const MAX_SEQUENCE_CHAINS = 128;
 export const FASTA_FILE_PATTERN = /\.(fa|faa|fasta|fas)$/i;
@@ -21,6 +21,7 @@ export interface RecognitionWarning {
 
 export interface SequenceMolecule {
   id: string; abml: string; pending: string[]; specificity_note: string;
+  sequences?: readonly DomainSequence[];
   warnings?: readonly RecognitionWarning[];
   annotations?: StructureAnnotations;
   domainAnnotations?: readonly DomainAnnotation[];
@@ -222,7 +223,7 @@ function isRecognitionWarning(value: unknown): value is RecognitionWarning {
 function recognitionWarnings(value: unknown, pending: readonly string[]): RecognitionWarning[] {
   if (value == null) {
     // Older services shared one text list for reviews and routine notes.
-    return pending.filter(message => /\b(?:overlapping possible|unassigned residues|requires? review|check pairing|review pairing|review potential|reference ambiguous|tentative split|junction boundary)\b/i.test(message))
+    return pending.filter(message => /\b(?:overlapping possible|unassigned residues|requires? review|check pairing|review pairing|reference ambiguous|tentative split)\b/i.test(message))
       .filter(message => !message.includes('interchangeable') && (!message.includes('unassigned residues')
         || !pending.includes(message.replace('unassigned residues', 'signal-peptide-like leader at residues')
           .replace(/\.$/, '; original input retained.'))))
@@ -242,6 +243,9 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
   }
   return body.molecules.map((molecule: unknown) => {
     if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
+    const rawSequences = 'domain_sequences' in molecule ? molecule.domain_sequences : undefined;
+    const sequences = readDomainSequences(rawSequences);
+    const sequenceIssue = rawSequences != null && !sequences;
     const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
     const rawNumbering = 'domain_annotations' in molecule ? molecule.domain_annotations : undefined;
     const numbering = inspectDomainAnnotations(rawNumbering);
@@ -250,9 +254,19 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
     const { id, abml, pending, specificity_note } = molecule;
     const structureIssue = !annotations && 'structure_annotations' in molecule && molecule.structure_annotations != null;
     const warnings = recognitionWarnings('warnings' in molecule ? molecule.warnings : undefined, pending);
-    const structureMessage = 'The sequence service returned unreadable structure annotations.';
-    if (structureIssue) warnings.push({ code: 'unreadable_structure', message: structureMessage });
-    return { id, abml, pending: structureIssue ? [...pending, structureMessage] : pending, specificity_note,
+    const extraNotes: string[] = [];
+    if (structureIssue) {
+      const structureMessage = 'The sequence service returned unreadable structure annotations.';
+      warnings.push({ code: 'unreadable_structure', message: structureMessage });
+      extraNotes.push(structureMessage);
+    }
+    if (sequenceIssue) {
+      const sequenceMessage = 'The sequence service returned unreadable domain sequences.';
+      warnings.push({ code: 'unreadable_sequences', message: sequenceMessage });
+      extraNotes.push(sequenceMessage);
+    }
+    return { id, abml, pending: extraNotes.length ? [...pending, ...extraNotes] : pending, specificity_note,
+      ...(sequences?.length ? { sequences } : {}),
       ...(warnings.length ? { warnings } : {}),
       ...(annotations?.arms.length || annotations?.disulfides?.length ? { annotations } : {}),
       ...(numbering?.records.length ? { domainAnnotations: numbering.records } : {}),

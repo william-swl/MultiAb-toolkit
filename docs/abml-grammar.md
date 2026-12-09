@@ -37,7 +37,7 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - 二硫键列表只能跟在带伙伴的引用之后。第 *i* 个值与第 *i* 个伙伴对应，列表长度必须相等。`J(81:8,80){1,1}` 含两个伙伴和两个二硫键值。两条都含 `CH4` 的链可以声明 `CH2:CH2` 键，其他 `CH2:CH2` 键提示复核。同一拆分域的互作校验汇总所有有效分段的修饰和特异性。
 - `NOTE` 在同组注释里必须排在最后，其逗号保留为正文。括号组可重复，注释正文保留大小写和空白。`LENGTH` 为正整数，与 `ASEQ` 长度不一致时提示复核。拆分域使用各段之和。`TYPE` 在 `X` 上接受 `ZIPPER`、`FUSION` 或 `OTHER`，在 `C` 上接受 `OPDM`、`SPDP`、`SMCC` 或 `OTHER`。
 - `MOD` 保留词以原规范 §14.2 为准。`NOFCGR` 按 FcγR 功能降低解释。`REMDISULPHIDE` 和 `REMDISULFIDE` 都是合法保留词。`CONJUGATION` 已退役并返回 `unknown-mod-term` 警告。
-- 序列段位于构型末尾。`ASEQ(n)` 和 `DSEQ(n)` 分别关联域 `n` 的氨基酸与 DNA 文本。拆分域的 `ASEQ` 对应其各部分拼接后的完整域。化学交联剂 `C` 不接收序列记录。复制纯 AbML 时，程序以分号为界过滤 `NOTE` 中的 `@MultiAb:` 私有项，并保留其他正文。
+- 序列段位于构型末尾（AbML 1.3 可选语法）。`ASEQ(n)` 和 `DSEQ(n)` 分别关联域 `n` 的氨基酸与 DNA 文本。拆分域的 `ASEQ` 对应其各部分拼接后的完整域。化学交联剂 `C` 不接收序列记录。MultiAb 面向用户的编辑、复制（`serializePortableAbml`）与批量导出仅保留纯结构 AbML，同时剥离 `NOTE` 中的 `@MultiAb:` 私有项与内联序列；域序列由项目伴随字段承载，解析器仍兼容读入含 `ASEQ`/`DSEQ` 的标准 AbML 1.3 文本。
 
 共轻链 Fv 在 VH 与 VL 均声明字母时按交集汇总。`VH.a` 和 `VH.b` 分别配 `VL.ab` 时，各得到一个 `a` 和 `b` 位点。残基级结构键与域级声明对同一组域端点取已声明数量与结构证据数中的较大者。[语法回归](../packages/core/src/abml-spec.test.ts) · [价态与键计数测试](../packages/core/src/abml-summary.test.ts)
 - `VA`、`CA`、`VB`、`CB`、`VG`、`CG`、`VD`、`CD` 已退役。它们出现在域位置时，两种解析模式均返回 `unknown-domain`，并指出域名和源码位置。`[ANTI:CD3]`、注释正文和序列残基按原语法解析。
@@ -47,7 +47,7 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 
 `parseAbml(text)` 返回可继续检查的分子模型和语法诊断；出错时模型可能不完整。再调用 `validateAbml(molecule)` 检查编号、伙伴与修饰等语义。两类诊断的位置都是相对于原文的 UTF-16 半开区间，可直接传给 `text.slice(start, end)`。应先检查两类诊断，再导出有效结构。
 
-`serializeAbml(molecule)` 规范化文本、保留显式编号；传入 `{ numbering: 'sequential' }` 则按链顺序重编，并同步映射伙伴和序列引用。重新编号遇到语义错误时会拒绝导出，避免悬空引用被误配。
+`serializeAbml(molecule)` 规范化文本、保留显式编号；传入 `{ numbering: 'sequential' }` 则按链顺序重编，并同步映射伙伴和序列引用；传入 `{ includeSequences: false }`（或调用 `serializeStructureAbml(molecule)`）只输出纯结构拓扑。`serializePortableAbml(molecule)` 输出不含 `@MultiAb:` 私有注释与内联序列的便携 AbML。重新编号遇到语义错误时会拒绝导出，避免悬空引用被误配。
 
 ## 规范示例的勘误
 

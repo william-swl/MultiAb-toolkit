@@ -539,7 +539,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(vh);
   await click('Info');
   const replaceHeavy = async value => {
-    await input(sourceField, (await sourceValue()).replace(/ASEQ\(1\)=[A-Z]+;/, `ASEQ(1)=${value};`));
+    await input(sourceField, `${await sourceValue()}\nASEQ(3)=GG;\nASEQ(1)=${value};\nASEQ(2)=AC;`);
     await wait(staleHeavy);
     await waitLabels(heavySite, /Kabat —IMGT —/);
     await waitLabels(lightSite, lightLabels);
@@ -555,7 +555,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await replaceHeavy('CC');
   assert.equal(await evaluate('window.numberingService.signal.aborted'), true);
   await evaluate("window.numberingService.hold = false; window.numberingService.release()");
-  assert.match(await evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`), /ASEQ\(1\)=CC;/);
+  assert.doesNotMatch(await evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`), /ASEQ\(/);
+  assert.ok((await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []")).some(({ id, value }) => id === 1 && value === 'CC'));
   await click('Undo');
   await wait(staleHeavy);
   await waitLabels(lightSite, lightLabels);
@@ -602,7 +603,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const saved = await metadata(project);
   assert.equal(saved.format, 'MultiAb project');
   assert.equal(saved.version, 2);
-  assert.match(saved.abml, /ASEQ\(1\)=CG;/);
+  assert.doesNotMatch(saved.abml, /ASEQ\(/);
+  assert.ok(saved.sequences.some(({ id, value }) => id === 1 && value === 'CG'));
   assert.deepEqual(saved.annotations, { domains: [originalHeavy, originalLight] });
   assert.doesNotMatch(saved.abml, /@MultiAb:variableNumbering|aseq_sha256|ANARCI/);
   assert.doesNotMatch(project, /<line [^>]*><title>.*disulfide bond/);
@@ -706,6 +708,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ['IgE', 'PSVFPLTRCCKNIPSNATSVTLGCLATGYFPEPVMVTWDTGSLNGTTMTLPATTLTLSGHYATISLLTVSGAWAKQMFTCRVAHTPSSTDWVDNKTFS'],
   ]) {
     const source = `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${isotype}]-CH2(3)[NOTE:@MultiAb:subclass=${isotype}]`;
+    await input(sourceField, '');
     await input(sourceField, source);
     if (await evaluate(`${button('Sequences')}.getAttribute('aria-expanded') === 'false'`)) await click('Sequences');
     await wait(`document.querySelector('.non-igg-banner')?.textContent.includes('${isotype}')`);

@@ -88,17 +88,20 @@ test('carries domain evidence separately from structure evidence in both molecul
     evidence: 'canonical', source: 'Fixture',
   }] };
   vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Response.json({ molecules: [
-    { ...molecule, domain_annotations: [domain], structure_annotations: annotations },
+    { ...molecule, domain_sequences: { '1': 'ACDE', '2': 'FGHI' }, domain_annotations: [domain], structure_annotations: annotations },
   ] })));
-  const expected = { ...molecule, annotations, domainAnnotations: [domain] };
+  const expected = { ...molecule, sequences: [{ kind: 'ASEQ', id: 1, value: 'ACDE' }, { kind: 'ASEQ', id: 2, value: 'FGHI' }], annotations, domainAnnotations: [domain] };
   await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual(expected);
   await expect(annotateSequenceCsv('ID,Chain,Sequence', DEFAULT_ANNOTATION_URL)).resolves.toEqual([expected]);
 });
 
 test('preserves the topology and reports invalid optional evidence', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [{ ...molecule, domain_annotations: {} }] })));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [{ ...molecule, domain_annotations: {}, domain_sequences: { bad: '123' } }] })));
   await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual({
-    ...molecule, domainNumberingIssues: [{ kind: 'unreadable-list' }],
+    ...molecule,
+    pending: [...molecule.pending, 'The sequence service returned unreadable domain sequences.'],
+    warnings: [{ code: 'unreadable_sequences', message: 'The sequence service returned unreadable domain sequences.' }],
+    domainNumberingIssues: [{ kind: 'unreadable-list' }],
   });
 });
 

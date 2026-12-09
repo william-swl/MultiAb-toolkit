@@ -109,7 +109,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
     try {
       const molecule = await annotateSequences(input, endpoint, controller.signal);
       if (controller.signal.aborted) return;
-      const { molecule: parsed, diagnostics } = assess(molecule.abml);
+      const { molecule: parsed, diagnostics } = assess(molecule.abml, molecule.sequences);
       if (!parsed.chains.length || diagnostics.some(({ severity }) => severity === 'error')) {
         if (serviceSettings.current) serviceSettings.current.open = true;
         setMessage(t('invalidAbml'));
@@ -211,7 +211,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
               {t('assemble', { input: chains.length, output: 2 * chains.length })}
             </button>
           </>}
-          <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label={t('inferredFormat')}/>
+          <StructurePreview abml={result.molecule.abml} sequences={result.molecule.sequences} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label={t('inferredFormat')}/>
           {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
         </section>}
       </div>

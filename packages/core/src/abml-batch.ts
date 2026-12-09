@@ -1,4 +1,6 @@
 import { parseAbml } from './abml-parser.js';
+import { withDomainSequences } from './abml-model.js';
+import type { DomainSequence } from './abml-model.js';
 import { validateAbml } from './abml-validation.js';
 import { serializePortableAbml } from './abml-serializer.js';
 import { assembleChains } from './chain-sequences.js';
@@ -113,11 +115,16 @@ const engineeringWarnings = new Set([
   'RF-UNVERIFIED', 'FCRN-CONFLICT', 'EFFECTOR-CONFLICT', 'CROSSMAB-SYMMETRY', 'CROSSMAB-FC-PAIRING', 'HYBRID-FC-BOUNDARY',
 ]);
 
-export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions,
+export interface BatchRenderOptions extends DiagramRenderOptions {
+  readonly sequences?: readonly DomainSequence[];
+}
+
+export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
   boundNumbering?: ReadonlyMap<number, DomainAnnotationBinding>): BatchResult {
   try {
     if (!input.source.trim()) return { ...input, status: 'error', messages: ['AbML is empty.'], warnings: ['AbML is empty.'] };
-    const { molecule, diagnostics } = parseAbml(input.source);
+    const { molecule: parsed, diagnostics } = parseAbml(input.source);
+    const molecule = withDomainSequences(parsed, options?.sequences);
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     const warnings = issues.filter(({ severity }) => severity !== 'info').map(({ message }) => message);

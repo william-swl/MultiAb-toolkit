@@ -24,7 +24,7 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
     const controller = new AbortController();
     void annotateSequences(entry.chains, endpoint, controller.signal).then(molecule => {
       if (controller.signal.aborted) return;
-      const parsed = assess(molecule.abml);
+      const parsed = assess(molecule.abml, molecule.sequences);
       if (!parsed.molecule.chains.length || parsed.diagnostics.some(({ severity }) => severity === 'error')) {
         throw new Error('The sequence service returned invalid AbML.');
       }
@@ -49,13 +49,13 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
       <header className="gallery-detail-header">
         <h3>{entry.name}</h3>
         <button type="button" className="primary" data-hint="Load this reference into the canvas" disabled={!preview} onClick={() => {
-          if (preview) onPick(preview, entry.name, { annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
+          if (preview) onPick(preview, entry.name, { sequences: molecule?.sequences, annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
             domainNumberingIssues: molecule?.domainNumberingIssues,
             provenance: sequenceProvenance('gallery', preview, molecule ?? {}) });
         }}>Open in Editor</button>
       </header>
       {active && (preview ? <StructurePreview abml={preview} theme={theme} label={`${entry.name} format`}
-        annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations}/>
+        sequences={molecule?.sequences} annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations}/>
         : current && 'error' in current ? <form className="gallery-service-error" onSubmit={event => {
           event.preventDefault();
           const nextEndpoint = new FormData(event.currentTarget).get('endpoint');

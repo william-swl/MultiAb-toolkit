@@ -75,13 +75,15 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   });
   await click('Load into Editor');
   const original = await source();
-  const parts = original.split('\n');
-  const chainText = parts[0].split('|');
+  assert.doesNotMatch(original, /ASEQ\(/);
+  const chainText = original.split('|');
   const shortChain = /^VL[^-(]*\((\d+)(?::\d+)?\).*?-L\((\d+)\)\[LENGTH:2\]-CH1/.exec(chainText[1]);
   assert.ok(shortChain, chainText[1]);
   const [, vlId, linkerId] = shortChain;
-  assert.ok(parts.includes(`ASEQ(${vlId})=${sequences.get('ANG2-LC').slice(0, 108)};`));
-  assert.ok(parts.includes(`ASEQ(${linkerId})=SS;`));
+  const savedSequences = await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences");
+  const records = new Map(savedSequences.map(({ id, value }) => [String(id), value]));
+  assert.equal(records.get(vlId), sequences.get('ANG2-LC').slice(0, 108));
+  assert.equal(records.get(linkerId), 'SS');
   assert.match(chainText[1], /@MultiAb:junction=observed:v2:insert:-:SS\]/);
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
 
@@ -91,9 +93,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]').disabled`), true);
   await assertUnselected();
   await click('Restore conventional Fab', 'Chains 2 and 4');
-  const [restoredTopology, ...restoredRecords] = (await source()).split('\n');
+  const restoredTopology = await source();
   const restored = restoredTopology.split('|');
-  assert.deepEqual(restoredRecords, parts.slice(1));
+  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), savedSequences);
   assert.equal(restored[0], chainText[0]);
   assert.equal(restored[2], chainText[2]);
   assert.match(restored[1], /-CL/);
@@ -103,7 +105,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Create CrossMab arm', 'Chains 4 and 2');
   assert.equal(await source(), original);
   await click('Undo');
-  assert.equal(await source(), [restoredTopology, ...restoredRecords].join('\n'));
+  assert.equal(await source(), restoredTopology);
   await click('Redo');
   assert.equal(await source(), original);
   console.log('E03 CrossMab controls passed. Create and restore without selecting a domain.');
@@ -140,7 +142,6 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await selectDomain('c3d4');
   await waitText(evidence, 'Cys365');
   assert.match(await evaluate(`document.querySelector(${q(evidence)}).textContent`), /Cys360/);
-  const records = new Map(parts.slice(1).map((record) => /^ASEQ\((\d+)\)=([A-Z]+);$/.exec(record)).filter(Boolean).map((match) => match.slice(1)));
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
   const crossArm = '.workspace-view[data-active=true] > .editor-app [aria-label="Fab transfer details"]';

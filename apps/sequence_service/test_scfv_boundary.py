@@ -33,7 +33,8 @@ class TerminalKappaLinkerTests(unittest.TestCase):
                 domains = result['chains'][0]['domains']
                 self.assertEqual((domains[-1]['type'], domains[-1]['start'], domains[-1]['end']),
                                  (expected, end + 1, len(sequence)))
-                self.assertIn(f'ASEQ({domains[-1]["id"]})={tail};', result['abml'])
+                self.assertNotIn('ASEQ(', result['abml'])
+                self.assertEqual(result['domain_sequences'][str(domains[-1]['id'])], tail)
 
     def test_rejects_missing_fr4_witness_and_ambiguous_scfv(self) -> None:
         vl = {'type': 'VL', 'profile': 'human_K', 'confidence': 'high', 'id': 3, 'start': 1, 'end': 10}

@@ -70,6 +70,12 @@ export interface AbmlSequence {
   readonly span: AbmlSpan;
 }
 
+export interface DomainSequence {
+  readonly kind: AbmlSequenceKind;
+  readonly id: number;
+  readonly value: string;
+}
+
 export interface AbmlMolecule {
   readonly chains: readonly AbmlChain[];
   readonly sequences: readonly AbmlSequence[];
@@ -78,4 +84,59 @@ export interface AbmlMolecule {
 export interface AbmlParseResult {
   readonly molecule: AbmlMolecule;
   readonly diagnostics: readonly AbmlDiagnostic[];
+}
+
+export function extractDomainSequences(molecule: AbmlMolecule): readonly DomainSequence[] {
+  return molecule.sequences.map(({ kind, id, value }) => ({ kind, id, value }));
+}
+
+export function withDomainSequences(molecule: AbmlMolecule, sequences?: readonly DomainSequence[]): AbmlMolecule {
+  if (!sequences?.length || molecule.sequences.length) return molecule;
+  return { ...molecule, sequences: sequences.map(record => ({ ...record, span: NEW_SPAN })) };
+}
+
+export function retainDomainSequences(molecule: AbmlMolecule, sequences?: readonly DomainSequence[],
+  previous?: AbmlMolecule): readonly DomainSequence[] | undefined {
+  if (!sequences?.length) return undefined;
+  const previousTypes = previous && new Map(previous.chains.flatMap(({ domains }) =>
+    domains.flatMap(({ id, type }) => id !== undefined ? [[id, type] as const] : [])));
+  const live = new Map<number, AbmlDomainType>();
+  for (const { domains } of molecule.chains) {
+    for (const { id, type } of domains) {
+      if (id !== undefined && type !== 'C') live.set(id, type);
+    }
+  }
+  const retained = sequences.filter(({ id }) => {
+    const type = live.get(id);
+    return type !== undefined && (!previousTypes || previousTypes.get(id) === type);
+  });
+  return retained.length ? retained : undefined;
+}
+
+const ASCII_SEQUENCE = /^[A-Za-z]+$/;
+const POSITIVE_INT = /^[1-9]\d*$/;
+
+export function readDomainSequences(value: unknown): readonly DomainSequence[] | undefined {
+  if (value == null) return undefined;
+  if (Array.isArray(value)) {
+    const records: DomainSequence[] = [];
+    for (const item of value) {
+      if (!item || typeof item !== 'object') return undefined;
+      const { kind, id, value: sequence } = item as Record<string, unknown>;
+      if ((kind !== 'ASEQ' && kind !== 'DSEQ') || typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1
+        || typeof sequence !== 'string' || !ASCII_SEQUENCE.test(sequence)) return undefined;
+      records.push({ kind, id, value: sequence });
+    }
+    return records;
+  }
+  if (typeof value !== 'object') return undefined;
+  const entries = Object.entries(value as Record<string, unknown>);
+  const records: DomainSequence[] = [];
+  for (const [key, sequence] of entries) {
+    if (!POSITIVE_INT.test(key)) return undefined;
+    const id = Number(key);
+    if (!Number.isSafeInteger(id) || typeof sequence !== 'string' || !ASCII_SEQUENCE.test(sequence)) return undefined;
+    records.push({ kind: 'ASEQ', id, value: sequence });
+  }
+  return records.sort((left, right) => left.id - right.id);
 }

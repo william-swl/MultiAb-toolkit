@@ -1,4 +1,5 @@
 import { ABML_LIBRARY } from './abml-library.js';
+import { withDomainSequences } from './abml-model.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
@@ -201,7 +202,8 @@ test('assembles each physical chain with named examples and preserves supplied s
 
 // docs/antibody-engineering-qa.md#library-固定参考序列
 test.each(ABML_LIBRARY)('$id exports the original full chains and binds every applicable numbering map', async entry => {
-  const structure = molecule(entry.abml);
+  expect(entry.abml).not.toContain('ASEQ(');
+  const structure = withDomainSequences(molecule(entry.abml), entry.sequences);
   const bindings = await bindDomainAnnotations(structure, entry.domainAnnotations);
   const assembled = assembleChains(structure, bindings);
   expect(assembled.map(chain => chain.sequence)).toEqual(entry.chains.map(chain => chain.sequence));

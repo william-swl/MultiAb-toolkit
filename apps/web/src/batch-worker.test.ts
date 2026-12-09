@@ -58,7 +58,8 @@ test('resolves two groups independently and rerenders Batch without discarding i
   const worker = new EventTarget();
   const replies: BatchReply[] = [];
   vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
-  const source = 'VHH.b(1)|VHH.b(2)|VH.c(3)-CH1(4)\nASEQ(1)=ACDE;\nASEQ(2)=ACDE;\nASEQ(3)=FGHI;';
+  const structure = 'VHH.b(1)|VHH.b(2)|VH.c(3)-CH1(4)';
+  const domain_sequences = { '1': 'ACDE', '2': 'ACDE', '3': 'FGHI' };
   const map = {
     scheme: 'IMGT', aseq_sha256: 'f50b9a1db8767fb7cdc8b89cf1a78c9fac1e0e2d5bb5367aeec14709396d5c5e',
     source: 'ANARCI', source_version: 'test', unnumbered: 3,
@@ -71,7 +72,7 @@ test('resolves two groups independently and rerenders Batch without discarding i
   const junction = { domain_id: 3, domain_type: 'VH', classification_review: { current: 'VH', alternate: 'VHH', rule: 'constant_junction' } };
   const pending = ['Initial stoichiometry note', 'Initial topology message', 'Initial junction message'];
   vi.stubGlobal('fetch', async () => Response.json({ molecules: [{
-    id: 'Review', abml: source, pending, specificity_note: 'Specificity unconfirmed.',
+    id: 'Review', abml: structure, domain_sequences, pending, specificity_note: 'Specificity unconfirmed.',
     domain_annotations: [...evidence, junction],
     warnings: [
       { code: 'vhh_classification', message: pending[1], domain_ids: [1, 2] },
@@ -93,8 +94,12 @@ test('resolves two groups independently and rerenders Batch without discarding i
   const switched = replies.find(reply => reply.kind === 'edited')!.row;
   expect(switched.status).toBe('warning');
   expect(switched.classificationReviews.map(group => group.domainIds)).toEqual([[3]]);
-  expect(switched.source).toMatch(/^VH\.b\(1\)\|VH\.b\(2\)/);
-  expect(switched.source.split('\n').slice(1)).toEqual(source.split('\n').slice(1));
+  expect(switched.source).toBe('VH.b(1)|VH.b(2)|VH.c(3)-CH1(4)');
+  expect(switched.sequences).toEqual([
+    { kind: 'ASEQ', id: 1, value: 'ACDE' },
+    { kind: 'ASEQ', id: 2, value: 'ACDE' },
+    { kind: 'ASEQ', id: 3, value: 'FGHI' },
+  ]);
   expect(switched.domainAnnotations?.slice(0, 2)).toEqual([1, 2].map(domain_id => ({
     domain_id, domain_type: 'VH', variable_numbering: [map],
   })));
@@ -106,7 +111,7 @@ test('resolves two groups independently and rerenders Batch without discarding i
   const csv = replies.find(reply => reply.kind === 'exported')!.content;
   expect(csv).toContain('"Review","pass"');
   for (const note of pending) expect(csv).toContain(note);
-  await send({ kind: 'edit', row: initial, pins: {}, domainAnnotations: initial.domainAnnotations });
+  await send({ kind: 'edit', row: initial, pins: {}, sequences: initial.sequences, domainAnnotations: initial.domainAnnotations });
   expect(replies.find(reply => reply.kind === 'edited')?.row).toMatchObject({ status: 'warning' });
 });
 
@@ -146,11 +151,13 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   expect(renamed).toMatchObject({ id: 'Renamed', moleculeName: 'Renamed', importedId: 'Batch', autoPaired: true });
   expect(renamed.messages).toContain('Sequence import: Review specificity.');
 
-  const source = 'X(1)\nASEQ(1)=FGHI;';
-  await send({ kind: 'edit', row: { ...renamed, id: 'Batch', source }, pins: { c0d0: { x: 15, y: 5 } }, moleculeName: 'Batch' });
+  const source = 'X(1)';
+  const sequences = [{ kind: 'ASEQ' as const, id: 1, value: 'FGHI' }];
+  await send({ kind: 'edit', row: { ...renamed, id: 'Batch', source }, pins: { c0d0: { x: 15, y: 5 } }, sequences, moleculeName: 'Batch' });
   const edited = replies.find(reply => reply.kind === 'edited')?.row;
-  expect(edited).toMatchObject({ id: 'Batch', importedId: 'Batch', source, pins: { c0d0: { x: 15, y: 5 } } });
+  expect(edited).toMatchObject({ id: 'Batch', importedId: 'Batch', source, sequences, pins: { c0d0: { x: 15, y: 5 } } });
   expect(edited?.svg).toContain('&quot;moleculeName&quot;:&quot;Batch&quot;');
+  expect(edited?.svg).toContain('&quot;sequences&quot;');
 
   await send({ ...input, files: [...input.files], mode: 'append', autoPair: false });
   expect(replies.find(reply => reply.kind === 'fastaRows')?.rows[0]).toMatchObject({ id: 'Batch (2)', index: 1, summary: { chainCount: 1 } });
@@ -158,8 +165,8 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   await send({ ...input, files: [new File(['Invalid'], 'broken.fa')] }, 'error');
   await send({ kind: 'export', format: 'csv' });
   const csv = replies.find(reply => reply.kind === 'exported')?.content;
-  expect(csv).toContain('"Batch","pass","X(1)');
-  expect(csv).toContain('ASEQ(1)=FGHI;');
+  expect(csv).toContain('"Batch","pass","X(1)"');
+  expect(csv).not.toContain('ASEQ(');
   expect(csv).toContain('"Batch (2)"');
   expect(csv).not.toContain('"Renamed"');
 });

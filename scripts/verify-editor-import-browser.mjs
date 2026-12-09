@@ -46,7 +46,8 @@ const galleryBonds = {
 };
 
 const response = { molecules: [{
-  id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;',
+  id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]',
+  domain_sequences: { '1': 'ACDE', '2': 'FGHI' },
   pending: ['Review chain assignment'], specificity_note: 'Antigen specificity is unconfirmed.',
 }] };
 const fasta = '>Chain 1\nACDE\n>Chain 2\nFGHI';
@@ -235,6 +236,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const svgBonds = `(svg) => ['[data-disulfide=annotated]', '[data-disulfide=predicted]', '[data-disulfide=canonical]']
     .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.querySelector('title').textContent)))`;
   const editorBonds = () => evaluate(`(${svgBonds})(document.querySelector('.diagram svg'))`);
+  const originalSnapshot = await evaluate(`localStorage.getItem('multiab.editor.v1')`);
   for (const [name, reference] of Object.entries(galleryReferences)) {
     await button('Gallery');
     await button(name);
@@ -247,7 +249,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     if (!reference) assert.match(await evaluate(`document.querySelector('.gallery-detail').textContent`), /Published topology only: 0 of 4/);
     await button('Open in Editor');
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
-    assert.notEqual(await source(), original);
+    assert.notEqual(await evaluate(`localStorage.getItem('multiab.editor.v1')`), originalSnapshot);
     assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
     assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length`), 0, `${name} bonds are solid`);
     const bonds = await editorBonds();
@@ -331,7 +333,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
           await evaluate(`(() => { const group = ${action(preset)}.closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
           await button(`${preset} on all Fc`);
         };
-        const aseq = async () => (await source()).match(/^ASEQ\(.+$/gm);
+        const aseq = async () => evaluate("(JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []).map(({ id, value }) => `ASEQ(${id})=${value};`)");
+        assert.doesNotMatch(annotated, /ASEQ\(/);
         const baseline = await aseq();
         await clickPreset('KiH disulfide', 'Revert');
         assert.equal((await editorBonds()).flat().length, bonds.flat().length - 1);
@@ -387,7 +390,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       }
       if (name === 'Pumitamig' || name === 'Ivonescimab') {
         const restoring = name === 'Pumitamig';
-        const aseq = async () => (await source()).match(/^ASEQ\(.+$/gm);
+        const aseq = async () => evaluate("(JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []).map(({ id, value }) => `ASEQ(${id})=${value};`)");
         const baseline = await aseq();
         const ch3s = [...annotated.split('\n')[0].matchAll(/CH3\*?\((\d+)/g)].map((match) => match[1]);
         assert.equal(ch3s.length, 2);
@@ -629,7 +632,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Annotate sequences');
     await waitForPreview();
     await button('Load into Editor');
-    assert.match(await source(), /ASEQ\(1\)=ACDE;\s+ASEQ\(2\)=FGHI;/);
+    assert.doesNotMatch(await source(), /ASEQ\(/);
+    assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences"), [
+      { kind: 'ASEQ', id: 1, value: 'ACDE' }, { kind: 'ASEQ', id: 2, value: 'FGHI' },
+    ]);
     console.log('Sequence HTTP acceptance passed with FastAPI/HMMER and synthetic data.');
   }
   if (process.env.MULTIAB_GALLERY_TEST_URL) {
@@ -668,9 +674,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await until(async () => (await canvasMutations(key)).includes('IHH-AAA'), 'restored adjacent signature');
     const wt = first.eu.residues.map(({ reference }) => reference).join('');
     assert.equal(wt.length, 110);
-    const edited = annotated.replace(new RegExp(`ASEQ\\(${first.domain_id}\\)=[A-Z]+;`), `ASEQ(${first.domain_id})=${wt};`)
+    const savedSequences = await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []");
+    const editedStructure = annotated
       .replace(/\[MOD:NOFCGR, NOTE:LALAPG; @MultiAb:[^\]]+\]/, '')
       .replace(/\[MOD:OTHER, NOTE:IHH-AAA-CH2; @MultiAb:[^\]]+\]/, '');
+    const edited = `${editedStructure}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${id === first.domain_id ? wt : value};`).join('\n')}`;
     await setField('[aria-label="AbML source"]', edited);
     await until(async () => (await source()) === edited, 'manually edited Faricimab');
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
@@ -684,7 +692,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await reopenProject(project);
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('Loaded project.svg')`), 'edited Faricimab project reopened');
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
-    await setField('[aria-label="AbML source"]', annotated);
+    await setField('[aria-label="AbML source"]', `${annotated}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${value};`).join('\n')}`);
     await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'old evidence rebinds to the restored sequence');
     for (const [light, accession] of [[lambda2, 'P0DOY2'], [lambda3, 'P0DOY3']]) {
       await annotate(`>HC\n${hc}\n>LC\n${light}`, 2);
@@ -720,7 +728,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await until(() => evaluate(`document.querySelector('.toast[data-tone="warning"] [role=status]')?.textContent.includes('Damaged domain record: ID ${cl.domain_id}.')`),
           'damaged numbering warning on reopen');
         assert.deepEqual(await storedNumbering(), records.filter(record => record.domain_id !== cl.domain_id));
-        assert.ok((await source()).includes(`ASEQ(${cl.domain_id})=`));
+        assert.doesNotMatch(await source(), /ASEQ\(/);
+        assert.ok((await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []")).some(({ id }) => id === cl.domain_id));
       }
     }
     for (const [motif, expected] of [['NST', 1], ['AST', 0], ['DST', 0], ['NSA', 0]]) {

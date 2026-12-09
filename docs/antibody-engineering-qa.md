@@ -111,7 +111,7 @@ T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经�
 
 已有完整匹配的标准接头保留原切点。否则从原比对起点向 N 端逐位检查，使用保留最长标准接头的切点。标准接头包括仓库定义的 G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、Bird 和 DVD 接头。检查也覆盖参考支持的 CH3 尾段之后及 CH1 上铰链之后。前一域后无匹配接头时，按包络恢复自定义接头或未知前导区之后的可变域残基，并保留参考支持的 CH3 尾段。比如标准接头之后的 `IQLTQ` 或 `QVLTQ` 缺少 IMGT 首位残基，接头末端的 S 仍归接头。对应测试为 `test_variable_nterm_preserves_the_longest_exact_linker_in_the_envelope` 和 `test_variable_nterm_protects_the_reference_supported_ch3_tail`。[接头和 CH3 测试](../apps/sequence_service/test_recognize.py)
 
-`junction_adjustment` 保留原始一基比对坐标，`pending` 说明依据是 HMM 包络还是精确接头边界。恢复的残基写入可变域的 `ASEQ`，ANARCI 对最终序列编号。包络与接头匹配给出暂定边界，信号肽切割位置仍需独立证据。真实模型的 `test_variable_nterm_with_default_hmmer_and_anarci` 核对逐段拼回输入、两套编号与 ASEQ 的绑定以及 CH3 双删除。短 Fab 接头和同一可变域两端均调整时的证据，分别由 `test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start` 和 `test_variable_nterm_and_observed_fab_seam_report_both_sources` 覆盖。[端到端测试](../apps/sequence_service/test_recognize.py) · [七套基准](stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
+`junction_adjustment` 保留原始一基比对坐标，`pending` 说明依据是 HMM 包络、精确接头边界还是 CH3 尾段锚点（此类常规微调不写入 `warnings`）。恢复的残基写入可变域的 `domain_sequences`（`ASEQ`），ANARCI 对最终序列编号。包络与接头匹配给出暂定边界，信号肽切割位置仍需独立证据。真实模型的 `test_variable_nterm_with_default_hmmer_and_anarci` 核对逐段拼回输入、两套编号与 ASEQ 的绑定以及 CH3 双删除。短 Fab 接头和同一可变域两端均调整时的证据，分别由 `test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start` 和 `test_variable_nterm_and_observed_fab_seam_report_both_sources` 覆盖。[端到端测试](../apps/sequence_service/test_recognize.py) · [七套基准](stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
 
 ## VHH 真实样本验收
 

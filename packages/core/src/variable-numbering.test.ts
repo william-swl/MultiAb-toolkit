@@ -197,5 +197,5 @@ test('retains manual NOTE in project AbML without using it and exports only port
   expect(serializeAbml(model)).toBe(source);
   expect(assembleChains(model)[0]?.segments[0]?.variableNumbering).toBeUndefined();
   expect(assembleChains(model)[0]?.segments[0]?.numbering?.warnings[0]).toContain('legacy manual numbering');
-  expect(serializePortableAbml(model)).toBe('VH(2:3)[NOTE:Keep this]|VL(3:2)\nASEQ(2)=GCXT;\nDSEQ(3)=GCA;');
+  expect(serializePortableAbml(model)).toBe('VH(2:3)[NOTE:Keep this]|VL(3:2)');
 });

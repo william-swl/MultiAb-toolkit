@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
 
 const defaultIgG = 'VH.a(1:6)-CH1(2:7)[NOTE:@MultiAb:referenceFab]-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)[NOTE:@MultiAb:referenceFab]-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
 const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
@@ -189,9 +189,11 @@ test('projects a reference hinge only after choosing matching subclasses for bot
   expect(summarizeAbml(reviewFcSubclass(pair, 0, null).molecule).disulfideCount).toBe(0);
 });
 
-test.each(ABML_LIBRARY)('$id renders all annotated bonds without overlap and preserves valency', ({ id, abml, title, annotations, domainAnnotations }) => {
-  const { molecule, diagnostics } = parseAbml(abml, { strict: true });
-  expect(diagnostics).toEqual([]);
+test.each(ABML_LIBRARY)('$id renders all annotated bonds without overlap and preserves valency', ({ id, abml, sequences, title, annotations, domainAnnotations }) => {
+  expect(abml).not.toContain('ASEQ(');
+  const parsed = parseAbml(abml, { strict: true });
+  expect(parsed.diagnostics).toEqual([]);
+  const molecule = withDomainSequences(parsed.molecule, sequences);
   expect(validateAbml(molecule)).toEqual([]);
   const bindings = bindDomainAnnotationsSync(molecule, domainAnnotations);
   expect(checkDiagramGeometry(layoutAbml(molecule, true, bindings))).toEqual([]);
@@ -203,7 +205,7 @@ test.each(ABML_LIBRARY)('$id renders all annotated bonds without overlap and pre
   const options = { title, ...(annotations ? { annotations } : {}), domainAnnotations };
   const svg = renderAbmlSvg(molecule, options);
   expect([...svg.matchAll(/data-bond-count="(\d+)"/g)].reduce((sum, match) => sum + Number(match[1]), 0)).toBe(bonds);
-  expect(svg).toBe(renderAbmlSvg(parseAbml(abml).molecule, options));
+  expect(svg).toBe(renderAbmlSvg(withDomainSequences(parseAbml(abml).molecule, sequences), options));
 });
 
 function springPath(svg: string): string {
@@ -601,4 +603,47 @@ test('still reads a legacy directly paired CH2 dimer without diagnostics', () =>
   expect(diagnostics).toEqual([]);
   expect(validateAbml(molecule)).toEqual([]);
   expect(serializeAbml(molecule)).toBe(source);
+});
+
+test('fans Fc C-terminal VHH and scFv fusions symmetrically outward without collisions', () => {
+  const scfv = 'VH.a(1:10)-CH1(2:11){1}-H(3:14){2}-CH2(4)-CH3(5:16)-L(6)-VL.b(7:9){1}-L(8)-VH.b(9:7){1}|VL.a(10:1)-CL(11:2){1}|VH.a(12:21)-CH1(13:22){1}-H(14:3){2}-CH2(15)-CH3(16:5)-L(17)-VL.b(18:20){1}-L(19)-VH.b(20:18){1}|VL.a(21:12)-CL(22:13){1}';
+  const { molecule: scfvMol } = parseAbml(scfv);
+  const scfvLayout = layoutAbml(scfvMol, false);
+  expect(checkDiagramGeometry(scfvLayout)).toEqual([]);
+  const byId = new Map(scfvLayout.nodes.map(node => [node.domain.id, node]));
+  const [lCh3, lVl, lVh, rCh3, rVl, rVh] = [5, 7, 9, 16, 18, 20].map(id => byId.get(id)!);
+  expect(lVh.x).toBeLessThan(lVl.x);
+  expect(lVl.x).toBeLessThan(lCh3.x);
+  expect(rCh3.x).toBeLessThan(rVl.x);
+  expect(rVl.x).toBeLessThan(rVh.x);
+  expect(lCh3.x - lVl.x).toBe(rVl.x - rCh3.x);
+  expect(lVl.x - lVh.x).toBe(rVh.x - rVl.x);
+  const annotations = {
+    version: 1 as const,
+    arms: [],
+    disulfides: [
+      { left: { domainId: 7, position: 100, residue: 'C' }, right: { domainId: 9, position: 44, residue: 'C' }, evidence: 'predicted' as const, source: 'dsFv' },
+      { left: { domainId: 18, position: 100, residue: 'C' }, right: { domainId: 20, position: 44, residue: 'C' }, evidence: 'predicted' as const, source: 'dsFv' },
+    ],
+  };
+  const svg = renderAbmlSvg(scfvMol, { layout: scfvLayout, comments: false, annotations });
+  const labels = [...svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>S–S<\/text>/g)]
+    .map(([, x, y]) => ({ x: Number(x), y: Number(y) }))
+    .filter(({ y }) => y > lCh3.y + lCh3.height);
+  expect(labels).toHaveLength(2);
+  expect(labels[0]!.y).toBe(labels[1]!.y);
+  expect(labels[0]!.y).toBeGreaterThan(lVl.y + lVl.height);
+  expect(labels[0]!.y).toBeLessThan(lVh.y);
+
+  const vhh = 'VH.a(1:8)-CH1(2:9){1}-H(3:12){2}-CH2(4)-CH3(5:14)-L(6)-VHH.b(7)|VL.a(8:1)-CL(9:2){1}|VH.a(10:17)-CH1(11:18){1}-H(12:3){2}-CH2(13)-CH3(14:5)-L(15)-VHH.b(16)|VL.a(17:10)-CL(18:11){1}';
+  const vhhLayout = layoutAbml(parseAbml(vhh).molecule, false);
+  expect(checkDiagramGeometry(vhhLayout)).toEqual([]);
+  const vhhById = new Map(vhhLayout.nodes.map(node => [node.domain.id, node]));
+  expect(vhhById.get(7)!.x).toBeLessThan(vhhById.get(5)!.x);
+  expect(vhhById.get(16)!.x).toBeGreaterThan(vhhById.get(14)!.x);
+  expect(vhhById.get(5)!.x - vhhById.get(7)!.x).toBe(vhhById.get(16)!.x - vhhById.get(14)!.x);
+
+  // Light chain with long C-terminal extension still clears the fanned-out Fc tail.
+  const crowded = 'VH-CH1-H-CH2-CH3-L-VL-L-VH|VL-CL-X-X-X-X-X|VH-CH1-H-CH2-CH3-L-VL-L-VH|VL-CL-X-X-X-X-X';
+  expect(checkDiagramGeometry(layoutAbml(parseAbml(crowded).molecule, false))).toEqual([]);
 });

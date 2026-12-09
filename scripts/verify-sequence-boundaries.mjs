@@ -19,8 +19,9 @@ async function annotate(chains) {
   const { molecules } = await response.json();
   assert.equal(molecules.length, 1);
   const [molecule] = molecules;
-  const [topology, ...records] = molecule.abml.split('\n');
-  const aseq = new Map(records.map(record => /^ASEQ\((\d+)\)=([A-Z]+);$/.exec(record)?.slice(1)).filter(Boolean));
+  assert.ok(!molecule.abml.includes('ASEQ('), 'AbML should not include inline ASEQ records');
+  const topology = molecule.abml;
+  const aseq = new Map(Object.entries(molecule.domain_sequences));
   const rebuilt = topology.split('|').map(chain => [...chain.matchAll(/\((\d+)/g)].map(([, id]) => aseq.get(id)).join(''));
   assert.deepEqual(rebuilt, chains.map(({ sequence }) => sequence));
   for (const [index, chain] of molecule.chains.entries()) {
@@ -48,7 +49,7 @@ function shortBoundary(result, name, vlEnd, hinge) {
   const chain = result.chains.find(chain => chain.name === name);
   assert.deepEqual(chain.domains.map(({ type, start, end }) => [type, start, end]),
     [['VL', 1, vlEnd], ['L', vlEnd + 1, vlEnd + 2], ['CH1', vlEnd + 3, hinge - 1]]);
-  assert.ok(result.abml.includes(`ASEQ(${chain.domains[1].id})=SS;`));
+  assert.equal(result.domain_sequences[String(chain.domains[1].id)], 'SS');
   assert.ok(result.abml.includes('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]'));
   assert.deepEqual(chain.fragments?.map(({ type, start, end }) => [type, start, end]), [['upper_hinge', hinge, hinge + 4]]);
   assert.ok(result.structure_annotations.arms.some(arm => arm.shortName === name && arm.upper === 'EPKSC'));

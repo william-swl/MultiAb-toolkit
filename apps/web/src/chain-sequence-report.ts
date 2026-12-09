@@ -1,6 +1,6 @@
 import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
   describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
-  haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme } from '@multiab/core';
+  haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainSequences } from '@multiab/core';
 import type { AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DiagramLayout, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { BatchDisplayRow } from './batch-worker';
@@ -267,7 +267,7 @@ export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], prog
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
   const files = [];
   for (const [index, row] of rows.entries()) {
-    const molecule = row.svg ? parseAbml(row.source).molecule : undefined;
+    const molecule = row.svg ? withDomainSequences(parseAbml(row.source).molecule, row.sequences) : undefined;
     const bindings = molecule && bindDomainAnnotationsSync(molecule, row.domainAnnotations);
     const automatic = molecule && layoutAbml(molecule, false, bindings);
     const formatSvg = molecule && automatic && sequenceReportDiagram(molecule, row.pins && Object.keys(row.pins).length

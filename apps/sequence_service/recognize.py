@@ -327,7 +327,14 @@ def select_hits(hits: list[Hit], length: int, *, review: list[str] | None = None
         if not overlapping:
             selected.append(hit)
         else:
-            competing = [other for other in overlapping if other.kind != hit.kind and other.score - hit.score <= 6]
+            if any(other.kind == hit.kind for other in overlapping):
+                continue
+            competing = [
+                other for other in overlapping
+                if other.kind != hit.kind and other.score - hit.score <= 6
+                and not (min(hit.end, other.end) - max(hit.start, other.start) <= 2
+                         and min(hit.end - hit.start, other.end - other.start) >= 20)
+            ]
             if competing:
                 message = f'Overlapping possible {hit.kind} assignment at residues {hit.start + 1}–{hit.end}.'
                 uncertain.append(message)
@@ -908,7 +915,6 @@ def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str],
         if not components or not set(pair).intersection(components[-1][-1]):
             components.append([])
         components[-1].append(pair)
-    by_id = {domain['id']: domain for domain in domains}
     resolved = []
     for component in components:
         if len(component) % 2 == 0:
@@ -923,13 +929,6 @@ def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str],
         for vh, vl in component[::2]:
             resolved.append((vh, vl))
             pending.append(f'{chain["name"]}: tentative intrachain VH/VL pairing for domains {vh} and {vl}.')
-            reverse_linker_length = by_id[vh]['start'] - by_id[vl]['end'] - 1
-            if 12 <= reverse_linker_length <= 17:
-                message = (f'{chain["name"]}: tentative VL–VH pair {vl} / {vh} has a short linker; '
-                           'review potential dimerization.')
-                pending.append(message)
-                if warnings is not None:
-                    warnings.append({'code': 'short_reverse_linker', 'message': message, 'domain_ids': [vl, vh]})
     return resolved
 
 
@@ -1760,12 +1759,15 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     position = stop
                 if hit:
                     terminal_extension = None
+                    ch3_fusion_tail = False
                     next_start = bounds[index + 1][0] if index + 1 < len(bounds) else length
                     if isinstance(hit, Hit) and (tail_end := ch3_tail_end(chain.sequence, hit, next_start, eu_references)):
                         end = tail_end
                         if end == length:
                             terminal_extension = {'start': hit.end + 1, 'end': end, 'confidence': 'tentative'}
                             pending.append(f'{chain.name}: tentative CH3 terminal extension at residues {hit.end + 1}–{end}.')
+                        elif end != hit.end:
+                            ch3_fusion_tail = True
                     seq = chain.sequence[start:end]
                     split_index = split.index(hit) + 1 if split and hit in split else None
                     if split_index == 1:
@@ -1818,9 +1820,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                                 evidence = f'{variable_starts[index][1]} and {evidence}'
                         elif index in kappa_adjusted:
                             evidence = 'matched kappa variable and constant reference flanks'
+                        elif ch3_fusion_tail and start == hit.start:
+                            evidence = 'matched CH3 tail anchor'
                         else:
                             _, evidence = variable_starts.get(index, (start, 'HMM envelope'))
-                        _warn(pending, warnings, 'junction_boundary', f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.', domain_id)
+                        pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')
                     if terminal_extension:
                         domain['terminal_extension'] = terminal_extension
                     domains.append(domain)
@@ -1895,7 +1899,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 annotated_molecule['structure_annotations']['disulfides'] = disulfides
         _publish_domain_annotations(annotated_molecule, sequences, records, eu_evidence, eu_references, trace)
         notes = _reference_metadata(annotated_molecule, light_types)
-        annotated_molecule['abml'] = _serialize_recognition(constructs, labels, notes, records, references)
+        annotated_molecule['abml'] = _serialize_recognition(constructs, labels, notes, references)
+        annotated_molecule['domain_sequences'] = {str(domain_id): sequence for domain_id, sequence in records.items()}
         if trace is not None:
             trace[molecule]['structure_input'] = (constructs, labels, notes, records, sequences)
         response.append(annotated_molecule)
@@ -1903,12 +1908,10 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
 
 
 def _serialize_recognition(constructs: list[list[tuple[str, int, str]]], labels: dict[int, str], notes: dict[int, str],
-                           records: dict[int, str], references: dict[int, str]) -> str:
-    abml = '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
+                           references: dict[int, str]) -> str:
+    return '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
                              f'{comments}{notes.get(domain_id, "")}'
                              for prefix, domain_id, comments in tokens) for tokens in constructs)
-    records_text = '\n'.join(f'ASEQ({domain_id})={sequence};' for domain_id, sequence in records.items())
-    return abml + '\n' + records_text
 
 
 def _add_numbered_fv_bonds(molecule: dict, trace: dict) -> None:
@@ -1920,7 +1923,7 @@ def _add_numbered_fv_bonds(molecule: dict, trace: dict) -> None:
     if added:
         bonds = existing + added
         molecule['structure_annotations'] = {**structure, 'disulfides': bonds}
-        molecule['abml'] = _serialize_recognition(constructs, labels, notes, final, _bond_references(partners, bonds))
+        molecule['abml'] = _serialize_recognition(constructs, labels, notes, _bond_references(partners, bonds))
 
 
 def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:

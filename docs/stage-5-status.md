@@ -22,7 +22,7 @@ python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/a
 python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 ```
 
-在 **Editor → Start from sequences** 逐链粘贴氨基酸序列，或上传多链 FASTA。每行对应一个物理链拷贝，所有行组成一个分子。点击 **Annotate sequences** 会将序列发送到配置的服务。复核构型和待确认项后，点击 **Load into Editor** 将一个 AbML 分子载入画布。批量序列 CSV 可通过 API 提交。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`、每链区域和置信标签。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。高置信度、非拆分的 VH、VL 和 VHH 可在链首、前导区或接头后恢复受 HMM 包络支持的 1–3 个 N 端残基，受模型起点和上游域终点约束。精确标准接头优先保留，边界证据写入 `pending`。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告。
+在 **Editor → Start from sequences** 逐链粘贴氨基酸序列，或上传多链 FASTA。每行对应一个物理链拷贝，所有行组成一个分子。点击 **Annotate sequences** 会将序列发送到配置的服务。复核构型和待确认项后，点击 **Load into Editor** 将一个 AbML 分子载入画布。批量序列 CSV 可通过 API 提交。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`，其中 `abml` 为纯结构拓扑，逐域序列随 `domain_sequences` 单独返回，每链区域和置信标签在 `chains` 中返回。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。高置信度、非拆分的 VH、VL 和 VHH 可在链首、前导区或接头后恢复受 HMM 包络支持的 1–3 个 N 端残基，受模型起点和上游域终点约束。精确标准接头优先保留，常规边界调整依据写入 `pending` 审计记录，不计入 `warnings`。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸仍用 `terminal_extension` 单独报告；融合在下游接头前的 CH3 尾段锚点调整仅记入 `pending`，不触发 `warnings`。
 
 常规臂和 CH1/CL 互换臂按实际的结构域实例寻找唯一互补臂，返回 `fab_pair_candidates`。`fc_pair_candidates` 要求两条链各有一个唯一的高置信度相邻 CH2–CH3 模块，并且 EU 映射在所有近似亚类参考下都支持唯一的一对互补 KIH 或 cFAE 签名。`common_light_pair_candidates` 接受恰有两条不同 VH 序列的常规 IgG 重链和一条高置信度 VL–CL 链的输入。高置信度且无竞争的 Fab、Fc、公共轻链和链内 scFv 关系写成双向 AbML 引用，并在浏览器保留待确认提示。复核时按实际物理拷贝数解释，与构型一致的互补结构域序列用于分配特异性字母。
 
@@ -34,7 +34,7 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 
 Batch 表显示序号、分子名称、构型和状态。AbML 解析、校验或渲染失败显示 Error。未解决的结构域、竞争配对、二硫键、编号问题或工程冲突显示 Warning。正常配对、化学计量说明、已识别的铰链／接头及观测突变记录随诊断保存。Warning 和 Error 默认显示前两条原因，其余可展开。Pass 只显示状态及适用的操作标记。
 
-序列服务用 `warnings[]` 返回 `code`、`message` 和可选的 `domain_ids`。`pending` 保留完整识别说明。旧服务缺少 `warnings` 时，Batch 只从 `pending` 中筛出可识别的复核项。Results CSV 和 Batch Summary PDF 继续包含完整 `messages`，包括原始导入说明与当前构型诊断。解决 VH/VHH 复核后，Batch 重新计算状态，仍保留其他有效的 Warning 和原始诊断。对应测试检查纯信息、编号记录损坏、结构错误、折叠与导出。[核心状态测试](../packages/core/src/abml-batch.test.ts) · [Worker 测试](../apps/web/src/batch-worker.test.ts) · [浏览器验收](../scripts/verify-batch-browser.mjs)
+序列服务用 `warnings[]` 返回 `code`、`message` 和可选的 `domain_ids`；跨亚类单/双残基交界重叠（如 IgG1 CH2 与 IgG4 CH3 在 EU 341 的交界）、常规边界微调（精确接头边界、HMM 包络与 CH3 融合尾段）以及 ≥12 aa 的 `VL–VH` 链内接头不触发 `warnings`。`pending` 保留完整识别说明。旧服务缺少 `warnings` 时，Batch 只从 `pending` 中筛出可识别的复核项。Results CSV 和 Batch Summary PDF 继续包含完整 `messages`，包括原始导入说明与当前构型诊断，其中的 AbML 列与文本只保留纯结构拓扑（不含 `ASEQ`）。解决 VH/VHH 复核后，Batch 重新计算状态，仍保留其他有效的 Warning 和原始诊断。对应测试检查纯信息、编号记录损坏、结构错误、折叠与导出。[核心状态测试](../packages/core/src/abml-batch.test.ts) · [Worker 测试](../apps/web/src/batch-worker.test.ts) · [浏览器验收](../scripts/verify-batch-browser.mjs)
 
 受体–Fc 链在高置信、相邻的 CH2/CH3 前出现与 IgG1 或 IgG4 参考相符的铰链后缀时，将前段标为 `X` 并单列暂定 `H`。高置信 κ VL–CL 的单残基包络冲突可由已核对的 FR4 和 CL 首端解决，原始坐标保留在 `junction_adjustment`。仍无法归属的残基在 `X` 中保留。
 

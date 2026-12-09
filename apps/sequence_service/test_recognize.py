@@ -27,6 +27,7 @@ from .recognize import (
     gap_parts,
     infer_fc_pairs,
     read_chains,
+    select_hits,
 )
 
 
@@ -320,7 +321,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                         Hit('VH', start, start + 4, 100, 1e-20, 'human_H', 1)]
                 result, = annotate(read_chains(fasta, 'fasta'), [hits])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['CH3', 'L', 'VH'])
-                self.assertIn(f'ASEQ(2)={linker};', result['abml'])
+                self.assertNotIn('ASEQ(', result['abml'])
+                self.assertEqual(result['domain_sequences']['2'], linker)
                 with patch(f'{__package__}.recognize.number_variable_domains', return_value=[{}]):
                     scanner = SimpleNamespace(scan=lambda _, hits=hits: [hits], eu_references={})
                     finalized, = annotate_chains(read_chains(fasta, 'fasta'), scanner)
@@ -349,8 +351,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertIn('(1:3)', result['abml'])
                     self.assertIn('(5:7)', result['abml'])
                     self.assertNotIn('(3:5)', result['abml'])
-                    notes = [note for note in result['pending'] if 'review potential dimerization' in note]
-                    self.assertEqual(len(notes), 2 if shape[0] == 'VL' else 0)
+                    self.assertFalse(any('review potential dimerization' in note for note in result['pending']))
+                    self.assertEqual(result['warnings'], [])
                 else:
                     self.assertNotIn('(1:3)', result['abml'])
                     self.assertTrue(any('competing intrachain VH/VL' in note for note in result['pending']))
@@ -631,7 +633,8 @@ class SequenceAnnotationTests(unittest.TestCase):
         constant = Hit('CH1', 8, 12, 28, 1e-4, 'test-constant', 0.65)
         result = annotate(chains, [[near, constant, hit], [hit]])
         molecule = result[0]
-        self.assertEqual(molecule['abml'], 'VH.a(1)-L(2)[LENGTH:4]-CH1(3)|VH.a(4)\nASEQ(1)=ACDE;\nASEQ(2)=GGGS;\nASEQ(3)=HIKL;\nASEQ(4)=ACDE;')
+        self.assertEqual(molecule['abml'], 'VH.a(1)-L(2)[LENGTH:4]-CH1(3)|VH.a(4)')
+        self.assertEqual(molecule['domain_sequences'], {'1': 'ACDE', '2': 'GGGS', '3': 'HIKL', '4': 'ACDE'})
         self.assertIn('Overlapping possible VHH', ' '.join(molecule['pending']))
         self.assertIn('not inferred', ' '.join(molecule['pending']))
         self.assertEqual(molecule['chains'][0]['domains'][2]['confidence'], 'tentative')
@@ -680,7 +683,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                         self.assertEqual((obs['operation'], obs['position'], obs['constant_reference'], obs['variable_flank']),
                                          (op, n + 1, cp, left))
                         self.assertIn(f"[NOTE:@MultiAb:junction=observed:v1:{op}:{prefix[0] if skip else '-'}:S]", result['abml'])
-                        self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={left};', f'ASEQ(2)={right};'])
+                        self.assertEqual(result['domain_sequences'], {'1': left, '2': right})
 
     def test_crossed_seam_emits_one_linker_for_scan_gaps_or_absorbed_residues(self) -> None:
         constant = 'ASTKGPSVFPLA'
@@ -710,8 +713,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                             ref = 'A' if replaced else '-'
                             self.assertIn(f'[NOTE:@MultiAb:junction=observed:v2:{operation}:{ref}:{spacer}]', result['abml'])
                             self.assertIn(f"L({linker['id']})[LENGTH:{len(spacer)}]", result['abml'])
-                            self.assertIn(f"ASEQ({linker['id']})={spacer};", result['abml'])
-                            self.assertIn(f"ASEQ({ch1['id']})={constant[replaced:]};", result['abml'])
+                            self.assertEqual(result['domain_sequences'][str(linker['id'])], spacer)
+                            self.assertEqual(result['domain_sequences'][str(ch1['id'])], constant[replaced:])
                             standalone, = annotate(chains[:1], [short])
                             self.assertEqual(standalone['chains'][0]['domains'], result['chains'][0]['domains'])
                             self.assertEqual(standalone['fab_pair_candidates'], [])
@@ -734,7 +737,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(read_chains(f'>light\n{sequence}', 'fasta'), [hits])
                 self.assertEqual([domain['type'] for domain in result['chains'][0]['domains']], ['VL', 'X', 'CH1'])
                 self.assertNotIn('observed:v2', result['abml'])
-                self.assertIn(f'ASEQ(2)={gap};', result['abml'])
+                self.assertEqual(result['domain_sequences']['2'], gap)
 
     def test_short_gly_ser_gap_outside_crossed_fab_stays_unassigned(self) -> None:
         for kind, profile, variable, constant_kind, constant_profile, constant in (
@@ -762,7 +765,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 var, const = result['chains'][0]['domains']
                 self.assertEqual((var['end'], const['start']), (len(left), len(left) + 1))
                 self.assertEqual(const.get('junction_observation', {}).get('operation'), op)
-                self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={left};', f'ASEQ(2)={prefix};'])
+                self.assertEqual(result['domain_sequences'], {'1': left, '2': prefix})
 
     def test_unconfirmed_fab_gaps_remain_unassigned(self) -> None:
         for tail, gap, prefix, profile, evalue, model_start in (
@@ -780,7 +783,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                         Hit('CH1', len(tail + gap), len(seq), 100, 1e-20, profile, .95, model_span=(model_start, 98))]
                 result, = annotate(read_chains(f'>sample\n{seq}', 'fasta'), [hits])
                 self.assertNotIn('@MultiAb:junction', result['abml'])
-                self.assertIn(f'ASEQ(2)={gap};', result['abml'])
+                self.assertEqual(result['domain_sequences']['2'], gap)
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'X', 'CH1'])
 
     def test_n_terminal_fusion_hinge_requires_contiguous_fc_and_reference_suffix(self) -> None:
@@ -824,7 +827,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertEqual((domains[offset]['start'], domains[offset]['end'], domains[offset + 1]['start']),
                                      (len(upstream) + 1, ch2_start, ch2_start + 1))
                     self.assertEqual(domains[offset]['confidence'], 'tentative')
-                    self.assertIn(f'ASEQ({1 + offset})={hinge};', result['abml'])
+                    self.assertEqual(result['domain_sequences'][str(1 + offset)], hinge)
                 self.assertEqual(''.join(seq[d['start'] - 1:d['end']] for d in domains), seq)
 
     def test_kappa_cl_first_residue_resolves_only_a_supported_envelope_conflict(self) -> None:
@@ -853,7 +856,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertEqual([d['type'] for d in domains], ['VL', 'CL'])
                     self.assertEqual((domains[0]['end'], domains[1]['start']), (n, n + 1))
                     self.assertEqual(domains[1]['junction_adjustment']['alignment_start'], n + 2)
-                    self.assertEqual(result['abml'].splitlines()[1:], [f'ASEQ(1)={tail};', f'ASEQ(2)={prefix};'])
+                    self.assertEqual(result['domain_sequences'], {'1': tail, '2': prefix})
                     self.assertNotIn('@MultiAb:junction', result['abml'])
                 elif competing:
                     self.assertEqual([d['type'] for d in domains], ['VL', 'X', 'CL'])
@@ -875,7 +878,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 region = result['chains'][0]['domains'][-1]
                 self.assertEqual(region['type'], 'X')
                 self.assertEqual(region.get('candidate'), {'type': 'H', 'evidence': 'igg_hinge_prefix'} if expected else None)
-                self.assertIn(f'ASEQ(3)={tail};', result['abml'])
+                self.assertEqual(result['domain_sequences']['3'], tail)
 
     def test_fab_pair_candidates_require_unique_complementary_chains(self):
         chains = read_chains('>a\nACDEFGHI\n>b\nACDEFGHI\n>c\nACDEFGHI\n>d\nACDEFGHI', 'fasta')
@@ -1225,8 +1228,8 @@ class SequenceAnnotationTests(unittest.TestCase):
         last = Hit('VL', 100, 160, 80, 1e-15, 'variable', 0.6, model_span=(40, 100))
         predicted = annotate(chains, [[last, insertion, first]])
         molecule = predicted[0]
-        self.assertEqual(molecule['abml'], f"VL'1.a(1)[LENGTH:40]-VH.b(2)-VL'2.a(1)[LENGTH:60]\n"
-                                          f'ASEQ(1)={left}{right};\nASEQ(2)={middle};')
+        self.assertEqual(molecule['abml'], "VL'1.a(1)[LENGTH:40]-VH.b(2)-VL'2.a(1)[LENGTH:60]")
+        self.assertEqual(molecule['domain_sequences'], {'1': f'{left}{right}', '2': middle})
         labels = {chains[0].molecule: {'split_groups': {'a': [[[1, 40], [101, 160]]]}}}
         self.assertEqual(score_annotations(labels, chains, {}, predicted)['split_groups']['matched'], 1)
         for invalid_last in (Hit('VL', 100, 160, 80, 1e-4, 'variable', 0.6, model_span=(40, 100)),
@@ -1293,7 +1296,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([domain['type'] for domain in domains], [left, expected, right, 'X'])
                 self.assertEqual((domains[1]['start'], domains[1]['end']), (5, end))
                 self.assertIn(f'{expected}(2)[LENGTH:{len(gap)}]', molecule['abml'])
-                self.assertIn(f'ASEQ(2)={gap};', molecule['abml'])
+                self.assertEqual(molecule['domain_sequences']['2'], gap)
                 self.assertIn(f'heavy: unassigned residues {end + 5}–{end + 5}.', molecule['pending'])
                 if expected == 'H':
                     self.assertEqual(domains[1]['confidence'], 'tentative')
@@ -1329,7 +1332,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                 hits = [Hit(left, 0, 4, 36, 1e-12, 'left', 1), Hit('CH2', end, end + 4, 36, 1e-12, 'right', 1)]
                 result, = annotate(chain, [hits])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], expected)
-                self.assertTrue(result['abml'].replace('\n', '').count('ASEQ') == len(expected))
+                self.assertNotIn('ASEQ(', result['abml'])
+                self.assertEqual(len(result['domain_sequences']), len(expected))
 
     def test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start(self):
         upstream = [Hit('VH', 0, 4, 50, 1e-20, 'vh', 0.95), Hit('CH1', 4, 8, 50, 1e-20, 'P01857_CH1', 0.95)]
@@ -1428,10 +1432,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([d['type'] for d in domains], [*([left] if left else []), *expected_spacer, kind])
                 self.assertEqual(domains[-1]['start'], len(prefix + spacer) + 1)
                 self.assertEqual(domains[-1]['junction_adjustment']['alignment_start'], start + 1)
-                self.assertIn(f"ASEQ({domains[-1]['id']})={variable};", molecule['abml'])
+                self.assertEqual(molecule['domain_sequences'][str(domains[-1]['id'])], variable)
                 exact = left and spacer and spacer not in {'GSSGSSGSGSGGQ', 'GGGPGSSG'}
                 evidence = 'exact linker boundary' if exact else 'HMM envelope'
                 self.assertTrue(any(evidence in note for note in molecule['pending']))
+                self.assertEqual(molecule['warnings'], [])
 
     def test_variable_nterm_preserves_the_longest_exact_linker_in_the_envelope(self) -> None:
         for spacer in ('GGGGS', 'GGGGS' * 3, 'GSTSGSGKPGSGEGSTKG', 'ASTKGP', 'EAAAK' * 3, 'EPKSCD' + 'GGGGS' * 2):
@@ -1472,6 +1477,9 @@ class SequenceAnnotationTests(unittest.TestCase):
                     expected.append(('L', tail_end + 1, cut))
                 expected.append(('VL', cut + 1, len(sequence)))
                 self.assertEqual([(d['type'], d['start'], d['end']) for d in domains], expected)
+                self.assertEqual(molecule['warnings'], [])
+                if tail:
+                    self.assertTrue(any('matched CH3 tail anchor' in note for note in molecule['pending']))
                 eu = next(r['eu'] for r in molecule['domain_annotations'] if r['domain_id'] == domains[0]['id'])
                 self.assertEqual([d['name'] for d in eu['deletions']], [] if tail else ['G446del', 'K447del'])
 
@@ -1491,6 +1499,25 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(ch1['junction_observation']['operation'], 'insert')
         self.assertIn('A: tentative VH junction boundary from exact linker boundary and matched Fab variable and constant reference flanks.',
                       molecule['pending'])
+        self.assertEqual(molecule['warnings'], [])
+
+    def test_select_hits_ignores_cross_subclass_seam_overlap_but_keeps_real_overlap(self) -> None:
+        ch2 = Hit('CH2', 0, 110, 180, 1e-40, 'P01857_CH2', 1.0)
+        igg1_ch3 = Hit('CH3', 110, 214, 178, 1e-40, 'P01857_CH3', 1.0)
+        igg4_ch3 = Hit('CH3', 109, 214, 176, 1e-40, 'P01861_CH3', 1.0)
+        for hits in ([ch2, igg1_ch3, igg4_ch3], [ch2, replace(igg4_ch3, score=179), igg1_ch3]):
+            review: list[str] = []
+            selected, uncertain = select_hits(hits, 214, review=review)
+            self.assertEqual([(h.kind, h.start, h.end) for h in selected], [('CH2', 0, 110), ('CH3', 110, 214)])
+            self.assertEqual(uncertain, [])
+            self.assertEqual(review, [])
+        # A genuine competing domain assignment at the same locus still warns.
+        review = []
+        competing_cl = Hit('CL', 110, 214, 175, 1e-35, 'P01834_CL', 1.0)
+        selected, uncertain = select_hits([ch2, igg1_ch3, competing_cl], 214, review=review)
+        self.assertEqual([h.kind for h in selected], ['CH2', 'CH3'])
+        self.assertEqual(len(uncertain), 1)
+        self.assertEqual(len(review), 1)
 
     @unittest.skipUnless(os.environ.get('MULTIAB_NUMBERING_TEST_MODELS'), 'requires the default local HMM library')
     def test_variable_nterm_with_default_hmmer_and_anarci(self) -> None:
@@ -1535,9 +1562,9 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertEqual(domains[0]['end'], len(ch3))
                     ch3_eu = next(r['eu'] for r in molecule['domain_annotations'] if r['domain_id'] == domains[0]['id'])
                     self.assertEqual([d['name'] for d in ch3_eu['deletions']], ['G446del', 'K447del'])
-                records = dict(line.removesuffix(';').split('=') for line in molecule['abml'].splitlines()[1:])
-                self.assertEqual(''.join(records[f"ASEQ({d['id']})"] for d in domains), query.sequence)
-                self.assertEqual(records[f"ASEQ({domains[-1]['id']})"], right)
+                records = molecule['domain_sequences']
+                self.assertEqual(''.join(records[str(d['id'])] for d in domains), query.sequence)
+                self.assertEqual(records[str(domains[-1]['id'])], right)
                 evidence = next(r for r in molecule['domain_annotations'] if r['domain_id'] == domains[-1]['id'])
                 self.assertEqual([m['scheme'] for m in evidence['variable_numbering']], ['Kabat', 'IMGT'])
                 for mapping in evidence['variable_numbering']:
@@ -1572,11 +1599,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 if expected:
                     extension = {'start': len(aligned) + 1, 'end': len(sequence), 'confidence': 'tentative'}
                     self.assertEqual(domains[0]['terminal_extension'], extension)
-                    self.assertIn(f'ASEQ(1)={sequence};', molecule['abml'])
+                    self.assertEqual(molecule['domain_sequences']['1'], sequence)
                     self.assertTrue(any('tentative CH3 terminal extension' in note for note in molecule['pending']))
                 else:
                     self.assertNotIn('terminal_extension', domains[0])
-                    self.assertIn(f'ASEQ(1)={aligned};', molecule['abml'])
+                    self.assertEqual(molecule['domain_sequences']['1'], aligned)
 
     def test_ch3_eu_tail_uses_verified_anchor_for_terminal_and_fused_domains(self) -> None:
         profile = 'P01857_CH3'
@@ -1637,7 +1664,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(read_chains(f'>Fc-fusion\n{sequence}', 'fasta'), [[hit]], {profile: reference})
                 self.assertEqual([(d['type'], d['end']) for d in result['chains'][0]['domains']],
                                  [('CH3', len(reference + tail)), ('L', len(reference + tail + linker)), ('X', len(sequence))])
-                self.assertIn(f'ASEQ(2)={linker};', result['abml'])
+                self.assertNotIn('ASEQ(', result['abml'])
+                self.assertEqual(result['domain_sequences']['2'], linker)
                 eu = result['domain_annotations'][0]['eu']
                 self.assertEqual([change['name'] for change in eu['deletions']], deletions)
 
@@ -1678,7 +1706,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             with self.subTest(leader=leader):
                 chains = [Chain('m', 'VH', leader + sequence), Chain('m', 'VL', sequence)]
                 result, = annotate(chains, [[replace(vh, start=len(leader), end=len(leader) + 20)], [vl]])
-                self.assertIn(f'ASEQ(1)={leader};', result['abml'])
+                self.assertEqual(result['domain_sequences']['1'], leader)
                 self.assertEqual('(2:3)' in result['abml'], expects_pair)
 
     def test_offline_truth_can_exceed_request_limit(self):
@@ -1748,11 +1776,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertIn('5NST', ' '.join(result['pending']))
                 self.assertIn(f"VH'1.a({left['id']})[LENGTH:98]", result['abml'])
                 self.assertIn(f"VH'2.a({right['id']})[LENGTH:16]", result['abml'])
-                records = dict(line.removesuffix(';').split('=') for line in result['abml'].splitlines()[1:])
-                combined = records[f"ASEQ({left['id']})"]
+                records = result['domain_sequences']
+                combined = records[str(left['id'])]
                 self.assertEqual(combined, query[:98] + query[234:250])
-                self.assertEqual(combined[:98] + records[f"ASEQ({insertion['id']})"] + combined[98:]
-                                 + ''.join(records[f"ASEQ({d['id']})"] for d in domains[3:]), query)
+                self.assertEqual(combined[:98] + records[str(insertion['id'])] + combined[98:]
+                                 + ''.join(records[str(d['id'])] for d in domains[3:]), query)
 
         altered = sequence[:100] + ('A' if sequence[100] != 'A' else 'G') + sequence[101:]
         conflict = Hit('VL', 120, 220, 90, 1e-20, 'other', 0.9)
@@ -1787,7 +1815,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             self.assertEqual([(d['type'], d.get('split'), d['start'], d['end']) for d in split],
                              [('VL', 1, 1, 56), ('VH', None, 57, 168), ('VL', 2, 169, 224)])
             self.assertEqual([(d['type'], d.get('split')) for d in tandem], [('VL', None), ('VH', None), ('VL', None)])
-            self.assertIn(f'ASEQ(1)={outer};', result['abml'])
+            self.assertEqual(result['domain_sequences']['1'], outer)
 
 
 if __name__ == '__main__':

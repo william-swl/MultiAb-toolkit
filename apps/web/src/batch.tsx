@@ -43,6 +43,7 @@ function openHistory(row: BatchDisplayRow): History {
   const present: EditorSnapshot = {
     text: row.source, validText: row.svg ? row.source : '', pins: row.pins ?? {},
     moleculeName: row.moleculeName ?? row.id,
+    ...(row.sequences?.length ? { sequences: row.sequences } : {}),
     ...(row.provenance ? { provenance: row.provenance } : {}),
     ...(row.annotations ? { annotations: row.annotations } : {}),
     ...(row.domainAnnotations?.length ? { domainAnnotations: row.domainAnnotations } : {}),
@@ -243,7 +244,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     if (!snapshot || sameSnapshot(snapshot, start.present)) return;
     const id = snapshot.moleculeName || row.importedId || row.id;
     run('batchSaving', { kind: 'edit', row: { index: row.index, id, original: row.original, source: snapshot.text },
-      pins: snapshot.pins, moleculeName: id, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations });
+      pins: snapshot.pins, moleculeName: id, sequences: snapshot.sequences, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations });
   }, [editing, editingActive]);
 
   function saveRename(row: BatchDisplayRow, value: string) {

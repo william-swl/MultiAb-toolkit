@@ -66,8 +66,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return document.getElementById(active.getAttribute('aria-controls')).getAttribute('aria-labelledby') === active.id;
   })()`), true);
   const libraryDefault = await text();
-  assert.match(libraryDefault, /ASEQ\(1\)=/);
+  assert.doesNotMatch(libraryDefault, /ASEQ\(/);
   const defaultProject = await until(() => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))"), 'annotated default project');
+  assert.ok(defaultProject.sequences?.some(({ id }) => id === 1));
   assert.deepEqual(defaultProject.provenance, { source: 'library', backendAnnotation: 'whole-chain' });
   assert.equal(defaultProject.annotations.disulfides.length, 4);
   assert.ok(defaultProject.domainAnnotations.some(record => record.variable_numbering?.length === 2));
@@ -362,12 +363,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), beforeSwitch);
   await chooseSubclass('IgG1');
   await mutationWarning(/Chain 1[\s\S]*S228P/, 'Change subclass');
-  assert.doesNotMatch(await text(), /S228P/);
+  assert.doesNotMatch(await text(), /S228P|ASEQ\(/);
   assert.match(await text(), /NOTE:Manual hinge note/);
-  assert.match(await text(), /ASEQ\(4\)=ACDE;/);
-  await insert(source, original);
-
-  // E01: apply presets to the paired heavy chains without selecting a domain.
+  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences"), [{ kind: 'ASEQ', id: 4, value: 'ACDE' }]);
+  assert.equal(await paste(original), true);
   assert.equal(await selection(), null);
   assert.equal(await disabled('YTE'), true);
   await chooseSubclass('IgG1');
@@ -627,7 +626,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await text(), /@MultiAb:lightType=lambda/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Light chain type'))}).value`), 'lambda');
   await insert(source, beforeSequenceEdits + '\nASEQ(12)=ACDE;');
-  assert.match(await text(), /ASEQ\(12\)=ACDE;/);
+  assert.doesNotMatch(await text(), /ASEQ\(/);
+  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences"), [{ kind: 'ASEQ', id: 12, value: 'ACDE' }]);
 
   await button('VH8');
   await click('.domain-actions > summary');
@@ -641,7 +641,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const splitText = await text();
   assert.match(splitText, /VL'1.*VL'2/s);
   assert.doesNotMatch(splitText, /VH'[12]/);
-  await insert(source, beforeSequenceEdits);
+  assert.equal(await paste(beforeSequenceEdits), true);
 
   const beforeDock = await text();
   const dock = (type, shiftKey = false) => evaluate(`(() => {
@@ -712,8 +712,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(markup)}], ${JSON.stringify(filename)}, {type:'image/svg+xml'}));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', {bubbles:true,dataTransfer:transfer}));
   })()`);
+  const curatedStructure = curated.split('\n')[0];
   await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify({format:'MultiAb project',version:1,abml:curated,annotations:{version:1,arms:[arm]}})}</metadata></svg>`, 'reviewed.svg');
-  await until(async () => (await text()) === curated, 'curated CrossMab project');
+  await until(async () => (await text()) === curatedStructure, 'curated CrossMab project');
   await button('CH17');
   await button('Sequences');
   const residueTooltip = query => evaluate(`(() => {
@@ -725,7 +726,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Modification');
   assert.equal(await evaluate(`!!document.querySelector('.fc-mutation-group[data-category=other] .cs-junction')`), true);
   const assertJunction = async (seq, chainLength, label, bondStatus) => {
-    assert.ok((await text()).split('\n').includes(`ASEQ(7)=${seq};`));
+    assert.doesNotMatch(await text(), /ASEQ\(/);
+    assert.equal(((await snapshot()).sequences ?? []).find(({ id }) => id === 7)?.value, seq);
     assert.ok((await text()).includes(`[LENGTH:${seq.length}]`));
     assert.match(await text(), /NOTE:retain me/);
     assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 7);
@@ -760,8 +762,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('CH17');
   await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'annotated bond');
   await button('Reset junction edit');
-  assert.match(await text(), /ASEQ\(7\)=ADC;/);
-  assert.doesNotMatch(await text(), /@MultiAb:junction/);
+  assert.equal(((await snapshot()).sequences ?? []).find(({ id }) => id === 7)?.value, 'ADC');
+  assert.doesNotMatch(await text(), /@MultiAb:junction|ASEQ\(/);
   await button('Info');
   await button('Sequences');
   const noTransfer = curated.replace('ASEQ(2)=AC;', 'ASEQ(2)=APTECS;').replace('ASEQ(3)=CD;', 'ASEQ(3)=ESKYGPPCPSCPA;');
@@ -783,7 +785,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const restoredBoundary = await snapshot();
   assert.match(restoredBoundary.text, /^VH\(1\)-CH1\(7:2\).*\|VL\(6\)-CL\(2:7\)/);
   assert.equal(restoredBoundary.annotations.arms[0].bond, 'unknown');
-  assert.match(restoredBoundary.text, /ASEQ\(2\)=APTECS;/);
+  assert.equal((restoredBoundary.sequences ?? []).find(({ id }) => id === 2)?.value, 'APTECS');
   await button('Undo');
   assert.deepEqual(await snapshot(), boundaryState);
   await button('Redo');
@@ -803,11 +805,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain DSEQ'))})`), null);
   await button('Duplicate domain');
   assert.match(await text(), /CH1\(16\)\[NOTE:copy me\]-CH1\(31\)\[NOTE:copy me\]/);
-  assert.match(await text(), /ASEQ\(31\)=ACDE;/);
-  assert.match(await text(), /DSEQ\(31\)=GCTTGTGATGAA;/);
+  assert.doesNotMatch(await text(), /ASEQ\(|DSEQ\(/);
+  assert.ok(((await snapshot()).sequences ?? []).some(({ kind, id, value }) => kind === 'ASEQ' && id === 31 && value === 'ACDE'));
+  assert.ok(((await snapshot()).sequences ?? []).some(({ kind, id, value }) => kind === 'DSEQ' && id === 31 && value === 'GCTTGTGATGAA'));
   assert.equal(await selectedChip(), 'CH131');
   await button('Undo');
-  assert.equal(await text(), fixture);
+  assert.equal(await text(), 'VH(12:24)-CH1(16)[NOTE:copy me]|VL(24:12)-CL(30)');
+  assert.deepEqual((await snapshot()).sequences, [
+    { kind: 'ASEQ', id: 16, value: 'ACDE' },
+    { kind: 'DSEQ', id: 16, value: 'GCTTGTGATGAA' },
+  ]);
 
   await button('Info');
   await button('Auto-pair');
@@ -1006,14 +1013,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   assert.equal(await text(), remAbml);
   const legacy = 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=IgA][NOTE:Retain this]-CH2(3)[NOTE:@MultiAb:subclass=IgM]\nASEQ(2)=ACDE;';
+  const legacyStructure = 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=IgA][NOTE:Retain this]-CH2(3)[NOTE:@MultiAb:subclass=IgM]';
   assert.equal(await paste(legacy), true);
+  assert.equal(await text(), legacyStructure);
   assert.match(await evaluate("document.querySelector('.non-igg-banner')?.textContent"), /IgA, IgM/);
   await click('.non-igg-clear-btn');
-  assert.doesNotMatch(await text(), /@MultiAb:subclass/);
-  assert.match(await text(), /Retain this.*\nASEQ\(2\)=ACDE;/);
+  assert.doesNotMatch(await text(), /@MultiAb:subclass|ASEQ\(/);
+  assert.match(await text(), /Retain this/);
+  assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 2, value: 'ACDE' }]);
   assert.equal(await evaluate("Boolean(document.querySelector('.non-igg-banner'))"), false);
   await click('.toast-action');
-  assert.equal(await text(), legacy);
+  assert.equal(await text(), legacyStructure);
+  assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 2, value: 'ACDE' }]);
   await choose('Language', 'zh');
   assert.match(await evaluate("document.querySelector('.non-igg-banner')?.textContent"), /检测到非 IgG 恒定区亚型（IgA、IgM）/);
   await button('构型库');
@@ -1186,9 +1197,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await snapshot(), { ...defaultProject, text: legacyText });
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 14);
 
-  const portableAbml = 'X(2)-CH3(5)[NOTE:Retain this]|VH(3:8)|VL(8:3)\nASEQ(2)=GG;\nASEQ(5)=AK;\nASEQ(8)=AC;\nDSEQ(8)=GCTTGT;';
-  const annotatedAbml = portableAbml.replace('CH3(5)[NOTE:Retain this]', 'CH3(5)[NOTE:Retain this][NOTE:@MultiAb:subclass=IgG1]')
+  const portableAbml = 'X(2)-CH3(5)[NOTE:Retain this]|VH(3:8)|VL(8:3)';
+  const annotatedStructure = portableAbml.replace('CH3(5)[NOTE:Retain this]', 'CH3(5)[NOTE:Retain this][NOTE:@MultiAb:subclass=IgG1]')
     .replace('VL(8:3)', 'VL(8:3)[NOTE:@MultiAb:variableNumbering=v1:Kabat:Legacy:AC:2 100 C]');
+  const annotatedAbml = `${annotatedStructure}\nASEQ(2)=GG;\nASEQ(5)=AK;\nASEQ(8)=AC;\nDSEQ(8)=GCTTGT;`;
   const sha256 = value => createHash('sha256').update(value).digest('hex');
   const euEvidence = {
     domain_id: 5, domain_type: 'CH3',
@@ -1225,7 +1237,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Copy AbML');
   await until(() => evaluate('window.copiedAbml'), 'portable AbML copied');
   assert.equal(await evaluate('window.copiedAbml'), portableAbml);
-  assert.equal(await text(), annotatedAbml);
+  assert.equal(await text(), annotatedStructure);
   assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
   await button('Modification');
   for (const [reference, subclass, aseq, observed] of [
@@ -1256,11 +1268,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       await button('H1');
       assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Imported.*Revert/);
       await click('.applied-mutations [data-mutation="S228P"] button');
-      assert.match(await text(), /ASEQ\(1\)=ESKYGPPCPSCPA;/);
+      assert.doesNotMatch(await text(), /ASEQ\(/);
+      assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
       await button('Undo');
-      assert.equal(await text(), isoAbml);
+      assert.equal(await text(), 'H(1)-CH2(2)');
+      assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: aseq }]);
       await button('Redo');
-      assert.match(await text(), /ASEQ\(1\)=ESKYGPPCPSCPA;/);
+      assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
     }
   }
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /KiH disulfide/);
@@ -1326,7 +1340,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ch3Evidence,
   ] } };
   await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(numberedProject)}</metadata></svg>`, 'numbered-mutations.svg');
-  await until(async () => (await text()) === numberedAbml, 'numbered mutation project imported');
+  await until(async () => (await text()) === 'VH(1:2)-H(3)-CH2(4)-CH3(5)|VL(2:1)', 'numbered mutation project imported');
   const residue = (chain, domain, index) => `.cs-residue[data-chain="${chain}"][data-domain="${domain}"][data-residue="${index}"]`;
   const cdrSite = residue(0, 0, 0);
   const heavyFrSite = residue(0, 0, 1);
@@ -1395,8 +1409,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const beforeDeletion = await snapshot();
   await click(preset('K447del'));
   const afterDeletion = await snapshot();
+  const seqMap = async () => new Map(((await snapshot()).sequences ?? []).map(({ id, value }) => [id, value]));
   const assertDeletion = async () => {
-    assert.match(await text(), /ASEQ\(5\)=G;/);
+    assert.doesNotMatch(await text(), /ASEQ\(/);
+    assert.equal((await seqMap()).get(5), 'G');
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(terminalLys)}) === null`), true);
     await verifyResidue(ch3Anchor, 'terminal deletion is described at its numbered anchor', /EU 446/, /K447del/, /deletion/);
     await assertCh2(true, true);
@@ -1409,7 +1425,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await snapshot(), afterDeletion);
   await assertDeletion();
   await click(preset('K447del'));
-  assert.match(await text(), /ASEQ\(5\)=GK;/);
+  assert.equal((await seqMap()).get(5), 'GK');
   await verifyResidue(terminalLys, 'removing K447del restores EU 447', /^K CH3/, /EU 447/);
   await assertCh2(true, true);
   await button('Undo');
@@ -1483,7 +1499,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertVariableNumbering(true);
   await assertDeletion();
 
-  const manualAbml = numberedState.text.replace('ASEQ(1)=GCV;', 'ASEQ(1)=GQV;').replace('ASEQ(4)=AAYTEG;', 'ASEQ(4)=AAQTEG;');
+  const manualAbml = `${numberedState.text}\n${numberedState.sequences.map(({ id, value }) =>
+    `ASEQ(${id})=${id === 1 ? 'GQV' : id === 4 ? 'AAQTEG' : value};`).join('\n')}`;
   assert.match(manualAbml, /ASEQ\(1\)=GQV;/);
   assert.match(manualAbml, /ASEQ\(4\)=AAQTEG;/);
   await evaluate(`document.querySelector(${JSON.stringify(source)}).select()`);
@@ -1539,9 +1556,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await snapshot()).domainAnnotations?.length === 2, 'automatic numbering fills both edited domains');
   assert.equal(await evaluate('window.sequenceEditCalls.length'), 1);
   assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
-  assert.match(await text(), /ASEQ\(1\)=GQV;\s+ASEQ\(2\)=GQV;/);
+  assert.doesNotMatch(await text(), /ASEQ\(/);
+  assert.equal((await seqMap()).get(1), 'GQV');
+  assert.equal((await seqMap()).get(2), 'GQV');
   await button('Undo');
-  assert.equal(await text(), synchronizedSource);
+  assert.equal(await text(), 'VH(1)|VH(2)|VL(3)');
+  assert.equal((await seqMap()).get(1), 'GAV');
   assert.equal((await snapshot()).domainAnnotations, undefined);
   await button('Redo');
   assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
@@ -1550,24 +1570,29 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await panelControl(firstUnique, 'Confirm add');
   const withLinkers = await text();
   assert.match(withLinkers, /VH\(1\)-L\(4\)\[LENGTH:15\]\|VH\(2\)-L\(5\)\[LENGTH:15\]/);
-  assert.match(withLinkers, /ASEQ\(4\)=GGGGSGGGGSGGGGS;\s+ASEQ\(5\)=GGGGSGGGGSGGGGS;/);
+  assert.doesNotMatch(withLinkers, /ASEQ\(/);
+  assert.equal((await seqMap()).get(4), 'GGGGSGGGGSGGGGS');
+  assert.equal((await seqMap()).get(5), 'GGGGSGGGGSGGGGS');
   await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Edit');
   await panelControl(firstUnique, '×4');
   await panelControl(firstUnique, 'Confirm');
-  assert.match(await text(), /ASEQ\(4\)=GGGGSGGGGSGGGGSGGGGS;\s+ASEQ\(5\)=GGGGSGGGGSGGGGSGGGGS;/);
-  const resizedLinkers = await text();
+  assert.equal((await seqMap()).get(4), 'GGGGSGGGGSGGGGSGGGGS');
+  assert.equal((await seqMap()).get(5), 'GGGGSGGGGSGGGGSGGGGS');
+  const resizedLinkers = await snapshot();
   await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Delete');
   await panelControl(firstUnique, 'Confirm delete');
-  assert.doesNotMatch(await text(), /ASEQ\([45]\)=/);
+  assert.equal((await seqMap()).has(4), false);
+  assert.equal((await seqMap()).has(5), false);
   await button('Undo');
-  assert.equal(await text(), resizedLinkers);
+  assert.deepEqual(await snapshot(), resizedLinkers);
   await button('All chains');
   const firstChain = '.cs-chain[aria-label="Chain 1"]';
   await panelControl(`${firstChain} .cs-domain:nth-last-child(1)`, 'Edit');
   await panelControl(firstChain, 'Custom');
   await insert(editorField, 'EAAAK');
   await panelControl(firstChain, 'Confirm');
-  assert.match(await text(), /ASEQ\(4\)=EAAAK;\s+ASEQ\(5\)=GGGGSGGGGSGGGGSGGGGS;/);
+  assert.equal((await seqMap()).get(4), 'EAAAK');
+  assert.equal((await seqMap()).get(5), 'GGGGSGGGGSGGGGSGGGGS');
   await button('Unique');
   assert.equal(await uniqueCount(), 3);
   await insert(source, 'X(1)-X(2)|X(3)-X(4)\nASEQ(1)=AC;\nASEQ(2)=DE;\nASEQ(3)=A;\nASEQ(4)=CDE;', true);
@@ -1724,7 +1749,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ...(type === 'mouseMoved' ? {} : { clickCount: count }),
   });
   assert.equal(await paste(springFixture), true);
-  await until(async () => (await text()) === springFixture, 'spring drag fixture');
+  await until(async () => (await text()) === 'VH(1)-L(2)-L(3)-VL(4)', 'spring drag fixture');
   let maxError = 0;
   for (const percent of [50, 100, 200]) {
     await button('Fit');

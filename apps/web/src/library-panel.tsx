@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ABML_LIBRARY, parseAbml, renderAbmlSvg } from '@multiab/core';
+import { ABML_LIBRARY, parseAbml, renderAbmlSvg, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, LibraryGroup } from '@multiab/core';
 import { sequenceImportResources, sequenceImportText } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
@@ -14,11 +14,11 @@ const groupLabels = {
   blocks: 'libraryBlocks',
 } as const satisfies Record<LibraryGroup, keyof typeof sequenceImportResources.en.translation>;
 
-function thumbnail({ id, abml, annotations, domainAnnotations }: AbmlLibraryEntry, theme: 'light' | 'dark') {
+function thumbnail({ id, abml, sequences, annotations, domainAnnotations }: AbmlLibraryEntry, theme: 'light' | 'dark') {
   const key = `${theme}:${id}`;
   let url = thumbnails.get(key);
   if (!url) {
-    const svg = renderAbmlSvg(parseAbml(abml).molecule, {
+    const svg = renderAbmlSvg(withDomainSequences(parseAbml(abml).molecule, sequences), {
       theme, labels: false, comments: false, glycans: true, ...(annotations ? { annotations } : {}), domainAnnotations,
     });
     url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

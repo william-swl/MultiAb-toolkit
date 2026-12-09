@@ -199,6 +199,27 @@ function genericRows(chains: readonly { readonly domains: readonly AbmlDomain[];
   return placements;
 }
 
+function fcTailArms(domains: readonly AbmlDomain[], fcIndex: number): readonly number[] {
+  let fcEnd = fcIndex;
+  while (fcEnd + 1 < domains.length && (domains[fcEnd + 1]!.type === 'CH3' || domains[fcEnd + 1]!.type === 'CH4')) fcEnd++;
+  if (!domains.slice(fcEnd + 1).some(({ type }) => type === 'VH' || type === 'VL' || type === 'VHH')) return domains.map(() => 0);
+  const arms = domains.map(() => 0);
+  let step = 0;
+  for (let j = fcEnd + 1; j < domains.length; j++) {
+    if (domains[j]!.type !== 'L') {
+      step++;
+      arms[j] = Math.min(108, step * 36);
+    }
+  }
+  for (let j = fcEnd + 1; j < domains.length; j++) {
+    if (domains[j]!.type !== 'L') continue;
+    const prev = j > fcEnd + 1 ? arms[j - 1]! : 0;
+    const next = arms.slice(j + 1).find((_value, offset) => domains[j + 1 + offset]!.type !== 'L') ?? prev;
+    arms[j] = (prev + next) / 2;
+  }
+  return arms;
+}
+
 export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = true,
   bindings?: ReadonlyMap<number, DomainAnnotationBinding>): DiagramLayout {
   const chains = molecule.chains.map(({ domains }, i) => ({ domains, i, role: roleOf(domains),
@@ -259,6 +280,11 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   const useFc = first !== undefined && second !== undefined && fc.length === 2 && fc.length + shorts.length === chains.length;
   const fcIndices = fc.map(({ domains }) => domains.findIndex(({ type }) => type === 'CH2'));
   const fcRow = Math.max(0, ...fcIndices);
+  const fcTails = fc.map(({ domains }, side) => fcTailArms(domains, fcIndices[side] ?? 0));
+  const fcTailByRow = fc.map(({ domains }, side) => new Map(domains.flatMap((domain, j) => {
+    const reach = fcTails[side]?.[j] ?? 0;
+    return domain.type !== 'L' && reach > 0 ? [[fcRow + j - (fcIndices[side] ?? 0), reach] as const] : [];
+  })));
   const slots = lanePositions(chains.length, links);
   const glycanRows = fc.map(({ domains, glycanDomain, i }, side) => new Set(domains.flatMap((domain, j) =>
     hasGlycan(domain, glycanDomain, i, j) ? [fcRow + j - (fcIndices[side] ?? 0)] : [])));
@@ -309,7 +335,9 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       const y = rows[0]?.row ?? start;
       const height = row - y;
       const occupied = lanes[side]!;
-      const clearance = rows.some(({ row, floating }) => !floating && glycanRows[side]?.has(row)) ? Math.ceil(GLYCAN_REACH) : 0;
+      const glycanClearance = rows.some(({ row, floating }) => !floating && glycanRows[side]?.has(row)) ? Math.ceil(GLYCAN_REACH) : 0;
+      const tailClearance = Math.max(0, ...rows.map(({ row, floating }) => floating ? 0 : fcTailByRow[side]?.get(row) ?? 0));
+      const clearance = Math.max(glycanClearance, tailClearance);
       const width = Math.max(...domains.map(domain => dimensions(domain)[0]));
       let offset = clearance;
       while (occupied.some(box => boxesOverlap(box, { x: offset - width / 2, y, width, height }))) offset += LANE;
@@ -331,7 +359,7 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       const side = i === first.i ? 0 : 1;
       const offset = fcIndices[side] ?? 0;
       row = fcRow + j - offset;
-      const arm = Math.min(54, Math.max(0, offset - j - 1) * 18);
+      const arm = Math.min(54, Math.max(0, offset - j - 1) * 18) + (fcTails[side]?.[j] ?? 0);
       fcInward = side === 0 ? 1 : -1;
       cx = -fcInward * (46 + arm);
     } else if (short) {

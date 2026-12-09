@@ -2,8 +2,9 @@ import { ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { validateAbml, validateAbmlSyntax } from './abml-validation.js';
 
-export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential' } = {}): string {
+export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential'; includeSequences?: boolean } = {}): string {
   const sequential = options.numbering === 'sequential';
+  const includeSequences = options.includeSequences ?? true;
   const ids = new Map<number, number>();
   const domainIds = new Map<AbmlDomain, number>();
   const error = (sequential ? validateAbml(molecule) : validateAbmlSyntax(molecule)).find(({ severity }) => severity === 'error');
@@ -35,13 +36,18 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
     }).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
+  if (!includeSequences) return chains.join('|');
   const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${remap(id)})=${value};`);
   return [chains.join('|'), ...sequences].join('\n');
 }
 
-/** Interchange copy, without the private notes needed to reopen a MultiAb project. */
+export function serializeStructureAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential' } = {}): string {
+  return serializeAbml(molecule, { ...options, includeSequences: false });
+}
+
+/** Interchange copy, without private project notes or inline domain sequences. */
 export function serializePortableAbml(molecule: AbmlMolecule): string {
-  return serializeAbml({ ...molecule, chains: molecule.chains.map(chain => ({ ...chain, domains: chain.domains.map(domain => ({
+  return serializeStructureAbml({ ...molecule, chains: molecule.chains.map(chain => ({ ...chain, domains: chain.domains.map(domain => ({
     ...domain, commentGroups: domain.commentGroups.map(group => group.flatMap(comment => {
       if (comment.key !== 'NOTE') return [comment];
       const value = comment.value.split(';').filter(part => !/^\s*@MultiAb:/i.test(part)).join(';').trim();

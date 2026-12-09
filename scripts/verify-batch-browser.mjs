@@ -250,7 +250,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   await setSequence('ACDE');
   await rowButton('SVG');
-  assert.match((await download('中文样本甲.svg')).toString(), /ASEQ\(1\)=ACDE;/);
+  const exportedRow = await projectMetadata((await download('中文样本甲.svg')).toString());
+  assert.equal(exportedRow.abml, 'VHH.c(1)');
+  assert.deepEqual(exportedRow.sequences, [{ kind: 'ASEQ', id: 1, value: 'ACDE' }]);
   await setSequence('FGHI');
   await rowButton('Back to Batch');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'edited row saved');
@@ -258,7 +260,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await unloadPrevented(), true, 'Saved Batch row edits remain protected while Editor is visible');
   await click('Batch');
   await click('中文样本甲');
-  assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)\nASEQ(1)=FGHI;');
+  assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)');
   await click('Back to Batch');
   await click('Results CSV');
   const results = (await download('multiab-results.csv')).toString();
@@ -266,7 +268,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(header, /Resolved binding sites.*Binding targets/);
   assert.doesNotMatch(header, /Payload sites|Nonspecific ADC|Template reference disulfides/);
   assert.match(results, /中文样本甲.*VHH\.c\(1\)/);
-  assert.match(results, /ASEQ\(1\)=FGHI;/);
+  assert.doesNotMatch(results, /ASEQ\(/);
   assert.match(results, /错误样本","error","",/);
   assert.match(results, /Unsupported domain type: VG/);
   assert.match(results, /\[N-SEQUON\].*NGT 2-4/);
@@ -414,8 +416,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const sequenceResults = (await download('multiab-results.csv')).toString();
     for (const { id, abml } of expected) {
       assert.ok(sequenceResults.includes(`"${id}","`));
-      for (const sequence of abml.matchAll(/ASEQ\(\d+\)=[A-Z]+;/g)) assert.ok(sequenceResults.includes(sequence[0]));
+      assert.ok(!abml.includes('ASEQ('));
     }
+    assert.doesNotMatch(sequenceResults, /ASEQ\(/);
     assert.match(sequenceResults, /Sequence import: Stoichiometry is not inferred/);
     await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
     await click('SVG ZIP');
@@ -459,7 +462,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const before = await projectMetadata((await download('trastuzumab.svg')).toString());
     assert.equal(before.version, 2);
     assert.deepEqual(before.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
-    const sequences = new Map(Array.from(before.abml.matchAll(/ASEQ\((\d+)\)=([A-Z]+);/g), ([, id, aseq]) => [Number(id), aseq]));
+    const sequences = new Map((before.sequences ?? []).map(({ id, value }) => [id, value]));
     const numbered = before.annotations.domains.flatMap(({ domain_id, eu, variable_numbering }) =>
       [...(eu ? [eu] : []), ...(variable_numbering ?? [])].map(map => [domain_id, map]));
     assert.deepEqual([...new Set(numbered.map(([, map]) => map.scheme))].sort(), ['EU', 'IMGT', 'Kabat']);
@@ -504,7 +507,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     calls.push([...groups]);
     const molecules = [...groups].map(([id, records]) => {
       const abml = id === 'IgG-half' ? records.length === 1 ? 'H(1)-CH2(2)-CH3(3)'
-        : 'H(1:4)-CH2(2)-CH3(3)|H(4:1)-CH2(5)-CH3(6)' : `VHH(1)\nASEQ(1)=${records[0].sequence};`;
+        : 'H(1:4)-CH2(2)-CH3(3)|H(4:1)-CH2(5)-CH3(6)' : 'VHH(1)';
+      const domain_sequences = id === 'IgG-half' ? undefined : { '1': records[0].sequence };
       if (id === 'Review') {
         const { sequence } = records[0];
         const message = 'Original domain classification evidence';
@@ -513,7 +517,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
           unnumbered: sequence.length - 1, residues: [{ domain_position: 1, position: 1, insertion: '', observed: sequence[0] }],
         }));
         return {
-          id, abml, pending: [message, 'Stoichiometry is not inferred'],
+          id, abml, domain_sequences, pending: [message, 'Stoichiometry is not inferred'],
           specificity_note: '',
           warnings: [{ code: 'vhh_classification', message, domain_ids: [1] }],
           domain_annotations: [{
@@ -522,9 +526,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
           }],
         };
       }
-      if (id === 'Boundary') return { id, abml, pending: ['Tentative Fab pairing'], specificity_note: '',
+      if (id === 'Boundary') return { id, abml, ...(domain_sequences ? { domain_sequences } : {}), pending: ['Tentative Fab pairing'], specificity_note: '',
         warnings: ['Unassigned residues 8–12', 'Competing Fab partners', 'Unresolved disulfide'].map(message => ({ code: 'review', message })) };
-      return { id, abml, pending: ['Stoichiometry is not inferred'], warnings: [], specificity_note: '' };
+      return { id, abml, ...(domain_sequences ? { domain_sequences } : {}), pending: ['Stoichiometry is not inferred'], warnings: [], specificity_note: '' };
     });
     res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ molecules }));
   });
@@ -579,7 +583,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.equal(await evaluate(`${currentName}.value`), 'VHH');
     await click('4. Rename molecule');
     assert.equal(await evaluate(`${currentName}.value`), 'Latest construct');
-    assert.match(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), /FGHI/);
+    assert.equal(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), 'VHH(1)');
     await click('Back to Batch');
 
     await click('Append');
@@ -627,7 +631,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Undo');
     assert.equal(await evaluate(`Boolean(${banner})`), true);
     await click('Switch to VH');
-    assert.match(await evaluate(switchedSource), /^VH\(1\)\s+ASEQ\(1\)=ACDE;/);
+    assert.equal(await evaluate(switchedSource), 'VH(1)');
     await click('Undo');
     assert.equal(await evaluate(`Boolean(${banner})`), true);
     await click('Redo');
@@ -638,7 +642,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(() => evaluate(`Boolean(${row(3)}.querySelector('.batch-pass'))`), 'Batch switch resolves review warning');
     assert.equal(await evaluate(`Boolean(${row(3)}.querySelector('.vhh-review-inline'))`), false);
     await click('Review');
-    assert.match(await evaluate(switchedSource), /^VH\(1\)\s+ASEQ\(1\)=ACDE;/);
+    assert.equal(await evaluate(switchedSource), 'VH(1)');
     await click('Undo');
     await click('Back to Batch');
     await until(() => evaluate(`Boolean(${row(3)}.querySelector('.batch-warning .vhh-review-inline'))`), 'Editor undo restores Batch review');

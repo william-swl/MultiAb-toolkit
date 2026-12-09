@@ -66,7 +66,7 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
 
   const candidates = new Map<string, SequenceChain[]>();
   for (const result of initial) {
-    const { molecule, diagnostics } = assess(result.abml);
+    const { molecule, diagnostics } = assess(result.abml, result.sequences);
     const chains = groups.get(result.id)!;
     if (diagnostics.some(({ severity }) => severity === 'error') || molecule.chains.length !== chains.length
       || chains.length * 2 > MAX_SEQUENCE_CHAINS || inspectSymmetricFcCandidate(molecule, result.domainAnnotations) !== 'symmetric') continue;
@@ -80,7 +80,7 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
   return initial.map(result => {
     const replacement = replacements.get(result.id);
     if (!replacement) return result;
-    const { molecule, diagnostics } = assess(replacement.abml);
+    const { molecule, diagnostics } = assess(replacement.abml, replacement.sequences);
     const expected = candidates.get(result.id)!.length;
     if (molecule.chains.length !== expected || diagnostics.some(({ severity }) => severity === 'error')) {
       throw new Error(`“${result.id}” did not return a valid ${expected}-chain structure after symmetric Fc pairing.`);
