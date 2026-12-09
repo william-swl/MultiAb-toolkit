@@ -111,6 +111,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 ### 2.2 全链导入（`format: "fasta" | "csv"`）
 
 - **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 完整分组，以 `csv` 格式发送。每批最多 128 条链和 400,000 个序列化 CSV 字符。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
+- **对称 Fc 组装**：全链注释预览中，对只有一个未配对 Fc 单元、一个未拆分 CH3 且缺少异源二聚化特征的候选，用户可将 `N` 条输入链复制为 `2N ≤ 128` 条具名记录并重新注释。带异源二聚化特征的单条 Fc 提示补充互补链。服务返回预期链数后才更新预览。导入弹窗支持英文和简体中文，语言偏好保存在本地。[功能规则与验收](../docs/feature-map.md#对称-fc-序列导入)
 - **后端响应**：返回 `{ molecules: [...] }`，每个分子包含：
   - `id`、`abml`、`pending`、`specificity_note`
   - `chains`（逐链域坐标、置信度、HMM 命中信息）

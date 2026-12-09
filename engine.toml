@@ -104,9 +104,9 @@ verify = true
 
 [[command]]
 name = "symmetric-igg-import"
-feature = "对称 IgG 序列导入"
+feature = "对称 Fc 序列导入"
 run = "node scripts/verify-fc-workflow.mjs --symmetric-igg-only"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["apps/web/src/sequence-import.tsx", "apps/web/src/sequence-request.ts", "apps/web/src/sequence-request.test.ts", "scripts/verify-editor-import-browser.mjs", "scripts/verify-fc-workflow.mjs", "docs/feature-map.md"]
+files = ["apps/web/src/sequence-import.tsx", "apps/web/src/sequence-import-language.ts", "apps/web/src/sequence-request.ts", "apps/web/src/sequence-request.test.ts", "packages/core/src/fc-sequence.ts", "scripts/verify-editor-import-browser.mjs", "scripts/verify-fc-workflow.mjs", "docs/feature-map.md", "package-lock.json"]
 verify = true

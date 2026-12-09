@@ -80,37 +80,118 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   })()`);
   const waitForAlert = (message) => until(() => evaluate(`document.querySelector('dialog [role=alert]')?.textContent.includes(${quote(message)})`), message);
   const waitForPreview = () => until(() => evaluate(`document.querySelector('dialog .structure-preview')?.naturalWidth > 0`), 'annotation diagram');
+  const luminance = (rgb) => {
+    assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
+    const channels = rgb.match(/\d+/g).map((channel) => {
+      const value = Number(channel) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
 
   await request('Page.navigate', { url: base.href });
   await until(() => evaluate(`Boolean(document.querySelector('[aria-label="AbML source"]'))`), 'editor ready');
   const original = await source();
   if (process.argv.includes('--symmetric-igg-only')) {
-    const half = 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)';
-    const full = 'VH(1:6)-CH1(2:7)-H(3:10){2}-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)|VH(8:13)-CH1(9:14)-H(10:3){2}-CH2(11)-CH3(12)|VL(13:8)-CL(14:9)';
-    await evaluate(`(() => {
-      window.iggCalls = [];
+    // docs/feature-map.md#对称-fc-序列导入
+    const fixtures = [
+      {
+        name: 'IgG', chains: [['HC', 'ACDE'], ['LC', 'FGHI']],
+        half: 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)',
+        full: 'VH(1:6)-CH1(2:7)-H(3:10){2}-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)|VH(8:13)-CH1(9:14)-H(10:3){2}-CH2(11)-CH3(12)|VL(13:8)-CL(14:9)',
+      }, {
+        name: 'scFv-Fc', chains: [['Fusion', 'KLMN']],
+        half: 'VH(1:3)-L(2)-VL(3:1)-H(4)-CH2(5)-CH3(6)',
+        full: 'VH(1:3)-L(2)-VL(3:1)-H(4:10){2}-CH2(5)-CH3(6)|VH(7:9)-L(8)-VL(9:7)-H(10:4){2}-CH2(11)-CH3(12)',
+        failOnce: true,
+      }, {
+        name: 'IgG-scFv', chains: [['Fusion HC', 'ACDEKLMN'], ['LC', 'FGHI']],
+        half: 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)-L(8)-VH(9:11)-L(10)-VL(11:9)|VL(6:1)-CL(7:2)',
+        full: 'VH(1:6)-CH1(2:7)-H(3:14){2}-CH2(4)-CH3(5)-L(8)-VH(9:11)-L(10)-VL(11:9)|VL(6:1)-CL(7:2)|VH(12:17)-CH1(13:18)-H(14:3){2}-CH2(15)-CH3(16)-L(19)-VH(20:22)-L(21)-VL(22:20)|VL(17:12)-CL(18:13)',
+      },
+    ];
+    const expectRows = (count) => until(() => evaluate(`document.querySelectorAll('.sequence-chains textarea').length === ${count}`),
+      `${count} explicit chain records`);
+    const setupResponse = ({ name, chains, half, full, failOnce }) => evaluate(`(() => {
+      window.symmetricFcCalls = [];
+      let fail = ${quote(Boolean(failOnce))};
       window.fetch = async (_url, { body }) => {
         const { text } = JSON.parse(body);
-        window.iggCalls.push(text);
-        const abml = (text.match(/^>/gm).length === 4 ? ${quote(full)} : ${quote(half)});
-        return Response.json({ molecules: [{ id: 'IgG fixture', abml, pending: [], specificity_note: '' }] });
+        window.symmetricFcCalls.push(text);
+        const assembly = (text.match(/^>/gm).length === ${2 * chains.length});
+        const abml = assembly && !fail ? ${quote(full ?? half)} : ${quote(half)};
+        if (assembly) fail = false;
+        return Response.json({ molecules: [{ id: ${quote(name)}, abml, pending: [], specificity_note: '' }] });
       };
     })()`);
+    const startPreview = async (fixture) => {
+      await setupResponse(fixture);
+      await button('Start from sequences');
+      await upload(fixture.chains.map(([name, sequence]) => `>${name}\n${sequence}*`).join('\n'));
+      await expectRows(fixture.chains.length);
+      await button('Annotate sequences');
+      await waitForPreview();
+      assert.equal(await source(), original);
+    };
+    for (const fixture of fixtures) {
+      const { name, chains, full, failOnce } = fixture;
+      await startPreview(fixture);
+      const label = `Assemble symmetric Fc (${chains.length} → ${2 * chains.length} chains)`;
+      const requested = chains.map(([chain, sequence]) => `>${chain}\n${sequence}`);
+      const assembled = [...requested, ...chains.map(([chain, sequence]) => `>${chain} (copy 2)\n${sequence}`)].join('\n');
+      await button(label);
+      if (failOnce) {
+        await waitForAlert('The sequence service returned 1 chain. Expected 2 chains after assembly.');
+        await expectRows(chains.length);
+        assert.equal(await source(), original);
+        await button(label);
+      }
+      await expectRows(2 * chains.length);
+      assert.deepEqual(await evaluate('window.symmetricFcCalls'), [requested.join('\n'), ...(failOnce ? [assembled] : []), assembled], name);
+      assert.equal(await source(), original);
+      assert.doesNotMatch(await evaluate("document.querySelector('.sequence-result').textContent"), /Assemble symmetric Fc/);
+      await button('Load into Editor');
+      assert.equal(await source(), full);
+      await button('Undo');
+      assert.equal(await source(), original);
+    }
+
+    await startPreview({ name: 'Single KiH Fc', chains: [['Fusion', 'KLMN']], half: 'X(1)-H(2)-CH2(3)-CH3>(4)' });
+    assert.match(await evaluate("document.querySelector('.sequence-result').textContent"), /Add the complementary Fc chain/);
+    assert.doesNotMatch(await evaluate("document.querySelector('.sequence-result').textContent"), /Assemble symmetric Fc/);
+    assert.equal(await evaluate('window.symmetricFcCalls.length'), 1);
+    await button('Cancel');
+    assert.equal(await source(), original);
+    await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
+    await button('Dark theme');
+    await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
+    await startPreview({ ...fixtures[1], failOnce: false });
+    const selectLanguage = language => evaluate(`(() => {
+      const select = document.querySelector('.sequence-dialog select');
+      select.value = ${quote(language)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await selectLanguage('zh');
+    await until(() => evaluate("document.querySelector('.sequence-dialog').lang === 'zh'"), 'Chinese import dialog');
+    assert.match(await evaluate("document.querySelector('.sequence-result').textContent"), /组装对称 Fc（1 → 2 条链）/);
+    assert.equal(await evaluate(`(() => {
+      const dialog = document.querySelector('.sequence-dialog');
+      return dialog.scrollWidth <= dialog.clientWidth;
+    })()`), true, 'the dialog fits a narrow screen');
+    const shades = await evaluate(`[
+      getComputedStyle(document.querySelector('.sequence-result .hint')).color,
+      getComputedStyle(document.querySelector('.sequence-dialog')).backgroundColor
+    ]`);
+    const [bright, dim] = shades.map(luminance).sort((left, right) => right - left);
+    assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, 'dark theme preview text meets AA contrast');
+    await button('取消');
+    await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
     await button('Start from sequences');
-    await upload('>HC\nACDE*\n>LC\nFGHI*');
-    await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'two FASTA records');
-    await button('Annotate sequences');
-    await until(() => evaluate("document.querySelector('.sequence-result')?.textContent.includes('half-antibody')"), 'half-antibody warning');
-    assert.equal(await source(), original);
-    await button('Assemble symmetric IgG (×2 copies)');
-    await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 4"), 'explicit four-chain confirmation');
-    assert.deepEqual(await evaluate('window.iggCalls'), ['>HC\nACDE\n>LC\nFGHI', '>HC\nACDE\n>LC\nFGHI\n>HC (copy 2)\nACDE\n>LC (copy 2)\nFGHI']);
-    assert.equal(await source(), original);
-    await button('Load into Editor');
-    assert.equal(await source(), full);
-    await button('Undo');
-    assert.equal(await source(), original);
-    console.log('Symmetric IgG import verified: half-antibody warning, four explicit chain copies, FASTA normalization, and undo.');
+    assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
+    await selectLanguage('en');
+    await button('Cancel');
+    await request('Emulation.clearDeviceMetricsOverride');
+    console.log('Symmetric Fc import verified for IgG, scFv-Fc and IgG-scFv, including retry, undo, heterodimer guidance and Chinese on a narrow dark layout.');
     return;
   }
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
@@ -343,14 +424,6 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     })()`);
     await request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
     return point;
-  };
-  const luminance = (rgb) => {
-    assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
-    const channels = rgb.match(/\d+/g).map((channel) => {
-      const value = Number(channel) / 255;
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    });
-    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
   };
   const primaryHoverContrast = async (scope, name) => {
     const style = await until(() => evaluate(`(() => {

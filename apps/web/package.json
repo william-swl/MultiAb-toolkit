@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@multiab/core": "0.0.0",
+    "i18next": "27.2.11",
     "jspdf": "4.2.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

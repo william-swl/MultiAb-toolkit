@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { aseqSha256 } from '@multiab/core';
-import type { DomainAnnotation, DomainAnnotationRequest } from '@multiab/core';
-import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, loadAnnotationEndpoint, readFasta, rememberAnnotationEndpoint, symmetricIggChains } from './sequence-request';
+import { aseqSha256, parseAbml } from '@multiab/core';
+import type { BackendEuNumbering, DomainAnnotation, DomainAnnotationRequest } from '@multiab/core';
+import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, duplicateSymmetricChains,
+  inspectSymmetricFcCandidate, loadAnnotationEndpoint, MAX_SEQUENCE_CHAINS, readFasta, rememberAnnotationEndpoint } from './sequence-request';
 
 const chains = [{ name: 'HC 1', sequence: 'acd\ne' }, { name: 'LC 1', sequence: 'FGHI' }];
 const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Review pairing'], specificity_note: 'Unconfirmed' };
@@ -167,11 +168,106 @@ test('uses a confirmed endpoint across reloads and falls back from an invalid st
   expect(loadAnnotationEndpoint()).toBe(DEFAULT_ANNOTATION_URL);
 });
 
-test('symmetric IgG creates unique explicit chain copies and strips final translation stops only', async () => {
+// docs/feature-map.md#对称-fc-序列导入
+test.each([
+  ['IgG', 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)'],
+  ['IgG-scFv', 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)-L(8)-VH(9:11)-L(10)-VL(11:9)|VL(6:1)-CL(7:2)'],
+  ['IgG-VHH', 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)-L(8)-VHH(9)|VL(6:1)-CL(7:2)'],
+  ['DVD-Ig', 'VH(1:9)-L(2)-VH(3:11)-CH1(4:12)-H(5)-CH2(6)-CH3(7)|VL(9:1)-L(10)-VL(11:3)-CL(12:4)'],
+  ['three-chain IgG-Fab', 'VH(1:10)-CH1(2:11)-L(3)-VH(4:12)-CH1(5:13)-H(6)-CH2(7)-CH3(8)|VL(10:1)-CL(11:2)|VL(12:4)-CL(13:5)'],
+  ['scFv-Fc', 'VH(1:3)-L(2)-VL(3:1)-H(4)-CH2(5)-CH3(6)'],
+  ['VHH-Fc', 'VHH(1)-H(2)-CH2(3)-CH3(4)'],
+  ['hingeless X-Fc', 'X(1)-CH2(2)-CH3(3)'],
+  ['symmetric Fc edits', 'H*(1)[MOD:STABILIZATION, NOTE:S228P; @MultiAb:flag]-CH2(2)-CH3*(3)[MOD:ENHANCEFCRN, NOTE:LS; @MultiAb:flag]'],
+])('offers duplication for %s', (_format, abml) => {
+  expect(inspectSymmetricFcCandidate(parseAbml(abml).molecule)).toBe('symmetric');
+});
+
+test.each([
+  ['paired Fc', 'H(1:4)-CH2(2)-CH3(3)|H(4:1)-CH2(5)-CH3(6)'],
+  ['unpaired IgG2/IgG3 Fc chains', 'H(1)-CH2(2)-CH3(3)|H(4)-CH2(5)-CH3(6)'],
+  ['two hingeless Fc chains', 'CH2(1)-CH3(2)|CH2(3)-CH3(4)'],
+  ['scFc', 'CH2(1)-CH3(2)-L(3)-CH2(4)-CH3(5)'],
+  ['CH2-only fragment', 'H(1)-CH2(2)'],
+  ['Fab', 'VH(1:3)-CH1(2:4)|VL(3:1)-CL(4:2)'],
+])('shows no assembly prompt for %s', (_format, abml) => {
+  expect(inspectSymmetricFcCandidate(parseAbml(abml).molecule)).toBe('none');
+});
+
+test.each([
+  ['KiH knob', 'CH3>(3)'],
+  ['KiH hole', 'CH3@(3)'],
+  ['DD–KK', 'CH3+(3)[NOTE:DDKK-pos; @MultiAb:flag]'],
+  ['ART-Ig', 'CH3_(3)[NOTE:ARTIG-neg; @MultiAb:flag]'],
+  ['cFAE', 'CH3*(3)[MOD:OTHER, NOTE:cFAE-F405L; @MultiAb:flag]'],
+  ['legacy cFAE', 'CH3*(3)[NOTE:cFAE-R409K]'],
+  ['KiH S354C', 'CH3*(3)[MOD:DISULFIDE, NOTE:KIH-S354C; @MultiAb:flag]'],
+  ['KiH Y349C', 'CH3*(3)[NOTE:Engineered Y349C]'],
+])('asks for the complementary chain for AbML %s evidence', (_signature, ch3) => {
+  expect(inspectSymmetricFcCandidate(parseAbml(`H(1)-CH2(2)-${ch3}`).molecule)).toBe('heterodimer');
+});
+
+async function numberedFc(reference: string, changes: readonly string[], presets: readonly string[]) {
+  const substitutions = changes.map((name, index) => ({
+    name, domain_position: index + 1, eu: Number(name.slice(1, -1)), observed: name.slice(-1), reference: name[0]!,
+  }));
+  const aseq = substitutions.map(({ observed }) => observed).join('') || 'ACDE';
+  const eu: BackendEuNumbering = {
+    scheme: 'EU', reference, aseq_sha256: await aseqSha256(aseq), reference_sha256: '0'.repeat(64),
+    unnumbered: aseq.length - substitutions.length, residues: substitutions, substitutions, deletions: [], presets,
+  };
+  return {
+    parsed: parseAbml(`CH2(1)-CH3(2)\nASEQ(2)=${aseq};`).molecule,
+    annotation: { domain_id: 2, domain_type: 'CH3', eu },
+  };
+}
+
+test.each([
+  ['KiH knob', 'P01857', ['T366W'], 'heterodimer'],
+  ['KiH hole', 'P01857', ['T366S', 'L368A', 'Y407V'], 'heterodimer'],
+  ['partial KiH hole', 'P01857', ['T366S'], 'symmetric'],
+  ['IgG1 cFAE', 'P01857', ['K409R'], 'heterodimer'],
+  ['IgG1 REM cFAE', 'Y14737', ['F405L'], 'heterodimer'],
+  ['IgG4 cFAE', 'P01861', ['F405L', 'R409K'], 'heterodimer'],
+  ['isolated IgG4 R409K', 'P01861', ['R409K'], 'symmetric'],
+  ['IgG4 F405L alone', 'P01861', ['F405L'], 'symmetric'],
+  ['DD–KK', 'P01857', ['K392D', 'K409D'], 'heterodimer'],
+  ['ART-Ig', 'P01857', ['K439E'], 'heterodimer'],
+  ['KiH S354C', 'P01857', ['S354C'], 'heterodimer'],
+  ['KiH Y349C', 'P01857', ['Y349C'], 'heterodimer'],
+  ['LS', 'P01857', ['M428L', 'N434S'], 'symmetric'],
+] as const)('classifies %s from numbered substitutions before pairing', async (_signature, reference, changes, expected) => {
+  const { parsed, annotation } = await numberedFc(reference, changes, []);
+  expect(inspectSymmetricFcCandidate(parsed, [annotation])).toBe(expected);
+});
+
+test.each(['KIH-knob', 'cFAE-F405L', 'DDKK-neg', 'ARTIG-neg', 'KIH-S354C', 'KIH-Y349C'])(
+  'uses bound EU preset %s and ignores stale or unrelated records', async (preset) => {
+    const { parsed, annotation } = await numberedFc('P01857', [], [preset]);
+    expect(inspectSymmetricFcCandidate(parsed, [annotation])).toBe('heterodimer');
+    expect(inspectSymmetricFcCandidate(parsed, [{ ...annotation, domain_id: 1, domain_type: 'CH2' }])).toBe('symmetric');
+    const stale = { ...annotation, eu: { ...annotation.eu, aseq_sha256: '0'.repeat(64) } };
+    expect(inspectSymmetricFcCandidate(parsed, [stale])).toBe('symmetric');
+  },
+);
+
+test('offers duplication only when the doubled preview fits the chain limit', () => {
+  const halfLimit = MAX_SEQUENCE_CHAINS / 2;
+  const preview = (count: number) => parseAbml(['CH2(1)-CH3(2)',
+    ...Array.from({ length: count - 1 }, (_, index) => `X(${index + 3})`)].join('|')).molecule;
+  expect(inspectSymmetricFcCandidate(preview(halfLimit))).toBe('symmetric');
+  expect(inspectSymmetricFcCandidate(preview(halfLimit + 1))).toBe('none');
+
+  const input = Array.from({ length: halfLimit }, (_, index) => ({ name: `Chain ${index + 1}`, sequence: 'ACDE' }));
+  expect(duplicateSymmetricChains(input)).toHaveLength(MAX_SEQUENCE_CHAINS);
+  expect(() => duplicateSymmetricChains([...input, { name: 'Extra', sequence: 'FGHI' }])).toThrow('64 chains');
+});
+
+test('symmetric Fc assembly creates unique explicit chain copies and strips final translation stops only', async () => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ molecules: [molecule] }));
   vi.stubGlobal('fetch', fetch);
   const pair = [{ name: 'HC', sequence: 'ACDE *' }, { name: 'HC (copy 2)', sequence: 'FGHI*' }];
-  await annotateSequences(symmetricIggChains(pair), DEFAULT_ANNOTATION_URL, signal());
+  await annotateSequences(duplicateSymmetricChains(pair), DEFAULT_ANNOTATION_URL, signal());
   expect(JSON.parse(fetch.mock.calls[0]![1].body).text).toBe('>HC\nACDE\n>HC (copy 2)\nFGHI\n>HC (copy 3)\nACDE\n>HC (copy 2) (copy 2)\nFGHI');
   await expect(annotateSequences([{ name: 'HC', sequence: 'AC*DE' }], DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow('valid amino-acid sequence');
 });

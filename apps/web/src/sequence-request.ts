@@ -1,5 +1,6 @@
-import { aseqSha256, readDomainAnnotations, readStructureAnnotations } from '@multiab/core';
-import type { DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
+import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, findFcUnits, hasAbmlPreset,
+  matchesFcPresetSubstitutions, readDomainAnnotations, readStructureAnnotations } from '@multiab/core';
+import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 
 export const MAX_SEQUENCE_CHAINS = 128;
 const MAX_INPUT = 500_000;
@@ -80,8 +81,33 @@ function toFasta(chains: readonly SequenceChain[]): string {
   }).join('\n');
 }
 
+const heterodimerPresets = ABML_PRESETS.filter(({ id }) =>
+  fcPresetCategory(id) === 'kih' || id === 'KIH-S354C' || id === 'KIH-Y349C');
+
+export function inspectSymmetricFcCandidate(molecule: AbmlMolecule, annotations?: readonly DomainAnnotation[]):
+  'symmetric' | 'heterodimer' | 'none' {
+  const units = findFcUnits(molecule);
+  const unit = units[0];
+  if (units.length !== 1 || unit?.chains.length !== 1) return 'none';
+  const ch3Domains = molecule.chains[unit.chains[0]]!.domains.filter(domain => domain.type === 'CH3' && domain.split === undefined);
+  const ch3 = ch3Domains[0];
+  if (ch3Domains.length !== 1 || !ch3) return 'none';
+
+  const notes = ch3.commentGroups.flat().filter(({ key }) => key === 'NOTE').map(({ value }) => value.trim());
+  if (notes.some(note => /\b(?:S354C|Y349C)\b/.test(note))) return 'heterodimer';
+
+  const eu = ch3.id === undefined ? undefined : bindDomainAnnotationsSync(molecule, annotations).get(ch3.id)?.eu;
+  if (heterodimerPresets.some(preset => (preset.flag !== '*' && ch3.modifiers.includes(preset.flag))
+    || hasAbmlPreset(ch3, preset)
+    || notes.includes(preset.id)
+    || (eu && (eu.presets?.includes(preset.id) || matchesFcPresetSubstitutions(preset.id, eu))))) return 'heterodimer';
+
+  return molecule.chains.length * 2 <= MAX_SEQUENCE_CHAINS ? 'symmetric' : 'none';
+}
+
 /** Build explicit chain-copy records for a service re-annotation. */
-export function symmetricIggChains(chains: readonly SequenceChain[]): SequenceChain[] {
+export function duplicateSymmetricChains(chains: readonly SequenceChain[]): SequenceChain[] {
+  if (chains.length * 2 > MAX_SEQUENCE_CHAINS) throw new Error(`Provide at most ${MAX_SEQUENCE_CHAINS / 2} chains to duplicate.`);
   const used = new Set(chains.map(({ name }) => name.trim()));
   const copies = chains.map(chain => {
     const base = Array.from(chain.name.trim()).slice(0, 187).join('');

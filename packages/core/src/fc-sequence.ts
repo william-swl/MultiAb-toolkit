@@ -43,6 +43,18 @@ export function fcPresetCategory(presetId: string, siteName?: string): MutationC
     || rule.sites.some(({ from, eu, to }) => from.split('/').some(residue => `${residue}${eu}${to || 'del'}` === siteName))))?.category;
 }
 
+/** Detect a full numbered substitution signature without claiming a verified Fc pairing. */
+export function matchesFcPresetSubstitutions(presetId: string, eu: BackendEuNumbering): boolean {
+  const rule = rules.find(({ id }) => id === presetId);
+  if (!rule) return false;
+  if (presetId === 'cFAE-R409K') return false;
+  if (presetId === 'cFAE-K409R' || presetId === 'cFAE-F405L') {
+    if (!['P01857', 'P01857-1', 'Y14737'].includes(eu.reference)) return false;
+  }
+  return rule.sites.every(({ eu: position, from, to }) => eu.substitutions.some(site =>
+    site.eu === position && site.insertion === undefined && allowsReference(from, site.reference) && site.observed === to));
+}
+
 export function fcPresetSupportedSubclasses(presetId: string): readonly HumanSubclass[] {
   const rule = rules.find(rule => rule.id === presetId);
   return rule ? HUMAN_SUBCLASSES.filter(sc => coordinates(rule, sc)) : HUMAN_SUBCLASSES;

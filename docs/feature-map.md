@@ -36,10 +36,12 @@
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
 - 什么结果算通过：八个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的 AbML 和二硫键图，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。经典位点规则支持的键以实线显示，推断键以虚线显示。缺失预期半胱氨酸时提示复核。CVL006 可预览公开拓扑。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮在明暗主题下仍保持可读对比度。
 
-## 对称 IgG 序列导入
+## 对称 Fc 序列导入
 
-- 入口：**Editor → Start from sequences**，输入常规 IgG 的一条重链和一条轻链，注释后可在预览中选择 **Assemble symmetric IgG (×2 copies)**。只有选择此操作才会发送四条独立命名的序列记录；载入前不改动画布。
-- 验证命令：`symmetric-igg-import`、`sequence-test`、`test`。浏览器核对半抗体提示、末尾 `*` 的处理、四条记录、载入及撤销；后端测试核对铰链边界和配对证据。
+- 从 **Editor → Start from sequences** 注释输入链。预览只有一个未配对的 Fc 单元、该链只含一个未拆分的 CH3、链数与输入一致、且复制后至多 128 条链时，可为对称半分子提供 **Assemble symmetric Fc**。按钮标明总链数，如 scFv-Fc 的 **1 → 2**、IgG 或 IgG-scFv 的 **2 → 4**、三链 IgG-Fab 的 **3 → 6**。已配对 Fc、两条未配对 Fc 链、单链双 Fc 和仅含 CH2 的片段均跳过复制提示。
+- 单条 Fc 如有 KiH、cFAE、DD–KK、ART-Ig 或 KiH 二硫键特征，预览提示补充互补 Fc 链。依据来自 AbML 修饰符、预设备注，或与该 CH3 的 ASEQ 指纹和编号坐标相符的 EU 预设及完整替换组合。单臂特征仅用于提示复核。LS、S228P 等对称修饰仍允许复制。[分类、证据绑定及链数边界测试](../apps/web/src/sequence-request.test.ts)
+- 用户点击后，客户端为所有输入链保留原名记录并各增一条独立命名的副本，按普通 FASTA 流程重注。服务返回预期链数后才更新链列表与预览。链数不符时显示实际和预期链数，可从原输入重试。点击 **Load into Editor** 后才更新画布，可用一次 Undo 恢复。弹窗默认英文，可切换并保存简体中文偏好。[界面及两种语言的原型](../.specs/prototype/symmetric-fc-import.html)
+- 验证命令：`symmetric-igg-import`（`node scripts/verify-fc-workflow.mjs --symmetric-igg-only`）。Chromium 使用固定响应检查 IgG、scFv-Fc、IgG-scFv、单臂 KiH、链数校验失败后重试、末尾 `*` 处理、载入和撤销，并检查窄屏深色主题下的中文文案和语言偏好持久化。[浏览器验收](../scripts/verify-editor-import-browser.mjs)
 
 ## Editor 逐链序列与下载
 

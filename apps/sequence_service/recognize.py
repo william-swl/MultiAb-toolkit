@@ -1860,9 +1860,14 @@ def _variable_queries(molecules: list[dict], trace: dict) -> list[tuple[dict, st
 
 def annotate_chains(chains: list[Chain], scanner: ProfileScanner) -> list[dict]:
     """Run the full-chain service pipeline, including numbering of final ASEQs."""
-    trace: dict = {}
-    scans = scanner.scan(chains)
-    molecules = annotate(chains, scans, scanner.eu_references, trace=trace)
+    return finalize_annotations(chains, scanner.scan(chains), scanner.eu_references)
+
+
+def finalize_annotations(chains: list[Chain], scans: list[list[Hit]], eu_references: dict[str, str] | None = None,
+                         *, trace: dict[str | tuple[str, str], dict] | None = None) -> list[dict]:
+    """Finalize ordered profile scans across all chains of each molecule."""
+    trace = {} if trace is None else trace
+    molecules = annotate(chains, scans, eu_references, trace=trace)
     queries = _variable_queries(molecules, trace)
     results = number_variable_domains([(record['domain_type'], sequence) for record, sequence in queries])
     numbering = {_numbering_key(record, sequence): result for (record, sequence), result in zip(queries, results)}
@@ -1870,7 +1875,9 @@ def annotate_chains(chains: list[Chain], scanner: ProfileScanner) -> list[dict]:
         revised = [[replace(hit, kind='VHH') if hit.kind == 'VH' and
                     (chain.molecule, chain.name, hit.start, hit.end) in hallmark_hits else hit for hit in hits]
                    for chain, hits in zip(chains, scans)]
-        molecules = annotate(chains, revised, scanner.eu_references, trace=trace)
+        molecules = annotate(chains, revised, eu_references, trace=trace)
+        for chain, hits in zip(chains, scans):
+            trace[chain.molecule, chain.name]['hits'] = hits
         queries = _variable_queries(molecules, trace)
         missing = list(dict.fromkeys(_numbering_key(record, sequence) for record, sequence in queries
                                      if _numbering_key(record, sequence) not in numbering))

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symmetric Fc import preview</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<style>
+  main { min-height: 100vh; padding: 16px; }
+  .sequence-dialog { position: static; max-height: none; margin: 18px auto; padding-bottom: 0; }
+  .sequence-dialog footer { position: static; }
+  [hidden] { display: none; }
+</style>
+<main class="app" data-theme="light">
+  <div class="row wrap">
+    <label>Language / 语言 <select id="language"><option value="en">English</option><option value="zh">简体中文</option></select></label>
+    <label>Theme / 主题 <select id="theme"><option value="light">Light / 浅色</option><option value="dark">Dark / 深色</option></select></label>
+    <label>Preview state / 预览状态 <select id="state">
+      <option value="one">1 → 2</option>
+      <option value="two">2 → 4</option>
+      <option value="three">3 → 6</option>
+      <option value="hetero">Heterodimer / 异源二聚体</option>
+      <option value="busy">Assembling / 组装中</option>
+      <option value="assembled">Assembled / 已组装</option>
+      <option value="error">Service count mismatch / 服务返回链数不符</option>
+      <option value="other">Standard preview / 常规预览</option>
+    </select></label>
+  </div>
+  <dialog open class="sequence-dialog" aria-labelledby="title">
+    <header><h2 id="title"></h2></header>
+    <form>
+      <p id="error" class="alert" role="alert" hidden></p>
+      <section class="sequence-result" aria-labelledby="heading">
+        <h3 id="heading"></h3>
+        <p id="count" class="hint"></p>
+        <p id="hint" class="hint" hidden></p>
+        <button id="assemble" type="button" hidden></button>
+      </section>
+      <footer class="row wrap end">
+        <button id="cancel" type="button"></button>
+        <button id="annotate" type="button"></button>
+        <button id="load" type="button" class="primary"></button>
+      </footer>
+    </form>
+  </dialog>
+</main>
+<script>
+  const copy = {
+    en: {
+      title: 'Start from sequences',
+      heading: 'Review the inferred format',
+      count: 'Each input row represents one chain copy.',
+      symmetric: 'One unpaired Fc chain was detected. If this is a symmetric half-molecule, duplicate all input chains.',
+      hetero: 'This Fc chain has a heterodimerization signature. Add the complementary Fc chain and annotate again.',
+      assemble: n => `Assemble symmetric Fc (${n} → ${2 * n} chains)`,
+      error: 'The sequence service returned 1 chain. Expected 2 chains after assembly.',
+      cancel: 'Cancel', annotate: 'Annotate sequences', busy: 'Working…', load: 'Load into Editor',
+    },
+    zh: {
+      title: '从序列开始',
+      heading: '复核推断构型',
+      count: '每行输入代表一个链副本。',
+      symmetric: '检测到一条未配对的 Fc 链。若输入是对称半分子，可将所有输入链复制一份。',
+      hetero: '这条 Fc 链具有异源二聚化特征。请补充互补 Fc 链后重新注释。',
+      assemble: n => `组装对称 Fc（${n} → ${2 * n} 条链）`,
+      error: '序列服务返回了 1 条链。组装后应有 2 条链。',
+      cancel: '取消', annotate: '注释序列', busy: '处理中…', load: '载入编辑器',
+    },
+  };
+  const get = id => document.getElementById(id);
+  function render() {
+    const language = get('language').value;
+    const state = get('state').value;
+    const messages = copy[language];
+    const chains = { one: 1, two: 2, three: 3, busy: 1, error: 1 }[state];
+    document.documentElement.lang = language;
+    document.querySelector('main').dataset.theme = get('theme').value;
+    for (const key of ['title', 'heading', 'count', 'error', 'cancel', 'load']) get(key).textContent = messages[key];
+    get('hint').hidden = !chains && state !== 'hetero';
+    get('hint').textContent = chains ? messages.symmetric : messages.hetero;
+    get('assemble').hidden = !chains;
+    get('assemble').textContent = chains ? messages.assemble(chains) : '';
+    get('error').hidden = state !== 'error';
+    get('annotate').disabled = get('assemble').disabled = get('load').disabled = state === 'busy';
+    get('annotate').textContent = messages[state === 'busy' ? 'busy' : 'annotate'];
+  }
+  document.addEventListener('change', render);
+  get('assemble').addEventListener('click', () => {
+    get('state').value = 'assembled';
+    render();
+  });
+  render();
+</script>
+</html>
