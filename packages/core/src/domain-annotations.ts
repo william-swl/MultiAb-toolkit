@@ -51,12 +51,25 @@ export interface BackendVariableNumbering extends AseqEvidence {
   readonly residues: readonly { readonly domain_position: number; readonly position: number; readonly insertion: string; readonly observed: string }[];
 }
 
+export type HeavyVariableType = 'VH' | 'VHH';
+
+export interface ClassificationReview {
+  readonly current: HeavyVariableType;
+  readonly alternate: HeavyVariableType;
+  readonly rule: 'contextual' | 'topology' | 'constant_junction';
+}
+
+export interface ClassificationReviewGroup extends ClassificationReview {
+  readonly domainIds: readonly number[];
+}
+
 export interface DomainAnnotation {
   readonly domain_id: number;
   readonly domain_type: string;
   readonly eu?: BackendEuNumbering;
   readonly variable_numbering?: readonly BackendVariableNumbering[];
   readonly unavailable?: readonly string[];
+  readonly classification_review?: ClassificationReview;
   /** At least one context domain was deleted in this project's history. */
   readonly missing_dependency?: true;
 }
@@ -119,10 +132,17 @@ function isVariable(value: unknown): value is BackendVariableNumbering {
       && positive(site.position) && typeof site.insertion === 'string' && /^[A-Z]*$/.test(site.insertion) && aa(site.observed));
 }
 
+function isClassificationReview(value: unknown, type: unknown): value is ClassificationReview {
+  return record(value) && (type === 'VH' || type === 'VHH') && value.current === type
+    && value.alternate === (type === 'VH' ? 'VHH' : 'VH')
+    && (type === 'VH' ? value.rule === 'constant_junction' : value.rule === 'contextual' || value.rule === 'topology');
+}
+
 function isAnnotation(value: unknown): value is DomainAnnotation {
   return record(value) && positive(value.domain_id) && numberableDomain(value.domain_type)
     && (value.eu === undefined || (isEu(value.eu) && (value.eu.coordinate_system !== 'Kabat' || value.domain_type === 'CL')))
     && (value.unavailable === undefined || strings(value.unavailable))
+    && (value.classification_review === undefined || isClassificationReview(value.classification_review, value.domain_type))
     && (value.missing_dependency === undefined || value.missing_dependency === true)
     && (value.variable_numbering === undefined || (Array.isArray(value.variable_numbering)
       && value.variable_numbering.every(isVariable) && unique(value.variable_numbering.map(map => map.scheme))));
@@ -209,6 +229,24 @@ export function aseqDomains(molecule: AbmlMolecule): ReadonlyMap<number, AseqDom
     domains.set(id, { domain_id: id, domain_type: first.domain.type, aseq, sites: parts });
   }
   return domains;
+}
+
+/** Copies with matching sequences and review evidence can be resolved together. */
+export function classificationReviewGroups(molecule: AbmlMolecule, records: readonly DomainAnnotation[] = []): ClassificationReviewGroup[] {
+  const pending = records.filter(record => record.classification_review);
+  if (!pending.length) return [];
+  const domains = aseqDomains(molecule);
+  const groups = new Map<string, ClassificationReview & { domainIds: number[] }>();
+  for (const { domain_id, classification_review: review, variable_numbering: numbering } of pending) {
+    const domain = domains.get(domain_id);
+    if (!review || !domain || domain.sites.length !== 1 || domain.domain_type !== review.current) continue;
+    if (numbering?.length && !numbering.some(map => map.aseq_sha256 === sha256Ascii(domain.aseq))) continue;
+    const key = `${review.current}:${review.rule}:${domain.aseq}`;
+    const group = groups.get(key);
+    if (group) group.domainIds.push(domain_id);
+    else groups.set(key, { ...review, domainIds: [domain_id] });
+  }
+  return [...groups.values()];
 }
 
 function validParts(parts: readonly DomainSite[], sequenceLength: number): boolean {

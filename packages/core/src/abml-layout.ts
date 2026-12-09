@@ -141,6 +141,22 @@ function lanePositions(count: number, links: readonly Map<number, number>[]): nu
   return positions;
 }
 
+function fabFusionDelay(domains: readonly AbmlDomain[], key: string, partners: ReadonlyMap<string, string[]>,
+  chains: readonly { readonly domains: readonly AbmlDomain[] }[]): number {
+  const [variable, constant] = domains;
+  if (!variable || !constant) return 0;
+  const peers = partners.get(key);
+  if (peers?.length !== 1) return 0;
+  const partner = peers[0]!;
+  const fusion = /^c(\d+)d2$/.exec(partner);
+  if (!fusion || partners.get(partner)?.length !== 1) return 0;
+  const [prefix, linker, other, otherConstant] = chains[Number(fusion[1])]?.domains ?? [];
+  if (!prefix || !linker || !other || !otherConstant || linker.type !== 'L' || !['VH', 'VHH'].includes(prefix.type)) return 0;
+  const variables = [variable.type, other.type].sort().join(':');
+  const constants = [constant.type, otherConstant.type].sort().join(':');
+  return variables === 'VH:VL' && constants === 'CH1:CL' ? 2 : 0;
+}
+
 function genericRows(chains: readonly { readonly domains: readonly AbmlDomain[]; readonly i: number }[],
   interactions: Iterable<DiagramEdge>): RowPlacement[][] {
   const partners = new Map<string, string[]>();
@@ -160,12 +176,17 @@ function genericRows(chains: readonly { readonly domains: readonly AbmlDomain[];
     }
   }
   const placements = chains.map((): RowPlacement[] => []);
-  let active = chains.filter(({ domains }) => domains.length).map(chain => ({ ...chain, positions: placements[chain.i]! }));
+  let active = chains.filter(({ domains }) => domains.length).map(chain => ({
+    ...chain,
+    positions: placements[chain.i]!,
+    delay: fabFusionDelay(chain.domains, keyOf(chain.i, 0), partners, chains),
+  }));
   for (let row = 0; active.length; row++) {
     // An ordinary domain already due on this row can anchor a paired linker run.
-    const ready = new Set(active.flatMap(({ i, domains, positions }) =>
-      domains[positions.length]?.type === 'L' ? [] : [keyOf(i, positions.length)]));
-    for (const { i, domains, positions } of active) {
+    const ready = new Set(active.flatMap(({ i, domains, positions, delay }) =>
+      row < delay || domains[positions.length]?.type === 'L' ? [] : [keyOf(i, positions.length)]));
+    for (const { i, domains, positions, delay } of active) {
+      if (row < delay) continue;
       const start = positions.length;
       const end = linkerEnd(domains, start);
       if (end > start && partners.get(keyOf(i, end))?.some(partner => ready.has(partner))) {

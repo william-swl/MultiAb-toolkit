@@ -209,8 +209,8 @@ test('builds chain reports from the current row and writes one PDF per row, incl
 
   const progress = vi.fn();
   const archive = await batchSequencePdfZip([
-    { id: 'Renamed', index: 0, source, original: 'VHH(1)\nASEQ(1)=ACDE;', svg: formatSvg, status: 'warning', messages: [] },
-    { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Invalid AbML'] },
+    { id: 'Renamed', index: 0, source, original: 'VHH(1)\nASEQ(1)=ACDE;', svg: formatSvg, status: 'warning', messages: [], warnings: [], statusReasons: [], classificationReviews: [] },
+    { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Invalid AbML'], warnings: ['Invalid AbML'], statusReasons: ['Invalid AbML'], classificationReviews: [] },
   ], progress);
   const bytes = await archive.arrayBuffer();
   const view = new DataView(bytes);

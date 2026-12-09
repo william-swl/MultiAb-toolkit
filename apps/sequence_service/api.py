@@ -209,12 +209,25 @@ class VariableAnnotation(BaseModel):
     unnumbered: int
 
 
+class ClassificationReview(BaseModel):
+    current: Literal['VH', 'VHH']
+    alternate: Literal['VH', 'VHH']
+    rule: Literal['contextual', 'topology', 'constant_junction']
+
+
+class RecognitionWarning(BaseModel):
+    code: str
+    message: str
+    domain_ids: Union[list[int], None] = None
+
+
 class DomainAnnotation(BaseModel):
     domain_id: int
     domain_type: DomainType
     eu: Union[EuAnnotation, None] = None
     variable_numbering: Union[list[VariableAnnotation], None] = None
     unavailable: Union[list[str], None] = None
+    classification_review: Union[ClassificationReview, None] = None
 
 
 class DomainAnnotationResponse(BaseModel):
@@ -228,6 +241,7 @@ class MoleculeAnnotation(BaseModel):
     abml: str
     chains: list[dict]
     domain_annotations: list[DomainAnnotation]
+    warnings: list[RecognitionWarning]
 
 
 class ChainAnnotationResponse(BaseModel):

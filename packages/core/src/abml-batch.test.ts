@@ -67,12 +67,17 @@ describe('batch import and reports', () => {
     expect(result[2]?.svg).toContain('<svg');
   });
 
+  // docs/stage-5-status.md#batch-状态与导出
   it('keeps informational diagnostics without promoting them to warnings', () => {
     const result = rows('ID,AbML\nInfo,CH5[CLASS:IgG]\nWarning,CH5[MOD:test]\nError,CH5(1:2)');
     expect(result.map(({ status }) => status)).toEqual(['pass', 'warning', 'error']);
     expect(result[0]?.messages).toEqual([expect.stringMatching(/^extension: CH5/), expect.stringMatching(/^extension: CLASS/)]);
     expect(result[0]?.svg).toContain('<svg');
     expect(result[1]?.messages).toContain('unknown-mod-term: Unknown MOD value: TEST');
+    expect(result[0]?.warnings).toEqual([]);
+    expect(result[1]?.warnings).toEqual(['Unknown MOD value: TEST']);
+    expect(result[2]?.warnings).toHaveLength(1);
+    expect(batchResultsCsv(result)).toContain('extension: CLASS');
     expect(result[2]?.summary).toBeUndefined();
   });
 

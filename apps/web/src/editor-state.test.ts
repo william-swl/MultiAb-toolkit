@@ -105,6 +105,22 @@ test('numbering-only refresh edits are undoable without losing other evidence or
   expect(recordNumberingResult(updated, { chain: 1, index: 0, input }, { ...annotation })).toBe(updated);
 });
 
+// docs/antibody-engineering-qa.md#vhvhh-分类与复核
+test('numbering refresh retains an unresolved VH/VHH review for the same ASEQ', async () => {
+  const text = 'VHH(1)\nASEQ(1)=AC;';
+  const molecule = assess(text).molecule;
+  const input = domainAnnotationRequest(molecule, 0, 0)!;
+  const target = { chain: 0, index: 0, input };
+  const review: DomainAnnotation = { domain_id: 1, domain_type: 'VHH',
+    classification_review: { current: 'VHH', alternate: 'VH', rule: 'topology' } };
+  const history: History = { past: [], future: [], present: { text, validText: text, pins: {}, domainAnnotations: [review] } };
+  const annotation: DomainAnnotation = { domain_id: 1, domain_type: 'VHH',
+    variable_numbering: [{ ...staleDomain.variable_numbering![0]!, aseq_sha256: await aseqSha256('AC') }] };
+  const expected = { ...review, variable_numbering: annotation.variable_numbering };
+  expect(recordNumberingResult(history, target, annotation).present.domainAnnotations).toEqual([expected]);
+  expect(attachAutomaticNumbering(history, [{ target, annotation }]).present.domainAnnotations).toEqual([expected]);
+});
+
 test('matches the current domain and submitted context before merging a refresh', () => {
   const input = domainAnnotationRequest(assess(abml).molecule, 1, 0)!;
   const annotation = { domain_id: 8, domain_type: 'CH2', unavailable: ['No match'] };

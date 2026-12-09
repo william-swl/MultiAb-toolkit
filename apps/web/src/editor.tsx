@@ -5,10 +5,10 @@ import {
   ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_PRESETS, hasAbmlPreset, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, visibleAbmlComments, MOD_TERM_LABELS,
   autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isDomainModifierAllowed, isIsolatedAbmlSplit, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, jumpToHistory, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
@@ -20,6 +20,7 @@ import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
 import { SequenceImport } from './sequence-import';
+import { VhhReview } from './vhh-review';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import type { HistoryAction, LanguagePreference } from './sequence-import-language';
 import { annotateDomain, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
@@ -245,6 +246,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const hasPins = Object.keys(pins).length > 0;
   const current = useMemo(() => assess(text), [text]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
+  const vhhReviews = useMemo(() => hasErrors ? [] : classificationReviewGroups(current.molecule, history.present.domainAnnotations),
+    [current, hasErrors, history.present.domainAnnotations]);
   const nonIgg = useMemo(() => hasErrors ? [] : findNonIggConstantDomains(current.molecule), [current, hasErrors]);
   const displayModel = useMemo(() => assess(validText).molecule, [validText]);
   const bindings = useMemo(() => domainAnnotations?.length ? bindDomainAnnotationsSync(displayModel, domainAnnotations) : undefined,
@@ -495,6 +498,14 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (warnings.length) notify(warnings.join(' '), 'warning');
     else notify(project.provenance?.source === 'library' ? t('libraryLoaded', { title: label }) : `Loaded ${label}.`,
       'success', replaced ? history.present : undefined);
+  }
+
+  function resolveVhh(group: ClassificationReviewGroup, action: 'keep' | 'switch'): void {
+    if (!canEdit || !history.present.domainAnnotations) return;
+    const { molecule, domainAnnotations } = resolveClassificationReview(
+      current.molecule, history.present.domainAnnotations, group, action);
+    commitText(action === 'keep' ? text : serializeAbml(molecule), true, false, undefined, domainAnnotations, undefined,
+      action === 'keep' ? 'historyVhhKeep' : 'historyVhhSwitch');
   }
 
   function clearNonIggTags(): void {
@@ -1325,6 +1336,14 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
             <span>{t('nonIggBody')}</span>
           </div>
           <button type="button" className="non-igg-clear-btn" onClick={clearNonIggTags}>{t('nonIggClear')}</button>
+        </div>}
+        {vhhReviews.length > 0 && <div className="non-igg-banner vhh-banner" role="region" aria-label={t('vhhReviewTitle')} lang={language}>
+          <div className="non-igg-banner-copy">
+            <strong><Icon name="warning"/>{t('vhhReviewTitle')}</strong>
+            <span>{t('vhhReviewBody')}</span>
+            <div className="vhh-banner-list">{vhhReviews.map(group => <VhhReview key={group.domainIds[0]} group={group}
+              language={language} disabled={!canEdit} onResolve={action => resolveVhh(group, action)}/>)}</div>
+          </div>
         </div>}
         <div className="viewport" ref={viewportRef} tabIndex={0} aria-label="Diagram canvas. Arrow keys move between domains." data-dropping={dropping || undefined}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}

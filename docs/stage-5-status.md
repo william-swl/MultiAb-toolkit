@@ -30,6 +30,12 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 
 在 **Batch** 上传列名为 `ID,Chain,Sequence` 的表格，输入 **Sequence service URL**，点击 **Annotate and render**。浏览器按 ID 合并链，保留分子首次出现的顺序和分子内链顺序。每次服务请求最多 128 条链，同一分子的链随同一请求发送。请求全部成功后显示每分子一行，可打开编辑器，并用原有 CSV、PDF、SVG ZIP 和 PNG ZIP 导出。待复核项随诊断导出。识别到 AbML 列时使用原有的 AbML 列映射。序列表只有点击注释后才发送到选定服务。
 
+### Batch 状态与导出
+
+Batch 表显示序号、分子名称、构型和状态。AbML 解析、校验或渲染失败显示 Error。未解决的结构域、竞争配对、二硫键、编号问题或工程冲突显示 Warning。正常配对、化学计量说明、已识别的铰链／接头及观测突变记录随诊断保存。Warning 和 Error 默认显示前两条原因，其余可展开。Pass 只显示状态及适用的操作标记。
+
+序列服务用 `warnings[]` 返回 `code`、`message` 和可选的 `domain_ids`。`pending` 保留完整识别说明。旧服务缺少 `warnings` 时，Batch 只从 `pending` 中筛出可识别的复核项。Results CSV 和 Batch Summary PDF 继续包含完整 `messages`，包括原始导入说明与当前构型诊断。解决 VH/VHH 复核后，Batch 重新计算状态，仍保留其他有效的 Warning 和原始诊断。对应测试检查纯信息、编号记录损坏、结构错误、折叠与导出。[核心状态测试](../packages/core/src/abml-batch.test.ts) · [Worker 测试](../apps/web/src/batch-worker.test.ts) · [浏览器验收](../scripts/verify-batch-browser.mjs)
+
 受体–Fc 链在高置信、相邻的 CH2/CH3 前出现与 IgG1 或 IgG4 参考相符的铰链后缀时，将前段标为 `X` 并单列暂定 `H`。高置信 κ VL–CL 的单残基包络冲突可由已核对的 FR4 和 CL 首端解决，原始坐标保留在 `junction_adjustment`。仍无法归属的残基在 `X` 中保留。
 
 ## EU 编号与替换注释
@@ -64,7 +70,7 @@ python3 -m unittest apps.sequence_service.test_eu_numbering apps.sequence_servic
 
 在 POSIX 环境安装 `requirements.txt` 中固定的 ANARCI，并让工作进程能通过 `PATH` 找到 HMMER 3.4 的 `hmmscan`。`MULTIAB_HMMSCAN` 只为结构域识别指定程序路径。服务对最终 VH、VL 和 VHH ASEQ 尝试生成 Kabat 和 IMGT，并保留插入码、工具版本和未编号的残基数。
 
-由 IMGT 特征启发式从 VH 升级的 VHH 同时返回域级 `classification`，记录候选类型、`strict` / `contextual` 规则、实际位点和 `tentative` 分类置信度。原始 HMM 域命中置信度在 `profile_confidence` 中保留；`contextual` 候选的域 `confidence` 降为 `tentative`。`pending` 明示分类不能证明骆驼科来源或自主抗原结合，编辑器与批量导入沿用既有复核提示显示。此项不改变域边界、实际序列或编号。
+VH/VHH 分类结合 HMM、IMGT 和融合拓扑。仅需复核的域在 `domain_annotations[]` 中附 `classification_review`，包含 `current`、`alternate` 和 `rule`。Batch 与 Editor 用同一条记录控制确认／切换操作。原始 HMM 置信度、可用位点与分类依据见链的域级证据。[分类规则与回归](antibody-engineering-qa.md#vhvhh-分类与复核)
 
 全链响应在 `molecules[].domain_annotations` 返回各域的证据。每份 EU、Kabat 或 IMGT 映射都带有该域的 ASEQ 摘要。残基以一基 `domain_position` 记录。全链 EU 映射可附原始输入的 `chain_position`。依赖其他域的 EU 映射同时记录对应域 ID 和摘要。编号失败在该域的 `unavailable` 中说明，其他域仍可返回证据。
 

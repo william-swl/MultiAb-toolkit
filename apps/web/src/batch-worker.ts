@@ -1,17 +1,27 @@
-import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow } from '@multiab/core';
-import type { BatchInput, BatchMapping, BatchResult, BatchTable } from '@multiab/core';
+import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, classificationReviewGroups, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow, resolveClassificationReview, serializeAbml, updateAbmlDomains, validatedStructureAnnotations } from '@multiab/core';
+import type { AbmlMolecule, BatchInput, BatchMapping, BatchResult, BatchTable, ClassificationReviewGroup } from '@multiab/core';
 import { pinLayout, sequenceProvenance, svgMetadata } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
 import { annotateBatchFasta, annotateBatchSequences, readBatchFasta } from './batch-sequences';
 import type { BatchFastaMolecule, BatchUploadMode } from './batch-sequences';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
+import type { RecognitionWarning, SequenceNumberingIssue } from './sequence-request';
 
 export interface BatchDisplayRow extends BatchResult, EditorProject {
   importedId?: string;
   annotationEndpoint?: string;
   autoPaired?: true;
-  sequenceNotes?: { pending: readonly string[]; information: string; numbering: readonly string[] };
+  statusReasons: readonly string[];
+  classificationReviews: readonly ClassificationReviewGroup[];
+  sequenceNotes?: {
+    pending: readonly string[];
+    information: string;
+    warnings: readonly RecognitionWarning[];
+    numbering: readonly SequenceNumberingIssue[];
+    language: SequenceImportLanguage;
+    reviewIds: readonly number[];
+  };
 }
 
 export type BatchRequest =
@@ -20,6 +30,7 @@ export type BatchRequest =
   | { kind: 'annotate'; table: BatchTable; columns: readonly number[]; endpoint: string; language: SequenceImportLanguage }
   | { kind: 'fasta'; files: File[]; mode: BatchUploadMode; autoPair: boolean; endpoint: string; language: SequenceImportLanguage }
   | { kind: 'rename'; index: number; name: string }
+  | { kind: 'reclassifyVhh'; index: number; domainId: number; action: 'keep' | 'switch' }
   | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
   | { kind: 'export'; format: 'csv' };
 export type BatchReply =
@@ -46,11 +57,20 @@ async function renderRows<T>(inputs: readonly T[], render: (input: T, index: num
   reply({ kind: 'rows', rows: results });
 }
 
+function sequenceWarningsApply(source: string, original: string, reviewIds: readonly number[], molecule?: AbmlMolecule): boolean {
+  if (source === original) return true;
+  if (!reviewIds.length || !molecule) return false;
+  const normalize = (model: AbmlMolecule) => serializeAbml(updateAbmlDomains(model, domain =>
+    domain.id !== undefined && reviewIds.includes(domain.id) && (domain.type === 'VH' || domain.type === 'VHH')
+      ? { ...domain, type: 'VH' } : domain));
+  return normalize(molecule) === normalize(parseAbml(original).molecule);
+}
+
 async function renderProjectRow(input: BatchInput, project: EditorProject,
   pins?: EditorSnapshot['pins'], sequenceNotes?: BatchDisplayRow['sequenceNotes']): Promise<BatchDisplayRow> {
   const { annotations, domainAnnotations, provenance, moleculeName } = project;
   const hasPins = !!pins && Object.keys(pins).length > 0;
-  const molecule = hasPins || domainAnnotations?.length ? parseAbml(input.source).molecule : undefined;
+  const molecule = hasPins || domainAnnotations?.length || sequenceNotes?.reviewIds.length ? parseAbml(input.source).molecule : undefined;
   const bound = molecule && domainAnnotations?.length ? await bindDomainAnnotations(molecule, domainAnnotations).catch(() => {
     console.warn('Could not bind numbering evidence for this batch row.');
     return undefined;
@@ -61,18 +81,25 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     metadata: svgMetadata(input.source, project),
   }, bound);
-  const notes = sequenceNotes ? [...sequenceNotes.pending, sequenceNotes.information].filter(Boolean) : [];
-  const messages = [...row.messages, ...notes.map(note => `Sequence import: ${note}`), ...(sequenceNotes?.numbering ?? [])];
-  const hasWarnings = Boolean(sequenceNotes?.pending.length || sequenceNotes?.numbering.length);
-  return { ...row, messages, status: row.status === 'pass' && hasWarnings ? 'warning' : row.status,
+  const reviews = molecule && row.svg ? classificationReviewGroups(molecule, domainAnnotations) : [];
+  const numbering = sequenceNotes ? domainNumberingMessages(sequenceNotes.language, sequenceNotes.numbering) : [];
+  const diagnostics = sequenceNotes ? [...sequenceNotes.pending, sequenceNotes.information,
+    ...sequenceNotes.warnings.map(warning => warning.message)].filter(Boolean) : [];
+  const messages = [...row.messages, ...[...new Set(diagnostics)].map(note => `Sequence import: ${note}`), ...numbering];
+  const importedWarnings = sequenceNotes && sequenceWarningsApply(input.source, input.original, sequenceNotes.reviewIds, molecule)
+    ? [...sequenceNotes.warnings.filter(warning => warning.code !== 'vhh_classification').map(warning => warning.message), ...numbering] : [];
+  const statusReasons = [...new Set([...row.warnings, ...importedWarnings])];
+  return { ...row, messages, statusReasons, classificationReviews: reviews,
+    status: row.status === 'pass' && (statusReasons.length || reviews.length) ? 'warning' : row.status,
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}),
     ...(pins ? { pins } : {}), ...(moleculeName ? { moleculeName } : {}) };
 }
 
 function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage) {
-  const { id, abml, pending, specificity_note, annotations, domainAnnotations, domainNumberingIssues, autoPaired } = molecule;
-  const notes = { pending, information: specificity_note, numbering: domainNumberingMessages(language, domainNumberingIssues) };
+  const { id, abml, pending, specificity_note, annotations, domainAnnotations, domainNumberingIssues, autoPaired, warnings } = molecule;
+  const notes = { pending, information: specificity_note, warnings: warnings ?? [], numbering: domainNumberingIssues ?? [],
+    language, reviewIds: domainAnnotations?.filter(record => record.classification_review).map(record => record.domain_id) ?? [] };
   return renderProjectRow({ id, index, source: abml, original: abml },
     { annotations, domainAnnotations, provenance: sequenceProvenance('batch-sequences', abml, { annotations, domainAnnotations }) }, undefined, notes)
     .then(row => ({ ...row, annotationEndpoint: endpoint, ...(autoPaired ? { autoPaired } : {}) }));
@@ -93,9 +120,10 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       reply({ kind: 'table', table, mapping: inferBatchMapping(table) });
     } else if (data.kind === 'render') {
       const provenance = { source: 'batch-abml' } as const;
-      await renderRows(batchInputs(data.table, data.mapping), (row) => ({
-        ...renderBatchRow(row, { metadata: svgMetadata(row.source, { provenance }) }), provenance,
-      }));
+      await renderRows(batchInputs(data.table, data.mapping), (row) => {
+        const rendered = renderBatchRow(row, { metadata: svgMetadata(row.source, { provenance }) });
+        return { ...rendered, statusReasons: rendered.warnings, classificationReviews: [], provenance };
+      });
     } else if (data.kind === 'annotate') {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
         (done, total) => reply({ kind: 'annotating', done, total }));
@@ -111,16 +139,28 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       }
       rendered = data.mode === 'append' ? [...rendered, ...rows] : rows;
       reply({ kind: 'fastaRows', mode: data.mode, rows });
-    } else if (data.kind === 'edit' || data.kind === 'rename') {
+    } else if (data.kind === 'edit' || data.kind === 'rename' || data.kind === 'reclassifyVhh') {
       const index = data.kind === 'edit' ? data.row.index : data.index;
       const previous = rendered[index];
       if (!previous) throw new Error('The batch row no longer exists.');
-      const project = data.kind === 'edit' ? data : { ...previous, moleculeName: data.name };
-      const input = data.kind === 'edit' ? data.row : { ...previous, id: data.name };
-      const keepNotes = previous.source === input.source && JSON.stringify(previous.annotations) === JSON.stringify(project.annotations)
-        && JSON.stringify(previous.domainAnnotations) === JSON.stringify(project.domainAnnotations);
+      let project: EditorProject = previous;
+      let input: BatchInput = previous;
+      if (data.kind === 'edit') {
+        project = data;
+        input = data.row;
+      } else if (data.kind === 'rename') {
+        project = { ...previous, moleculeName: data.name };
+        input = { ...previous, id: data.name };
+      } else {
+        const group = previous.classificationReviews.find(review => review.domainIds[0] === data.domainId);
+        if (!group || !previous.domainAnnotations) throw new Error('The VH/VHH review no longer exists.');
+        const before = parseAbml(previous.source).molecule;
+        const { molecule, domainAnnotations } = resolveClassificationReview(before, previous.domainAnnotations, group, data.action);
+        project = { ...previous, domainAnnotations, annotations: validatedStructureAnnotations(molecule, previous.annotations) };
+        if (data.action === 'switch') input = { ...previous, source: serializeAbml(molecule) };
+      }
       const row = {
-        ...await renderProjectRow(input, project, project.pins, keepNotes ? previous.sequenceNotes : undefined),
+        ...await renderProjectRow(input, project, project.pins, previous.sequenceNotes),
         importedId: previous.importedId ?? previous.id,
         ...(previous.annotationEndpoint ? { annotationEndpoint: previous.annotationEndpoint } : {}),
         ...(previous.autoPaired ? { autoPaired: previous.autoPaired } : {}),

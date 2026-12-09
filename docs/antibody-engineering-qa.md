@@ -70,11 +70,22 @@ Editor 的 Library 按常规构型、1+1 双抗、1+2 多抗、2+2 四价和常�
 
 导入时，具备相应 CH1 和 CH3 证据的 IgG1 可区分 REM 与 `G1m17,nG1m1`。例如在有其余参考证据时，CH1 K214 加 CH3 E356K/M358 保持 `G1m17,nG1m1`，只报告 E356K。缺少 CH1 EU 214 证据时，CH3 使用两个同种异型共有的参考背景，并在 `pending` 说明歧义。核心层校验供给序列时，按这两种已绑定的 CH3 参考版本核对 EU 356；撤销现有预设时会恢复该版本的参考残基，撤销编辑器记录的修改则恢复编辑前的实际残基。IgG3 Fab 在局部证据支持时可输出 CH1 Cys131–CL Cys214。IgG2 Fab 与 IgG2、IgG3 及混合亚型的 Fc 铰链键会按证据提示复核。IgG2 的提示注明可能存在不同二硫键异构体。杂合 Fc 两侧若保留同一已支持铰链参考的 EU Cys226 与 Cys229，仍可给出预测键，不等于实测成键。
 
-导入时，VHH 的严格判定仍要求 IMGT 42、49、50、52 四个位点中至少三个符合特征，52 位接受 S。严格证据与紧邻的 CH1 或 CL 冲突且没有已解析的 VL 配对时，序列服务保留 VH 标注并在 `pending` 提示复核。已配对的 VH–VL 沿用原有分类。
+### VH/VHH 分类与复核
 
-独立单域或由已识别的 3–40 aa 接头相连的串联单域，可使用较宽的 IMGT 证据。四个 FR2 位点都须有明确的无插入码残基记录，并满足 Vincke 型的 42 位 F/Y 与 50 位 R/C，或 GLEW-like 型的 118 位 R（无插入码）。这条规则仅适用于无已解析 VL 配对的高置信域，Fc 融合和带未解析片段的链仍沿用 HMM 及严格位点证据。
+当另一物理链具有高置信度互补 Fab 模块时，优先保留邻接的 VH–CH1 与 VL–CL 锚点，再解析链内 scFv。单臂构型的通用布局与对称 Fc 布局均沿 Fab 配对对齐，融合前缀保留在相应链上。对称 2H+2L 需比较 Fab 前缀的全部域类型和序列，再按等价拷贝显示配对。以 `VHH–L–VL–CL + VH–CH1–H–CH2–CH3` 为例，VL 与 VH 共享标签 `a`，融合域标 `b`。CH1 和 CL 保留互配引用，IgG1 残基级 Fab 键落在重链铰链 EU Cys220 与成熟轻链 Cys214。[识别测试](../apps/sequence_service/test_recognize.py) · [真实序列 API 回归](../apps/sequence_service/test_api.py)
 
-这些 IMGT 规则给出 **VHH 分类候选**，不能证明骆驼科来源或无需轻链的自主抗原结合。服务在升级域的 `classification` 中记录 `strict` / `contextual` 规则、实际位点、ANARCI 来源和 `tentative` 分类置信度，并在导入复核列表显示说明。原始域命中的高置信度单列为 `profile_confidence`；较宽规则产生的域显示为 `confidence: tentative`，严格规则仍保留原域命中置信度。真实 HMMER / ANARCI 回归包括常规 trastuzumab VH、仅引入 W118R 的同源序列和严格位点阳性的 envafolimab，并逐链核对输出序列完整保留。人源 VH 衍生单域与 VHH 不宜仅凭一个特征位点混同。[VHH 与其他单域的区别，Evers 等](https://pmc.ncbi.nlm.nih.gov/articles/PMC12591594/)
+以下规则适用于高置信、完整且没有已解析 VL 伙伴的 VH。现有 VH–VL 配对保留。存在未配对 VL 时，保留 DVD-Ig 或 Fv 的可能性。包含未知间隔或过长接头的链缺少单域融合拓扑证据。
+
+| 规则 | 条件及结果 |
+| --- | --- |
+| 确定 VHH | VHH profile 或严格 IMGT 证据。严格证据在 42 F/Y、49 E/Q、50 R/C、52 G/F/L/S 中至少命中三处。 |
+| `contextual` | 独立单域或已识别单域融合中，四个 FR2 位点均有无插入码的明确残基，且同时命中 42 和 50，或无插入码的 118 位为 R。标为 VHH 并待复核。 |
+| `topology` | 较弱或无 hallmark 时，已识别的 3–40 aa 接头连接单域与 Fab／Fc 等模块，或变量域位于已识别 Fc 的铰链之前。标为 VHH 并待复核。 |
+| `constant_junction` | 有严格或较宽 IMGT 证据，且相邻 CH1 或 CL 与可变域之间最多隔三个残基。保留 VH 并待复核。 |
+
+域级 `classification` 保存规则、可用位点和证据来源。严格规则保留检测置信度，`contextual` 与 `topology` 的分类标为暂定。分类表达序列及拓扑推断。来源归属与自主抗原结合仍需独立证据。[VHH 与其他单域的区别，Evers 等](https://pmc.ncbi.nlm.nih.gov/articles/PMC12591594/)
+
+Batch 和 Editor 仅为需要复核的域显示控件。同序列、同当前类型且同规则的拷贝可一起确认或切换。切换保留 ASEQ、特异性标签及 Kabat／IMGT 映射，清除不再适用的配对与二硫键，并更新构型。确认和切换可在 Editor 历史中撤销与重做。对同一 ASEQ 刷新编号时，待复核标记仍保留。回归覆盖严格、宽松与零 hallmark 的融合域、常规 trastuzumab VH、Fc 末端融合、DVD-Ig、Fab 邻接冲突、编号保留和状态刷新。[服务回归](../apps/sequence_service/test_recognize.py) · [核心编辑测试](../packages/core/src/abml-edit.test.ts) · [编号刷新测试](../apps/web/src/editor-state.test.ts) · [Batch／Editor 浏览器验收](../scripts/verify-batch-browser.mjs)
 
 串联 scFv 导入按不重叠的相邻模块记录暂定配对。有竞争配对或反向短接头时会提示复核。单链 Fab 保留的 IgG1 上铰链可参与候选键定位。两条重链各有唯一 Fab 臂、且两条常规轻链序列完全相同时，导入为每个轻链副本保留独立记录，并标注其显示配对可互换。识别到的末端融合域不妨碍共同轻链判定，但未知内部片段不会被当作常规间隔。
 

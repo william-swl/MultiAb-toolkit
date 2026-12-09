@@ -3,12 +3,15 @@ import type { BatchReply, BatchRequest } from './batch-worker';
 
 afterEach(() => vi.unstubAllGlobals());
 
+// docs/stage-5-status.md#batch-状态与导出
 test('preserves informational notes and row status through sequence import, edits and CSV export', async () => {
   const worker = new EventTarget();
   const replies: BatchReply[] = [];
   vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
   const molecules = ['clean', 'review', 'damaged', 'invalid'].map(id => ({
-    id, abml: id === 'invalid' ? 'BROKEN' : 'VHH.a(1)', pending: id === 'review' ? ['Check pairing'] : [],
+    id, abml: id === 'invalid' ? 'BROKEN' : 'VHH.a(1)', pending: ['Stoichiometry is not inferred; each input record represents one chain.',
+      'Tentative Fab pairing: heavy / light.', 'heavy: CH3 EU substitutions relative to reference: T366W.',
+      ...(id === 'review' ? ['Check pairing'] : [])],
     specificity_note: 'Specificity unconfirmed.',
     ...(id === 'damaged' ? { domain_annotations: [
       { domain_id: 1, domain_type: 'VHH' }, { domain_id: 7, domain_type: 'CL', eu: {} },
@@ -45,7 +48,66 @@ test('preserves informational notes and row status through sequence import, edit
   await send({ kind: 'edit', row: editedInput, pins: {} });
   const edited = replies.find(r => r.kind === 'edited')?.row;
   expect(edited?.status).toBe('pass');
-  expect(edited?.sequenceNotes).toBeUndefined();
+  expect(edited?.messages).toContain('Sequence import: Check pairing');
+  expect(edited?.statusReasons).toEqual([]);
+});
+
+// docs/antibody-engineering-qa.md#vhvhh-分类与复核
+test('resolves two groups independently and rerenders Batch without discarding imported audit diagnostics', async () => {
+  vi.resetModules();
+  const worker = new EventTarget();
+  const replies: BatchReply[] = [];
+  vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
+  const source = 'VHH.b(1)|VHH.b(2)|VH.c(3)-CH1(4)\nASEQ(1)=ACDE;\nASEQ(2)=ACDE;\nASEQ(3)=FGHI;';
+  const map = {
+    scheme: 'IMGT', aseq_sha256: 'f50b9a1db8767fb7cdc8b89cf1a78c9fac1e0e2d5bb5367aeec14709396d5c5e',
+    source: 'ANARCI', source_version: 'test', unnumbered: 3,
+    residues: [{ domain_position: 1, position: 1, insertion: '', observed: 'A' }],
+  };
+  const evidence = [1, 2].map(domain_id => ({
+    domain_id, domain_type: 'VHH', classification_review: { current: 'VHH', alternate: 'VH', rule: 'topology' },
+    variable_numbering: [map],
+  }));
+  const junction = { domain_id: 3, domain_type: 'VH', classification_review: { current: 'VH', alternate: 'VHH', rule: 'constant_junction' } };
+  const pending = ['Initial stoichiometry note', 'Initial topology message', 'Initial junction message'];
+  vi.stubGlobal('fetch', async () => Response.json({ molecules: [{
+    id: 'Review', abml: source, pending, specificity_note: 'Specificity unconfirmed.',
+    domain_annotations: [...evidence, junction],
+    warnings: [
+      { code: 'vhh_classification', message: pending[1], domain_ids: [1, 2] },
+      { code: 'vhh_classification', message: pending[2], domain_ids: [3] },
+    ],
+  }] }));
+  await import('./batch-worker');
+  async function send(data: BatchRequest) {
+    replies.length = 0;
+    worker.dispatchEvent(new MessageEvent('message', { data }));
+    await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
+  }
+  await send({ kind: 'annotate', table: { headers: ['ID', 'Chain', 'Sequence'], rows: [['Review', 'A', 'ACDE']] },
+    columns: [0, 1, 2], endpoint: 'http://localhost:8274/v1/annotate', language: 'en' });
+  const initial = replies.find(reply => reply.kind === 'rows')!.rows[0]!;
+  expect(initial.status).toBe('warning');
+  expect(initial.classificationReviews.map(group => group.domainIds)).toEqual([[1, 2], [3]]);
+  await send({ kind: 'reclassifyVhh', index: 0, domainId: 1, action: 'switch' });
+  const switched = replies.find(reply => reply.kind === 'edited')!.row;
+  expect(switched.status).toBe('warning');
+  expect(switched.classificationReviews.map(group => group.domainIds)).toEqual([[3]]);
+  expect(switched.source).toMatch(/^VH\.b\(1\)\|VH\.b\(2\)/);
+  expect(switched.source.split('\n').slice(1)).toEqual(source.split('\n').slice(1));
+  expect(switched.domainAnnotations?.slice(0, 2)).toEqual([1, 2].map(domain_id => ({
+    domain_id, domain_type: 'VH', variable_numbering: [map],
+  })));
+  expect(switched.svg).not.toBe(initial.svg);
+  await send({ kind: 'reclassifyVhh', index: 0, domainId: 3, action: 'keep' });
+  const kept = replies.find(reply => reply.kind === 'edited')!.row;
+  expect(kept).toMatchObject({ status: 'pass', source: switched.source, classificationReviews: [], statusReasons: [] });
+  await send({ kind: 'export', format: 'csv' });
+  const csv = replies.find(reply => reply.kind === 'exported')!.content;
+  expect(csv).toContain('"Review","pass"');
+  for (const note of pending) expect(csv).toContain(note);
+  await send({ kind: 'edit', row: initial, pins: {}, domainAnnotations: initial.domainAnnotations });
+  expect(replies.find(reply => reply.kind === 'edited')?.row).toMatchObject({ status: 'warning' });
 });
 
 // docs/feature-map.md#批量预览及导出

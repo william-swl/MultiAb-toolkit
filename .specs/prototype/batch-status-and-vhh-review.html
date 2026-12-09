@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiAb · Batch Status &amp; Uncertain VH/VHH Review Prototype</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<style>
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  .proto-shell { min-height: 100dvh; display: flex; flex-direction: column; }
+  .proto-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+    padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .proto-bar strong { margin-inline-end: auto; font-size: 13px; }
+  .proto-bar select, .proto-bar button { height: 28px; font-size: 12px; }
+  .proto-stage {
+    flex: 1; padding: clamp(12px, 2.5vw, 24px); max-width: 1120px; width: 100%; margin-inline: auto;
+    display: grid; gap: 20px; align-content: start;
+  }
+  .proto-stage[data-narrow='true'] { max-width: 680px; }
+  .proto-card {
+    border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface);
+    box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .proto-card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-elevated);
+  }
+  .proto-card-head h2 { margin: 0; font-size: 14px; font-weight: 700; }
+  .proto-card-body { padding: 14px 16px; display: grid; gap: 12px; }
+
+  /* New 4-column Batch table (removes Diagnostics column, expands Status cell) */
+  .proto-batch-table table { min-width: 560px; }
+  .proto-batch-table thead th:first-child { width: 54px; }
+  .proto-batch-table thead th:nth-child(2) { width: 22%; }
+  .proto-batch-table thead th:nth-child(3) { width: 230px; }
+  .proto-batch-table thead th:nth-child(4) { width: auto; }
+
+  .status-cell-stack { display: grid; gap: 6px; align-content: start; }
+  .status-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .status-badges .edited-tag, .status-badges .paired-tag { margin-top: 0; }
+  .status-reasons {
+    display: grid; gap: 3px; margin: 0; padding: 0; list-style: none;
+    font-size: 12px; line-height: 1.4; color: var(--muted);
+  }
+  .batch-error .status-reasons { color: var(--error); }
+  .status-reason-more summary {
+    cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--warning);
+    list-style: none; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .status-reason-more summary::-webkit-details-marker { display: none; }
+  .status-reason-more ul {
+    margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 3px;
+    font-size: 12px; color: var(--muted);
+  }
+
+  /* Inline uncertain VH/VHH review control (shown ONLY when uncertain) */
+  .vhh-review-inline {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    padding: 6px 8px; border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--warning) 44%, var(--line));
+    background: var(--warning-soft);
+    font-size: 12px; color: var(--ink);
+  }
+  .vhh-review-inline-label { font-weight: 600; font-size: 11.5px; }
+  .vhh-review-actions { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+  .vhh-review-btn {
+    height: 24px; padding: 0 8px; font-size: 11.5px; border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--warning) 48%, var(--line));
+    background: var(--surface-elevated); color: var(--ink); font-weight: 550;
+  }
+  .vhh-review-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .vhh-review-btn[data-primary='true'] {
+    border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent);
+  }
+
+  /* Editor conditional VH/VHH review banner (reuses .non-igg-banner geometry & tokens) */
+  .mock-editor-frame {
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--canvas);
+    display: flex; flex-direction: column; min-height: 240px;
+  }
+  .vhh-banner-list { display: grid; gap: 6px; margin-top: 4px; }
+  .vhh-banner-item {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--warning) 24%, var(--line));
+  }
+  .vhh-banner-item:first-child { padding-top: 0; border-top: 0; }
+  .mock-canvas {
+    flex: 1; display: grid; place-content: center; min-height: 150px; padding: 18px;
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px); background-size: 16px 16px;
+    color: var(--muted); font-size: 12.5px; text-align: center;
+  }
+  .thumb-svg {
+    display: block; width: 100%; height: 74px; border-radius: 4px;
+    background: #fcfcfb; border: 1px solid var(--line);
+  }
+  .app[data-theme='dark'] .thumb-svg { background: #e8ecf1; }
+</style>
+
+<body>
+<div class="app batch-app proto-shell" id="app" data-theme="light">
+  <header class="proto-bar">
+    <strong data-i18n="title">MultiAb Prototype · Batch Status &amp; Uncertain VH/VHH Review</strong>
+    <label>
+      <span data-i18n="langLabel">Language</span>
+      <select id="lang">
+        <option value="en">English</option>
+        <option value="zh">简体中文</option>
+      </select>
+    </label>
+    <label>
+      <span data-i18n="themeLabel">Theme</span>
+      <select id="theme">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+    <button type="button" id="narrowToggle" aria-pressed="false" data-i18n="narrowBtn">Narrow (680px)</button>
+    <button type="button" id="resetBtn" data-i18n="resetBtn">Reset demo</button>
+  </header>
+
+  <main class="proto-stage" id="stage">
+    <!-- 1. Batch Table Prototype -->
+    <section class="proto-card">
+      <div class="proto-card-head">
+        <h2 data-i18n="batchCardTitle">1. Batch Results Table (No Diagnostics column · Inline Warning reasons &amp; conditional VH/VHH controls)</h2>
+        <span class="hint" data-i18n="batchCardNote">Controls appear ONLY when a VH/VHH domain is uncertain.</span>
+      </div>
+      <div class="proto-card-body">
+        <div class="batch-table proto-batch-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="colRow">Row</th>
+                <th scope="col" data-i18n="colName">Molecule name</th>
+                <th scope="col" data-i18n="colStructure">Structure</th>
+                <th scope="col" data-i18n="colStatus">Status</th>
+              </tr>
+            </thead>
+            <tbody id="batchBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Editor Conditional Banner Prototype -->
+    <section class="proto-card">
+      <div class="proto-card-head">
+        <h2 data-i18n="editorCardTitle">2. Editor Conditional VH/VHH Review Banner</h2>
+        <div class="segmented small" role="group">
+          <button type="button" id="editorUncertainBtn" aria-pressed="true" data-i18n="stateUncertain">Uncertain VH/VHH</button>
+          <button type="button" id="editorCertainBtn" aria-pressed="false" data-i18n="stateCertain">Certain (no UI)</button>
+        </div>
+      </div>
+      <div class="proto-card-body">
+        <div class="mock-editor-frame">
+          <div id="editorBannerHost"></div>
+          <div class="mock-canvas" id="editorCanvas"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const copy = {
+  en: {
+    title: 'MultiAb Prototype · Batch Status & Uncertain VH/VHH Review',
+    langLabel: 'Language', themeLabel: 'Theme', narrowBtn: 'Narrow (680px)', resetBtn: 'Reset demo',
+    batchCardTitle: '1. Batch Results Table (No Diagnostics column · Inline Warning reasons & conditional VH/VHH controls)',
+    batchCardNote: 'Adjustment controls appear ONLY when VH/VHH classification is uncertain.',
+    colRow: 'Row', colName: 'Molecule name', colStructure: 'Structure', colStatus: 'Status',
+    pass: 'Passed', warning: 'Warning', error: 'Error', paired: 'Auto-paired', edited: 'Edited',
+    rename: 'Rename', edit: 'Edit',
+    keepVhh: 'Keep VHH', switchToVh: 'Switch to VH', keepVh: 'Keep VH', switchToVhh: 'Switch to VHH',
+    moreWarnings: n => `+${n} more`,
+    editorCardTitle: '2. Editor Conditional VH/VHH Review Banner',
+    stateUncertain: 'Uncertain VH/VHH', stateCertain: 'Certain (no UI)',
+    bannerTitle: 'Uncertain VH/VHH classification',
+    bannerBody: 'Review domains inferred from fusion topology or weak hallmark signals. Confirmed domains hide this notice.',
+    canvasCertain: 'Diagram canvas — No uncertain VH/VHH domains; zero extra UI shown.',
+    canvasUncertain: (type) => `Diagram canvas — Showing Fab-paired IgG with N-terminal ${type}.b on both light chains (VL.a ∥ VH.a, CL ∥ CH1).`,
+    row2Reason: 'VHH.b (×2) inferred from fusion topology without VHH hallmarks',
+    row2Control: 'VHH.b (×2)',
+    row3Reasons: ['Chain 1: unassigned residues 1–19 (X)', 'Remaining chain pairing could not be inferred', 'Chain 2: CH3 EU reference ambiguous (P01857 / P01861)'],
+    row4Reason: 'Syntax error: unexpected token at position 4',
+    row5Reason: 'VH.a adjacent to CH1 has VHH hallmark residues',
+    row5Control: 'VH.a',
+  },
+  zh: {
+    title: 'MultiAb 原型 · Batch 状态精简与不确定 VH/VHH 调整',
+    langLabel: '语言', themeLabel: '主题', narrowBtn: '窄屏 (680px)', resetBtn: '重置演示',
+    batchCardTitle: '1. Batch 结果表（取消 Diagnostics 列 · Status 内联简明原因与条件式 VH/VHH 调整）',
+    batchCardNote: '仅当 VH/VHH 分类不确定时才显示调整控件；确定时不显示。',
+    colRow: '序号', colName: '分子名称', colStructure: '构型', colStatus: '状态',
+    pass: '通过', warning: '警告', error: '错误', paired: '自动配对', edited: '已编辑',
+    rename: '重命名', edit: '编辑',
+    keepVhh: '确认为 VHH', switchToVh: '改为 VH', keepVh: '确认为 VH', switchToVhh: '改为 VHH',
+    moreWarnings: n => `展开其余 ${n} 项`,
+    editorCardTitle: '2. Editor 条件式 VH/VHH 复核横幅',
+    stateUncertain: '存在不确定 VH/VHH', stateCertain: '确定构型（不显示 UI）',
+    bannerTitle: 'VH/VHH 分类待确认',
+    bannerBody: '以下结构域仅由拓扑上下文或弱特征位点推断。确认或调整后此提示自动消失。',
+    canvasCertain: '构型画布 — 所有域分类确定，不显示任何多余提示或控件。',
+    canvasUncertain: (type) => `构型画布 — 轻链 N 端挂接 ${type}.b 的对称双抗（VL.a ∥ VH.a，CL ∥ CH1）。`,
+    row2Reason: 'VHH.b (×2) 由融合拓扑推断，缺少典型 VHH 序列特征',
+    row2Control: 'VHH.b (×2)',
+    row3Reasons: ['链 1：存在未识别残基 1–19（X）', '其余链配对未能唯一推断', '链 2：CH3 的 EU 参考存在歧义（P01857 / P01861）'],
+    row4Reason: '语法错误：第 4 位存在无法识别的符号',
+    row5Reason: '紧邻 CH1 的 VH.a 含有 VHH 特征位点',
+    row5Control: 'VH.a',
+  }
+};
+
+let lang = 'en';
+let editorMode = 'uncertain';
+let editorResolvedType = null;
+let demoRows = [];
+
+function initialRows() {
+  return [
+    { index: 1, name: 'Trastuzumab_IgG1', status: 'pass', paired: true, edited: false, reasons: [], vhhReview: null },
+    { index: 2, name: 'IgG_LC_Nterm_VHH', status: 'warning', paired: true, edited: false, reasonsKey: 'row2Reason',
+      vhhReview: { current: 'VHH', alternate: 'VH', labelKey: 'row2Control' } },
+    { index: 3, name: 'Asymmetric_Candidate', status: 'warning', paired: false, edited: false, reasonsKey: 'row3Reasons', vhhReview: null },
+    { index: 4, name: 'VH_CH1_Hallmark_Ambiguous', status: 'warning', paired: false, edited: false, reasonsKey: 'row5Reason',
+      vhhReview: { current: 'VH', alternate: 'VHH', labelKey: 'row5Control' } },
+    { index: 5, name: 'Malformed_AbML', status: 'error', paired: false, edited: false, reasonsKey: 'row4Reason', vhhReview: null },
+  ];
+}
+
+function miniDiagram(type) {
+  const topLabel = type === 'VH' ? 'VH.b' : 'VHH.b';
+  const color = type === 'VH' ? '#eb6834' : '#d9531e';
+  return `<svg class="thumb-svg" viewBox="0 0 220 74" aria-hidden="true">
+    <rect x="14" y="6" width="32" height="14" rx="5" fill="${color}"/>
+    <text x="30" y="16" font-size="7" fill="#fff" text-anchor="middle" font-weight="700">${topLabel}</text>
+    <path d="M30 20 Q26 24 30 28" stroke="#1e293b" fill="none" stroke-width="1.4"/>
+    <rect x="14" y="28" width="32" height="14" rx="5" fill="#7ab8ff"/><text x="30" y="38" font-size="7" fill="#0f172a" text-anchor="middle" font-weight="700">VL.a</text>
+    <rect x="14" y="46" width="32" height="14" rx="5" fill="#e2e8f0" stroke="#475569"/><text x="30" y="56" font-size="7" fill="#0f172a" text-anchor="middle">CL</text>
+    <rect x="54" y="28" width="32" height="14" rx="5" fill="#2a78d6"/><text x="70" y="38" font-size="7" fill="#fff" text-anchor="middle" font-weight="700">VH.a</text>
+    <rect x="54" y="46" width="32" height="14" rx="5" fill="#e2e8f0" stroke="#475569"/><text x="70" y="56" font-size="7" fill="#0f172a" text-anchor="middle">CH1</text>
+    <line x1="46" y1="53" x2="54" y2="53" stroke="#b45309" stroke-width="1.8"/>
+    <rect x="134" y="28" width="32" height="14" rx="5" fill="#2a78d6"/><text x="150" y="38" font-size="7" fill="#fff" text-anchor="middle" font-weight="700">VH.a</text>
+    <rect x="134" y="46" width="32" height="14" rx="5" fill="#e2e8f0" stroke="#475569"/><text x="150" y="56" font-size="7" fill="#0f172a" text-anchor="middle">CH1</text>
+    <rect x="174" y="6" width="32" height="14" rx="5" fill="${color}"/>
+    <text x="190" y="16" font-size="7" fill="#fff" text-anchor="middle" font-weight="700">${topLabel}</text>
+    <path d="M190 20 Q194 24 190 28" stroke="#1e293b" fill="none" stroke-width="1.4"/>
+    <rect x="174" y="28" width="32" height="14" rx="5" fill="#7ab8ff"/><text x="190" y="38" font-size="7" fill="#0f172a" text-anchor="middle" font-weight="700">VL.a</text>
+    <rect x="174" y="46" width="32" height="14" rx="5" fill="#e2e8f0" stroke="#475569"/><text x="190" y="56" font-size="7" fill="#0f172a" text-anchor="middle">CL</text>
+    <line x1="166" y1="53" x2="174" y2="53" stroke="#b45309" stroke-width="1.8"/>
+    <line x1="86" y1="58" x2="134" y2="58" stroke="#b45309" stroke-width="2"/>
+  </svg>`;
+}
+
+function render() {
+  const t = copy[lang];
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (typeof t[key] === 'string') el.textContent = t[key];
+  });
+
+  const body = document.getElementById('batchBody');
+  body.innerHTML = demoRows.map((row, idx) => {
+    const reasons = row.reasonsKey
+      ? (Array.isArray(t[row.reasonsKey]) ? t[row.reasonsKey] : [t[row.reasonsKey]])
+      : [];
+    const visibleReasons = reasons.slice(0, 2);
+    const hiddenReasons = reasons.slice(2);
+    const review = row.vhhReview;
+    const thumb = row.status === 'error'
+      ? `<span class="hint">—</span>`
+      : miniDiagram(row.resolvedType || (review ? review.current : 'VHH'));
+    return `<tr>
+      <td class="numeric">${row.index}</td>
+      <th scope="row">
+        <div class="row wrap">
+          <button type="button" class="link">${row.name}</button>
+          <button type="button" class="batch-edit">${t.rename}</button>
+          <button type="button" class="batch-edit">${t.edit}</button>
+        </div>
+      </th>
+      <td class="batch-thumb">${thumb}</td>
+      <td class="batch-${row.status}">
+        <div class="status-cell-stack">
+          <div class="status-badges">
+            <span class="status-pill">${t[row.status]}</span>
+            ${row.paired ? `<span class="paired-tag">${t.paired}</span>` : ''}
+            ${row.edited ? `<span class="edited-tag">${t.edited}</span>` : ''}
+          </div>
+          ${visibleReasons.length ? `<ul class="status-reasons">${visibleReasons.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}
+          ${hiddenReasons.length ? `<details class="status-reason-more"><summary>${t.moreWarnings(hiddenReasons.length)}</summary><ul>${hiddenReasons.map(r => `<li>${r}</li>`).join('')}</ul></details>` : ''}
+          ${review ? `<div class="vhh-review-inline">
+            <span class="vhh-review-inline-label">${t[review.labelKey]}</span>
+            <span class="vhh-review-actions">
+              <button type="button" class="vhh-review-btn" data-primary="true" data-action="keep" data-row="${idx}">${review.current === 'VHH' ? t.keepVhh : t.keepVh}</button>
+              <button type="button" class="vhh-review-btn" data-action="switch" data-row="${idx}">${review.alternate === 'VH' ? t.switchToVh : t.switchToVhh}</button>
+            </span>
+          </div>` : ''}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  body.querySelectorAll('[data-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const row = demoRows[Number(btn.dataset.row)];
+      const action = btn.dataset.action;
+      if (action === 'switch') {
+        row.resolvedType = row.vhhReview.alternate;
+        row.edited = true;
+      }
+      row.vhhReview = null;
+      row.reasonsKey = null;
+      row.status = 'pass';
+      render();
+    });
+  });
+
+  const bannerHost = document.getElementById('editorBannerHost');
+  const canvas = document.getElementById('editorCanvas');
+  document.getElementById('editorUncertainBtn').setAttribute('aria-pressed', String(editorMode === 'uncertain'));
+  document.getElementById('editorCertainBtn').setAttribute('aria-pressed', String(editorMode === 'certain'));
+
+  if (editorMode === 'uncertain' && !editorResolvedType) {
+    bannerHost.innerHTML = `<div class="non-igg-banner" role="region" aria-label="${t.bannerTitle}">
+      <div class="non-igg-banner-copy">
+        <strong>${t.bannerTitle}</strong>
+        <span>${t.bannerBody}</span>
+        <div class="vhh-banner-list">
+          <div class="vhh-banner-item">
+            <span><strong>${t.row2Control}</strong> · ${t.row2Reason}</span>
+            <span class="vhh-review-actions">
+              <button type="button" class="vhh-review-btn" data-primary="true" id="edKeep">${t.keepVhh}</button>
+              <button type="button" class="vhh-review-btn" id="edSwitch">${t.switchToVh}</button>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    canvas.textContent = t.canvasUncertain('VHH');
+    document.getElementById('edKeep').onclick = () => { editorResolvedType = 'VHH'; render(); };
+    document.getElementById('edSwitch').onclick = () => { editorResolvedType = 'VH'; render(); };
+  } else {
+    bannerHost.innerHTML = '';
+    canvas.textContent = editorMode === 'certain' ? t.canvasCertain : t.canvasUncertain(editorResolvedType);
+  }
+}
+
+document.getElementById('lang').onchange = e => { lang = e.target.value; render(); };
+document.getElementById('theme').onchange = e => {
+  const val = e.target.value;
+  document.getElementById('app').dataset.theme = val;
+  document.documentElement.dataset.theme = val;
+};
+document.getElementById('narrowToggle').onclick = e => {
+  const stage = document.getElementById('stage');
+  const next = stage.dataset.narrow !== 'true';
+  stage.dataset.narrow = String(next);
+  e.currentTarget.setAttribute('aria-pressed', String(next));
+};
+document.getElementById('editorUncertainBtn').onclick = () => { editorMode = 'uncertain'; editorResolvedType = null; render(); };
+document.getElementById('editorCertainBtn').onclick = () => { editorMode = 'certain'; render(); };
+document.getElementById('resetBtn').onclick = () => { demoRows = initialRows(); editorMode = 'uncertain'; editorResolvedType = null; render(); };
+
+demoRows = initialRows();
+render();
+</script>
+</body>
+</html>

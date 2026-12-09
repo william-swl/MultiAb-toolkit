@@ -238,7 +238,7 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual({shape['$ref'].split('/')[-1] for shape in response['anyOf']},
                          {'ChainAnnotationResponse', 'DomainAnnotationResponse'})
         evidence = schema['components']['schemas']['DomainAnnotation']['properties']
-        self.assertEqual(set(evidence), {'domain_id', 'domain_type', 'eu', 'variable_numbering', 'unavailable'})
+        self.assertEqual(set(evidence), {'domain_id', 'domain_type', 'eu', 'variable_numbering', 'unavailable', 'classification_review'})
 
     def test_refresh_validates_schema_and_canonicalizes_ascii_aseq(self) -> None:
         target = {'domain_id': 123, 'domain_type': 'VH', 'aseq': ' aC\tbX\nzj\vu\fo\r'}
@@ -565,6 +565,15 @@ class DefaultLibraryTests(EvidenceAssertions):
                     sequences = final_sequences(molecule['abml'])
                     self.assertEqual(''.join(sequences[d['id']] for d in chain['domains']), sequence)
                     reviews = [note for note in molecule['pending'] if 'VHH classification candidate' in note]
+                    evidence = next(r for r in molecule['domain_annotations'] if r['domain_id'] == domain['id'])
+                    warnings = [w for w in molecule['warnings'] if w['code'] == 'vhh_classification']
+                    if rule == 'contextual':
+                        self.assertEqual(evidence['classification_review'],
+                                         {'current': 'VHH', 'alternate': 'VH', 'rule': rule})
+                        self.assertEqual([w['domain_ids'] for w in warnings], [[domain['id']]])
+                    else:
+                        self.assertNotIn('classification_review', evidence)
+                        self.assertEqual(warnings, [])
                     if rule is None:
                         self.assertNotIn('classification', domain)
                         self.assertEqual(reviews, [])
@@ -673,6 +682,42 @@ class DefaultLibraryTests(EvidenceAssertions):
         pair, = molecule['fab_pair_candidates']
         self.assertEqual((pair['heavy'], pair['light']), ('HC', 'LC'))
         self.assertNotIn('VHH', molecule['abml'])
+        self.assertEqual(molecule['warnings'], [])
+        self.assertTrue(any('Tentative Fab pairing' in note for note in molecule['pending']))
+
+    # docs/antibody-engineering-qa.md#vhvhh-分类与复核
+    def test_light_chain_fusion_has_fab_disulfide_and_numbered_review(self) -> None:
+        heavy = public_sequence('patent-truth', 'trastuzumab', 'HC')
+        light = public_sequence('patent-truth', 'trastuzumab', 'LC')
+        # The same conventional VH is unpaired in the added linked module.
+        fusion = heavy.split('ASTKGPS')[0]
+        for copies in (1, 2):
+            with self.subTest(copies=copies):
+                fasta = ''.join(f'>HC{i}\n{heavy}\n>LC{i}\n{fusion}{"GGGGS" * 3}{light}\n' for i in range(copies))
+                with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
+                    status, body = asyncio.run(_http_post({'format': 'fasta', 'text': fasta}))
+                self.assertEqual(status, 200)
+                molecule, = body['molecules']
+                self.assertEqual(len(molecule['fab_pair_candidates']), copies)
+                types = {d['id']: d['type'] for chain in molecule['chains'] for d in chain['domains']}
+                bonds = molecule['structure_annotations']['disulfides']
+                self.assertEqual(sum({types[bond[side]['domainId']] for side in ('left', 'right')} == {'H', 'CL'}
+                                     for bond in bonds), copies)
+                self.assertEqual(len(re.findall(r'CH1\(\d+:\d+\)', molecule['abml'])), copies)
+                self.assertEqual({w['code'] for w in molecule['warnings']}, {'vhh_classification'})
+                for bond in bonds:
+                    if types[bond['right']['domainId']] == 'CL':
+                        self.assertEqual(bond['right']['chainPosition'], len(fusion) + 15 + len(light))
+                self.assertEqual(molecule['abml'].count('VHH.b'), copies)
+                self.assertEqual(molecule['abml'].count('VL.a'), copies)
+                self.assertEqual(molecule['abml'].count('VH.a'), copies)
+                reviews = [r for r in molecule['domain_annotations'] if 'classification_review' in r]
+                self.assertEqual(len(reviews), copies)
+                for record in reviews:
+                    self.assertEqual(record['classification_review']['rule'], 'topology')
+                    self.assertEqual([m['scheme'] for m in record['variable_numbering']], ['Kabat', 'IMGT'])
+                    for evidence in record['variable_numbering']:
+                        self.assert_bound_sites(evidence, fusion)
 
     def test_public_common_light_and_clinical_igg1_allotype(self) -> None:
         scanner = self.scanner()

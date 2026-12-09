@@ -1183,17 +1183,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .paired-tag { background: var(--ok-soft); color: var(--ok); }
 
 .batch-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-elevated); }
-.batch-table table { width: 100%; min-width: 640px; table-layout: fixed; border-collapse: collapse; }
+.batch-table table { width: 100%; min-width: 560px; table-layout: fixed; border-collapse: collapse; }
 .batch-table th, .batch-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .batch-table thead th {
   height: 38px; padding-block: 0;
   color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   background: var(--field);
 }
-.batch-table thead th:first-child { width: 64px; }
-.batch-table thead th:nth-child(2) { width: 20%; }
-.batch-table thead th:nth-child(3) { width: 210px; }
-.batch-table thead th:nth-child(4) { width: 118px; }
+.batch-table thead th:first-child { width: 54px; }
+.batch-table thead th:nth-child(2) { width: 22%; }
+.batch-table thead th:nth-child(3) { width: clamp(150px, 20vw, 230px); }
 .batch-table tbody tr:last-child > * { border-bottom: 0; }
 .batch-table tbody tr { transition: background-color .12s; }
 .batch-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 50%, var(--hover)); }
@@ -1217,7 +1216,53 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .batch-pass .status-pill { color: var(--ok); background: var(--ok-soft); }
 .batch-warning .status-pill { color: var(--warning); background: var(--warning-soft); }
 .batch-error .status-pill { color: var(--error); background: var(--error-soft); }
-.diagnostic-text { color: var(--muted); font-size: 12px; }
+.status-cell-stack { display: grid; gap: 6px; align-content: start; }
+.status-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.status-badges .edited-tag, .status-badges .paired-tag { margin: 0; }
+.status-reasons, .status-reason-more ul {
+  display: grid; gap: 3px; margin: 0; padding: 0; list-style: none;
+  font-size: 12px; line-height: 1.4; color: var(--muted);
+}
+.batch-error .status-reasons { color: var(--error); }
+.status-reason-more summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--warning); }
+.status-reason-more ul { margin-top: 4px; }
+.vhh-review-inline {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 6px 8px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--warning) 44%, var(--line));
+  background: var(--warning-soft); color: var(--ink);
+  font-size: 12px;
+}
+.vhh-review-label { min-width: 0; overflow-wrap: anywhere; }
+.vhh-review-actions { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.vhh-review-actions .vhh-review-btn {
+  min-height: 24px; height: auto; padding: 3px 8px; font-size: 12px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--warning) 48%, var(--line));
+  background: var(--surface-elevated); color: var(--ink); font-weight: 550;
+}
+.vhh-review-actions .vhh-review-btn[data-primary='true'] {
+  border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent);
+}
+.vhh-review-actions .vhh-review-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.vhh-banner { max-height: min(200px, 30vh); overflow: auto; }
+.vhh-banner-list { display: grid; gap: 6px; margin-top: 4px; }
+.vhh-banner-item {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--warning) 24%, var(--line));
+}
+.vhh-banner-item:first-child { padding-top: 0; border-top: 0; }
+.vhh-banner-item .vhh-review-label strong { display: inline; }
+
+@media (max-width: 560px) {
+  .batch-results .filters { flex-wrap: wrap; }
+  .batch-table table { min-width: 0; }
+  .batch-table th, .batch-table td { padding: 7px 5px; }
+  .batch-table thead th:first-child { width: 23px; }
+  .batch-table thead th:nth-child(2) { width: 25%; }
+  .batch-table thead th:nth-child(3) { width: 21%; }
+  .batch-thumb button, .batch-thumb img { max-width: 100%; }
+  .batch-thumb img { height: auto; }
+}
 .batch-pages { justify-content: flex-end; margin-top: 12px; color: var(--muted); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* Narrower screens */

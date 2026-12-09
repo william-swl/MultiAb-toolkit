@@ -35,17 +35,13 @@
         "def _scan(self, chains, deadline):": 2,
         "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 4,
         "def complete_ch2_starts(sequence, hits, raw_hits):": 3,
-        "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 6,
-        "def fab_arms(chains):": 1,
         "def fc_chain_names(pair):": 1,
         "def gap_parts(sequence, left, right):": 3,
         "def hinge_prefix_match(sequence):": 1,
         "def junction_bounds(hits, short_fab_linker):": 2,
-        "def link(left, right):": 2,
         "def normalize_chain(molecule, name, text):": 3,
         "def read_chains(text, form, molecule_id='Molecule 1'):": 3,
         "def scan(self, chains):": 1,
-        "def select_hits(hits, length):": 2,
         "def select_split_parts(raw_hits, selected, length):": 3,
         "def specificity_labels(variable_sequences, variable_pairs, partners):": 3
       },
@@ -92,8 +88,6 @@
       "apps/sequence_service/recognize.py": {
         "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 1,
         "def complete_ch2_starts(sequence, hits, raw_hits):": 1,
-        "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 1,
-        "def fab_arms(chains):": 1,
         "def fc_chain_names(pair):": 1,
         "def gap_parts(sequence, left, right):": 1,
         "def high_confidence(self):": 1,
@@ -102,7 +96,6 @@
         "def normalize_chain(molecule, name, text):": 1,
         "def read_chains(text, form, molecule_id='Molecule 1'):": 1,
         "def scan(self, chains):": 1,
-        "def select_hits(hits, length):": 1,
         "def select_split_parts(raw_hits, selected, length):": 1,
         "def specificity_labels(variable_sequences, variable_pairs, partners):": 1
       },
@@ -160,7 +153,6 @@
       },
       "apps/sequence_service/recognize.py": {
         "def annotate(chains, scan_results, eu_references=None, *, trace=None):": 1,
-        "def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):": 1,
         "def gap_parts(sequence, left, right):": 1,
         "def read_chains(text, form, molecule_id='Molecule 1'):": 1
       }

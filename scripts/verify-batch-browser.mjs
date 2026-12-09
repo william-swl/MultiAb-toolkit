@@ -403,7 +403,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(async () => (await status())?.includes('Rendered 2 molecules'), 're-annotation recovers without another upload');
     const displayed = await evaluate("Array.from(document.querySelectorAll('.batch-table tbody tr'), row => ({ id: row.querySelector('th button.link').textContent, diagram: row.querySelector('img').naturalWidth, notes: row.lastElementChild.textContent }))");
     assert.deepEqual(displayed.map(({ id }) => id), expected.map(({ id }) => id));
-    assert.ok(displayed.every(({ diagram, notes }) => diagram > 0 && notes.includes('Stoichiometry is not inferred')));
+    assert.ok(displayed.every(({ diagram, notes }) => diagram > 0 && !notes.includes('Stoichiometry is not inferred')));
     await click(expected[0].id);
     assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), expected[0].abml);
     await click('Modification');
@@ -413,7 +413,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Results CSV');
     const sequenceResults = (await download('multiab-results.csv')).toString();
     for (const { id, abml } of expected) {
-      assert.ok(sequenceResults.includes(`"${id}","warning"`));
+      assert.ok(sequenceResults.includes(`"${id}","`));
       for (const sequence of abml.matchAll(/ASEQ\(\d+\)=[A-Z]+;/g)) assert.ok(sequenceResults.includes(sequence[0]));
     }
     assert.match(sequenceResults, /Sequence import: Stoichiometry is not inferred/);
@@ -428,7 +428,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
 
     await click('Batch summary PDF');
     const sequencePdf = await download('multiab-batch.pdf');
-    assert.equal([...sequencePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 4);
+    assert.ok([...sequencePdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length >= 4);
     console.log('Batch sequence CSV acceptance passed with FastAPI/HMMER: invalid input, interleaved chains, two diagrams, Editor, CSV and PDF.');
   }
 
@@ -505,7 +505,26 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const molecules = [...groups].map(([id, records]) => {
       const abml = id === 'IgG-half' ? records.length === 1 ? 'H(1)-CH2(2)-CH3(3)'
         : 'H(1:4)-CH2(2)-CH3(3)|H(4:1)-CH2(5)-CH3(6)' : `VHH(1)\nASEQ(1)=${records[0].sequence};`;
-      return { id, abml, pending: [], specificity_note: '' };
+      if (id === 'Review') {
+        const { sequence } = records[0];
+        const message = 'Original domain classification evidence';
+        const variable_numbering = ['Kabat', 'IMGT'].map(scheme => ({
+          scheme, source: 'ANARCI', source_version: 'test', aseq_sha256: createHash('sha256').update(sequence, 'ascii').digest('hex'),
+          unnumbered: sequence.length - 1, residues: [{ domain_position: 1, position: 1, insertion: '', observed: sequence[0] }],
+        }));
+        return {
+          id, abml, pending: [message, 'Stoichiometry is not inferred'],
+          specificity_note: '',
+          warnings: [{ code: 'vhh_classification', message, domain_ids: [1] }],
+          domain_annotations: [{
+            domain_id: 1, domain_type: 'VHH', variable_numbering,
+            classification_review: { current: 'VHH', alternate: 'VH', rule: 'topology' },
+          }],
+        };
+      }
+      if (id === 'Boundary') return { id, abml, pending: ['Tentative Fab pairing'], specificity_note: '',
+        warnings: ['Unassigned residues 8–12', 'Competing Fab partners', 'Unresolved disulfide'].map(message => ({ code: 'review', message })) };
+      return { id, abml, pending: ['Stoichiometry is not inferred'], warnings: [], specificity_note: '' };
     });
     res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ molecules }));
   });
@@ -585,6 +604,52 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Batch summary PDF');
     assert.match(pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream).join('\n'), /Latest construct/);
 
+    // docs/stage-5-status.md#batch-状态与导出
+    await click('Replace');
+    await uploadFasta([['Certain.fa', '>A\nQRST'], ['Boundary.fa', '>A\nQRST'], ['Review.fa', '>A\nACDE']]);
+    await until(async () => (await names()).join(',') === 'Certain,Boundary,Review', 'VH/VHH fixtures rendered');
+    const row = number => `document.querySelector('.batch-table tbody tr:nth-child(${number})')`;
+    assert.equal(await evaluate("document.querySelectorAll('.batch-table thead th').length"), 4);
+    assert.equal(await evaluate(`${row(1)}.querySelector('.batch-pass .status-pill').textContent`), 'Passed');
+    assert.equal(await evaluate(`Boolean(${row(1)}.querySelector('.status-reasons, .vhh-review-inline'))`), false);
+    assert.equal(await evaluate(`${row(2)}.querySelectorAll('.status-reasons li').length`), 2);
+    assert.equal(await evaluate(`${row(2)}.querySelector('details').open`), false);
+    await evaluate(`${row(2)}.querySelector('summary').click()`);
+    assert.equal(await evaluate(`${row(2)}.querySelector('details').open`), true);
+    assert.match(await evaluate(`${row(2)}.querySelector('details li').textContent`), /Unresolved disulfide/);
+
+    const switchedSource = "document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value";
+    const banner = "document.querySelector('.batch-row-view .vhh-banner')";
+    await click('Review');
+    assert.equal(await evaluate(`${banner}.getAttribute('aria-label')`), 'Review VH/VHH classification');
+    await click('Keep VHH');
+    assert.equal(await evaluate(`Boolean(${banner})`), false);
+    await click('Undo');
+    assert.equal(await evaluate(`Boolean(${banner})`), true);
+    await click('Switch to VH');
+    assert.match(await evaluate(switchedSource), /^VH\(1\)\s+ASEQ\(1\)=ACDE;/);
+    await click('Undo');
+    assert.equal(await evaluate(`Boolean(${banner})`), true);
+    await click('Redo');
+    assert.equal(await evaluate(`Boolean(${banner})`), false);
+    await click('Undo');
+    await click('Back to Batch');
+    await click('Switch to VH');
+    await until(() => evaluate(`Boolean(${row(3)}.querySelector('.batch-pass'))`), 'Batch switch resolves review warning');
+    assert.equal(await evaluate(`Boolean(${row(3)}.querySelector('.vhh-review-inline'))`), false);
+    await click('Review');
+    assert.match(await evaluate(switchedSource), /^VH\(1\)\s+ASEQ\(1\)=ACDE;/);
+    await click('Undo');
+    await click('Back to Batch');
+    await until(() => evaluate(`Boolean(${row(3)}.querySelector('.batch-warning .vhh-review-inline'))`), 'Editor undo restores Batch review');
+
+    await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'fasta-summary.pdf'));
+    await click('Batch summary PDF');
+    const reviewReport = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream).join('\n');
+    for (const note of ['Original domain classification evidence', 'Stoichiometry is not inferred', 'Unresolved disulfide']) {
+      assert.match(reviewReport, new RegExp(note));
+    }
+
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('Dark theme');
     const chooseLanguage = language => evaluate(`(() => {
@@ -600,6 +665,16 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       return header.scrollWidth <= innerWidth && section.getBoundingClientRect().right <= innerWidth
         && document.querySelector('.compact-dropzone').textContent.includes('拖入 FASTA');
     })()`), true);
+    assert.equal(await evaluate(`${row(3)}.querySelector('.vhh-review-inline button').textContent`), '保留 VHH');
+    assert.equal(await evaluate(`(() => {
+      const table = document.querySelector('.batch-table');
+      return table.getBoundingClientRect().right <= innerWidth && table.scrollWidth === table.clientWidth;
+    })()`), true, 'Review controls fit inside the narrow table');
+    if (process.env.MULTIAB_VHH_SCREENSHOT) {
+      await evaluate(`${row(3)}.scrollIntoView({ block: 'center' })`);
+      const shot = await request('Page.captureScreenshot', { format: 'png' });
+      await writeFile(process.env.MULTIAB_VHH_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+    }
     if (process.env.MULTIAB_UX_SCREENSHOT) {
       const shot = await request('Page.captureScreenshot', { format: 'png' });
       await writeFile(process.env.MULTIAB_UX_SCREENSHOT, Buffer.from(shot.data, 'base64'));

@@ -13,8 +13,15 @@ const ANNOTATION_ENDPOINT_KEY = 'multiab.annotation-endpoint.v1';
 
 export interface SequenceChain { name: string; sequence: string }
 export type SequenceNumberingIssue = DomainNumberingIssue | { readonly kind: 'unreadable-list' };
+export interface RecognitionWarning {
+  readonly code: string;
+  readonly message: string;
+  readonly domain_ids?: readonly number[];
+}
+
 export interface SequenceMolecule {
   id: string; abml: string; pending: string[]; specificity_note: string;
+  warnings?: readonly RecognitionWarning[];
   annotations?: StructureAnnotations;
   domainAnnotations?: readonly DomainAnnotation[];
   domainNumberingIssues?: readonly SequenceNumberingIssue[];
@@ -205,6 +212,29 @@ async function withDomainSlot<T>(signal: AbortSignal, job: () => Promise<T>): Pr
   }
 }
 
+function isRecognitionWarning(value: unknown): value is RecognitionWarning {
+  return !!value && typeof value === 'object' && 'code' in value && typeof value.code === 'string' && !!value.code
+    && 'message' in value && typeof value.message === 'string' && !!value.message
+    && (!('domain_ids' in value) || value.domain_ids == null || (Array.isArray(value.domain_ids)
+      && value.domain_ids.every(id => Number.isSafeInteger(id) && id > 0)));
+}
+
+function recognitionWarnings(value: unknown, pending: readonly string[]): RecognitionWarning[] {
+  if (value == null) {
+    // Older services shared one text list for reviews and routine notes.
+    return pending.filter(message => /\b(?:overlapping possible|unassigned residues|requires? review|check pairing|review pairing|review potential|reference ambiguous|tentative split|junction boundary)\b/i.test(message))
+      .filter(message => !message.includes('interchangeable') && (!message.includes('unassigned residues')
+        || !pending.includes(message.replace('unassigned residues', 'signal-peptide-like leader at residues')
+          .replace(/\.$/, '; original input retained.'))))
+      .map(message => ({ code: 'legacy_review', message }));
+  }
+  const warnings = Array.isArray(value) ? value.filter(isRecognitionWarning) : [];
+  if (!Array.isArray(value) || warnings.length !== value.length) {
+    warnings.push({ code: 'unreadable_warnings', message: 'The sequence service returned unreadable warnings.' });
+  }
+  return warnings;
+}
+
 async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
   const body = await postAnnotation({ text, format }, endpoint, signal);
   if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules)) {
@@ -219,7 +249,11 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
       ? [{ kind: 'unreadable-list' }] : numbering?.issues;
     const { id, abml, pending, specificity_note } = molecule;
     const structureIssue = !annotations && 'structure_annotations' in molecule && molecule.structure_annotations != null;
-    return { id, abml, pending: structureIssue ? [...pending, 'The sequence service returned unreadable structure annotations.'] : pending, specificity_note,
+    const warnings = recognitionWarnings('warnings' in molecule ? molecule.warnings : undefined, pending);
+    const structureMessage = 'The sequence service returned unreadable structure annotations.';
+    if (structureIssue) warnings.push({ code: 'unreadable_structure', message: structureMessage });
+    return { id, abml, pending: structureIssue ? [...pending, structureMessage] : pending, specificity_note,
+      ...(warnings.length ? { warnings } : {}),
       ...(annotations?.arms.length || annotations?.disulfides?.length ? { annotations } : {}),
       ...(numbering?.records.length ? { domainAnnotations: numbering.records } : {}),
       ...(numberingIssues?.length ? { domainNumberingIssues: numberingIssues } : {}) };

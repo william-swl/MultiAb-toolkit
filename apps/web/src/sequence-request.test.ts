@@ -5,7 +5,7 @@ import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTAT
   inspectSymmetricFcCandidate, loadAnnotationEndpoint, MAX_SEQUENCE_CHAINS, readFasta, rememberAnnotationEndpoint } from './sequence-request';
 
 const chains = [{ name: 'HC 1', sequence: 'acd\ne' }, { name: 'LC 1', sequence: 'FGHI' }];
-const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Review pairing'], specificity_note: 'Unconfirmed' };
+const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Tentative Fab pairing: HC / LC.'], specificity_note: 'Unconfirmed' };
 const signal = () => new AbortController().signal;
 
 afterEach(() => vi.unstubAllGlobals());
@@ -44,6 +44,23 @@ test.each(['file:///tmp/annotation', 'http://example.com/', 'https://user@exampl
 test.each([[[]], [[molecule, molecule]]])('rejects a response with zero or multiple molecules', async (molecules) => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules })));
   await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow('exactly one molecule');
+});
+
+test('prefers structured warning severity and conservatively filters legacy notes', async () => {
+  const pending = [...molecule.pending, 'Check pairing', 'Stoichiometry is not inferred'];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [
+    { ...molecule, pending },
+    { ...molecule, pending, warnings: [] },
+    { ...molecule, pending, warnings: [{ code: 'pairing', message: 'Competing Fab arms', domain_ids: [1, 2] }, null] },
+  ] })));
+  const [legacy, clean, structured] = await annotateSequenceCsv('ID,Chain,Sequence', DEFAULT_ANNOTATION_URL);
+  expect(legacy?.warnings).toEqual([{ code: 'legacy_review', message: 'Check pairing' }]);
+  expect(clean?.warnings).toBeUndefined();
+  expect(structured?.warnings).toEqual([
+    { code: 'pairing', message: 'Competing Fab arms', domain_ids: [1, 2] },
+    { code: 'unreadable_warnings', message: 'The sequence service returned unreadable warnings.' },
+  ]);
+  expect(structured?.pending).toEqual(pending);
 });
 
 test('includes client validation details from the service', async () => {

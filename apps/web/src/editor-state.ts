@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -216,6 +216,11 @@ function withNumbering(snapshot: EditorSnapshot, molecule: AbmlMolecule, domainA
     ...(locksSubclass ? { provenance: { source: snapshot.provenance?.source ?? 'unknown', backendAnnotation: 'fc-domain' } } : {}) };
 }
 
+function retainClassificationReview(molecule: AbmlMolecule, annotation: DomainAnnotation, previous?: DomainAnnotation): DomainAnnotation {
+  if (!previous?.classification_review || !classificationReviewGroups(molecule, [previous]).length) return annotation;
+  return { ...annotation, classification_review: previous.classification_review };
+}
+
 export function recordNumberingResult(history: History, target: NumberingTarget, annotation: DomainAnnotation): History {
   const snapshot = history.present;
   if (snapshot.text !== snapshot.validText || annotation.domain_id !== target.input.domain_id || annotation.domain_type !== target.input.domain_type) return history;
@@ -223,7 +228,8 @@ export function recordNumberingResult(history: History, target: NumberingTarget,
   if (!matchesNumberingTarget(molecule, target)) return history;
   const previous = snapshot.domainAnnotations ?? [];
   const domainAnnotations = previous.some(item => item.domain_id === annotation.domain_id)
-    ? previous.map(item => item.domain_id === annotation.domain_id ? annotation : item) : [...previous, annotation];
+    ? previous.map(item => item.domain_id === annotation.domain_id ? retainClassificationReview(molecule, annotation, item) : item)
+    : [...previous, annotation];
   return record(history, withNumbering(snapshot, molecule, domainAnnotations, [annotation]), false, 'historyNumbering');
 }
 
@@ -247,7 +253,8 @@ export function attachAutomaticNumbering(history: History, results: readonly Num
       const improved = annotation.eu && !current?.eu || freshMaps.some(map => !previousMaps.some(item => item.scheme === map.scheme));
       if (current?.status === 'valid' && !improved) return [];
       const retainedMaps = previousMaps.filter(map => !freshMaps.some(item => item.scheme === map.scheme));
-      return [{ ...annotation, ...(current?.eu && !annotation.eu ? { eu: current.eu } : {}),
+      return [{ ...retainClassificationReview(molecule, annotation, current?.evidence),
+        ...(current?.eu && !annotation.eu ? { eu: current.eu } : {}),
         ...(retainedMaps.length ? { variable_numbering: [...freshMaps, ...retainedMaps] } : {}) }];
     });
     const replaced = new Set(applied.map(record => record.domain_id));

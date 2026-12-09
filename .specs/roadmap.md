@@ -27,6 +27,7 @@
 - [x] 分子命名随项目恢复，单分子图片、FASTA 与 PDF 显示名称。[界面及验收](../docs/feature-map.md#分子名称与单分子导出)
 - [x] 单分子图片省去备注栏，PDF 用编号关联密集的 CH 突变标签。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
 - [x] 工作区共用顶栏，支持 FASTA 拖放、历史跳转和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
+- [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态只列异常原因，CSV 和 PDF 保留完整诊断。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
 - [ ] 为编辑器和批量界面补全中英文状态原型及设计 tokens，并落实语言切换、持久化和语言资源键校验。
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
@@ -121,10 +122,10 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 完整分组，以 `csv` 格式发送。每批最多 128 条链和 400,000 个序列化 CSV 字符。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
 - **对称 Fc 组装**：全链注释预览中，对只有一个未配对 Fc 单元、一个未拆分 CH3 且缺少异源二聚化特征的候选，用户可将 `N` 条输入链复制为 `2N ≤ 128` 条具名记录并重新注释。带异源二聚化特征的单条 Fc 提示补充互补链。服务返回预期链数后才更新预览。导入弹窗支持英文和简体中文，语言偏好保存在本地。[功能规则与验收](../docs/feature-map.md#对称-fc-序列导入)
 - **后端响应**：返回 `{ molecules: [...] }`，每个分子包含：
-  - `id`、`abml`、`pending`、`specificity_note`
+  - `id`、`abml`、`pending`（完整识别说明）、`warnings`（含代码、说明和可选域 ID）、`specificity_note`
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
   - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
-  - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable`）
+  - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable` 和可选的 `classification_review`）
   - `structure_annotations`（可选）包含局部证据支持的 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。已解析、符合经典位点表且两端均为半胱氨酸的键可标记为 `canonical`，符合局部工程位点或 CrossMab 拓扑的候选键标记为 `predicted`。存在配对或位点歧义时写入 `pending`；纯序列输入不会被标记为有来源确认的 `annotated`。CH3 配对本身不产生二硫键。
 - **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。CVL006 仅提供公开拓扑，因缺少可核实的完整链序列而直接显示拓扑。
 - **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 校验后，将结构和编号证据一并写入快照及历史。无效附加证据写入 `pending`，拓扑仍可载入。缺少有效结构或编号证据的导入不锁定 Fc 参考选择。
@@ -205,7 +206,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **IgG1/2/3/4 与 κ/λ 区分**：由各自独立的 HMM profile 竞争打分（如 `P01857_CH*` vs `P01861_CH*`、`human_K` vs `human_L`、`P01834_CL` vs `P0CG04_CL`/`P0DOY2_CL`）；CH3 近似平局时可借紧邻高置信 CH2 消歧，同时保留 `alternate_reference` 告警。
 - **配对推理**（宁缺毋滥，不按链名或顺序猜配对）：
   - **常规 Fab / CrossMab 交换 Fab**：跨链寻找唯一互补的 `VH–CH1` + `VL–CL` 或 `VH–CL` + `VL–CH1`；
-  - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争；
+  - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争。优先保留另一物理链上的互补 Fab 模块所锚定的可变域；
   - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
   - **共轻链**：特定三链输入中，两条不同 VH 的常规重链搭配唯一高置信 `VL–CL` 轻链；
   - **CrossMab 结构推断**：从高置信 `VH–CL` 和 `VL–CH1` 域模块之间唯一的互补配对识别交叉臂。支持的 CH1 末端上铰链以 `upper_hinge` 表达，随 CH1 的 ASEQ 保存。残基级二硫键根据配对和局部坐标确定。链间配对有歧义时，仍可根据局部交界证据识别独立 `VL–CH1` 链的短接头。[配对歧义的回归测试](../apps/sequence_service/test_crossmab.py)

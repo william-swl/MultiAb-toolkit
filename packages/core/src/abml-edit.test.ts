@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
 import {
-  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, autoPairAbml, clearAbmlSplit, copyAbmlChain,
+  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain,
   deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
-  layoutAbml, normalizeDomainAseq, parseAbml, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
+  layoutAbml, normalizeDomainAseq, parseAbml, readDomainAnnotations, reclassifyHeavyVariableDomains, resolveClassificationReview, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
   summarizeAbml, updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
 } from '@multiab/core';
+import type { DomainAnnotation } from '@multiab/core';
 
 function preset(id: string) {
   const entry = ABML_PRESETS.find((item) => item.id === id);
@@ -22,6 +23,51 @@ function first(text: string) {
 function render(domain: ReturnType<typeof first>) {
   return serializeAbml({ chains: [{ domains: [domain], span: domain.span }], sequences: [] });
 }
+
+// docs/antibody-engineering-qa.md#vhvhh-分类与复核
+test('reclassifies heavy copies while preserving ASEQ, specificity and ANARCI maps', () => {
+  const { molecule } = parseAbml('VH.b(1:2){1}[ANTI:A]-L(4)[LENGTH:4]-VL.b(2:1){1}|VH.b(3)\nASEQ(1)=ACDE;\nASEQ(3)=ACDE;');
+  const maps = (['Kabat', 'IMGT'] as const).map(scheme => ({
+    scheme, aseq_sha256: 'f50b9a1db8767fb7cdc8b89cf1a78c9fac1e0e2d5bb5367aeec14709396d5c5e',
+    source: 'ANARCI', source_version: 'test', unnumbered: 3,
+    residues: [{ domain_position: 1, position: 1, insertion: '', observed: 'A' }],
+  }));
+  const records: DomainAnnotation[] = [1, 3].map(domain_id => ({
+    domain_id, domain_type: 'VH', variable_numbering: maps,
+    classification_review: { current: 'VH', alternate: 'VHH', rule: 'constant_junction' },
+  }));
+  expect(readDomainAnnotations(records)).toEqual(records);
+  expect(readDomainAnnotations([{ ...records[0], domain_type: 'VL' }])).toEqual([]);
+  const [group] = classificationReviewGroups(molecule, records);
+  expect(group?.domainIds).toEqual([1, 3]);
+  const kept = resolveClassificationReview(molecule, records, group!, 'keep');
+  expect(kept.molecule).toBe(molecule);
+  expect(classificationReviewGroups(kept.molecule, kept.domainAnnotations)).toEqual([]);
+  const switched = resolveClassificationReview(molecule, records, group!, 'switch');
+  expect(switched.molecule.sequences).toEqual(molecule.sequences);
+  expect(switched.molecule.chains[0]?.domains[0]).toMatchObject({ type: 'VHH', specificity: 'b', partners: [], disulfides: [] });
+  expect(switched.molecule.chains[0]?.domains[2]).toMatchObject({ type: 'VL', partners: [], disulfides: [] });
+  expect(serializeAbml(switched.molecule)).toContain('[ANTI:A]');
+  expect(classificationReviewGroups(switched.molecule, switched.domainAnnotations)).toEqual([]);
+  for (const id of [1, 3]) {
+    expect(bindDomainAnnotationsSync(switched.molecule, switched.domainAnnotations).get(id)?.variable_numbering).toEqual(maps);
+  }
+  expect(reclassifyHeavyVariableDomains(switched.molecule, [1, 2], 'VH').chains[0]!.domains.map(d => d.type)).toEqual(['VH', 'L', 'VL']);
+});
+
+test.each([1, 2])('aligns Fab pairs below a light-chain VHH with %i physical arm(s)', copies => {
+  const arm = 'VH.a(1:8)-CH1(2:9)-H(3:9){1}-CH2(4)-CH3(5)|VHH.b(6)-L(7)[LENGTH:15]-VL.a(8:1)-CL(9:2,3){0,1}';
+  const second = 'VH.a(10:17)-CH1(11:18)-H(12:18){1}-CH2(13)-CH3(14)|VHH.b(15)-L(16)[LENGTH:15]-VL.a(17:10)-CL(18:11,12){0,1}';
+  const source = copies === 1 ? arm : `${arm}|${second}`;
+  const { molecule } = parseAbml(source);
+  const layout = layoutAbml(molecule);
+  for (let copy = 0; copy < copies; copy++) {
+    const [vh, ch1, vhh, vl, cl] = [1, 2, 6, 8, 9].map(id => layout.nodes.find(node => node.domain.id === id + 9 * copy)!);
+    expect(vh!.y).toBe(vl!.y);
+    expect(ch1!.y).toBe(cl!.y);
+    expect(vhh!.y).toBeLessThan(vl!.y);
+  }
+});
 
 test('Fc presets survive text round trips and removing one preserves the other and unrelated annotations', () => {
   const yte = preset('YTE');

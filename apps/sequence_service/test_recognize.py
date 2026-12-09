@@ -91,13 +91,70 @@ class SequenceAnnotationTests(unittest.TestCase):
             result, = annotate_chains(chains, scanner)
         run.assert_called_once_with([('VH', 'FERG'), ('VH', 'FARG'), ('VH', 'FAVG')])
         self.assertEqual([[d['type'] for d in chain['domains']] for chain in result['chains']],
-                         [['VHH', 'H', 'CH2', 'CH3']] * 2 + [['VH', 'H', 'CH2', 'CH3']])
+                         [['VHH', 'H', 'CH2', 'CH3']] * 3)
         self.assertEqual(result['domain_annotations'][0]['domain_type'], 'VHH')
         self.assertIn('variable_numbering', result['domain_annotations'][0])
-        classified = [chain['domains'][0] for chain in result['chains'][:2]]
+        classified = [chain['domains'][0] for chain in result['chains']]
         self.assertEqual([(d['confidence'], d['profile_confidence'], d['classification']['rule']) for d in classified],
-                         [('high', 'high', 'strict')] * 2)
-        self.assertNotIn('classification', result['chains'][2]['domains'][0])
+                         [('high', 'high', 'strict')] * 2 + [('tentative', 'high', 'topology')])
+        by_id = {record['domain_id']: record for record in result['domain_annotations']}
+        self.assertNotIn('classification_review', by_id[classified[0]['id']])
+        self.assertEqual(by_id[classified[2]['id']]['classification_review'],
+                         {'current': 'VHH', 'alternate': 'VH', 'rule': 'topology'})
+
+    # docs/antibody-engineering-qa.md#vhvhh-分类与复核
+    def test_light_chain_n_terminal_fusion_preserves_fab_pairing(self) -> None:
+        linker = 'GGGGS' * 3
+        for fusion, rule in (('FERGW', None), ('FARVW', 'contextual'), ('VGLWW', 'topology')):
+            for copies in (1, 2):
+                with self.subTest(fusion=fusion, copies=copies):
+                    light = fusion + linker + 'ACDEFGHIC'
+                    heavy = 'VGLWWACDEEPKSCDKTHTCPPCPAPELLQPRE'
+                    start = len(fusion) + len(linker)
+                    h = [Hit(kind, lo, hi, 100, 1e-20, profile, 1) for kind, lo, hi, profile in (
+                        ('VH', 0, 5, 'human_H'), ('CH1', 5, 9, 'P01857_CH1'),
+                        ('CH2', len(heavy) - 8, len(heavy) - 4, 'P01857_CH2'),
+                        ('CH3', len(heavy) - 4, len(heavy), 'P01857_CH3'))]
+                    l = [Hit(kind, lo, hi, 100, 1e-20, profile, 1) for kind, lo, hi, profile in (
+                        ('VH', 0, 5, 'human_H'), ('VL', start, start + 4, 'human_L'),
+                        ('CL', start + 4, len(light), 'P01834_CL'))]
+                    fasta = ''.join(f'>heavy{i}\n{heavy}\n>light{i}\n{light}\n' for i in range(copies))
+                    scanner = SimpleNamespace(scan=lambda _, hits=[h, l] * copies: hits, eu_references={})
+
+                    def maps(queries: list[tuple[str, str]]) -> list[dict]:
+                        return [{'variable_numbering': [{'scheme': 'IMGT', 'residues': [
+                            {'position': pos, 'observed': aa, 'insertion': ''}
+                            for pos, aa in zip((42, 49, 50, 52, 118), seq)
+                        ]}]} for _, seq in queries]
+
+                    with patch(f'{__package__}.recognize.number_variable_domains', side_effect=maps):
+                        result, = annotate_chains(read_chains(fasta, 'fasta'), scanner)
+                    self.assertEqual(len(result['fab_pair_candidates']), copies)
+                    self.assertEqual(result['abml'].count('VHH.b'), copies)
+                    self.assertEqual(result['abml'].count('VL.a'), copies)
+                    self.assertEqual(result['abml'].count('VH.a'), copies)
+                    reviews = [record['classification_review'] for record in result['domain_annotations']
+                               if 'classification_review' in record]
+                    self.assertEqual(reviews, [] if rule is None else [
+                        {'current': 'VHH', 'alternate': 'VH', 'rule': rule}
+                    ] * copies)
+                    self.assertEqual(sum(w['code'] == 'vhh_classification' for w in result['warnings']),
+                                     copies if rule else 0)
+                    self.assertFalse(any('Stoichiometry' in w['message'] for w in result['warnings']))
+
+    def test_structured_warnings_distinguish_boundaries_and_unavailable_numbering_from_notes(self) -> None:
+        vh = Hit('VH', 0, 4, 100, 1e-20, 'human_H', 1)
+        chains = read_chains('>unknown_tail\nACDEWYWYWY', 'fasta')
+        scanner = SimpleNamespace(scan=lambda _: [[vh]], eu_references={})
+        result, = annotate(chains, [[vh]])
+        self.assertEqual([w['code'] for w in result['warnings']], ['unassigned_residues'])
+        self.assertTrue(any('Stoichiometry' in note for note in result['pending']))
+        with patch(f'{__package__}.recognize.number_variable_domains',
+                   return_value=[{'unavailable': ['IMGT unavailable: fixture.']}]):
+            finalized, = annotate_chains(chains, scanner)
+        self.assertEqual(finalized['warnings'][-1], {
+            'code': 'variable_numbering', 'message': 'Domain 1: IMGT unavailable: fixture.', 'domain_ids': [1],
+        })
 
     def test_contextual_vhh_hallmarks_in_full_chain_import(self) -> None:
         linker = 'EAAAK' * 3
@@ -110,7 +167,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             ('scfv', 'GLEWR', ('VH', 'VL'), linker, ('VH', 'L', 'VL')),
             ('ch1', 'FARVW', ('VH', 'CH1'), '', ('VH', 'CH1')),
             ('cl', 'GLEWR', ('VH', 'CL'), '', ('VH', 'CL')),
-            ('fc', 'GLEWR', ('VH', 'CH2', 'CH3'), '', ('VH', 'CH2', 'CH3')),
+            ('fc', 'GLEWR', ('VH', 'CH2', 'CH3'), '', ('VHH', 'CH2', 'CH3')),
             ('ordinary', 'GLEWW', ('VH',), '', ('VH',)),
             ('missing_fr2_position', 'FRVW', ('VH',), '', ('VH',)),
             ('inserted_118', 'GLEWR', ('VH',), '', ('VH',)),
@@ -217,6 +274,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 review, = [note for note in result['pending'] if 'VH/VHH classification requires review' in note]
                 self.assertIn('junction:', review)
                 self.assertIn(f'adjacent {kind}', review)
+                record = result['domain_annotations'][0]
+                self.assertEqual(record['classification_review'],
+                                 {'current': 'VH', 'alternate': 'VHH', 'rule': 'constant_junction'})
+                self.assertIn({'code': 'vhh_classification', 'message': review, 'domain_ids': [record['domain_id']]},
+                              result['warnings'])
 
     def test_context_keeps_hallmark_positive_fab_and_scfv_as_vh(self) -> None:
         scanner = SimpleNamespace(eu_references={})
@@ -259,6 +321,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(read_chains(fasta, 'fasta'), [hits])
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['CH3', 'L', 'VH'])
                 self.assertIn(f'ASEQ(2)={linker};', result['abml'])
+                with patch(f'{__package__}.recognize.number_variable_domains', return_value=[{}]):
+                    scanner = SimpleNamespace(scan=lambda _, hits=hits: [hits], eu_references={})
+                    finalized, = annotate_chains(read_chains(fasta, 'fasta'), scanner)
+                self.assertEqual([d['type'] for d in finalized['chains'][0]['domains']], ['CH3', 'L', 'VHH'])
+                self.assertEqual(finalized['domain_annotations'][-1]['classification_review']['rule'], 'topology')
 
     def test_tandem_vhh_accepts_supported_linker_motifs(self) -> None:
         for linker, expected in (('EAAAK' * 3, 'VHH'), ('GSTSGSGKPGSGEGSTKG', 'VHH'),

@@ -1,6 +1,6 @@
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import { fcRules } from './fc-preset-rules.js';
-import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
+import type { BackendEuNumbering, ClassificationReviewGroup, DomainAnnotation, DomainAnnotationBinding, HeavyVariableType } from './domain-annotations.js';
 import { markPrefix, retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
@@ -145,6 +145,11 @@ export function setDomainAseq(molecule: AbmlMolecule, targets: readonly DomainAd
 
 /** Change the identity of a domain and remove data tied to its previous type. */
 export function setAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress, type: AbmlDomainType): AbmlMolecule {
+  return changeAbmlDomainType(molecule, address, type, false);
+}
+
+function changeAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress, type: AbmlDomainType,
+  preserveAseq: boolean): AbmlMolecule {
   const domain = molecule.chains[address.chain]?.domains[address.index];
   if (!domain || domain.type === type) return molecule;
   const id = domain.id;
@@ -164,7 +169,7 @@ export function setAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress
     const { specificity, ...rest } = part;
     const keepSpecificity = supportsDomainSpecificity(type) && supportsDomainSpecificity(part.type);
     const commentGroups = part.commentGroups.map(group => group.filter(({ key, value }) => {
-      if (key === 'LENGTH') return false;
+      if (key === 'LENGTH') return preserveAseq;
       if (key === 'ANTI') return keepSpecificity;
       if (key !== 'NOTE') return true;
       const note = value.trim();
@@ -176,7 +181,33 @@ export function setAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress
     return { ...rest, type, ...(keepSpecificity && specificity ? { specificity } : {}), commentGroups,
       modifiers: part.modifiers.filter(flag => isDomainModifierAllowed(type, flag, hasCH4)) };
   });
-  return cleanBondOwnership({ ...updated, sequences: updated.sequences.filter(record => record.id !== id) });
+  return cleanBondOwnership({ ...updated, sequences: updated.sequences.filter(record => record.id !== id
+    || preserveAseq && record.kind === 'ASEQ') });
+}
+
+export function reclassifyHeavyVariableDomains(molecule: AbmlMolecule, domainIds: readonly number[],
+  targetType: HeavyVariableType): AbmlMolecule {
+  const ids = new Set(domainIds);
+  for (const [chain, row] of molecule.chains.entries()) for (const [index, domain] of row.domains.entries()) {
+    if (domain.id !== undefined && ids.has(domain.id) && (domain.type === 'VH' || domain.type === 'VHH')) {
+      molecule = changeAbmlDomainType(molecule, { chain, index }, targetType, true);
+    }
+  }
+  return molecule;
+}
+
+export function resolveClassificationReview(molecule: AbmlMolecule, records: readonly DomainAnnotation[],
+  group: ClassificationReviewGroup, action: 'keep' | 'switch'): { molecule: AbmlMolecule; domainAnnotations: readonly DomainAnnotation[] } {
+  const target = action === 'switch' ? group.alternate : group.current;
+  return {
+    molecule: target === group.current ? molecule : reclassifyHeavyVariableDomains(molecule, group.domainIds, target),
+    domainAnnotations: records.map(record => {
+      if (!group.domainIds.includes(record.domain_id)) return record;
+      const { classification_review: _, ...resolved } = record;
+      // ANARCI uses the same heavy-chain alignment for VH and VHH.
+      return { ...resolved, domain_type: target };
+    }),
+  };
 }
 
 export function createAbmlDomain(type: AbmlDomainType): AbmlDomain {

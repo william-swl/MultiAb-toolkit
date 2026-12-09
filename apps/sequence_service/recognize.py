@@ -308,7 +308,7 @@ class ProfileScanner:
         return result
 
 
-def select_hits(hits, length):
+def select_hits(hits: list[Hit], length: int, *, review: list[str] | None = None) -> tuple[list[Hit], list[str]]:
     selected = []
     uncertain = []
     for hit in sorted(hits, key=lambda value: (-value.score, value.start, value.end, value.profile)):
@@ -326,8 +326,14 @@ def select_hits(hits, length):
         overlapping = [other for other in selected if hit.start < other.end and other.start < hit.end]
         if not overlapping:
             selected.append(hit)
-        elif any(other.kind != hit.kind and other.score - hit.score <= 6 for other in overlapping):
-            uncertain.append(f'Overlapping possible {hit.kind} assignment at residues {hit.start + 1}–{hit.end}.')
+        else:
+            competing = [other for other in overlapping if other.kind != hit.kind and other.score - hit.score <= 6]
+            if competing:
+                message = f'Overlapping possible {hit.kind} assignment at residues {hit.start + 1}–{hit.end}.'
+                uncertain.append(message)
+                if review is not None and any({hit.kind, other.kind} != {'VH', 'VHH'} or
+                                              (hit.start, hit.end) != (other.start, other.end) for other in competing):
+                    review.append(message)
     return sorted(selected, key=lambda hit: hit.start), uncertain
 
 
@@ -874,13 +880,16 @@ def _variable_nterm_starts(sequence: str, hits: list[Hit | ReferenceSplitPart],
 
 
 FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
+FAB_COMPLEMENTS = FAB_SHAPES | {light: heavy for heavy, light in FAB_SHAPES.items()}
+FabModules = dict[tuple[str, tuple[str, str]], list[tuple[tuple[int, int], bool]]]
 
 
-def intrachain_variable_pairs(domains: list[dict]) -> list[tuple[int, int]]:
+def intrachain_variable_pairs(domains: list[dict], fab_domains: frozenset[int] = frozenset()) -> list[tuple[int, int]]:
     candidates = []
     for left, linker, right in zip(domains, domains[1:], domains[2:]):
         if (linker['type'] == 'L' and linker['end'] - linker['start'] + 1 >= 12
                 and {left['type'], right['type']} == {'VH', 'VL'}
+                and not fab_domains.intersection((left['id'], right['id']))
                 and all(d['confidence'] == 'high' and 'split' not in d for d in (left, right))):
             vh, vl = (left, right) if left['type'] == 'VH' else (right, left)
             candidates.append((vh['id'], vl['id']))
@@ -891,10 +900,11 @@ def intrachain_variable_pairs(domains: list[dict]) -> list[tuple[int, int]]:
     return [pair for pair in candidates if not (anchored.intersection(pair) and independent.intersection(pair))]
 
 
-def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str]) -> list[tuple[int, int]]:
+def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str],
+                                      fab_domains: frozenset[int] = frozenset(), warnings: list[dict] | None = None) -> list[tuple[int, int]]:
     domains = chain['domains']
     components: list[list[tuple[int, int]]] = []
-    for pair in intrachain_variable_pairs(domains):
+    for pair in intrachain_variable_pairs(domains, fab_domains):
         if not components or not set(pair).intersection(components[-1][-1]):
             components.append([])
         components[-1].append(pair)
@@ -903,7 +913,10 @@ def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str]) -> list
     for component in components:
         if len(component) % 2 == 0:
             ids = sorted({domain_id for pair in component for domain_id in pair})
-            pending.append(f'{chain["name"]}: competing intrachain VH/VL pairings for domains {ids} require review.')
+            message = f'{chain["name"]}: competing intrachain VH/VL pairings for domains {ids} require review.'
+            pending.append(message)
+            if warnings is not None:
+                warnings.append({'code': 'intrachain_pairing', 'message': message, 'domain_ids': ids})
             continue
         # An even number of alternating domains has a unique partition into
         # adjacent, nonoverlapping pairs that covers every domain in the run.
@@ -912,32 +925,48 @@ def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str]) -> list
             pending.append(f'{chain["name"]}: tentative intrachain VH/VL pairing for domains {vh} and {vl}.')
             reverse_linker_length = by_id[vh]['start'] - by_id[vl]['end'] - 1
             if 12 <= reverse_linker_length <= 17:
-                pending.append(f'{chain["name"]}: tentative VL–VH pair {vl} / {vh} has a short linker; '
-                               'review potential dimerization.')
+                message = (f'{chain["name"]}: tentative VL–VH pair {vl} / {vh} has a short linker; '
+                           'review potential dimerization.')
+                pending.append(message)
+                if warnings is not None:
+                    warnings.append({'code': 'short_reverse_linker', 'message': message, 'domain_ids': [vl, vh]})
     return resolved
 
 
-def fab_arms(chains):
-    arms = {}
+def _complementary_fab_domains(arms: FabModules) -> dict[str, frozenset[int]]:
+    chains_by_shape: dict[tuple[str, str], set[str]] = {}
+    for (name, shape), matches in arms.items():
+        if any(confident for _, confident in matches):
+            chains_by_shape.setdefault(shape, set()).add(name)
+    anchored: dict[str, set[int]] = {}
+    for (name, shape), matches in arms.items():
+        if chains_by_shape.get(FAB_COMPLEMENTS[shape], set()) - {name}:
+            anchored.setdefault(name, set()).update(variable for (variable, _), confident in matches if confident)
+    return {name: frozenset(ids) for name, ids in anchored.items()}
+
+
+def fab_arms(chains: list[dict]) -> FabModules:
+    arms: FabModules = {}
     for chain in chains:
         domains = chain['domains']
-        tethered = {domain_id for pair in intrachain_variable_pairs(domains) for domain_id in pair}
-        tethered.update(domain_id for vh, vl, _, _ in scfab_domain_pairs(domains) for domain_id in (vh, vl))
+        scfab = {domain_id for vh, vl, _, _ in scfab_domain_pairs(domains) for domain_id in (vh, vl)}
         anchors = [region for region in domains if region['type'] not in {'X', 'L'}]
         for variable, constant in zip(anchors, anchors[1:]):
             shape = variable['type'], constant['type']
-            if (shape not in FAB_SHAPES and shape not in FAB_SHAPES.values()
-                    or variable['id'] in tethered or 'split' in variable
+            if (shape not in FAB_COMPLEMENTS or variable['id'] in scfab or 'split' in variable
                     or not 0 <= constant['start'] - variable['end'] - 1 <= 3):
                 continue
             confident = all(region['confidence'] == 'high' for region in (variable, constant))
             arms.setdefault((chain['name'], shape), []).append(((variable['id'], constant['id']), confident))
-    return arms
+    anchored = _complementary_fab_domains(arms)
+    tethered = {chain['name']: {domain_id for pair in intrachain_variable_pairs(
+        chain['domains'], anchored.get(chain['name'], frozenset())) for domain_id in pair} for chain in chains}
+    return {key: candidates for key, matches in arms.items()
+            if (candidates := [match for match in matches if match[0][0] not in tethered[key[0]]])}
 
 
 PreparedChain = tuple[Chain, list[Hit], list[Hit | ReferenceSplitPart], list[tuple[int, int]], tuple | None, str, bool,
                       dict[int, tuple[int, str]]]
-FabModules = dict[tuple[str, tuple[str, str]], list[tuple[tuple[int, int], bool]]]
 
 
 def _preview_fab_regions(prepared: PreparedChain) -> dict:
@@ -1045,17 +1074,14 @@ def _equivalent_fab_copies(chains: list[dict], arms: FabModules, records: dict[i
         for shape, copies in ((('VH', 'CH1'), heavy), (('VL', 'CL'), light)):
             if (name, shape) not in arms:
                 continue
-            (variable, constant), _ = arms[name, shape][0]
-            signature = (records[variable], records[constant])
-            prefix = domains[:by_id[variable]]
-            if tuple(d['type'] for d in prefix) == (shape[0], 'L'):
-                signature += tuple(records[d['id']] for d in prefix)
+            (_, constant), _ = arms[name, shape][0]
+            signature = tuple((d['type'], records[d['id']]) for d in domains[:by_id[constant] + 1])
             if shape[1] == 'CH1':
                 after = domains[by_id[constant] + 1:]
                 if after:
                     if after[0]['type'] != 'H':
                         continue
-                    signature += (records[after[0]['id']],)
+                    signature += (('H', records[after[0]['id']]),)
             copies.append((name, signature))
     if len(heavy) != 2 or len(light) != 2 or any(copies[0][1] != copies[1][1] for copies in (heavy, light)):
         return []
@@ -1065,7 +1091,7 @@ def _equivalent_fab_copies(chains: list[dict], arms: FabModules, records: dict[i
 
 
 def infer_fab_pairs(chains: list[dict], arms: FabModules, common_light_pairs: list[dict], records: dict[int, str],
-                    pending: list[str], swapped: tuple[str, str] | None = None) -> list[dict]:
+                    pending: list[str], warnings: list[dict], swapped: tuple[str, str] | None = None) -> list[dict]:
     if equivalent := _equivalent_fab_copies(chains, arms, records):
         pending.append('Conventional Fab copies have identical local sequences; displayed copy assignments are interchangeable.')
         return equivalent
@@ -1090,7 +1116,9 @@ def infer_fab_pairs(chains: list[dict], arms: FabModules, common_light_pairs: li
                 light = [(name, arm) for name, arm in light if name != swapped[0]]
         if (heavy_shape == ('VH', 'CH1') and not common_light_pairs and heavy and light
                 and (len(heavy) > 1 or len(light) > 1)):
-            pending.append('Conventional Fab pairing and disulfides require review: competing VH–CH1 and VL–CL modules.')
+            message = 'Conventional Fab pairing and disulfides require review: competing VH–CH1 and VL–CL modules.'
+            pending.append(message)
+            warnings.append({'code': 'fab_pairing', 'message': message})
         if len(heavy) == len(light) == 1 and heavy[0][0] != light[0][0] and heavy[0][1][1] and light[0][1][1]:
             vh_chain, vl_chain = heavy[0][0], light[0][0]
             crossed = heavy_shape[1] == 'CL'
@@ -1244,16 +1272,44 @@ def _dvd_outer_domain(domains: list[dict], kind: str, inner: int) -> int | None:
     return None
 
 
-def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, arms):
+def _link_partners(partners: dict[int, list[int]], left: int, right: int) -> None:
+    partners.setdefault(left, []).append(right)
+    partners.setdefault(right, []).append(left)
+
+
+def _add_intrachain_pairs(chains: list[dict], arms: FabModules, partners: dict[int, list[int]],
+                          variable_pairs: list[tuple[int, int]], pending: list[str], warnings: list[dict]) -> None:
+    anchored = _complementary_fab_domains(arms)
+    for chain in chains:
+        for vh, vl, ch1, cl in scfab_domain_pairs(chain['domains']):
+            if not any(partners.get(domain) for domain in (vh, vl, ch1, cl)):
+                variable_pairs.append((vh, vl))
+                _link_partners(partners, vh, vl)
+                _link_partners(partners, ch1, cl)
+        pairs = _resolved_intrachain_variable_pairs(chain, pending, anchored.get(chain['name'], frozenset()), warnings)
+        for vh, vl in pairs:
+            variable_pairs.append((vh, vl))
+            _link_partners(partners, vh, vl)
+
+
+def _add_dvd_outer_pair(heavy: list[dict], light: list[dict], vh: int, vl: int,
+                        partners: dict[int, list[int]], variable_pairs: list[tuple[int, int]]) -> bool:
+    outer_vh = _dvd_outer_domain(heavy, 'VH', vh)
+    outer_vl = _dvd_outer_domain(light, 'VL', vl)
+    if outer_vh is None or outer_vl is None:
+        return False
+    variable_pairs.append((outer_vh, outer_vl))
+    _link_partners(partners, outer_vh, outer_vl)
+    return True
+
+
+def construct_pairs(chains: list[dict], fab_pairs: list[dict], fc_pairs: list[dict], common_light_pairs: list[dict],
+                    pending: list[str], arms: FabModules, warnings: list[dict]) -> tuple[dict[int, list[int]], list[tuple[int, int]]]:
     ch3_ids = {chain['name']: d['id'] for chain in chains for d in chain['domains'] if d['type'] == 'CH3'}
     chain_domains = {chain['name']: chain['domains'] for chain in chains}
     partners = {}
     variable_pairs = []
     linked_arms = set()
-
-    def link(left, right):
-        partners.setdefault(left, []).append(right)
-        partners.setdefault(right, []).append(left)
 
     def fab(heavy_name: str, light_name: str, shape: tuple[str, str], equivalent: bool = False) -> None:
         (vh, heavy_constant), _ = arms[heavy_name, shape][0]
@@ -1262,15 +1318,11 @@ def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, ar
             return
         linked_arms.add((vh, vl))
         variable_pairs.append((vh, vl))
-        link(vh, vl)
-        link(heavy_constant, light_constant)
-        if equivalent:
-            outer_vh = _dvd_outer_domain(chain_domains[heavy_name], 'VH', vh)
-            outer_vl = _dvd_outer_domain(chain_domains[light_name], 'VL', vl)
-            if outer_vh is not None and outer_vl is not None:
-                variable_pairs.append((outer_vh, outer_vl))
-                link(outer_vh, outer_vl)
-                pending.append(f'{heavy_name} / {light_name}: tentative outer DVD-Ig variable-domain pairing.')
+        _link_partners(partners, vh, vl)
+        _link_partners(partners, heavy_constant, light_constant)
+        if equivalent and _add_dvd_outer_pair(chain_domains[heavy_name], chain_domains[light_name], vh, vl,
+                                              partners, variable_pairs):
+            pending.append(f'{heavy_name} / {light_name}: tentative outer DVD-Ig variable-domain pairing.')
 
     for pair in fab_pairs:
         shape = ('VH', 'CL') if pair['evidence'] == 'crossed_fab_modules' else ('VH', 'CH1')
@@ -1283,16 +1335,8 @@ def construct_pairs(chains, fab_pairs, fc_pairs, common_light_pairs, pending, ar
             fab(heavy, pair['light'], ('VH', 'CH1'))
     for pair in fc_pairs:
         left, right = fc_chain_names(pair)
-        link(ch3_ids[left], ch3_ids[right])
-    for chain in chains:
-        for vh, vl, ch1, cl in scfab_domain_pairs(chain['domains']):
-            if not any(partners.get(domain) for domain in (vh, vl, ch1, cl)):
-                variable_pairs.append((vh, vl))
-                link(vh, vl)
-                link(ch1, cl)
-        for vh, vl in _resolved_intrachain_variable_pairs(chain, pending):
-            variable_pairs.append((vh, vl))
-            link(vh, vl)
+        _link_partners(partners, ch3_ids[left], ch3_ids[right])
+    _add_intrachain_pairs(chains, arms, partners, variable_pairs, pending, warnings)
     return partners, variable_pairs
 
 
@@ -1306,7 +1350,10 @@ def specificity_labels(variable_sequences, variable_pairs, partners):
             shared.add(vl)
     labels = {}
     by_group = {}
-    for domain_id, key in groups.items():
+    # Allocate VH/VL arm labels before VHH fusion labels, independent of chain order.
+    order = sorted(groups, key=lambda domain_id: groups[domain_id][0] == 'VHH')
+    for domain_id in order:
+        key = groups[domain_id]
         if domain_id in shared:
             continue
         if key not in by_group and len(by_group) < 26:
@@ -1476,15 +1523,20 @@ def _review_limited_subclass_boundaries(name: str, domains: list[dict], pending:
 
 
 def _finalize_molecule_fc(annotated: list[dict], constructs: list[list[tuple[str, int, str]]],
-                          sequences: dict[str, str], eu_evidence: EuProvenance, pending: list[str]) -> None:
+                          sequences: dict[str, str], eu_evidence: EuProvenance, pending: list[str],
+                          warnings: list[dict]) -> None:
     for chain, tokens in zip(annotated, constructs):
         name, domains = chain['name'], chain['domains']
         _finalize_fc_annotations(sequences[name], domains, tokens, eu_evidence)
+        start = len(pending)
         _review_limited_subclass_boundaries(name, domains, pending)
+        warnings.extend({'code': 'fc_boundary', 'message': message} for message in pending[start:])
         for domain in domains:
             eu = domain.get('eu')
             if eu and eu.get('alternate_reference'):
-                pending.append(f'{name}: {domain["type"]} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).')
+                message = f'{name}: {domain["type"]} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).'
+                pending.append(message)
+                warnings.append({'code': 'eu_reference', 'message': message, 'domain_ids': [domain['id']]})
             if eu and eu.get('reference_version') == SHARED_IGG1_CH3_VERSION:
                 pending.append(f'{name}: CH3 fits {SHARED_IGG1_CH3_VERSION}; CH1 EU 214 is unavailable to distinguish them.')
             if eu and eu['substitutions']:
@@ -1493,6 +1545,18 @@ def _finalize_molecule_fc(annotated: list[dict], constructs: list[list[tuple[str
             if eu and eu.get('deletions'):
                 names = ', '.join(deletion['name'] for deletion in eu['deletions'])
                 pending.append(f'{name}: {domain["type"]} EU deletions relative to {eu["reference"]}: {names}.')
+
+
+def _warn(pending: list[str], warnings: list[dict], code: str, message: str, domain_id: int | None = None) -> None:
+    pending.append(message)
+    warning = {'code': code, 'message': message}
+    if domain_id is not None:
+        warning['domain_ids'] = [domain_id]
+    warnings.append(warning)
+
+
+def _record_warnings(pending: list[str], warnings: list[dict], code: str, start: int) -> None:
+    warnings.extend({'code': code, 'message': message} for message in pending[start:])
 
 
 def annotate(chains, scan_results, eu_references=None, *, trace=None):
@@ -1505,6 +1569,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
     response = []
     for molecule, items in grouped.items():
         pending = ['Stoichiometry is not inferred; each input record represents one chain.']
+        warnings = []
+
         next_id = 1
         variable_sequences = {}
         light_types: dict[int, str] = {}
@@ -1513,8 +1579,10 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         eu_evidence = EuProvenance()
         prepared = []
         for chain, raw_hits in items:
-            hits, ambiguous = select_hits(raw_hits, len(chain.sequence))
+            profile_reviews: list[str] = []
+            hits, ambiguous = select_hits(raw_hits, len(chain.sequence), review=profile_reviews)
             pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
+            warnings.extend({'code': 'profile_overlap', 'message': f'{chain.name}: {issue}'} for issue in profile_reviews)
             reference_split = _reference_split_parts(chain.sequence, hits)
             profile_hits = hits
             split = reference_split or select_split_parts(raw_hits, hits, len(chain.sequence))
@@ -1529,7 +1597,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 hits = sorted(set(hits[1:] if reference_split else hits).union(split), key=lambda hit: hit.start)
                 split_sequence = ''.join(chain.sequence[part.start:part.end] for part in split)
                 source = f' from {MGD21_SPLIT_SOURCE}' if reference_split else ''
-                pending.append(f'{chain.name}: tentative split {split[0].kind} at '
+                _warn(pending, warnings, 'split_boundary', f'{chain.name}: tentative split {split[0].kind} at '
                                f'{split[0].start + 1}–{split[0].end} and {split[1].start + 1}–{split[1].end}{source}.')
             variable_starts = _variable_nterm_starts(chain.sequence, hits, split, eu_references)
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits, variable_starts)
@@ -1539,7 +1607,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             prepared.append((chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker, variable_starts))
             if trace is not None:
                 trace[molecule, chain.name] = {'hits': raw_hits, 'selected': profile_hits if reference_split else hits}
+        start = len(pending)
         crossed_modules = _crossed_module_pair(prepared, pending, eu_references)
+        _record_warnings(pending, warnings, 'crossed_fab_pairing', start)
         upper_hinges: dict[int, UpperHinge] = {}
         local_hinge_eu: dict[int, dict] = {}
         for chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker, variable_starts in prepared:
@@ -1641,7 +1711,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                                 'evalue': closest.evalue,
                                 'coverage': closest.coverage,
                             }
-                        pending.append(f'{chain.name}: unassigned residues {position + 1}–{stop}.')
+                        unassigned = f'{chain.name}: unassigned residues {position + 1}–{stop}.'
+                        pending.append(unassigned)
                         if position == 0 and hit and hit.kind in VARIABLE and hit.high_confidence and (
                             15 <= len(seq) <= 30 and seq.startswith('M') and any(
                                 sum(residue in HYDROPHOBIC for residue in seq[i:i + 8]) >= 7 for i in range(2, len(seq) - 9)
@@ -1650,6 +1721,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         ):
                             region['candidate'] = {'evidence': 'signal_peptide'}
                             pending.append(f'{chain.name}: signal-peptide-like leader at residues 1–{stop}; original input retained.')
+                        else:
+                            warnings.append({'code': 'unassigned_residues', 'message': unassigned, 'domain_ids': [next_id]})
                         if (previous and hit and previous.high_confidence and hit.high_confidence
                                 and (previous.profile, hit.profile) == ('P01860_CH1', 'P01860_CH2')
                                 and seq.count('CPRCP') >= 2):
@@ -1666,7 +1739,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         accession, reference, reference_offset, query_offset = hinge_reference
                         region['_hinge_accession'] = accession
                         if accession in {'P01859', 'P01860'} and hit and hit.kind == 'CH2':
-                            pending.append(f'{chain.name}: {HEAVY_SUBCLASSES[accession]} Fc hinge disulfides require review.')
+                            _warn(pending, warnings, 'fc_disulfide', f'{chain.name}: {HEAVY_SUBCLASSES[accession]} Fc hinge disulfides require review.', next_id)
                         eu = annotate_hinge_eu(seq, position + 1, accession, reference, reference_offset, query_offset)
                         anchor = alternate_ch2 or hit
                         if len(parts) == 2 and parts[1][0] == 'L' and parts[0][0] == 'H':
@@ -1703,6 +1776,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if not split_index and (light_type := _recognized_light_type(hit, raw_hits)):
                         light_types[domain_id] = light_type
                     domain = _hit_region(hit, domain_id, start, end)
+                    if not hit.high_confidence and not split_index:
+                        _warn(pending, warnings, 'profile_confidence', f'{chain.name}: tentative {hit.kind} profile at residues {start + 1}–{end}.', domain_id)
                     eu_hit = hit
                     if alternate_ch2 and alternate_ch2.profile in eu_references and alternate_ch2.end == hit.end:
                         eu_hit = alternate_ch2
@@ -1745,7 +1820,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             evidence = 'matched kappa variable and constant reference flanks'
                         else:
                             _, evidence = variable_starts.get(index, (start, 'HMM envelope'))
-                        pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')
+                        _warn(pending, warnings, 'junction_boundary', f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.', domain_id)
                     if terminal_extension:
                         domain['terminal_extension'] = terminal_extension
                     domains.append(domain)
@@ -1767,17 +1842,19 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         arms = fab_arms(annotated)
         common_light_pairs = infer_common_light_pairs(annotated, sequences, arms)
         swapped = (crossed_modules[3], crossed_modules[0]) if crossed_modules and crossed_modules[3] else None
-        pairs = infer_fab_pairs(annotated, arms, common_light_pairs, records, pending, swapped)
+        pairs = infer_fab_pairs(annotated, arms, common_light_pairs, records, pending, warnings, swapped)
         for pair in pairs:
             pending.append(f'Tentative Fab pairing: {pair["heavy"]} / {pair["light"]}.')
+        start = len(pending)
         fc_pairs = infer_fc_pairs(annotated, pending)
+        _record_warnings(pending, warnings, 'fc_pairing', start)
         _record_fc_pairs(fc_pairs, regions, pending)
         for pair in common_light_pairs:
             heavy_names = ', '.join(pair['heavy'])
             pending.append(f'Tentative common light chain: {pair["light"]} for {heavy_names}.')
         if len(common_light_pairs) == 2:
             pending.append('Common light chain records have identical sequences; displayed copy assignments are interchangeable.')
-        partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending, arms)
+        partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending, arms, warnings)
         if fv_pair := _standalone_fv_pair(annotated):
             vh, vl = fv_pair
             partners.update({vh: [vl], vl: [vh]})
@@ -1787,13 +1864,15 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             pending.append('Remaining chain pairing is not inferred from the profile hits.')
         if trace is not None:
             trace[molecule] = {'partners': partners}
-        _finalize_molecule_fc(annotated, constructs, sequences, eu_evidence, pending)
+        _finalize_molecule_fc(annotated, constructs, sequences, eu_evidence, pending, warnings)
+        start = len(pending)
         structural_arms = _crossed_annotations(annotated, partners, upper_hinges, records, pending)
         if not upper_hinges and crossed_modules:
             ch1_chain = regions[crossed_modules[0]]
             if ch1_chain['domains'][-1].get('candidate', {}).get('type') == 'H':
                 pending.append('Crossed Fab upper-hinge transfer boundary and residue-level disulfide require local evidence.')
         disulfides = resolve_disulfides(sequences, regions, records, partners, fc_pairs, upper_hinges, local_hinge_eu, pending)
+        _record_warnings(pending, warnings, 'disulfide', start)
         for chain in annotated:
             for domain in chain['domains']:
                 domain.pop('_consensus_cysteines', None)
@@ -1804,6 +1883,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             'id': molecule,
             'chains': annotated,
             'pending': pending,
+            'warnings': warnings,
             'fab_pair_candidates': pairs,
             'fc_pair_candidates': fc_pairs,
             'common_light_pair_candidates': common_light_pairs,
@@ -1858,12 +1938,25 @@ def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:
     return None
 
 
-def _vhh_single_domain_context(domains: list[dict]) -> bool:
-    return (len(domains) % 2 == 1
-            and all(domain['type'] in {'VH', 'VHH'} and domain['confidence'] == 'high' and 'split' not in domain
-                    for domain in domains[::2])
-            and all(domain['type'] == 'L' and 3 <= domain['end'] - domain['start'] + 1 <= 40
-                    for domain in domains[1::2]))
+VhhRule = Literal['strict', 'contextual', 'topology', 'constant_junction']
+
+
+def _vhh_fusion_context(domains: list[dict], index: int, partners: dict[int, list[int]]) -> bool:
+    for direction in (-1, 1):
+        neighbor, anchor = index + direction, index + 2 * direction
+        if 0 <= anchor < len(domains):
+            gap, module = domains[neighbor], domains[anchor]
+            if (gap['type'] == 'L' and 3 <= gap['end'] - gap['start'] + 1 <= 40
+                    and module['type'] != 'X' and module.get('confidence') == 'high'):
+                # A linker beside an scFv does not resolve the identity of an
+                # incomplete neighboring Fv. A Fab anchor has its own constant.
+                if module['type'] not in {'VH', 'VL'} or not partners.get(module['id']):
+                    return True
+                if anchor + 1 < len(domains) and domains[anchor + 1]['type'] in {'CH1', 'CL'}:
+                    return True
+            if direction == 1 and (gap['type'], module['type']) == ('H', 'CH2'):
+                return True
+    return len(domains) > index + 2 and tuple(d['type'] for d in domains[index + 1:index + 3]) == ('CH2', 'CH3')
 
 
 def _numbering_key(record: dict, sequence: str) -> tuple[str, str]:
@@ -1873,47 +1966,72 @@ def _numbering_key(record: dict, sequence: str) -> tuple[str, str]:
 
 
 def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str, str], dict]
-                   ) -> dict[tuple[str, str, int, int], Literal['strict', 'contextual']]:
+                   ) -> dict[tuple[str, str, int, int], VhhRule]:
     hits = {}
     for molecule in molecules:
         supported = {record['domain_id']: _vhh_hallmark(numbering[_numbering_key(record, sequence)])
                      for record, sequence in trace[molecule['id']]['variable_queries'] if record['domain_type'] == 'VH'}
         light = {d['id'] for chain in molecule['chains'] for d in chain['domains'] if d['type'] == 'VL'}
         partners = trace[molecule['id']]['partners']
+        unpaired_light = any(not partners.get(domain_id) for domain_id in light)
         for chain in molecule['chains']:
             domains = chain['domains']
-            single_domain_context = _vhh_single_domain_context(domains)
             for index, domain in enumerate(domains):
-                support = supported.get(domain['id'])
-                if (not support or 'split' in domain or domain['confidence'] != 'high'
-                        or light.intersection(partners.get(domain['id'], ()))
-                        or support == 'contextual' and not single_domain_context):
+                domain_id = domain['id']
+                if (domain['type'] != 'VH' or 'split' in domain or domain['confidence'] != 'high'
+                        or light.intersection(partners.get(domain_id, ()))):
                     continue
+                support = supported.get(domain_id)
                 after = next((d for d in domains[index + 1:] if d['type'] not in {'X', 'L'}), {})
-                if after.get('type') in {'CH1', 'CL'} and after['start'] - domain['end'] <= 4:
-                    molecule['pending'].append(
-                        f'{chain["name"]}: VH/VHH classification requires review at residues '
-                        f'{domain["start"]}–{domain["end"]}; IMGT VHH hallmark evidence and adjacent '
-                        f'{after["type"]} with no resolved VL partner.')
+                before = next((d for d in reversed(domains[:index]) if d['type'] not in {'X', 'L'}), {})
+                constant = any(d.get('type') in {'CH1', 'CL'} and gap <= 4 for d, gap in (
+                    (after, after.get('start', 0) - domain['end']), (before, domain['start'] - before.get('end', 0))))
+                fusion = _vhh_fusion_context(domains, index, partners)
+                standalone = all(d is domain or d.get('candidate', {}).get('evidence') == 'signal_peptide' for d in domains)
+                if constant:
+                    if not support:
+                        continue
+                    rule = 'constant_junction'
+                elif unpaired_light:
+                    continue
+                elif support == 'strict' or support == 'contextual' and (standalone or fusion):
+                    rule = support
+                elif fusion:
+                    rule = 'topology'
+                else:
                     continue
                 alignment = domain.get('junction_adjustment', {})
                 key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
                        alignment.get('alignment_end', domain['end']))
-                hits[key] = support
+                hits[key] = rule
     return hits
 
 
-def _publish_vhh_classifications(molecule: dict, promotions: dict[tuple[str, str, int, int], str]) -> None:
+def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str, str, int, int], VhhRule]) -> None:
     records = {record['domain_id']: record for record in molecule['domain_annotations']}
     for chain in molecule['chains']:
         for domain in chain['domains']:
             alignment = domain.get('junction_adjustment', {})
             key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
                    alignment.get('alignment_end', domain['end']))
-            rule = promotions.get(key)
-            if domain['type'] != 'VHH' or rule is None:
+            rule = classifications.get(key)
+            current = 'VH' if rule == 'constant_junction' else 'VHH'
+            if rule is None or domain['type'] != current:
                 continue
-            maps = records.get(domain['id'], {}).get('variable_numbering', ())
+            record = records.get(domain['id'])
+            if rule != 'strict' and record is not None:
+                record['classification_review'] = {'current': current, 'alternate': 'VH' if current == 'VHH' else 'VHH',
+                                                   'rule': rule}
+            if rule == 'constant_junction':
+                constant = next(d['type'] for d in chain['domains'] if d['type'] in {'CH1', 'CL'}
+                                and (0 < d['start'] - domain['end'] <= 4 or 0 < domain['start'] - d['end'] <= 4))
+                message = (f'{chain["name"]}: VH/VHH classification requires review at residues '
+                           f'{domain["start"]}–{domain["end"]}; IMGT VHH hallmark evidence and adjacent '
+                           f'{constant} with no resolved VL partner.')
+                molecule['pending'].append(message)
+                molecule['warnings'].append({'code': 'vhh_classification', 'message': message, 'domain_ids': [domain['id']]})
+                continue
+            maps = (record or {}).get('variable_numbering', ())
             imgt = next((record for record in maps if record['scheme'] == 'IMGT'), {})
             sites = [{'position': site['position'], 'observed': site['observed']} for site in imgt.get('residues', ())
                      if site['position'] in {42, 49, 50, 52, 118} and not site['insertion']]
@@ -1922,17 +2040,21 @@ def _publish_vhh_classifications(molecule: dict, promotions: dict[tuple[str, str
                 'candidate': 'VHH',
                 'confidence': 'tentative',
                 'rule': rule,
-                'source': 'ANARCI',
+                'source': 'sequence topology' if rule == 'topology' else 'ANARCI',
                 'observed_sites': sites,
             }
-            if rule == 'contextual':
+            if rule != 'strict':
                 domain['confidence'] = 'tentative'
             observed = ', '.join(f'{site["position"]}{site["observed"]}' for site in sites)
             evidence = f'{rule} IMGT hallmark heuristic: {observed}' if sites else 'first-pass IMGT evidence; final IMGT numbering unavailable'
-            molecule['pending'].append(
-                f'{chain["name"]}: VHH classification candidate at residues {domain["start"]}–{domain["end"]} '
-                f'({evidence}). High profile confidence supports variable-domain '
-                'detection; this does not establish camelid origin or autonomous antigen binding.')
+            if rule == 'topology':
+                evidence = 'single-domain fusion topology'
+            message = (f'{chain["name"]}: VHH classification candidate at residues {domain["start"]}–{domain["end"]} '
+                       f'({evidence}). High profile confidence supports variable-domain '
+                       'detection; this does not establish camelid origin or autonomous antigen binding.')
+            molecule['pending'].append(message)
+            if rule != 'strict':
+                molecule['warnings'].append({'code': 'vhh_classification', 'message': message, 'domain_ids': [domain['id']]})
 
 
 def _variable_queries(molecules: list[dict], trace: dict) -> list[tuple[dict, str]]:
@@ -1952,9 +2074,11 @@ def finalize_annotations(chains: list[Chain], scans: list[list[Hit]], eu_referen
     queries = _variable_queries(molecules, trace)
     results = number_variable_domains([(record['domain_type'], sequence) for record, sequence in queries])
     numbering = {_numbering_key(record, sequence): result for (record, sequence), result in zip(queries, results)}
-    if hallmark_hits := _hallmark_hits(molecules, trace, numbering):
+    classifications = _hallmark_hits(molecules, trace, numbering)
+    promotions = {key for key, rule in classifications.items() if rule != 'constant_junction'}
+    if promotions:
         revised = [[replace(hit, kind='VHH') if hit.kind == 'VH' and
-                    (chain.molecule, chain.name, hit.start, hit.end) in hallmark_hits else hit for hit in hits]
+                    (chain.molecule, chain.name, hit.start, hit.end) in promotions else hit for hit in hits]
                    for chain, hits in zip(chains, scans)]
         molecules = annotate(chains, revised, eu_references, trace=trace)
         for chain, hits in zip(chains, scans):
@@ -1964,11 +2088,14 @@ def finalize_annotations(chains: list[Chain], scans: list[list[Hit]], eu_referen
                                      if _numbering_key(record, sequence) not in numbering))
         if missing:
             numbering.update(zip(missing, number_variable_domains(missing)))
-        # Reannotation rebuilds the pending list and can change partner assignments.
-        _hallmark_hits(molecules, trace, numbering)
     for record, sequence in queries:
         record.update(numbering[_numbering_key(record, sequence)])
     for molecule in molecules:
         _add_numbered_fv_bonds(molecule, trace[molecule['id']])
-        _publish_vhh_classifications(molecule, hallmark_hits)
+        _publish_vhh_classifications(molecule, classifications)
+        for record, _ in trace[molecule['id']]['variable_queries']:
+            if unavailable := record.get('unavailable'):
+                domain_id = record['domain_id']
+                message = f'Domain {domain_id}: {" ".join(unavailable)}'
+                molecule['warnings'].append({'code': 'variable_numbering', 'message': message, 'domain_ids': [domain_id]})
     return molecules

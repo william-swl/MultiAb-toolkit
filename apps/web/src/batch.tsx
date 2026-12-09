@@ -3,6 +3,7 @@ import type { DragEvent } from 'react';
 import { MAX_BATCH_BYTES, MAX_MOLECULE_NAME_LENGTH, inferBatchMapping, normalizeMoleculeName } from '@multiab/core';
 import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { Editor } from './editor';
+import { VhhReview } from './vhh-review';
 import { record, sameSnapshot } from './editor-state';
 import type { EditorSnapshot, History } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
@@ -10,7 +11,7 @@ import { batchSequencePdfZip } from './chain-sequence-report';
 import { sequenceBatchColumns } from './batch-sequences';
 import type { BatchUploadMode } from './batch-sequences';
 import { sequenceImportText } from './sequence-import-language';
-import type { LanguagePreference } from './sequence-import-language';
+import type { HistoryAction, LanguagePreference } from './sequence-import-language';
 import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
@@ -27,7 +28,7 @@ const TABLE_TYPES = '.csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,app
 const TABLE_PATTERN = /\.(csv|tsv|tab|xlsx)$/i;
 type Filter = 'all' | BatchResult['status'];
 type BatchTask = 'batchReading' | 'batchRendering' | 'batchAnnotating' | 'batchSaving' | 'batchPreparingPdf' | 'batchPreparingZip' | 'batchPreparingCsv';
-type PendingJob = { kind: BatchRequest['kind']; filenames?: string[]; renamed?: { index: number; history: History } };
+type PendingJob = { kind: BatchRequest['kind']; filenames?: string[]; renamed?: { index: number; history: History }; reviewAction?: HistoryAction };
 
 interface BatchProps extends LanguagePreference {
   active: boolean;
@@ -139,6 +140,11 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
         }
         case 'edited':
           if (pending?.renamed) drafts.current.set(pending.renamed.index, pending.renamed.history);
+          if (pending?.reviewAction) {
+            const index = data.row.index;
+            const prior = drafts.current.get(index);
+            if (prior) drafts.current.set(index, record(prior, openHistory(data.row).present, false, pending.reviewAction));
+          }
           setRows(prior => prior.map(row => row.index === data.row.index ? data.row : row));
           break;
         case 'exported':
@@ -247,6 +253,12 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     const prior = drafts.current.get(row.index) ?? openHistory(row);
     const history = record(prior, { ...prior.present, moleculeName: name }, false, 'historyRename');
     run('batchSaving', { kind: 'rename', index: row.index, name }, { renamed: { index: row.index, history } });
+  }
+
+  function resolveVhh(row: BatchDisplayRow, domainId: number, action: 'keep' | 'switch') {
+    if (!drafts.current.has(row.index)) drafts.current.set(row.index, openHistory(row));
+    run('batchSaving', { kind: 'reclassifyVhh', index: row.index, domainId, action },
+      { reviewAction: action === 'keep' ? 'historyVhhKeep' : 'historyVhhSwitch' });
   }
 
   async function downloadPdf(kind: 'summary' | 'individual') {
@@ -411,37 +423,54 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
                   onClick={() => { setFilter(value); setPage(0); }}>{t(value === 'all' ? 'batchAll' : STATUS[value].label)}<span className="count">{counts[value]}</span></button>)}
               </div>
               <div className="batch-table"><table>
-                <thead><tr><th scope="col">{t('batchRow')}</th><th scope="col">{t('moleculeName')}</th><th scope="col">{t('batchStructure')}</th><th scope="col">{t('batchStatus')}</th><th scope="col">{t('batchDiagnostics')}</th></tr></thead>
-                <tbody>{visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map(row => <tr key={row.index}>
-                  <td className="numeric">{row.index + 1}</td>
-                  <th scope="row">
-                    {rename?.index === row.index ? <form className="row wrap" onSubmit={event => {
-                      event.preventDefault(); saveRename(row, rename.name);
-                    }} onKeyDown={event => {
-                      if (event.key === 'Escape') { event.preventDefault(); setRename(undefined); }
-                    }}>
-                      <input autoFocus className="inline-name-input" aria-label={t('moleculeName')} maxLength={MAX_MOLECULE_NAME_LENGTH}
-                        value={rename.name} disabled={unavailable} onFocus={event => event.currentTarget.select()}
-                        onChange={event => setRename({ index: row.index, name: event.currentTarget.value })}/>
-                      <button className="batch-edit" type="submit" disabled={unavailable}>{t('batchSaveName')}</button>
-                      <button className="batch-edit" type="button" onClick={() => setRename(undefined)}>{t('batchCancelRename')}</button>
-                    </form> : <div className="row wrap">
-                      <button type="button" className="link" disabled={!canEditRows} onClick={() => openRow(row)}>{row.id}</button>
-                      <button type="button" className="batch-edit" disabled={!canEditRows}
-                        aria-label={t('batchRenameRow', { name: row.id })} onClick={() => setRename({ index: row.index, name: row.id })}>{t('batchRename')}</button>
-                      <button type="button" className="batch-edit" disabled={!canEditRows}
-                        aria-label={t('batchEditRow', { number: row.index + 1, name: row.id })} onClick={() => openRow(row)}>{t('batchEdit')}</button>
-                    </div>}
-                  </th>
-                  <td className="batch-thumb">{row.svg ? <button type="button" disabled={!canEditRows} aria-label={t('batchOpenStructure', { number: row.index + 1, name: row.id })}
-                    title={t('batchOpenStructureHint')} onClick={() => openRow(row)}><img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`}/></button>
-                    : <span className="hint">{t('batchNoDiagram')}</span>}</td>
-                  <td className={`batch-${row.status}`}><span className="status-pill"><Icon name={STATUS[row.status].icon}/>{t(STATUS[row.status].label)}</span>
-                    {row.autoPaired && <span className="paired-tag">{t('batchPaired')}</span>}
-                    {Boolean(drafts.current.get(row.index)?.past.length) && <span className="edited-tag">{t('batchEdited')}</span>}
-                  </td>
-                  <td className="diagnostic-text">{row.messages.join('; ') || '—'}</td>
-                </tr>)}</tbody>
+                <thead><tr><th scope="col">{t('batchRow')}</th><th scope="col">{t('moleculeName')}</th><th scope="col">{t('batchStructure')}</th><th scope="col">{t('batchStatus')}</th></tr></thead>
+                <tbody>{visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map(row => {
+                  const reasons = row.classificationReviews.length ? [t('vhhReviewTitle'), ...row.statusReasons] : row.statusReasons;
+                  const hiddenReasons = reasons.slice(2);
+                  return <tr key={row.index}>
+                    <td className="numeric">{row.index + 1}</td>
+                    <th scope="row">
+                      {rename?.index === row.index ? <form className="row wrap" onSubmit={event => {
+                        event.preventDefault(); saveRename(row, rename.name);
+                      }} onKeyDown={event => {
+                        if (event.key === 'Escape') { event.preventDefault(); setRename(undefined); }
+                      }}>
+                        <input autoFocus className="inline-name-input" aria-label={t('moleculeName')} maxLength={MAX_MOLECULE_NAME_LENGTH}
+                          value={rename.name} disabled={unavailable} onFocus={event => event.currentTarget.select()}
+                          onChange={event => setRename({ index: row.index, name: event.currentTarget.value })}/>
+                        <button className="batch-edit" type="submit" disabled={unavailable}>{t('batchSaveName')}</button>
+                        <button className="batch-edit" type="button" onClick={() => setRename(undefined)}>{t('batchCancelRename')}</button>
+                      </form> : <div className="row wrap">
+                        <button type="button" className="link" disabled={!canEditRows} onClick={() => openRow(row)}>{row.id}</button>
+                        <button type="button" className="batch-edit" disabled={!canEditRows}
+                          aria-label={t('batchRenameRow', { name: row.id })} onClick={() => setRename({ index: row.index, name: row.id })}>{t('batchRename')}</button>
+                        <button type="button" className="batch-edit" disabled={!canEditRows}
+                          aria-label={t('batchEditRow', { number: row.index + 1, name: row.id })} onClick={() => openRow(row)}>{t('batchEdit')}</button>
+                      </div>}
+                    </th>
+                    <td className="batch-thumb">{row.svg ? <button type="button" disabled={!canEditRows} aria-label={t('batchOpenStructure', { number: row.index + 1, name: row.id })}
+                      title={t('batchOpenStructureHint')} onClick={() => openRow(row)}><img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`}/></button>
+                      : <span className="hint">{t('batchNoDiagram')}</span>}</td>
+                    <td className={`batch-${row.status}`}>
+                      <div className="status-cell-stack">
+                        <div className="status-badges">
+                          <span className="status-pill"><Icon name={STATUS[row.status].icon}/>{t(STATUS[row.status].label)}</span>
+                          {row.autoPaired && <span className="paired-tag">{t('batchPaired')}</span>}
+                          {Boolean(drafts.current.get(row.index)?.past.length) && <span className="edited-tag">{t('batchEdited')}</span>}
+                        </div>
+                        {row.status !== 'pass' && reasons.length > 0 && <ul className="status-reasons">
+                          {reasons.slice(0, 2).map(reason => <li key={reason}>{reason}</li>)}
+                        </ul>}
+                        {row.status !== 'pass' && hiddenReasons.length > 0 && <details className="status-reason-more">
+                          <summary>{t('batchMoreReasons', { count: hiddenReasons.length })}</summary>
+                          <ul>{hiddenReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+                        </details>}
+                        {row.classificationReviews.map(group => <VhhReview key={group.domainIds[0]} group={group} language={language}
+                          inline disabled={!canEditRows} onResolve={action => resolveVhh(row, group.domainIds[0]!, action)}/>)}
+                      </div>
+                    </td>
+                  </tr>;
+                })}</tbody>
               </table></div>
               <nav className="row batch-pages" aria-label={t('batchPages')}>
                 <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>{t('batchPrevious')}</button>
