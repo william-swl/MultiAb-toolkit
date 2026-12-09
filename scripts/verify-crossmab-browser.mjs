@@ -77,8 +77,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const original = await source();
   const parts = original.split('\n');
   const chainText = parts[0].split('|');
-  assert.match(chainText[1], /VL.*-L\(\d+\)\[LENGTH:1\]-CH1/);
-  assert.match(chainText[1], /@MultiAb:junction=observed:v2:insert:-:S/);
+  const shortChain = /^VL[^-(]*\((\d+)(?::\d+)?\).*?-L\((\d+)\)\[LENGTH:2\]-CH1/.exec(chainText[1]);
+  assert.ok(shortChain, chainText[1]);
+  const [, vlId, linkerId] = shortChain;
+  assert.ok(parts.includes(`ASEQ(${vlId})=${sequences.get('ANG2-LC').slice(0, 108)};`));
+  assert.ok(parts.includes(`ASEQ(${linkerId})=SS;`));
+  assert.match(chainText[1], /@MultiAb:junction=observed:v2:insert:-:SS\]/);
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
 
   // E03: exchange the Ang-2 Fab from Modification with no selected domain.
@@ -93,7 +97,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(restored[0], chainText[0]);
   assert.equal(restored[2], chainText[2]);
   assert.match(restored[1], /-CL/);
-  assert.match(restored[3], /-L\(\d+\)\[LENGTH:1\]-CH1.*?-H\(/);
+  assert.match(restored[3], /-L\(\d+\)\[LENGTH:2\]-CH1.*?-H\(/);
   await click('Clear selection');
   await assertUnselected();
   await click('Create CrossMab arm', 'Chains 4 and 2');
@@ -160,7 +164,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     };
   })()`);
   assert.deepEqual(crossedLayout, { aligned: true, gap: 22, labelOverlap: false });
-  await waitText('.cs-junction', 'Observed insertion (S) is already included in the Linker ASEQ.');
+  await waitText('.cs-junction', 'Observed insertion (SS) is already included in the Linker ASEQ.');
   await click('Comments');
   await click('Fit');
   if (process.env.MULTIAB_CROSSMAB_SCREENSHOT) {
@@ -175,7 +179,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(conventional[0], chainText[0]);
   assert.equal(conventional[2], chainText[2]);
   assert.match(conventional[1], /-CL/);
-  assert.match(conventional[3], /-L\(\d+\)\[LENGTH:1\]-CH1.*?-H\(/);
+  assert.match(conventional[3], /-L\(\d+\)\[LENGTH:2\]-CH1.*?-H\(/);
   await click('Undo');
   assert.equal(await source(), original);
   await click('Redo');

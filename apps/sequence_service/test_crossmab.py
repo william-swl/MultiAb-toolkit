@@ -63,9 +63,9 @@ class CrossMabReferenceTests(unittest.TestCase):
                          ('reference-1', 'reference-3', 'EPKSC', 220, 'unknown'))
         short = next(chain for chain in result['chains'] if chain['name'] == crossed['shortName'])
         self.assertEqual([(item['type'], item['start'], item['end']) for item in short['domains']],
-                         [('VL', 1, 109), ('L', 110, 110), ('CH1', 111, 208)])
+                         [('VL', 1, 108), ('L', 109, 110), ('CH1', 111, 208)])
         self.assertEqual([(part['start'], part['end']) for part in short['fragments']], [(209, 213)])
-        self.assertIn('[NOTE:@MultiAb:junction=observed:v2:insert:-:S]', result['abml'])
+        self.assertIn('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]', result['abml'])
         self.assertEqual(bond_sites(result), {
             frozenset((('reference-3', 213), ('reference-1', 236))): 'predicted',
             frozenset((('reference-2', 226), ('reference-4', 214))): 'canonical',
@@ -83,19 +83,19 @@ class CrossMabReferenceTests(unittest.TestCase):
         self.assertEqual(bond_sites(result)[frozenset((('specimen-1', 236), ('specimen-3', 213)))], 'predicted')
         self.assert_residue_coverage(renamed, result)
 
-    def test_standalone_crossed_light_chain_preserves_the_native_lambda_s_and_linker(self) -> None:
+    def test_standalone_crossed_light_chain_ends_at_lambda_fr4(self) -> None:
         chains, scans = reference_request()
         short = chains[1]
-        # HMMER aligns VL through residue 108 and includes the native S only in its envelope.
+        # HMMER aligns VL through residue 108 and includes the first linker S in its envelope.
         vl = replace(scans[1][0], end=108, envelope=(0, 109), model_span=(0, 127))
         ch1 = replace(scans[1][1], envelope=(110, 208), model_span=(0, 98))
         ch1_sequence = short.sequence[ch1.start:ch1.end]
         result, = annotate([short], [[vl, ch1]], {ch1.profile: ch1_sequence})
         domains = result['chains'][0]['domains']
         self.assertEqual([(d['type'], d['start'], d['end']) for d in domains],
-                         [('VL', 1, 109), ('L', 110, 110), ('CH1', 111, 208), ('X', 209, 213)])
-        self.assertIn(f"ASEQ({domains[1]['id']})=S;", result['abml'])
-        self.assertTrue(domains[2]['junction_observation']['variable_flank'].endswith('LS'))
+                         [('VL', 1, 108), ('L', 109, 110), ('CH1', 111, 208), ('X', 209, 213)])
+        self.assertIn(f"ASEQ({domains[1]['id']})=SS;", result['abml'])
+        self.assertEqual(domains[2]['junction_observation']['variable_flank'], 'FGGGTKLTVL')
         self.assertEqual([(site['eu'], site['chain_position']) for site in domains[2]['eu']['residues']],
                          list(zip(range(118, 216), range(111, 209))))
         self.assertEqual(result['fab_pair_candidates'], [])
@@ -129,7 +129,7 @@ class CrossMabReferenceTests(unittest.TestCase):
             self.assertNotIn('fragments', chain)
             self.assertEqual(chain['domains'][-1].get('candidate', {}).get('type'), 'H')
             self.assertEqual([domain['type'] for domain in chain['domains']], ['VL', 'L', 'CH1', 'X'])
-            self.assertEqual(chain['domains'][2]['junction_observation']['position'], 110)
+            self.assertEqual(chain['domains'][2]['junction_observation']['position'], 109)
         self.assert_residue_coverage(chains, result)
 
     def test_missing_cysteine_does_not_invalidate_supported_boundary_or_other_bonds(self) -> None:
@@ -147,11 +147,11 @@ class CrossMabReferenceTests(unittest.TestCase):
         sequence = chains[1].sequence
         ch1_reference = sequence[110:208]
         chains[1] = replace(chains[1], sequence=sequence[:110] + sequence[111:])
-        # The CH1 hit absorbed the junction S as its first aligned residue.
+        # The CH1 hit absorbed the second linker S as its first aligned residue.
         scans[1][1] = replace(scans[1][1], start=109, end=207, model_span=(0, len(ch1_reference)))
         result, = annotate(chains, scans, {'P01857_CH1': ch1_reference})
         vl, linker, ch1 = result['chains'][1]['domains']
-        self.assertEqual((vl['end'], linker['start'], ch1['start'], ch1['end']), (109, 110, 111, 207))
+        self.assertEqual((vl['end'], linker['start'], linker['end'], ch1['start'], ch1['end']), (108, 109, 110, 111, 207))
         self.assertEqual(ch1['junction_observation']['reference_position'], 118)
         eu = next(d['eu'] for d in result['domain_annotations'] if d['domain_id'] == ch1['id'])
         first, last = eu['residues'][0], eu['residues'][-1]

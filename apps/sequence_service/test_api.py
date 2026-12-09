@@ -394,9 +394,9 @@ class EvidenceContractTests(EvidenceAssertions):
         molecule, = response['molecules']
         short = next(chain for chain in molecule['chains'] if chain['name'] == 'reference-3')
         vl, linker, ch1 = short['domains']
-        self.assertEqual(vl['end'], 109)
-        self.assertEqual((linker['type'], linker['start'], linker['end']), ('L', 110, 110))
-        self.assertIn(('VL', sequence[:109]), number.call_args.args[0])
+        self.assertEqual(vl['end'], 108)
+        self.assertEqual((linker['type'], linker['start'], linker['end']), ('L', 109, 110))
+        self.assertIn(('VL', sequence[:108]), number.call_args.args[0])
         records = {record['domain_id']: record for record in molecule['domain_annotations']}
         self.assertIn('runtime failed', records[vl['id']]['unavailable'][0])
         eu = records[ch1['id']]['eu']
@@ -814,12 +814,61 @@ class DefaultLibraryTests(EvidenceAssertions):
                 else:
                     arm, = molecule['structure_annotations']['arms']
                     short = next(chain for chain in molecule['chains'] if chain['name'] == arm['shortName'])
-                    linker = next(domain for domain in short['domains'] if domain['type'] == 'L')
-                    self.assertEqual(linker['start'], 110 if name == 'faricimab' else 111)
-                    self.assertEqual(asequences[linker['id']], 'S')
+                    vl_end = 108 if name == 'faricimab' else 109
+                    self.assertEqual([(d['type'], d['start'], d['end']) for d in short['domains']],
+                                     [('VL', 1, vl_end), ('L', vl_end + 1, vl_end + 2),
+                                      ('CH1', vl_end + 3, vl_end + 100)])
+                    self.assertEqual(asequences[short['domains'][1]['id']], 'SS')
+                    self.assertIn('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]', molecule['abml'])
                     fragment, = short['fragments']
                     self.assertEqual(fragment['start'], 209 if name == 'faricimab' else 210)
                     self.assertEqual(fragment['sequence'], 'EPKSC')
+
+    def test_crossed_short_linkers_use_fr4_and_keep_eu_numbering(self) -> None:
+        scanner = self.scanner()
+        reference = scanner.eu_references['P01857_CH1']
+        kappa = public_sequence('patent-holdout-truth', 'faricimab', 'VEGF-LC')[:107]
+        lambda_ = public_sequence('patent-holdout-truth', 'faricimab', 'ANG2-LC')[:108]
+        queries = {f'{light_type}-{spacer}-{operation}': (vl, spacer, operation, offset)
+                   for light_type, vl in (('kappa', kappa), ('lambda', lambda_))
+                   for spacer in ('S', 'G', 'SS', 'GS', 'SG', 'GG')
+                   for operation, offset in (('insert', 0), ('substitute', 1))}
+        text = 'ID,Chain,Sequence\n' + ''.join(f'{name},A,{vl}{spacer}{reference[offset:]}\n'
+                                              for name, (vl, spacer, _, offset) in queries.items())
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, payload = asyncio.run(_http_post({'format': 'csv', 'text': text}))
+        self.assertEqual(status, 200)
+        self.assertEqual({molecule['id'] for molecule in payload['molecules']}, queries.keys())
+        for molecule in payload['molecules']:
+            name = molecule['id']
+            with self.subTest(name=name):
+                vl, spacer, operation, offset = queries[name]
+                constant = reference[offset:]
+                linker_end = len(vl) + len(spacer)
+                chain, = molecule['chains']
+                self.assertEqual([(d['type'], d['start'], d['end']) for d in chain['domains']],
+                                 [('VL', 1, len(vl)), ('L', len(vl) + 1, linker_end),
+                                  ('CH1', linker_end + 1, linker_end + len(constant))])
+                vl_domain, linker_domain, ch1_domain = chain['domains']
+                sequences = final_sequences(molecule['abml'])
+                self.assertEqual([sequences[d['id']] for d in chain['domains']], [vl, spacer, constant])
+                self.assertIn(f"L({linker_domain['id']})[LENGTH:{len(spacer)}]", molecule['abml'])
+                ref = 'A' if offset else '-'
+                self.assertIn(f'[NOTE:@MultiAb:junction=observed:v2:{operation}:{ref}:{spacer}]', molecule['abml'])
+                evidence = {record['domain_id']: record for record in molecule['domain_annotations']}
+                kabat, imgt = evidence[vl_domain['id']]['variable_numbering']
+                self.assertEqual((kabat['scheme'], imgt['scheme']), ('Kabat', 'IMGT'))
+                for numbering in (kabat, imgt):
+                    self.assertEqual(numbering['unnumbered'], 0)
+                    self.assert_bound_sites(numbering, vl)
+                last = imgt['residues'][-1]
+                self.assertEqual((last['position'], last['observed']), (127, vl[-1]))
+                eu = evidence[ch1_domain['id']]['eu']
+                self.assertEqual(eu['unnumbered'], 0)
+                self.assert_bound_sites(eu, constant)
+                first = eu['residues'][0]
+                self.assertEqual((first['eu'], first['domain_position'], first['chain_position']),
+                                 (118 + offset, 1, linker_end + 1))
 
     def test_igg4_cfae_wt_and_double_are_imported_as_a_candidate(self) -> None:
         wild_type = public_sequence('independent-full-chain-v2', 'dupilumab', 'HC')

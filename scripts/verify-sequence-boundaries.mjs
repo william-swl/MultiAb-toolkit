@@ -44,22 +44,24 @@ async function annotate(chains) {
   return molecule;
 }
 
-function shortBoundary(result, name, linker, hinge) {
+function shortBoundary(result, name, vlEnd, hinge) {
   const chain = result.chains.find(chain => chain.name === name);
-  assert.deepEqual(chain.domains.map(({ type }) => type), ['VL', 'L', 'CH1']);
-  assert.deepEqual([chain.domains[1].start, chain.domains[1].end], [linker, linker]);
+  assert.deepEqual(chain.domains.map(({ type, start, end }) => [type, start, end]),
+    [['VL', 1, vlEnd], ['L', vlEnd + 1, vlEnd + 2], ['CH1', vlEnd + 3, hinge - 1]]);
+  assert.ok(result.abml.includes(`ASEQ(${chain.domains[1].id})=SS;`));
+  assert.ok(result.abml.includes('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]'));
   assert.deepEqual(chain.fragments?.map(({ type, start, end }) => [type, start, end]), [['upper_hinge', hinge, hinge + 4]]);
   assert.ok(result.structure_annotations.arms.some(arm => arm.shortName === name && arm.upper === 'EPKSC'));
 }
 
 const faricimab = await fixtures('patent-holdout-truth.csv', 'faricimab');
 const original = await annotate(faricimab);
-shortBoundary(original, 'ANG2-LC', 110, 209);
+shortBoundary(original, 'ANG2-LC', 108, 209);
 const variant = (await annotate(faricimab.toReversed().map(({ name, sequence }, index) => ({
   name: `chain-${index + 1}`, sequence: name === 'ANG2-LC' ? `A${sequence.slice(1)}` : sequence,
 }))));
 const variantShort = `chain-${faricimab.toReversed().findIndex(({ name }) => name === 'ANG2-LC') + 1}`;
-shortBoundary(variant, variantShort, 110, 209);
+shortBoundary(variant, variantShort, 108, 209);
 function bondKeys(result, names) {
   return (result.structure_annotations?.disulfides ?? []).map(({ left, right, evidence }) =>
     `${[left, right].map(site => `${names(site.chain)}:${site.chainPosition}`).sort().join('/')} ${evidence}`).sort();
@@ -68,7 +70,7 @@ assert.deepEqual(bondKeys(variant, name => faricimab.toReversed()[Number(name.sp
 
 const cibi = await fixtures('independent-full-chain-v3.csv', 'cibisatamab');
 cibi.push({ ...cibi.find(({ name }) => name === 'conventional-LC'), name: 'conventional-LC-copy' });
-shortBoundary(await annotate(cibi), 'crossed-LC', 111, 210);
+shortBoundary(await annotate(cibi), 'crossed-LC', 109, 210);
 const glo = await fixtures('independent-full-chain-v2.csv', 'glofitamab');
 glo.push({ ...glo.find(({ name }) => name === 'CD20-LC'), name: 'CD20-LC-copy' });
 const tandem = (await annotate(glo)).chains.find(({ name }) => name === 'tandem-HC');

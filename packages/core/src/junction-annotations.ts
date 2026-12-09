@@ -24,7 +24,7 @@ export function observedLinkerChange(variable: AbmlDomain | undefined, linker: A
   if (!note?.startsWith(observedLinkerPrefix)) return undefined;
   const [op, from, to, ...rest] = note.slice(observedLinkerPrefix.length).split(':');
   if (!from || !to || !junctionResidues.test(to) || linkerSequence !== to || rest.length ||
-      !(op === 'insert' && from === '-' || op === 'substitute' && junctionResidues.test(from) && from.length === to.length && from !== to)) return undefined;
+      !(op === 'insert' && from === '-' || op === 'substitute' && junctionResidues.test(from) && from !== to)) return undefined;
   return { junction: true, index: 0, eu: null, from: from === '-' ? '' : from, to, presetId: null, category: 'other', origin: 'observed' };
 }
 export const junctionResidues = /^[ACDEFGHIKLMNPQRSTVWY]{1,2}$/;

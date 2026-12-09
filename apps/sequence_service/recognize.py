@@ -451,7 +451,7 @@ def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[in
     observations = {}
     for i, (v, c) in enumerate(zip(hits, hits[1:]), 1):
         if (v.kind, c.kind) == ('VL', 'CH1'):
-            continue  # Crossed seams use the dedicated single-residue linker rule.
+            continue  # Crossed seams use the separate short-linker rule.
         fr4 = _FAB_FR4.get((v.kind, v.profile))
         prefix = _FAB_PREFIX.get(c.profile)
         if (not fr4 or not prefix or not c.profile.endswith('_' + c.kind)
@@ -490,22 +490,20 @@ def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[in
     return observations
 
 
-def crossed_fab_junction(sequence: str, v: Hit, c: Hit, *, terminal_fd: bool) -> tuple[int, dict[str, Any]] | None:
+def crossed_fab_junction(sequence: str, v: Hit, c: Hit) -> tuple[int, dict[str, Any]] | None:
     fr4 = _FAB_FR4.get((v.kind, v.profile))
     prefix = _FAB_PREFIX.get(c.profile)
     if not (fr4 and prefix and v.high_confidence and c.high_confidence
             and any(c.profile == f'{accession}_CH1' for accession, _, _ in IGHG_HINGES)):
         return None
+    if v.model_span and v.model_span[1] < (125 if v.profile == 'human_L' else 126):
+        return None  # The FR4 flank must be near the aligned model terminus.
     size = len(next(iter(fr4)))
     candidates = []
-    for cut in range(max(v.start + size, v.end - 1, c.start - 2), min(v.end + 1, c.start) + 1):
-        # The terminal Fd permits a native lambda S in the variable envelope.
-        # Inside a tandem module, an envelope alone cannot distinguish it from a two-S linker.
-        variable_end = max(v.end, v.envelope[1]) if terminal_fd and v.envelope else v.end
-        native_s = v.profile == 'human_L' and sequence[cut - 1] == 'S' and variable_end >= cut
-        if cut - size - native_s < v.start:
-            continue
-        anchor = sequence[cut-size-native_s:cut-native_s]
+    # The VL alignment may include up to two linker residues; CH1 may also
+    # align a linker residue or start one residue after its reference prefix.
+    for cut in range(max(v.start + size, v.end - 2, c.start - 3), min(v.end + 1, c.start) + 1):
+        anchor = sequence[cut - size:cut]
         source = fr4.get(anchor)
         if source is None:
             # Preserve a local one-residue variant only when its nearest reference is unique.
@@ -515,26 +513,27 @@ def crossed_fab_junction(sequence: str, v: Hit, c: Hit, *, terminal_fd: bool) ->
             if len(matches) != 1:
                 continue
             source = fr4[matches[0]]
-        if v.model_span and v.model_span[1] < (125 if v.profile == 'human_L' else 126):
-            continue  # The FR4 flank must be near the aligned model terminus.
-        for operation, offset in (('insert', 0), ('substitute', 1)):
-            if not sequence.startswith('S' + prefix[offset:], cut, c.end):
+        for linker_end in (cut + 1, cut + 2):
+            linker = sequence[cut:linker_end]
+            if c.start > linker_end + 1 or not set(linker) <= {'G', 'S'}:
                 continue
-            model_offset = offset + max(0, c.start - (cut + 1))
-            if c.model_span and c.model_span[0] not in ({model_offset, 0} if c.start == cut else {model_offset}):
-                continue
-            candidates.append((cut, {
-                'operation': operation,
-                'position': cut + 1,
-                'reference_residue': prefix[0] if offset else None,
-                'reference_position': 118 if offset else None,
-                'observed_residue': 'S',
-                'variable_reference': source,
-                'native_terminal_s': 'VL alignment/envelope' if native_s else None,
-                'variable_flank': anchor + ('S' if native_s else ''),
-                'constant_reference': c.profile,
-                'constant_prefix': prefix,
-            }))
+            for operation, offset in (('insert', 0), ('substitute', 1)):
+                model_offset = offset + max(0, c.start - linker_end)
+                model_starts = {0, model_offset} if c.start < linker_end else {model_offset}
+                if (not sequence.startswith(prefix[offset:], linker_end, c.end)
+                        or c.model_span and c.model_span[0] not in model_starts):
+                    continue
+                candidates.append((cut, {
+                    'operation': operation,
+                    'position': cut + 1,
+                    'reference_residue': prefix[0] if offset else None,
+                    'reference_position': 118 if offset else None,
+                    'observed_residue': linker,
+                    'variable_reference': source,
+                    'variable_flank': anchor,
+                    'constant_reference': c.profile,
+                    'constant_prefix': prefix,
+                }))
     return candidates[0] if len(candidates) == 1 else None
 
 
@@ -1540,12 +1539,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 junction_index = 1
             if junction_index is not None and (found := crossed_fab_junction(
                 chain.sequence, hits[junction_index - 1], hits[junction_index],
-                terminal_fd=junction_index == len(hits) - 1,
             )):
                 crossed_seam = junction_index
                 cut, note = found
                 bounds[crossed_seam - 1] = bounds[crossed_seam - 1][0], cut
-                bounds[crossed_seam] = cut + 1, bounds[crossed_seam][1]
+                bounds[crossed_seam] = cut + len(note['observed_residue']), bounds[crossed_seam][1]
                 fab_junctions[crossed_seam] = note
             fragments = []
             length = len(chain.sequence)
@@ -1572,7 +1570,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 ):
                     parts = [('L', None, 1)]
                 if index == crossed_seam:
-                    parts = [('L', None, 1)]
+                    parts = [('L', None, len(gap))]
                 if hit is None and upper:
                     ch1_id = domains[-1]['id']
                     upper_hinges[ch1_id] = upper
@@ -1680,7 +1678,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     eu_hit = hit
                     if alternate_ch2 and alternate_ch2.profile in eu_references and alternate_ch2.end == hit.end:
                         eu_hit = alternate_ch2
-                    elif index == crossed_seam and isinstance(hit, Hit) and hit.model_span and start != hit.start:
+                    elif index == crossed_seam and isinstance(hit, Hit) and hit.model_span:
                         offset = int(fab_junctions[index]['operation'] == 'substitute')
                         eu_hit = replace(hit, start=start, model_span=(offset, hit.model_span[1]))
                     elif isinstance(hit, Hit) and hit.model_span and start < hit.start:
@@ -1697,7 +1695,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                         domain['junction_observation'] = note
                         ref = note['reference_residue'] or '-'
                         version = 2 if index == crossed_seam else 1
-                        comments += f"[NOTE:@MultiAb:junction=observed:v{version}:{note['operation']}:{ref}:S]"
+                        comments += f"[NOTE:@MultiAb:junction=observed:v{version}:{note['operation']}:{ref}:{note['observed_residue']}]"
                     split_suffix = ''
                     if split_index:
                         domain['split'] = split_index

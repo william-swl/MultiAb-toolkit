@@ -28,9 +28,11 @@
 | Ang‑2 链，按 N→C | 可变区末端接恒定区起点 | 恒定区尾部及链的去向 | 臂内链间 S–S 端点 |
 |---|---|---|---|
 | 长链 `ANG2-HC`，463 aa | `…VTVSS│ASVAAP…`，VH 129 接 κ CL 130 | `…FNRGEC│DKTHTCPPC…`，237 位起经其余铰链通向 Fc | κ CL 末端 Cys，链位置 236 |
-| 短链 `ANG2-LC`，213 aa | `…LTVLS│S│ASTKGPS…`，VL 至 109，单残基 Linker 在 110，CH1 从 111 起 | `…DKKV│EPKSC`，205–208 为 CH1 尾部，209–213 为上铰链片段，链终止 | 片段末端 Cys，链位置 213，对应用户所给 EU Cys220 |
+| 短链 `ANG2-LC`，213 aa | `…LTVL│SS│ASTKGPS…`，VL 至 108，Linker 为 109–110，CH1 从 111 起 | `…DKKV│EPKSC`，205–208 为 CH1 尾部，209–213 为上铰链片段，链终止 | 片段末端 Cys，链位置 213，对应用户所给 EU Cys220 |
 
 实际链坐标采用从 1 起算的闭区间，来自仓库收录的 WO2025128706A1，SEQ ID NO 1 与 3。常规臂作同分子对照，SEQ ID NO 2 中 `DKKVEPKSC` 后续接 `DKTHTCPPC`，SEQ ID NO 4 以 `FNRGEC` 结尾。序列可核对接头及 Cys 身份，图中具体成键关系采用本例给出的结构注释。图上的 Fc 汇总本侧铰链之后的区域，图元长度不代表残基数。[仓库对照序列](../apps/sequence_service/acceptance/patent-holdout-truth.csv) · [专利对照记录](stage-5-patent-benchmark.md) · [WO2025128706A1](https://patents.google.com/patent/WO2025128706A1/en)
+
+**CrossMab 短接头如何划分？** 对唯一互补的 `VH–CL` / `VL–CH1` 交叉臂，或整链高置信命中恰为 `VL–CH1` 的样本，识别器结合 FR4 末端、IgG CH1 首端参考和 HMM 比对坐标确定交界。κ 和 λ 的 VL 都止于 FR4 末端，示例为 IMGT 127 的 K 或 L。交界处 1–2 个 Gly/Ser 残基单列为 `L`。后接 `ASTKGPSVFPLA` 时记录为插入，CH1 从 EU 118 编号。后接 `STKGPSVFPLA` 时记录为对 A118 的替换，CH1 从 EU 119 编号。AbML 将接头保存在独立 `L` 的 ASEQ 中，并在 CH1 写入 `observed:v2` 注释，臂交换时二者一起移动。Cibisatamab 的 VL 至 109，接头 `SS` 为 110–111，CH1 从 112 起。缺失 VL、含其他残基或超过两残基的间隙均不能触发这条规则。[边界和反例](../apps/sequence_service/test_recognize.py) · [缺失 VL 与竞争配对](../apps/sequence_service/test_crossmab.py) · [真实 HMMER 与 ANARCI 编号](../apps/sequence_service/test_api.py) · [AbML 往返](../packages/core/src/junction-sequence.test.ts)
 
 [常规臂与交叉臂并排示意图](../.specs/prototype/crossmab-domain-map.svg)
 

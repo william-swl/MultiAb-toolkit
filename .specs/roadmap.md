@@ -192,7 +192,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 4. **间隙归类（`H`、`L`、`X`）**：
    - **铰链（`H`）**：识别 `CH1`/`CL` 与 `CH2` 之间、`VHH` 之后、`CH1` 后链末端（≥7 aa 前缀）、受体–Fc 中相邻 CH2/CH3 之前、或紧跟 Gly/Ser 接头之后的已知 IgG 铰链（标为 `tentative`）；
    - **接头（`L`）**：符合长度、富 Gly/Ser 组成及上下文条件的内部区段（标为 `tentative`）；
-   - **CrossMab 单残基接头**：当链上的 HMM 命中组成高置信 `VL–CH1` 模块时，用 VL 末端的 FR4、IgG CH1 首端参考序列和 HMM 比对坐标唯一定位交界的额外 `S`，标为独立 `L`，并记录 `@MultiAb:junction=observed:v2:...`。λ 轻链末端原有的 `S` 若有 VL 比对或包络支持，归入 VL。Faricimab 的 `…LSSASTKGPS…` 中，第 109 位 `S` 留在 VL，第 110 位是接头。仅有 `SSASTKGPS…` 片段时，开头两位保留为 `X`。[完整链与缺失 VL 的回归测试](../apps/sequence_service/test_crossmab.py)
+   - **CrossMab 短接头**。对唯一互补的 `VH–CL` / `VL–CH1` 交叉臂，或整链高置信命中恰为 `VL–CH1` 的短链，以 κ / λ FR4 末端和 IgG CH1 首端参考确定边界。符合规则的 1–2 aa Gly/Ser 单列为 `L`，并写入 `@MultiAb:junction=observed:v2:...`。插入时 CH1 编号从 EU 118 起，替换 A118 时从 EU 119 起。Faricimab 的接头为 109–110 位 `SS`，Cibisatamab 的接头为 110–111 位 `SS`。仅有 `SSASTKGPS…` 片段时，开头两位保留为 `X`。[规则和回归索引](../docs/antibody-engineering-qa.md#faricimab-逐链对照)
    - **未知区段（`X`）**：证据不足则保留为 `X`，保留原始序列，有弱命中时附 `candidate` 供复核；
    - **CH3 末端延伸（`terminal_extension`）**：最后一个高置信 `CH3` 若含 `SLSLS` 锚点且至链尾匹配 `SLSLS[PL](GK?)?`，将短分泌型尾段并入该 `CH3` 的 `ASEQ` 并单独报告 `terminal_extension`。
 
@@ -204,7 +204,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争；
   - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
   - **共轻链**：特定三链输入中，两条不同 VH 的常规重链搭配唯一高置信 `VL–CL` 轻链；
-  - **CrossMab 结构推断**：从高置信 `VH–CL` 和 `VL–CH1` 域模块之间唯一的互补配对识别交叉臂。支持的 CH1 末端上铰链以 `upper_hinge` 表达，随 CH1 的 ASEQ 保存。残基级二硫键根据配对和局部坐标确定。链间配对有歧义时，仍可根据局部交界证据识别单残基接头。[配对歧义的回归测试](../apps/sequence_service/test_crossmab.py)
+  - **CrossMab 结构推断**：从高置信 `VH–CL` 和 `VL–CH1` 域模块之间唯一的互补配对识别交叉臂。支持的 CH1 末端上铰链以 `upper_hinge` 表达，随 CH1 的 ASEQ 保存。残基级二硫键根据配对和局部坐标确定。链间配对有歧义时，仍可根据局部交界证据识别独立 `VL–CH1` 链的短接头。[配对歧义的回归测试](../apps/sequence_service/test_crossmab.py)
 
 ---
 

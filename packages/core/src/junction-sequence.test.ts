@@ -55,31 +55,36 @@ test('observation is not a second insertion or replacement; supplied CH1 evidenc
     expect(canEditJunction(m,0,1)).toBe(false); expect(getJunctionEdit(seg(m).domain)).toBeNull();
   }
 });
-test.each(['insert:-:S','substitute:A:S'])('keeps standalone observed %s on the Linker without changing CH1', note => {
-  const m = mol(`VL(4)-L(8)[LENGTH:1]-CH1(10)[NOTE:@MultiAb:junction=observed:v2:${note}]ASEQ(4)=AV;ASEQ(8)=S;ASEQ(10)=TGTC;`);
+test.each([
+  ['insert', '-', 'S'], ['substitute', 'A', 'S'],
+  ['insert', '-', 'SS'], ['substitute', 'A', 'SS'],
+  ['insert', '-', 'GS'], ['substitute', 'A', 'GS'],
+])('keeps standalone observed %s (%s → %s) on the Linker without changing CH1', (operation, ref, linker) => {
+  const m = mol(`VL(4)-L(8)[LENGTH:${linker.length}]-CH1(10)[NOTE:@MultiAb:junction=observed:v2:${operation}:${ref}:${linker}]ASEQ(4)=AV;ASEQ(8)=${linker};ASEQ(10)=TGTC;`);
   const opened = mol(serializeAbml(m, { numbering: 'sequential' }));
   const chain = assembleChains(opened)[0]!;
-  expect(chain.sequence).toBe('AVSTGTC');
-  expect(chain.segments[1]!.changes).toMatchObject([{ index: 0, to: 'S', origin: 'observed', junction: true }]);
+  expect(chain.sequence).toBe(`AV${linker}TGTC`);
+  expect(chain.segments[1]!.changes).toMatchObject([{ index: 0, from: ref === '-' ? '' : ref, to: linker, origin: 'observed', junction: true }]);
   expect(chain.segments[2]).toMatchObject({ changes: [], mutationWarnings: [], sequence: 'TGTC' });
   expect(canEditJunction(opened, 0, 2)).toBe(false);
   expect(applyJunctionEdit(opened, 0, 2, null)).toBe(opened);
   expect(() => applyJunctionEdit(opened, 0, 2, ins)).toThrow();
-  const stale = mol(serializeAbml(opened).replace('ASEQ(2)=S', 'ASEQ(2)=A'));
+  const stale = mol(serializeAbml(opened).replace(`ASEQ(2)=${linker};`, `ASEQ(2)=${'A'.repeat(linker.length)};`));
   expect(assembleChains(stale)[0]!.segments[2]!.mutationWarnings).toEqual(['Observed junction does not match the adjacent Linker ASEQ']);
 });
 
-test('observed standalone Linker travels with CH1 during a supported CrossMab exchange', () => {
-  const source = 'VH(1)-CL(2:6)-H(3)-CH2(4)-CH3(5)|VL(8)-L(7)[LENGTH:1]-CH1(6:2)[NOTE:@MultiAb:junction=observed:v2:insert:-:S]\nASEQ(1)=VV;ASEQ(2)=GEC;ASEQ(3)=DKT;ASEQ(4)=AA;ASEQ(5)=GG;ASEQ(8)=LL;ASEQ(7)=S;ASEQ(6)=DKKVEPKSC;';
+test.each([['insert:-:S', 'S'], ['insert:-:SS', 'SS'], ['substitute:A:SS', 'SS'], ['insert:-:GS', 'GS']])(
+  'observed standalone Linker %s travels with CH1 during a supported CrossMab exchange', (note, linker) => {
+  const source = `VH(1)-CL(2:6)-H(3)-CH2(4)-CH3(5)|VL(8)-L(7)[LENGTH:${linker.length}]-CH1(6:2)[NOTE:@MultiAb:junction=observed:v2:${note}]\nASEQ(1)=VV;ASEQ(2)=GEC;ASEQ(3)=DKT;ASEQ(4)=AA;ASEQ(5)=GG;ASEQ(8)=LL;ASEQ(7)=${linker};ASEQ(6)=DKKVEPKSC;`;
   const { molecule, arm } = annotateCrossMabArm(mol(source), 6, 'EPKSC', 'Local structure', { boundaryOnly: true });
   const annotations = { version: 1, arms: [arm] } as const;
   const base = crossMabDetails(molecule, annotations)[0]!;
-  expect(base).toMatchObject({ canExchange: true, crossed: true, upperEnd: 12 });
+  expect(base).toMatchObject({ canExchange: true, crossed: true, upperEnd: 11 + linker.length });
   const exchanged = exchangeCrossMabArm(source, base);
   expect(exchanged.split('\n')[0]).toMatch(/^VH\(1\)-L\(7\).*?-CH1.*?-H.*?\|VL\(8\)-CL\(2:6\)$/);
   const restored = mol(exchanged);
-  expect(assembleChains(restored).map(chain => chain.sequence)).toEqual(['VVSDKKVEPKSCDKTAAGG', 'LLGEC']);
-  expect(crossMabDetails(restored, annotations)[0]).toMatchObject({ canExchange: true, crossed: false, upperEnd: 12 });
+  expect(assembleChains(restored).map(chain => chain.sequence)).toEqual([`VV${linker}DKKVEPKSCDKTAAGG`, 'LLGEC']);
+  expect(crossMabDetails(restored, annotations)[0]).toMatchObject({ canExchange: true, crossed: false, upperEnd: 11 + linker.length });
   expect(exchangeCrossMabArm(exchanged, crossMabDetails(restored, annotations)[0]!)).toBe(source);
 });
 
