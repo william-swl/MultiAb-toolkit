@@ -26,6 +26,23 @@ test('history restores the last valid rendering and saved pins', () => {
   expect(travel(travel(edited, 'undo'), 'redo').present).toEqual(edited.present);
 });
 
+// docs/feature-map.md#分子名称与单分子导出
+test('records the molecule name independently of AbML and restores it from storage and project SVG', () => {
+  const before: History = { past: [], future: [], present: { text: abml, validText: abml, pins: {} } };
+  const moleculeName = '候选分子 <A&B>';
+  const named = record(before, { ...before.present, moleculeName });
+  expect(travel(named, 'undo')).toEqual({ ...before, future: [named.present] });
+  expect(travel(travel(named, 'undo'), 'redo')).toEqual(named);
+  expect(record(named, { ...named.present })).toBe(named);
+  expect(readSvgMetadata(svgMetadata(abml, { moleculeName: `  ${moleculeName}\n` }))).toEqual({ abml, moleculeName });
+  expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
+  for (const [value, expected] of [[undefined, undefined], [17, undefined], ['\t', undefined],
+    [` ${moleculeName} `, moleculeName], ['候'.repeat(99), '候'.repeat(80)]]) {
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ ...before.present, moleculeName: value }) });
+    expect(loadHistory().present.moleculeName).toBe(expected);
+  }
+});
+
 test('opens plain and v1 project metadata and writes v2 structure and numbering independently', async () => {
   expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
   const provenance = { source: 'unknown', backendAnnotation: 'legacy' };

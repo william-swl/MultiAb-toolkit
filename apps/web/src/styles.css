@@ -631,7 +631,30 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .library-card:hover:not(:disabled) span { color: var(--accent); }
 
 /* Canvas & Architectural Drafting Viewport */
-.canvas { grid-area: canvas; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas); }
+.canvas {
+  --name-row-height: 43px;
+  grid-area: canvas; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--canvas);
+}
+.molecule-name-row {
+  --name-control-height: 30px;
+  --name-gap: 8px;
+  display: flex; flex: none; align-items: center; gap: var(--name-gap); min-width: 0; min-height: var(--name-row-height);
+  padding: 6px 10px; border-block-end: 1px solid var(--line); background: var(--surface);
+}
+.molecule-name-field {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: var(--name-gap); flex: 1; min-width: 0; max-width: 480px;
+  color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.molecule-name-field input, .molecule-name-row select { height: var(--name-control-height); min-width: 0; }
+.molecule-name-field input { width: 100%; font-size: 13px; font-weight: 400; }
+.molecule-name-field input::placeholder { color: var(--muted); opacity: 1; }
+.molecule-name-row select { margin-inline-start: auto; }
+.molecule-name-field input:focus-visible, .molecule-name-row select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 420px) {
+  .canvas { --name-row-height: 64px; }
+  .molecule-name-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+}
 .canvas-toolbar {
   display: flex; flex: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;
   padding: 6px 10px;
@@ -1075,7 +1098,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .editor-app[data-source='closed'][data-inspector='open'] .workspace { grid-template-columns: 44px minmax(0, 1fr); }
   .editor-app[data-source='open'][data-inspector='closed'] .workspace { grid-template-columns: minmax(0, 1fr) 44px; }
   .canvas { grid-area: canvas; border-bottom: 1px solid var(--line); }
-  .canvas { min-height: 72dvh; }
+  .canvas { min-height: calc(72dvh + var(--name-row-height)); }
   .viewport { flex-basis: 0; min-height: var(--viewport-min-height); }
   .editor-app[data-source='open'] .source-panel { height: min(640px, 85dvh); }
   .inspector { max-height: 640px; border-left: 0; }
@@ -1086,7 +1109,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .topbar .segmented, .row-context { order: 3; grid-column: 1 / -1; justify-self: start; }
   .topbar-actions { gap: 4px; flex-wrap: wrap; }
   .workspace, .editor-app[data-source][data-inspector] .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'canvas' 'source' 'inspector'; }
-  .canvas { min-height: 78dvh; }
+  .canvas { min-height: calc(78dvh + var(--name-row-height)); }
   .viewport { --viewport-min-height: min(224px, 48dvh); }
   .side-heading:has(h2[data-collapsed]) { justify-content: space-between; padding-inline: 14px 8px; }
   .side-heading h2[data-collapsed] { display: block; }

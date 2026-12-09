@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiAb · Molecule name preview</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<style>
+  .name-preview { min-height: 100dvh; padding: clamp(10px, 3vw, 32px); }
+  .preview-frame { max-width: 900px; margin-inline: auto; }
+  .preview-controls { gap: 8px 16px; margin-block-end: 12px; }
+  .preview-controls select { height: 28px; }
+  .preview-surface {
+    overflow: hidden; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: var(--canvas); box-shadow: var(--shadow-sm);
+  }
+  .molecule-name-row {
+    --name-control-height: 30px;
+    --name-gap: 8px;
+    display: flex; align-items: center; gap: var(--name-gap); min-width: 0;
+    padding: 6px 10px; border-block-end: 1px solid var(--line); background: var(--surface);
+  }
+  .molecule-name-field {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+    gap: var(--name-gap); flex: 1; min-width: 0; max-width: 480px;
+    color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+  .molecule-name-field input, .molecule-name-row select { height: var(--name-control-height); min-width: 0; }
+  .molecule-name-field input { width: 100%; font-size: 13px; font-weight: 400; }
+  .molecule-name-field input::placeholder { color: var(--muted); opacity: 1; }
+  .molecule-name-row select { margin-inline-start: auto; }
+  .molecule-name-field input:focus-visible, .molecule-name-row select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @media (max-width: 420px) { .molecule-name-field { grid-template-columns: minmax(0, 1fr); gap: 3px; } }
+  .preview-canvas {
+    display: grid; place-content: center; min-height: 190px;
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px); background-size: 16px 16px;
+  }
+  .preview-canvas svg, .export-diagram svg { width: 112px; height: 108px; }
+  .preview-exports { display: grid; gap: 8px; padding: 10px; background: var(--surface); border-block-start: 1px solid var(--line); }
+  .preview-exports h2 { font-size: 13px; }
+  .preview-tabs { gap: 5px; }
+  .export-paper {
+    --paper: #ffffff; --paper-ink: #0f172a;
+    padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px;
+    background: var(--paper); color: var(--paper-ink);
+  }
+  .export-diagram { display: grid; justify-items: center; gap: 8px; }
+  .export-name { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+  .export-diagram .export-name { text-align: center; }
+  .export-paper pre { font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .export-paper h3 { font-size: 15px; margin: 4px 0 6px; }
+  [hidden] { display: none !important; }
+</style>
+<main class="app name-preview" data-theme="light">
+  <div class="preview-frame">
+    <div class="row wrap preview-controls">
+      <label class="row hint"><span id="state-label"></span>
+        <select id="state"><option value="empty"></option><option value="named"></option><option value="editing"></option><option value="long"></option></select>
+      </label>
+      <label class="row hint"><span id="theme-label"></span>
+        <select id="theme"><option value="light"></option><option value="dark"></option></select>
+      </label>
+    </div>
+    <section class="preview-surface" aria-label="MultiAb">
+      <header class="molecule-name-row">
+        <label class="molecule-name-field"><span id="name-label"></span><input id="name" type="text" maxlength="80" autocomplete="off" spellcheck="false"></label>
+        <select id="language"><option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option></select>
+      </header>
+      <div class="canvas-toolbar" aria-hidden="true">
+        <div class="row"><button id="fit" type="button" tabindex="-1"></button><button id="layout" type="button" tabindex="-1"></button></div>
+        <div class="row"><button id="labels" class="toggle" type="button" tabindex="-1" aria-pressed="true"></button></div>
+      </div>
+      <div class="preview-canvas">
+        <svg viewBox="0 0 112 108" aria-hidden="true"><use href="#schematic"></use></svg>
+      </div>
+      <section class="preview-exports" aria-labelledby="export-label">
+        <h2 id="export-label"></h2>
+        <div class="row wrap preview-tabs" role="group" aria-labelledby="export-label">
+          <button id="image-tab" type="button" data-preview="image" aria-pressed="true"></button>
+          <button type="button" data-preview="fasta" aria-pressed="false">FASTA</button>
+          <button id="pdf-tab" type="button" data-preview="pdf" aria-pressed="false"></button>
+          <button id="sequence-tab" type="button" data-preview="sequence" aria-pressed="false"></button>
+        </div>
+        <div class="export-paper" id="image"><div class="export-diagram"><p class="export-name"></p><svg viewBox="0 0 112 108" aria-hidden="true"><use href="#schematic"></use></svg></div></div>
+        <div class="export-paper" id="fasta" hidden><pre id="fasta-text"></pre></div>
+        <div class="export-paper" id="pdf" hidden><div class="export-diagram"><p class="export-name"></p><svg viewBox="0 0 112 108" aria-hidden="true"><use href="#schematic"></use></svg></div></div>
+        <div class="export-paper" id="sequence" hidden><p class="export-name"></p><h3 id="format-label"></h3><div class="export-diagram"><svg viewBox="0 0 112 108" aria-hidden="true"><use href="#schematic"></use></svg></div></div>
+      </section>
+    </section>
+  </div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="schematic" viewBox="0 0 112 108">
+      <path d="M56 93V59L28 26M56 59l28-33" fill="none" stroke="#2a78d6" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="m16 34 20 23m60-23L76 57" fill="none" stroke="#eb6834" stroke-width="10" stroke-linecap="round"/>
+    </symbol>
+  </svg>
+</main>
+<script>
+  const copy = {
+    en: {
+      state: 'Preview state', empty: 'Unnamed', named: 'Named', editing: 'Editing', long: 'Long name',
+      theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language', name: 'Molecule name', placeholder: 'Optional name',
+      fit: 'Fit', layout: 'Layout', labels: 'Labels', exports: 'Export preview', image: 'Copied image', pdf: 'Diagram PDF', sequence: 'Sequence PDF', format: 'Format',
+      draft: 'Candidate 08', longName: 'Candidate 07 · Comparison panel / Repeat run with visible molecule name',
+    },
+    zh: {
+      state: '预览状态', empty: '未命名', named: '已命名', editing: '输入中', long: '长名称',
+      theme: '主题', light: '浅色', dark: '深色', language: '语言', name: '分子名称', placeholder: '可选名称',
+      fit: '适应画布', layout: '布局', labels: '标签', exports: '导出预览', image: '复制图片', pdf: '构型 PDF', sequence: '链序列 PDF', format: '构型',
+      draft: '候选分子 08', longName: '候选分子 07 · 第二轮对照 / 用于复核跨文件显示和构型图片文字的长名称示例',
+    },
+  };
+  const get = id => document.getElementById(id);
+  const field = get('name');
+  const state = get('state');
+  const language = get('language');
+  const tabs = [...document.querySelectorAll('[data-preview]')];
+  let saved = '';
+
+  function renderExports() {
+    for (const title of document.querySelectorAll('.export-name')) {
+      title.textContent = saved;
+      title.hidden = !saved;
+    }
+    const suffix = saved ? ` molecule=${saved}` : '';
+    get('fasta-text').textContent = `>chain_1${suffix}\n…\n>chain_2${suffix}\n…`;
+  }
+  function renderLanguage() {
+    const text = copy[language.value];
+    document.documentElement.lang = language.value;
+    get('state-label').textContent = text.state;
+    get('theme-label').textContent = text.theme;
+    get('name-label').textContent = text.name;
+    get('export-label').textContent = text.exports;
+    for (const id of ['fit', 'layout', 'labels', 'image', 'pdf', 'sequence', 'format']) {
+      (get(`${id}-tab`) ?? get(`${id}-label`) ?? get(id)).textContent = text[id];
+    }
+    field.placeholder = text.placeholder;
+    language.setAttribute('aria-label', text.language);
+    for (const option of [...state.options, ...get('theme').options]) option.textContent = text[option.value];
+  }
+  get('theme').addEventListener('change', event => { document.querySelector('main').dataset.theme = event.target.value; });
+  language.addEventListener('change', renderLanguage);
+  state.addEventListener('change', () => {
+    const text = copy[language.value];
+    saved = state.value === 'long' ? text.longName : state.value === 'empty' ? '' : 'Candidate 07';
+    field.value = state.value === 'editing' ? text.draft : saved;
+    renderExports();
+    if (state.value === 'editing') field.focus();
+  });
+  function saveName() {
+    saved = field.value.trim();
+    field.value = saved;
+    state.value = saved ? 'named' : 'empty';
+    renderExports();
+  }
+  field.addEventListener('keydown', event => {
+    if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'Escape') field.value = saved;
+    saveName();
+    field.blur();
+  });
+  field.addEventListener('blur', saveName);
+  for (const tab of tabs) tab.addEventListener('click', () => {
+    for (const item of tabs) {
+      item.setAttribute('aria-pressed', String(item === tab));
+      get(item.dataset.preview).hidden = item !== tab;
+    }
+  });
+  renderLanguage();
+  renderExports();
+</script>
+</html>

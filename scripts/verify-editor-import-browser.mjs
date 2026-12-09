@@ -554,6 +554,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const exampleFasta = exampleChains.map(({ name, sequence }) => `>${name}\n${sequence}`).join('\n');
   assert.deepEqual(await evaluate('window.annotationCalls.at(-1)'), { format: 'fasta', text: exampleFasta });
   await button('Cancel');
+  await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'example import closed');
   console.log('Faricimab example passed: four reference chains and matching annotation FASTA.');
 
   const previewNotes = () => evaluate(`[...document.querySelectorAll('.sequence-result ul li')].map(node => node.textContent)`);

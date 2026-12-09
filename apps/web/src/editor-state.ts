@@ -1,4 +1,4 @@
-import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, inspectDomainAnnotations, parseAbml, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -11,6 +11,7 @@ export interface EditorProvenance {
   readonly backendAnnotation?: (typeof BACKEND_ANNOTATIONS)[number];
 }
 export interface EditorProject {
+  readonly moleculeName?: string;
   readonly pins?: Pins;
   readonly annotations?: StructureAnnotations | undefined;
   readonly domainAnnotations?: readonly DomainAnnotation[] | undefined;
@@ -101,7 +102,9 @@ export function loadHistory(): History {
     const numbering = inspectDomainAnnotations('domainAnnotations' in data ? data.domainAnnotations : undefined);
     const domainAnnotations = numbering?.records;
     const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
+    const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
     return { past: [], present: { text: data.text, validText, pins: positions,
+      ...(moleculeName ? { moleculeName } : {}),
       ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
       ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
       ...(provenance ? { provenance } : {}) }, future: [] };
@@ -125,12 +128,14 @@ function readPins(value: unknown, model: AbmlMolecule): Pins {
   return pins;
 }
 
-export function svgMetadata(text: string, { annotations, domainAnnotations, provenance, pins }: EditorProject = {}): string {
+export function svgMetadata(text: string, { annotations, domainAnnotations, provenance, pins, moleculeName: rawName }: EditorProject = {}): string {
   const structure = annotations?.arms.length || annotations?.disulfides?.length ? annotations : undefined;
   const domains = domainAnnotations?.length ? domainAnnotations : undefined;
   const positions = pins && Object.keys(pins).length ? readPins(pins, assess(text).molecule) : {};
-  return structure || domains || provenance || Object.keys(positions).length
+  const moleculeName = normalizeMoleculeName(rawName);
+  return structure || domains || provenance || Object.keys(positions).length || moleculeName
     ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: text, annotations: { structure, domains }, provenance,
+      ...(moleculeName ? { moleculeName } : {}),
       ...(Object.keys(positions).length ? { pins: positions } : {}) }) : text;
 }
 
@@ -152,13 +157,16 @@ export function readSvgMetadata(metadata: string): { abml: string } & EditorProj
   const domainAnnotations = numbering?.records;
   const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
   const pins = 'pins' in data ? readPins(data.pins, assess(abml).molecule) : {};
+  const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
   return { abml, ...(Object.keys(pins).length ? { pins } : {}), ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(moleculeName ? { moleculeName } : {}),
     ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
     ...(provenance ? { provenance } : {}) };
 }
 
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
   if (left.text !== right.text || left.validText !== right.validText) return false;
+  if (left.moleculeName !== right.moleculeName) return false;
   if (left.provenance?.source !== right.provenance?.source || left.provenance?.backendAnnotation !== right.provenance?.backendAnnotation) return false;
   if (left.annotations !== right.annotations && JSON.stringify(left.annotations) !== JSON.stringify(right.annotations)) return false;
   if (left.domainAnnotations !== right.domainAnnotations && JSON.stringify(left.domainAnnotations) !== JSON.stringify(right.domainAnnotations)) return false;

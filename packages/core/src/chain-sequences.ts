@@ -13,6 +13,7 @@ import { FRAMEWORK_REFERENCES, HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequ
 import type { SequenceReference, SequenceRegion } from './sequence-references.js';
 import { referenceVariableNumbering } from './variable-numbering.js';
 import type { VariableNumbering } from './variable-numbering.js';
+import { normalizeMoleculeName } from './molecule-name.js';
 export { getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './sequence-metadata.js';
 export type { HumanSubclass, HumanLightType, SequenceRegion } from './sequence-references.js';
 
@@ -401,19 +402,21 @@ export function groupChainSequences(chains: readonly ChainSequence[]): ChainSequ
   return groups.map(members => ({ chains: members, representative: members[0]!, isTemplate: members.some(chain => chain.isTemplate) }));
 }
 
-function fastaEntry(chain: ChainSequence, heading: string, isTemplate: boolean): string {
+function fastaEntry(chain: ChainSequence, heading: string, isTemplate: boolean, name: string): string {
   if (!chain.sequence) throw new Error(`Chain ${chain.chainIndex + 1} contains unresolved segments`);
-  return `>${heading}${isTemplate ? ' TEMPLATE' : ''}\n${chain.sequence.match(/.{1,80}/g)!.join('\n')}\n`;
+  return `>${heading}${isTemplate ? ' TEMPLATE' : ''}${name ? ` molecule=${name}` : ''}\n${chain.sequence.match(/.{1,80}/g)!.join('\n')}\n`;
 }
 
 /** Atomic FASTA export: no partial records, no fake one-residue tokens for unknown lengths. */
-export function exportChainsFasta(chains: readonly ChainSequence[]): string {
+export function exportChainsFasta(chains: readonly ChainSequence[], moleculeName?: string): string {
   if (!chains.length) throw new Error('No chains to export');
-  return chains.map(chain => fastaEntry(chain, `chain_${chain.chainIndex + 1}`, chain.isTemplate)).join('');
+  const name = normalizeMoleculeName(moleculeName);
+  return chains.map(chain => fastaEntry(chain, `chain_${chain.chainIndex + 1}`, chain.isTemplate, name)).join('');
 }
 
-export function exportUniqueChainsFasta(groups: readonly ChainSequenceGroup[]): string {
+export function exportUniqueChainsFasta(groups: readonly ChainSequenceGroup[], moleculeName?: string): string {
   if (!groups.length) throw new Error('No chains to export');
+  const name = normalizeMoleculeName(moleculeName);
   return groups.map((group, index) => fastaEntry(group.representative,
-    `unique_${index + 1} copies=${group.chains.length} chains=${group.chains.map(chain => chain.chainIndex + 1).join(',')}`, group.isTemplate)).join('');
+    `unique_${index + 1} copies=${group.chains.length} chains=${group.chains.map(chain => chain.chainIndex + 1).join(',')}`, group.isTemplate, name)).join('');
 }

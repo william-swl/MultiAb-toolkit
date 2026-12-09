@@ -6,6 +6,18 @@ import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDia
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
 const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
 
+// docs/feature-map.md#分子名称与单分子导出
+test('renders a wrapped, escaped molecule name above the structure with Labels disabled', () => {
+  const molecule = parseAbml('VHH').molecule;
+  const title = `候选分子 <A&B> ${'对'.repeat(48)}`;
+  const svg = renderAbmlSvg(molecule, { moleculeName: title, labels: false });
+  const heading = svg.match(/<text data-molecule-name="true"[^>]*>(.*)<\/text>/)?.[1];
+  expect(heading).toContain('候选分子 &lt;A&amp;B&gt;');
+  expect(heading?.match(/<tspan/g)).toHaveLength(3);
+  expect(heading?.match(/对/g)).toHaveLength(48);
+  expect(renderAbmlSvg(molecule, { title: 'Batch row', moleculeName: '   ' })).not.toContain('data-molecule-name');
+});
+
 test('both diagram and export discard annotation presets when ASEQ changes', () => {
   const residues = [{ domain_position: 1, eu: 234, observed: 'A', reference: 'L' },
     { domain_position: 2, eu: 235, observed: 'A', reference: 'L' }, { domain_position: 3, eu: 329, observed: 'G', reference: 'P' }];

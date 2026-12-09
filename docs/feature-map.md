@@ -25,6 +25,14 @@
 - 什么结果算通过：拆分域编号、多值二硫键、注释正文和序列字段在往返期间保留；重新编号同步更新伙伴与序列引用；错误诊断定位到原文，并在后续域恢复解析。`[ADC]` 和 `^` 在严格与兼容模式下均返回退役错误。`C` 绑定 ASEQ 属于错误；拓扑倒置、错配或多配对等返回告警，仍可保存。错配的 VH–VL 不计入有效价态。
 - 证据：命令输出和 `.engine/evidence/test.json`。
 
+## 分子名称与单分子导出
+
+- 在 **Editor** 构型画布上方填写 **Molecule name / 分子名称**。名称可留空，最多 80 个 UTF-16 代码单元。保存时去掉首尾空白，将连续空白与控制字符折叠成空格。Enter 或失焦保存，Escape 取消本次输入。画布语言默认为英文，切换语言后，序列导入弹窗使用同一设置。语言和已保存的名称会在刷新后恢复。[界面原型](../.specs/prototype/molecule-name.html)
+- 名称保存在项目快照，支持撤销和重做。编辑当前结构会保留名称。清空、载入普通模板或纯 AbML 时清除名称，打开带名称的项目 SVG 时恢复名称。批量单行编辑的名称随行草稿保存，批量表、CSV、图片 ZIP 和批量 PDF 继续使用原始行 ID。
+- 复制的 PNG、下载的 PNG 和 SVG、构型打印 PDF 都在图上方显示名称。长标题换行，关闭 **Labels** 时仍显示。项目 SVG 同时在 v2 元数据保存完整名称，例如 `moleculeName: "候选分子 07"`。序列 PDF 在首页构型上方显示名称，并将名称写入 PDF 标题。
+- 全链及唯一链 FASTA 在每条记录标题行末尾追加 ` molecule=名称`，例如 `>unique_1 copies=2 chains=1,3 TEMPLATE molecule=候选分子 07`。导出保留原有链 ID、拷贝数、模板标识和序列。命名后的图片和报告用名称生成文件名，序列文件带 `-chains` 后缀。文件名中的路径分隔符和系统保留字符用连字符替换，Windows 保留名加下划线前缀。空名称沿用原格式与默认文件名。
+- 单元测试覆盖[项目快照及 SVG 元数据](../apps/web/src/editor-state.test.ts)、[构型标题](../packages/core/src/abml-render.test.ts)、[两种 FASTA](../packages/core/src/chain-sequences.test.ts)和[链序列 PDF 与安全文件名](../apps/web/src/chain-sequence-pdf.test.ts)。浏览器复核入口为 [Editor](../scripts/verify-editor-browser.mjs)、[链序列下载](../scripts/verify-chain-downloads.mjs)和[批量单行编辑](../scripts/verify-batch-browser.mjs)。
+
 ## 构型导出的备注与突变标签
 
 - **Export PNG**、**Export SVG** 和 **Copy diagram image** 使用画布已保存的域位置，输出无备注栏的构型图。SVG 的项目元数据保留 AbML 备注、注释和固定位置，重开时可继续编辑。

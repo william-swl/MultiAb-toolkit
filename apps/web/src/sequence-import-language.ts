@@ -3,6 +3,9 @@ import type { SequenceNumberingIssue } from './sequence-request';
 
 const en = {
   language: 'Language / 语言',
+  editorLanguage: 'Language',
+  moleculeName: 'Molecule name',
+  moleculeNamePlaceholder: 'Optional name',
   title: 'Start from sequences',
   instructions: 'Enter one row per chain copy. All chains form one molecule.',
   useExample: 'Use Faricimab example',
@@ -53,6 +56,9 @@ const en = {
 
 const zh = {
   language: 'Language / 语言',
+  editorLanguage: '语言',
+  moleculeName: '分子名称',
+  moleculeNamePlaceholder: '可选名称',
   title: '从序列开始',
   instructions: '每行输入一个链副本。所有输入链组成一个分子。',
   useExample: '使用 Faricimab 示例',
@@ -106,6 +112,10 @@ const i18n = createInstance();
 void i18n.init({ lng: 'en', fallbackLng: 'en', resources, initAsync: false, interpolation: { escapeValue: false } });
 
 export type SequenceImportLanguage = keyof typeof resources;
+export interface LanguagePreference {
+  language: SequenceImportLanguage;
+  onLanguageChange: (language: SequenceImportLanguage) => void;
+}
 const languageKey = 'multiab.sequence-import-language.v1';
 
 export function loadSequenceImportLanguage(): SequenceImportLanguage {

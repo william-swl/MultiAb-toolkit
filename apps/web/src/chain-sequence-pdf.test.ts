@@ -3,6 +3,7 @@ import { applyFcPreset, assembleChains, parseAbml } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
 import { pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-panel';
 import { chainSequencePdf } from './chain-sequence-pdf';
+import { moleculeFilename } from './export';
 
 // Chromium acceptance covers the Format diagram; these tests exercise jsPDF's text and vector operators directly.
 vi.mock('svg2pdf.js', async () => {
@@ -118,6 +119,41 @@ async function pdfStreams(pdf: Blob) {
     }));
   return { raw, streams };
 }
+
+// docs/feature-map.md#分子名称与单分子导出
+test('writes the molecule name in PDF metadata and the Format page before the diagram', async () => {
+  const drawnAt: number[] = [];
+  vi.stubGlobal('DOMParser', class {
+    parseFromString() {
+      return { documentElement: { localName: 'svg', getAttribute: () => '100', setAttribute: () => {}, querySelectorAll: () => [] } };
+    }
+  });
+  const { jsPDF } = await import('jspdf');
+  const original = jsPDF.API.svg;
+  jsPDF.API.svg = async function (this: InstanceType<typeof jsPDF>, _element, { y } = {}) { drawnAt.push(y ?? 0); return this; };
+  try {
+    const base = { formatSvg: '<svg/>', formatCaption: '1 physical chain', cdrScheme: 'IMGT' as const, legend: [], chains: [] };
+    const unnamed = await pdfStreams(await chainSequencePdf(base));
+    expect(unnamed.raw).toContain('/Title (MultiAb chain sequences)');
+    const longPart = 'W'.repeat(37);
+    const moleculeName = `Candidate 07 ${longPart}`;
+    const named = await pdfStreams(await chainSequencePdf({ ...base, moleculeName }));
+    expect(named.raw).toContain(`/Title (${moleculeName})`);
+    expect(named.streams[0]).toMatch(/\(Candidate 07 W+\) Tj[\s\S]+\(W+\) Tj[\s\S]+\(Format\) Tj/);
+    expect(drawnAt[1]).toBeGreaterThan(drawnAt[0]!);
+  } finally {
+    jsPDF.API.svg = original;
+  }
+});
+
+test.each([
+  ['候选 / & <A>', '候选 - & -A-'],
+  ['CON.txt', '_CON.txt'],
+  ['  ..  ', 'multiab'],
+  [undefined, 'multiab'],
+])('uses a safe download name for %s', (name, stem) => {
+  expect(moleculeFilename(name, 'multiab', '-chains.pdf')).toBe(`${stem}-chains.pdf`);
+});
 
 test('writes CDR fills before selectable text in both sequence sections and paginates colored mutation labels', async () => {
   vi.stubGlobal('DOMParser', class {

@@ -6,7 +6,7 @@ import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
 import { sequenceBatchColumns } from './batch-sequences';
-import { loadSequenceImportLanguage } from './sequence-import-language';
+import type { LanguagePreference } from './sequence-import-language';
 import { loadAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
@@ -20,9 +20,9 @@ const STATUS: Record<BatchResult['status'], { label: string; icon: IconName }> =
 const TABLE_TYPES = '.csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type Filter = 'all' | BatchResult['status'];
 
-interface BatchProps { onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
+interface BatchProps extends LanguagePreference { onMode: (mode: 'editor' | 'batch') => void; theme: 'light' | 'dark'; onToggleTheme: () => void }
 
-export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
+export function Batch({ onMode, theme, onToggleTheme, language, onLanguageChange }: BatchProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
   const [table, setTable] = useState<BatchTable>();
@@ -164,7 +164,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
   }, [page, activePage]);
 
   const sequenceColumns = table && sequenceBatchColumns(table, mapping.abml);
-  if (editing) return <Editor key={editing.index} theme={theme} onToggleTheme={onToggleTheme} batch={{
+  if (editing) return <Editor key={editing.index} theme={theme} onToggleTheme={onToggleTheme} language={language} onLanguageChange={onLanguageChange} batch={{
     id: editing.id,
     ...(sequenceColumns ? { annotationEndpoint: sequenceEndpoint.trim() } : {}),
     snapshot: drafts[editing.index] ?? { text: editing.source, validText: editing.svg ? editing.source : '', pins: {},
@@ -226,7 +226,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
             <button type="button" className="primary" disabled={!sequenceEndpoint.trim() || !!busy || workerFailed}
               aria-describedby={rerunReplacesEdits ? 'batch-rerun-note' : undefined} onClick={() => {
                 resetRows();
-                run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim(), language: loadSequenceImportLanguage() });
+                run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim(), language });
               }}>{complete ? 'Re-annotate and render' : 'Annotate and render'}</button>
           </> : <>
             <h2><span className="step-number">2</span>Choose columns</h2>

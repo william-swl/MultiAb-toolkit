@@ -37,6 +37,7 @@ export interface PdfSequenceChain {
   readonly domains: readonly PdfSequenceDomain[];
 }
 interface SequenceReport {
+  readonly moleculeName?: string;
   readonly formatSvg: string;
   readonly formatCaption: string;
   readonly chains: readonly PdfSequenceChain[];
@@ -47,9 +48,9 @@ interface SequenceReport {
 export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   // Three decimals preserve 8-bit RGB channels in both text and vector fills.
   const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
-  doc.setProperties({ title: 'MultiAb chain sequences' });
+  doc.setProperties({ title: report.moleculeName || 'MultiAb chain sequences' });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
-  await preparePdfFont(doc, [report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
+  await preparePdfFont(doc, [report.moleculeName ?? '', report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
     chain.name, chain.source, ...chain.notes, ...chain.domains.flatMap(domain => [
       domain.name, domain.range, domain.source ?? '', ...domain.notes, ...domain.mutations.map(({ label }) => label),
     ]),
@@ -153,7 +154,8 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
 
   page();
   bookmark('Format');
-  paragraph('Format', 23, true);
+  if (report.moleculeName) paragraph(report.moleculeName, 23, true);
+  paragraph('Format', report.moleculeName ? 15 : 23, true);
   paragraph(report.formatCaption, 10, false, muted);
   y += 16;
   const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;

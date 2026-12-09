@@ -12,6 +12,7 @@ import { diagramCrossMabArms, disulfideKey } from './crossmab.js';
 import type { DiagramCrossMabArm, ResidueDisulfide, StructureAnnotations } from './crossmab.js';
 import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotation, DomainAnnotationBinding } from './domain-annotations.js';
+import { normalizeMoleculeName } from './molecule-name.js';
 
 export interface DiagramRenderOptions {
   readonly theme?: 'light' | 'dark';
@@ -22,6 +23,7 @@ export interface DiagramRenderOptions {
   readonly glycans?: boolean;
   readonly metadata?: string;
   readonly title?: string;
+  readonly moleculeName?: string;
   readonly layout?: DiagramLayout;
   readonly automaticLayout?: DiagramLayout;
   readonly selected?: string;
@@ -37,6 +39,20 @@ function xml(value: string): string {
 }
 
 const multilineAttribute = (value: string) => xml(value).replace(/\r\n?|\n/g, '&#10;');
+
+function moleculeNameLines(name: string): string[] {
+  const graphemes = [...new Intl.Segmenter().segment(name)].map(({ segment }) => segment);
+  const lines: string[] = [];
+  const limit = 24;
+  while (graphemes.length > limit) {
+    const space = graphemes.lastIndexOf(' ', limit);
+    const count = space > 0 ? space : limit;
+    lines.push(graphemes.splice(0, count).join(''));
+    if (graphemes[0] === ' ') graphemes.shift();
+  }
+  lines.push(graphemes.join(''));
+  return lines;
+}
 
 const symbolLabels = { '>': 'Knob symbol (>)', '@': 'Hole symbol (@)', '+': 'Positive charge symbol (+)', '_': 'Negative charge symbol (_)' } as const;
 
@@ -89,7 +105,8 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const theme = diagramTheme(options.theme);
   const labels = options.labels ?? true;
   const glycan = options.glycans ?? true;
-  const title = xml(options.title ?? 'AbML domain schematic');
+  const name = normalizeMoleculeName(options.moleculeName);
+  const title = xml(options.title ?? (name || 'AbML domain schematic'));
   const nodes = new Map(layout.nodes.map((node) => [node.key, node]));
   const arms = new Map<number, DiagramCrossMabArm>();
   for (const details of diagramCrossMabArms(molecule, options.annotations)) {
@@ -389,6 +406,18 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     }
     svg.push('</g>');
     include({ x, y: keyTop, width, height: y - keyTop - 12 }, 6);
+  }
+  if (name) {
+    const lines = moleculeNameLines(name);
+    const center = (left + right) / 2;
+    const fontSize = 15, lineHeight = 20;
+    const titleWidth = Math.max(...lines.map(line => [...line].length)) * (fontSize + 1);
+    top -= lines.length * lineHeight + 16;
+    left = Math.min(left, center - titleWidth / 2 - 12);
+    right = Math.max(right, center + titleWidth / 2 + 12);
+    svg.push(`<text data-molecule-name="true" x="${center}" y="${top + 20}" text-anchor="middle" font-size="${fontSize}" font-weight="650" fill="${theme.text}">`
+      + lines.map((line, index) => `<tspan x="${center}" dy="${index ? lineHeight : 0}">${xml(line)}</tspan>`).join('')
+      + '</text>');
   }
   svg.push('</svg>');
   const x = Math.floor(left), y = Math.floor(top);

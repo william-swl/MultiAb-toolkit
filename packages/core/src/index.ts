@@ -2,6 +2,7 @@ export const ABML_SPEC_VERSION = '1.3';
 
 export * from './abml-model.js';
 export * from './chain-sequences.js';
+export { MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName } from './molecule-name.js';
 export * from './domain-annotations.js';
 export * from './variable-numbering.js';
 export * from './constant-numbering.js';

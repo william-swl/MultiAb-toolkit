@@ -4,13 +4,14 @@ import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
 import { annotateSequences, duplicateSymmetricChains, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
-import { domainNumberingMessages, loadSequenceImportLanguage, rememberSequenceImportLanguage, sequenceImportText } from './sequence-import-language';
+import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
+import type { LanguagePreference } from './sequence-import-language';
 import { StructurePreview } from './structure-preview';
 
 type DraftChain = SequenceChain & { key: number };
 const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
-export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed }: {
+export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed, language, onLanguageChange }: LanguagePreference & {
   theme: 'light' | 'dark'; initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
   onEndpointConfirmed: (endpoint: string) => void;
 }): ReactElement {
@@ -25,7 +26,6 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | { count: number; expected: number }>('');
   const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[]; fcCandidate: ReturnType<typeof inspectSymmetricFcCandidate> }>();
-  const [language, setLanguage] = useState(loadSequenceImportLanguage);
   const t = sequenceImportText(language);
   const notes = [...(result?.notes ?? []), ...domainNumberingMessages(language, result?.molecule.domainNumberingIssues)];
 
@@ -112,11 +112,9 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
     <header>
       <div className="row wrap">
         <h2 id={title}>{t('title')}</h2>
-        <label className="row hint">{t('language')} <select value={language} onChange={(event) => {
-          const next = event.currentTarget.value === 'zh' ? 'zh' : 'en';
-          setLanguage(next);
-          rememberSequenceImportLanguage(next);
-        }}><option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option></select></label>
+        <label className="row hint">{t('language')} <select value={language} onChange={event => onLanguageChange(event.currentTarget.value === 'zh' ? 'zh' : 'en')}>
+          <option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option>
+        </select></label>
       </div>
       <p className="hint">{t('instructions')}</p>
     </header>

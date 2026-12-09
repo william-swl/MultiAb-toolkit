@@ -15,6 +15,14 @@ function pdfText(path) {
   return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
 }
 
+function pdfTitle(path) {
+  if (process.platform === 'darwin') {
+    const extract = 'import Foundation; import PDFKit; let doc = PDFDocument(url: URL(fileURLWithPath: CommandLine.arguments[1]))!; print(doc.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String ?? "")';
+    return execFileSync('swift', ['-e', extract, path], { encoding: 'utf8' }).trim();
+  }
+  return execFileSync('pdfinfo', [path], { encoding: 'utf8' }).match(/^Title:\s*(.*)$/m)?.[1];
+}
+
 function verifyCompactPdf(text, scheme = 'IMGT') {
   const [sequenceSections, guide] = text.split(/\bSequence guide\b/, 2);
   assert.doesNotMatch(sequenceSections, /\b(?:Kabat|IMGT|EU) numbering \(|\b(?:IMGT|Kabat) regions:|\b(?:Supplied ASEQ|Reference template|Framework template|Unknown sequence):/);
@@ -214,6 +222,34 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.doesNotMatch(section, /^0\.541 0\.282 0\. rg$/m, 'CDR no longer uses amber text');
   }
   await unlink(pdfPath);
+  // docs/feature-map.md#分子名称与单分子导出
+  const nameInput = '.molecule-name-field input';
+  const setName = async (name) => {
+    await evaluate(`(() => {
+      const field = document.querySelector('${nameInput}');
+      field.focus();
+      field.select();
+    })()`);
+    if (name) await request('Input.insertText', { text: name });
+    else await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    await wait(`document.activeElement === document.querySelector('${nameInput}') && document.activeElement.value === ${JSON.stringify(name)}`);
+    await evaluate(`document.querySelector('${nameInput}').blur()`);
+    await wait(`(JSON.parse(localStorage.getItem('multiab.editor.v1')).moleculeName ?? '') === ${JSON.stringify(name)}`);
+  };
+  const moleculeName = '候选分子 / A&B';
+  const nameStem = '候选分子 - A&B-chains';
+  await setName(moleculeName);
+  await click('Download FASTA');
+  const namedFastaPath = join(directory, `${nameStem}.fasta`);
+  const allNamed = await until(() => readFile(namedFastaPath, 'utf8'), 'all-chain FASTA with molecule name');
+  assert.match(allNamed, /^>chain_1 TEMPLATE molecule=候选分子 \/ A&B\n/);
+  await unlink(namedFastaPath);
+  await click('Download PDF');
+  const namedPdfPath = join(directory, `${nameStem}.pdf`);
+  await until(() => readFile(namedPdfPath), 'named chain PDF');
+  assert.match(pdfText(namedPdfPath), /候选分子 \/ A&B\s+Format/);
+  assert.equal(pdfTitle(namedPdfPath), moleculeName);
+  await setName('');
   await verifyReadOnly();
   assert.equal(await evaluate(`${button('IMGT')}.getAttribute('aria-pressed')`), 'true');
   await click('Select CL(2) in chain 1');
@@ -382,6 +418,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(uniquePdf.replace(/\s+/g, ' '), /Unique 1: These chains have different domain boundaries or types\..*? Full-length sequence/);
   assert.doesNotMatch(uniquePdf, /Chain 3\s+4 aa/);
   verifyCompactPdf(uniquePdf);
+  await setName(moleculeName);
+  await click('Download FASTA');
+  const namedUnique = await until(() => readFile(namedFastaPath, 'utf8'), 'unique-chain FASTA with molecule name');
+  assert.equal(namedUnique, uniqueFasta.replace(/^>.*$/gm, '$& molecule=候选分子 / A&B'));
+  await setName('');
   await click('Sequences');
   await click('Sequences');
   assert.equal(await evaluate(`${button('Unique')}.getAttribute('aria-pressed')`), 'true');

@@ -1,3 +1,12 @@
+import { normalizeMoleculeName } from '@multiab/core';
+
+export function moleculeFilename(moleculeName: string | undefined, fallback: string, suffix: string): string {
+  const stem = normalizeMoleculeName(moleculeName).replace(/[<>:"/\\|?*]/g, '-').replace(/^[. ]+|[. ]+$/g, '');
+  const reserved = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\s*\.|$)/i;
+  const safeStem = reserved.test(stem) ? `_${stem}` : stem;
+  return `${safeStem || fallback}${suffix}`;
+}
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -72,11 +81,12 @@ export async function diagramPng(svg: string): Promise<Blob> {
   }
 }
 
-export async function exportDiagram(svg: string, format: 'svg' | 'png' | 'pdf') {
+export async function exportDiagram(svg: string, format: 'svg' | 'png' | 'pdf', moleculeName?: string) {
   if (format === 'pdf') {
-    await printHtml(`<!doctype html><html><meta charset="utf-8"><title>MultiAb diagram</title><style>@page{size:landscape;margin:12mm}html,body{margin:0}svg{display:block;max-width:100%;max-height:160mm;width:auto;height:auto;margin:auto;print-color-adjust:exact}</style>${svg}</html>`);
+    const title = moleculeFilename(moleculeName, 'MultiAb diagram', '').replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+    await printHtml(`<!doctype html><html><meta charset="utf-8"><title>${title}</title><style>@page{size:landscape;margin:12mm}html,body{margin:0}svg{display:block;max-width:100%;max-height:160mm;width:auto;height:auto;margin:auto;print-color-adjust:exact}</style>${svg}</html>`);
   } else {
     const blob = format === 'png' ? await diagramPng(svg) : new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    downloadBlob(blob, `multiab.${format}`);
+    downloadBlob(blob, moleculeFilename(moleculeName, 'multiab', `.${format}`));
   }
 }

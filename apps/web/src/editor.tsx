@@ -5,6 +5,7 @@ import {
   autoPairAbml, clearAbmlSplit, copyAbmlChain, createAbmlDomain, deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, insertAbmlDomains, insertDomainAcrossChains, isDomainModifierAllowed, isIsolatedAbmlSplit, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, domainAnnotationRequest, fabSubclassBondWarnings, remapDomainAnnotations, retainDomainAnnotations, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeAbml, serializePortableAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
+  MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier, AbmlMolecule, ChainRole, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, StructureAnnotations } from '@multiab/core';
 import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sameSnapshot, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
@@ -17,7 +18,8 @@ import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
 import { SequenceImport } from './sequence-import';
-import { domainNumberingMessages, loadSequenceImportLanguage } from './sequence-import-language';
+import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
+import type { LanguagePreference } from './sequence-import-language';
 import { annotateDomain, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { ButtonHints, DOMAIN_NAMES, DomainChip, HintButton, Icon, IconButton, Panel, ResizeHandle, Toast, TopBar, domainFamily, useConfirmDialog } from './ui';
 import { LAYOUT_KEY, LAYOUT_SIZES, loadLayout, type LayoutSize } from './editor-layout';
@@ -69,7 +71,7 @@ const INSPECTOR_TABS = ['info', 'modification', 'legend'] as const;
 type InspectorTab = typeof INSPECTOR_TABS[number];
 const INSPECTOR_LABELS: Record<InspectorTab, string> = { info: 'Info', modification: 'Modification', legend: 'Legend' };
 
-interface EditorProps {
+interface EditorProps extends LanguagePreference {
   batch?: { id: string; snapshot: EditorSnapshot; annotationEndpoint?: string; onSave: (snapshot: EditorSnapshot) => void; onCancel: () => void };
   onMode?: (mode: 'editor' | 'batch') => void;
   theme: 'light' | 'dark';
@@ -92,9 +94,11 @@ function editable(target: EventTarget | null) {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): ReactElement {
+export function Editor({ batch, onMode, theme, onToggleTheme, language, onLanguageChange }: EditorProps): ReactElement {
   const [history, setHistory] = useState(() => batch ? { past: [], present: batch.snapshot, future: [] } : loadHistory());
-  const { text, validText, pins, annotations, domainAnnotations } = history.present;
+  const { text, validText, pins, annotations, domainAnnotations, moleculeName } = history.present;
+  const [nameDraft, setNameDraft] = useState<string>();
+  const t = sequenceImportText(language);
   const [annotationEndpoint, setAnnotationEndpoint] = useState(loadAnnotationEndpoint);
   const [refreshingDomain, setRefreshingDomain] = useState<number>();
   const numberingGeneration = useRef(0);
@@ -134,7 +138,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const [, setViewportSize] = useState(ZERO);
   const [dragging, setDragging] = useState<{ key: string; offset: Offset }>();
   const [toast, setToast] = useState<EditorToast | undefined>(() => {
-    const messages = domainNumberingMessages(loadSequenceImportLanguage(), history.present.domainNumberingIssues);
+    const messages = domainNumberingMessages(language, history.present.domainNumberingIssues);
     return messages.length ? { message: messages.join(' '), tone: 'warning' } : undefined;
   });
   const toastCanUndo = toast?.undoFrom !== undefined && history.past.at(-1) === toast.undoFrom;
@@ -399,8 +403,19 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     setAnnotationEndpoint(endpoint);
   }
 
+  function saveName(value: string): void {
+    setNameDraft(undefined);
+    const name = normalizeMoleculeName(value);
+    if (name === (moleculeName ?? '')) return;
+    lastTyping.current = undefined;
+    setHistory(prior => {
+      const { moleculeName: _, ...snapshot } = prior.present;
+      return record(prior, { ...snapshot, ...(name ? { moleculeName: name } : {}) });
+    });
+  }
+
   function commitText(value: string, retainPins = false, typing = false, annotationInput?: StructureAnnotations | null,
-    domainAnnotationInput?: readonly DomainAnnotation[] | 'carry' | null, provenance?: EditorProvenance, importedPins?: typeof pins): void {
+    domainAnnotationInput?: readonly DomainAnnotation[] | 'carry' | null, project?: Pick<EditorProject, 'provenance' | 'pins' | 'moleculeName'>): void {
     setToast(undefined);
     const now = performance.now();
     const merge = typing && lastTyping.current !== undefined && now - lastTyping.current <= TYPING_INTERVAL;
@@ -427,22 +442,25 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
         } else if (domainAnnotationInput !== undefined) domains = domainAnnotationInput ?? undefined;
         else if (records) domains = retainDomainAnnotations(result.molecule, records);
       }
-      const source = (valid && provenance) || (unrelated ? { source: 'abml-paste' as const } : prior.present.provenance);
-      return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : importedPins ?? {},
+      const source = (valid && project?.provenance) || (unrelated ? { source: 'abml-paste' as const } : prior.present.provenance);
+      const name = valid && project ? project.moleculeName : prior.present.moleculeName;
+      return record(prior, { text: value, validText: valid ? value : prior.present.validText, pins: retainPins || !valid ? prior.present.pins : project?.pins ?? {},
+        ...(name ? { moleculeName: name } : {}),
         ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}),
         ...(source ? { provenance: source } : {}) }, merge);
     });
   }
 
-  function loadText(value: string, label: string, { annotations, domainAnnotations, domainNumberingIssues, provenance, pins: importedPins }: EditorProject): void {
+  function loadText(value: string, label: string, { annotations, domainAnnotations, domainNumberingIssues, ...project }: EditorProject): void {
     const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
     if (issue) { notify(`Could not load ${label}. ${issue.message}`, 'error'); return; }
     cancelNumberingRefresh();
-    commitText(value, false, false, annotations ?? null, domainAnnotations ?? null, provenance ?? { source: 'unknown' }, importedPins);
+    setNameDraft(undefined);
+    commitText(value, false, false, annotations ?? null, domainAnnotations ?? null, { ...project, provenance: project.provenance ?? { source: 'unknown' } });
     select(undefined);
     pendingFit.current = true;
-    const replaced = Boolean(text || validText) && provenance?.source === 'library';
-    const warnings = domainNumberingMessages(loadSequenceImportLanguage(), domainNumberingIssues);
+    const replaced = Boolean(text || validText || moleculeName) && project.provenance?.source === 'library';
+    const warnings = domainNumberingMessages(language, domainNumberingIssues);
     if (warnings.length) notify(warnings.join(' '), 'warning');
     else notify(`Loaded ${label}.`, 'success', replaced ? history.present : undefined);
   }
@@ -653,7 +671,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   function clearCanvas(): void {
     cancelNumberingRefresh();
-    commitText('', false, false, null, null, { source: 'unknown' });
+    setNameDraft(undefined);
+    commitText('', false, false, null, null, { provenance: { source: 'unknown' } });
     select(undefined);
     pendingFit.current = true;
     notify('Canvas cleared. Undo restores the project.', 'success', history.present);
@@ -774,6 +793,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function undo(direction: 'undo' | 'redo'): void {
     const next = travel(history, direction);
     if (next === history) return;
+    setNameDraft(undefined);
     cancelNumberingRefresh();
     lastTyping.current = undefined;
     setToast(undefined);
@@ -969,6 +989,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     const comments = format === 'pdf' && display.Comments;
     const layout = comments ? pinLayout(layoutAbml(displayModel, true, bindings), pins) : committedLayout;
     return renderAbmlSvg(displayModel, { ...withoutSelection, layout, comments, interactive: false, theme: 'light', pdfMutationKey: format === 'pdf',
+      ...(moleculeName ? { moleculeName } : {}),
       ...(format === 'svg' ? { metadata: svgMetadata(validText, history.present) } : {}) });
   }
 
@@ -981,7 +1002,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   async function download(format: (typeof FORMATS)[number]) {
     try {
       if (!displayModel.chains.length) return;
-      await exportDiagram(exportSvg(format), format);
+      await exportDiagram(exportSvg(format), format, moleculeName);
       notify(format === 'pdf' ? 'Choose Save as PDF in the print dialog.' : `${format.toUpperCase()} export started.`, 'info');
     } catch (error) { notify(error instanceof Error ? error.message : 'Export failed.', 'error'); }
   }
@@ -1000,7 +1021,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
       await navigator.clipboard.writeText(portable);
       const stripped = portable !== serializeAbml(displayModel);
       const detail = stripped ? ' Portable AbML omits MultiAb project metadata such as reference subclasses and template edits.' : '';
-      const exportAdvice = stripped || annotations || domainAnnotations?.length ? ' Export the project SVG for a complete round trip.' : '';
+      const exportAdvice = stripped || annotations || domainAnnotations?.length || moleculeName ? ' Export the project SVG for a complete round trip.' : '';
       notify(`AbML copied.${detail}${exportAdvice}`, exportAdvice ? 'warning' : 'success');
     } catch { notify('Clipboard unavailable.', 'error'); }
   }
@@ -1108,7 +1129,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'} data-resizing={resizing}>
     <ButtonHints root={rootRef}/>
     {confirmDialog}
-    {sequenceOpen && <SequenceImport theme={theme} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
+    {sequenceOpen && <SequenceImport theme={theme} language={language} onLanguageChange={onLanguageChange} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
       onEndpointConfirmed={changeAnnotationEndpoint}
       onLoad={({ abml, id, annotations, domainAnnotations }) => {
         openTab('source');
@@ -1211,6 +1232,24 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
       {panels.source && <div className="sidebar-resize source-resize">{resizeHandle('sourceWidth', 'Resize source panel', 'vertical')}</div>}
       <section className="canvas" aria-label="Structure diagram" data-drawers-open={chainsOpen || paletteOpen || undefined}>
+        <div className="molecule-name-row" lang={language}>
+          <label className="molecule-name-field">
+            <span>{t('moleculeName')}</span>
+            <input type="text" value={nameDraft ?? moleculeName ?? ''} placeholder={t('moleculeNamePlaceholder')}
+              maxLength={MAX_MOLECULE_NAME_LENGTH} autoComplete="off" spellCheck={false}
+              onChange={event => setNameDraft(event.currentTarget.value)}
+              onBlur={event => saveName(event.currentTarget.value)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+                event.preventDefault();
+                if (event.key === 'Escape') event.currentTarget.value = moleculeName ?? '';
+                event.currentTarget.blur();
+              }}/>
+          </label>
+          <select aria-label={t('editorLanguage')} value={language} onChange={event => onLanguageChange(event.currentTarget.value === 'zh' ? 'zh' : 'en')}>
+            <option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option>
+          </select>
+        </div>
         <div className="canvas-toolbar">
           <div className="row">
             <div className="zoom" role="group" aria-label="Zoom">
@@ -1245,8 +1284,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
               data-hint={`${display[item] ? 'Hide' : 'Show'} ${item === 'Comments' ? 'comments when hovering over a domain' : `${item.toLowerCase()} in the diagram`}`}
               onClick={() => setDisplay({ ...display, [item]: !display[item] })}>{item}</button>)}
             <div className="clear-canvas-action">
-              <IconButton icon="trash" label="Clear canvas" disabled={!text && !validText}
-                title={text || validText ? 'Clear the project in one undoable step' : 'The canvas is already empty'} onClick={clearCanvas}/>
+              <IconButton icon="trash" label="Clear canvas" disabled={!text && !validText && !moleculeName}
+                title={text || validText || moleculeName ? 'Clear the project in one undoable step' : 'The canvas is already empty'} onClick={clearCanvas}/>
             </div>
           </div>
         </div>
@@ -1276,7 +1315,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
             {chainsOpen && <>
               {resizeHandle('sequenceDrawerHeight', 'Resize sequence drawer', 'horizontal', -1)}
               <div className="sequence-drawer-scroll"><ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
-                getFormatSvg={sequenceFormatSvg} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence}
+                getFormatSvg={sequenceFormatSvg} moleculeName={moleculeName} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence}
                 onAddDomain={insertDomains} onDeleteDomains={deleteSequenceDomains}
                 onSelect={(chain, index) => select(`c${chain}d${index}`)}/></div>
             </>}

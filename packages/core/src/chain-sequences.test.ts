@@ -11,6 +11,22 @@ import { assembleChains, disulfideEditWarnings, exportChainsFasta, exportUniqueC
 const molecule = (s: string) => parseAbml(s).molecule;
 const chains = (s: string) => assembleChains(molecule(s));
 
+// docs/feature-map.md#分子名称与单分子导出
+test('appends a single-line molecule name after existing FASTA fields in both chain views', () => {
+  const all = chains('VHH(1)|VHH(2)|CH3\nASEQ(1)=ACDE;\nASEQ(2)=ACDE;');
+  const unique = groupChainSequences(all);
+  const rawName = '  候选 / A&B\n>02  ';
+  for (const [unnamed, named] of [
+    [exportChainsFasta(all), exportChainsFasta(all, rawName)],
+    [exportUniqueChainsFasta(unique), exportUniqueChainsFasta(unique, rawName)],
+  ]) {
+    expect(unnamed).toMatch(/ TEMPLATE\n/);
+    expect(named).toBe(unnamed.replace(/^>.*$/gm, '$& molecule=候选 / A&B >02'));
+  }
+  expect(exportUniqueChainsFasta(unique, '  ')).toBe(exportUniqueChainsFasta(unique));
+  expect(exportUniqueChainsFasta(unique, rawName)).toContain('>unique_1 copies=2 chains=1,2 molecule=候选 / A&B >02\nACDE\n');
+});
+
 test.each([
   ['IgG1', 'P01857-1', [98,16,110,106], 'd922a9eda9e8b64ce762148360f43ca04cf98131a81930d706fdefdf98ba7d15'],
   ['IgG1 REM', 'Y14737', [98,16,110,106], '4886f3fd325830ff577a78267cbf7a7044a6ba3d4858c55a59ffdd6d84dc43a9'],

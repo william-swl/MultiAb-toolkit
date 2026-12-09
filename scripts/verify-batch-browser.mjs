@@ -93,9 +93,21 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await request('Emulation.clearDeviceMetricsOverride');
   await click('Open structure for row 1: English one');
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing row English one/);
+  const currentName = "document.querySelector('div:not([hidden]) > .app .molecule-name-field input')";
+  assert.equal(await evaluate(`${currentName}.value`), '');
+  await evaluate(`${currentName}.focus()`);
+  await request('Input.insertText', { text: 'Row-only title' });
+  await until(() => evaluate(`document.activeElement === ${currentName} && ${currentName}.value === 'Row-only title'`), 'typing a row name');
+  await evaluate(`${currentName}.blur()`);
+  await click('Save row');
+  await click('Open structure for row 1: English one');
+  assert.equal(await evaluate(`${currentName}.value`), 'Row-only title');
+  await click('SVG');
+  assert.match((await download('Row-only title.svg')).toString(), /data-molecule-name="true"[^>]*><tspan[^>]*>Row-only title/);
   await click('Cancel row edit');
   await click('Edit row 2: IgG1');
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing row IgG1/);
+  assert.equal(await evaluate(`${currentName}.value`), '');
   await click('Cancel row edit');
   await click('Light theme');
   await click('Download batch PDF');
@@ -104,6 +116,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.deepEqual(await evaluate("performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => name.includes('NotoSansSC'))"), []);
   assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
   const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
+  assert.doesNotMatch(streams.join('\n'), /Row-only title/);
   // PDF operators use intrinsic diagram coordinates. The two Fab notes must not add a bond.
   const igg1Path = /63(?:\.0*)? 137(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
   const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;

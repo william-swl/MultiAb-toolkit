@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1022,6 +1023,92 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate('Boolean(window.copiedDiagram)'), 'copied diagram PNG');
   assert.deepEqual(await glycanPixels('window.copiedDiagram', svg), pixels);
 
+  // docs/feature-map.md#分子名称与单分子导出
+  const nameInput = '.molecule-name-field input';
+  const readName = () => evaluate(`document.querySelector('${nameInput}').value`);
+  const typeName = async (value) => {
+    await evaluate(`(() => {
+      const field = document.querySelector('${nameInput}');
+      field.focus();
+      field.select();
+    })()`);
+    await request('Input.insertText', { text: value });
+  };
+  const nameKey = (value) => evaluate(`document.querySelector('${nameInput}').dispatchEvent(
+    new KeyboardEvent('keydown', { key: ${JSON.stringify(value)}, bubbles: true, cancelable: true }))`);
+  assert.equal(await readName(), '');
+  await typeName('Unsaved');
+  await nameKey('Escape');
+  assert.equal(await readName(), '');
+  assert.equal((await snapshot()).moleculeName, undefined);
+  const named = 'Run 07 <A&B>';
+  const namedStem = 'Run 07 -A&B-';
+  await typeName(`  ${named}  `);
+  await nameKey('Enter');
+  await until(async () => (await snapshot()).moleculeName === named, 'Enter saves the name');
+  await button('Undo');
+  assert.equal(await readName(), '');
+  await button('Redo');
+  assert.equal(await readName(), named);
+  const structure = await text();
+  await insert(source, `${structure}\n`);
+  assert.equal(await readName(), named, 'in-place source edits preserve the name');
+  const chooseLanguage = (value, scope = '.molecule-name-row') => evaluate(`(() => {
+    const select = document.querySelector(${JSON.stringify(scope + ' select')});
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await chooseLanguage('zh');
+  await reloadAndWait(`document.querySelector('${nameInput}')?.placeholder === '可选名称'`, 'reload restores Chinese language and the name');
+  assert.equal(await readName(), named);
+  await button('Start from sequences');
+  assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
+  await chooseLanguage('en', '.sequence-dialog header');
+  await button('Cancel');
+  assert.equal(await evaluate(`document.querySelector('${nameInput}').placeholder`), 'Optional name');
+  await button('Labels');
+  assert.equal(await evaluate("document.querySelector('.canvas-toolbar [data-hint*=labels]').getAttribute('aria-pressed')"), 'false');
+  await click(selector('Export SVG'));
+  const namedSvg = await until(() => readFile(join(directory, `${namedStem}.svg`), 'utf8'), 'named SVG download');
+  assert.match(namedSvg, /data-molecule-name="true"[^>]*><tspan[^>]*>Run 07 &lt;A&amp;B&gt;/);
+  await button('Clear canvas');
+  assert.equal(await readName(), '');
+  await button('Undo');
+  assert.equal(await readName(), named);
+  assert.ok(await paste('VHH.a(1)'), 'pasting a different AbML replaces the project');
+  assert.equal(await readName(), '');
+  await dropSvg(namedSvg, 'named.svg');
+  await until(async () => (await readName()) === named, 'SVG restores the name');
+  await typeName('  ');
+  await evaluate(`document.querySelector('${nameInput}').blur()`);
+  await until(async () => (await readName()) === '', 'blur saves the empty name');
+  await button('Undo');
+  assert.equal(await readName(), named);
+  await click(selector('Export PNG'));
+  const namedPng = await until(() => readFile(join(directory, `${namedStem}.png`)), 'named PNG download');
+  const inkInTitle = (url) => evaluate(`(async () => {
+    const image = new Image();
+    image.src = ${url};
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const svg = new DOMParser().parseFromString(${JSON.stringify(namedSvg)}, 'image/svg+xml').documentElement;
+    const height = Math.floor(31 * canvas.width / svg.width.baseVal.value);
+    const { data } = context.getImageData(0, 0, canvas.width, height);
+    return data.filter((red, index) => index % 4 === 0 && red < 100 && data[index + 1] < 100 && data[index + 2] < 100).length;
+  })()`);
+  await evaluate(`Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
+    window.namedCopiedDiagram = URL.createObjectURL(await item.getType('image/png'));
+  }})`);
+  await click(selector('Copy diagram image'));
+  await until(() => evaluate('Boolean(window.namedCopiedDiagram)'), 'named clipboard PNG');
+  const ink = await inkInTitle(JSON.stringify(`data:image/png;base64,${namedPng.toString('base64')}`));
+  assert.ok(ink > 100, 'downloaded PNG contains visible title pixels above the structure');
+  assert.equal(await inkInTitle('window.namedCopiedDiagram'), ink, 'clipboard PNG has the same title ink');
+
   const capturePrintUrl = () => evaluate(`(() => { const append = document.body.append.bind(document.body); let output; document.body.append = (...nodes) => { const frame = nodes.find((node) => node instanceof HTMLIFrameElement); if (frame) output = frame.src; else append(...nodes); }; document.querySelector('[aria-label="Export PDF"]').click(); document.body.append = append; return output; })()`);
   const printMarkup = await evaluate(`fetch(${JSON.stringify(await capturePrintUrl())}).then(response => response.text())`);
   assert.match(printMarkup, /<svg/);
@@ -1034,6 +1121,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const pdf = Buffer.from(result.data, 'base64');
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.equal([...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
+  const namedPrint = join(directory, `${namedStem}.pdf`);
+  await writeFile(namedPrint, pdf);
+  const printed = process.platform === 'darwin'
+    ? execFileSync('swift', ['-e', 'import Foundation; import PDFKit; print(PDFDocument(url: URL(fileURLWithPath: CommandLine.arguments[1]))!.string!)', namedPrint], { encoding: 'utf8' })
+    : execFileSync('pdftotext', [namedPrint, '-'], { encoding: 'utf8' });
+  assert.ok(printed.replace(/\s/g, '').includes(named.replace(/\s/g, '')), 'printed PDF contains the visible molecule name');
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
 
   await request('Page.navigate', { url: base.href });
@@ -1731,6 +1824,31 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     if (await evaluate("document.querySelector('.app').dataset.theme") !== theme) await button(theme === 'dark' ? 'Dark theme' : 'Light theme');
     await request('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     assert.equal(await evaluate("Boolean(document.querySelector('.sidebar-resize .resize-handle').getClientRects().length)"), width > 980);
+    if (width === 390) {
+      for (const lang of ['zh', 'en']) {
+        await chooseLanguage(lang);
+        await until(() => evaluate(`(() => {
+          const row = document.querySelector('.molecule-name-row');
+          if (row.lang !== '${lang}') return false;
+          const field = row.querySelector('input'), label = row.querySelector('span'), select = row.querySelector('select');
+          const bounds = row.getBoundingClientRect();
+          const luminance = css => css.match(/\\d+/g).slice(0, 3).map(Number).reduce((sum, value, index) => {
+            const channel = value / 255;
+            const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            return sum + linear * [0.2126, 0.7152, 0.0722][index];
+          }, 0);
+          const contrast = (color, background) => {
+            const [bright, dim] = [luminance(color), luminance(background)].sort((a, b) => b - a);
+            return (bright + 0.05) / (dim + 0.05);
+          };
+          return [field, label, select].every(element => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right;
+          }) && contrast(getComputedStyle(label).color, getComputedStyle(row).backgroundColor) >= 4.5
+            && contrast(getComputedStyle(field, '::placeholder').color, getComputedStyle(field).backgroundColor) >= 4.5;
+        })()`), `name row fits with AA contrast in ${lang} and ${theme}`);
+      }
+    }
     for (const [name, content] of [['Bispecific IgG', bispecific], ['CrossMab', crossMabFixture]]) {
       await panel('Sequences', false);
       await panel('Add domains', false);

@@ -7,7 +7,7 @@ import { ABML_DOMAIN_TYPES, ABML_PRESETS, areExclusiveAbmlPresets, assembleChain
 import type { AbmlDomainType, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DomainAddress, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { PdfDomainMutation, SequenceTextRun } from './chain-sequence-pdf';
-import { downloadBlob } from './export';
+import { downloadBlob, moleculeFilename } from './export';
 import { DOMAIN_NAMES, HintButton } from './ui';
 import './chain-sequence-panel.css';
 
@@ -16,6 +16,7 @@ export interface ChainSequencePanelProps {
   view: ChainView;
   onViewChange: (view: ChainView) => void;
   molecule: AbmlMolecule;
+  moleculeName?: string | undefined;
   annotations?: StructureAnnotations | undefined;
   bindings?: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
   selected?: { chain: number; index: number } | undefined;
@@ -380,7 +381,7 @@ type PanelAction = { molecule: AbmlMolecule; view: ChainView; chain: number } & 
   { kind: 'add' } | { kind: 'edit' | 'delete'; index: number; targets: readonly DomainAddress[] }
 );
 
-export function ChainSequencePanel({ molecule, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
+export function ChainSequencePanel({ molecule, moleculeName, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
   onEditSequence, onAddDomain, onDeleteDomains, onHoverChains }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
   const euByDomain = useMemo(() => bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])), [bindings]);
@@ -525,8 +526,11 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
     if (blocked || busy) return;
     setError(''); setBusy(true);
     try {
-      if (format === 'fasta') downloadBlob(new Blob([unique ? exportUniqueChainsFasta(groups) : exportChainsFasta(chains)], { type: 'text/plain;charset=utf-8' }), 'multiab-chains.fasta');
-      else {
+      const filename = moleculeFilename(moleculeName, 'multiab', `-chains.${format}`);
+      if (format === 'fasta') {
+        const fasta = unique ? exportUniqueChainsFasta(groups, moleculeName) : exportChainsFasta(chains, moleculeName);
+        downloadBlob(new Blob([fasta], { type: 'text/plain;charset=utf-8' }), filename);
+      } else {
         const { chainSequencePdf } = await import('./chain-sequence-pdf');
         const selections = unique ? groups.map((group, index) => ({
           chain: group.representative, members: group.chains, aligned: group.aligned,
@@ -565,9 +569,10 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
         const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
         const pdf = await chainSequencePdf({
           formatSvg: getFormatSvg(), formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
+          ...(moleculeName ? { moleculeName } : {}),
           chains: pdfChains, legend: notes, cdrScheme: scheme,
         });
-        downloadBlob(pdf, 'multiab-chains.pdf');
+        downloadBlob(pdf, filename);
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Sequence export failed.'); }
     finally { setBusy(false); }
