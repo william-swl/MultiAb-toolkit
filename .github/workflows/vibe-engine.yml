@@ -51,9 +51,16 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/hmmer/bin" >> "$GITHUB_PATH"
           sh scripts/setup-sequence-service.sh "$RUNNER_TEMP/multiab-sequence"
       - run: vibe-engine doctor
+      - name: Prepare default sequence models
+        env:
+          PYTHON_BIN: ${{ runner.temp }}/multiab-sequence/bin/python
+          MULTIAB_NUMBERING_TEST_MODELS: ${{ runner.temp }}/gallery-models
+        run: '"$PYTHON_BIN" -m apps.sequence_service.acceptance.fetch_reference_profiles "$MULTIAB_NUMBERING_TEST_MODELS"'
       - run: vibe-engine check --gate ci
         env:
           PYTHON_BIN: ${{ runner.temp }}/multiab-sequence/bin/python
+          MULTIAB_NUMBERING_TEST_MODELS: ${{ runner.temp }}/gallery-models
+          MULTIAB_REQUIRE_NUMBERING_TEST_MODELS: '1'
       - name: Verify AbML paper supplement
         env:
           ABML_CORPUS: ${{ runner.temp }}/multiab-abml-supplement.txt
@@ -66,14 +73,14 @@ jobs:
       - name: Run browser and sequence HTTP acceptance
         env:
           PYTHON_BIN: ${{ runner.temp }}/multiab-sequence/bin/python
+          MULTIAB_NUMBERING_TEST_MODELS: ${{ runner.temp }}/gallery-models
           MULTIAB_TEST_URL: http://127.0.0.1:5173
           MULTIAB_TEST_PDF: ${{ runner.temp }}/multiab-batch.pdf
           MULTIAB_SEQUENCE_TEST_URL: http://127.0.0.1:8001/v1/annotate
           MULTIAB_GALLERY_TEST_URL: http://127.0.0.1:8002/v1/annotate
         run: |
           export CHROMIUM_BIN=$(command -v google-chrome)
-          model_dir="$RUNNER_TEMP/gallery-models"
-          "$PYTHON_BIN" -m apps.sequence_service.acceptance.fetch_reference_profiles "$model_dir"
+          model_dir="$MULTIAB_NUMBERING_TEST_MODELS"
           export MULTIAB_HMM_DATABASE="$model_dir/reference.hmm"
           export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
           export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"

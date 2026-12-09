@@ -1261,10 +1261,6 @@ def _bond_references(partners: dict[int, list[int]], bonds: list[dict[str, Any]]
 def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tuple[str, int, str]],
                              evidence: EuProvenance) -> None:
     ihh_ids = ihh_aaa_domains(domains)
-    for left, right in zip(domains, domains[1:]):
-        if (left['type'], right['type']) == ('CH2', 'CH3') and {left['id'], right['id']} <= ihh_ids:
-            evidence.depend(left['id'], [right['id']])
-            evidence.depend(right['id'], [left['id']])
     for index, domain in enumerate(domains):
         kind, domain_id = domain['type'], domain['id']
         eu = domain.get('eu')

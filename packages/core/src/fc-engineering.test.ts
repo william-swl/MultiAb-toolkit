@@ -548,6 +548,24 @@ test('IHH-AAA acts atomically across CH2 and CH3 and permits chain or domain rem
   expect(planFcMutationAction(incomplete, 'IHH-AAA').molecule).toBeUndefined();
 });
 
+test.each([
+  ['IHH-AAA', 'CH2(1)-CH3(2)', 'IgG1', ['CH2(1)-X[LENGTH:20]-CH3(2)', 'CH2(1)-L[LENGTH:20]-CH3(2)', 'CH3(2)-CH2(1)', 'CH2(1)|CH3(2)']],
+  ['IgG4-PE', 'H(1)-CH2(2)', 'IgG4', ['H(1)-X[LENGTH:20]-CH2(2)', 'H(1)-L[LENGTH:20]-CH2(2)', 'CH2(2)-H(1)', 'H(1)|CH2(2)']],
+] as const)('requires adjacent same-chain domains for %s', (presetId, source, subclass, invalid) => {
+  const original = typed(source, subclass, [0]);
+  const applied = toggle(original, presetId);
+  expect(planFcMutationAction(applied, presetId).state).toBe('all');
+  for (const topology of invalid) {
+    const candidate = typed(topology, subclass, topology.includes('|') ? [0, 1] : [0]);
+    const plan = planFcMutationAction(candidate, presetId);
+    expect(plan.state).toBe('none');
+    expect(plan.molecule).toBeUndefined();
+  }
+  const changed = molecule(serializeAbml(applied).replace(/-(CH[23])/u, '-X[LENGTH:20]-$1'));
+  expect(planFcMutationAction(changed, presetId)).toMatchObject({ state: 'none', reason: expect.any(String) });
+  expect(active(changed, 0, 0, presetId)).toBeUndefined();
+});
+
 test('reverts imported IHH-AAA on all domains and precisely restores its H435A after removing RF', async () => {
   const specs = [2, 3, 5, 6].map((id): ImportedDomain => id === 2 || id === 5
     ? [id, 'CH2', 'IgG1', { 253: 'A', 310: 'A' }, ['IHH-AAA-CH2']] : [id, 'CH3', 'IgG1', { 435: 'A' }, ['IHH-AAA-CH3']]);

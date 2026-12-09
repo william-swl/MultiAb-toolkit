@@ -16,6 +16,18 @@ const modTerms = new Set([
 const extraTypes = new Set(['ZIPPER', 'FUSION', 'PAYLOAD', 'OTHER']);
 const chemicalTypes = new Set(['OPDM', 'SPDP', 'SMCC', 'OTHER']);
 
+/** Parts from one chain must cover each ordinal in 1…n exactly once. */
+export function isCompleteAbmlSplit(parts: readonly AbmlDomain[]): boolean {
+  return parts.length >= 2 && new Set(parts.map(({ split }) => split)).size === parts.length
+    && parts.every(({ split, type, id }) => id !== undefined && id === parts[0]?.id && type === parts[0]?.type
+      && split !== undefined && integer(split, 1) && split <= parts.length);
+}
+
+export function abmlDeclaredLengthMismatch(parts: readonly AbmlDomain[], sequenceLength: number): boolean {
+  const lengths = parts.map(part => Number(part.commentGroups.flat().find(({ key }) => key === 'LENGTH')?.value));
+  return lengths.every(length => integer(length, 1)) && lengths.reduce((sum, length) => sum + length, 0) !== sequenceLength;
+}
+
 // Preserve mode also supports syntax examples that reference domains outside the snippet.
 export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
   const diagnostics: AbmlDiagnostic[] = [];
@@ -116,6 +128,9 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
   for (const [id, entry] of ids) {
     const first = entry.parts[0];
     if (first && entry.splits.size === 1) report('isolated-split', `Split domain ${id} has only one fragment`, first.span, 'warning');
+    else if (first && entry.splits.size > 1 && !isCompleteAbmlSplit(entry.parts)) {
+      report('incomplete-split', `Split domain ${id} must have contiguous fragment indices starting at 1`, first.span, 'warning');
+    }
     interactionSets.set(id, new Set(entry.parts.flatMap((part) => part.partners)));
   }
   const distinctPeers = new Map<number, Set<number>>();
@@ -213,8 +228,7 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
     else if (owner.type === 'C') {
       report(`chemical-linker-${sequence.kind.toLowerCase()}`, 'A chemical crosslinker (C) cannot have a sequence.', sequence.span);
     } else if (sequence.kind === 'ASEQ' && parts) {
-      const lengths = parts.map(part => Number(part.commentGroups.flat().find(({ key }) => key === 'LENGTH')?.value));
-      if (lengths.every(length => integer(length, 1)) && lengths.reduce((sum, length) => sum + length, 0) !== sequence.value.length) {
+      if (abmlDeclaredLengthMismatch(parts, sequence.value.length)) {
         report('aseqlength-mismatch', `Declared LENGTH differs from ASEQ(${sequence.id}).`, sequence.span, 'warning');
       }
     }

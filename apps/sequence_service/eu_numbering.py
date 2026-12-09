@@ -590,7 +590,8 @@ def ihh_aaa_domains(domains: list[dict]) -> set[int]:
     """Find complete IHH-AAA signatures in adjacent Fc domains of one physical chain."""
     selected = set()
     for ch2, ch3 in zip(domains, domains[1:]):
-        if (ch2['type'], ch3['type']) != ('CH2', 'CH3') or ch2['end'] + 1 != ch3['start']:
+        if ((ch2['type'], ch3['type']) != ('CH2', 'CH3') or ch2['end'] + 1 != ch3['start']
+                or ch2.get('split') or ch3.get('split')):
             continue
         if all((eu := domain.get('eu')) and eu['reference'] in EU_MODULES
                and not eu.get('alternate_reference') and _matches_signature(eu, signature)

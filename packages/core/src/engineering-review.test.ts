@@ -41,6 +41,26 @@ async function reviews(source: string, code: string, annotations: readonly Domai
   return reviewAntibodyEngineering(molecule, undefined, assembleChains(molecule, await bindDomainAnnotations(molecule, annotations))).filter(item => item.code === code);
 }
 
+test('distinguishes the native IgG4 Ser331 from IgG1 CDC engineering', async () => {
+  for (const [note, subclass] of [[igg4, 'IgG4'], [igg1, 'IgG1']] as const) {
+    const template = `CH2(1)${note}`;
+    expect(await reviews(template, 'CDC-DESIGN')).toEqual([]);
+    expect(await reviews(`${template}\nASEQ(1)=${HEAVY_REFERENCES[subclass].CH2.sequence};`, 'CDC-DESIGN')).toEqual([]);
+  }
+  const ch2 = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 322: 'A', 329: 'G', 331: 'S' });
+  const engineered = `CH2(1)${igg1}\nASEQ(1)=${ch2};`;
+  expect((await reviews(engineered, 'CDC-DESIGN'))[0]?.message).toContain('K322A/P329G/P331S');
+  const [record] = euFixture(engineered);
+  expect(await reviews(engineered, 'CDC-DESIGN', [{ ...record!, eu: { ...record!.eu!, alternate_reference: 'P01861' } }])).toEqual([]);
+});
+
+test.each(['IgA', 'IgM', 'IgE'])('keeps %s supplied sequence separate from IgG EU evidence', async isotype => {
+  const ch2 = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 331: 'S', 252: 'Y', 254: 'T', 256: 'E' });
+  const source = `CH2(1)[NOTE:@MultiAb:subclass=${isotype}]\nASEQ(1)=${ch2};`;
+  for (const code of ['CDC-DESIGN', 'FC-N297-GLYCAN', 'FCRN-DESIGN']) expect(await reviews(source, code)).toEqual([]);
+  expect((await reviews(source, 'N-SEQUON')).length).toBe(1);
+});
+
 test('distinguishes single-site H435R from native IgG3 during Protein A review', async () => {
   const single = `CH3(1)${igg1}\nASEQ(1)=${humanCh3.replace('HNHY', 'HNRY')};`;
   expect((await reviews(single, 'PROTEIN-A'))[0]?.message).toContain('Fc EU H435R');

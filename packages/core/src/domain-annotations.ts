@@ -1,7 +1,10 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
+import { isCompleteAbmlSplit } from './abml-validation.js';
+import { constantReferenceCoordinateSystem } from './constant-numbering.js';
 import { fcRules } from './fc-preset-rules.js';
 import { getJunctionEdit, junctionSpan } from './junction-annotations.js';
+import { isNonIggConstant } from './sequence-metadata.js';
 import { sha256Ascii } from './sha256-ascii.js';
 import type { VariableNumberingScheme } from './variable-numbering.js';
 
@@ -97,8 +100,8 @@ const unique = <T>(values: readonly T[]): boolean => new Set(values).size === va
 
 function isEu(value: unknown): value is BackendEuNumbering {
   return record(value) && value.scheme === 'EU' && sha(value.aseq_sha256) && count(value.unnumbered)
-    && (value.coordinate_system === undefined || (value.coordinate_system === 'Kabat' && ['P0CG04', 'P0DOY2'].some(reference => reference === value.reference)))
     && text(value.reference) && sha(value.reference_sha256)
+    && (value.coordinate_system === undefined || (value.coordinate_system === 'Kabat' && constantReferenceCoordinateSystem(value.reference) === 'Kabat'))
     && [value.source, value.source_version, value.reference_version].every(field => field === undefined || text(field))
     && (value.alternate_reference == null || text(value.alternate_reference))
     && (value.presets === undefined || strings(value.presets))
@@ -125,9 +128,42 @@ function isAnnotation(value: unknown): value is DomainAnnotation {
       && value.variable_numbering.every(isVariable) && unique(value.variable_numbering.map(map => map.scheme))));
 }
 
-/** Validate known evidence fields, retaining provenance fields understood by newer services. */
+export type DomainNumberingIssue =
+  | { readonly kind: 'damaged-domain' | 'conflicting-domain'; readonly id: number }
+  | { readonly kind: 'damaged-entry'; readonly position: number };
+
+export function inspectDomainAnnotations(value: unknown): {
+  records: readonly DomainAnnotation[]; issues: readonly DomainNumberingIssue[];
+} | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const entries: readonly unknown[] = value;
+  const idOf = (entry: unknown) => record(entry) && positive(entry.domain_id) ? entry.domain_id : undefined;
+  const counts = new Map<number, number>();
+  for (const entry of entries) {
+    const id = idOf(entry);
+    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const issues: DomainNumberingIssue[] = [];
+  const isolated = new Set<number>();
+  const records: DomainAnnotation[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const id = idOf(entry);
+    if (id === undefined) issues.push({ kind: 'damaged-entry', position: index + 1 });
+    else if ((counts.get(id) ?? 0) > 1) {
+      if (!isolated.has(id)) issues.push({ kind: 'conflicting-domain', id });
+      isolated.add(id);
+    } else if (!isAnnotation(entry)) {
+      issues.push({ kind: 'damaged-domain', id });
+      isolated.add(id);
+    } else records.push(entry);
+  }
+  return { issues, records: records.map(entry => entry.eu?.dependencies?.some(({ domain_id }) => isolated.has(domain_id))
+    ? { ...entry, missing_dependency: true } : entry) };
+}
+
+/** Validate known evidence fields, retaining the independent records in a partially readable list. */
 export function readDomainAnnotations(value: unknown): readonly DomainAnnotation[] | undefined {
-  return Array.isArray(value) && value.every(isAnnotation) && unique(value.map(item => item.domain_id)) ? value : undefined;
+  return inspectDomainAnnotations(value)?.records;
 }
 
 export function numberableDomain(type: unknown): boolean {
@@ -177,14 +213,12 @@ export function aseqDomains(molecule: AbmlMolecule): ReadonlyMap<number, AseqDom
 
 function validParts(parts: readonly DomainSite[], sequenceLength: number): boolean {
   const first = parts[0]!;
-  const ordinals = new Set<number>();
+  if (!isCompleteAbmlSplit(parts.map(({ domain }) => domain))) return false;
   let length = 0;
   for (const { chain, domain } of parts) {
     const [annotation, ...extras] = domain.commentGroups.flat().filter(({ key }) => key === 'LENGTH');
     const value = annotation?.value.trim();
-    if (chain !== first.chain || domain.type !== first.domain.type || domain.split === undefined || domain.split < 1
-      || domain.split > parts.length || ordinals.has(domain.split) || extras.length || !value || !/^\d+$/.test(value) || !positive(Number(value))) return false;
-    ordinals.add(domain.split);
+    if (chain !== first.chain || extras.length || !value || !/^\d+$/.test(value) || !positive(Number(value))) return false;
     length += Number(value);
   }
   return length === sequenceLength;
@@ -265,7 +299,8 @@ function bindEvidence(domains: ReadonlyMap<number, AseqDomain>, digests: Readonl
       else stale.push(map.scheme);
     }
     const source = evidence.eu;
-    const eu = source && !evidence.missing_dependency && matches(source) && unique(source.residues.map(site => `${site.eu}${site.insertion ?? ''}`))
+    const eu = source && current && !isNonIggConstant(current.sites[0]!.domain)
+      && !evidence.missing_dependency && matches(source) && unique(source.residues.map(site => `${site.eu}${site.insertion ?? ''}`))
       && source.substitutions.every(site => source.residues.some(residue => residue.domain_position === site.domain_position
         && residue.eu === site.eu && residue.insertion === site.insertion && residue.reference === site.reference && residue.observed === site.observed))
       && source.dependencies?.every(dependency => digests.get(dependency.domain_id) === dependency.aseq_sha256

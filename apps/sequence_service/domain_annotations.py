@@ -206,6 +206,14 @@ def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imp
     try:
         dependencies = _refresh_dependencies(eu, target, regions, context, sequence)
         effective = _refresh_evidence(eu, target, region)
+        # Preset scope follows the declared domain context, including its explicit linkers.
+        # The numbering of each domain only depends on evidence needed for its alignment.
+        ihh = {f'IHH-AAA-{target.domain_type}'}.intersection(effective['presets'])
+        if ihh and not any(
+            (left.domain_type, right.domain_type) == ('CH2', 'CH3') and target in (left, right)
+            for left, right in zip(context, context[1:])
+        ):
+            effective = {**effective, 'presets': [preset for preset in effective['presets'] if preset not in ihh]}
         if target.domain_type == 'CH3':
             referenced = {item['domain_id'] for item in eu.get('dependencies', ())}
             has_fusion_boundary = any(successor['id'] in referenced and successor['start'] == target.end + 1

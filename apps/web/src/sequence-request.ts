@@ -1,6 +1,6 @@
 import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, findFcUnits, hasAbmlPreset,
-  matchesFcPresetSubstitutions, readDomainAnnotations, readStructureAnnotations } from '@multiab/core';
-import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
+  inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readStructureAnnotations } from '@multiab/core';
+import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, StructureAnnotations } from '@multiab/core';
 
 export const MAX_SEQUENCE_CHAINS = 128;
 const MAX_INPUT = 500_000;
@@ -10,10 +10,12 @@ export const DEFAULT_ANNOTATION_URL = 'http://localhost:8274/v1/annotate';
 const ANNOTATION_ENDPOINT_KEY = 'multiab.annotation-endpoint.v1';
 
 export interface SequenceChain { name: string; sequence: string }
+export type SequenceNumberingIssue = DomainNumberingIssue | { readonly kind: 'unreadable-list' };
 export interface SequenceMolecule {
   id: string; abml: string; pending: string[]; specificity_note: string;
   annotations?: StructureAnnotations;
   domainAnnotations?: readonly DomainAnnotation[];
+  domainNumberingIssues?: readonly SequenceNumberingIssue[];
 }
 
 function annotationUrl(endpoint: string): URL {
@@ -210,15 +212,16 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
   return body.molecules.map((molecule: unknown) => {
     if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
     const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
-    const domainAnnotations = readDomainAnnotations('domain_annotations' in molecule ? molecule.domain_annotations : undefined);
+    const rawNumbering = 'domain_annotations' in molecule ? molecule.domain_annotations : undefined;
+    const numbering = inspectDomainAnnotations(rawNumbering);
+    const numberingIssues: readonly SequenceNumberingIssue[] | undefined = rawNumbering != null && !numbering
+      ? [{ kind: 'unreadable-list' }] : numbering?.issues;
     const { id, abml, pending, specificity_note } = molecule;
-    const issues = [
-      ...(!annotations && 'structure_annotations' in molecule && molecule.structure_annotations != null ? ['structure'] : []),
-      ...(!domainAnnotations && 'domain_annotations' in molecule && molecule.domain_annotations != null ? ['domain'] : []),
-    ].map(kind => `The sequence service returned unreadable ${kind} annotations.`);
-    return { id, abml, pending: [...pending, ...issues], specificity_note,
+    const structureIssue = !annotations && 'structure_annotations' in molecule && molecule.structure_annotations != null;
+    return { id, abml, pending: structureIssue ? [...pending, 'The sequence service returned unreadable structure annotations.'] : pending, specificity_note,
       ...(annotations?.arms.length || annotations?.disulfides?.length ? { annotations } : {}),
-      ...(domainAnnotations?.length ? { domainAnnotations } : {}) };
+      ...(numbering?.records.length ? { domainAnnotations: numbering.records } : {}),
+      ...(numberingIssues?.length ? { domainNumberingIssues: numberingIssues } : {}) };
   });
 }
 

@@ -1,4 +1,5 @@
 import { createInstance } from 'i18next';
+import type { SequenceNumberingIssue } from './sequence-request';
 
 const en = {
   language: 'Language / 语言',
@@ -27,6 +28,10 @@ const en = {
   preview: 'Annotation preview',
   heading: 'Review the inferred format',
   count: 'Each input row represents one chain copy.',
+  numberingDamagedDomain: 'Some domain numbering is unavailable. Damaged domain record: ID {{id}}.',
+  numberingConflictingDomain: 'Some domain numbering is unavailable. Conflicting records: ID {{id}}.',
+  numberingDamagedEntry: 'Some domain numbering is unavailable. Damaged record at position {{position}}.',
+  numberingUnreadableList: 'The sequence service returned unreadable domain annotations.',
   symmetric: 'One unpaired Fc chain was detected. If this is a symmetric half-molecule, duplicate all input chains.',
   heterodimer: 'This Fc chain has a heterodimerization signature. Add the complementary Fc chain and annotate again.',
   assemble: 'Assemble symmetric Fc ({{input}} → {{output}} chains)',
@@ -73,6 +78,10 @@ const zh = {
   preview: '注释预览',
   heading: '复核推断构型',
   count: '每行输入代表一个链副本。',
+  numberingDamagedDomain: '部分域编号不可用。域记录损坏（ID {{id}}）。',
+  numberingConflictingDomain: '部分域编号不可用。域记录冲突（ID {{id}}）。',
+  numberingDamagedEntry: '部分域编号不可用。第 {{position}} 条记录损坏。',
+  numberingUnreadableList: '无法读取序列服务返回的域编号列表。',
   symmetric: '检测到一条未配对的 Fc 链。若输入是对称半分子，可将所有输入链复制一份。',
   heterodimer: '这条 Fc 链具有异源二聚化特征。请补充互补 Fc 链后重新注释。',
   assemble: '组装对称 Fc（{{input}} → {{output}} 条链）',
@@ -112,4 +121,16 @@ export function rememberSequenceImportLanguage(language: SequenceImportLanguage)
 export function sequenceImportText(language: SequenceImportLanguage) {
   const t = i18n.getFixedT(language);
   return (key: keyof typeof en | 'assemblyMismatch', options: Record<string, string | number> = {}) => t(key, options);
+}
+
+export function domainNumberingMessages(language: SequenceImportLanguage, issues: readonly SequenceNumberingIssue[] = []): string[] {
+  const t = sequenceImportText(language);
+  return issues.map(issue => {
+    switch (issue.kind) {
+      case 'damaged-domain': return t('numberingDamagedDomain', { id: issue.id });
+      case 'conflicting-domain': return t('numberingConflictingDomain', { id: issue.id });
+      case 'damaged-entry': return t('numberingDamagedEntry', { position: issue.position });
+      case 'unreadable-list': return t('numberingUnreadableList');
+    }
+  });
 }

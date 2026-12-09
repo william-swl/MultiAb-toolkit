@@ -10,7 +10,8 @@ import type { DomainMutationDescription, EuByDomain } from './fc-engineering.js'
 import { diagramTheme, glyphCharge, glyphGlycan, glyphInk, glyphShape, linkerCurve, specificitySlots } from './abml-glyph.js';
 import { diagramCrossMabArms, disulfideKey } from './crossmab.js';
 import type { DiagramCrossMabArm, ResidueDisulfide, StructureAnnotations } from './crossmab.js';
-import type { DomainAnnotation } from './domain-annotations.js';
+import { bindDomainAnnotationsSync } from './domain-annotations.js';
+import type { DomainAnnotation, DomainAnnotationBinding } from './domain-annotations.js';
 
 export interface DiagramRenderOptions {
   readonly theme?: 'light' | 'dark';
@@ -25,6 +26,7 @@ export interface DiagramRenderOptions {
   readonly selected?: string;
   readonly annotations?: StructureAnnotations;
   readonly domainAnnotations?: readonly DomainAnnotation[];
+  readonly bindings?: ReadonlyMap<number, DomainAnnotationBinding>;
   readonly interactive?: boolean;
 }
 
@@ -79,9 +81,10 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
 }
 
 export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRenderOptions = {}): { svg: string; bounds: DiagramBox } {
+  const bindings = options.bindings ?? bindDomainAnnotationsSync(molecule, options.domainAnnotations);
   const comments = options.comments ?? true;
   const callouts = comments && !options.interactive;
-  const layout = options.layout ?? layoutAbml(molecule, callouts);
+  const layout = options.layout ?? layoutAbml(molecule, callouts, bindings);
   const theme = diagramTheme(options.theme);
   const labels = options.labels ?? true;
   const glycan = options.glycans ?? true;
@@ -189,11 +192,10 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     evidence.push(bond);
     evidenceByPair.set(key, evidence);
   }
-  const euByDomain: EuByDomain = new Map((options.domainAnnotations ?? []).flatMap(record =>
-    record.eu && firstNode(record.domain_id)?.domain.type === record.domain_type ? [[record.domain_id, record.eu] as const] : []));
+  const euByDomain: EuByDomain = new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
   const chainTag = (chain: number) => options.interactive ? ` data-chain="${chain}"` : '';
   const hasLinkers = layout.nodes.some(node => node.domain.type === 'L');
-  const reference = options.automaticLayout ?? (options.layout && hasLinkers ? layoutAbml(molecule, false) : layout);
+  const reference = options.automaticLayout ?? (options.layout && hasLinkers ? layoutAbml(molecule, false, bindings) : layout);
   const referenceNodes = new Map(reference.nodes.map(node => [node.key, node]));
   const linkerSections = new Map<string, string>();
   for (const chain of molecule.chains.keys()) {
@@ -282,7 +284,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const identity = `Chain ${node.chain + 1}, ${type}${domain.id === undefined ? '' : options.interactive ? ` (ID ${domain.id})` : ` · ID ${domain.id}`}`;
     const description = specificity === undefined ? identity : `${identity} · specificity ${specificity}`;
     const source = comments ? molecule.chains[node.chain]?.domains[node.index] : undefined;
-    const mutations = options.interactive ? describeDomainMutations(molecule, node.chain, node.index, euByDomain) : [];
+    const eu = domain.id === undefined ? undefined : euByDomain.get(domain.id);
+    const described = options.interactive || eu ? describeDomainMutations(molecule, node.chain, node.index, euByDomain) : [];
+    const mutations = options.interactive ? described : [];
     const activeIds = new Set(mutations.map(({ id }) => id));
     const activePresets = ABML_PRESETS.filter(({ id }) => activeIds.has(id));
     const hoverMutations = options.interactive ? mutationHover(mutations, modifiers) : [];
@@ -324,12 +328,11 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     }
     if (labels && type !== 'L') {
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
-      const confirmed = domain.id === undefined || firstNode(domain.id) !== node ? undefined : euByDomain.get(domain.id)?.presets;
-      const labelPresets = (options.interactive ? activePresets : ABML_PRESETS.filter(item => item.domain === type
-        && confirmed?.some(id => id.trim().toLowerCase() === item.id.toLowerCase())))
-        .filter(item => item.term);
-      const detail = specificity === undefined ? labelPresets.map(({ name }) => name).join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
-      const mutationLabel = options.interactive && specificity === undefined && labelPresets.length ? ` data-mutation-label="${xml(detail)}"` : '';
+      const confirmed = domain.id === undefined || firstNode(domain.id) !== node ? undefined : eu?.presets;
+      const labels = described.filter(({ id }) => ABML_PRESETS.some(item => item.id === id && item.term)
+        && (options.interactive || confirmed?.includes(id) || id.startsWith('IHH-AAA-')));
+      const detail = specificity === undefined ? labels.map(({ name }) => name).join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
+      const mutationLabel = options.interactive && specificity === undefined && labels.length ? ` data-mutation-label="${xml(detail)}"` : '';
       const hinge = type === 'H';
       const tx = hinge ? cx + (fcInward ?? 1) * 8 : cx;
       const anchor = hinge ? fcInward === -1 ? 'end' : 'start' : 'middle';
@@ -341,7 +344,8 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     if (modifiers.includes('+')) svg.push(glyphCharge(innerChargeX ?? x + 6, y + h - 6, '+', theme, !options.interactive));
     if (modifiers.includes('_')) svg.push(glyphCharge(innerChargeX ?? x + w - 6, y + h - 6, '_', theme, !options.interactive));
     if (glycan && glycanDirection !== undefined) {
-      svg.push(glyphGlycan(...attachedGlycan(node, glycanDirection).anchor, theme, { direction: glycanDirection, site: type === 'CH3' ? 'CH3' : 'CH2' }, !options.interactive));
+      svg.push(glyphGlycan(...attachedGlycan(node, glycanDirection).anchor, theme,
+        { direction: glycanDirection, site: type === 'CH3' ? 'CH3' : 'CH2', ...(node.glycanAtN297 ? { n297: true } : {}) }, !options.interactive));
     }
     svg.push('</g>');
     if (options.chainLabels && node.index === 0) {

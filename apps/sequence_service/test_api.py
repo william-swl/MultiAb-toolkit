@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from . import api, recognize, variable_numbering
+from .benchmark import scan_in_batches, score
 from .domain_annotations import aseq_sha256, normalize_aseq
 from .recognize import Hit
 from .test_crossmab import bond_sites, reference_request
@@ -61,6 +62,10 @@ class FakeScanner:
 
 
 class ServiceContractTests(unittest.TestCase):
+    def test_required_default_suite_is_enabled(self) -> None:
+        if os.environ.get('MULTIAB_REQUIRE_NUMBERING_TEST_MODELS') == '1':
+            self.assertFalse(getattr(DefaultLibraryTests, '__unittest_skip__', False))
+
     def test_ready_requires_executable_and_nonempty_pressed_indexes(self):
         with TemporaryDirectory() as folder:
             database = Path(folder) / 'models.hmm'
@@ -501,6 +506,39 @@ class DefaultLibraryTests(EvidenceAssertions):
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
 
+    def test_benchmark_scores_the_same_final_domains_and_pairs_as_api(self) -> None:
+        nbalfa = ''.join((ACCEPTANCE / '6i2g-nbalfa-chain-a.fasta').read_text().splitlines()[1:])[2:]
+        tandem = public_sequence('independent-full-chain-v2', 'ozoralizumab', 'tandem-VHH')
+        conventional = public_sequence('patent-truth', 'trastuzumab', 'HC').split('ASTKGPS')[0]
+        fixtures = (
+            ('NbALFA', nbalfa, ['VHH']),
+            ('ozoralizumab', tandem, ['VHH', 'L', 'VHH', 'L', 'VHH']),
+            ('conventional', conventional, ['VH']),
+        )
+        payload = 'ID,Chain,Sequence\n' + ''.join(f'{name},A,{sequence}\n' for name, sequence, _ in fixtures)
+        chains = recognize.read_chains(payload, 'csv')
+        expected = {(name, 'A'): ' '.join(order) for name, _, order in fixtures}
+        scanner = self.scanner()
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, response = asyncio.run(_http_post({'format': 'csv', 'text': payload}))
+        self.assertEqual(status, 200)
+        raw = scanner.scan(chains)
+        trace = {}
+        single = scan_in_batches(scanner, chains, 1, trace=trace)
+        batched = scan_in_batches(scanner, chains, 64)
+        self.assertEqual(single, batched)
+        self.assertEqual(score(expected, single)['exact_domain_order_chains'], len(fixtures))
+        for observed, served in zip(single, response['molecules'], strict=True):
+            with self.subTest(molecule=observed['id']):
+                for field in ('abml', 'fab_pair_candidates', 'fc_pair_candidates', 'common_light_pair_candidates'):
+                    self.assertEqual(observed[field], served[field])
+                self.assertEqual(
+                    [(d['type'], d['start'], d['end']) for d in observed['chains'][0]['domains']],
+                    [(d['type'], d['start'], d['end']) for d in served['chains'][0]['domains']],
+                )
+        for chain, hits in zip(chains, raw, strict=True):
+            self.assertEqual(trace[chain.molecule, chain.name]['hits'], hits)
+
     def test_vhh_heuristics_preserve_sequence_and_report_classification_uncertainty(self) -> None:
         vh = public_sequence('patent-truth', 'trastuzumab', 'HC').split('ASTKGPS')[0]
         self.assertEqual((len(vh), vh[109]), (120, 'W'))
@@ -698,12 +736,30 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertIn('IHH-AAA-CH2', ch2['eu']['presets'])
                 eu = ch3['eu']
                 self.assertIn('IHH-AAA-CH3', eu['presets'])
-                for source, partner in ((ch2, ch3), (ch3, ch2)):
-                    self.assertIn({'domain_id': partner['domain_id'], 'aseq_sha256': sha256(sequences[partner['domain_id']].encode('ascii')).hexdigest()},
-                                  source['eu']['dependencies'])
+                self.assertNotIn(ch3['domain_id'], {item['domain_id'] for item in ch2['eu'].get('dependencies', [])})
                 self.assertEqual('K447del' in eu['presets'], not lysine)
                 self.assertEqual(eu['residues'][-1]['eu'], 447 if lysine else 446)
                 self.assert_bound_sites(eu, sequences[ch3['domain_id']])
+
+    def test_faricimab_refresh_treats_fc_presets_as_contextual_but_preserves_local_numbering(self) -> None:
+        sequence = public_sequence('patent-holdout-truth', 'faricimab', 'VEGF-HC')
+        scanner = self.scanner()
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>heavy\n{sequence}'}))
+            self.assertEqual(status, 200)
+            molecule, = body['molecules']
+            sequences = final_sequences(molecule['abml'])
+            ch2, ch3 = ({'domain_id': domain['id'], 'domain_type': domain['type'], 'aseq': sequences[domain['id']]}
+                        for domain in molecule['chains'][0]['domains'] if domain['type'] in {'CH2', 'CH3'})
+            for context, combined in (([ch2, ch3], True), ([ch2, {'domain_id': 99, 'domain_type': 'X', 'aseq': 'M' * 20}, ch3], False),
+                                      ([ch2, {'domain_id': 99, 'domain_type': 'L', 'aseq': 'GGGGS' * 4}, ch3], False)):
+                for domain, positions in ((ch2, {253, 310}), (ch3, {435})):
+                    with self.subTest(context=len(context), type=domain['domain_type']):
+                        status, body = asyncio.run(_http_post({'format': 'domain', **domain, 'context': {'domains': context}}))
+                        self.assertEqual(status, 200)
+                        eu = body['domain_annotation']['eu']
+                        self.assertEqual(f"IHH-AAA-{domain['domain_type']}" in eu['presets'], combined)
+                        self.assertTrue(positions <= {site['eu'] for site in eu['residues']})
 
     def test_public_crossmab_and_tandem_fab_bonds_are_locally_inferred(self) -> None:
         scenarios = (

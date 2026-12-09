@@ -79,10 +79,25 @@ test('carries domain evidence separately from structure evidence in both molecul
 });
 
 test('preserves the topology and reports invalid optional evidence', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [{ ...molecule, domain_annotations: [{ domain_id: '1' }] }] })));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [{ ...molecule, domain_annotations: {} }] })));
   await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).resolves.toEqual({
-    ...molecule, pending: [...molecule.pending, 'The sequence service returned unreadable domain annotations.'],
+    ...molecule, domainNumberingIssues: [{ kind: 'unreadable-list' }],
   });
+});
+
+test('reports damaged records without dropping independent numbering in either import transport', async () => {
+  const domain = await sampleDomain();
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Response.json({ molecules: [{
+    ...molecule, domain_annotations: [domain, { domain_id: 9, eu: {} }, { domain_id: '7' }],
+  }] })));
+  for (const result of [
+    await annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal()),
+    ...(await annotateSequenceCsv('ID,Chain,Sequence', DEFAULT_ANNOTATION_URL)),
+  ]) {
+    expect(result).toMatchObject({ domainAnnotations: [domain], domainNumberingIssues: [
+      { kind: 'damaged-domain', id: 9 }, { kind: 'damaged-entry', position: 3 },
+    ] });
+  }
 });
 
 test('retries a busy domain request after Retry-After', async () => {

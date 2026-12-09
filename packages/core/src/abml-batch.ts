@@ -2,6 +2,7 @@ import { parseAbml } from './abml-parser.js';
 import { validateAbml } from './abml-validation.js';
 import { serializePortableAbml } from './abml-serializer.js';
 import { assembleChains } from './chain-sequences.js';
+import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
@@ -115,14 +116,15 @@ export function renderBatchRow(input: BatchInput, options?: DiagramRenderOptions
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages };
-    const hasSequenceEvidence = Boolean(options?.annotations || boundNumbering?.size) || molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
+    const bindings = boundNumbering ?? options?.bindings ?? bindDomainAnnotationsSync(molecule, options?.domainAnnotations);
+    const hasSequenceEvidence = Boolean(options?.annotations || bindings.size) || molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
       domains.some(({ commentGroups }) => commentGroups.flat().some(({ key, value }) =>
         key === 'NOTE' && /^@MultiAb:(?:subclass=|lightType=|variableFamily=|kihDisulfide=|dsFv=|junction=|fcEdit:|frEdit:)/i.test(value.trim()))));
-    const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, boundNumbering)) : [];
+    const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings)) : [];
     messages.push(...reviews.map(formatEngineeringReview));
     const status = issues.some(({ severity }) => severity === 'warning')
       || reviews.some(({ code }) => /CONFLICT|BOUNDARY|UNVERIFIED|PAIRING|SYMMETRY/.test(code)) ? 'warning' : 'pass';
-    return { ...input, status, messages, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options }) };
+    return { ...input, status, messages, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options, bindings }) };
   } catch (error) {
     return { ...input, status: 'error', messages: [error instanceof Error ? error.message : 'Could not render row.'] };
   }

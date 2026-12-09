@@ -1,9 +1,22 @@
 import { roles } from './fr-edit-evidence.js';
+import type { DomainAddress } from './abml-edit.js';
+import type { AbmlMolecule } from './abml-model.js';
 import type { MutationCategory } from './mutation-categories.js';
 import type { HumanSubclass } from './sequence-references.js';
 
 export type FcDomainKind = 'CH2' | 'CH3' | 'H';
 export const isFc = (kind: string): kind is FcDomainKind => kind === 'CH2' || kind === 'CH3' || kind === 'H';
+
+export function adjacentFcSite(molecule: AbmlMolecule, address: DomainAddress,
+  left: FcDomainKind, right: FcDomainKind): DomainAddress | undefined {
+  const { chain, index } = address;
+  const domains = molecule.chains[chain]?.domains;
+  const local = domains?.[index];
+  if (!local || local.split !== undefined || local.type !== left && local.type !== right) return undefined;
+  const next = index + (local.type === left ? 1 : -1);
+  const peer = domains?.[next];
+  return peer?.type === (local.type === left ? right : left) && peer.split === undefined ? { chain, index: next } : undefined;
+}
 interface FcSite {
   readonly from: string;
   readonly eu: number;

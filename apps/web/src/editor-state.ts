@@ -1,5 +1,6 @@
-import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, parseAbml, readDomainAnnotations, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, diagramNodeBoxes, domainAnnotationRequest, inspectDomainAnnotations, parseAbml, readStructureAnnotations, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, StructureAnnotations } from '@multiab/core';
+import type { SequenceNumberingIssue } from './sequence-request';
 
 export interface Offset { readonly x: number; readonly y: number }
 export type Pins = Readonly<Record<string, Offset>>;
@@ -13,6 +14,7 @@ export interface EditorProject {
   readonly pins?: Pins;
   readonly annotations?: StructureAnnotations | undefined;
   readonly domainAnnotations?: readonly DomainAnnotation[] | undefined;
+  readonly domainNumberingIssues?: readonly SequenceNumberingIssue[] | undefined;
   readonly provenance?: EditorProvenance | undefined;
 }
 
@@ -96,10 +98,12 @@ export function loadHistory(): History {
     }
     const positions = readPins('pins' in data ? data.pins : undefined, valid.molecule);
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
-    const domainAnnotations = readDomainAnnotations('domainAnnotations' in data ? data.domainAnnotations : undefined);
+    const numbering = inspectDomainAnnotations('domainAnnotations' in data ? data.domainAnnotations : undefined);
+    const domainAnnotations = numbering?.records;
     const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
     return { past: [], present: { text: data.text, validText, pins: positions,
       ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+      ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
       ...(provenance ? { provenance } : {}) }, future: [] };
   } catch {
     return { past: [], present: fallback, future: [] };
@@ -143,11 +147,13 @@ export function readSvgMetadata(metadata: string): { abml: string } & EditorProj
   const domains = data.version === 2 && 'domains' in payload ? payload.domains : undefined;
   const annotations = readStructureAnnotations(structure);
   if (structure !== undefined && !annotations) throw new Error('This SVG has invalid structure annotations.');
-  const domainAnnotations = readDomainAnnotations(domains);
-  if (domains !== undefined && !domainAnnotations) throw new Error('This SVG has invalid domain annotations.');
+  const numbering = inspectDomainAnnotations(domains);
+  if (domains !== undefined && !numbering) throw new Error('This SVG has invalid domain annotations.');
+  const domainAnnotations = numbering?.records;
   const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
   const pins = 'pins' in data ? readPins(data.pins, assess(abml).molecule) : {};
   return { abml, ...(Object.keys(pins).length ? { pins } : {}), ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
     ...(provenance ? { provenance } : {}) };
 }
 

@@ -80,6 +80,23 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   })()`);
   const waitForAlert = (message) => until(() => evaluate(`document.querySelector('dialog [role=alert]')?.textContent.includes(${quote(message)})`), message);
   const waitForPreview = () => until(() => evaluate(`document.querySelector('dialog .structure-preview')?.naturalWidth > 0`), 'annotation diagram');
+  const storedNumbering = () => evaluate(`JSON.parse(localStorage.getItem('multiab.editor.v1')).domainAnnotations`);
+  const canvasMutations = selector => evaluate(`document.querySelector(${quote(`.diagram [data-node="${selector}"]`)})?.dataset.domainMutations ?? ''`);
+  const downloadProject = async () => {
+    await button('Export SVG');
+    const path = join(directory, 'multiab.svg');
+    const svg = await until(() => readFile(path, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    }), 'project SVG');
+    await unlink(path);
+    return svg;
+  };
+  const reopenProject = svg => evaluate(`(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([${quote(svg)}], 'project.svg', { type: 'image/svg+xml' }));
+    document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  })()`);
   const luminance = (rgb) => {
     assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
     const channels = rgb.match(/\d+/g).map((channel) => {
@@ -465,6 +482,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       if (window.annotationMode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
       if (window.annotationMode === 'multiple') return Response.json({ molecules: [...fixture.molecules, ...fixture.molecules] });
       if (window.annotationMode === 'invalid') return Response.json({ molecules: [{ ...fixture.molecules[0], abml: 'BROKEN' }] });
+      if (window.annotationMode === 'partial' || window.annotationMode === 'unreadable-numbering') {
+        const domain_annotations = window.annotationMode === 'partial' ? [
+          { domain_id: 7, domain_type: 'CL', eu: {} }, { domain_id: 8, domain_type: 'H' }, { domain_id: 8, domain_type: 'H' }, {},
+        ] : {};
+        return Response.json({ molecules: [{ ...fixture.molecules[0], domain_annotations }] });
+      }
       return Response.json(fixture);
     };
   })()`);
@@ -533,6 +556,63 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Cancel');
   console.log('Faricimab example passed: four reference chains and matching annotation FASTA.');
 
+  const previewNotes = () => evaluate(`[...document.querySelectorAll('.sequence-result ul li')].map(node => node.textContent)`);
+  const selectLanguage = language => evaluate(`(() => {
+    const select = document.querySelector('.sequence-dialog select');
+    select.value = ${quote(language)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const numberingNotes = {
+    en: [
+      'Some domain numbering is unavailable. Damaged domain record: ID 7.',
+      'Some domain numbering is unavailable. Conflicting records: ID 8.',
+      'Some domain numbering is unavailable. Damaged record at position 4.',
+    ],
+    zh: ['部分域编号不可用。域记录损坏（ID 7）。', '部分域编号不可用。域记录冲突（ID 8）。', '部分域编号不可用。第 4 条记录损坏。'],
+  };
+  await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') await button('Dark theme');
+    await evaluate("window.annotationMode = 'partial'");
+    await button('Start from sequences');
+    assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), theme === 'light' ? 'en' : 'zh');
+    await selectLanguage('en');
+    await upload(fasta);
+    await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'numbering preview FASTA records');
+    await button('Annotate sequences');
+    await waitForPreview();
+    assert.deepEqual((await previewNotes()).slice(-3), numberingNotes.en);
+    await selectLanguage('zh');
+    assert.deepEqual((await previewNotes()).slice(-3), numberingNotes.zh);
+    const shades = await evaluate(`(() => {
+      const dialog = document.querySelector('.sequence-dialog');
+      const note = dialog.querySelector('.sequence-result ul li:last-child');
+      return { color: getComputedStyle(note).color, background: getComputedStyle(dialog).backgroundColor,
+        fits: dialog.scrollWidth <= dialog.clientWidth && note.scrollWidth <= note.clientWidth };
+    })()`);
+    assert.equal(shades.fits, true);
+    const [bright, dim] = [shades.color, shades.background].map(luminance).sort((left, right) => right - left);
+    assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, `${theme} numbering hints meet AA contrast`);
+    if (theme === 'light') {
+      await button('取消');
+      await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
+    }
+  }
+  await evaluate("window.annotationMode = 'unreadable-numbering'");
+  await button('注释序列');
+  await waitForPreview();
+  assert.equal((await previewNotes()).at(-1), '无法读取序列服务返回的域编号列表。');
+  await selectLanguage('en');
+  assert.equal((await previewNotes()).at(-1), 'The sequence service returned unreadable domain annotations.');
+  await button('Load into Editor');
+  assert.equal(await source(), response.molecules[0].abml);
+  await button('Undo');
+  assert.equal(await source(), original);
+  await request('Emulation.clearDeviceMetricsOverride');
+  await button('Light theme');
+  await evaluate("window.annotationMode = 'single'");
+  console.log('Partial numbering preview passed in English and Chinese on narrow light and dark layouts.');
+
   if (process.env.MULTIAB_SEQUENCE_TEST_URL) {
     const endpoint = loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL);
     const folder = join(directory, 'sequence-mock');
@@ -550,6 +630,109 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Load into Editor');
     assert.match(await source(), /ASEQ\(1\)=ACDE;\s+ASEQ\(2\)=FGHI;/);
     console.log('Sequence HTTP acceptance passed with FastAPI/HMMER and synthetic data.');
+  }
+  if (process.env.MULTIAB_GALLERY_TEST_URL) {
+    const publicChain = async (file, id, chain) => {
+      const csv = await readFile(new URL(`../apps/sequence_service/acceptance/${file}.csv`, import.meta.url), 'utf8');
+      return csv.split(/\r?\n/).find(line => line.startsWith(`${id},${chain},`)).split(',')[2];
+    };
+    const hc = await publicChain('patent-truth', 'trastuzumab', 'HC');
+    const lambda2 = await publicChain('independent-full-chain-v2', 'teclistamab', 'BCMA-LC');
+    const lambda3 = lambda2.replace('WKSHRSY', 'WKSHKSY');
+    assert.notEqual(lambda2, lambda3);
+    const annotate = async (text, chainCount) => {
+      await button('Start from sequences');
+      await setField('dialog input[type=url]', galleryEndpoint);
+      await upload(text);
+      await until(() => evaluate(`document.querySelectorAll('.sequence-chains textarea').length === ${chainCount}`), 'FASTA records');
+      await button('Annotate sequences');
+      await waitForPreview();
+      await button('Load into Editor');
+    };
+    await annotate(exampleFasta, 4);
+    const annotated = await source();
+    await button('Modification');
+    const action = preset => `document.querySelector('[aria-label="' + ${quote(`${preset} on all Fc`)} + '"]')`;
+    const first = (await storedNumbering()).find(record => record.domain_type === 'CH2');
+    const key = 'c0d3';
+    assert.match(await canvasMutations(key), /LALAPG.*IHH-AAA/s);
+    const other = (await storedNumbering()).find(record => record.domain_type === 'CH3');
+    const spaced = annotated.replace(new RegExp(`-CH3([^\n|]*\\(${other.domain_id}(?:[):])[^\n|]*)`), '-X[LENGTH:20]-CH3$1');
+    assert.notEqual(spaced, annotated);
+    await setField('[aria-label="AbML source"]', spaced);
+    await until(async () => (await canvasMutations(key)).includes('I253A / H310A') && !(await canvasMutations(key)).includes('IHH-AAA'),
+      'Faricimab CH2 retains local changes after losing adjacency');
+    assert.equal(await evaluate(`${action('IHH-AAA')}?.disabled`), true);
+    await button('Undo');
+    await until(async () => (await canvasMutations(key)).includes('IHH-AAA'), 'restored adjacent signature');
+    const wt = first.eu.residues.map(({ reference }) => reference).join('');
+    assert.equal(wt.length, 110);
+    const edited = annotated.replace(new RegExp(`ASEQ\\(${first.domain_id}\\)=[A-Z]+;`), `ASEQ(${first.domain_id})=${wt};`)
+      .replace(/\[MOD:NOFCGR, NOTE:LALAPG; @MultiAb:[^\]]+\]/, '')
+      .replace(/\[MOD:OTHER, NOTE:IHH-AAA-CH2; @MultiAb:[^\]]+\]/, '');
+    await setField('[aria-label="AbML source"]', edited);
+    await until(async () => (await source()) === edited, 'manually edited Faricimab');
+    assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
+    const project = await downloadProject();
+    const visible = project.replace(/<metadata>[\s\S]*?<\/metadata>/, '');
+    assert.doesNotMatch(visible.split(`data-node="${key}"`)[1]?.split('data-node=')[0] ?? '', /LALAPG|IHH-AAA|rapid clearance/i);
+    await button('Undo');
+    await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'verified Faricimab after undo');
+    await button('Redo');
+    await until(async () => (await source()) === edited, 'edited Faricimab after redo');
+    await reopenProject(project);
+    await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('Loaded project.svg')`), 'edited Faricimab project reopened');
+    assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
+    await setField('[aria-label="AbML source"]', annotated);
+    await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'old evidence rebinds to the restored sequence');
+    for (const [light, accession] of [[lambda2, 'P0DOY2'], [lambda3, 'P0DOY3']]) {
+      await annotate(`>HC\n${hc}\n>LC\n${light}`, 2);
+      const records = await storedNumbering();
+      assert.equal(records.length, 7);
+      assert.ok(records.every(record => record.eu?.residues.length || record.variable_numbering?.length));
+      const cl = records.find(record => record.domain_type === 'CL');
+      assert.equal(cl.eu.reference, accession);
+      assert.equal(cl.eu.coordinate_system, 'Kabat');
+      const cysteine = cl.eu.residues.find(site => site.eu === 214);
+      assert.equal(cysteine.observed, 'C');
+      await button('Sequences');
+      const residue = `.cs-domain:has(.cs-domain-select[aria-label="Select CL(${cl.domain_id}) in chain 2"]) .cs-residue[data-residue="${cysteine.domain_position - 1}"]`;
+      await until(() => evaluate(`Boolean(document.querySelector(${quote(residue)}))`), 'numbered light chain');
+      await evaluate(`document.querySelector(${quote(residue)}).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+      await until(() => evaluate(`document.querySelector('.cs-residue-tooltip')?.textContent.includes('Kabat 214')`), 'Kabat Cys214');
+      await button('Sequences');
+      const project = await downloadProject();
+      await reopenProject(project);
+      assert.deepEqual(await storedNumbering(), records);
+      if (accession === 'P0DOY3') {
+        const damaged = await evaluate(`(() => {
+          const document = new DOMParser().parseFromString(${quote(project)}, 'image/svg+xml');
+          const metadata = document.querySelector('metadata');
+          const saved = JSON.parse(metadata.textContent);
+          const cl = saved.annotations.domains.find(record => record.domain_id === ${cl.domain_id});
+          cl.eu.aseq_sha256 = 'damaged';
+          metadata.textContent = JSON.stringify(saved);
+          return new XMLSerializer().serializeToString(document);
+        })()`);
+        await reopenProject(damaged);
+        await until(async () => (await storedNumbering())?.length === 6, 'six independent annotations survive a damaged CL record');
+        await until(() => evaluate(`document.querySelector('.toast[data-tone="warning"] [role=status]')?.textContent.includes('Damaged domain record: ID ${cl.domain_id}.')`),
+          'damaged numbering warning on reopen');
+        assert.deepEqual(await storedNumbering(), records.filter(record => record.domain_id !== cl.domain_id));
+        assert.ok((await source()).includes(`ASEQ(${cl.domain_id})=`));
+      }
+    }
+    for (const [motif, expected] of [['NST', 1], ['AST', 0], ['DST', 0], ['NSA', 0]]) {
+      const heavy = hc.replace('QYNSTY', `QY${motif}Y`);
+      await annotate(`>HC\n${heavy}`, 1);
+      const count = () => evaluate(`document.querySelectorAll('.diagram [data-glyph="glycan"]').length`);
+      assert.equal(await count(), expected, motif);
+      const project = await downloadProject();
+      assert.equal((project.match(/data-glyph="glycan"/g) ?? []).length, expected, motif);
+      await reopenProject(project);
+      assert.equal(await count(), expected, motif);
+    }
+    console.log('Default-model browser acceptance passed: lambda-2 and lambda-3 Kabat Cys214, all seven records, and N297 glycan rendering and SVG round trips.');
   }
   console.log('Editor acceptance passed: Gallery entries, chain input and FASTA parity, failed requests preserve the document, and undo restores it.');
 });

@@ -33,6 +33,7 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - 分子级伪链 `[ADC]` 与域级修饰符 `^` 已退役。两种解析模式均对 `[ADC]` 返回 `retired-adc` 错误，对 `^` 返回 `retired-conjugation` 错误，并继续解析后续内容。
 - 修饰符、split 序号和特异性可按任意顺序读入。同一域最多有一个 split 序号和一组特异性。序列化顺序固定为域类型、修饰符（`> @ + _ ! *`）、`'n`、`.特异性`。`VH`、`VL`、`VHH` 和 `X` 支持特异性。`CH2` 允许去糖基化标记 `!`，含 `CH4` 的 IgM、IgE 类链也允许 `CH3!`。
 - 可省略域编号。只有同一条链内、同类型、split 序号不同的拆分部分可共用显式编号。重新编号时，这些部分仍共享编号，伙伴和序列引用一起重映射。
+- 拆分域须至少有两段，片段号恰好连续覆盖 `1…n`。中间允许穿插接头或其他域。若给出完整 `ASEQ` 和每段 `LENGTH`，各段长度之和必须等于序列长度。只给第 1 段，或给第 1、第 3 段但缺第 2 段，均保留原图和输入、报告警告，并计入未解析域。价态只计确定的位点，完整的第 1、第 2 段 VHH 计一个位点。存在其他配对歧义时，价态仍保留未确定状态。[摘要回归](../packages/core/src/abml-summary.test.ts) · [批量 CSV 回归](../packages/core/src/abml-batch.test.ts)
 - 二硫键列表只能跟在带伙伴的引用之后。第 *i* 个值与第 *i* 个伙伴对应，列表长度必须相等。`J(81:8,80){1,1}` 含两个伙伴和两个二硫键值。两条都含 `CH4` 的链可以声明 `CH2:CH2` 键，其他 `CH2:CH2` 键提示复核。同一拆分域的互作校验汇总所有有效分段的修饰和特异性。
 - `NOTE` 在同组注释里必须排在最后，其逗号保留为正文。括号组可重复，注释正文保留大小写和空白。`LENGTH` 为正整数，与 `ASEQ` 长度不一致时提示复核。拆分域使用各段之和。`TYPE` 在 `X` 上接受 `ZIPPER`、`FUSION` 或 `OTHER`，在 `C` 上接受 `OPDM`、`SPDP`、`SMCC` 或 `OTHER`。
 - `MOD` 保留词以原规范 §14.2 为准。`NOFCGR` 按 FcγR 功能降低解释。`REMDISULPHIDE` 和 `REMDISULFIDE` 都是合法保留词。`CONJUGATION` 已退役并返回 `unknown-mod-term` 警告。

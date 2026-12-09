@@ -4,7 +4,7 @@ import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
 import { annotateSequences, duplicateSymmetricChains, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
-import { loadSequenceImportLanguage, rememberSequenceImportLanguage, sequenceImportText } from './sequence-import-language';
+import { domainNumberingMessages, loadSequenceImportLanguage, rememberSequenceImportLanguage, sequenceImportText } from './sequence-import-language';
 import { StructurePreview } from './structure-preview';
 
 type DraftChain = SequenceChain & { key: number };
@@ -27,6 +27,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
   const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[]; fcCandidate: ReturnType<typeof inspectSymmetricFcCandidate> }>();
   const [language, setLanguage] = useState(loadSequenceImportLanguage);
   const t = sequenceImportText(language);
+  const notes = [...(result?.notes ?? []), ...domainNumberingMessages(language, result?.molecule.domainNumberingIssues)];
 
   useEffect(() => {
     const modal = dialog.current;
@@ -172,7 +173,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
           </button>
         </>}
         <StructurePreview abml={result.molecule.abml} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label={t('inferredFormat')}/>
-        {result.notes.length > 0 && <ul>{result.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+        {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
       </section>}
       <footer className="row wrap end">
         <button type="button" data-hint={t('cancelHint')} onClick={() => dialog.current?.close()}>{t('cancel')}</button>

@@ -532,5 +532,38 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(2\)\[NOTE:@MultiAb:subclass=IgG1 REM\]/);
     console.log('REM browser acceptance passed: real HMM annotation, reference choice, exact supplied residues and no false mutation highlights.');
   }
+  // UniProt Ig-like 1 domains for P01876, P01871 and P01854, respectively.
+  for (const [isotype, format, sequence] of [
+    ['IgA', 'H₂L₂ subunit', 'PKVFPLSLCSTQPDGNVVIACLVQGFFPQEPLSVTWSESGQGVTARNFPPSQDASGDLYTTSSQLTLPATQCLAGKSVTCHVKHYTNPSQDVT'],
+    ['IgM', 'H₂L₂ subunit', 'PTLFPLVSCENSPSDTSSVAVGCLAQDFLPDSITFSWKYKNNSDISSTRGFPSVLRGGKYAATSQVLLPSKDVMQGTDEHVVCKVQHPNGNKEKNVP'],
+    ['IgE', 'H₂L₂', 'PSVFPLTRCCKNIPSNATSVTLGCLATGYFPEPVMVTWDTGSLNGTTMTLPATTLTLSGHYATISLLTVSGAWAKQMFTCRVAHTPSSTDWVDNKTFS'],
+  ]) {
+    await click('Library');
+    await wait(`!!document.querySelector(${JSON.stringify(`.library-card[title="${isotype} · ${format}"]`)})`);
+    await evaluate(`document.querySelector(${JSON.stringify(`.library-card[title="${isotype} · ${format}"]`)}).click()`);
+    if (await evaluate(`${button('Sequences')}.getAttribute('aria-expanded') === 'false'`)) await click('Sequences');
+    const source = await sourceValue();
+    assert.match(source, new RegExp(`@MultiAb:subclass=${isotype}`));
+    const ch1 = row('Select CH1(2) in chain 1');
+    await wait(`!!${ch1} && ${button('Download FASTA')}.disabled`);
+    assert.equal(await evaluate(`${ch1}.querySelector('.cs-sequence code')?.textContent ?? ''`), '');
+    const svgPath = join(directory, 'multiab.svg');
+    await unlink(svgPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await click('Export SVG');
+    const svg = await until(() => readFile(svgPath, 'utf8'), `${isotype} project SVG`);
+    await unlink(svgPath);
+    await input(sourceField, 'VHH');
+    await evaluate(`(() => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([${JSON.stringify(svg)}], 'isotype.svg', {type: 'image/svg+xml'}));
+      document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    })()`);
+    await wait(`document.querySelector('[role=status]')?.textContent.includes('Loaded isotype.svg')`);
+    assert.equal(await sourceValue(), source);
+    const supplied = `${source}\nASEQ(2)=${sequence};`;
+    await input(sourceField, supplied);
+    await wait(`${ch1}.querySelector('.cs-sequence code')?.textContent === ${JSON.stringify(sequence)}`);
+    assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
+  }
   console.log('Sequence browser acceptance passed: chain views, clipboard, migrated reference selectors, Fc edits, Kabat/IMGT and constant numbering hover, dsFv review, SVG reopening, FASTA and PDF.');
 });

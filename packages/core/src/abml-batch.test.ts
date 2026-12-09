@@ -87,6 +87,18 @@ describe('batch import and reports', () => {
     expect(batchReportHtml(result)).toContain('Common-light copy review VL 3 referenced by VH 1, 2; confirm physical copies');
   });
 
+  it('preserves incomplete split rows and exports only resolved valency', () => {
+    const result = rows("ID,AbML\nLone,VHH'1.a(1)\nGap,VHH'1.a(1)-L-VHH'3.a(1)\nComplete,VHH'1.a(1)-X-VHH'2.a(1)\nMixed,VHH'1.a(1)|VHH.b\n");
+    expect(result.map(({ status }) => status)).toEqual(['warning', 'warning', 'pass', 'warning']);
+    expect(result[0]?.original).toBe("VHH'1.a(1)");
+    expect(result[1]?.original).toBe("VHH'1.a(1)-L-VHH'3.a(1)");
+    const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
+    for (const column of ['Valency', 'Resolved binding sites']) {
+      expect(data.map(row => row[headers.indexOf(column)])).toEqual(['0', '0', '1', '1']);
+    }
+    expect(data.map(row => row[headers.indexOf('Unresolved variable domains')])).toEqual(['1', '1', '0', '1']);
+  });
+
   it('exports additional summary values and leaves the failed-row fields empty', () => {
     const result = rows('ID,AbML\nOne,"VHH.a(1)[ANTI:<target>,MOD:test]"\nTwo,BROKEN\n');
     expect(result[0]?.status).toBe('warning');

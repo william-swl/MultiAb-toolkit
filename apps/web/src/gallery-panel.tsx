@@ -50,6 +50,7 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
         <h3>{entry.name}</h3>
         <button type="button" className="primary" data-hint="Load this reference into the canvas" disabled={!preview} onClick={() => {
           if (preview) onPick(preview, entry.name, { annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
+            domainNumberingIssues: molecule?.domainNumberingIssues,
             provenance: sequenceProvenance('gallery', preview, molecule ?? {}) });
         }}>Open in Editor</button>
       </header>

@@ -41,10 +41,14 @@ test('opens plain and v1 project metadata and writes v2 structure and numbering 
   expect(readSvgMetadata(svgMetadata(abml, { annotations: structure, domainAnnotations: evidence }))).toEqual({ abml, annotations: structure, domainAnnotations: evidence, provenance: reopened.provenance });
 });
 
-test('rejects an unreadable SVG annotation envelope rather than accepting a malformed numbering map', () => {
+test('rejects an unreadable SVG numbering list and isolates damaged entries in a readable list', () => {
   expect(() => readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml,
-    annotations: { domains: [{ ...staleDomain, variable_numbering: ['Kabat'] }] },
+    annotations: { domains: { ...staleDomain, variable_numbering: ['Kabat'] } },
   }))).toThrow('invalid domain annotations');
+  const recovered = readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml,
+    annotations: { domains: [staleDomain, { domain_id: 8, domain_type: 'CH2', eu: {} }] },
+  }));
+  expect(recovered).toMatchObject({ abml, domainAnnotations: [staleDomain], domainNumberingIssues: [{ kind: 'damaged-domain', id: 8 }] });
 });
 
 test('restores saved numbering records and pins beside an invalid draft', () => {

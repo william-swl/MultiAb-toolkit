@@ -1,4 +1,5 @@
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
+import { constantReferenceSite } from './constant-numbering.js';
 import { variableRegionsForScheme } from './variable-numbering.js';
 
 export interface EngineeringReview {
@@ -10,6 +11,7 @@ export interface EngineeringReview {
 }
 
 const aminoAcid = /^[ACDEFGHIKLMNPQRSTVWY]$/;
+const sequonPattern = /^N[ACDEFGHIKLMNQRSTVWY][ST]$/;
 const motifRules = {
   'N-SEQUON': { message: 'Potential N-linked glycosylation sequons', sourceUrl: 'https://doi.org/10.1021/bi972217k' },
   'FC-N297-GLYCAN': { message: 'Conserved Fc glycosylation sequon (informational)', sourceUrl: 'https://doi.org/10.3389/fimmu.2014.00520' },
@@ -27,6 +29,19 @@ const constantPairs: Partial<Record<string, readonly [number, number]>> = {
 const constantKinds = new Set(['CH1', 'CH2', 'CH3', 'CH4', 'CL', 'H']);
 type MotifCode = keyof typeof motifRules;
 type Residue = { aa: string; position: number; relative: boolean; segment: ChainSequenceSegment; region: string; reference: string | undefined };
+
+export function fcN297Site(segment: ChainSequenceSegment): {
+  readonly position: number; readonly present: boolean;
+} | undefined {
+  const { domain, eu, sequence } = segment;
+  if (domain.type !== 'CH2' || domain.split !== undefined || !eu || !sequence
+    || constantReferenceSite(eu.reference.accession, 'CH2', 297)?.reference !== 'N') return undefined;
+  const index = eu.residues.find(site => site.eu === 297 && site.reference === 'N')?.domainPosition;
+  if (index === undefined) return undefined;
+  const motif = sequence.slice(index - 1, index + 2);
+  if (motif.length !== 3 || [...motif].some(residue => !aminoAcid.test(residue))) return undefined;
+  return { position: index, present: sequonPattern.test(motif) };
+}
 
 function isFvJunction(left?: ChainSequenceSegment, right?: ChainSequenceSegment): boolean {
   return left?.domain.split === undefined && right?.domain.split === undefined &&
@@ -70,13 +85,16 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
   }
 
   const window: Residue[] = [];
+  const fcSites = new Map(chain.segments.map(segment => [segment, fcN297Site(segment)]));
   function scanMotifs(): void {
     const [first, second, third, fourth] = window;
     if (!first || !second) return;
     const pair = first.aa + second.aa;
-    const sequon = first.aa === 'N' && second.aa !== 'P' && third !== undefined && /^[ST]$/.test(third.aa);
+    const sequon = third !== undefined && sequonPattern.test(pair + third.aa);
+    const n297 = fcSites.get(first.segment);
     const fcN297 = sequon && first.segment === third.segment && first.segment.domain.type === 'CH2'
-      && first.segment.eu?.residues.some(site => site.eu === 297 && (first.relative ? site.domainPosition : site.chainPosition) === first.position);
+      && n297?.present && first.segment.eu?.residues.some(site => site.domainPosition === n297.position
+        && (first.relative ? site.domainPosition : site.chainPosition) === first.position);
     const suppliedPair = first.segment.origin === 'aseq' || second.segment.origin === 'aseq';
     const conservedConstant = first.segment === second.segment && constantKinds.has(first.segment.domain.type)
       && first.reference === first.aa && second.reference === second.aa;

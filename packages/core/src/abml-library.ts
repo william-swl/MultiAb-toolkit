@@ -1,5 +1,6 @@
 import { FRAMEWORK_REFERENCES } from './sequence-references.js';
 import { REFERENCE_FAB_NOTE } from './abml-model.js';
+import { subclassKey } from './sequence-metadata.js';
 
 export interface AbmlLibraryEntry {
   readonly id: string;
@@ -61,4 +62,9 @@ export const ABML_LIBRARY: readonly AbmlLibraryEntry[] = [...families.flatMap(([
       ? 'Complementary CH3 knobs-into-holes symbols illustrate asymmetric Fc pairing; they do not supply sequence mutations.' : undefined;
     return { id: `${family}-${variant}`, group, title: `${group} · ${name}`,
       abml: abml.replaceAll('$1', alphabet[next]!).replaceAll('$2', alphabet[next + 1]!), ...(description ? { description } : {}) };
-  })), ...formats.map(([id, group, name, abml]) => ({ id, group, title: `${group} · ${name}`, abml }))];
+  })), ...formats.map(([id, group, name, abml]) => ({
+    id, group, title: `${group} · ${name}`,
+    abml: group === 'IgA' || group === 'IgM' || group === 'IgE'
+      ? abml.replace(/\b(?:CH[1-4S]|H)(?:\([^)]*\))?(?:\{[^}]*\})?/g, domain => `${domain}[NOTE:${subclassKey}${group}]`)
+      : abml,
+  }))];

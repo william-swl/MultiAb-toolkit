@@ -1,5 +1,5 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
-import { groupDomainSpecificity } from './abml-validation.js';
+import { abmlDeclaredLengthMismatch, groupDomainSpecificity, isCompleteAbmlSplit } from './abml-validation.js';
 import { diagramCrossMabArms } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
 
@@ -27,7 +27,7 @@ export interface AbmlSummary {
     readonly heavyDomains: readonly AbmlDomain[];
   }[];
   readonly unresolvedVariableDomains: readonly AbmlDomain[];
-  /** Number of resolved sites, including inferences, or null when pairing is unresolved. */
+  /** Number of resolved sites, including inferences, or null for ambiguous pairing. */
   readonly valency: number | null;
   readonly specificityValency: Readonly<Record<string, number>>;
   readonly disulfideCount: number;
@@ -66,6 +66,14 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
   const directed = groups.map(() => new Set<number>());
   const types = groups.map((parts) => parts[0]?.type ?? '');
   const groupSpecs = groups.map(groupDomainSpecificity);
+  const lengths = new Map(molecule.sequences.filter(({ kind }) => kind === 'ASEQ').map(({ id, value }) => [id, value.length]));
+  const invalidSplits = new Set(groups.flatMap((parts, index) => {
+    const first = parts[0];
+    if (first?.split === undefined) return [];
+    const length = first.id === undefined ? undefined : lengths.get(first.id);
+    return !isCompleteAbmlSplit(parts) || duplicateIds.has(first.id!) ||
+      (length !== undefined && abmlDeclaredLengthMismatch(parts, length)) ? [index] : [];
+  }));
   const compatible = (a: number, b: number) => {
     const first = groupSpecs[a];
     const second = groupSpecs[b];
@@ -98,10 +106,10 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
   const commonLightReviews: AbmlSummary['commonLightReviews'][number][] = [];
   for (const [light, parts] of groups.entries()) {
     const lightDomain = parts[0];
-    if (lightDomain?.type !== 'VL' || lightDomain.id === undefined || duplicateIds.has(lightDomain.id)) continue;
+    if (lightDomain?.type !== 'VL' || lightDomain.id === undefined || duplicateIds.has(lightDomain.id) || invalidSplits.has(light)) continue;
     const arms = [...(directed[light] ?? [])].sort((a, b) => a - b).flatMap((heavy) => {
       const heavyDomain = groups[heavy]?.[0];
-      return heavyDomain?.type === 'VH' && heavyDomain.id !== undefined && !duplicateIds.has(heavyDomain.id) &&
+      return heavyDomain?.type === 'VH' && heavyDomain.id !== undefined && !duplicateIds.has(heavyDomain.id) && !invalidSplits.has(heavy) &&
         chainOfGroup[heavy] !== chainOfGroup[light] && candidates[heavy]?.size === 1 && directed[heavy]?.has(light) &&
         compatible(heavy, light)
         ? [{ heavy, heavyDomain }] : [];
@@ -114,6 +122,7 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
 
   const bindingSites: AbmlBindingSite[] = [];
   const unresolvedVariableDomains: AbmlDomain[] = [];
+  let ambiguousPairing = false;
   const seen = new Set<number>();
   const specificityValency: Record<string, number> = {};
   for (const [i, parts] of groups.entries()) {
@@ -123,6 +132,10 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
       specificity || commentGroups.flat().some(({ key, value }) => key === 'ANTI' && value.trim()));
     if (!variable.has(first.type) && !labelledExtra) continue;
     seen.add(i);
+    if (invalidSplits.has(i)) {
+      unresolvedVariableDomains.push(first);
+      continue;
+    }
     const inferredLight = inferredLights.get(i);
     const standaloneVh = first.type === 'VH' && candidates[i]?.size === 0 && first.commentGroups.some((group) =>
       group.some(({ key, value }) => key === 'NOTE' && value.trim().toLowerCase() === '@multiab:standalonevh'));
@@ -133,12 +146,14 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
       const partners = candidates[i];
       const j = partners?.values().next().value;
       const partner = j === undefined ? undefined : groups[j];
-      if (j === undefined || !partner || partners?.size !== 1 || candidates[j]?.size !== 1) {
+      if (j === undefined || !partner || partners?.size !== 1 || candidates[j]?.size !== 1 || invalidSplits.has(j)) {
         unresolvedVariableDomains.push(first);
+        if (j === undefined || !invalidSplits.has(j) || partners?.size !== 1) ambiguousPairing = true;
         continue;
       }
       if (!compatible(i, j)) {
         unresolvedVariableDomains.push(first);
+        ambiguousPairing = true;
         continue;
       }
       seen.add(j);
@@ -186,7 +201,7 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     inferredBindingSiteCount: inferredLights.size,
     commonLightReviews,
     unresolvedVariableDomains,
-    valency: unresolvedVariableDomains.length === 0 ? bindingSites.length : null,
+    valency: ambiguousPairing ? null : bindingSites.length,
     specificityValency,
     disulfideCount,
     conflictingDisulfidePairs,

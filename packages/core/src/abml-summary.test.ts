@@ -67,4 +67,18 @@ describe('AbML summary', () => {
     const { molecule } = parseAbml("VHH'1.a(1)-X-VHH'2.a(1)");
     expect(summarizeAbml(molecule)).toMatchObject({ domainCount: 2, domainPartCount: 3, valency: 1 });
   });
+
+  test.each([
+    "VHH'1.a(1)",
+    "VHH'1.a(1)-L-VHH'3.a(1)",
+    "VHH'1.a(1)[LENGTH:2]-X-VHH'2.a(1)[LENGTH:2]\nASEQ(1)=ACD;",
+  ])('leaves incomplete or unreconstructable binding domains unresolved: %s', (source) => {
+    for (const [input, resolved] of [[source, 0], [source.replace(/\n|$/, '|VHH.b\n'), 1]] as const) {
+      const summary = summarizeAbml(parseAbml(input).molecule);
+      expect(summary.bindingSites).toHaveLength(resolved);
+      expect(summary.valency).toBe(resolved);
+      expect(summary.unresolvedVariableDomains.map(({ id }) => id)).toEqual([1]);
+      expect(summary.specificityValency).toEqual(resolved ? { b: 1 } : {});
+    }
+  });
 });

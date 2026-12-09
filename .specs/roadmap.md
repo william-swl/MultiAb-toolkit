@@ -75,8 +75,12 @@
   - **前端不承担残基重新编号**（移除了浏览器端本地 EU 生成和手工可变域编号写入路径）；
   - 通过 `bindDomainAnnotations()` 校对 `domain_id`、`domain_type`、`aseq_sha256`、逐残基一致性和 EU 上下文依赖，将每个域的状态判定为 `valid`、`stale`、`unavailable` 或 `not-annotated`；
   - 仅在 `ASEQ` 有效且编号通过校验时展示 EU/Kabat/IMGT 坐标及依赖位点的工程审查结论；上游插入残基时，前端仅动态重算当前展示用的物理链位置，不令下游未改域的编号失效。
+- **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
+- **模板和价态。** IgA、IgM、IgE 模板通过项目元数据保留所属类别，缺失的重链恒定域序列保持未知。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
 - **纯前端离线模板模式**：在未连接后端、用户从内置抗体模板起步时，可按域级 `@MultiAb:subclass` / `@MultiAb:lightType` 展示参考模板序列与 Fc 预设投影；一旦涉及实际 `ASEQ` 的残基编号，仍以服务端证据为准。
+
+- **固定模型验收。** CI 在质量门禁前准备默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、SVG 恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 
 ### 1.3 本地启动
 
@@ -220,7 +224,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 4. **链级 IgG1 同种异型消歧**：
    - 核对相邻高置信 `P01857` CH2/CH3、至少 80% 的 CH3 覆盖及区分位点。与参考一致的 CH1 R214 支持 `Y14737`。CH1 K214 或缺少 CH1 而仍有充分区分证据时，按已知或共享的 nG1m1 背景编号 CH3，保留 E356K 等实际改变。编号依赖以域指纹记录。
 5. **工程预设签名匹配（`preset_comments`）**：
-   - CH2 与 CH3 的 IHH-AAA 配对须双向绑定依赖域指纹。依据 EU 替换自动识别 `YTE`、`LALAPG`、`LALA`（命中 LALAPG 时省略重复 LALA）、`N297A`、`N297G`、`LS`、`RF`、`KIH-knob`、`KIH-hole` 以及 IgG4 铰链 `S228P`；若存在 `alternate_reference` 歧义，仅允许所有候选一致支持的 KIH 预设通过。
+   - IHH-AAA 要求同链 CH2 紧接 CH3，两域据各自的有效编号验证替换。IgG4-PE 要求同链 IgG4 铰链紧接 IgG4 CH2。依据 EU 替换自动识别 `YTE`、`LALAPG`、`LALA`（命中 LALAPG 时省略重复 LALA）、`N297A`、`N297G`、`LS`、`RF`、`KIH-knob`、`KIH-hole` 以及 IgG4 铰链 `S228P`；若存在 `alternate_reference` 歧义，仅允许所有候选一致支持的 KIH 预设通过。
 6. **绑定到最终 `ASEQ`（[`domain_annotations.py`](../apps/sequence_service/domain_annotations.py#L70-L106)）**：
    - `bind_eu()` 将原始 `chain_position` 投影为 1-based `domain_position`，逐残基校验与最终 `ASEQ` 完全匹配，附上 `aseq_sha256`、`source: "MultiAb HMMER"`、`source_version: "1"` 与 `dependencies`。
 

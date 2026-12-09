@@ -150,10 +150,10 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, theme: typeof 
   return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ${stroke}/>${sheen(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="url(#abml-sheen)" pointer-events="none"/>`)}`;
 }
 
-export function glyphGlycan(x: number, y: number, theme: typeof light, attached?: { direction: HorizontalDirection; site: 'CH2' | 'CH3' }, nativeTitle = true): string {
+export function glyphGlycan(x: number, y: number, theme: typeof light, attached?: { direction: HorizontalDirection; site: 'CH2' | 'CH3'; n297?: true }, nativeTitle = true): string {
   const transform = `translate(${x} ${y})${attached ? ` scale(${attached.direction * GLYCAN_SCALE} ${GLYCAN_SCALE})` : ''}`;
   const ends = [-GLYCAN_BRANCH_Y, GLYCAN_BRANCH_Y].map(cy => `<circle cx="${GLYCAN_BRANCH_X}" cy="${cy}" r="${GLYCAN_RADIUS}" fill="${theme.glycan}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>`).join('');
-  const title = attached ? `${attached.site} N-glycan` : 'Fc N-glycan';
+  const title = attached?.n297 ? 'CH2 · EU N297 · N-X-S/T' : attached ? `${attached.site} N-glycan` : 'Fc N-glycan';
   return `<g data-glyph="glycan" transform="${transform}">${nativeTitle ? `<title>${title}</title>` : ''}<path d="M${attached ? -GLYCAN_STEM : -6},0H1l${GLYCAN_BRANCH_X - 1},${-GLYCAN_BRANCH_Y}M1,0l${GLYCAN_BRANCH_X - 1},${GLYCAN_BRANCH_Y}" fill="none" stroke="${theme.outline}" stroke-width="${GLYCAN_STEM_STROKE}" stroke-linecap="round"/><rect x="-3" y="-3" width="6" height="6" rx="1" fill="${theme.heavy}" stroke="${theme.outline}" stroke-width="${GLYCAN_STROKE}"/>${ends}</g>`;
 }
 

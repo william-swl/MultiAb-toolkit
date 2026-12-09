@@ -3,15 +3,17 @@ import type { BatchInput, BatchMapping, BatchResult, BatchTable } from '@multiab
 import { pinLayout, sequenceProvenance, svgMetadata } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
 import { annotateBatchSequences } from './batch-sequences';
+import { domainNumberingMessages } from './sequence-import-language';
+import type { SequenceImportLanguage } from './sequence-import-language';
 
 export interface BatchDisplayRow extends BatchResult, EditorProject {
-  sequenceNotes?: { pending: readonly string[]; information: string };
+  sequenceNotes?: { pending: readonly string[]; information: string; numbering: readonly string[] };
 }
 
 export type BatchRequest =
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
-  | { kind: 'annotate'; table: BatchTable; columns: readonly number[]; endpoint: string }
+  | { kind: 'annotate'; table: BatchTable; columns: readonly number[]; endpoint: string; language: SequenceImportLanguage }
   | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
   | { kind: 'export'; format: 'csv' };
 export type BatchReply =
@@ -47,13 +49,14 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
   }) : undefined;
   const { id, index, source, original } = input;
   const row = renderBatchRow({ id, index, source, original }, {
-    ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule), pins) } : {}),
+    ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, true, bound), pins) } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     metadata: svgMetadata(input.source, project),
   }, bound);
   const notes = sequenceNotes ? [...sequenceNotes.pending, sequenceNotes.information].filter(Boolean) : [];
-  const messages = [...row.messages, ...notes.map(note => `Sequence import: ${note}`)];
-  return { ...row, messages, status: row.status === 'pass' && sequenceNotes?.pending.length ? 'warning' : row.status,
+  const messages = [...row.messages, ...notes.map(note => `Sequence import: ${note}`), ...(sequenceNotes?.numbering ?? [])];
+  const hasWarnings = Boolean(sequenceNotes?.pending.length || sequenceNotes?.numbering.length);
+  return { ...row, messages, status: row.status === 'pass' && hasWarnings ? 'warning' : row.status,
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}) };
 }
@@ -78,8 +81,8 @@ async function handleRequest(data: BatchRequest): Promise<void> {
     } else if (data.kind === 'annotate') {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
         (done, total) => reply({ kind: 'annotating', done, total }));
-      await renderRows(molecules, ({ id, abml, pending, specificity_note, annotations, domainAnnotations }, index) => {
-        const notes = { pending, information: specificity_note };
+      await renderRows(molecules, ({ id, abml, pending, specificity_note, annotations, domainAnnotations, domainNumberingIssues }, index) => {
+        const notes = { pending, information: specificity_note, numbering: domainNumberingMessages(data.language, domainNumberingIssues) };
         return renderProjectRow({ id, index, source: abml, original: abml },
           { annotations, domainAnnotations, provenance: sequenceProvenance('batch-sequences', abml, { annotations, domainAnnotations }) }, undefined, notes);
       });

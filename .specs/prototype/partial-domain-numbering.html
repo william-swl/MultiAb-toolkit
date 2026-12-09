@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sequence import numbering preview</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<style>
+  main { min-height: 100vh; padding: 16px; }
+  .sequence-dialog { position: static; max-height: none; margin: 18px auto; padding-bottom: 0; }
+  .sequence-dialog footer { position: static; }
+  .sequence-result ul[hidden] { display: none; }
+</style>
+<main class="app" data-theme="light">
+  <div class="row wrap">
+    <label>Language / 语言 <select id="language"><option value="en">English</option><option value="zh">简体中文</option></select></label>
+    <label>Theme / 主题 <select id="theme"><option value="light">Light / 浅色</option><option value="dark">Dark / 深色</option></select></label>
+    <label>Preview / 预览 <select id="state">
+      <option value="partial">Damaged domain / 域记录损坏</option>
+      <option value="conflict">Conflicting ID / 域 ID 冲突</option>
+      <option value="position">Missing ID / 缺少域 ID</option>
+      <option value="list">Unreadable list / 无法读取编号列表</option>
+      <option value="valid">Valid / 完整</option>
+    </select></label>
+  </div>
+  <dialog open class="sequence-dialog" aria-labelledby="title">
+    <header><h2 id="title"></h2></header>
+    <form>
+      <section class="sequence-result" aria-labelledby="heading">
+        <h3 id="heading"></h3>
+        <p id="count" class="hint"></p>
+        <ul id="notes"><li id="numbering"></li></ul>
+      </section>
+      <footer class="row wrap end">
+        <button id="cancel" type="button"></button>
+        <button id="annotate" type="button"></button>
+        <button id="load" type="button" class="primary"></button>
+      </footer>
+    </form>
+  </dialog>
+</main>
+<script>
+  const messages = {
+    en: {
+      title: 'Start from sequences', heading: 'Review the inferred format', count: 'Each input row represents one chain copy.',
+      partial: 'Some domain numbering is unavailable. Damaged domain record: ID 7.',
+      conflict: 'Some domain numbering is unavailable. Conflicting records: ID 7.',
+      position: 'Some domain numbering is unavailable. Damaged record at position 7.',
+      list: 'The sequence service returned unreadable domain annotations.',
+      cancel: 'Cancel', annotate: 'Annotate sequences', load: 'Load into Editor',
+    },
+    zh: {
+      title: '从序列开始', heading: '复核推断构型', count: '每行输入代表一个链副本。',
+      partial: '部分域编号不可用。域记录损坏（ID 7）。',
+      conflict: '部分域编号不可用。域记录冲突（ID 7）。',
+      position: '部分域编号不可用。第 7 条记录损坏。',
+      list: '无法读取序列服务返回的域编号列表。',
+      cancel: '取消', annotate: '注释序列', load: '载入编辑器',
+    },
+  };
+  const get = (id) => document.getElementById(id);
+  function render() {
+    const language = get('language').value;
+    const state = get('state').value;
+    const copy = messages[language];
+    document.documentElement.lang = language;
+    document.querySelector('main').dataset.theme = get('theme').value;
+    for (const key of ['title', 'heading', 'count', 'cancel', 'annotate', 'load']) get(key).textContent = copy[key];
+    get('notes').hidden = state === 'valid';
+    get('numbering').textContent = copy[state] ?? '';
+  }
+  document.addEventListener('change', render);
+  render();
+</script>
+</html>

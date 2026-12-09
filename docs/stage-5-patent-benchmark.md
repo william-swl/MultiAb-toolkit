@@ -255,3 +255,33 @@ python3 -I apps/sequence_service/acceptance/build_reference_profiles.py "$anarci
 ```
 
 CH3 末端延伸只检查最后一个高置信度 CH3 命中，要求 `SLSLS` 锚点完整落在命中内，且锚点至链末端匹配 `SLSLS[PL](GK?)?`。IgG1/IgG4 分泌型参考的末端为 `GK`，规则也接受无 `K` 或无 `GK` 的形式。这里的 CH3 表示 AbML 的 Fc 末端模块，包含识别出的短分泌型尾段。其他末端仍输出 `X`。延伸段写入同一个 `ASEQ`，另用 `terminal_extension` 报告暂定区间，HMM 的 E-value 和覆盖率仍描述原命中。 [P01857-1](https://www.uniprot.org/uniprotkb/P01857/entry#sequences) · [P01861-1](https://www.uniprot.org/uniprotkb/P01861/entry#sequences) · [IMGT 人 IgG 恒定区位置表](https://www.imgt.org/IMGTeducation/Tutorials/IGandBcells/_UK/IGproperties/Tableau3.html)
+
+## 与 API 共用最终识别的回归
+
+HMMER 按批扫描，域边界、VHH 复判和配对按整分子执行，与 `POST /v1/annotate` 共用 `finalize_annotations`。`--diagnostics` 记录原始 HMM 命中和最终域，评分仍取最终结果。每批 1 和 64 条链得到相同分数、边界和配对。真实服务测试核对 6I2G 链 A 第 3–124 位为 VHH、ozoralizumab 为 `VHH L VHH L VHH`，并以 trastuzumab VH 作对照。[6I2G](https://www.rcsb.org/structure/6I2G) · [API 对照测试](../apps/sequence_service/test_api.py)
+
+本次用同一默认模型比较原 benchmark 的首轮识别和 API 最终识别。v2 剔除 Tebentafusp 两条链，v3 剔除 Brenetafusp 两条链，并同时去掉相应标注条目，以适配当前域词表。冻结原文件及其历史成绩按原方法保留。
+
+| 输入 | 域顺序精确，链（首轮 → 最终） | 域顺序精确，分子（首轮 → 最终） |
+| --- | ---: | ---: |
+| [专利初始样本](../apps/sequence_service/acceptance/patent-truth.csv) | 7/7 → 7/7 | 3/3 → 3/3 |
+| [专利留出样本](../apps/sequence_service/acceptance/patent-holdout-truth.csv) | 8/9 → 8/9 | 3/4 → 3/4 |
+| [全链 v1](../apps/sequence_service/acceptance/independent-full-chain-v1.csv) | 5/8 → 6/8 | 1/3 → 2/3 |
+| [全链 v2](../apps/sequence_service/acceptance/independent-full-chain-v2.csv) | 61/72 → 63/72 | 25/32 → 27/32 |
+| [全链 v3](../apps/sequence_service/acceptance/independent-full-chain-v3.csv) | 68/77 → 68/77 | 28/36 → 28/36 |
+| [全链 v4](../apps/sequence_service/acceptance/independent-full-chain-v4.csv) | 59/61 → 59/61 | 30/32 → 30/32 |
+| [5NST 拆分域样本](../apps/sequence_service/acceptance/split-structure-truth.csv) | 1/1 → 1/1 | 1/1 → 1/1 |
+
+v1 新匹配 caplacizumab，v2 新匹配 envafolimab 和 ozoralizumab。默认库可用模型与历史评分所用的扩展或广覆盖模型不同。
+
+默认 HMM 的 SHA-256 为 `8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830`，缓存在 ANARCI 中的 HMM 为 `60051f5a838704eb97fe39488f23894aa335ddadd24ad72b241f6e1cea6829ee`。配置与证据的摘要分别为 profile map `a92055cbb1d3805073f96ba04866aae10b968443efdca08096317d7efff73672` 和 EU reference `012a9c634bd4c016edbb6ccbba56dbd2e65b1cc8179bf5151b504ec13fe6dd65`。按表格顺序，实际输入 CSV 的 SHA-256 如下。
+
+```text
+7465e1ef030d0f6d49f729dcab512954f16e5c45b70f7e2a9af1eb9653584f28
+48662a86df893ba2a08776cd71b2765bd04fc9af1f192de11102cea3e1f5d2d1
+ccaf652f3f3b983ac690e3850b6aa46ed0be354837471d6eca004ebfbc13adef
+c3bf549ee5257cb5c2a7c48dc2bab8606df796927dc357acef84a2eff6540c4d
+a6cb55e9edd551f8b0d386c75f91a6c3f408018b6da54ef1554c49d8f3818014
+53437ec7816747ac8caf9cec399cbc66c17c7211f7d13153d17016dc4b3f802d
+8dff8402e38f4e669b1dda55216c79b899d0b0c118f088c6a51d85e856e4f41b
+```

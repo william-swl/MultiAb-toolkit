@@ -7,11 +7,13 @@ import type { StructureAnnotations } from './crossmab.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
 import { applyFcPreset, fcPresetCategory, fcPresetSupportedSubclasses, hasFcPresetEdit, hasIgg4CfaeWildTypeSites, hasImportedFcPreset,
+  inspectSuppliedFcOwnership, matchesFcPresetSubstitutions,
   IGG4_CFAE_PRESET, inferredDomainSubclass, isRetiredFcPreset, reviewFcSubclass } from './fc-sequence.js';
-import { formatFcRuleSites } from './fc-preset-rules.js';
+import { adjacentFcSite, formatFcRuleSites } from './fc-preset-rules.js';
 import { hasFrPresetEdit } from './fr-sequence.js';
 import { MUTATION_CATEGORIES } from './mutation-categories.js';
 import type { MutationCategory } from './mutation-categories.js';
+import { isNonIggConstant } from './sequence-metadata.js';
 import { HUMAN_SUBCLASSES } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
@@ -185,7 +187,7 @@ function linked(a: AbmlDomain, b: AbmlDomain): boolean {
 }
 
 export function findFcUnits(molecule: AbmlMolecule): FcUnit[] {
-  const chains = molecule.chains.flatMap(({ domains }, chain) => domains.some(d => d.split === undefined
+  const chains = molecule.chains.flatMap(({ domains }, chain) => domains.some(d => d.split === undefined && !isNonIggConstant(d)
     && (d.type === 'CH2' || d.type === 'CH3')) ? [chain] : []);
   const units: FcUnit[] = [];
   const paired = new Set<number>();
@@ -222,11 +224,11 @@ export function reviewFcSubclassBatch(molecule: AbmlMolecule, chains: readonly n
 
 function targetAt(molecule: AbmlMolecule, address: DomainAddress): Target | undefined {
   const domain = molecule.chains[address.chain]?.domains[address.index];
-  return domain && domain.split === undefined ? { domain, address } : undefined;
+  return domain && domain.split === undefined && !isNonIggConstant(domain) ? { domain, address } : undefined;
 }
 
 function targetsOn(molecule: AbmlMolecule, chain: number, kind: FcMutationEntry['domain']): Target[] {
-  return molecule.chains[chain]!.domains.flatMap((domain, index) => domain.type === kind && domain.split === undefined
+  return molecule.chains[chain]!.domains.flatMap((domain, index) => domain.type === kind && domain.split === undefined && !isNonIggConstant(domain)
     ? [{ domain, address: { chain, index } }] : []);
 }
 
@@ -268,6 +270,12 @@ function getPresetState(molecule: AbmlMolecule, euByDomain?: EuByDomain): GetSta
   };
 }
 
+function verifiedPresetEdit(molecule: AbmlMolecule, domain: AbmlDomain, id: string, eu?: BackendEuNumbering): boolean {
+  if (!hasFcPresetEdit(domain, id)) return false;
+  const supplied = molecule.sequences.find(record => record.id === domain.id && record.kind === 'ASEQ');
+  return !supplied || inspectSuppliedFcOwnership(domain, supplied.value, eu).some(change => change.presetId === id);
+}
+
 /** Combine applied sequence presets and named annotations for one physical domain. */
 export function describeDomainMutations(molecule: AbmlMolecule, chain: DomainAddress['chain'], index: DomainAddress['index'],
   euByDomain?: EuByDomain): readonly DomainMutationDescription[] {
@@ -277,14 +285,27 @@ export function describeDomainMutations(molecule: AbmlMolecule, chain: DomainAdd
   const eu = domain.id === undefined ? undefined : euByDomain?.get(domain.id);
   const state = getPresetState(molecule, euByDomain);
   const presets = ABML_PRESETS.filter(preset => preset.domain === domain.type);
-  const managed = new Set(presets.filter(({ id }) => hasFcPresetEdit(domain, id)).map(({ id }) => id));
+  const hasSupplied = molecule.sequences.some(record => record.id === domain.id && record.kind === 'ASEQ');
+  const managed = new Set(presets.filter(({ id }) => verifiedPresetEdit(molecule, domain, id, eu)).map(({ id }) => id));
   const confirmed = new Set(eu?.presets);
   return presets.flatMap(({ id }) => {
+    if (id === 'IHH-AAA-CH2' || id === 'IHH-AAA-CH3') {
+      const verified = (site: Target, preset: string) => {
+        const map = site.domain.id === undefined ? undefined : euByDomain?.get(site.domain.id);
+        return verifiedPresetEdit(molecule, site.domain, preset, map) || Boolean(map && !map.alternate_reference && matchesFcPresetSubstitutions(preset, map));
+      };
+      if (!verified(target, id)) return [];
+      const partner = adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
+      const peer = partner && targetAt(molecule, partner);
+      const peerId = id === 'IHH-AAA-CH2' ? 'IHH-AAA-CH3' : 'IHH-AAA-CH2';
+      return [{ id, ...(peer && verified(peer, peerId) ? describePreset(id) : { name: formatFcRuleSites(id), sites: '', summary: '' }) }];
+    }
     if (!managed.has(id)) {
       // Legacy annotations can be retained solely to restore an overridden import on removal.
       if ([...managed].some(rival => areExclusiveAbmlPresets(rival, id))) return [];
       if ((id === 'LALA' || id === 'P329G') && confirmed.has('LALAPG')) return [];
-      if (!confirmed.has(id) && !state(target, id) && !hasFrPresetEdit(molecule, target.address, id)) return [];
+      const layer = state(target, id);
+      if (!confirmed.has(id) && (hasSupplied ? layer !== 'imported' : !layer) && !hasFrPresetEdit(molecule, target.address, id)) return [];
     }
     return [{ id, ...describePreset(id) }];
   });
@@ -395,16 +416,13 @@ function rfOverwrite(molecule: AbmlMolecule, result: AbmlMolecule, targets: read
     const prior = state(target, 'IHH-AAA-CH3');
     if (prior !== 'sequence' && prior !== 'imported') continue;
     const chain = target.address.chain;
-    const ch2 = targetsOn(molecule, chain, 'CH2').filter(site => {
-      const layer = state(site, 'IHH-AAA-CH2');
-      return layer === 'sequence' || layer === 'imported';
-    });
-    warnings.push(`Chain ${chain + 1}: RF replaces IHH-AAA H435A with H435R.${ch2.length
-      ? ' I253A/H310A will remain in CH2 and may still reduce FcRn binding.' : ' This disrupts the IHH-AAA FcRn-silencing design.'}`);
-    if (ch2.length === 1) {
-      try { withoutIhhCh2 = setPreset(withoutIhhCh2, ch2[0]!, 'IHH-AAA-CH2', false, state(ch2[0]!, 'IHH-AAA-CH2')!, euByDomain); }
-      catch { canRemoveAll = false; }
-    } else if (ch2.length > 1) canRemoveAll = false;
+    const neighbor = adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
+    const ch2 = neighbor && targetAt(molecule, neighbor);
+    const ch2State = ch2 && state(ch2, 'IHH-AAA-CH2');
+    if (!ch2 || ch2State !== 'sequence' && ch2State !== 'imported') continue;
+    warnings.push(`Chain ${chain + 1}: RF replaces IHH-AAA H435A with H435R. I253A/H310A will remain in CH2 and may still reduce FcRn binding.`);
+    try { withoutIhhCh2 = setPreset(withoutIhhCh2, ch2, 'IHH-AAA-CH2', false, ch2State, euByDomain); }
+    catch { canRemoveAll = false; }
   }
   return { warnings, ...(canRemoveAll && withoutIhhCh2 !== result ? { withoutIhhCh2 } : {}) };
 }
@@ -430,8 +448,9 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     const pairs: Target[][] = [];
     const cfaePartners = new Map<Target, Target>();
     const edits: [Target, string][] = units.flatMap(unit => {
-      if (entry.parts) return entry.parts.flatMap(({ domain, preset }) =>
-        planTargets(molecule, unit, domain, scope).map((target): [Target, string] => [target, preset]));
+      if (entry.parts) return planTargetsForParts(molecule, unit, entry, scope, euByDomain).map((target): [Target, string] => [
+        target, entry.parts!.find(({ domain }) => domain === target.domain.type)!.preset,
+      ]);
       const targets = planTargets(molecule, unit, entry.domain, scope);
       if (entry.id === 'KiH disulfide') pairs.push(targets);
       const assigned = assignments(targets, entry, stateOf, scope, euByDomain);
@@ -595,13 +614,32 @@ function matchesDomain(entry: FcMutationEntry, target: Target): boolean {
   return entry.parts ? entry.parts.some(part => part.domain === target.domain.type) : target.domain.type === entry.domain;
 }
 
-function chainParts(molecule: AbmlMolecule, target: Target, entry: FcMutationEntry): Target[] {
+function chainParts(molecule: AbmlMolecule, target: Target, entry: FcMutationEntry, euByDomain?: EuByDomain): Target[] {
   if (!entry.parts) return [target];
-  return planTargetsForParts(molecule, { chains: [target.address.chain] }, entry, target.address);
+  return planTargetsForParts(molecule, { chains: [target.address.chain] }, entry, target.address, euByDomain);
 }
 
-function planTargetsForParts(molecule: AbmlMolecule, unit: FcUnit, entry: FcMutationEntry, selection: DomainAddress): Target[] {
-  return entry.parts!.flatMap(({ domain }) => planTargets(molecule, unit, domain, selection));
+function partNeighbor(molecule: AbmlMolecule, target: Target, entry: FcMutationEntry, euByDomain?: EuByDomain): Target | undefined {
+  const pe = entry.id === 'IgG4-PE';
+  const address = pe ? adjacentFcSite(molecule, target.address, 'H', 'CH2')
+    : adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
+  const peer = address && targetAt(molecule, address);
+  return peer && (!pe || [target, peer].every(({ domain }) => inferredDomainSubclass(domain, euByDomain) === 'IgG4')) ? peer : undefined;
+}
+
+function planTargetsForParts(molecule: AbmlMolecule, unit: FcUnit, entry: FcMutationEntry, selection?: DomainAddress, euByDomain?: EuByDomain): Target[] {
+  const targets = entry.parts!.flatMap(({ domain }) => planTargets(molecule, unit, domain, selection));
+  for (const target of targets) {
+    const subclass = inferredDomainSubclass(target.domain, euByDomain);
+    if (entry.id === 'IgG4-PE' && subclass && subclass !== 'IgG4') {
+      throw Error(`Chain ${target.address.chain + 1} · IgG4 only (current: ${subclass}).`);
+    }
+    const peer = partNeighbor(molecule, target, entry, euByDomain);
+    if (!peer || !targets.some(({ address }) => address.chain === peer.address.chain && address.index === peer.address.index)) {
+      throw Error(`Chain ${target.address.chain + 1}: ${entry.name} requires adjacent ${entry.id === 'IgG4-PE' ? 'IgG4 H–CH2' : 'CH2–CH3'} domains in N-to-C order.`);
+    }
+  }
+  return targets;
 }
 
 export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAddress, euByDomain?: EuByDomain,
@@ -611,11 +649,15 @@ export function listDomainFcMutations(molecule: AbmlMolecule, address: DomainAdd
   const state = getPresetState(molecule, euByDomain);
   return [...entries, legacyCharge].filter(entry => matchesDomain(entry, target)).flatMap(entry => {
     const kind = target.domain.type as FcMutationEntry['domain'];
-    const other = partnerTarget(molecule, target, kind);
+    if (entry.parts && !partNeighbor(molecule, target, entry, euByDomain)) return [];
+    const candidate = partnerTarget(molecule, target, kind);
+    const other = candidate && (!entry.parts || partNeighbor(molecule, candidate, entry, euByDomain)) ? candidate : undefined;
     const local = appliedPreset(target, entry, state);
     const partner = other && appliedPreset(other, entry, state);
-    const extra = (site: Target | undefined) => entry.parts?.flatMap(({ domain }) => site && domain !== kind
-      ? targetsOn(molecule, site.address.chain, domain) : []) ?? [];
+    const extra = (site: Target | undefined) => {
+      const peer = site && entry.parts && partNeighbor(molecule, site, entry, euByDomain);
+      return peer ? [peer] : [];
+    };
     const extraState = (site: Target) => {
       const id = appliedPreset(site, entry, state);
       return id ? state(site, id) : undefined;
@@ -676,7 +718,7 @@ export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAd
   const partner = mode === 'pair' || entry.id === 'KiH disulfide' ? partnerTarget(molecule, local, kind) : undefined;
   if (mode === 'pair' && !partner) throw Error('A unique partner domain is required.');
   const targets = mode === 'single' ? [local] : mode === 'pair'
-    ? planTargetsForPartsOrPair(molecule, local, partner!, entry) : chainParts(molecule, local, entry);
+    ? planTargetsForPartsOrPair(molecule, local, partner!, entry, euByDomain) : chainParts(molecule, local, entry, euByDomain);
   const state = getPresetState(molecule, euByDomain);
   let next = molecule;
   for (const target of targets) {
@@ -697,8 +739,8 @@ export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAd
   return entry.id === 'KiH disulfide' && partner ? syncKiHDisulfideBond(molecule, next, [[local, partner]], euByDomain, annotations) : next;
 }
 
-function planTargetsForPartsOrPair(molecule: AbmlMolecule, local: Target, partner: Target, entry: FcMutationEntry): Target[] {
-  return entry.parts ? planTargetsForParts(molecule, { chains: [local.address.chain, partner.address.chain] }, entry, local.address) : [local, partner];
+function planTargetsForPartsOrPair(molecule: AbmlMolecule, local: Target, partner: Target, entry: FcMutationEntry, euByDomain?: EuByDomain): Target[] {
+  return entry.parts ? planTargetsForParts(molecule, { chains: [local.address.chain, partner.address.chain] }, entry, local.address, euByDomain) : [local, partner];
 }
 
 export function swapDomainFcMutation(molecule: AbmlMolecule, address: DomainAddress, mutation: AppliedDomainMutation,

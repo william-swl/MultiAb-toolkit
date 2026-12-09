@@ -141,8 +141,23 @@ test('rejects stale, duplicate and wrong-type bindings, without reusing maps for
   const badKabat = { ...kabat, residues: kabat.residues.map(site => ({ ...site, observed: 'A' })) };
   const partial = (await bindDomainAnnotations(mol('VH(2)\nASEQ(2)=GCXT;'), [{ ...vh, variable_numbering: [badKabat, imgt] }])).get(2);
   expect(partial).toMatchObject({ status: 'stale', stale: ['Kabat'], variable_numbering: [imgt] });
-  expect(readDomainAnnotations([vh, vh])).toBeUndefined();
-  expect(readDomainAnnotations([{ ...vh, variable_numbering: [{ ...kabat, aseq_sha256: 'missing' }] }])).toBeUndefined();
+  expect(readDomainAnnotations([vh, vh])).toEqual([]);
+  expect(readDomainAnnotations([{ ...vh, variable_numbering: [{ ...kabat, aseq_sha256: 'missing' }] }])).toEqual([]);
+});
+
+test('quarantines all copies of a conflicting ID and invalidates dependent EU evidence only', () => {
+  const molecule = mol('CH2(1)-CH3(3)|VH(2)\nASEQ(1)=S;ASEQ(3)=G;ASEQ(2)=GCXT;');
+  const eu: BackendEuNumbering = { scheme: 'EU', aseq_sha256: sha('S'), reference: 'P01857', reference_sha256: sha('N'), unnumbered: 0,
+    residues: [{ domain_position: 1, eu: 297, observed: 'S', reference: 'N' }], substitutions: [], deletions: [],
+    dependencies: [{ domain_id: 3, aseq_sha256: sha('G') }] };
+  const dependent = { domain_id: 1, domain_type: 'CH2', eu };
+  const records = readDomainAnnotations([dependent, { domain_id: 3, domain_type: 'CH3' },
+    { domain_id: 3, domain_type: 'invalid' }, vh]);
+  expect(records?.map(({ domain_id }) => domain_id)).toEqual([1, 2]);
+  const bound = bindDomainAnnotationsSync(molecule, records);
+  expect(bound.get(1)).toMatchObject({ status: 'stale', stale: ['EU'] });
+  expect(bound.get(2)?.variable_numbering).toEqual([kabat, imgt]);
+  expect(bound.has(3)).toBe(false);
 });
 
 test('binds logical split ASEQ and projects labels onto physical fragments only', async () => {

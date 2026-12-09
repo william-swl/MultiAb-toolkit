@@ -2,13 +2,16 @@ import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
 import type { AbmlMolecule } from './abml-model.js';
 import { assembleChains, getDomainLightType, getDomainSubclass } from './chain-sequences.js';
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
+import { constantReferenceSite } from './constant-numbering.js';
 import { crossMabDetails, diagramCrossMabArms, residueDisulfideDetails } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
-import { reviewChainLiabilities } from './sequence-liabilities.js';
+import { fcN297Site, reviewChainLiabilities } from './sequence-liabilities.js';
 import { reviewDsFv } from './dsfv-review.js';
 import { findFcUnits } from './fc-engineering.js';
 import { hasFcPresetEdit } from './fc-sequence.js';
+import { adjacentFcSite } from './fc-preset-rules.js';
 import { HEAVY_REFERENCES } from './sequence-references.js';
+import { isNonIggConstant } from './sequence-metadata.js';
 import type { EngineeringReview } from './sequence-liabilities.js';
 
 export type { EngineeringReview } from './sequence-liabilities.js';
@@ -283,7 +286,8 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
   return reviews;
 }
 
-function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[], hinges: readonly LocatedSegment[], declaredAdcc: boolean): EngineeringReview[] {
+function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[],
+  hinges: readonly LocatedSegment[], declaredAdcc: boolean): EngineeringReview[] {
   const cdc: EngineeringReview[] = [];
   const adcc = ch2.filter(({ segment }) => matches(segment, { 239: 'D', 332: 'E' }));
   const silenced = ch2.flatMap(({ segment, chain }) => {
@@ -296,14 +300,21 @@ function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegm
     const tm = !igg4 && matches(segment, { 234: 'F', 235: 'E', 331: 'S' });
     const pva = matches(segment, { 233: 'P', 234: 'V', 235: 'A' }) && euResidue(segment, 236) === undefined
       && segment.eu?.evidence?.deletions.some(site => site.eu === 236 && site.reference === 'G');
-    const peHinge = hinges.some(site => site.chain === chain && site.segment.domainIndex + 1 === segment.domainIndex
+    const adjacentHinge = adjacentFcSite(molecule, { chain: chain - 1, index: segment.domainIndex }, 'H', 'CH2');
+    const peHinge = igg4 && hinges.some(site => site.chain === chain && site.segment.domainIndex === adjacentHinge?.index
       && isIgG4(site.segment) && hinge228(site.segment) === 'P');
     const n297 = euResidue(segment, 297) ?? '';
     const t299 = euResidue(segment, 299) ?? '';
     const p329 = euResidue(segment, 329) ?? '';
+    const missingGlycanSite = fcN297Site(segment)?.present === false;
     const sigma = lowerHinge && !igg4 && matches(segment, { 237: 'A', 238: 'S', 268: 'A', 330: 'S', 331: 'S' });
-    const cdcSites = [[322, 'A', 'K322A'], [329, 'G', 'P329G'], [331, 'S', 'P331S']] as const;
-    const suppressed = cdcSites.filter(([eu, aa]) => euResidue(segment, eu) === aa).map(([, , label]) => label);
+    const cdcSites = [[322, 'K', 'A'], [329, 'P', 'G'], [331, 'P', 'S']] as const;
+    const numbering = segment.eu;
+    const suppressed = numbering && !numbering.evidence?.alternate_reference ? cdcSites.flatMap(([eu, from, to]) => {
+      const site = numbering.residues.find(residue => residue.eu === eu);
+      const expected = constantReferenceSite(numbering.reference.accession, 'CH2', eu);
+      return expected?.reference === from && site?.reference === from && site.observed === to ? [`${from}${eu}${to}`] : [];
+    }) : [];
     if (suppressed.length) cdc.push({ code: 'CDC-DESIGN', chains: [chain],
       message: `Chain ${chain} carries ${suppressed.join('/')} at sites associated with reduced C1q binding or CDC. Verify complement activity for this construct.` });
     const signatures = [
@@ -314,9 +325,9 @@ function effectorReview(ch2: readonly LocatedSegment[], fc: readonly LocatedSegm
       ...(!tm && matches(segment, { 235: 'E' }) ? [peHinge ? 'IgG4-PE (S228P/L235E)' : 'L235E'] : []),
       ...(matches(segment, { 265: 'A' }) ? ['D265A'] : []),
       ...(matches(segment, { 236: 'R', 328: 'R' }) ? ['G236R/L328R'] : []),
-      ...(/^[ACDEFGHIKLMPQRSTVWY]$/.test(n297) ? [`N297${n297}`] : []),
-      ...(matches(segment, { 298: 'P' }) ? ['S298P'] : []),
-      ...(/^[ACDEFGHIKLMNPQRVWY]$/.test(t299) ? [`T299${t299}`] : []),
+      ...(missingGlycanSite && /^[ACDEFGHIKLMPQRSTVWY]$/.test(n297) ? [`N297${n297}`] : []),
+      ...(missingGlycanSite && matches(segment, { 298: 'P' }) ? ['S298P'] : []),
+      ...(missingGlycanSite && /^[ACDEFGHIKLMNPQRVWY]$/.test(t299) ? [`T299${t299}`] : []),
     ];
     return signatures.length ? [{ chain, description: `chain ${chain} ${signatures.join('/')}` }] : [];
   });
@@ -391,14 +402,16 @@ function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotation
 export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: StructureAnnotations,
   chains: readonly ChainSequence[] = assembleChains(molecule)): EngineeringReview[] {
   const sites = chains.flatMap(({ chainIndex, segments }) => segments.map(segment => ({ chain: chainIndex + 1, segment })));
-  const byKind = (kind: string): LocatedSegment[] => sites.filter(({ segment }) => segment.domain.type === kind && segment.domain.split === undefined);
+  const byKind = (kind: string): LocatedSegment[] => sites.filter(({ segment }) =>
+    segment.domain.type === kind && segment.domain.split === undefined && !isNonIggConstant(segment.domain));
   const ch2 = byKind('CH2');
   const ch3 = byKind('CH3');
   const fc = [...ch2, ...ch3];
   const units = findFcUnits(molecule);
   const scopes = units.map(unit => ch3.filter(site => unit.chains.includes(site.chain - 1)));
   const fcJunctions = ch3.flatMap(right => {
-    const left = ch2.find(site => site.chain === right.chain && site.segment.domainIndex + 1 === right.segment.domainIndex);
+    const neighbor = adjacentFcSite(molecule, { chain: right.chain - 1, index: right.segment.domainIndex }, 'CH2', 'CH3');
+    const left = ch2.find(site => site.chain === right.chain && site.segment.domainIndex === neighbor?.index);
     return left ? [{ left, right }] : [];
   });
   const ihh = fcJunctions.filter(({ left, right }) => matches(left.segment, { 253: 'A', 310: 'A' })
@@ -436,6 +449,6 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
   }
   return [...proteinAReview(ch3, byKind('VH'), byKind('VHH'), ihh), ...byKind('VL').map(proteinLReview),
     ...kiHReview(scopes, ch3, bonds), ...hingeReview(byKind('H'), ch3, units), ...fcRnReview(fc, ihh, enhancedAdcc),
-    ...effectorReview(ch2, fc, byKind('H'), enhancedAdcc), ...hybrids, ...crossMabReview(molecule, annotations, scopes),
+    ...effectorReview(molecule, ch2, fc, byKind('H'), enhancedAdcc), ...hybrids, ...crossMabReview(molecule, annotations, scopes),
     ...reviewDsFv(chains), ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex)))];
 }

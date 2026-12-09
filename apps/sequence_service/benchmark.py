@@ -14,8 +14,8 @@ from .recognize import (
     KINDS,
     MAX_CHAINS,
     ProfileScanner,
-    annotate,
     fc_chain_names,
+    finalize_annotations,
     normalize_chain,
 )
 
@@ -221,7 +221,7 @@ def scan_in_batches(scanner, chains, batch_size, *, trace=None):
         if len(result) != len(batch):
             raise ValueError('Scanner returned a different number of results than chains in the batch.')
         hits.extend(result)
-    return annotate(chains, hits, getattr(scanner, 'eu_references', None), trace=trace)
+    return finalize_annotations(chains, hits, getattr(scanner, 'eu_references', None), trace=trace)
 
 
 def constant_junction_projection(sequence, domains, references):

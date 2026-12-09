@@ -1,8 +1,44 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { ABML_LIBRARY, assembleChains, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations } from '@multiab/core';
 
 const defaultIgG = ABML_LIBRARY.find(({ id }) => id === 'igg-base')!.abml;
+const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
+
+test('both diagram and export discard annotation presets when ASEQ changes', () => {
+  const residues = [{ domain_position: 1, eu: 234, observed: 'A', reference: 'L' },
+    { domain_position: 2, eu: 235, observed: 'A', reference: 'L' }, { domain_position: 3, eu: 329, observed: 'G', reference: 'P' }];
+  const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 1, domain_type: 'CH2', eu: {
+    scheme: 'EU', reference: 'P01857', aseq_sha256: digest('AAG'), reference_sha256: digest('LLP'),
+    residues, substitutions: residues.map(site => ({ ...site, name: `${site.reference}${site.eu}${site.observed}` })),
+    deletions: [], unnumbered: 0, presets: ['LALAPG'],
+  } }];
+  for (const interactive of [true, false]) {
+    const svg = (sequence: string) => renderAbmlSvg(parseAbml(`CH2(1)\nASEQ(1)=${sequence};`).molecule, { domainAnnotations, interactive });
+    expect(svg('AAG')).toContain('LALAPG');
+    expect(svg('LLP')).not.toContain('LALAPG');
+  }
+  const declared = parseAbml('CH2*(1)[MOD:NOFCGR, NOTE:LALAPG; @MultiAb:flag]\nASEQ(1)=LLP;').molecule;
+  const svg = renderAbmlSvg(declared, { domainAnnotations, interactive: true });
+  expect(svg).toContain('NOTE: LALAPG');
+  expect(svg).not.toContain('Reduces FcγR / C1q effector function');
+});
+
+test.each([['NST', 1], ['AST', 0], ['DST', 0], ['NSA', 0], ['NPT', 0], ['NGTP', 1]] as const)(
+  'uses the current EU 297 sequon %s for the SVG and its layout footprint', (motif, expected) => {
+    const molecule = parseAbml(`CH2(1)-CH3|X\nASEQ(1)=${motif};`).molecule;
+    const n297 = { domain_position: 1, eu: 297, observed: motif[0]!, reference: 'N' };
+    const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 1, domain_type: 'CH2', eu: {
+      scheme: 'EU', reference: 'P01857', aseq_sha256: digest(motif), reference_sha256: digest('NST'),
+      residues: [n297], substitutions: [], deletions: [], unnumbered: motif.length - 1,
+    } }];
+    for (const interactive of [true, false]) {
+      expect(renderAbmlSvg(molecule, { domainAnnotations, interactive }).match(/data-glyph="glycan"/g) ?? []).toHaveLength(expected);
+    }
+    expect(renderAbmlSvg(molecule, { domainAnnotations, glycans: false })).not.toContain('data-glyph="glycan"');
+    expect(renderAbmlSvg(molecule)).toContain('data-glyph="glycan"');
+  });
 
 test('never projects template edges from the generic IgG or its legacy notes', () => {
   const legacy = defaultIgG.replace('CH1(2:7)', 'CH1(2:7)[NOTE:@MultiAb:referenceFab; @MultiAb:subclass=IgG1]');
@@ -192,10 +228,13 @@ test('keeps the accessible SVG name and domain hover details in interactive mode
 });
 
 test('keeps mutation descriptions independent of comments and preserves full domain identity', () => {
-  const { molecule } = parseAbml('CH2.longSpecificity(4)[NOTE:LALAPG][MOD:NOFCGR][NOTE:Unrelated retained text][NOTE:@MultiAb:subclass=IgG1]-CH3(5)[MOD:NOPROTEINA]');
+  const { molecule } = parseAbml('CH2.longSpecificity(4)[NOTE:LALAPG][MOD:NOFCGR][NOTE:Unrelated retained text][NOTE:@MultiAb:subclass=IgG1]-CH3(5)[MOD:NOPROTEINA]\nASEQ(4)=AAG;');
+  const substitutions = [{ domain_position: 1, eu: 234, observed: 'A', reference: 'L', name: 'L234A' },
+    { domain_position: 2, eu: 235, observed: 'A', reference: 'L', name: 'L235A' },
+    { domain_position: 3, eu: 329, observed: 'G', reference: 'P', name: 'P329G' }];
   const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 4, domain_type: 'CH2', eu: {
-    scheme: 'EU', reference: 'Fixture', aseq_sha256: '0'.repeat(64), reference_sha256: '0'.repeat(64),
-    residues: [], substitutions: [], deletions: [], unnumbered: 0, presets: ['LALAPG'],
+    scheme: 'EU', reference: 'P01857', aseq_sha256: digest('AAG'), reference_sha256: digest('LLP'),
+    residues: substitutions, substitutions, deletions: [], unnumbered: 0, presets: ['LALAPG'],
   } }];
   const withComments = renderAbmlSvg(molecule, { interactive: true, domainAnnotations });
   const withoutComments = renderAbmlSvg(molecule, { interactive: true, domainAnnotations, comments: false });
@@ -385,10 +424,11 @@ test('split fragments share one interaction and public labels hide preset metada
 
 
 test('renders a confirmed S228P beside the hinge without extending its glyph', () => {
-  const { molecule } = parseAbml('CH1-H*(1)[MOD:STABILIZATION,NOTE:S228P; @MultiAb:flag]-CH2');
+  const { molecule } = parseAbml('CH1-H*(1)[MOD:STABILIZATION,NOTE:S228P; @MultiAb:flag]-CH2\nASEQ(1)=P;');
+  const substitution = { domain_position: 1, eu: 228, observed: 'P', reference: 'S', name: 'S228P' };
   const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 1, domain_type: 'H', eu: {
-    scheme: 'EU', reference: 'Fixture', aseq_sha256: '0'.repeat(64), reference_sha256: '0'.repeat(64),
-    residues: [], substitutions: [], deletions: [], unnumbered: 0, presets: ['S228P'],
+    scheme: 'EU', reference: 'P01861', aseq_sha256: digest('P'), reference_sha256: digest('S'),
+    residues: [substitution], substitutions: [substitution], deletions: [], unnumbered: 0, presets: ['S228P'],
   } }];
   expect(renderAbmlSvg(molecule, { comments: false })).not.toContain('>S228P</text>');
   const svg = renderAbmlSvg(molecule, { comments: false, domainAnnotations });
@@ -420,16 +460,19 @@ test.each([['VH', 'VL', 28], ['VHH', 'VHH', 28], ['CH2', 'VH', 28]] as const)(
 test('changes neither layout nor comment-free SVG when AbML sequences and notes change', () => {
   const topology = 'CH1(1:3)-H(2)|CL(3:1)|CH2*(4)';
   const altered = 'CH1(1:3)[NOTE:@MultiAb:junction=example]-H(2)[NOTE:@MultiAb:subclass=IgG1]|CL(3:1)[NOTE:@MultiAb:referenceFab]|CH2*(4)[NOTE:YTE; @MultiAb:flag]';
-  const sources = [topology, `${altered}\nASEQ(1)=AC; DSEQ(2)=GCT;`, `${altered}\nASEQ(1)=GG;`];
+  const sources = [`${topology}\nASEQ(4)=YTE;`, `${altered}\nASEQ(4)=YTE; ASEQ(1)=AC; DSEQ(2)=GCT;`, `${altered}\nASEQ(4)=YTE; ASEQ(1)=GG;`];
   const molecules = sources.map(source => parseAbml(source).molecule);
   const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
     left: { domainId: 1, position: 1, chainPosition: 1, chain: 'First', sequence: 'C' },
     right: { domainId: 3, position: 1, chainPosition: 1, chain: 'Second', sequence: 'C' },
     evidence: 'predicted', source: 'Fixture',
   }] };
+  const substitutions = [{ domain_position: 1, eu: 252, observed: 'Y', reference: 'M', name: 'M252Y' },
+    { domain_position: 2, eu: 254, observed: 'T', reference: 'S', name: 'S254T' },
+    { domain_position: 3, eu: 256, observed: 'E', reference: 'T', name: 'T256E' }];
   const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 4, domain_type: 'CH2', eu: {
-    scheme: 'EU', reference: 'Fixture', aseq_sha256: '0'.repeat(64), reference_sha256: '0'.repeat(64),
-    residues: [], substitutions: [], deletions: [], unnumbered: 0, presets: ['YTE'],
+    scheme: 'EU', reference: 'P01857', aseq_sha256: digest('YTE'), reference_sha256: digest('MST'),
+    residues: substitutions, substitutions, deletions: [], unnumbered: 0, presets: ['YTE'],
   } }];
   const render = { comments: false, annotations, domainAnnotations };
   const baseline = renderAbmlSvg(molecules[0]!, render);

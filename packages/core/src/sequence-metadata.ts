@@ -22,6 +22,11 @@ export function getDomainSubclass(d: AbmlDomain): HumanSubclass | null {
   const v = metadata(d, subclassKey);
   return HUMAN_SUBCLASSES.find(subclass => subclass === v) ?? null;
 }
+
+export function isNonIggConstant(domain: AbmlDomain): boolean {
+  const value = metadata(domain, subclassKey);
+  return value === 'IgA' || value === 'IgM' || value === 'IgE';
+}
 export function setDomainSubclass(d: AbmlDomain, v: HumanSubclass | null): AbmlDomain {
   if (v !== null && !HUMAN_SUBCLASSES.includes(v)) throw new Error('Unsupported human IgG subclass');
   return replaceMetadata(d, subclassKey, v);

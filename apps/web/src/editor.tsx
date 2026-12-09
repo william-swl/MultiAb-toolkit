@@ -17,6 +17,7 @@ import { diagramPng, exportDiagram } from './export';
 import { GalleryPanel } from './gallery-panel';
 import { LibraryPanel } from './library-panel';
 import { SequenceImport } from './sequence-import';
+import { domainNumberingMessages, loadSequenceImportLanguage } from './sequence-import-language';
 import { annotateDomain, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { ButtonHints, DOMAIN_NAMES, DomainChip, HintButton, Icon, IconButton, Panel, ResizeHandle, Toast, TopBar, domainFamily, useConfirmDialog } from './ui';
 import { LAYOUT_KEY, LAYOUT_SIZES, loadLayout, type LayoutSize } from './editor-layout';
@@ -132,7 +133,10 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const lastFitSize = useRef<Offset | undefined>(undefined);
   const [, setViewportSize] = useState(ZERO);
   const [dragging, setDragging] = useState<{ key: string; offset: Offset }>();
-  const [toast, setToast] = useState<EditorToast>();
+  const [toast, setToast] = useState<EditorToast | undefined>(() => {
+    const messages = domainNumberingMessages(loadSequenceImportLanguage(), history.present.domainNumberingIssues);
+    return messages.length ? { message: messages.join(' '), tone: 'warning' } : undefined;
+  });
   const toastCanUndo = toast?.undoFrom !== undefined && history.past.at(-1) === toast.undoFrom;
   const [specificityDraft, setSpecificityDraft] = useState<string>();
   const [commentError, setCommentError] = useState<string>();
@@ -226,7 +230,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     };
   }, []);
   const summary = useMemo(() => summarizeAbml(displayModel, annotations), [displayModel, annotations]);
-  const automatic = useMemo(() => layoutAbml(displayModel, false), [displayModel]);
+  const automatic = useMemo(() => layoutAbml(displayModel, false, bindings), [displayModel, bindings]);
   const committedLayout = useMemo(() => pinLayout(automatic, pins), [automatic, pins]);
   const frame = useMemo(() => dragging ? pinLayout(automatic, { ...pins, [dragging.key]: dragging.offset }) : committedLayout,
     [automatic, committedLayout, dragging, pins]);
@@ -256,8 +260,8 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   const hingeBond = active?.domain.type === 'H' && bondTarget?.domain.type === 'H';
   const [bondCount, setBondCount] = useState('');
   const options = useMemo(() => ({ theme, labels: display.Labels, comments: display.Comments, glycans: display.Glycans, layout: frame, automaticLayout: automatic,
-    interactive: true, ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, automatic, selected, annotations, domainAnnotations]);
+    interactive: true, ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
+    ...(selected === undefined ? {} : { selected }) }), [theme, display, frame, automatic, selected, annotations, bindings]);
   const legend = useMemo(() => renderAbmlLegend(theme), [theme]);
   const paletteGlyphs = useMemo(() => new Map(PALETTE.flatMap(({ types }) => types.map((type) => [type, renderAbmlDomainIcon(type, theme)]))), [theme]);
   const { svg, bounds } = useMemo(() => renderAbmlDiagram(displayModel, options), [displayModel, options]);
@@ -430,7 +434,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     });
   }
 
-  function loadText(value: string, label: string, { annotations, domainAnnotations, provenance, pins: importedPins }: EditorProject): void {
+  function loadText(value: string, label: string, { annotations, domainAnnotations, domainNumberingIssues, provenance, pins: importedPins }: EditorProject): void {
     const issue = assess(value).diagnostics.find(({ severity }) => severity === 'error');
     if (issue) { notify(`Could not load ${label}. ${issue.message}`, 'error'); return; }
     cancelNumberingRefresh();
@@ -438,7 +442,9 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
     select(undefined);
     pendingFit.current = true;
     const replaced = Boolean(text || validText) && provenance?.source === 'library';
-    notify(`Loaded ${label}.`, 'success', replaced ? history.present : undefined);
+    const warnings = domainNumberingMessages(loadSequenceImportLanguage(), domainNumberingIssues);
+    if (warnings.length) notify(warnings.join(' '), 'warning');
+    else notify(`Loaded ${label}.`, 'success', replaced ? history.present : undefined);
   }
 
   function pasteAbml(event: ClipboardEvent<HTMLTextAreaElement>): void {
@@ -960,7 +966,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
 
   function exportSvg(metadata: boolean) {
     const { selected: _, ...withoutSelection } = options;
-    const layout = display.Comments ? pinLayout(layoutAbml(displayModel), pins) : committedLayout;
+    const layout = display.Comments ? pinLayout(layoutAbml(displayModel, true, bindings), pins) : committedLayout;
     return renderAbmlSvg(displayModel, { ...withoutSelection, layout, interactive: false, theme: 'light',
       ...(metadata ? { metadata: svgMetadata(validText, history.present) } : {}) });
   }
@@ -968,7 +974,7 @@ export function Editor({ batch, onMode, theme, onToggleTheme }: EditorProps): Re
   function sequenceFormatSvg(): string {
     return renderAbmlSvg(displayModel, { layout: committedLayout, automaticLayout: automatic, theme: 'light', comments: false,
       chainLabels: true, glycans: display.Glycans, ...(annotations ? { annotations } : {}),
-      ...(domainAnnotations?.length ? { domainAnnotations } : {}) });
+      ...(bindings ? { bindings } : {}) });
   }
 
   async function download(format: (typeof FORMATS)[number]) {

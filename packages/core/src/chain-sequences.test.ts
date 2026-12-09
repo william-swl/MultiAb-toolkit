@@ -101,6 +101,7 @@ test.each([
   ['P0CG04', undefined, [[1, '1.5'], [2, '1.4']]],
   ['P0CG04', 'P0DOY2_CL', [[1, '1.5'], [2, '1.4']]],
   ['P0DOY2', 'P0CG04_CL', [[1, '1.5'], [2, '1.4']]],
+  ['P0DOY3', 'P0DOY2_CL', [[1, '1.5'], [2, '1.4']]],
   ['P0CG04', 'P0DOY2', [[1, '1.5'], [2, '1.4']]],
   ['P0CG04', 'P01834_CL', []],
   ['P0CG04', 'P0DOY2_CH1', []],
@@ -118,7 +119,20 @@ test.each([
   expect(segment.eu?.coordinateSystem).toBe('Kabat');
   expect(segment.eu?.residues[0]).toEqual({ position: '107A', reference: 'G', observed: 'G', domainPosition: 1, chainPosition: 1 });
   expect([...segment.constantImgt ?? []]).toEqual(imgt);
-  expect(readDomainAnnotations([{ ...lambda, domain_type: 'CH2' }])).toBeUndefined();
+  expect(readDomainAnnotations([{ ...lambda, domain_type: 'CH2' }])).toEqual([]);
+});
+
+test.each(['iga', 'igm', 'ige'])('keeps %s template constants unknown through a project round trip', id => {
+  const source = ABML_LIBRARY.find(entry => entry.id === id)!.abml;
+  const reopened = molecule(serializeAbml(molecule(source)));
+  for (const chain of assembleChains(reopened).filter(({ segments }) => segments[0]?.domain.type === 'VH')) {
+    expect(chain.segments.slice(1).every(segment => segment.origin === 'unknown' && !segment.eu && !segment.accession)).toBe(true);
+  }
+  const supplied = chains(`${source}\nASEQ(2)=ACDE;`);
+  expect(supplied[0]?.segments[1]).toMatchObject({ sequence: 'ACDE', origin: 'aseq', source: 'AbML ASEQ(2)' });
+  expect(() => exportChainsFasta(supplied)).toThrow('Chain 1 contains unresolved segments');
+  expect(exportChainsFasta(chains('CH1(2)[NOTE:@MultiAb:subclass=IgA]\nASEQ(2)=ACDE;'))).toContain('\nACDE\n');
+  expect(chains(ABML_LIBRARY.find(entry => entry.id === 'igg-base')!.abml)[0]?.segments[1]?.accession).toBe('P01857-1');
 });
 
 test('metadata is immutable, domain-scoped, serializable, and separate from manual notes', () => {
@@ -170,12 +184,14 @@ test('assembles each physical chain with named examples and preserves supplied s
 });
 
 test('all library domains expose a sequence or an explicit unresolved reason', () => {
-  for (const { abml } of ABML_LIBRARY) {
+  for (const { abml, id } of ABML_LIBRARY) {
     const result = chains(abml);
     for (const segment of result.flatMap(chain => chain.segments)) {
       expect(segment.source).toBeTruthy();
       if (segment.domain.split === undefined && ['VH', 'VL', 'VHH', 'CH1', 'H', 'CH2', 'CH3', 'CL'].includes(segment.domain.type)) {
-        expect(segment.sequence, `${abml}: ${segment.domain.type}`).not.toBeNull();
+        if (['iga', 'igm', 'ige'].includes(id) && ['CH1', 'H', 'CH2', 'CH3'].includes(segment.domain.type)) {
+          expect(segment.origin).toBe('unknown');
+        } else expect(segment.sequence, `${abml}: ${segment.domain.type}`).not.toBeNull();
       }
     }
   }

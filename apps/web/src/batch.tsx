@@ -6,6 +6,7 @@ import { Editor } from './editor';
 import type { EditorSnapshot } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
 import { sequenceBatchColumns } from './batch-sequences';
+import { loadSequenceImportLanguage } from './sequence-import-language';
 import { loadAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
@@ -225,7 +226,7 @@ export function Batch({ onMode, theme, onToggleTheme }: BatchProps) {
             <button type="button" className="primary" disabled={!sequenceEndpoint.trim() || !!busy || workerFailed}
               aria-describedby={rerunReplacesEdits ? 'batch-rerun-note' : undefined} onClick={() => {
                 resetRows();
-                run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim() });
+                run('Annotating sequences', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim(), language: loadSequenceImportLanguage() });
               }}>{complete ? 'Re-annotate and render' : 'Annotate and render'}</button>
           </> : <>
             <h2><span className="step-number">2</span>Choose columns</h2>
