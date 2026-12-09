@@ -610,7 +610,27 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertIn(f"ASEQ({linker['id']})=S;", result['abml'])
                     self.assertIn(f"ASEQ({ch1['id']})={constant[replaced:]};", result['abml'])
                     standalone, = annotate(chains[:1], [short])
-                    self.assertNotIn('observed:v2', standalone['abml'])
+                    self.assertEqual(standalone['chains'][0]['domains'], result['chains'][0]['domains'])
+                    self.assertEqual(standalone['fab_pair_candidates'], [])
+
+    def test_standalone_vl_ch1_gap_requires_local_boundary_evidence(self) -> None:
+        constant = 'ASTKGPSVFPLA'
+        for tail, gap, prefix, coverage, model_start in (
+            ('AAAAAAAAIK', 'S', constant, .95, 0),
+            ('FGQGTKVEIK', 'S', 'ASTKGAAAAAAA', .95, 0),
+            ('FGQGTKVEIK', 'S', constant, .75, 0),
+            ('FGQGTKVEIK', 'S', constant, .95, 2),
+            ('FGQGTKVEIK', 'SS', constant, .95, 0),
+        ):
+            with self.subTest(tail=tail, gap=gap, prefix=prefix, coverage=coverage, model_start=model_start):
+                sequence = tail + gap + prefix
+                hits = [Hit('VL', 0, len(tail), 50, 1e-20, 'human_K', .95),
+                        Hit('CH1', len(tail + gap), len(sequence), 50, 1e-20, 'P01857_CH1', coverage,
+                            model_span=(model_start, 98))]
+                result, = annotate(read_chains(f'>light\n{sequence}', 'fasta'), [hits])
+                self.assertEqual([domain['type'] for domain in result['chains'][0]['domains']], ['VL', 'X', 'CH1'])
+                self.assertNotIn('observed:v2', result['abml'])
+                self.assertIn(f'ASEQ(2)={gap};', result['abml'])
 
     def test_junction_with_abutting_alignments_is_observed_not_reapplied(self) -> None:
         left, native = 'FGQGTKVEIK', 'GQPKAAPSVTLF'

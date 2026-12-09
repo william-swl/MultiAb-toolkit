@@ -455,7 +455,7 @@ def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[in
     observations = {}
     for i, (v, c) in enumerate(zip(hits, hits[1:]), 1):
         if (v.kind, c.kind) == ('VL', 'CH1'):
-            continue  # Crossed seams require complementary module evidence.
+            continue  # Crossed seams use the dedicated single-residue linker rule.
         fr4 = _FAB_FR4.get((v.kind, v.profile))
         prefix = _FAB_PREFIX.get(c.profile)
         if (not fr4 or not prefix or not c.profile.endswith('_' + c.kind)
@@ -1478,18 +1478,23 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             fab_junctions = observed_fab_junctions(chain.sequence, hits, bounds) if not split else {}
             complete_starts = complete_ch2_starts(chain.sequence, hits, raw_hits) if not split else {}
             crossed_seam = None
+            junction_index = None
             upper = None
             if crossed_modules and crossed_modules[0] == chain.name:
                 _, index, upper, swapped_cl = crossed_modules
-                terminal_fd = index == len(hits) - 1
-                if swapped_cl is None and (found := crossed_fab_junction(
-                    chain.sequence, hits[index - 1], hits[index], terminal_fd=terminal_fd,
-                )):
-                    cut, note = found
-                    bounds[index - 1] = bounds[index - 1][0], cut
-                    bounds[index] = cut + 1, bounds[index][1]
-                    fab_junctions[index] = note
-                    crossed_seam = index
+                if swapped_cl is None:
+                    junction_index = index
+            elif tuple(hit.kind for hit in hits) == ('VL', 'CH1'):
+                junction_index = 1
+            if junction_index is not None and (found := crossed_fab_junction(
+                chain.sequence, hits[junction_index - 1], hits[junction_index],
+                terminal_fd=junction_index == len(hits) - 1,
+            )):
+                crossed_seam = junction_index
+                cut, note = found
+                bounds[crossed_seam - 1] = bounds[crossed_seam - 1][0], cut
+                bounds[crossed_seam] = cut + 1, bounds[crossed_seam][1]
+                fab_junctions[crossed_seam] = note
             fragments = []
             length = len(chain.sequence)
             for index, (hit, (start, end)) in enumerate(zip([*hits, None], [*bounds, (length, length)])):
