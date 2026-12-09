@@ -15,10 +15,29 @@ function pdfText(path) {
   return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
 }
 
-function verifyCompactPdf(text) {
+function verifyCompactPdf(text, scheme = 'IMGT') {
   const [sequenceSections, guide] = text.split(/\bSequence guide\b/, 2);
-  assert.doesNotMatch(sequenceSections, /\b(?:Kabat|IMGT|EU) numbering \(|\b(?:IMGT|Kabat) regions:|\b(?:Supplied ASEQ|Reference template|Framework template|Unknown sequence):|\b(?:Domain|Junction) (?:substitution|insertion) /);
-  assert.match(guide, /CDR \(amber\): complementarity-determining region/);
+  assert.doesNotMatch(sequenceSections, /\b(?:Kabat|IMGT|EU) numbering \(|\b(?:IMGT|Kabat) regions:|\b(?:Supplied ASEQ|Reference template|Framework template|Unknown sequence):/);
+  assert.doesNotMatch(text, /Engineering review/);
+  assert.ok(guide.includes(`CDR (amber background, ${scheme}): complementarity-determining region.`));
+  assert.match(guide, /Bold colored text marks mutated residues:/);
+}
+
+function matchesRgb(pdfColor, channels) {
+  const pdfChannels = pdfColor.split(' ').map(channel => Math.round(Number(channel) * 255));
+  return channels.length === 3 && channels.every((channel, i) => channel === pdfChannels[i]);
+}
+
+function chainSections(contents) {
+  const [full, details] = contents.join('\n').split('(Full-length sequence) Tj')[1].split('(Domain details) Tj');
+  return [full, details];
+}
+
+function verifyCdr(section, cdrChannels, inkChannels, residue) {
+  const highlights = [...section.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n([\d.]+) [\d.]+ [\d.]+ -12\. re\nf\nBT\n\/F\d+ 10 Tf\n[^\n]+\n([\d.]+ [\d.]+ [\d.]+) rg\n([\d.]+) [\d.]+ Td\n\(([A-Z]+)\) Tj/gm)];
+  assert.ok(highlights.some(([, background, boxX, color, textX, text]) =>
+    boxX === textX && matchesRgb(background, cdrChannels) && matchesRgb(color, inkChannels) && (!residue || text === residue)),
+  `CDR background and text color match${residue ? ` for ${residue}` : ''}`);
 }
 
 function pdfStructure(pdf) {
@@ -102,6 +121,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const warningPdf = pdfText(pdfPath).replace(/\s+/g, ' ');
   assert.ok(warningPdf.includes(mismatchText), 'PDF retains the domain warning');
   verifyCompactPdf(warningPdf);
+  const lightCdrChannels = await evaluate(`getComputedStyle(document.querySelector('.app')).getPropertyValue('--warning-soft').trim().slice(1).match(/../g).map(value => parseInt(value, 16))`);
+  for (const section of chainSections(pdfStructure(await readFile(pdfPath)).contents)) {
+    verifyCdr(section, lightCdrChannels, [30, 41, 51]);
+    assert.doesNotMatch(section, /^0\.541 0\.282 0\. rg$/m, 'CDR no longer uses amber text');
+  }
   await unlink(pdfPath);
   await verifyReadOnly();
   assert.equal(await evaluate(`${button('IMGT')}.getAttribute('aria-pressed')`), 'true');
@@ -213,35 +237,35 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
   const editedPath = join(directory, 'multiab-chains.pdf');
   const edited = pdfText(editedPath).replace(/\s+/g, ' ');
-  assert.match(edited, /Residue colors FR Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
-  const { contents } = pdfStructure(await readFile(editedPath));
+  assert.match(edited, /Bold colored text marks mutated residues: FR Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
+  const { contents, outline: editedOutline } = pdfStructure(await readFile(editedPath));
+  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
   const browserSwatches = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help li')].map(li => ({
     label: li.textContent, channels: getComputedStyle(li.querySelector('i')).backgroundColor.match(/\\d+/g).map(Number),
   }))`);
-  const matchesRgb = (pdfColor, channels) => {
-    const pdfChannels = pdfColor.split(' ').map(channel => Number(channel) * 255);
-    return channels.length === 3 && channels.every((channel, i) => Math.abs(channel - pdfChannels[i]) <= 1.3);
-  };
-  assert.equal(swatchFills.length, 6);
+  assert.equal(swatchFills.length, 7);
+  assert.ok(matchesRgb(swatchFills[0], lightCdrChannels), 'CDR guide swatch matches the light warning token');
   browserSwatches.forEach(({ label, channels }, i) => {
-    assert.ok(matchesRgb(swatchFills[i], channels), `PDF color for ${label} matches browser legend`);
+    assert.ok(matchesRgb(swatchFills[i + 1], channels), `PDF color for ${label} matches browser legend`);
   });
-  const coloredResidues = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[^\n]+ Td\n\(([A-Z])\) Tj\nET$/gm)]);
-  for (const [label, residue] of [['Disulfide', 'P'], ['FcRn', 'Y'], ['FcRn', 'T'], ['FcRn', 'E'], ['Effector function', 'A'], ['KiH / Heterodimerization', 'W']]) {
-    const { channels } = browserSwatches[categories.indexOf(label)];
-    assert.ok(coloredResidues.some(([, color, text]) => text === residue && matchesRgb(color, channels)), `PDF residue ${residue} uses the ${label} legend color`);
+  for (const section of chainSections(contents)) {
+    const coloredResidues = [...section.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[^\n]+ Td\n\(([A-Z])\) Tj\nET$/gm)];
+    for (const [label, residue] of [['Disulfide', 'P'], ['FcRn', 'Y'], ['FcRn', 'T'], ['FcRn', 'E'], ['Effector function', 'A'], ['KiH / Heterodimerization', 'W']]) {
+      const { channels } = browserSwatches[categories.indexOf(label)];
+      assert.ok(coloredResidues.some(([, color, text]) => text === residue && matchesRgb(color, channels)), `PDF residue ${residue} uses the ${label} legend color`);
+    }
   }
   verifyCompactPdf(edited);
-  assert.match(edited, /\[IGG4-HINGE\].*EU P228/);
-  assert.match(edited, /\[FCRN-DESIGN\].*YTE/);
-  assert.doesNotMatch(edited, /\b[STMNK]\d+(?:[A-Z]|del) \(EU;/);
-  assert.match(edited, /CH3\(3\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Deletion: K447del Sequence guide/);
+  assert.doesNotMatch(edited, /\[IGG4-HINGE\]|\[FCRN-DESIGN\]/);
+  assert.match(edited, /H\(1\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Mutations: S228P \(EU\) CH2\(2\)/);
+  assert.match(edited, /CH2\(2\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Mutations: YTE \(M252Y\/S254T\/T256E, EU\); N297A \(EU\) CH3\(3\)/);
+  assert.match(edited, /CH3\(3\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Mutations: K447del \(EU\); KIH knob \(T366W, EU\) Sequence guide/);
   assert.equal([...edited.matchAll(/\bK447del\b/g)].length, 1);
   await unlink(join(directory, 'multiab-chains.fasta'));
   await unlink(join(directory, 'multiab-chains.pdf'));
-  await input('[aria-label="AbML source"]', 'VHH(1)|VHH(2)|VHH(3)|VHH(4)|VHH(5)\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;\nASEQ(3)=ACDE;\nASEQ(4)=ACDF;');
+  await input('[aria-label="AbML source"]', 'VHH(1)|VHH(2)|X(3)|VHH(4)|VHH(5)\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;\nASEQ(3)=ACDE;\nASEQ(4)=ACDF;');
   await wait(`document.querySelectorAll('.cs-chain').length === 5`);
   await click('Unique');
   await wait(`document.querySelectorAll('.cs-unique-chain').length === 4`);
@@ -268,7 +292,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(uniqueFasta, /^>unique_1 copies=2 chains=1,3\nACDE\n>unique_2 copies=1 chains=2\nFGHI\n>unique_3 copies=1 chains=4\nACDF\n>unique_4 copies=1 chains=5 TEMPLATE\n/);
   const uniquePdf = pdfText(join(directory, 'multiab-chains.pdf'));
   assert.match(uniquePdf, /Unique 1\s+4 aa \/ Chains 1, 3 \/ 2 copies/);
+  assert.match(uniquePdf.replace(/\s+/g, ' '), /Unique 1: These chains have different domain boundaries or types\..*? Full-length sequence/);
   assert.doesNotMatch(uniquePdf, /Chain 3\s+4 aa/);
+  verifyCompactPdf(uniquePdf);
   await click('Sequences');
   await click('Sequences');
   assert.equal(await evaluate(`${button('Unique')}.getAttribute('aria-pressed')`), 'true');
@@ -424,9 +450,21 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `numbered ${ext} download`);
   const numberingPdf = pdfText(join(directory, 'multiab-chains.pdf'));
   verifyCompactPdf(numberingPdf);
-  const [sequenceSections, reviewSection] = numberingPdf.replace(/\s+/g, ' ').split(' Engineering review ');
-  assert.doesNotMatch(sequenceSections, /ANARCI fixture|44A G, domain residue 2, chain residue 4/);
-  assert.match(reviewSection, /\[DSFV-SITES\].+Both specified cysteines are present\..*[Cc]onnectivity is unconfirmed\./);
+  assert.doesNotMatch(numberingPdf, /ANARCI fixture|44A G, domain residue 2, chain residue 4|\[DSFV-SITES\]/);
+  assert.match(numberingPdf, /Mutations: VH H44C \(Kabat\)/);
+  assert.match(numberingPdf, /Mutations: VL L100C \(Kabat\)/);
+  const numberingStructure = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
+  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  for (const section of chainSections(numberingStructure.contents)) {
+    verifyCdr(section, lightCdrChannels, browserSwatches[0].channels, 'C');
+  }
+  await click('Kabat');
+  await unlink(pdfPath);
+  await click('Download PDF');
+  const kabatPdf = await until(() => readFile(pdfPath), 'PDF with Kabat CDR regions');
+  verifyCompactPdf(pdfText(pdfPath), 'Kabat');
+  for (const section of chainSections(pdfStructure(kabatPdf).contents)) assert.doesNotMatch(section, /-12\. re\nf/);
+  await click('IMGT');
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
   await click('Export SVG');
   const projectPath = join(directory, 'multiab.svg');

@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent } from 'react';
-import { ABML_DOMAIN_TYPES, assembleChains, crossMabDetails, DEFAULT_LINKER_SEQUENCE, describeDomainMutations, describePreset, exportChainsFasta,
-  exportUniqueChainsFasta, fabTruncationWarnings, formatEngineeringReview, getDomainLightType, groupChainSequences, haveMatchingChainDomainStructure,
+import { ABML_DOMAIN_TYPES, ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, crossMabDetails, DEFAULT_LINKER_SEQUENCE, describeDomainMutations,
+  describePreset, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences,
+  hasAbmlPreset, haveMatchingChainDomainStructure,
   inferredDomainSubclass, MUTATION_CATEGORIES, normalizeDomainAseq, reviewAntibodyEngineering, variableRegionsForScheme } from '@multiab/core';
 import type { AbmlDomainType, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DomainAddress, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
-import type { SequenceTextRun } from './chain-sequence-pdf';
+import type { PdfDomainMutation, SequenceTextRun } from './chain-sequence-pdf';
 import { downloadBlob } from './export';
 import { DOMAIN_NAMES, HintButton } from './ui';
 import './chain-sequence-panel.css';
@@ -72,7 +73,7 @@ function changeSignature(change: Change, segment: Segment): string | null {
 const schemes = ['IMGT', 'Kabat'] as const;
 type Regions = ReturnType<typeof variableRegionsForScheme>;
 
-function projectResidues(chain: Chain, scheme: VariableNumberingScheme) {
+export function projectResidues(chain: Chain, scheme: VariableNumberingScheme) {
   let chainOffset: number | null = 0;
   return chain.segments.map(segment => {
     const { id, split } = segment.domain;
@@ -114,20 +115,89 @@ const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: 
   });
 });
 
-function pdfRuns(segment: Segment, projection: Projection): SequenceTextRun[] {
+export function pdfRuns(segment: Segment, projection: Projection): SequenceTextRun[] {
   const sequence = segment.sequence ?? '';
-  if (segment.origin === 'unknown') return [{ text: sequence }];
+  if (segment.origin === 'unknown') return [sequence.length > 250 ? { text: '', placeholderLength: sequence.length } : { text: sequence }];
+  const colors = new Map<number, Change['category']>();
+  for (const [start, changes] of projection.changes) {
+    const change = changes.find(change => change.to);
+    if (!change) continue;
+    for (let i = 0; i < change.to.length; i++) colors.set(start + i, change.category);
+  }
   const runs: SequenceTextRun[] = [];
   for (let start = 0; start < sequence.length;) {
-    const category = projection.changes.get(start)?.find(change => change.to)?.category;
+    const category = colors.get(start);
     const cdr = projection.regions[start]?.startsWith('CDR') ?? false;
     let end = start + 1;
     while (end < sequence.length && (projection.regions[end]?.startsWith('CDR') ?? false) === cdr &&
-      projection.changes.get(end)?.find(change => change.to)?.category === category) end++;
-    runs.push(category ? { text: sequence.slice(start, end), category } : { text: sequence.slice(start, end), color: cdr ? '#8a4800' : '#243744' });
+      colors.get(end) === category) end++;
+    runs.push({ text: sequence.slice(start, end), ...(category && { category }), ...(cdr && { cdr }) });
     start = end;
   }
   return runs;
+}
+
+export function pdfDomainMutations(molecule: AbmlMolecule, chain: Chain, segment: Segment,
+  euByDomain?: ReadonlyMap<number, BackendEuNumbering>): PdfDomainMutation[] {
+  const presets = new Map(describeDomainMutations(molecule, chain.chainIndex, segment.domainIndex, euByDomain).map(preset => [preset.id, preset]));
+  const changedPresets = new Map<string, Change['category']>();
+  for (const change of segment.changes) {
+    if (change.presetId === null) continue;
+    changedPresets.set(change.presetId, change.category);
+    const combined = presets.has('LALAPG') && (change.presetId === 'LALA' || change.presetId === 'P329G');
+    if (!combined && !presets.has(change.presetId)) presets.set(change.presetId, { id: change.presetId, ...describePreset(change.presetId) });
+  }
+  // Legacy charge labels carry no residue edits and can also be attached to supplied ASEQ.
+  for (const preset of ABML_PRESETS) {
+    if ((preset.id === 'charge-positive' || preset.id === 'charge-negative') && hasAbmlPreset(segment.domain, preset)
+      && !presets.has(preset.id) && ![...presets.keys()].some(id => areExclusiveAbmlPresets(id, preset.id))) {
+      presets.set(preset.id, { id: preset.id, ...describePreset(preset.id) });
+    }
+  }
+  const entries = new Map<string, PdfDomainMutation>();
+  const scheme = segment.eu?.coordinateSystem ?? 'EU';
+  const coveredSites = new Set<string>();
+  function add(label: string, category?: Change['category']): void {
+    if (!entries.has(label)) entries.set(label, { label, ...(category && { category }) });
+  }
+  for (const { id, name, sites } of presets.values()) {
+    const siteList = sites.replace(/ \((EU|Kabat)\)$/, '');
+    const siteScheme = sites === siteList ? '' : sites.slice(siteList.length + 2, -1);
+    if (siteScheme) for (const site of siteList.split(' / ')) coveredSites.add(`${site} (${siteScheme})`);
+    const label = !sites || name === sites ? name : name === siteList ? sites
+      : `${name} (${siteList.replaceAll(' / ', '/')}${siteScheme ? `, ${siteScheme}` : ''})`;
+    add(label, changedPresets.get(id) ?? fcPresetCategory(id));
+  }
+  const unassigned = segment.changes.filter(change => !change.junction && !presets.has(change.presetId ?? ''));
+  for (const change of unassigned.filter(change => change.to)) {
+    const site = segment.eu?.residues.find(site => site.domainPosition === change.index + 1);
+    const label = site ? `${change.from}${site.position}${change.to} (${scheme})` : `${change.from}->${change.to} (domain pos ${change.index + 1})`;
+    if (!coveredSites.has(label)) add(label, change.category);
+  }
+  for (const change of unassigned.filter(change => !change.to)) {
+    // The deleted residue is absent from the coordinate row for the next surviving residue.
+    const signature = changeSignature(change, segment);
+    const label = signature ? `${signature} (${scheme})` : `${change.from}del (domain pos ${change.index + 1})`;
+    if (!coveredSites.has(label)) add(label, change.category);
+  }
+  for (const site of segment.eu?.evidence?.deletions ?? []) {
+    const label = `${site.name} (${scheme})`;
+    if (!site.canonical_gap && !coveredSites.has(label)) add(label, 'other');
+  }
+  for (const { from, to, category } of segment.changes.filter(change => change.junction)) {
+    add(!from ? `Junction insertion +${to}` : !to ? `Junction deletion -${from}` : `Junction substitution ${from}->${to}`, category);
+  }
+  return [...entries.values()];
+}
+
+export function pdfGroupMutations(molecule: AbmlMolecule, members: readonly Chain[], domainIndex: number,
+  euByDomain?: ReadonlyMap<number, BackendEuNumbering>): PdfDomainMutation[] {
+  const lists = members.map(chain => pdfDomainMutations(molecule, chain, chain.segments[domainIndex]!, euByDomain));
+  const [first = []] = lists;
+  const signature = (items: PdfDomainMutation[]) => items.map(({ label, category }) => JSON.stringify([label, category])).sort().join('\n');
+  const firstSignature = signature(first);
+  if (lists.every(items => signature(items) === firstSignature)) return first;
+  return lists.flatMap((items, index) => items.map((item, itemIndex) => itemIndex ? item : { ...item, chain: members[index]!.chainIndex + 1 }));
 }
 
 type Hover = { anchor: HTMLElement; chain: number; domain: number; index: number };
@@ -313,10 +383,9 @@ type PanelAction = { molecule: AbmlMolecule; view: ChainView; chain: number } & 
 export function ChainSequencePanel({ molecule, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
   onEditSequence, onAddDomain, onDeleteDomains, onHoverChains }: ChainSequencePanelProps) {
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
-  const domainDetails = useMemo(() => {
-    const euByDomain = bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
-    return chains.map(chain => chain.segments.map(segment => domainHintDetails(molecule, chain.chainIndex, segment, euByDomain)));
-  }, [chains, molecule, bindings]);
+  const euByDomain = useMemo(() => bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])), [bindings]);
+  const domainDetails = useMemo(() => chains.map(chain => chain.segments.map(segment => domainHintDetails(molecule, chain.chainIndex,
+    segment, euByDomain))), [chains, molecule, euByDomain]);
   const engineeringReview = useMemo(() => reviewAntibodyEngineering(molecule, annotations, chains), [molecule, annotations, chains]);
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => {
@@ -463,13 +532,13 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
           chain: group.representative, members: group.chains, aligned: group.aligned,
           name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`,
         })) : chains.map(chain => ({ chain, members: [chain], aligned: true, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate) }));
-        const memberWarnings: string[] = [];
         const pdfChains = selections.map(({ chain, members, aligned, name, source }) => {
           if (chain.sequence === null) throw new Error(`The sequence for ${name} is unresolved.`);
+          const chainNotes = members.flatMap(member => fabTruncationWarnings(molecule, member.chainIndex));
           if (!aligned) {
-            memberWarnings.push(`${name}: ${structureWarning}`);
+            chainNotes.push(`${name}: ${structureWarning}`);
             for (const member of members.filter(item => item !== chain)) for (const segment of member.segments) {
-              memberWarnings.push(...warnings(member, segment).map(note => `Chain ${member.chainIndex + 1} / ${domainName(segment)}: ${note}`));
+              chainNotes.push(...warnings(member, segment).map(note => `Chain ${member.chainIndex + 1} / ${domainName(segment)}: ${note}`));
             }
           }
           let offset = 0;
@@ -479,28 +548,24 @@ export function ChainSequencePanel({ molecule, annotations, bindings, view, onVi
             const start = offset + 1;
             offset += length;
             const projection = projections[chain.chainIndex]![segment.domainIndex]!;
-            const deletions = segment.changes.filter(change => !change.to).map(change =>
-              `Deletion: ${changeSignature(change, segment) ?? change.presetId ?? `${change.from} at domain residue ${change.index + 1}`}`);
-            const folded = segment.origin === 'unknown' && length > 250;
-            fullRuns.push(folded ? { text: '', placeholderLength: length } : { text: segment.sequence ?? '' });
+            const runs = pdfRuns(segment, projection);
+            fullRuns.push(...runs);
             const chainWarnings = (aligned ? members : [chain]).flatMap(member => warnings(member, member.segments[segment.domainIndex]!)
               .map(note => members.length === 1 ? note : `Chain ${member.chainIndex + 1}: ${note}`));
             return {
               name: domainName(segment), range: length ? `Residues ${start}-${offset} / ${length} aa` : '0 aa',
-              notes: [...new Set(chainWarnings), ...deletions],
-              runs: folded ? [{ text: '', placeholderLength: length }] : pdfRuns(segment, projection),
+              notes: [...new Set(chainWarnings)], runs,
+              mutations: pdfGroupMutations(molecule, aligned ? members : [chain], segment.domainIndex, euByDomain),
             };
           });
-          return { name, source, sequenceLength: chain.sequence.length, fullRuns, domains };
+          return { name, source, sequenceLength: chain.sequence.length, notes: [...new Set(chainNotes)], fullRuns, domains };
         });
-        const notes = [aseqKey, `${cdrKey} X: unknown residue, not a predicted amino acid.`,
-          'Bold colored residues show substitutions and insertions.'];
+        const notes = [aseqKey, 'X: unknown residue, not a predicted amino acid.'];
         if (unique) notes.push('Each group shows its first physical chain and warnings from all members.');
         const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
         const pdf = await chainSequencePdf({
           formatSvg: getFormatSvg(), formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
-          chains: pdfChains, legend: notes,
-          review: [...new Set(memberWarnings), ...truncationWarnings, ...engineeringReview.map(formatEngineeringReview)],
+          chains: pdfChains, legend: notes, cdrScheme: scheme,
         });
         downloadBlob(pdf, 'multiab-chains.pdf');
       }

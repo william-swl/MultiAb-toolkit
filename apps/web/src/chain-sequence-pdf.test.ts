@@ -1,0 +1,157 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { applyFcPreset, assembleChains, parseAbml } from '@multiab/core';
+import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
+import { pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-panel';
+import { chainSequencePdf } from './chain-sequence-pdf';
+
+// Chromium acceptance covers the Format diagram; these tests exercise jsPDF's text and vector operators directly.
+vi.mock('svg2pdf.js', async () => {
+  const { jsPDF } = await import('jspdf');
+  jsPDF.API.svg = async function (this: InstanceType<typeof jsPDF>) { return this; };
+  return {};
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const abml = (text: string) => parseAbml(text).molecule;
+const change = (from: string, to: string, index: number, details: Partial<ChainSequenceSegment['changes'][number]> = {}) =>
+  ({ from, to, index, eu: null, presetId: null, category: 'other' as const, origin: 'observed' as const, ...details });
+
+test('partitions full and domain runs by CDR and mutation independently, preserving unknown placeholders', () => {
+  const [chain] = assembleChains(abml('VH(1)-X(2)[LENGTH:251]-X(3)[LENGTH:2]\nASEQ(1)=ACDEF;'));
+  const [vh, long, short] = chain!.segments;
+  const segment = { ...vh!, changes: [change('S', 'C', 1, { category: 'fr' }), change('W', 'EF', 3, { junction: true }), change('G', '', 2)] };
+  const input = { ...chain!, segments: [segment, long!, short!] };
+  const projections = projectResidues(input, 'IMGT');
+  const domains = input.segments.map((part, index) => pdfRuns(part, index ? projections[index]!
+    : { ...projections[0]!, regions: ['FR1', 'CDR1', 'CDR2', 'FR2', 'FR2'] }));
+  expect(domains[0]).toEqual([
+    { text: 'A' }, { text: 'C', cdr: true, category: 'fr' }, { text: 'D', cdr: true }, { text: 'EF', category: 'other' },
+  ]);
+  expect(domains.flat()).toEqual([...domains[0]!, { text: '', placeholderLength: 251 }, { text: 'XX' }]);
+});
+
+test('formats single-site and multi-site presets and keeps an observed terminal deletion once', () => {
+  let molecule = abml('H(1)[NOTE:@MultiAb:subclass=IgG4]-CH2(2)[NOTE:@MultiAb:subclass=IgG4]-CH3(3)[NOTE:@MultiAb:subclass=IgG4]');
+  for (const [domain, preset] of [[0, 'S228P'], [1, 'YTE'], [1, 'N297A'], [2, 'KIH-knob'], [2, 'K447del']] as const) {
+    molecule = applyFcPreset(molecule, 0, domain, preset, true);
+  }
+  const [chain] = assembleChains(molecule);
+  const [hinge, ch2, ch3] = chain!.segments;
+  const evidence: BackendEuNumbering = {
+    scheme: 'EU', reference: 'P01861', reference_sha256: '', aseq_sha256: '', unnumbered: 0, residues: [], substitutions: [],
+    deletions: [{ eu: 447, reference: 'K', name: 'K447del' }],
+  };
+  expect(chain!.segments.map(segment => pdfDomainMutations(molecule, chain!, segment))).toEqual([
+    [{ label: 'S228P (EU)', category: 'disulfide' }],
+    [{ label: 'YTE (M252Y/S254T/T256E, EU)', category: 'fcrn' }, { label: 'N297A (EU)', category: 'effector' }],
+    [{ label: 'K447del (EU)', category: 'other' }, { label: 'KIH knob (T366W, EU)', category: 'kih' }],
+  ]);
+  expect(hinge!.changes).toHaveLength(1);
+  expect(ch2!.changes).toHaveLength(4);
+  expect(pdfDomainMutations(molecule, chain!, { ...ch3!, eu: { ...ch3!.eu!, evidence } })
+    .filter(({ label }) => label.includes('K447del'))).toEqual([{ label: 'K447del (EU)', category: 'other' }]);
+});
+
+test('uses numbered substitutions, merges recorded deletions, and lists junction edits after other changes', () => {
+  const molecule = abml('CH3(1)\nASEQ(1)=RSAC;');
+  const [chain] = assembleChains(molecule);
+  const [domain] = chain!.segments;
+  const changes = [change('H', 'R', 0), change('T', 'A', 2), change('G', '', 1, { eu: 236 }),
+    change('', 'S', 1, { junction: true }), change('AS', '', 2, { junction: true }), change('A', 'S', 1, { junction: true })];
+  const evidence: BackendEuNumbering = {
+    scheme: 'EU', reference: 'P01857', reference_sha256: '', aseq_sha256: '', unnumbered: 0, residues: [], substitutions: [],
+    deletions: [{ eu: 236, reference: 'G', name: 'G236del' }, { eu: 237, reference: 'G', name: 'G237del', canonical_gap: true },
+      { eu: 238, reference: 'P', name: 'P238del' }],
+  };
+  const eu = { scheme: 'EU' as const, reference: { accession: 'P01857', sourceUrl: '' }, unnumbered: 3, evidence,
+    residues: [{ position: '435', eu: 435, domainPosition: 1, chainPosition: 1, reference: 'H', observed: 'R' }] };
+  expect(pdfDomainMutations(molecule, chain!, { ...domain!, changes, eu }).map(({ label }) => label)).toEqual([
+    'H435R (EU)', 'T->A (domain pos 3)', 'G236del (EU)', 'P238del (EU)',
+    'Junction insertion +S', 'Junction deletion -AS', 'Junction substitution A->S',
+  ]);
+  expect(pdfDomainMutations(molecule, chain!, { ...domain!, changes: [change('S', 'N', 0)], eu: {
+    scheme: 'EU', coordinateSystem: 'Kabat', reference: { accession: 'P0DOY2', sourceUrl: '' }, unnumbered: 3,
+    residues: [{ ...eu.residues[0]!, position: '154', reference: 'S', observed: 'N' }],
+  } })).toEqual([{ label: 'S154N (Kabat)', category: 'other' }]);
+});
+
+test('avoids repeating component presets when backend evidence confirms the combined preset', () => {
+  const molecule = abml('CH2(1)\nASEQ(1)=AAG;');
+  const [chain] = assembleChains(molecule);
+  const [domain] = chain!.segments;
+  const evidence: BackendEuNumbering = {
+    scheme: 'EU', reference: 'P01857', reference_sha256: '', aseq_sha256: '', unnumbered: 0, residues: [], substitutions: [],
+    deletions: [], presets: ['LALA', 'P329G', 'LALAPG'],
+  };
+  const changes = [change('L', 'A', 0, { eu: 234, presetId: 'LALA', category: 'effector' }),
+    change('L', 'A', 1, { eu: 235, presetId: 'LALA', category: 'effector' }),
+    change('P', 'G', 2, { eu: 329, presetId: 'P329G', category: 'effector' })];
+  const eu = { scheme: 'EU' as const, reference: { accession: 'P01857', sourceUrl: '' }, unnumbered: 0,
+    residues: changes.map(({ index, eu, from, to }) => ({ eu: eu!, position: `${eu}`, domainPosition: index + 1,
+      chainPosition: index + 1, reference: from, observed: to })) };
+  expect(pdfDomainMutations(molecule, chain!, { ...domain!, changes, eu }, new Map([[1, evidence]])))
+    .toEqual([{ label: 'LALAPG (L234A/L235A/P329G, EU)', category: 'effector' }]);
+});
+
+test('includes an observed dsFv preset and distinguishes annotation-only differences within aligned groups', () => {
+  const vh = abml('VH(1)\nASEQ(1)=C;');
+  const [chain] = assembleChains(vh);
+  expect(pdfDomainMutations(vh, chain!, { ...chain!.segments[0]!, changes: [change('', 'C', 0, { presetId: 'DSFV-H44C', category: 'fr' })] }))
+    .toEqual([{ label: 'VH H44C (Kabat)', category: 'fr' }]);
+  const tagged = (id: number) => `CH3(${id})[NOTE:charge-positive; @MultiAb:preset]`;
+  const compare = (second: string) => {
+    const molecule = abml(`${tagged(1)}|${second}\nASEQ(1)=AC;\nASEQ(2)=AC;`);
+    return pdfGroupMutations(molecule, assembleChains(molecule), 0);
+  };
+  expect(compare('CH3(2)')).toEqual([{ label: 'Positive charge', category: 'kih', chain: 1 }]);
+  expect(compare(tagged(2))).toEqual([{ label: 'Positive charge', category: 'kih' }]);
+});
+
+async function pdfStreams(pdf: Blob) {
+  const bytes = new Uint8Array(await pdf.arrayBuffer());
+  const raw = Array.from(bytes, byte => String.fromCharCode(byte)).join('');
+  const streams = await Promise.all([...raw.matchAll(/\/Length (\d+)\s*\/Filter \/FlateDecode\s*>>\s*stream\r?\n/g)]
+    .map(async match => {
+      const start = match.index + match[0].length;
+      const stream = new Blob([bytes.slice(start, start + Number(match[1]))]).stream().pipeThrough(new DecompressionStream('deflate'));
+      return new Response(stream).text();
+    }));
+  return { raw, streams };
+}
+
+test('writes CDR fills before selectable text in both sequence sections and paginates colored mutation labels', async () => {
+  vi.stubGlobal('DOMParser', class {
+    parseFromString() {
+      return { documentElement: { localName: 'svg', getAttribute: () => '100', setAttribute: () => {}, querySelectorAll: () => [] } };
+    }
+  });
+  const runs = [{ text: 'AC', cdr: true }, { text: 'D', cdr: true, category: 'fr' as const }, { text: 'E' }];
+  const mutations = [{ label: 'VH H44C (Kabat)', category: 'fr' as const }, { label: 'Unclassified edit' },
+    ...Array.from({ length: 170 }, (_, index) => ({ label: `Junction insertion +${String(index).padStart(3, '0')}ABCDEFGHIJKLMNOPQRSTVWY`, category: 'other' as const }))];
+  const blob = await chainSequencePdf({ formatSvg: '<svg/>', formatCaption: '1 physical chain', cdrScheme: 'Kabat', legend: [], chains: [{
+    name: 'Chain 1', source: 'Supplied sequence', sequenceLength: 4, notes: ['Chain warning'], fullRuns: runs,
+    domains: [{ name: 'VH(1)', range: '4 aa', notes: ['Domain warning'], runs, mutations },
+      { name: 'X(2)', range: '1 aa', notes: [], runs: [{ text: 'Z' }], mutations: [] }],
+  }] });
+  const { raw, streams } = await pdfStreams(blob);
+  const content = streams.join('\n');
+  const [, sections] = content.split('(Full-length sequence) Tj');
+  const [full, details] = sections!.split('(Domain details) Tj');
+  // 6 pt per cell, 12 pt high, with normal Courier F5 and bold Courier F6 over their respective fills.
+  for (const section of [full!, details!]) {
+    expect(section).toMatch(/0\.996 0\.949 0\.839 rg\n38\. [\d.]+ 12\. -12\. re\nf\nBT\n\/F5 10 Tf\n[^\n]+\n0\.118 0\.161 0\.2 rg\n38\. [\d.]+ Td\n\(AC\) Tj/);
+    expect(section).toMatch(/0\.996 0\.949 0\.839 rg\n50\. [\d.]+ 6\. -12\. re\nf\nBT\n\/F6 10 Tf\n[^\n]+\n0\.055 0\.486 0\.482 rg\n50\. [\d.]+ Td\n\(D\) Tj/);
+  }
+  expect(content).toMatch(/\(Chain warning\) Tj[\s\S]+\(Full-length sequence\) Tj/);
+  expect(details).toMatch(/\(E\) Tj[\s\S]+\(Mutations:\) Tj[\s\S]+0\.055 0\.486 0\.482 rg\n[^\n]+\n\(VH H44C \\\(Kabat\\\);\) Tj/);
+  expect(details).toMatch(/0\.118 0\.161 0\.2 rg\n[^\n]+\n\(Unclassified edit;\) Tj/);
+  expect(streams.filter(page => page.includes('Junction insertion'))).toHaveLength(2);
+  expect(details).toMatch(/\(Junction insertion \+169[A-Z]+\) Tj[\s\S]+\(Domain warning\) Tj/);
+  expect(content.match(/\(Mutations:\) Tj/g)).toHaveLength(1);
+  expect(content).toContain('CDR \\(amber background, Kabat\\)');
+  expect(content).toContain('Bold colored text marks mutated residues:');
+  expect(content).not.toContain('Engineering review');
+  const titles = [...raw.matchAll(/\/Title <FEFF([\da-f]+)>/gi)].map(([, hex]) =>
+    hex!.match(/.{4}/g)!.map(unit => String.fromCharCode(parseInt(unit, 16))).join(''));
+  expect(titles).toEqual(['Format', 'Full-length sequence', 'VH(1)', 'X(2)', 'Domain details', 'Chain 1', 'Sequence guide']);
+});

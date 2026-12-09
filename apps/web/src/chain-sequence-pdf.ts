@@ -1,18 +1,24 @@
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
 import { MUTATION_CATEGORIES } from '@multiab/core';
+import type { MutationCategory } from '@multiab/core';
 import { addPdfOutline } from './pdf-outline';
 import type { PdfBookmark } from './pdf-outline';
 import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
 /** Runs remain selectable text, including residues drawn in different colors. */
-type MutationCategoryId = (typeof MUTATION_CATEGORIES)[number]['id'];
 const mutationColors = new Map(MUTATION_CATEGORIES.map(({ id, light }) => [id, light]));
+const cdrBackground = '#fef2d6'; // Light theme --warning-soft, including when the editor is dark.
 export interface SequenceTextRun {
   readonly text: string;
-  readonly color?: string;
-  readonly category?: MutationCategoryId;
+  readonly category?: MutationCategory;
+  readonly cdr?: boolean;
   readonly placeholderLength?: number;
+}
+export interface PdfDomainMutation {
+  readonly label: string;
+  readonly category?: MutationCategory;
+  readonly chain?: number;
 }
 export interface PdfSequenceDomain {
   readonly name: string;
@@ -20,11 +26,13 @@ export interface PdfSequenceDomain {
   readonly source?: string;
   readonly notes: readonly string[];
   readonly runs: readonly SequenceTextRun[];
+  readonly mutations: readonly PdfDomainMutation[];
 }
 export interface PdfSequenceChain {
   readonly name: string;
   readonly source: string;
   readonly sequenceLength: number;
+  readonly notes: readonly string[];
   readonly fullRuns: readonly SequenceTextRun[];
   readonly domains: readonly PdfSequenceDomain[];
 }
@@ -33,15 +41,18 @@ interface SequenceReport {
   readonly formatCaption: string;
   readonly chains: readonly PdfSequenceChain[];
   readonly legend: readonly string[];
-  readonly review: readonly string[];
+  readonly cdrScheme: 'IMGT' | 'Kabat';
 }
 
 export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
-  const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
+  // Three decimals preserve 8-bit RGB channels in both text and vector fills.
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: 'MultiAb chain sequences' });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
-  await preparePdfFont(doc, [report.formatCaption, ...report.legend, ...report.review, ...report.chains.flatMap(chain => [
-    chain.name, chain.source, ...chain.domains.flatMap(domain => [domain.name, domain.range, domain.source ?? '', ...domain.notes]),
+  await preparePdfFont(doc, [report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
+    chain.name, chain.source, ...chain.notes, ...chain.domains.flatMap(domain => [
+      domain.name, domain.range, domain.source ?? '', ...domain.notes, ...domain.mutations.map(({ label }) => label),
+    ]),
   ])].join('\n'));
 
   const margin = 38, pageHeight = doc.internal.pageSize.getHeight();
@@ -99,15 +110,45 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
       for (let i = 0; i < run.text.length;) {
         if (column === 0) space(lineHeight);
         const count = Math.min(columns - column, run.text.length - i);
-        const color = run.category ? mutationColors.get(run.category) : run.color;
+        const x = margin + cellWidth * column;
+        if (run.cdr) doc.setFillColor(cdrBackground).rect(x, y - 1, cellWidth * count, 12, 'F');
+        const color = run.category && mutationColors.get(run.category);
         doc.setFont('courier', run.category ? 'bold' : 'normal').setFontSize(size).setTextColor(color ?? ink)
-          .text(run.text.slice(i, i + count), margin + cellWidth * column, y, { baseline: 'top' });
+          .text(run.text.slice(i, i + count), x, y, { baseline: 'top' });
         i += count;
         column += count;
         if (column === columns) { column = 0; y += lineHeight; }
       }
     }
     if (column) y += lineHeight;
+  }
+  function mutations(items: readonly PdfDomainMutation[]): void {
+    if (!items.length) return;
+    const size = 9, lineHeight = 13;
+    let x = margin;
+    function write(text: string, color: string, bold = false): void {
+      const unicode = usesPdfUnicode(text);
+      const family = unicode ? PDF_UNICODE_FONT : 'helvetica';
+      const weight = bold && !unicode ? 'bold' : 'normal';
+      doc.setFont(family, weight).setFontSize(size);
+      if (x > margin && x + doc.getTextWidth(text.trimEnd()) > right) {
+        y += lineHeight;
+        x = margin;
+      }
+      const lines: string[] = doc.splitTextToSize(text.trimEnd(), width);
+      for (const [index, line] of lines.entries()) {
+        if (index) { y += lineHeight; x = margin; }
+        space(lineHeight);
+        doc.setFont(family, weight).setFontSize(size).setTextColor(color).text(line, x, y, { baseline: 'top' });
+        x += doc.getTextWidth(index === lines.length - 1 && text.endsWith(' ') ? `${line} ` : line);
+      }
+    }
+    write('Mutations: ', muted, true);
+    for (const [index, { label, category, chain }] of items.entries()) {
+      const text = chain === undefined ? label : `Chain ${chain}: ${label}`;
+      write(index < items.length - 1 ? `${text}; ` : text, (category && mutationColors.get(category)) ?? ink);
+    }
+    y += lineHeight;
   }
 
   page();
@@ -138,6 +179,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const chapter = bookmark(chain.name);
     paragraph(chain.name, 18, true);
     paragraph(`${chain.sequenceLength} aa / ${chain.source}`, 10, false, muted);
+    for (const note of chain.notes) paragraph(note);
     y += 8;
     space(32);
     bookmark('Full-length sequence', chapter);
@@ -164,6 +206,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
       paragraph(`${domain.name} / ${domain.range}`, 10, true);
       if (domain.source) paragraph(domain.source, 9, false, muted);
       residues(domain.runs);
+      mutations(domain.mutations);
       for (const note of domain.notes) paragraph(note);
       y += 10;
     }
@@ -176,9 +219,14 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   bookmark(context);
   paragraph(context, 15, true);
   for (const note of report.legend) paragraph(note);
+  space(13);
+  doc.setFillColor(cdrBackground).rect(margin, y + 1, 7, 7, 'F');
+  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink)
+    .text(`CDR (amber background, ${report.cdrScheme}): complementarity-determining region.`, margin + 11, y, { baseline: 'top' });
+  y += 13;
   y += 6;
   space(30);
-  paragraph('Residue colors', 9, true);
+  paragraph('Bold colored text marks mutated residues:', 9, true);
   let x = margin;
   for (const { label, light } of MUTATION_CATEGORIES) {
     doc.setFont('helvetica', 'normal').setFontSize(9);
@@ -188,16 +236,6 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
     doc.text(label, x + 11, y, { baseline: 'top' });
     x += slot;
-  }
-  y += 15;
-  if (report.review.length) {
-    context = '';
-    space(54);
-    y += 12;
-    context = 'Engineering review';
-    bookmark(context);
-    paragraph(context, 15, true);
-    for (const note of report.review) paragraph(note);
   }
   addPdfOutline(doc, bookmarks);
   return doc.output('blob');

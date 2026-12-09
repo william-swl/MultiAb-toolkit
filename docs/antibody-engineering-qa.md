@@ -52,7 +52,9 @@
 
 ## 如何使用工程提示
 
-在 **Editor → Sequences → Engineering review** 展开提示。序列 PDF 和 Batch 报告沿用同一规则。物理链位置按 N→C 计算。供给序列的恒定区坐标来自已绑定的后端映射；参考模板使用独立的静态编号。Cλ 对照表覆盖 IGLC1/2/3，使用 Kabat，常规 Fab 键的轻链端点为 Cys214。完整成熟 Cλ 通常保留其后的 S215，若 S215 被截去或接上融合片段，则仅用已验证的 Kabat Cys214 映射判定位点。启用默认 EU 参考包时，满足多位点证据的 IgG1 片段可自动选用 REM（Y14737），表示序列与该参考相符。IgG1 REM 的原生 K214R、D356E 和 L358M 属于参考背景。IgG2 铰链坐标跳过 EU G236，评审与测试区分参考缺口和记录的 ΔG236 工程删除。可变区编号由后端 ANARCI 生成。Protein L 的家族声明独立于编号。
+在 **Editor → Sequences → Engineering review** 展开提示，也可查看 Batch 报告中的工程提示。物理链位置按 N→C 计算。供给序列的恒定区坐标来自已绑定的后端映射；参考模板使用独立的静态编号。Cλ 对照表覆盖 IGLC1/2/3，使用 Kabat，常规 Fab 键的轻链端点为 Cys214。完整成熟 Cλ 通常保留其后的 S215，若 S215 被截去或接上融合片段，则仅用已验证的 Kabat Cys214 映射判定位点。启用默认 EU 参考包时，满足多位点证据的 IgG1 片段可自动选用 REM（Y14737），表示序列与该参考相符。IgG1 REM 的原生 K214R、D356E 和 L358M 属于参考背景。IgG2 铰链坐标跳过 EU G236，评审与测试区分参考缺口和记录的 ΔG236 工程删除。可变区编号由后端 ANARCI 生成。Protein L 的家族声明独立于编号。
+
+逐链序列 PDF 将链级和域级警告放在对应位置，并在有编辑记录的域后列出 **Mutations**。预设合并显示名称、涉及位点和编号体系，例如 `YTE (M252Y/S254T/T256E, EU)`。观测替换优先使用当前位置的 EU 或 Kabat 坐标，无编号时显示域内位置。内部删除来自后端删除记录，排除参考固有缺口并合并重复的预设删除。交界插入、删除、替换直接显示残基变化。全长及逐域序列使用浅琥珀背景标出当前编号体系的 CDR，并使用分类色粗体标出突变，重叠时保留两种样式。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs)
 
 导入时，具备相应 CH1 和 CH3 证据的 IgG1 可区分 REM 与 `G1m17,nG1m1`。例如在有其余参考证据时，CH1 K214 加 CH3 E356K/M358 保持 `G1m17,nG1m1`，只报告 E356K。缺少 CH1 EU 214 证据时，CH3 使用两个同种异型共有的参考背景，并在 `pending` 说明歧义。核心层校验供给序列时，按这两种已绑定的 CH3 参考版本核对 EU 356；撤销现有预设时会恢复该版本的参考残基，撤销编辑器记录的修改则恢复编辑前的实际残基。IgG3 Fab 在局部证据支持时可输出 CH1 Cys131–CL Cys214。IgG2 Fab 与 IgG2、IgG3 及混合亚型的 Fc 铰链键会按证据提示复核。IgG2 的提示注明可能存在不同二硫键异构体。杂合 Fc 两侧若保留同一已支持铰链参考的 EU Cys226 与 Cys229，仍可给出预测键，不等于实测成键。
 
@@ -78,7 +80,7 @@ CrossMab Fab（Fc 长链为 `VL–CL–H–CH2–CH3`，短链为 `VH–CH1`）�
 | dsFv 位点 | 可在 **Modification → FR** 应用并管理预设；如只需审查，在对应 VH 加 `[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]`。需要唯一且双向引用的 VH/VL 对及两处精确 Kabat 标签。`44A` 或 IMGT `44` 不能替代 Kabat `44`。报告由后端定位的实际残基，标明原始残基是否有声明。同链 VH–L–VL 的 ds-scFv 也以物理链位置显示候选位点与声明的链内键。预设添加的是提议键，实测连接需独立验证。[编号来源](https://patents.justia.com/patent/6558672) |
 | 末端、接头和候选位点 | 区分 K447 在链末端、位于融合链内部、在供给序列中缺失或已记录删除。非末端 CH3 的 K447del 可单独追踪。已验证的 CH3 尾部与融合域或接头直接相邻时，也可记录 G446del/K447del；标准 G4S 重复接头保留首个 G。供给序列的 N 端 Q/E 会提示焦谷氨酸候选。若首个可变域前有未知前导区，则按可能的信号肽给出条件性提示。VH–VL 或 VL–VH 按实际长度分级，包含 0 aa 直连。候选基序可跨供给序列与参考模板边界。经典 `N-X-S/T` 基序排除 X 位的 Pro。第四位为 Pro 时保留候选并提示可能性降低。符合规则的 Fc EU N297 单列为 `FC-N297-GLYCAN`。CDR 和接头新增中风险脱酰胺、异构化基序提示，符合参考的恒定区基序会从这两类提示中过滤。`EXTRA-CYS` 也覆盖未编号的供给残基和连接未解析的链间位点。IgG2 铰链 Cys219 和转移至 CrossMab CH1 的 Cys220 也纳入连接复核。VHH 中 IMGT 27–65 与 105–117 区间成组出现非经典 Cys 时，单列为域内键候选。提示仍按所在区域标注，并单列 CDR M/W、Fc M252/M428 氧化位点。序列与拓扑仍匹配的非预测 S–S 端点不报游离 Cys。位置示例每种规则每条链列 20 处，多余的报告数量。软件保留输入序列。[短 linker 研究](https://doi.org/10.1073/pnas.90.14.6444) · [Asn/Asp 风险](https://doi.org/10.1371/journal.pone.0100736) |
 
-T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经证实的家族、`NPT`、掩码、跨链伪基序、`NGTP` 和内置末端候选。M5 验收还核对 Cλ 的 Kabat 标签、IgG1/IgG4 两方向模板边界只保留一个 G341、IgG4 模板提示及 IHH-AAA/VHH 的 Protein A 提示。M1/M3 的 Cλ Cys214、REM Fab/铰链键、非末端 K447del、IgG2 ΔG236 和 ds-scFv 分别在服务端定位、核心装配或往返用例中核对。序列导出核对提示和 FASTA，Batch PDF 另核对 Fab 键线的真实矢量坐标。[核心回归](../packages/core/src/engineering-review.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
+T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经证实的家族、`NPT`、掩码、跨链伪基序、`NGTP` 和内置末端候选。M5 验收还核对 Cλ 的 Kabat 标签、IgG1/IgG4 两方向模板边界只保留一个 G341、IgG4 模板提示及 IHH-AAA/VHH 的 Protein A 提示。M1/M3 的 Cλ Cys214、REM Fab/铰链键、非末端 K447del、IgG2 ΔG236 和 ds-scFv 分别在服务端定位、核心装配或往返用例中核对。逐链导出核对 FASTA、域后突变与两套配色。Batch PDF 核对工程提示和 Fab 键线的矢量坐标。[核心回归](../packages/core/src/engineering-review.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
 
 ## VHH 真实样本验收
 

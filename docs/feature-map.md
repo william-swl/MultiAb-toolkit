@@ -48,9 +48,10 @@
 - 入口：**Editor → Sequences → All chains / Unique**。两种视图都按 N→C 展开结构域；未拆分的域可用 **Edit** 保存 ASEQ，也可新增或确认删除域。All chains 只修改当前物理链，Unique 同步修改同组且域边界一致的链。悬停 Unique 卡片会在画布和 Chains 列表同时高亮组内物理链。重链可选 IgG1、IgG1 REM（IGHG1*03）或 IgG4，VL 和 CL 可分别设置 κ/λ。
 - 保存 ASEQ 时分配缺少的域 ID，对可编号域请求后端编号并重算 Unique。编号服务不可用时仍保留序列；成功回填编号不会增加 Undo 步。新 Linker 默认 `(G₄S)₃`（15 aa），可按重复次数调整或改用自定义序列。
 - 验证命令：`test`、`fc-workflow`。逐链组装测试核对参考序列、FR/CDR 边界与拆分域。浏览器测试校验 Unique 高亮、同步改写与单次编号请求、原子撤销、Linker 默认值和长度、同步删除，以及 All chains 单独编辑后的重新分组。
-- 导出：**Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。各链先列总长度及全长序列，再按 N→C 列出每个域的链内残基范围、来源及配色。PDF 大纲可跳转到 Format、各条链、全长序列、域明细和每个域，序列说明和工程提示各有章节。未知长度会在面板中列出链和域。已有 ASEQ 优先于参考模板。默认示例覆盖每条链上有参考的域。**Unique** 按完整序列去重，保留物理链编号和拷贝数，FASTA 与 PDF 随视图切换。完整的已提供序列可复制，模板组仍有标识。
-- 下载验收：配置 `CHROMIUM_BIN` 和本地 `MULTIAB_TEST_URL`，运行 `node scripts/verify-chain-downloads.mjs`。测试从浏览器下载 FASTA 和 PDF，核对全长序列、分页、Linker 的实线矢量曲线和书签坐标。macOS 使用 Swift PDFKit 读取 PDF 文本，Linux 使用 `pdftotext`。
-- 结构图通过特异性色相及 VH/VL 深浅识别可变域。只读序列面板、Help 和序列 PDF 与 Modification 共用六类残基配色。CrossMab 是结构操作，不计入残基配色。PDF 保留 K447del 的删除标注，界面在相邻残基的悬停详情中显示整项删除。
+- **Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图，大纲链接到各链、全长序列、域明细、各结构域和 **Sequence guide**。链与域的警告保留在对应位置。已有 ASEQ 优先于参考模板，默认示例涵盖每条链上有参考的域。面板指出长度未知的链和域。**Unique** 按全长序列去重并保留物理链编号和拷贝数，FASTA 和 PDF 随视图切换。完整的已提供序列可复制，模板组保留标识。
+- PDF 的全长及逐域序列均可选取和复制。浅琥珀底色标出按当前 IMGT 或 Kabat 体系投影的 CDR，分类色粗体标出突变残基，两种样式可叠加。**Sequence guide** 标注当前体系和六类突变色。每个有编辑记录的域在序列后显示 **Mutations**。同一域的 `K447del` 等删除只显示一次。Unique 组的域结构一致时，重复的突变清单合并，清单有差异时标注物理链编号。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts)
+- 下载验收可运行 `node scripts/verify-chain-downloads.mjs`，通过 `CHROMIUM_BIN` 指定 Chromium，通过 `MULTIAB_TEST_URL` 指定本地服务。测试从浏览器下载 FASTA 和 PDF，核对实际残基、突变清单、CDR 与突变渲染、正文和书签、分页及 Linker 矢量曲线。macOS 使用 Swift PDFKit 读取文本，Linux 使用 `pdftotext`。[下载验收脚本](../scripts/verify-chain-downloads.mjs)
+- 结构图通过特异性色相及 VH/VL 深浅识别可变域，序列面板、Help 和序列 PDF 与 Modification 共用六类突变配色。CrossMab 作为结构操作显示。界面在相邻残基的悬停详情中显示整项删除。
 
 ## Editor Fc 突变工作流
 
@@ -77,7 +78,7 @@
 
 ## 抗体工程提示
 
-- 入口：**Editor → Sequences → Engineering review**，以及序列 PDF、带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
+- 入口：**Editor → Sequences → Engineering review**，以及带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
 - 验证命令：`engineering-review`。浏览器运行 `scripts/verify-chain-downloads.mjs` 和 `scripts/verify-batch-browser.mjs`，检查面板、FASTA 和下载报告。
 - 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链及已声明的 VH 家族解读。Protein L 使用可变域声明。已有的 dsFv 审查注释仍只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
 
