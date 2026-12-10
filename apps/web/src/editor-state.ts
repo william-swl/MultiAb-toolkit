@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainSequences, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainSequences, readStructureAnnotations, serializeStructureAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, appendAbmlMolecule, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainSequences, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializeStructureAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -55,6 +55,33 @@ export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'ga
 export function libraryProject({ abml, sequences, annotations, domainAnnotations }: AbmlLibraryEntry): EditorProject {
   return { ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations,
     provenance: sequenceProvenance('library', abml, { sequences, annotations, domainAnnotations }) };
+}
+
+export function appendLibraryProject(current: EditorSnapshot, entry: AbmlLibraryEntry) {
+  const base = assess(current.text, current.sequences);
+  if (base.diagnostics.some(({ severity }) => severity === 'error')) return undefined;
+  const addition = assess(entry.abml, entry.sequences).molecule;
+  const { molecule, idMap, firstAdded } = appendAbmlMolecule(base.molecule, addition);
+  if (!firstAdded) return undefined;
+  if (!base.molecule.chains.length) return {
+    snapshot: { text: entry.abml, validText: entry.abml, pins: {}, specificityDisplay: current.specificityDisplay, ...libraryProject(entry) },
+    firstAdded, wasEmpty: true,
+  };
+  const remap = (id: number) => idMap.get(id)!;
+  const annotations = validatedStructureAnnotations(molecule, {
+    version: 1,
+    arms: [...current.annotations?.arms ?? [], ...entry.annotations?.arms.map(arm =>
+      ({ ...arm, ch1: remap(arm.ch1), cl: remap(arm.cl), hinge: remap(arm.hinge) })) ?? []],
+    disulfides: [...current.annotations?.disulfides ?? [], ...entry.annotations?.disulfides?.map(bond => ({
+      ...bond, left: { ...bond.left, domainId: remap(bond.left.domainId) },
+      right: { ...bond.right, domainId: remap(bond.right.domainId) },
+    })) ?? []],
+  });
+  const addedNumbering = remapDomainAnnotations(entry.domainAnnotations, idMap);
+  const text = serializeStructureAbml(molecule);
+  const snapshot = withNumbering({ ...current, text, validText: text, annotations, sequences: extractDomainSequences(molecule) },
+    molecule, [...current.domainAnnotations ?? [], ...addedNumbering], addedNumbering);
+  return { snapshot, firstAdded, wasEmpty: false };
 }
 
 export function keepsImportedSequence(previous: AbmlMolecule, next: AbmlMolecule): boolean {

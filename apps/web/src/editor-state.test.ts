@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
+import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import type { History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
@@ -22,6 +22,33 @@ const structure: StructureAnnotations = { version: 1, arms: [], disulfides: [{
 }] };
 
 afterEach(() => vi.unstubAllGlobals());
+
+test.each(['scfv', 'fab-igg1', 'fc-igg1', 'igg1-kih-crossmab-2-1'])('appends %s with current layout and verified evidence', id => {
+  const base = ABML_LIBRARY[0]!;
+  const entry = ABML_LIBRARY.find(candidate => candidate.id === id)!;
+  const current = { text: base.abml, validText: base.abml, ...libraryProject(base), pins: { c0d0: { x: 59, y: 3 } }, moleculeName: 'Bench' };
+  const { snapshot, firstAdded } = appendLibraryProject(current, entry)!;
+  expect(firstAdded).toEqual({ chain: 4, index: 0 });
+  expect(snapshot).toMatchObject({ moleculeName: current.moleculeName, pins: current.pins, provenance: current.provenance });
+  const { molecule, diagnostics } = assess(snapshot.text, snapshot.sequences);
+  expect(diagnostics).toEqual([]);
+  const source = assess(entry.abml, entry.sequences).molecule;
+  expect(molecule.chains.slice(4).map(chain => chain.domains.map(domain => domain.specificity)))
+    .toEqual(source.chains.map(chain => chain.domains.map(domain => domain.specificity)));
+  expect([...bindDomainAnnotationsSync(molecule, snapshot.domainAnnotations).values()].every(binding => binding.status === 'valid')).toBe(true);
+  expect(validatedStructureAnnotations(molecule, snapshot.annotations)).toBe(snapshot.annotations);
+  expect(snapshot.annotations?.arms.length).toBe(entry.annotations?.arms.length ?? 0);
+  expect(snapshot.annotations?.disulfides?.length).toBe(4 + (entry.annotations?.disulfides?.length ?? 0));
+});
+
+test('loads into empty Library canvases, rejects an invalid draft, and locks validated appended Fc references', () => {
+  const entry = ABML_LIBRARY.find(candidate => candidate.id === 'fc-igg1')!;
+  const empty = { text: '', validText: '', pins: {} };
+  expect(appendLibraryProject(empty, entry)).toMatchObject({ wasEmpty: true, snapshot: { text: entry.abml, provenance: { source: 'library' } } });
+  expect(appendLibraryProject({ ...empty, text: 'BROKEN' }, entry)).toBeUndefined();
+  expect(appendLibraryProject({ ...empty, text: 'VH.a(1)', validText: 'VH.a(1)', provenance: { source: 'abml-paste' } }, entry))
+    .toMatchObject({ snapshot: { provenance: { source: 'abml-paste', backendAnnotation: 'fc-domain' } } });
+});
 
 test('opens the annotated Library IgG1 at startup and preserves Library provenance through storage and SVG', () => {
   vi.stubGlobal('localStorage', { getItem: () => null });

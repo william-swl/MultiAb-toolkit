@@ -54,6 +54,13 @@
   .library-group-count {
     font-size: 10.5px; font-family: var(--mono); color: var(--faint);
   }
+  .library-group-hint { margin: -3px 0 8px; color: var(--muted); font-size: 11.5px; }
+  .library-card { position: relative; }
+  .library-add-mark {
+    position: absolute; inset: 7px 7px auto auto; display: grid; place-items: center;
+    width: 19px; height: 19px; border: 1px solid var(--accent-border); border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent-strong); font-weight: 700;
+  }
   .library-card-foot {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     padding: 7px 9px; border-top: 1px solid var(--line); background: var(--surface-elevated);
@@ -235,11 +242,15 @@ const I18N = {
     emptyMsg: q => `No format matches “${q}”. Try IgG1(REM), CrossMab, VHH-Fc, or Fab.`,
     groups: {
       core: 'Core Formats',
-      '1+1': '1+1 Bispecifics',
-      '1+2': '1+2 Multispecifics',
-      '2+2': '2+2 Tetravalents',
+      '1+1': '1+1 Formats',
+      '2+1': '2+1 Formats',
+      '1+1+1': '1+1+1 Formats',
+      '2+2': '2+2 Formats',
       blocks: 'Building Blocks',
     },
+    blocksHint: 'Click to add to diagram',
+    addAction: title => `Add ${title} to diagram`,
+    replaceAction: title => `Replace diagram with ${title}`,
     nonIggCardTitle: 'Legacy / Manual Non-IgG Subclass Reminder',
     nonIggCardHint: 'Shown only when pasted/opened AbML contains IgA / IgM / IgE tags',
     nonIggTitle: 'Unsupported non-IgG constant subclass detected (IgA, IgM)',
@@ -266,10 +277,14 @@ const I18N = {
     groups: {
       core: '常规构型',
       '1+1': '1+1 双抗',
-      '1+2': '1+2 多抗',
+      '2+1': '2+1 双抗',
+      '1+1+1': '1+1+1 三抗',
       '2+2': '2+2 四价',
       blocks: '常用元件',
     },
+    blocksHint: '点击添加到当前图',
+    addAction: title => `将 ${title} 添加到当前图`,
+    replaceAction: title => `用 ${title} 替换当前图`,
     nonIggCardTitle: '非 IgG 亚型声明提醒（手工/旧 AbML）',
     nonIggCardHint: '仅当粘贴或打开的 AbML 含 IgA / IgM / IgE 标签时显示',
     nonIggTitle: '检测到后端不支持的非 IgG 恒定区亚型（IgA、IgM）',
@@ -298,9 +313,9 @@ const CATALOG = [
   { group: '1+1', name: 'Fab–scFv–Fc KiH', subclass: 'IgG1', kind: 'kih' },
   { group: '1+1', name: 'BiTE (Tandem scFv)', subclass: null, kind: 'bite' },
   { group: '1+1', name: 'Tandem VHH (1+1)', subclass: null, kind: 'vhh' },
-  { group: '1+2', name: 'IgG1 KiH CrossMab (2+1)', subclass: 'IgG1', kind: 'crossmab' },
-  { group: '1+2', name: 'IgG1–scFv KiH (2+1)', subclass: 'IgG1', kind: 'kih' },
-  { group: '1+2', name: 'Tandem VHH (1+1+1)', subclass: null, kind: 'vhh' },
+  { group: '2+1', name: 'IgG1 KiH CrossMab (2+1)', subclass: 'IgG1', kind: 'crossmab' },
+  { group: '2+1', name: 'IgG1–scFv KiH (2+1)', subclass: 'IgG1', kind: 'kih' },
+  { group: '1+1+1', name: 'Tandem VHH (1+1+1)', subclass: null, kind: 'vhh' },
   { group: '2+2', name: 'IgG1–scFv (C-term)', subclass: 'IgG1', kind: 'igg' },
   { group: '2+2', name: 'IgG1–VHH (C-term)', subclass: 'IgG1', kind: 'igg' },
   { group: '2+2', name: 'DVD-Ig', subclass: 'IgG1', kind: 'igg' },
@@ -362,7 +377,7 @@ function render() {
   if (!filtered.length) {
     groupsEl.innerHTML = `<p class="hint">${t.emptyMsg(searchInput.value)}</p>`;
   } else {
-    const order = ['core', '1+1', '1+2', '2+2', 'blocks'];
+    const order = ['core', '1+1', '2+1', '1+1+1', '2+2', 'blocks'];
     groupsEl.innerHTML = order.map(group => {
       const items = filtered.filter(i => i.group === group);
       if (!items.length) return '';
@@ -371,13 +386,19 @@ function render() {
           <h3>${t.groups[group]}</h3>
           <span class="library-group-count">${items.length}</span>
         </div>
-        <div class="library-grid">${items.map(item => `<button type="button" class="library-card">
+        ${group === 'blocks' ? `<p class="library-group-hint">${t.blocksHint}</p>` : ''}
+        <div class="library-grid">${items.map(item => {
+          const title = [item.name, item.subclass].filter(Boolean).join(' · ');
+          const action = (group === 'blocks' ? t.addAction : t.replaceAction)(title);
+          return `<button type="button" class="library-card" aria-label="${action}" data-hint="${action}">
           ${thumbSvg(item.kind)}
+          ${group === 'blocks' ? '<span class="library-add-mark" aria-hidden="true">+</span>' : ''}
           <div class="library-card-foot">
             <span class="library-card-name">${item.name}</span>
             ${item.subclass ? `<span class="subclass-badge" data-subclass="${item.subclass}">${item.subclass}</span>` : ''}
           </div>
-        </button>`).join('')}</div>
+        </button>`;
+        }).join('')}</div>
       </section>`;
     }).join('');
   }

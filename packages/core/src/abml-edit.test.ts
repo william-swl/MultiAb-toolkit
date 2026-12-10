@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
+  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
   deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
   layoutAbml, normalizeDomainAseq, parseAbml, readDomainAnnotations, reclassifyHeavyVariableDomains, resolveClassificationReview, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
@@ -23,6 +23,18 @@ function first(text: string) {
 function render(domain: ReturnType<typeof first>) {
   return serializeAbml({ chains: [{ domains: [domain], span: domain.span }], sequences: [] });
 }
+
+test('appends all chain records, partners and owned bonds with fresh IDs and unchanged specificity', () => {
+  const base = parseAbml('VHH.a(1)|VH.b(2:7)').molecule;
+  const addition = parseAbml('VH.a(1:2){1}[NOTE:@MultiAb:referenceHingeBond=2]|VL.a(2:1){1}\nASEQ(1)=AC;DSEQ(2)=TGCTGC;ASEQ(2)=CC;').molecule;
+  const { molecule, idMap, firstAdded } = appendAbmlMolecule(base, addition);
+  expect(firstAdded).toEqual({ chain: 2, index: 0 });
+  expect([...idMap]).toEqual([[1, 8], [2, 9]]);
+  expect(serializeAbml(molecule)).toBe('VHH.a(1)|VH.b(2:7)|VH.a(8:9){1}[NOTE:@MultiAb:referenceHingeBond=9]|VL.a(9:8){1}\nASEQ(8)=AC;\nDSEQ(9)=TGCTGC;\nASEQ(9)=CC;');
+  const empty = appendAbmlMolecule({ chains: [], sequences: [] }, addition);
+  expect(empty.molecule).toBe(addition);
+  expect(empty.firstAdded).toEqual({ chain: 0, index: 0 });
+});
 
 // docs/antibody-engineering-qa.md#vhvhh-分类与复核
 test('reclassifies heavy copies while preserving ASEQ, specificity and ANARCI maps', () => {

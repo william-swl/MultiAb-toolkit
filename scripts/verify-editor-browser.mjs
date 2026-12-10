@@ -944,9 +944,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
   await until(() => evaluate("document.querySelectorAll('.library-card').length === 24"), '24 Library thumbnails');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-head h3')].map(node => node.textContent)"),
-    ['Core Formats', '1+1 Formats', '1+2 Formats', '2+2 Formats', 'Building Blocks']);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-count')].map(node => Number(node.textContent))"), [5, 7, 3, 3, 6]);
+    ['Core Formats', '1+1 Formats', '2+1 Formats', '1+1+1 Formats', '2+2 Formats', 'Building Blocks']);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-count')].map(node => Number(node.textContent))"), [5, 7, 2, 1, 3, 6]);
   assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 24);
+  assert.equal(await evaluate("document.querySelector('.library-group-hint').textContent"), 'Click to add to diagram');
+  assert.equal(await evaluate("document.querySelectorAll('.library-add-mark').length"), 6);
   assert.equal(await evaluate("document.querySelector('.chain-outline')"), null);
   const search = '[aria-label="Search library"]';
   await insert(search, '常用元件 fab');
@@ -960,6 +962,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(search, '');
   const crossCard = '[data-library-id="igg1-kih-crossmab-2-1"]';
   const thumb = await evaluate(`decodeURIComponent(document.querySelector('${crossCard} img').src)`);
+  assert.equal(new Set([...thumb.matchAll(/data-node="c(\d+)d/g)].map(match => match[1])).size, 5);
   assert.equal([...thumb.matchAll(/data-bond-count="(\d+)"/g)].reduce((sum, match) => sum + Number(match[1]), 0), 6);
   const beforeLibrary = await text();
   await click(crossCard);
@@ -967,8 +970,41 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(loadedCross.provenance, { source: 'library', backendAnnotation: 'whole-chain' });
   assert.equal(loadedCross.annotations.arms.length, 1);
   assert.equal(loadedCross.annotations.disulfides.length, 6);
+  assert.equal(loadedCross.text.split('|').length, 5);
   await click('.toast-action');
   assert.equal(await text(), beforeLibrary);
+
+  const blockCard = id => `[data-library-id="${id}"]`;
+  await click(blockCard('igg1'));
+  const beforeBlock = await snapshot();
+  const originalFcGeometry = () => evaluate(`[...document.querySelectorAll('.diagram [data-node]')]
+    .filter(node => /^c[0-3]d/.test(node.dataset.node)).map(node => {
+      const { x, y, width, height } = node.querySelector('[data-glyph]').getBBox();
+      return [x, y, width, height];
+    })`);
+  const baseGeometry = await originalFcGeometry();
+  for (const [id, number, title] of [['scfv', 5, 'scFv'], ['fab-igg1', 6, 'Fab']]) {
+    assert.match(await evaluate(`document.querySelector(${JSON.stringify(blockCard(id))}).getAttribute('aria-label')`), /^Add .* to diagram$/);
+    await click(blockCard(id));
+    const added = await snapshot();
+    assert.equal(added.text.split('|').length, number);
+    assert.equal(added.text.split('|').slice(0, 4).join('|'), beforeBlock.text);
+    assert.match(added.text.split('|')[4], /VH\.a/);
+    assert.ok(added.sequences.length > beforeBlock.sequences.length);
+    assert.deepEqual(await originalFcGeometry(), baseGeometry);
+    assert.match(await evaluate("document.querySelector('.toast').textContent"), new RegExp(`Added ${title}`));
+    await click('.toast-action');
+    assert.deepEqual(await snapshot(), beforeBlock);
+  }
+  await button('AbML');
+  await insert(source, 'BROKEN');
+  await button('Library');
+  await click(blockCard('scfv'));
+  assert.equal(await text(), 'BROKEN');
+  assert.match(await evaluate("document.querySelector('.toast').textContent"), /Fix AbML errors before adding a building block/);
+  await button('Undo');
+  assert.deepEqual(await snapshot(), beforeBlock);
+
   await click('[data-library-id="igg1-rem"]');
   await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded IgG1(REM)')"), 'Library load notice');
   await evaluate("[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'AbML').click()");

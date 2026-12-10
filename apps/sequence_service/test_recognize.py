@@ -898,6 +898,21 @@ class SequenceAnnotationTests(unittest.TestCase):
                          'VH.a(1)-CH1(2)|VL.b(3)-CL(4)|VH.c(5:7)-CL(6:8)|VL.c(7:5)-CH1(8:6)|VL.b(9)-CL(10)')
         self.assertIn('fab_pairing', {w['code'] for w in result['warnings']})
 
+    def test_tandem_crossed_fab_leaves_competing_conventional_arms_unpaired(self) -> None:
+        hits = [[Hit(kind, start, start + 4, 50, 1e-20, kind, 1)
+                 for start, kind in zip(range(0, 4 * len(kinds), 4), kinds, strict=True)]
+                for kinds in (('VH', 'CH1', 'VH', 'CL'), ('VH', 'CH1'), ('VL', 'CL'), ('VL', 'CL'), ('VL', 'CH1'))]
+        for other in ('ACDEFGHI', 'QCDEFGHI'):
+            with self.subTest(equivalent=other.startswith('A')):
+                chains = [Chain('m', name, sequence) for name, sequence in zip(
+                    ('tandem', 'heavy', 'light-1', 'light-2', 'crossed-light'),
+                    ('ACDEFGHIKLMNPQRS', other, 'TACDEFGH', 'TACDEFGH', 'IKLMNPQR'), strict=True)]
+                result, = annotate(chains, hits)
+                self.assertIn(('tandem', 'crossed-light'),
+                              {(p['heavy'], p['light']) for p in result['fab_pair_candidates']})
+                self.assertEqual(len(result['fab_pair_candidates']), 3 if other.startswith('A') else 1)
+                self.assertEqual('fab_pairing' in {w['code'] for w in result['warnings']}, not other.startswith('A'))
+
     def test_appended_scfv_retains_original_fab_domain_ids(self):
         chains = read_chains('>heavy\nACDEFGHIGGGGSGGGGSAFDEGGGGSGGGGSGGGGSFGHK\n>light\nACDEFGHI', 'fasta')
         scans = [

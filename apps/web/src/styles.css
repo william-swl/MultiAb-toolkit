@@ -644,6 +644,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   letter-spacing: .05em; text-transform: uppercase; color: var(--muted);
 }
 .library-group-count { font: 10.5px var(--mono); color: var(--muted); }
+.library-group-hint { margin: -3px 0 8px; color: var(--muted); font-size: 11.5px; }
+.library-add-mark {
+  position: absolute; inset: 7px 7px auto auto; display: grid; place-items: center;
+  width: 19px; height: 19px; border: 1px solid var(--accent-border); border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent-strong); font-weight: 700;
+}
 .gallery-service-error { display: grid; justify-items: start; gap: 8px; }
 .gallery-service-error .field { width: 100%; margin: 0; }
 .gallery-service-error .alert { margin: 0; }
@@ -652,6 +658,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .library-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .library-card {
+  position: relative;
   display: flex; flex-direction: column; align-items: stretch;
   height: auto; padding: 0; overflow: hidden; border-radius: 10px;
   background: var(--canvas); white-space: normal; font-weight: 550; text-align: left;

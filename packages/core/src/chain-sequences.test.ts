@@ -207,6 +207,12 @@ test.each(ABML_LIBRARY)('$id exports the original full chains and binds every ap
   const bindings = await bindDomainAnnotations(structure, entry.domainAnnotations);
   const assembled = assembleChains(structure, bindings);
   expect(assembled.map(chain => chain.sequence)).toEqual(entry.chains.map(chain => chain.sequence));
+  if (entry.id === 'igg1-kih-crossmab-2-1') {
+    expect(assembled).toHaveLength(5);
+    expect(assembled[1]?.sequence).toBe(assembled[3]?.sequence);
+    expect(assembled[2]?.segments.map(({ domain }) => domain.type).slice(0, 7))
+      .toEqual(['VH', 'CH1', 'H', 'L', 'VH', 'CL', 'H']);
+  }
   const fasta = exportChainsFasta(assembled);
   expect(fasta).not.toContain('TEMPLATE');
   expect(fasta.split(/^>[^\n]*\n/m).slice(1).map(record => record.replaceAll(/\s/g, ''))).toEqual(entry.chains.map(chain => chain.sequence));

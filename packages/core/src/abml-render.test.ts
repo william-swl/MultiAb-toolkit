@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
 
 const defaultIgG = 'VH.a(1:6)-CH1(2:7)[NOTE:@MultiAb:referenceFab]-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)[NOTE:@MultiAb:referenceFab]-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
 const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
@@ -165,7 +165,8 @@ const expectedLibrary = {
   core: { igg1: [2, 4, 0], 'igg1-rem': [2, 4, 0], igg4: [2, 4, 0], 'vhh-fc-igg1': [2, 2, 0], 'vhh-fc-igg4': [2, 2, 0] },
   '1+1': { 'igg1-kih-crossmab-ch1-cl': [2, 5, 1], 'igg1-kih-crossmab-fab': [2, 5, 1], 'igg1-kih-crossmab-vh-vl': [2, 5, 0],
     'common-light-igg1-kih': [2, 5, 0], 'fab-scfv-fc-igg1-kih': [2, 4, 0], bite: [2, 0, 0], 'tandem-vhh-1-1': [2, 0, 0] },
-  '1+2': { 'igg1-kih-crossmab-2-1': [3, 6, 1], 'igg1-scfv-kih-2-1': [3, 5, 0], 'tandem-vhh-1-1-1': [3, 0, 0] },
+  '2+1': { 'igg1-kih-crossmab-2-1': [3, 6, 1], 'igg1-scfv-kih-2-1': [3, 5, 0] },
+  '1+1+1': { 'tandem-vhh-1-1-1': [3, 0, 0] },
   '2+2': { 'igg1-scfv-2-2': [4, 4, 0], 'igg1-vhh-2-2': [4, 4, 0], 'dvd-ig-igg1': [4, 4, 0] },
   blocks: { 'fab-igg1': [1, 1, 0], 'fab-igg4': [1, 1, 0], 'fab2-igg1': [2, 4, 0], 'fc-igg1': [0, 2, 0], 'fc-igg4': [0, 2, 0], scfv: [1, 0, 0] },
 } as const;
@@ -176,6 +177,55 @@ test('ships 24 distinct formats in the approved catalog order', () => {
     Object.entries(expectedLibrary).flatMap(([group, ids]) => Object.keys(ids).map(id => [group, id])));
   expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(24);
 });
+
+const libraryMolecule = (id: string) => {
+  const entry = ABML_LIBRARY.find(entry => entry.id === id)!;
+  return withDomainSequences(parseAbml(entry.abml).molecule, entry.sequences);
+};
+
+test('places both F(ab′)₂ heavy chains between their respective light chains', () => {
+  const layout = layoutAbml(libraryMolecule('fab2-igg1'), false);
+  expect(layout.nodes.filter(node => node.index === 0).toSorted((a, b) => a.x - b.x).map(node => node.chain)).toEqual([1, 0, 2, 3]);
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test('aligns Fc-arm domain rows across the short VH–VL CrossMab elbow', () => {
+  const layout = layoutAbml(libraryMolecule('igg1-kih-crossmab-vh-vl'), false);
+  const variableRows = layout.nodes.filter(node => ['VH', 'VL'].includes(node.domain.type)).map(({ y }) => y);
+  expect(new Set(variableRows).size).toBe(1);
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test('aligns the Glofitamab tandem elbow with its crossed light chain without overlap', () => {
+  const source = 'VH.a(1:16)-CH1(2:17)-H(3:17){1}-L(4)-VL.b(5:18)-L(6)[LENGTH:2]-CH1(7:19)-H(8:19,13){1,2}-CH2(9)-CH3>(10:15){1}'
+    + '|VH.a(11:20)-CH1(12:21)-H(13:8,21){2,1}-CH2(14)-CH3@(15:10){1}'
+    + '|VL.a(16:1)-CL(17:2,3){0,1}|VH.b(18:5)-CL(19:7,8){0,1}|VL.a(20:11)-CL(21:12,13){0,1}';
+  const layout = layoutAbml(parseAbml(source).molecule, false);
+  const y = (id: number) => layout.nodes.find(node => node.domain.id === id)!.y;
+  expect(layout.scaffold).toBe('fc-dimer');
+  expect(y(5)).toBe(y(18));
+  expect(y(7)).toBe(y(19));
+  expect(y(5)).toBe(y(11));
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test('retains all three Fab sites of the five-chain constant-domain CrossMab', () => {
+  const molecule = libraryMolecule('igg1-kih-crossmab-2-1');
+  const entry = ABML_LIBRARY.find(entry => entry.id === 'igg1-kih-crossmab-2-1')!;
+  expect(molecule.chains).toHaveLength(5);
+  expect(summarizeAbml(molecule, entry.annotations)).toMatchObject({ specificityValency: { a: 2, b: 1 }, disulfideCount: 6 });
+});
+
+test.each([['igg1', 'scfv'], ['igg1', 'fab-igg1'], ['fc-igg1', 'fab2-igg1'], ['igg1', 'fc-igg1']] as const)(
+  'preserves the base Fc positions when appending %s + %s', (baseId, blockId) => {
+    const base = libraryMolecule(baseId);
+    const original = layoutAbml(base, false);
+    const layout = layoutAbml(appendAbmlMolecule(base, libraryMolecule(blockId)).molecule, false);
+    expect(layout.scaffold).toBe('fc-dimer');
+    expect(layout.nodes.filter(node => node.chain < base.chains.length)).toEqual(original.nodes);
+    expect(checkDiagramGeometry(layout)).toEqual([]);
+  },
+);
 
 test('binds a residue-level split-domain bond to the physical segment owning its cysteine', () => {
   const { molecule } = parseAbml("VH'1.a(1:2){1}[LENGTH:2]-X(3)[LENGTH:3]-VH'2.a(1)[LENGTH:2]|VL.a(2:1){1}\nASEQ(1)=ADGC;ASEQ(2)=CS;");

@@ -30,6 +30,7 @@
 - [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态随当前异常原因更新。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
 - [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按阶梯对称向两侧外展；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)
 - [x] 精简序列导入与 PDF 复核项，支持 Batch 逐行下载与 ZIP 同格式的 PDF。汇总报告使用当前异常原因，并在详情大图列出密集突变。[原型](prototype/batch-row-pdf-and-clean-review.html) · [导出验收](../docs/feature-map.md#批量预览及导出)
+- [x] Library 使用六组及五链 2+1 CrossMab 快照。常用元件一键追加，保留原 Fc 支架和配对证据。[界面与验收](../docs/feature-map.md#library-固定参考序列)
 - [x] Editor 与 Batch 精简工作台。顶栏语言按钮统一切换，i18next 资源校验中英文键及插值变量一致。AbML ANTI 注释支持按特异性批量编辑，画布、复制图像、项目 SVG 与链序列 PDF 共用显示模式。[原型](prototype/workbench-streamline-and-antigen.html) · [功能和验收](../docs/feature-map.md#特异性抗原标注和导出)
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
@@ -85,7 +86,7 @@
 - **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
 - **模板和价态。** 手工或旧 AbML 的 IgA、IgM、IgE 域标签仍阻止 IgG 参考投影，Editor 提供双语提醒和一次可撤销清除。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
-- **Library 离线构型。** 内置 24 个参考序列构型，分为常规、1+1、1+2、2+2 和元件五组。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为具备两对 Fab 且两链具备 EU Cys226/Cys229 的 IgG1 F(ab′)₂ 标注两条 H–H 键。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
+- **Library 离线构型。** 内置 24 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为具备两对 Fab 且两链具备 EU Cys226/Cys229 的 IgG1 F(ab′)₂ 标注两条 H–H 键。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 
 - **固定模型验收。** CI 在质量门禁前准备默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、SVG 恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 

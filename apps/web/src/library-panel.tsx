@@ -9,7 +9,8 @@ const thumbnails = new Map<string, string>();
 const groupLabels = {
   core: 'libraryCore',
   '1+1': 'libraryOneOne',
-  '1+2': 'libraryOneTwo',
+  '2+1': 'libraryTwoOne',
+  '1+1+1': 'libraryOneOneOne',
   '2+2': 'libraryTwoTwo',
   blocks: 'libraryBlocks',
 } as const satisfies Record<LibraryGroup, keyof typeof sequenceImportResources.en.translation>;
@@ -56,14 +57,20 @@ export function LibraryPanel({ theme, active, language, onPick }: {
     {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })}</p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
       <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{entries.length}</span></div>
-      <div className="library-grid">{entries.map(entry => <button type="button" key={entry.id} data-library-id={entry.id}
-        className="library-card" aria-label={[entry.title, entry.subclass].filter(Boolean).join(' · ')} onClick={() => onPick(entry)}>
-        {active && <img src={thumbnail(entry, theme)} alt="" loading="lazy"/>}
-        <span className="library-card-foot">
-          <span className="library-card-name">{entry.title}</span>
-          {entry.subclass && <span className="subclass-badge" data-subclass={entry.subclass}>{entry.subclass}</span>}
-        </span>
-      </button>)}</div>
+      {group === 'blocks' && <p className="library-group-hint">{t('libraryBlocksHint')}</p>}
+      <div className="library-grid">{entries.map(entry => {
+        const title = [entry.title, entry.subclass].filter(Boolean).join(' · ');
+        const action = t(group === 'blocks' ? 'libraryAddAction' : 'libraryReplaceAction', { title });
+        return <button type="button" key={entry.id} data-library-id={entry.id}
+          className="library-card" aria-label={action} data-hint={action} onClick={() => onPick(entry)}>
+          {active && <img src={thumbnail(entry, theme)} alt="" loading="lazy"/>}
+          {group === 'blocks' && <span className="library-add-mark" aria-hidden="true">+</span>}
+          <span className="library-card-foot">
+            <span className="library-card-name">{entry.title}</span>
+            {entry.subclass && <span className="subclass-badge" data-subclass={entry.subclass}>{entry.subclass}</span>}
+          </span>
+        </button>;
+      })}</div>
     </section>)}
   </div>;
 }

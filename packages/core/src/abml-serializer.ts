@@ -1,6 +1,7 @@
 import { ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { validateAbml, validateAbmlSyntax } from './abml-validation.js';
+import { remapBondNote } from './sequence-metadata.js';
 
 export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential'; includeSequences?: boolean } = {}): string {
   const sequential = options.numbering === 'sequential';
@@ -31,8 +32,7 @@ export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'pr
     const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
     // NOTE consumes everything up to ], so it must be the last entry of its group.
     const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => {
-      const ownership = sequential && key === 'NOTE' && /^(@MultiAb:(?:kihDisulfide=owned:|referenceHingeBond=))(\d+)$/i.exec(value.trim());
-      return `${key}:${ownership ? `${ownership[1]}${remap(Number(ownership[2]))}` : value}`;
+      return `${key}:${sequential && key === 'NOTE' ? remapBondNote(value, remap) : value}`;
     }).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));

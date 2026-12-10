@@ -883,7 +883,9 @@ def _variable_nterm_starts(sequence: str, hits: list[Hit | ReferenceSplitPart],
 
 FAB_SHAPES = {('VH', 'CH1'): ('VL', 'CL'), ('VH', 'CL'): ('VL', 'CH1')}
 FAB_COMPLEMENTS = FAB_SHAPES | {light: heavy for heavy, light in FAB_SHAPES.items()}
-FabModules = dict[tuple[str, tuple[str, str]], list[tuple[tuple[int, int], bool]]]
+FabModule = tuple[tuple[int, int], bool]
+FabCandidate = tuple[str, FabModule]
+FabModules = dict[tuple[str, tuple[str, str]], list[FabModule]]
 
 
 def intrachain_variable_pairs(domains: list[dict], fab_domains: frozenset[int] = frozenset()) -> list[tuple[int, int]]:
@@ -1053,38 +1055,35 @@ def _crossed_annotations(chains: list[dict], partners: dict[int, list[int]], upp
     return arms
 
 
-def _equivalent_fab_copies(chains: list[dict], arms: FabModules, records: dict[int, str]) -> list[dict]:
-    """Pair two copies of indistinguishable conventional Fab modules for display only."""
-    if (len(chains) != 4 or len({name for name, _ in arms}) != 4 or len(arms) != 4
-            or any(len(matches) != 1 or not matches[0][1] for matches in arms.values())):
+def _equivalent_fab_copies(chains: list[dict], heavy: list[FabCandidate], light: list[FabCandidate],
+                           records: dict[int, str]) -> list[dict]:
+    """Use display order for independent copies with the same local Fab evidence."""
+    candidates = heavy + light
+    if (len(heavy) != len(light) or len(heavy) < 2 or len({name for name, _ in candidates}) != len(candidates)
+            or not all(confident for _, (_, confident) in candidates)):
         return []
-    heavy, light = [], []
-    for chain in chains:
-        name, domains = chain['name'], chain['domains']
-        by_id = {domain['id']: index for index, domain in enumerate(domains)}
-        for shape, copies in ((('VH', 'CH1'), heavy), (('VL', 'CL'), light)):
-            if (name, shape) not in arms:
-                continue
-            (_, constant), _ = arms[name, shape][0]
-            signature = tuple((d['type'], records[d['id']]) for d in domains[:by_id[constant] + 1])
-            if shape[1] == 'CH1':
-                after = domains[by_id[constant] + 1:]
-                if after:
-                    if after[0]['type'] != 'H':
-                        continue
-                    signature += (('H', records[after[0]['id']]),)
-            copies.append((name, signature))
-    if len(heavy) != 2 or len(light) != 2 or any(copies[0][1] != copies[1][1] for copies in (heavy, light)):
+    by_name = {chain['name']: chain['domains'] for chain in chains}
+
+    def signature(candidate: FabCandidate) -> tuple:
+        name, ((variable, constant), _) = candidate
+        domains = by_name[name]
+        index, region = next((index, d) for index, d in enumerate(domains) if d['id'] == constant)
+        # DVD-Ig can have different outer arms even when the inner Fab sequences match.
+        kind = 'VH' if region['type'] == 'CH1' else 'VL'
+        outer = _dvd_outer_domain(domains, kind, variable)
+        after = domains[index + 1:index + 2]
+        profile = region.get('profile')
+        hinge = records[after[0]['id']][:5] if kind == 'VH' and profile != 'P01861_CH1' and after and after[0]['type'] == 'H' else None
+        return records[variable], records[constant], records.get(outer), profile, hinge
+
+    if any(len({signature(candidate) for candidate in copies}) != 1 for copies in (heavy, light)):
         return []
-    # Either assignment gives the same Fab chemistry. Use display order only to name physical copies.
     return [{'heavy': long[0], 'light': short[0], 'confidence': 'tentative', 'evidence': 'equivalent_fab_copies'}
-            for long, short in zip(heavy, light)]
+            for long, short in zip(heavy, light, strict=True)]
 
 
 def infer_fab_pairs(chains: list[dict], arms: FabModules, common_light_pairs: list[dict], records: dict[int, str],
                     pending: list[str], warnings: list[dict], swapped: tuple[str, str] | None = None) -> list[dict]:
-    if equivalent := _equivalent_fab_copies(chains, arms, records):
-        return equivalent
     fc_chains = {chain['name'] for chain in chains if any(d['type'] == 'CH3' for d in chain['domains'])}
     shared_heavy = {name for pair in common_light_pairs for name in pair['heavy']}
     unassigned_hinge = {chain['name'] for chain in chains if chain['name'] in shared_heavy
@@ -1096,30 +1095,29 @@ def infer_fab_pairs(chains: list[dict], arms: FabModules, common_light_pairs: li
         'confidence': 'tentative',
         'evidence': 'crossed_fab_swap_modules',
     }] if swapped else []
-    for heavy_shape, light_shape in FAB_SHAPES.items():
-        heavy = [(name, arm) for (name, shape), matches in arms.items() if shape == heavy_shape for arm in matches]
-        light = [(name, arm) for (name, shape), matches in arms.items() if shape == light_shape for arm in matches]
-        if heavy_shape == ('VH', 'CH1'):
-            heavy = [(name, arm) for name, arm in heavy if name not in unassigned_hinge
-                     and (not swapped or name != swapped[1])]
-            if swapped:
-                light = [(name, arm) for name, arm in light if name != swapped[0]]
-        if (heavy_shape == ('VH', 'CH1') and not common_light_pairs and heavy and light
-                and (len(heavy) > 1 or len(light) > 1)):
-            message = 'Conventional Fab pairing and disulfides require review: competing VH–CH1 and VL–CL modules.'
-            pending.append(message)
-            warnings.append({'code': 'fab_pairing', 'message': message})
-        if len(heavy) == len(light) == 1 and heavy[0][0] != light[0][0] and heavy[0][1][1] and light[0][1][1]:
-            vh_chain, vl_chain = heavy[0][0], light[0][0]
-            crossed = heavy_shape[1] == 'CL'
-            heavy_name, light_name = (vl_chain, vh_chain) if crossed and vl_chain in fc_chains and vh_chain not in fc_chains else (vh_chain, vl_chain)
-            pairs.append({
-                'heavy': heavy_name,
-                'light': light_name,
-                'confidence': 'tentative',
-                'evidence': 'crossed_fab_modules' if crossed else 'conventional_fab_modules',
-            })
-    return pairs
+    def modules(shape: tuple[str, str]) -> list[FabCandidate]:
+        return [(name, arm) for (name, pair_shape), matches in arms.items() if pair_shape == shape for arm in matches]
+
+    def unique_pair(heavy: list[FabCandidate], light: list[FabCandidate], *, crossed: bool) -> list[dict]:
+        if len(heavy) != 1 or len(light) != 1:
+            return []
+        (vh_chain, (_, vh_confident)), (vl_chain, (_, vl_confident)) = heavy[0], light[0]
+        if vh_chain == vl_chain or not (vh_confident and vl_confident):
+            return []
+        heavy_name, light_name = (vl_chain, vh_chain) if crossed and vl_chain in fc_chains and vh_chain not in fc_chains else (vh_chain, vl_chain)
+        return [{'heavy': heavy_name, 'light': light_name, 'confidence': 'tentative',
+                 'evidence': 'crossed_fab_modules' if crossed else 'conventional_fab_modules'}]
+
+    crossed = unique_pair(modules(('VH', 'CL')), modules(('VL', 'CH1')), crossed=True)
+    # A domain-level crossover consumes different modules, even on the same tandem chain.
+    heavy = [(name, arm) for name, arm in modules(('VH', 'CH1'))
+             if name not in unassigned_hinge and (not swapped or name != swapped[1])]
+    light = [(name, arm) for name, arm in modules(('VL', 'CL')) if not swapped or name != swapped[0]]
+    equivalent = _equivalent_fab_copies(chains, heavy, light, records)
+    if not equivalent and not common_light_pairs and heavy and light and (len(heavy) > 1 or len(light) > 1):
+        _warn(pending, warnings, 'fab_pairing',
+              'Conventional Fab pairing and disulfides require review: competing VH–CH1 and VL–CL modules.')
+    return pairs + (equivalent or unique_pair(heavy, light, crossed=False)) + crossed
 
 
 def _fc_pair_signature(eu: dict) -> str | None:

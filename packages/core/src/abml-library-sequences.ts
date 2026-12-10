@@ -1,7 +1,7 @@
 import { HEAVY_REFERENCES, LIGHT_REFERENCES, referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
-export type LibraryGroup = 'core' | '1+1' | '1+2' | '2+2' | 'blocks';
+export type LibraryGroup = 'core' | '1+1' | '2+1' | '1+1+1' | '2+2' | 'blocks';
 
 // Faricimab variable domains only, WO2025128706A1 SEQ IDs 2, 1, 4 and 3, respectively.
 // The Fc and constant domains below use the shared public reference modules.
@@ -46,7 +46,6 @@ const sfA = vhA + sfLinker + vlA;
 const sfB = vhB + sfLinker + vlB;
 const crossHc = vhB + cl + hingeCore + hole;
 const crossLc = vlB + 'SS' + igg1.ch1 + upper;  // Published lambda elbow and transferred upper hinge.
-const scFabA = fdA + upper + 'GGGGS'.repeat(7) + lcA;
 const fusion = 'GGGGS'.repeat(2);
 
 function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSubclass | null,
@@ -69,9 +68,9 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('fab-scfv-fc-igg1-kih', '1+1', 'Fab–scFv–Fc KiH', 'IgG1', 'Fab and scFv on opposite Fc halves', knobHc, lcA, sfB + igg1.hinge + hole),
   entry('bite', '1+1', 'BiTE (Tandem scFv)', null, 'Two scFv modules on one chain', sfA + 'GGGGS' + sfB),
   entry('tandem-vhh-1-1', '1+1', 'Tandem VHH (1+1)', null, 'Two VHH modules on one chain', vhhA + fusion + vhhC),
-  entry('igg1-kih-crossmab-2-1', '1+2', 'IgG1 KiH CrossMab (2+1)', 'IgG1', 'Conventional Fab, crossed Fab and an added single-chain Fab', knobHc, lcA, scFabA + fusion + crossHc, crossLc),
-  entry('igg1-scfv-kih-2-1', '1+2', 'IgG1–scFv KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', knobHc + fusion + sfB, lcA, fdA + igg1.hinge + hole, lcA),
-  entry('tandem-vhh-1-1-1', '1+2', 'Tandem VHH (1+1+1)', null, 'Three VHH modules on one chain', vhhA + fusion + vhhB + fusion + vhhC),
+  entry('igg1-kih-crossmab-2-1', '2+1', 'IgG1 KiH CrossMab (2+1)', 'IgG1', 'Two conventional Fabs and one crossed Fab on a KiH Fc', knobHc, lcA, fdA + upper + fusion + crossHc, lcA, crossLc),
+  entry('igg1-scfv-kih-2-1', '2+1', 'IgG1–scFv KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', knobHc + fusion + sfB, lcA, fdA + igg1.hinge + hole, lcA),
+  entry('tandem-vhh-1-1-1', '1+1+1', 'Tandem VHH (1+1+1)', null, 'Three VHH modules on one chain', vhhA + fusion + vhhB + fusion + vhhC),
   entry('igg1-scfv-2-2', '2+2', 'IgG1–scFv (C-term)', 'IgG1', 'Two C-terminal scFv fusions', fdA + igg1.fc + fusion + sfB, lcA, fdA + igg1.fc + fusion + sfB, lcA),
   entry('igg1-vhh-2-2', '2+2', 'IgG1–VHH (C-term)', 'IgG1', 'Two C-terminal VHH fusions', fdA + igg1.fc + fusion + vhhC, lcA, fdA + igg1.fc + fusion + vhhC, lcA),
   entry('dvd-ig-igg1', '2+2', 'DVD-Ig', 'IgG1', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + fdA + igg1.fc, vlB + fusion + lcA, vhB + fusion + fdA + igg1.fc, vlB + fusion + lcA),

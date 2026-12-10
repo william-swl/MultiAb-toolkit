@@ -18,7 +18,8 @@
 
 ## Library 固定参考序列
 
-- **Editor → Library** 按常规构型、1+1、1+2、2+2 和常用元件分组，可用任一语言的分组名、构型名或亚型搜索。默认从已注释 IgG1 开始。点击构型即载入保存的 AbML、残基级二硫键、上铰链交叉臂及域编号。重链参考统一显示 IgG1、IgG1(REM) 或 IgG4，整链注释锁定参考选择，Fc 预设按适用的 EU 坐标编辑。
+- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 24 个条目。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击其他构型或从 Gallery 打开分子会替换整图，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/library-redesign.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
 - 打开或粘贴带 IgA、IgM、IgE 域级标签的 AbML 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
 - CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 24 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定和清除标签后恢复。 [界面原型](../.specs/prototype/library-redesign.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 

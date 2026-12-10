@@ -9,8 +9,8 @@ import {
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainSequences, fabSubclassBondWarnings, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializePortableAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, svgMetadata, travel } from './editor-state';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, svgMetadata, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
@@ -508,11 +508,31 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       { ...project, sequences: split.sequences, provenance: project.provenance ?? { source: 'unknown' } }, 'historyLoad');
     select(undefined);
     pendingFit.current = true;
-    const replaced = Boolean(text || validText || moleculeName) && project.provenance?.source === 'library';
+    const fromCatalog = project.provenance?.source === 'library' || project.provenance?.source === 'gallery';
+    const previous = fromCatalog && Boolean(text || validText || moleculeName) ? history.present : undefined;
     const warnings = domainNumberingMessages(language, domainNumberingIssues);
-    if (warnings.length) notify(warnings.join(' '), 'warning');
-    else notify(project.provenance?.source === 'library' ? t('libraryLoaded', { title: label }) : t('loadedStructure', { name: label }),
-      'success', replaced ? history.present : undefined);
+    if (warnings.length) notify(warnings.join(' '), 'warning', previous);
+    else notify(fromCatalog ? t('libraryLoaded', { title: label }) : t('loadedStructure', { name: label }), 'success', previous);
+  }
+
+  function pickLibrary(entry: AbmlLibraryEntry): void {
+    if (entry.group !== 'blocks') {
+      loadText(entry.abml, entry.title, libraryProject(entry));
+      return;
+    }
+    const previous = latestHistory.current.present;
+    const added = canEdit ? appendLibraryProject(previous, entry) : undefined;
+    if (!added) {
+      notify(t('libraryAddBlocked'), 'warning');
+      return;
+    }
+    cancelNumberingRefresh();
+    lastTyping.current = undefined;
+    setNameDraft(undefined);
+    setHistory(prior => record(prior, added.snapshot, false, 'historyAddBlock'));
+    select(`c${added.firstAdded.chain}d${added.firstAdded.index}`);
+    if (added.wasEmpty || !manualView.current) pendingFit.current = true;
+    notify(t('libraryAdded', { title: entry.title }), 'success', previous);
   }
 
   function resolveVhh(group: ClassificationReviewGroup, action: 'keep' | 'switch'): void {
@@ -1241,7 +1261,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
           </div>
           <div className="side-body library-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
             {libraryOpened && <LibraryPanel theme={theme} language={language} active={tab === 'library'}
-              onPick={entry => loadText(entry.abml, entry.title, libraryProject(entry))}/>}
+              onPick={pickLibrary}/>}
           </div>
           <div className="side-body" role="tabpanel" id={`${panelId}-gallery-panel`} aria-labelledby={`${panelId}-gallery-tab`} hidden={tab !== 'gallery'}>
             <GalleryPanel theme={theme} active={tab === 'gallery' && panels.source} endpoint={annotationEndpoint} onEndpointChange={changeAnnotationEndpoint} onPick={loadText}/>

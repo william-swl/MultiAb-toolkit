@@ -42,7 +42,7 @@ function symmetric(heavyLength, lightLength, heavyHash, lightHash) {
 const galleryEndpoint = loopbackEndpoint(process.env.MULTIAB_GALLERY_TEST_URL ?? 'http://127.0.0.1:8274/v1/annotate');
 const galleryBonds = {
   Dupilumab: [0, 0, 4], Abdakibart: [0, 0, 4], Bimekizumab: [0, 0, 4], Sonelokimab: [0, 0, 0],
-  Faricimab: [0, 2, 3], Glofitamab: [0, 2, 2], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
+  Faricimab: [0, 2, 3], Glofitamab: [0, 2, 4], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
 };
 
 const response = { molecules: [{
@@ -294,7 +294,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.match(await evaluate(`document.querySelector('.cs-warning').textContent`), /Export blocked: unresolved length or sequence/);
     }
     await button('Sequences');
-    await button('Undo');
+    if (name === 'Dupilumab') {
+      assert.equal(await evaluate("document.querySelector('.toast-action')?.textContent"), 'Undo');
+      await evaluate("document.querySelector('.toast-action').click()");
+    } else {
+      await button('Undo');
+    }
     assert.equal(await source(), original);
     assert.equal(await evaluate('window.galleryCalls.length'), callsBeforeExport);
     if (reference) {

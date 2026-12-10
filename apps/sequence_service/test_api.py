@@ -834,18 +834,20 @@ class DefaultLibraryTests(EvidenceAssertions):
                 (('tandem-HC', 476), ('conventional-HC', 233), 'canonical'),
                 (('tandem-HC', 601), ('conventional-HC', 353), 'predicted'))),
             ('independent-full-chain-v2', 'glofitamab', {
-                'tandem-HC': (447, 453, 456, 581), 'CD20-HC': (228, 231, 351),
-                'CD20-LC': (), 'CD3-crossed-LC': (232,),
+                'tandem-HC': (222, 447, 453, 456, 581), 'CD20-HC': (222, 228, 231, 351),
+                'CD20-LC': (219,), 'CD3-crossed-LC': (232,),
+                'independent-light-copy': (219,),
             }, ((('tandem-HC', 447), ('CD3-crossed-LC', 232), 'predicted'),
+                (('tandem-HC', 222), ('CD20-LC', 219), 'canonical'),
+                (('CD20-HC', 222), ('independent-light-copy', 219), 'canonical'),
                 (('tandem-HC', 453), ('CD20-HC', 228), 'canonical'),
                 (('tandem-HC', 456), ('CD20-HC', 231), 'canonical'),
                 (('tandem-HC', 581), ('CD20-HC', 351), 'predicted'))),
         )
         for corpus, name, chain_sites, expected in scenarios:
             with self.subTest(name=name):
-                sequences = {chain: public_sequence(corpus, name, chain) for chain in chain_sites}
-                if name == 'glofitamab':
-                    sequences['independent-light-copy'] = sequences['CD20-LC']
+                sequences = {chain: public_sequence(corpus, name, 'CD20-LC' if chain == 'independent-light-copy' else chain)
+                             for chain in chain_sites}
                 with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
                     text = '\n'.join(f'>{chain}\n{sequence}' for chain, sequence in sequences.items())
                     status, payload = asyncio.run(_http_post({'format': 'fasta', 'text': text}))
@@ -862,7 +864,12 @@ class DefaultLibraryTests(EvidenceAssertions):
                 for text_chain, sequence in zip(molecule['abml'].splitlines()[0].split('|'), sequences.values()):
                     self.assertEqual(''.join(asequences[int(index)] for index in re.findall(r'\((\d+)', text_chain)), sequence)
                 if name == 'glofitamab':
-                    self.assertTrue(any('Conventional Fab pairing and disulfides require review' in reason for reason in molecule['pending']))
+                    self.assertNotIn('fab_pairing', {w['code'] for w in molecule['warnings']})
+                    self.assertCountEqual([(pair['heavy'], pair['light']) for pair in molecule['fab_pair_candidates']],
+                                          [('tandem-HC', 'CD20-LC'), ('CD20-HC', 'independent-light-copy'),
+                                           ('tandem-HC', 'CD3-crossed-LC')])
+                    self.assertEqual(molecule['structure_annotations']['arms'], [])
+                    self.assertEqual(re.findall(r'VH\.([a-z])', molecule['abml']), ['a', 'a', 'b'])
                     tandem = molecule['chains'][0]['domains']
                     self.assertEqual([(d['type'], d['start'], d['end']) for d in tandem[5:8]],
                                      [('L', 343, 344), ('CH1', 345, 442), ('H', 443, 458)])

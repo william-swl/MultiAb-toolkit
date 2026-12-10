@@ -4,7 +4,7 @@ import type { BackendEuNumbering, ClassificationReviewGroup, DomainAnnotation, D
 import { markPrefix, retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
-import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, setDomainLightType, setDomainSubclass, subclassKey } from './sequence-metadata.js';
+import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, remapBondNote, setDomainLightType, setDomainSubclass, subclassKey } from './sequence-metadata.js';
 import { specificitySlots } from './abml-glyph.js';
 import { hasFvSpecificityMismatch } from './abml-validation.js';
 
@@ -271,6 +271,40 @@ export function numberAbmlForEditing(molecule: AbmlMolecule): AbmlMolecule {
     while (assigned.has(next)) next++;
     return { ...domain, id: next++ };
   });
+}
+
+export function appendAbmlMolecule(base: AbmlMolecule, addition: AbmlMolecule): {
+  readonly molecule: AbmlMolecule;
+  readonly idMap: ReadonlyMap<number, number>;
+  readonly firstAdded?: DomainAddress;
+} {
+  const first = addition.chains.findIndex(({ domains }) => domains.length > 0);
+  if (first < 0) return { molecule: base, idMap: new Map() };
+  const firstAdded = { chain: base.chains.length + first, index: 0 };
+  const idMap = new Map<number, number>();
+  const empty = !base.chains.length && !base.sequences.length;
+  const allocate = domainIdAllocator(base);
+  const remap = (id: number): number => {
+    const mapped = idMap.get(id);
+    if (mapped !== undefined) return mapped;
+    const next = empty ? id : allocate();
+    idMap.set(id, next);
+    return next;
+  };
+  for (const chain of addition.chains) for (const { id } of chain.domains) if (id !== undefined) remap(id);
+  if (empty) return { molecule: addition, idMap, firstAdded };
+  const appended = updateAbmlDomains(addition, domain => ({
+    ...domain,
+    ...(domain.id === undefined ? {} : { id: remap(domain.id) }),
+    partners: domain.partners.map(remap),
+    commentGroups: domain.commentGroups.map(group => group.map(comment =>
+      comment.key === 'NOTE' ? { ...comment, value: remapBondNote(comment.value, remap) } : comment)),
+  }));
+  const molecule = {
+    chains: [...base.chains, ...appended.chains],
+    sequences: [...base.sequences, ...addition.sequences.map(record => ({ ...record, id: remap(record.id) }))],
+  };
+  return { molecule, idMap, firstAdded };
 }
 
 const iggConstantTypes = new Set<AbmlDomainType>(['CH1', 'H', 'CH2', 'CH3']);

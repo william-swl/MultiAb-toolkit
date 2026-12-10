@@ -61,3 +61,7 @@ export function setDomainLightType(d: AbmlDomain, v: HumanLightType | null): Abm
   if (v !== null && v !== 'kappa' && v !== 'lambda') throw new Error('Unsupported human light chain type');
   return replaceMetadata(d, lightTypeKey, v);
 }
+export function remapBondNote(value: string, remap: (id: number) => number): string {
+  const ownership = /^(@MultiAb:(?:kihDisulfide=owned:|referenceHingeBond=))(\d+)$/i.exec(value.trim());
+  return ownership ? `${ownership[1]}${remap(Number(ownership[2]))}` : value;
+}
