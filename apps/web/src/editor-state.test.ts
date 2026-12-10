@@ -108,6 +108,15 @@ test('history restores the last valid rendering and saved pins', () => {
   expect(travel(travel(edited, 'undo'), 'redo').present).toEqual(edited.present);
 });
 
+// Regression for 981263e: rebuilt pins with the same offsets used to add an empty Undo step.
+test('equal pins in a new object do not add an Undo step, while a moved pin does', () => {
+  const before: History = { past: [], future: [], present: { text: 'VH', validText: 'VH', pins: { c0d0: { x: 4, y: 7 } } } };
+  expect(record(before, { ...before.present, pins: { c0d0: { x: 4, y: 7 } } })).toBe(before);
+  const moved = record(before, { ...before.present, pins: { c0d0: { x: 5, y: 7 } } });
+  expect(moved.past).toEqual([before.present]);
+  expect(record(before, { ...before.present, pins: {} }).past).toHaveLength(1);
+});
+
 // docs/feature-map.md#分子名称与单分子导出
 test('records the molecule name independently of AbML and restores it from storage and project SVG', () => {
   const before: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };

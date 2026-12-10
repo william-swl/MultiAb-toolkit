@@ -7,7 +7,7 @@ import { batchRowPdfStructure } from './chain-sequence-report';
 import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
 // The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
-const diagramKey = (svg: string) => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
+export const diagramKey = (svg: string): string => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
 const margin = 34;
 const width = 527;
 const bottom = 808;
