@@ -127,8 +127,9 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const molecule = withDomainSequences(parsed, options?.sequences);
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
-    const warnings = issues.filter(({ severity }) => severity !== 'info').map(({ message }) => message);
-    if (issues.some(({ severity }) => severity === 'error')) return { ...input, status: 'error', messages, warnings };
+    const errors = issues.filter(({ severity }) => severity === 'error').map(({ message }) => message);
+    const warnings = issues.filter(({ severity }) => severity === 'warning').map(({ message }) => message);
+    if (errors.length) return { ...input, status: 'error', messages, warnings: [...errors, ...warnings] };
     const bindings = boundNumbering ?? options?.bindings ?? bindDomainAnnotationsSync(molecule, options?.domainAnnotations);
     const hasSequenceEvidence = Boolean(options?.annotations || bindings.size) || molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
       domains.some(({ commentGroups }) => commentGroups.flat().some(({ key, value }) =>
@@ -136,7 +137,7 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings)) : [];
     messages.push(...reviews.map(formatEngineeringReview));
     warnings.push(...reviews.filter(({ code }) => engineeringWarnings.has(code)).map(({ message }) => message));
-    return { ...input, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, ...options, bindings }) };
+    return { ...input, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };

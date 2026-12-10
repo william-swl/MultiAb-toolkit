@@ -49,7 +49,7 @@
 ## 构型导出的备注与突变标签
 
 - **Export PNG**、**Export SVG** 和 **Copy diagram image** 使用画布已保存的域位置，输出无备注栏的构型图。SVG 的项目元数据保留 AbML 备注、注释和固定位置，重开时可继续编辑。
-- **Export PDF** 和 **Download PDF** 首页的 Format 图沿用已验证的 CH 突变标签。超过域内单行容量的标签显示为 `[1]` 等编号，按物理链和结构域在图下列出完整名称，换行时保留各突变名的完整性。构型打印中的普通备注随 **Comments** 开关，域内标签及对应的编号清单随 **Labels** 开关。
+- **Export PDF** 和链序列报告的 **Format** 图显示编号验证或由模板声明的 CH 突变。托管预设的 `MOD` 和 `NOTE` 从备注框中省略，用户自写的文字仍可随构型打印。超过域内单行容量的标签显示为 `[1]` 等编号，按物理链和结构域在图下列出完整名称，换行时保留各突变名的完整性。构型打印中的普通备注随 **Comments** 开关，域内标签及对应的编号清单随 **Labels** 开关。
 - [构型渲染单测](../packages/core/src/abml-render.test.ts)核对短标签和编号清单。[Chromium 下载验收](../scripts/verify-chain-downloads.mjs)核对 PNG 与剪贴板图像、SVG 及项目恢复、打印 PDF 和序列 PDF 首页。
 
 ## 批量预览及导出
@@ -57,7 +57,8 @@
 - **Batch → Load a table** 支持 CSV、TSV 和 XLSX 的 AbML 列映射，以及 **ID、Chain、Sequence** 表。**Load FASTA files** 支持同时选择或拖入多个 `.fa`、`.faa`、`.fasta` 或 `.fas`。每个文件对应一个分子，每条记录对应一个物理链副本。名称取自文件名去掉扩展名，同名按导入顺序追加 ` (2)`、` (3)` 等后缀。默认 **Replace**，**Append** 保留已有行、名称、编号证据和独立历史。文件读取或整批注释失败时，原有结果可继续使用。[输入和 Worker 测试](../apps/web/src/batch-sequences.test.ts) · [导入原子性测试](../apps/web/src/batch-worker.test.ts)
 - FASTA 的 **Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
 - 点击分子名、构型缩略图或 **Edit** 可编辑任意行。**Rename** 支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 **History**、Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、域固定位置、结构与域注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
-- **Download all PDFs (ZIP)** 为完整批次的每行生成一份 PDF。有效构型包含带链编号的矢量图、物理链序列和域明细，未知序列保留诊断与可用片段。无法渲染的行也有诊断 PDF。**Batch summary PDF** 包含结构总览、连结到的每行详情和错误与警告页。两种报告均使用最新名称、编辑内容和布局，列表筛选只影响当前查看范围。CSV、SVG ZIP、PNG ZIP 和 CLI 表格报告仍使用各自原入口。[逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts) · [PDF 与 ZIP 浏览器验收](../scripts/verify-batch-browser.mjs) · [阶段 4](stage-4-acceptance.md)
+- 每行的 **PDF** 下载当前分子的 `<名称>-chains.pdf`。**Download all PDFs (ZIP)** 使用相同的逐分子报告，ZIP 内的文件名带行号以区分同名分子。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，警告行和渲染失败行包含复核原因。列表筛选只影响当前查看范围。[逐行按钮原型](../.specs/prototype/batch-row-pdf-and-clean-review.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
+- **Batch summary PDF** 和 CLI 批量 PDF 提供结构总览、每行详情及 **Errors and warnings**。大图用编号关联密集突变；缩略图、SVG ZIP 和 PNG ZIP 使用干净的构型图。汇总末页引用触发该行异常的首条原因。[批量核心测试](../packages/core/src/abml-batch.test.ts) · [PDF 与 ZIP 浏览器验收](../scripts/verify-batch-browser.mjs) · [状态与诊断规则](stage-5-status.md#batch-状态与导出)
 
 ## Editor 的抗体 Gallery 和序列导入
 

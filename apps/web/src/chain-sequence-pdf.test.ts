@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { applyFcPreset, assembleChains, parseAbml } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
-import { batchSequencePdfZip, buildChainSequenceReport, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
+import { batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
+import type { BatchDisplayRow } from './batch-worker';
 import { chainSequencePdf } from './chain-sequence-pdf';
 import { moleculeFilename } from './export';
 
@@ -208,10 +209,11 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   ] });
 
   const progress = vi.fn();
-  const archive = await batchSequencePdfZip([
-    { id: 'Renamed', index: 0, source, original: 'VHH(1)\nASEQ(1)=ACDE;', svg: formatSvg, status: 'warning', messages: [], warnings: [], statusReasons: [], classificationReviews: [] },
-    { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Invalid AbML'], warnings: ['Invalid AbML'], statusReasons: ['Invalid AbML'], classificationReviews: [] },
-  ], progress);
+  const rows: BatchDisplayRow[] = [
+    { id: 'Renamed', index: 0, source, original: 'VHH(1)\nASEQ(1)=ACDE;', svg: formatSvg, status: 'pass', messages: ['Informational engineering review'], warnings: [], statusReasons: [], classificationReviews: [] },
+    { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Informational message', 'Invalid AbML'], warnings: ['Invalid AbML'], statusReasons: ['Invalid AbML'], classificationReviews: [] },
+  ];
+  const archive = await batchSequencePdfZip(rows, progress);
   const bytes = await archive.arrayBuffer();
   const view = new DataView(bytes);
   const PDFs: { name: string; pdf: Blob }[] = [];
@@ -229,6 +231,10 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   expect(current.raw).toContain('/Title (Renamed)');
   expect(current.streams.join('\n')).toContain('(FGHI) Tj');
   expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
+  expect(current.streams.join('\n')).not.toMatch(/Diagnostics|Informational engineering review/);
+  expect((await pdfStreams(await batchRowSequencePdf(rows[0]!))).streams).toEqual(current.streams);
+  expect(invalid.streams.join('\n')).toContain('(Diagnostics) Tj');
   expect(invalid.streams.join('\n')).toContain('(Invalid AbML) Tj');
+  expect(invalid.streams.join('\n')).not.toContain('Informational message');
   expect(progress.mock.calls).toEqual([[1], [2]]);
 });

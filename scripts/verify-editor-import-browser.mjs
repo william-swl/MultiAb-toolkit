@@ -48,7 +48,9 @@ const galleryBonds = {
 const response = { molecules: [{
   id: 'Synthetic fixture', abml: 'X(1)[LENGTH:4]|X(2)[LENGTH:4]',
   domain_sequences: { '1': 'ACDE', '2': 'FGHI' },
-  pending: ['Review chain assignment'], specificity_note: 'Antigen specificity is unconfirmed.',
+  pending: ['Stoichiometry is not inferred', 'Review chain assignment'],
+  warnings: [{ code: 'fab_pairing', message: 'Review chain assignment' }],
+  specificity_note: 'Antigen specificity is unconfirmed.',
 }] };
 const fasta = '>Chain 1\nACDE\n>Chain 2\nFGHI';
 
@@ -485,6 +487,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       if (window.annotationMode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
       if (window.annotationMode === 'multiple') return Response.json({ molecules: [...fixture.molecules, ...fixture.molecules] });
       if (window.annotationMode === 'invalid') return Response.json({ molecules: [{ ...fixture.molecules[0], abml: 'BROKEN' }] });
+      if (window.annotationMode === 'clean') return Response.json({ molecules: [{ ...fixture.molecules[0], warnings: [] }] });
       if (window.annotationMode === 'partial' || window.annotationMode === 'unreadable-numbering') {
         const domain_annotations = window.annotationMode === 'partial' ? [
           { domain_id: 7, domain_type: 'CL', eu: {} }, { domain_id: 8, domain_type: 'H' }, { domain_id: 8, domain_type: 'H' }, {},
@@ -520,7 +523,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   // Keep the dialog height constrained so its sticky footer stays under the pointer as the preview appears.
   await request('Emulation.setDeviceMetricsOverride', { width: 1480, height: 480, deviceScaleFactor: 1, mobile: false });
   const lightImport = await annotateWithStationaryPointer();
-  assert.match(await evaluate("document.querySelector('.sequence-result').textContent"), /Review chain assignment.*Antigen specificity is unconfirmed/);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.sequence-result ul li')].map(node => node.textContent)"), ['Review chain assignment']);
   assert.equal(await source(), original);
   await button('Cancel');
   await until(() => evaluate("!document.querySelector('dialog')"), 'cancelled dialog');
@@ -552,8 +555,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.deepEqual(exampleChains.map(({ sequence }) => [sequence.length, createHash('sha256').update(sequence).digest('hex')]), galleryReferences.Faricimab);
   assert.equal(await source(), original);
   assert.equal(await evaluate('window.annotationCalls.length'), calls.length);
+  await evaluate("window.annotationMode = 'clean'");
   await button('Annotate sequences');
   await waitForPreview();
+  assert.equal(await evaluate("Boolean(document.querySelector('.sequence-result ul'))"), false);
   const exampleFasta = exampleChains.map(({ name, sequence }) => `>${name}\n${sequence}`).join('\n');
   assert.deepEqual(await evaluate('window.annotationCalls.at(-1)'), { format: 'fasta', text: exampleFasta });
   await button('Cancel');
@@ -679,8 +684,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       .replace(/\[MOD:NOFCGR, NOTE:LALAPG; @MultiAb:[^\]]+\]/, '')
       .replace(/\[MOD:OTHER, NOTE:IHH-AAA-CH2; @MultiAb:[^\]]+\]/, '');
     const edited = `${editedStructure}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${id === first.domain_id ? wt : value};`).join('\n')}`;
+    const editedSequence = () => evaluate(`JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences?.find(({ id }) => id === ${first.domain_id})?.value`);
     await setField('[aria-label="AbML source"]', edited);
-    await until(async () => (await source()) === edited, 'manually edited Faricimab');
+    await until(async () => (await editedSequence()) === wt, 'manually edited Faricimab ASEQ');
+    const appliedStructure = await source();
+    assert.doesNotMatch(appliedStructure, /ASEQ\(/);
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
     const project = await downloadProject();
     const visible = project.replace(/<metadata>[\s\S]*?<\/metadata>/, '');
@@ -688,7 +696,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Undo');
     await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'verified Faricimab after undo');
     await button('Redo');
-    await until(async () => (await source()) === edited, 'edited Faricimab after redo');
+    await until(async () => (await source()) === appliedStructure && (await editedSequence()) === wt, 'edited Faricimab after redo');
     await reopenProject(project);
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('Loaded project.svg')`), 'edited Faricimab project reopened');
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);

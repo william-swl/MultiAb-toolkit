@@ -149,7 +149,30 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(await status(), /Rendered 3 \/ 3 rows/);
   await click('Re-render rows');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rerendered without duplicates');
+  const rowPdfContrast = () => evaluate(`(async () => {
+    const button = document.querySelector('.batch-download-pdf');
+    await Promise.all(button.getAnimations().map(animation => animation.finished));
+    const style = getComputedStyle(button);
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const paint = color => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const luminance = rgb => rgb.map(value => value / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    paint(getComputedStyle(button.closest('.batch-table')).backgroundColor);
+    const background = luminance(paint(style.backgroundColor));
+    const foreground = luminance(paint(style.color));
+    return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+  })()`);
+  const lightPdfContrast = await rowPdfContrast();
+  assert.ok(lightPdfContrast >= 4.5, `Light row PDF button contrast: ${lightPdfContrast.toFixed(2)}`);
   await click('Dark theme');
+  const darkPdfContrast = await rowPdfContrast();
+  assert.ok(darkPdfContrast >= 4.5, `Dark row PDF button contrast: ${darkPdfContrast.toFixed(2)}`);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.batch-thumb img')).backgroundColor"), 'rgb(232, 236, 241)');
   assert.match(await evaluate("document.querySelector('.batch-thumb button').title"), /Exports render on light paper/);
   for (const width of [960, 640]) {
@@ -285,6 +308,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   }
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  const lastSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '3-*.svg'], { encoding: 'utf8' });
+  assert.doesNotMatch(lastSvg.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), /NOTE: demo/);
+  await click('Download PDF for row 2: 错误样本');
+  const failedReport = pdfStreams(await download('错误样本-chains.pdf')).map(([, stream]) => stream).join('\n');
+  assert.match(failedReport, /Diagnostics.*Unsupported domain type: VG/s);
 
   await click('Batch summary PDF');
   const pdf = await download('multiab-batch.pdf');
@@ -297,10 +325,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const destinations = [...pdfText.matchAll(/\/Subtype \/Link\b[^\r\n]*\/Dest \[(\d+) 0 R/g)].map((match) => match[1]);
   assert.deepEqual(destinations, [...pageIds.slice(1, 4), pageIds[2]]);
   assert.match(pdfText, /\/ToUnicode/);
-  const reviewPage = pdfStreams(pdf).map(([, stream]) => stream).find(stream => stream.includes('[N-SEQUON]'));
-  const reviewText = [...(reviewPage ?? '').matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)].map(([, text]) => text).join(' ');
-  assert.match(reviewText, /NGT 2-4/, 'Batch detail PDF must include the sequence review and physical chain range');
-  assert.match(reviewText, /NGT 5-7.*following Pro reduces glycosylation likelihood/);
+  const reportPages = pdfStreams(pdf).map(([, stream]) => stream);
+  assert.doesNotMatch(reportPages.join('\n'), /N-SEQUON|NGT 2-4|following Pro/);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
 
@@ -419,7 +445,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       assert.ok(!abml.includes('ASEQ('));
     }
     assert.doesNotMatch(sequenceResults, /ASEQ\(/);
-    assert.match(sequenceResults, /Sequence import: Stoichiometry is not inferred/);
+    assert.doesNotMatch(sequenceResults, /Stoichiometry is not inferred|specificity is unconfirmed/i);
     await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
     await click('SVG ZIP');
     await download('multiab-svg.zip');
@@ -527,7 +553,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
         };
       }
       if (id === 'Boundary') return { id, abml, ...(domain_sequences ? { domain_sequences } : {}), pending: ['Tentative Fab pairing'], specificity_note: '',
-        warnings: ['Unassigned residues 8–12', 'Competing Fab partners', 'Unresolved disulfide'].map(message => ({ code: 'review', message })) };
+        warnings: ['Unassigned residues 8-12', 'Competing Fab partners', 'Unresolved disulfide'].map(message => ({ code: 'review', message })) };
       return { id, abml, ...(domain_sequences ? { domain_sequences } : {}), pending: ['Stoichiometry is not inferred'], warnings: [], specificity_note: '' };
     });
     res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ molecules }));
@@ -593,6 +619,13 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.deepEqual(await names(), ['IgG-half', 'Latest construct', 'IgG-half (2)']);
     assert.equal(calls.length, 3, 'disabled auto-pair makes only one request for this upload');
 
+    await click('Download PDF for row 2: Latest construct');
+    const singlePdf = await download('Latest construct-chains.pdf');
+    assert.match(singlePdf.toString('latin1'), /\/Title \(Latest construct\)/);
+    const singleContents = pdfStreams(singlePdf).map(([, stream]) => stream);
+    assert.match(singleContents.join('\n'), /\(FGHI\) Tj/);
+    assert.doesNotMatch(singleContents.join('\n'), /Diagnostics|Stoichiometry/);
+    if (process.env.MULTIAB_TEST_ROW_PDF) await writeFile(process.env.MULTIAB_TEST_ROW_PDF, singlePdf);
     await click('Download all PDFs (ZIP)');
     const zip = 'multiab-chain-reports.zip';
     await download(zip);
@@ -600,7 +633,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.deepEqual(listing, ['1-IgG-half-chains.pdf', '2-Latest construct-chains.pdf', '3-IgG-half (2)-chains.pdf']);
     const editedPdf = execFileSync('unzip', ['-p', join(directory, zip), listing[1]]);
     assert.match(editedPdf.toString('latin1'), /\/Title \(Latest construct\)/);
-    assert.match(pdfStreams(editedPdf).map(([, stream]) => stream).join('\n'), /\(FGHI\) Tj/);
+    assert.deepEqual(pdfStreams(editedPdf).map(([, stream]) => stream), singleContents);
 
     await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'previous-summary.pdf')).catch(error => {
       if (error.code !== 'ENOENT') throw error;
@@ -649,10 +682,13 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
 
     await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'fasta-summary.pdf'));
     await click('Batch summary PDF');
-    const reviewReport = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream).join('\n');
-    for (const note of ['Original domain classification evidence', 'Stoichiometry is not inferred', 'Unresolved disulfide']) {
+    const reviewPages = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream);
+    const reviewReport = reviewPages.join('\n');
+    for (const note of ['Review VH/VHH classification', 'Unresolved disulfide']) {
       assert.match(reviewReport, new RegExp(note));
     }
+    assert.doesNotMatch(reviewReport, /Stoichiometry is not inferred|Tentative Fab pairing/);
+    assert.match(reviewPages.find(page => page.includes('Errors and warnings')) ?? '', /Boundary - warning - Unassigned residues 8-12/);
 
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('Dark theme');
@@ -670,6 +706,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
         && document.querySelector('.compact-dropzone').textContent.includes('拖入 FASTA');
     })()`), true);
     assert.equal(await evaluate(`${row(3)}.querySelector('.vhh-review-inline button').textContent`), '保留 VHH');
+    await click('下载第 3 行 PDF：Review');
+    const pendingPdf = pdfStreams(await download('Review-chains.pdf')).map(([, stream]) => stream).join('\n');
+    assert.match(pendingPdf, /Diagnostics.*Review VH\/VHH classification/s);
     assert.equal(await evaluate(`(() => {
       const table = document.querySelector('.batch-table');
       return table.getBoundingClientRect().right <= innerWidth && table.scrollWidth === table.clientWidth;
@@ -693,6 +732,18 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   } finally {
     server.close();
   }
+
+  const dense = 'CH3*(1)[MOD:ENHANCEFCRN,NOTE:LS; @MultiAb:flag][MOD:OTHER,NOTE:cFAE-F405L; @MultiAb:preset][MOD:NOPROTEINA,NOTE:RF; @MultiAb:preset]';
+  await upload(`ID,AbML\nDense,"${dense}"\n`, 'dense.csv');
+  await click('Render rows');
+  await until(async () => (await status())?.includes('Rendered 1 / 1 rows'), 'dense mutation structure rendered');
+  const thumb = await evaluate("decodeURIComponent(document.querySelector('.batch-thumb img').src.split(',', 2)[1])");
+  assert.doesNotMatch(thumb.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), /data-pdf-mutation-key|MOD:|NOTE:/);
+  await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'review-summary.pdf'));
+  await click('Batch summary PDF');
+  const denseReport = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream);
+  assert.match(denseReport.find(page => page.includes('Row 1 -')) ?? '', /LS \/ cFAE F405L \/ RF/);
+  assert.doesNotMatch(denseReport.find(page => page.includes('Structure overview')) ?? '', /LS \/ cFAE F405L \/ RF/);
 
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");
   await until(() => evaluate("document.querySelector('.batch-main .alert')?.textContent.includes('worker stopped')"), 'worker failure shown');

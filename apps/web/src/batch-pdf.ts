@@ -1,8 +1,9 @@
 import { batchSummaryFields } from '@multiab/core';
-import type { BatchResult } from '@multiab/core';
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
 
+import type { BatchDisplayRow } from './batch-worker';
+import { batchRowPdfStructure } from './chain-sequence-report';
 import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
 // The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
@@ -11,7 +12,7 @@ const margin = 34;
 const width = 527;
 const bottom = 808;
 
-export async function batchPdf(rows: readonly BatchResult[], progress: (count: number) => void): Promise<Blob> {
+export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (count: number) => void): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: 'MultiAb batch report' });
   const parser = new DOMParser();
@@ -86,9 +87,10 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     }
     if (y + 30 > bottom) { doc.addPage(); y = 50; }
     y = text(`Row ${row.index + 1} - ${row.status}`, margin, y + 2, 10) + 10;
-    if (row.svg) {
+    const { formatSvg } = batchRowPdfStructure(row);
+    if (formatSvg) {
       if (y + 330 > bottom) { doc.addPage(); y = 50; }
-      await diagram(row.svg, margin, y, width, 315);
+      await diagram(formatSvg, margin, y, width, 315);
       y += 330;
     }
     if (row.summary) {
@@ -98,7 +100,7 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
     }
     const source = ['Original AbML', row.original, ...(row.source === row.original ? [] : ['', 'Edited AbML', row.source])];
     const extra = row.summary ? batchSummaryFields(row.summary).map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
-    const content = [...(extra ? [extra, ''] : []), ...row.messages, ...(row.messages.length ? [''] : []), ...source].join('\n');
+    const content = [extra, row.warnings.join('\n'), source.join('\n')].filter(Boolean).join('\n\n');
     await preparePdfFont(doc, content);
     const lines = wrap(content, 8, width, 'courier');
     for (let line = 0; line < lines.length;) {
@@ -123,7 +125,7 @@ export async function batchPdf(rows: readonly BatchResult[], progress: (count: n
   }
   let issueY = newIssuesPage();
   for (const row of issues) {
-    const caption = shorten(`${row.index + 1}. ${row.id} - ${row.status} - ${row.messages[0] ?? ''}`, 150);
+    const caption = shorten(`${row.index + 1}. ${row.id} - ${row.status} - ${row.warnings[0] ?? ''}`, 150);
     await preparePdfFont(doc, caption);
     const height = wrap(caption, 9).length * 10.8 + 10;
     if (issueY + height > bottom) issueY = newIssuesPage();

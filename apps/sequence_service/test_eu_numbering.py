@@ -451,7 +451,7 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertEqual(eu['reference'], 'P01857')
                     self.assertEqual([(site['eu'], site['reference']) for site in eu['residues'] if site['eu'] in {356, 358}],
                                      [(356, 'E'), (358, 'M')])
-                    self.assertTrue(any('CH1 EU 214 is unavailable' in note for note in result['pending']))
+                    self.assertNotIn('CH1 EU 214 is unavailable', ' '.join(result['pending']))
                 if upstream == ch1 + hinge:
                     self.assertEqual(eu['reference_version'], 'G1m17,nG1m1')
                     self.assertEqual([(site['eu'], site['reference']) for site in eu['residues'] if site['eu'] in {356, 358}],

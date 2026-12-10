@@ -221,19 +221,24 @@ function isRecognitionWarning(value: unknown): value is RecognitionWarning {
 }
 
 function recognitionWarnings(value: unknown, pending: readonly string[]): RecognitionWarning[] {
+  const leaders = pending.filter(message => /: signal-peptide-like leader at residues /i.test(message));
+  const missingLeaders = (warnings: RecognitionWarning[]) => leaders
+    .filter(message => !warnings.some(warning => warning.message === message))
+    .map(message => ({ code: 'signal_peptide', message }));
   if (value == null) {
     // Older services shared one text list for reviews and routine notes.
-    return pending.filter(message => /\b(?:overlapping possible|unassigned residues|requires? review|check pairing|review pairing|reference ambiguous|tentative split)\b/i.test(message))
+    const reviews = pending.filter(message => /\b(?:overlapping possible|unassigned residues|requires? review|check pairing|review pairing|reference ambiguous|tentative split)\b/i.test(message))
       .filter(message => !message.includes('interchangeable') && (!message.includes('unassigned residues')
         || !pending.includes(message.replace('unassigned residues', 'signal-peptide-like leader at residues')
           .replace(/\.$/, '; original input retained.'))))
       .map(message => ({ code: 'legacy_review', message }));
+    return [...reviews, ...missingLeaders(reviews)];
   }
   const warnings = Array.isArray(value) ? value.filter(isRecognitionWarning) : [];
   if (!Array.isArray(value) || warnings.length !== value.length) {
     warnings.push({ code: 'unreadable_warnings', message: 'The sequence service returned unreadable warnings.' });
   }
-  return warnings;
+  return [...warnings, ...missingLeaders(warnings)];
 }
 
 async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {

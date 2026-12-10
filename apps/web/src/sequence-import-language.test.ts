@@ -12,4 +12,6 @@ test('keeps English and Chinese keys and interpolation variables synchronized', 
   expect(sequenceImportText('en')('vhhReviewSwitch', { type: 'VH' })).toBe('Switch to VH');
   expect(sequenceImportText('zh')('vhhReviewKeep', { type: 'VHH' })).toBe('保留 VHH');
   expect(sequenceImportText('zh')('batchMoreReasons', { count: 3 })).toBe('另有 3 条原因');
+  expect(sequenceImportText('en')('batchDownloadRowPdf', { number: 2, name: 'Sample' })).toBe('Download PDF for row 2: Sample');
+  expect(sequenceImportText('zh')('batchDownloadRowPdf', { number: 2, name: '样本' })).toBe('下载第 2 行 PDF：样本');
 });

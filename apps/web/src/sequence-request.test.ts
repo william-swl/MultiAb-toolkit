@@ -63,6 +63,19 @@ test('prefers structured warning severity and conservatively filters legacy note
   expect(structured?.pending).toEqual(pending);
 });
 
+test('shows only one signal leader warning even when the service also supplies a legacy note', async () => {
+  const message = 'HC: signal-peptide-like leader at residues 1–19; original input retained.';
+  const pending = [...molecule.pending, 'HC: unassigned residues 1–19.', message];
+  const warning = { code: 'signal_peptide', message, domain_ids: [1] };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ molecules: [
+    { ...molecule, pending }, { ...molecule, pending, warnings: [] }, { ...molecule, pending, warnings: [warning] },
+  ] })));
+  const results = await annotateSequenceCsv('ID,Chain,Sequence', DEFAULT_ANNOTATION_URL);
+  expect(results.map(row => row.warnings)).toEqual([
+    [{ code: 'signal_peptide', message }], [{ code: 'signal_peptide', message }], [warning],
+  ]);
+});
+
 test('includes client validation details from the service', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ detail: 'Invalid input' }, { status: 422 })));
   await expect(annotateSequences(chains, DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow('422: Invalid input');

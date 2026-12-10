@@ -18,6 +18,16 @@ test('renders a wrapped, escaped molecule name above the structure with Labels d
   expect(renderAbmlSvg(molecule, { title: 'Batch row', moleculeName: '   ' })).not.toContain('data-molecule-name');
 });
 
+test('prints manual comment text without repeating managed mutation annotations', () => {
+  const { molecule } = parseAbml('CH2*(1)[MOD:NOFCGR,NOTE:LALAPG; @MultiAb:flag; Keep this][NOTE:Manual remark]');
+  const svg = renderAbmlSvg(molecule, { comments: true, pdfMutationKey: true });
+  expect(svg).toContain('>LALAPG</text>');
+  expect(svg).toContain('>NOTE: Keep this</text>');
+  expect(svg).toContain('>NOTE: Manual remark</text>');
+  expect(svg).not.toMatch(/MOD: NOFCGR|NOTE: LALAPG|@MultiAb:/);
+  expect(serializeAbml(molecule)).toContain('LALAPG; @MultiAb:flag; Keep this');
+});
+
 test('both diagram and export discard annotation presets when ASEQ changes', () => {
   const residues = [{ domain_position: 1, eu: 234, observed: 'A', reference: 'L' },
     { domain_position: 2, eu: 235, observed: 'A', reference: 'L' }, { domain_position: 3, eu: 329, observed: 'G', reference: 'P' }];
@@ -552,7 +562,8 @@ test('changes neither layout nor comment-free SVG when AbML sequences and notes 
     expect(JSON.stringify(layoutAbml(molecule, false))).toBe(JSON.stringify(layoutAbml(molecules[0]!, false)));
     expect(renderAbmlSvg(molecule, render)).toBe(baseline);
   }
-  expect(renderAbmlSvg(molecules[1]!)).toContain('>NOTE: YTE</text>');
+  expect(renderAbmlSvg(molecules[1]!, { domainAnnotations })).toContain('>YTE</text>');
+  expect(renderAbmlSvg(molecules[1]!, { domainAnnotations })).not.toContain('>NOTE: YTE</text>');
   expect(renderAbmlSvg(molecules[1]!)).not.toContain('@MultiAb:');
 });
 

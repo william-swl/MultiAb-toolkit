@@ -149,7 +149,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         scanner = SimpleNamespace(scan=lambda _: [[vh]], eu_references={})
         result, = annotate(chains, [[vh]])
         self.assertEqual([w['code'] for w in result['warnings']], ['unassigned_residues'])
-        self.assertTrue(any('Stoichiometry' in note for note in result['pending']))
+        self.assertEqual(result['pending'], [result['warnings'][0]['message']])
         with patch(f'{__package__}.recognize.number_variable_domains',
                    return_value=[{'unavailable': ['IMGT unavailable: fixture.']}]):
             finalized, = annotate_chains(chains, scanner)
@@ -629,14 +629,14 @@ class SequenceAnnotationTests(unittest.TestCase):
     def test_geometry_confidence_and_exact_scoring(self):
         chains = read_chains('>chain1\nACDEGGGSHIKL\n>chain2\nACDE', 'fasta', 'm1')
         hit = Hit('VH', 0, 4, 36, 1e-12, 'test-variable', 0.95)
-        near = Hit('VHH', 0, 4, 33, 1e-9, 'test-alternative', 0.80)
+        near = Hit('VHH', 0, 3, 33, 1e-9, 'test-alternative', 0.80)
         constant = Hit('CH1', 8, 12, 28, 1e-4, 'test-constant', 0.65)
         result = annotate(chains, [[near, constant, hit], [hit]])
         molecule = result[0]
         self.assertEqual(molecule['abml'], 'VH.a(1)-L(2)[LENGTH:4]-CH1(3)|VH.a(4)')
         self.assertEqual(molecule['domain_sequences'], {'1': 'ACDE', '2': 'GGGS', '3': 'HIKL', '4': 'ACDE'})
         self.assertIn('Overlapping possible VHH', ' '.join(molecule['pending']))
-        self.assertIn('not inferred', ' '.join(molecule['pending']))
+        self.assertEqual({w['code'] for w in molecule['warnings']}, {'profile_overlap', 'profile_confidence'})
         self.assertEqual(molecule['chains'][0]['domains'][2]['confidence'], 'tentative')
         self.assertEqual(score({('m1', 'chain1'): 'VH L CH1', ('m1', 'chain2'): 'VL'}, result)['molecule_accuracy'], 0)
         self.assertEqual(score({('m1', 'chain1'): 'VH L CH1', ('m1', 'chain2'): 'VH'}, result)['chain_accuracy'], 1)
@@ -896,7 +896,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual([pair['light'] for pair in result['fab_pair_candidates']], ['d'])
         self.assertEqual(result['abml'].splitlines()[0],
                          'VH.a(1)-CH1(2)|VL.b(3)-CL(4)|VH.c(5:7)-CL(6:8)|VL.c(7:5)-CH1(8:6)|VL.b(9)-CL(10)')
-        self.assertIn('Remaining chain pairing is not inferred from the profile hits.', result['pending'])
+        self.assertIn('fab_pairing', {w['code'] for w in result['warnings']})
 
     def test_appended_scfv_retains_original_fab_domain_ids(self):
         chains = read_chains('>heavy\nACDEFGHIGGGGSGGGGSAFDEGGGGSGGGGSGGGGSFGHK\n>light\nACDEFGHI', 'fasta')
@@ -1300,7 +1300,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertIn(f'heavy: unassigned residues {end + 5}–{end + 5}.', molecule['pending'])
                 if expected == 'H':
                     self.assertEqual(domains[1]['confidence'], 'tentative')
-                    self.assertIn(f'heavy: tentative IgG hinge at residues 5–{end}.', molecule['pending'])
+                    self.assertFalse(any('tentative IgG hinge' in note for note in molecule['pending']))
 
     def test_fd_terminal_hinge_fragment_requires_a_reference_prefix(self):
         for tail, expected in (('EPKSCDKTH', 'H'), ('EPKSCDKTHTCAA', 'H'), ('EPKSCDK', 'H'), ('EPKSC', 'H'), ('EPKSCD', 'H'), ('EPKSS', 'X'),
@@ -1433,10 +1433,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual(domains[-1]['start'], len(prefix + spacer) + 1)
                 self.assertEqual(domains[-1]['junction_adjustment']['alignment_start'], start + 1)
                 self.assertEqual(molecule['domain_sequences'][str(domains[-1]['id'])], variable)
-                exact = left and spacer and spacer not in {'GSSGSSGSGSGGQ', 'GGGPGSSG'}
-                evidence = 'exact linker boundary' if exact else 'HMM envelope'
-                self.assertTrue(any(evidence in note for note in molecule['pending']))
-                self.assertEqual(molecule['warnings'], [])
+                self.assertNotIn('junction boundary', ' '.join(molecule['pending']))
+                self.assertTrue(all(warning['code'] == 'signal_peptide' for warning in molecule['warnings']))
 
     def test_variable_nterm_preserves_the_longest_exact_linker_in_the_envelope(self) -> None:
         for spacer in ('GGGGS', 'GGGGS' * 3, 'GSTSGSGKPGSGEGSTKG', 'ASTKGP', 'EAAAK' * 3, 'EPKSCD' + 'GGGGS' * 2):
@@ -1478,12 +1476,11 @@ class SequenceAnnotationTests(unittest.TestCase):
                 expected.append(('VL', cut + 1, len(sequence)))
                 self.assertEqual([(d['type'], d['start'], d['end']) for d in domains], expected)
                 self.assertEqual(molecule['warnings'], [])
-                if tail:
-                    self.assertTrue(any('matched CH3 tail anchor' in note for note in molecule['pending']))
+                self.assertEqual(molecule['pending'], [])
                 eu = next(r['eu'] for r in molecule['domain_annotations'] if r['domain_id'] == domains[0]['id'])
                 self.assertEqual([d['name'] for d in eu['deletions']], [] if tail else ['G446del', 'K447del'])
 
-    def test_variable_nterm_and_observed_fab_seam_report_both_sources(self) -> None:
+    def test_variable_nterm_and_observed_fab_seam_retain_evidence_without_warning(self) -> None:
         prefix = 'ACDEGGGGS'
         variable = 'DIKLQQWGQGTLVTVSS'
         cut = len(prefix + variable)
@@ -1497,8 +1494,8 @@ class SequenceAnnotationTests(unittest.TestCase):
         _, linker, vh, ch1 = molecule['chains'][0]['domains']
         self.assertEqual((linker['end'], vh['start'], vh['end'], ch1['start']), (len(prefix), len(prefix) + 1, cut, cut + 1))
         self.assertEqual(ch1['junction_observation']['operation'], 'insert')
-        self.assertIn('A: tentative VH junction boundary from exact linker boundary and matched Fab variable and constant reference flanks.',
-                      molecule['pending'])
+        self.assertEqual(vh['junction_adjustment']['alignment_start'], len(prefix) + 2)
+        self.assertEqual(molecule['pending'], [])
         self.assertEqual(molecule['warnings'], [])
 
     def test_select_hits_ignores_cross_subclass_seam_overlap_but_keeps_real_overlap(self) -> None:
@@ -1600,7 +1597,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     extension = {'start': len(aligned) + 1, 'end': len(sequence), 'confidence': 'tentative'}
                     self.assertEqual(domains[0]['terminal_extension'], extension)
                     self.assertEqual(molecule['domain_sequences']['1'], sequence)
-                    self.assertTrue(any('tentative CH3 terminal extension' in note for note in molecule['pending']))
+                    self.assertEqual(molecule['pending'], [])
                 else:
                     self.assertNotIn('terminal_extension', domains[0])
                     self.assertEqual(molecule['domain_sequences']['1'], aligned)
@@ -1708,6 +1705,15 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(chains, [[replace(vh, start=len(leader), end=len(leader) + 20)], [vl]])
                 self.assertEqual(result['domain_sequences']['1'], leader)
                 self.assertEqual('(2:3)' in result['abml'], expects_pair)
+                if expects_pair:
+                    warning, = result['warnings']
+                    self.assertEqual(warning['code'], 'signal_peptide')
+                    self.assertEqual(warning['domain_ids'], [1])
+                    self.assertIn('original input retained', warning['message'])
+                    self.assertEqual(result['pending'], [warning['message']])
+                else:
+                    self.assertEqual({warning['code'] for warning in result['warnings']},
+                                     {'unassigned_residues', 'unresolved_pairing'})
 
     def test_offline_truth_can_exceed_request_limit(self):
         source = ' ID, Chain, Sequence, Domains\n' + ''.join(f'组,{index},acde,{"VH" if index == 61 else "X"}\n' for index in range(130))

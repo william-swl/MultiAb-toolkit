@@ -122,7 +122,10 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
       onEndpointConfirmed(endpoint);
       if (assemble) setChains([...input]);
       const fcCandidate = parsed.chains.length === input.length ? inspectSymmetricFcCandidate(parsed, molecule.domainAnnotations) : 'none';
-      setResult({ molecule, fcCandidate, notes: [...molecule.pending, molecule.specificity_note, ...diagnostics.map(({ message }) => message)].filter(Boolean) });
+      setResult({ molecule, fcCandidate, notes: [...new Set([
+        ...molecule.warnings?.map(({ message }) => message) ?? [],
+        ...diagnostics.filter(({ severity }) => severity !== 'info').map(({ message }) => message),
+      ])] });
     } catch (error) {
       if (controller.signal.aborted) return;
       const timeout = error instanceof DOMException && error.name === 'TimeoutError';

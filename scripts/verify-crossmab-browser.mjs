@@ -174,9 +174,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   }
   await click('Restore conventional Fab');
   await waitText(crossArm, 'predicted bond');
-  const [conventionalTopology, ...conventionalRecords] = (await source()).split('\n');
-  const conventional = conventionalTopology.split('|');
-  assert.deepEqual(conventionalRecords, parts.slice(1));
+  const conventional = (await source()).split('|');
+  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), savedSequences);
   assert.equal(conventional[0], chainText[0]);
   assert.equal(conventional[2], chainText[2]);
   assert.match(conventional[1], /-CL/);
@@ -222,9 +221,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdf = await download('multiab-batch.pdf');
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
-  // The full-length edited AbML spans two detail pages between the overview and issue summary.
+  // The structure-only AbML fits on one detail page between the overview and issue summary.
   const pdfText = pdf.toString('latin1');
-  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 4);
+  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 3);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, history, Tidy, reload, SVG reopen, 375 px dark mode, batch thumbnail and four-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, history, Tidy, reload, SVG reopen, 375 px dark mode, batch thumbnail and three-page linked PDF.');
 });

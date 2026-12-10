@@ -119,7 +119,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   // docs/feature-map.md#构型导出的备注与突变标签
   async function verifyDiagramExports() {
     const note = 'Retained project note';
-    const exportAbml = `CH3(1)[NOTE:${note}]|VHH(2)\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
+    const exportAbml = `CH3*(1)[NOTE:${note}][MOD:ENHANCEFCRN,NOTE:LS; @MultiAb:flag]|VHH(2)\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
     const exportPins = { c0d0: { x: -15, y: 20 } };
     const residues = [[405, 'F', 'L'], [428, 'M', 'L'], [434, 'N', 'S'], [435, 'H', 'R'], [436, 'Y', 'F']]
       .map(([eu, reference, observed], i) => ({ domain_position: i + 1, eu, reference, observed, name: `${reference}${eu}${observed}` }));
@@ -197,6 +197,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await writeFile(printPath, printPdf);
     const printedText = pdfText(printPath).replace(/\s+/g, ' ');
     assert.match(printedText, /\[1\] Chain 1, CH3 \(ID 1\) LS \/ cFAE F405L \/ RF/);
+    assert.match(printedText, /NOTE: Retained project note/);
+    assert.doesNotMatch(printedText, /NOTE: LS|MOD: ENHANCEFCRN/);
     if (process.env.MULTIAB_TEST_DIAGRAM_PDF) await writeFile(process.env.MULTIAB_TEST_DIAGRAM_PDF, printPdf);
     await request('Page.navigate', { url: base.href });
     await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
@@ -385,7 +387,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(edited, /H\(1\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Mutations: S228P \(EU\) CH2\(2\)/);
   assert.match(edited, /CH2\(2\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Mutations: YTE \(M252Y\/S254T\/T256E, EU\); N297A \(EU\) CH3\(3\)/);
   assert.match(edited, /CH3\(3\) \/ Residues \d+-\d+ \/ \d+ aa [A-Z\s]+ Mutations: K447del \(EU\); KIH knob \(T366W, EU\) Sequence guide/);
-  assert.equal([...edited.matchAll(/\bK447del\b/g)].length, 1);
+  assert.equal(chainSections(contents).join('\n').match(/\bK447del\b/g)?.length, 1);
   await unlink(join(directory, 'multiab-chains.fasta'));
   await unlink(join(directory, 'multiab-chains.pdf'));
   await input('[aria-label="AbML source"]', 'VHH(1)|VHH(2)|X(3)|VHH(4)|VHH(5)\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;\nASEQ(3)=ACDE;\nASEQ(4)=ACDF;');

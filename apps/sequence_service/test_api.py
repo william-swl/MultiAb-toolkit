@@ -175,7 +175,8 @@ class ServiceContractTests(unittest.TestCase):
         }
         _publish_vhh_classifications(molecule, {('m', 'a', 0, 20): 'strict'})
         self.assertEqual(domain['classification']['rule'], 'strict')
-        self.assertIn('IMGT', molecule['pending'][0])
+        self.assertEqual(molecule['pending'], [])
+        self.assertEqual(molecule['domain_annotations'][0]['unavailable'], ['Timed out'])
 
     def test_imgt_serine52_can_supply_the_third_strict_vhh_hallmark(self) -> None:
         from .recognize import _vhh_hallmark
@@ -588,8 +589,9 @@ class DefaultLibraryTests(EvidenceAssertions):
                     observed = {site['position']: site['observed'] for site in classification['observed_sites']}
                     self.assertEqual(''.join(observed[pos] for pos in (42, 49, 50, 52, 118)),
                                      'VGLWR' if rule == 'contextual' else 'FERRW')
-                    self.assertEqual(len(reviews), 1)
-                    self.assertIn('does not establish camelid origin or autonomous antigen binding', reviews[0])
+                    self.assertEqual(len(reviews), int(rule == 'contextual'))
+                    if rule == 'contextual':
+                        self.assertIn('review VH/VHH classification', reviews[0])
 
     def test_public_vhh_import_with_default_library(self) -> None:
         v2 = 'independent-full-chain-v2'
@@ -684,7 +686,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         self.assertEqual((pair['heavy'], pair['light']), ('HC', 'LC'))
         self.assertNotIn('VHH', molecule['abml'])
         self.assertEqual(molecule['warnings'], [])
-        self.assertTrue(any('Tentative Fab pairing' in note for note in molecule['pending']))
+        self.assertEqual(molecule['pending'], [])
 
     # docs/antibody-engineering-qa.md#vhvhh-分类与复核
     def test_light_chain_fusion_has_fab_disulfide_and_numbered_review(self) -> None:
@@ -771,7 +773,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
         self.assertEqual((ch3['reference'], ch3['reference_version']), ('P01857', 'G1m17,nG1m1 / IGHG1*03'))
         self.assertEqual(ch3['substitutions'], [])
-        self.assertTrue(any('CH1 EU 214 is unavailable' in note for note in molecule['pending']))
+        self.assertEqual(molecule['pending'], [])
 
     def test_faricimab_import_recognizes_ihh_aaa_and_ch3_terminal_lysine(self) -> None:
         name = 'faricimab'

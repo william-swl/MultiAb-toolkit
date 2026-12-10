@@ -1198,6 +1198,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .batch-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 50%, var(--hover)); }
 .batch-table .numeric { color: var(--muted); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 .batch-table .batch-edit { height: 26px; padding-inline: 8px; font-size: 12px; }
+.batch-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.batch-table .batch-download-pdf {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.batch-table .batch-download-pdf:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-elevated));
+}
 .batch-thumb button {
   display: block; width: 100%; height: auto; padding: 3px;
   background: var(--field);

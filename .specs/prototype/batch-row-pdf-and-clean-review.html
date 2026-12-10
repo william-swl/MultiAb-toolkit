@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiAb · Batch Per-Row PDF Download &amp; Clean Review Prototype</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<style>
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  .proto-shell { min-height: 100dvh; display: flex; flex-direction: column; }
+  .proto-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+    padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .proto-bar strong { margin-inline-end: auto; font-size: 13px; }
+  .proto-bar select, .proto-bar button { height: 28px; font-size: 12px; }
+  .proto-stage {
+    flex: 1; padding: clamp(12px, 2.5vw, 24px); max-width: 1120px; width: 100%; margin-inline: auto;
+    display: grid; gap: 20px; align-content: start;
+  }
+  .proto-stage[data-narrow='true'] { max-width: 680px; }
+  .proto-card {
+    border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface);
+    box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .proto-card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-elevated);
+  }
+  .proto-card-head h2 { margin: 0; font-size: 14px; font-weight: 700; }
+  .proto-card-body { padding: 14px 16px; display: grid; gap: 12px; }
+
+  .proto-batch-table table { min-width: 560px; }
+  .proto-batch-table thead th:first-child { width: 50px; }
+  .proto-batch-table thead th:nth-child(2) { width: 25%; }
+  .proto-batch-table thead th:nth-child(3) { width: 220px; }
+  .proto-batch-table thead th:nth-child(4) { width: auto; }
+
+  .batch-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .batch-download-pdf {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-weight: 600;
+  }
+  .batch-download-pdf:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-elevated));
+  }
+
+  .thumb-clean {
+    display: grid; place-items: center; width: 100%; height: 68px; border-radius: 6px;
+    background: #fcfcfb; border: 1px solid var(--line); padding: 4px;
+  }
+  .app[data-theme='dark'] .thumb-clean { background: #eef2f7; }
+  .thumb-clean svg { width: 100%; height: 100%; }
+
+  .review-preview-box {
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+    background: var(--surface-elevated); display: grid; gap: 10px;
+  }
+  .review-preview-box h3 { margin: 0; font-size: 14px; }
+  .review-preview-box p { margin: 0; }
+  .review-warning-list {
+    margin: 0; padding: 10px 12px 10px 26px; border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--warning) 44%, var(--line));
+    background: var(--warning-soft); color: var(--ink);
+    display: grid; gap: 4px; font-size: 12.5px;
+  }
+</style>
+
+<body>
+<div class="app batch-app proto-shell" id="app" data-theme="light">
+  <header class="proto-bar">
+    <strong data-i18n="title">MultiAb Prototype · Batch Per-Row PDF Download &amp; Clean Review</strong>
+    <label>
+      <span data-i18n="langLabel">Language</span>
+      <select id="lang">
+        <option value="en">English</option>
+        <option value="zh">简体中文</option>
+      </select>
+    </label>
+    <label>
+      <span data-i18n="themeLabel">Theme</span>
+      <select id="theme">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+    <button type="button" id="narrowToggle" aria-pressed="false" data-i18n="narrowBtn">Narrow (680px)</button>
+  </header>
+
+  <main class="proto-stage" id="stage">
+    <!-- 1. Batch Table with per-row PDF download -->
+    <section class="proto-card">
+      <div class="proto-card-head">
+        <div>
+          <h2 data-i18n="batchTitle">1. Batch Results Table (Per-Row PDF Download + Clean Thumbnails)</h2>
+          <span class="hint" id="batchStatus"></span>
+        </div>
+        <div class="row wrap" role="group" id="exportButtons"></div>
+      </div>
+      <div class="proto-card-body">
+        <div class="batch-table proto-batch-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="colRow">Row</th>
+                <th scope="col" data-i18n="colName">Molecule name</th>
+                <th scope="col" data-i18n="colStructure">Structure</th>
+                <th scope="col" data-i18n="colStatus">Status</th>
+              </tr>
+            </thead>
+            <tbody id="batchBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Clean Sequence Import Preview -->
+    <section class="proto-card">
+      <div class="proto-card-head">
+        <h2 data-i18n="importTitle">2. Sequence Import Preview (Meaningful Warnings Only)</h2>
+        <div class="segmented small" role="group">
+          <button type="button" id="importCleanBtn" aria-pressed="true"></button>
+          <button type="button" id="importWarnBtn" aria-pressed="false"></button>
+        </div>
+      </div>
+      <div class="proto-card-body">
+        <div class="review-preview-box" id="importPreview"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const copy = {
+  en: {
+    title: 'MultiAb Prototype · Batch Per-Row PDF Download & Clean Review',
+    langLabel: 'Language', themeLabel: 'Theme', narrowBtn: 'Narrow (680px)',
+    batchTitle: '1. Batch Results Table (Per-Row PDF Download + Clean Thumbnails)',
+    status: n => `Rendered · ${n} molecules`,
+    allPdfs: 'Download all PDFs (ZIP)',
+    summaryPdf: 'Batch summary PDF',
+    csv: 'Results CSV',
+    colRow: 'Row', colName: 'Molecule name', colStructure: 'Structure', colStatus: 'Status',
+    pass: 'Passed', warning: 'Warning', error: 'Error',
+    edit: 'Edit', rename: 'Rename', downloadPdf: 'PDF', paired: 'Auto-paired',
+    downloading: name => `Downloading ${name}-chains.pdf…`,
+    importTitle: '2. Sequence Import Preview (Meaningful Warnings Only)',
+    importClean: 'Clean Faricimab (0 warnings)',
+    importWarn: 'Molecule with real issues (2 warnings)',
+    previewHeading: 'Review the inferred format',
+    previewCount: 'Each input row represents one chain copy.',
+    warnList: [
+      'HC-1: signal-peptide-like leader at residues 1–19; original input retained.',
+      'HC-1 / LC-2: Fab disulfide requires review; local cysteine evidence is incomplete.',
+    ],
+  },
+  zh: {
+    title: 'MultiAb 原型 · 批量逐项下载 PDF 与精简提示',
+    langLabel: '语言', themeLabel: '主题', narrowBtn: '窄屏（680px）',
+    batchTitle: '1. 批量结果表（每行直接下载 PDF + 无 MOD/NOTE 缩略图）',
+    status: n => `已渲染 · ${n} 个分子`,
+    allPdfs: '下载全部 PDF（ZIP）',
+    summaryPdf: '批量汇总 PDF',
+    csv: '结果 CSV',
+    colRow: '行号', colName: '分子名称', colStructure: '构型', colStatus: '状态',
+    pass: '通过', warning: '警告', error: '错误',
+    edit: '编辑', rename: '重命名', downloadPdf: 'PDF', paired: '已自动配对',
+    downloading: name => `正在下载 ${name}-chains.pdf…`,
+    importTitle: '2. 序列导入预览（仅保留有意义的提醒）',
+    importClean: '正常 Faricimab（0 条提醒）',
+    importWarn: '存在异常的分子（2 条提醒）',
+    previewHeading: '复核推断构型',
+    previewCount: '每行输入代表一个链副本。',
+    warnList: [
+      'HC-1: signal-peptide-like leader at residues 1–19; original input retained.',
+      'HC-1 / LC-2: Fab disulfide requires review; local cysteine evidence is incomplete.',
+    ],
+  },
+};
+
+const sampleRows = [
+  { index: 0, id: 'Faricimab', status: 'pass', paired: false, reasons: [] },
+  { index: 1, id: 'Trastuzumab', status: 'pass', paired: true, reasons: [] },
+  { index: 2, id: 'Candidate-B12', status: 'warning', paired: false, reasons: ['HC-2: unassigned residues 448–462.'] },
+  { index: 3, id: 'Malformed-04', status: 'error', paired: false, reasons: ['Partner 9 does not exist'] },
+];
+
+const cleanSvg = `<svg viewBox="0 0 210 68" xmlns="http://www.w3.org/2000/svg">
+  <rect x="26" y="8" width="38" height="16" rx="4" fill="#eb6834"/><text x="45" y="19" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">VL</text>
+  <rect x="70" y="8" width="38" height="16" rx="4" fill="#2a78d6"/><text x="89" y="19" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">VH</text>
+  <rect x="114" y="8" width="38" height="16" rx="4" fill="#2a78d6"/><text x="133" y="19" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">VH</text>
+  <rect x="158" y="8" width="38" height="16" rx="4" fill="#eb6834"/><text x="177" y="19" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">VL</text>
+  <rect x="70" y="34" width="38" height="16" rx="4" fill="#2a78d6"/><text x="89" y="44" text-anchor="middle" font-size="7.5" font-weight="700" fill="#fff">CH2 [1]</text>
+  <rect x="114" y="34" width="38" height="16" rx="4" fill="#2a78d6"/><text x="133" y="44" text-anchor="middle" font-size="7.5" font-weight="700" fill="#fff">CH2 [2]</text>
+  <text x="105" y="63" text-anchor="middle" font-size="7.5" fill="#4b5a6e">[1] LALAPG / IHH-AAA · No MOD/NOTE boxes</text>
+</svg>`;
+
+let lang = 'en';
+let importState = 'clean';
+let busyRow = null;
+
+function render() {
+  const t = copy[lang];
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const val = t[el.dataset.i18n];
+    if (typeof val === 'string') el.textContent = val;
+  }
+  document.getElementById('batchStatus').textContent = busyRow ? t.downloading(busyRow) : t.status(sampleRows.length);
+  document.getElementById('exportButtons').innerHTML = `
+    <button type="button" class="primary">${t.allPdfs}</button>
+    <button type="button">${t.summaryPdf}</button>
+    <button type="button">${t.csv}</button>
+    <button type="button">SVG ZIP</button>
+    <button type="button">PNG ZIP</button>
+  `;
+
+  const tbody = document.getElementById('batchBody');
+  tbody.innerHTML = sampleRows.map(row => `
+    <tr>
+      <td class="numeric">${row.index + 1}</td>
+      <th scope="row">
+        <div class="batch-row-actions">
+          <button type="button" class="link">${row.id}</button>
+          <button type="button" class="batch-edit">${t.rename}</button>
+          <button type="button" class="batch-edit">${t.edit}</button>
+          <button type="button" class="batch-edit batch-download-pdf" data-download="${row.id}">${t.downloadPdf}</button>
+        </div>
+      </th>
+      <td class="batch-thumb">${row.status === 'error' ? '<span class="hint">—</span>' : `<div class="thumb-clean">${cleanSvg}</div>`}</td>
+      <td class="batch-${row.status}">
+        <div class="status-cell-stack">
+          <div class="status-badges">
+            <span class="status-pill">${t[row.status]}</span>
+            ${row.paired ? `<span class="paired-tag">${t.paired}</span>` : ''}
+          </div>
+          ${row.reasons.length ? `<ul class="status-reasons">${row.reasons.map(r => `<li>${r}</li>`).join('')}</ul>` : ''}
+        </div>
+      </td>
+    </tr>
+  `).join('');
+
+  for (const btn of tbody.querySelectorAll('[data-download]')) {
+    btn.onclick = () => {
+      busyRow = btn.dataset.download;
+      render();
+      setTimeout(() => { busyRow = null; render(); }, 900);
+    };
+  }
+
+  document.getElementById('importCleanBtn').textContent = t.importClean;
+  document.getElementById('importCleanBtn').setAttribute('aria-pressed', String(importState === 'clean'));
+  document.getElementById('importWarnBtn').textContent = t.importWarn;
+  document.getElementById('importWarnBtn').setAttribute('aria-pressed', String(importState === 'warn'));
+
+  document.getElementById('importPreview').innerHTML = `
+    <h3>${t.previewHeading}</h3>
+    <p class="hint">${t.previewCount}</p>
+    <div class="thumb-clean" style="height: 92px;">${cleanSvg}</div>
+    ${importState === 'warn' ? `<ul class="review-warning-list">${t.warnList.map(item => `<li>${item}</li>`).join('')}</ul>` : ''}
+  `;
+}
+
+document.getElementById('lang').onchange = e => { lang = e.target.value; render(); };
+document.getElementById('theme').onchange = e => {
+  document.getElementById('app').dataset.theme = e.target.value;
+  document.documentElement.dataset.theme = e.target.value;
+};
+document.getElementById('narrowToggle').onclick = e => {
+  const next = e.target.getAttribute('aria-pressed') !== 'true';
+  e.target.setAttribute('aria-pressed', String(next));
+  document.getElementById('stage').dataset.narrow = String(next);
+};
+document.getElementById('importCleanBtn').onclick = () => { importState = 'clean'; render(); };
+document.getElementById('importWarnBtn').onclick = () => { importState = 'warn'; render(); };
+
+render();
+</script>
+</body>
+</html>

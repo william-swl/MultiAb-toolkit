@@ -165,7 +165,8 @@ async function render({ input, output, columns }, signal) {
   const chrome = await browserExecutable();
   signal.throwIfAborted();
   const results = inputs.map((row) => renderBatchRow(row));
-  const pdf = await printPdf(chrome, batchReportHtml(results), signal);
+  const pdf = await printPdf(chrome, batchReportHtml(results,
+    row => row.svg && renderBatchRow(row, { pdfMutationKey: true }).svg), signal);
   signal.throwIfAborted();
   try {
     await writeFile(output, pdf, { flag: 'wx' });

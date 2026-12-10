@@ -4,7 +4,7 @@ import type { BatchReply, BatchRequest } from './batch-worker';
 afterEach(() => vi.unstubAllGlobals());
 
 // docs/stage-5-status.md#batch-状态与导出
-test('preserves informational notes and row status through sequence import, edits and CSV export', async () => {
+test('exports actionable sequence reviews and drops routine notes from row status and CSV', async () => {
   const worker = new EventTarget();
   const replies: BatchReply[] = [];
   vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
@@ -35,25 +35,25 @@ test('preserves informational notes and row status through sequence import, edit
     await send({ kind: 'edit', row, pins: {}, domainAnnotations: row.domainAnnotations, annotations: row.annotations });
     const edited = replies.find(r => r.kind === 'edited')?.row;
     expect(edited?.status).toBe(row.status);
-    expect(edited?.messages).toContain('Sequence import: Specificity unconfirmed.');
+    expect(edited?.messages.join('\n')).not.toMatch(/Specificity unconfirmed|Stoichiometry|Tentative Fab pairing|EU substitutions/);
     if (row.id === 'damaged') expect(edited?.messages).toEqual(expect.arrayContaining(numberingMessages));
   }
   await send({ kind: 'export', format: 'csv' });
   const csv = replies.find(r => r.kind === 'exported')?.content;
   for (const row of reply!.rows) expect(csv).toContain(`"${row.id}","${row.status}"`);
   expect(csv).toContain('Check pairing');
-  expect(csv).toContain('Specificity unconfirmed.');
+  expect(csv).not.toMatch(/Specificity unconfirmed|Stoichiometry|Tentative Fab pairing|EU substitutions/);
   for (const message of numberingMessages) expect(csv).toContain(message);
   const editedInput = { ...reply!.rows[1]!, source: 'VHH.b(1)' };
   await send({ kind: 'edit', row: editedInput, pins: {} });
   const edited = replies.find(r => r.kind === 'edited')?.row;
   expect(edited?.status).toBe('pass');
-  expect(edited?.messages).toContain('Sequence import: Check pairing');
+  expect(edited?.messages).not.toContain('Sequence import: Check pairing');
   expect(edited?.statusReasons).toEqual([]);
 });
 
 // docs/antibody-engineering-qa.md#vhvhh-分类与复核
-test('resolves two groups independently and rerenders Batch without discarding imported audit diagnostics', async () => {
+test('clears resolved VH/VHH warnings from current Batch diagnostics and CSV', async () => {
   vi.resetModules();
   const worker = new EventTarget();
   const replies: BatchReply[] = [];
@@ -89,10 +89,12 @@ test('resolves two groups independently and rerenders Batch without discarding i
     columns: [0, 1, 2], endpoint: 'http://localhost:8274/v1/annotate', language: 'en' });
   const initial = replies.find(reply => reply.kind === 'rows')!.rows[0]!;
   expect(initial.status).toBe('warning');
+  expect(initial.warnings).toEqual(['Review VH/VHH classification']);
   expect(initial.classificationReviews.map(group => group.domainIds)).toEqual([[1, 2], [3]]);
   await send({ kind: 'reclassifyVhh', index: 0, domainId: 1, action: 'switch' });
   const switched = replies.find(reply => reply.kind === 'edited')!.row;
   expect(switched.status).toBe('warning');
+  expect(switched.warnings).toEqual(['Review VH/VHH classification']);
   expect(switched.classificationReviews.map(group => group.domainIds)).toEqual([[3]]);
   expect(switched.source).toBe('VH.b(1)|VH.b(2)|VH.c(3)-CH1(4)');
   expect(switched.sequences).toEqual([
@@ -110,7 +112,7 @@ test('resolves two groups independently and rerenders Batch without discarding i
   await send({ kind: 'export', format: 'csv' });
   const csv = replies.find(reply => reply.kind === 'exported')!.content;
   expect(csv).toContain('"Review","pass"');
-  for (const note of pending) expect(csv).toContain(note);
+  for (const note of [...pending, 'Review VH/VHH classification']) expect(csv).not.toContain(note);
   await send({ kind: 'edit', row: initial, pins: {}, sequences: initial.sequences, domainAnnotations: initial.domainAnnotations });
   expect(replies.find(reply => reply.kind === 'edited')?.row).toMatchObject({ status: 'warning' });
 });
@@ -149,7 +151,7 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   await send({ kind: 'rename', index: 0, name: 'Renamed' });
   const renamed = replies.find(reply => reply.kind === 'edited')!.row;
   expect(renamed).toMatchObject({ id: 'Renamed', moleculeName: 'Renamed', importedId: 'Batch', autoPaired: true });
-  expect(renamed.messages).toContain('Sequence import: Review specificity.');
+  expect(renamed.messages).not.toContain('Sequence import: Review specificity.');
 
   const source = 'X(1)';
   const sequences = [{ kind: 'ASEQ' as const, id: 1, value: 'FGHI' }];

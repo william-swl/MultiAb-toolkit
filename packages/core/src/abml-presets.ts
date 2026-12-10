@@ -86,16 +86,18 @@ export interface VisibleAbmlComment extends AbmlComment {
 }
 
 /** Display entries are not serialization input; their indexes address the original commentGroups. */
-export function visibleAbmlComments(domain: AbmlDomain): VisibleAbmlComment[] {
+export function visibleAbmlComments(domain: AbmlDomain, { hideManagedPresets = false } = {}): VisibleAbmlComment[] {
   return domain.commentGroups.flatMap((group, groupIndex) => {
     const managedNotes = group.map(comment => parsePresetNote(comment, domain.type));
     const managedMods = new Set(managedNotes.flatMap(note => note?.preset.term
       ? [group.findIndex(comment => comment.key === 'MOD' && comment.value.trim().toUpperCase() === note.preset.term)] : []));
     return group.flatMap((comment, commentIndex) => {
-      if (comment.key === 'NOTE' && /^\s*@MultiAb:/i.test(comment.value)) return [];
       const note = managedNotes[commentIndex];
-      const value = note ? note.parts.filter((_, index) => index !== note.markerIndex).join(';').trim() : comment.value;
-      return [{ ...comment, value, groupIndex, commentIndex, managed: !!note || managedMods.has(commentIndex) }];
+      const managedMod = managedMods.has(commentIndex);
+      if (hideManagedPresets ? managedMod : comment.key === 'NOTE' && /^\s*@MultiAb:/i.test(comment.value)) return [];
+      const value = note ? note.parts.filter((_, index) => index !== note.markerIndex
+        && (!hideManagedPresets || index !== note.presetIndex)).join(';').trim() : comment.value;
+      return [{ ...comment, value, groupIndex, commentIndex, managed: !!note || managedMod }];
     });
   });
 }

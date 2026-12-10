@@ -263,18 +263,26 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   };
 }
 
-export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void): Promise<Blob> {
+export function batchRowPdfStructure(row: BatchDisplayRow) {
+  if (!row.svg) return {};
+  const molecule = withDomainSequences(parseAbml(row.source).molecule, row.sequences);
+  const bindings = bindDomainAnnotationsSync(molecule, row.domainAnnotations);
+  const automatic = layoutAbml(molecule, false, bindings);
+  const layout = row.pins && Object.keys(row.pins).length ? pinLayout(automatic, row.pins) : automatic;
+  return { molecule, bindings, formatSvg: sequenceReportDiagram(molecule, layout, automatic, row.annotations, bindings) };
+}
+
+export async function batchRowSequencePdf(row: BatchDisplayRow): Promise<Blob> {
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
+  return chainSequencePdf(buildChainSequenceReport({
+    ...batchRowPdfStructure(row), moleculeName: row.id, annotations: row.annotations, diagnostics: row.warnings,
+  }));
+}
+
+export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void): Promise<Blob> {
   const files = [];
   for (const [index, row] of rows.entries()) {
-    const molecule = row.svg ? withDomainSequences(parseAbml(row.source).molecule, row.sequences) : undefined;
-    const bindings = molecule && bindDomainAnnotationsSync(molecule, row.domainAnnotations);
-    const automatic = molecule && layoutAbml(molecule, false, bindings);
-    const formatSvg = molecule && automatic && sequenceReportDiagram(molecule, row.pins && Object.keys(row.pins).length
-      ? pinLayout(automatic, row.pins) : automatic, automatic, row.annotations, bindings);
-    const data = await chainSequencePdf(buildChainSequenceReport({
-      molecule, moleculeName: row.id, formatSvg, annotations: row.annotations, bindings, diagnostics: row.messages,
-    }));
+    const data = await batchRowSequencePdf(row);
     files.push({ name: `${row.index + 1}-${moleculeFilename(row.id, 'molecule', '-chains.pdf')}`, data });
     progress(index + 1);
     await new Promise(resolve => setTimeout(resolve, 0));

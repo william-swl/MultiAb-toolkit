@@ -7,13 +7,13 @@ import { VhhReview } from './vhh-review';
 import { record, sameSnapshot } from './editor-state';
 import type { EditorSnapshot, History } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
-import { batchSequencePdfZip } from './chain-sequence-report';
+import { batchRowSequencePdf, batchSequencePdfZip } from './chain-sequence-report';
 import { sequenceBatchColumns } from './batch-sequences';
 import type { BatchUploadMode } from './batch-sequences';
 import { sequenceImportText } from './sequence-import-language';
 import type { HistoryAction, LanguagePreference } from './sequence-import-language';
 import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint } from './sequence-request';
-import { diagramPng, downloadBlob } from './export';
+import { diagramPng, downloadBlob, moleculeFilename } from './export';
 import { storeZip } from './zip';
 import { ButtonHints, Icon } from './ui';
 import type { IconName, ToastNotification } from './ui';
@@ -70,6 +70,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState<BatchTask>();
+  const [pdfRowName, setPdfRowName] = useState<string>();
   const [progress, setProgress] = useState<{ done: number; total: number }>();
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<{ row: BatchDisplayRow; start: History }>();
@@ -262,19 +263,23 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
       { reviewAction: action === 'keep' ? 'historyVhhKeep' : 'historyVhhSwitch' });
   }
 
-  async function downloadPdf(kind: 'summary' | 'individual') {
+  async function downloadPdf(kind: 'summary' | 'individual' | BatchDisplayRow) {
+    const filename = typeof kind === 'string' ? undefined : moleculeFilename(kind.id, 'molecule', '-chains.pdf');
+    setPdfRowName(filename);
     setBusy('batchPreparingPdf');
     setError('');
     const onProgress = (done: number) => setProgress({ done, total: rows.length });
     try {
-      if (kind === 'summary') {
+      if (typeof kind !== 'string') {
+        downloadBlob(await batchRowSequencePdf(kind), moleculeFilename(kind.id, 'molecule', '-chains.pdf'));
+      } else if (kind === 'summary') {
         const { batchPdf } = await import('./batch-pdf');
         downloadBlob(await batchPdf(rows, onProgress), 'multiab-batch.pdf');
       } else {
         downloadBlob(await batchSequencePdfZip(rows, onProgress), 'multiab-chain-reports.zip');
       }
     } catch (reason) { showError(reason instanceof Error ? reason.message : t('batchExportError')); }
-    finally { setBusy(undefined); setProgress(undefined); }
+    finally { setBusy(undefined); setProgress(undefined); setPdfRowName(undefined); }
   }
 
   async function archive(format: 'svg' | 'png') {
@@ -282,14 +287,14 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     setError('');
     try {
       const files = [];
-      for (const row of rows) {
-        if (!row.svg) continue;
-        setProgress({ done: row.index + 1, total: rows.length });
+      const diagrams = rows.flatMap(({ id, index, svg }) => svg ? [{ id, index, svg }] : []);
+      for (const [index, row] of diagrams.entries()) {
         const id = row.id.replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80);
         files.push({
           name: `${row.index + 1}-${id}.${format}`,
           data: format === 'png' ? await diagramPng(row.svg) : new Blob([row.svg], { type: 'image/svg+xml' }),
         });
+        setProgress({ done: index + 1, total: diagrams.length });
       }
       downloadBlob(await storeZip(files), `multiab-${format}.zip`);
     } catch (reason) { showError(reason instanceof Error ? reason.message : t('batchExportError')); }
@@ -407,7 +412,9 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
             <header className="results-bar">
               <div>
                 <h2>{t('batchReview')}</h2>
-                <p role="status">{t(state)}{resultCount ? ` ${resultCount}` : ''}{progress ? ` (${t('batchProgress', progress)})` : ''}</p>
+                <p role="status">{pdfRowName ? t('batchDownloadingRowPdf', { filename: pdfRowName }) : <>
+                  {t(state)}{resultCount ? ` ${resultCount}` : ''}{progress ? ` (${t('batchProgress', progress)})` : ''}
+                </>}</p>
               </div>
               {complete && <div className="row wrap" role="group" aria-label={t('batchExports')}>
                 <button type="button" className="primary" disabled={!!busy || !rows.length} onClick={() => void downloadPdf('individual')}>{t('batchAllPdfs')}</button>
@@ -441,12 +448,15 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
                           onChange={event => setRename({ index: row.index, name: event.currentTarget.value })}/>
                         <button className="batch-edit" type="submit" disabled={unavailable}>{t('batchSaveName')}</button>
                         <button className="batch-edit" type="button" onClick={() => setRename(undefined)}>{t('batchCancelRename')}</button>
-                      </form> : <div className="row wrap">
+                      </form> : <div className="batch-row-actions">
                         <button type="button" className="link" disabled={!canEditRows} onClick={() => openRow(row)}>{row.id}</button>
                         <button type="button" className="batch-edit" disabled={!canEditRows}
                           aria-label={t('batchRenameRow', { name: row.id })} onClick={() => setRename({ index: row.index, name: row.id })}>{t('batchRename')}</button>
                         <button type="button" className="batch-edit" disabled={!canEditRows}
                           aria-label={t('batchEditRow', { number: row.index + 1, name: row.id })} onClick={() => openRow(row)}>{t('batchEdit')}</button>
+                        <button type="button" className="batch-edit batch-download-pdf" disabled={!canEditRows}
+                          aria-label={t('batchDownloadRowPdf', { number: row.index + 1, name: row.id })}
+                          onClick={() => void downloadPdf(row)}>{t('batchRowPdf')}</button>
                       </div>}
                     </th>
                     <td className="batch-thumb">{row.svg ? <button type="button" disabled={!canEditRows} aria-label={t('batchOpenStructure', { number: row.index + 1, name: row.id })}

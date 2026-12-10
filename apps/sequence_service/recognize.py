@@ -34,7 +34,6 @@ from .eu_numbering import (
     CH3_TAIL_ANCHORS,
     IGG1_CANONICAL_GAP,
     IGG1_LOWER_HINGE_REFERENCE,
-    SHARED_IGG1_CH3_VERSION,
     alignment_positions,
     annotate_eu,
     annotate_hinge_eu,
@@ -436,14 +435,12 @@ _FAB_PREFIX = {
 }
 
 
-def kappa_junction_bounds(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> set[int]:
+def kappa_junction_bounds(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> None:
     """Resolve a competing single-residue envelope at a reference-supported kappa seam."""
-    adjusted = set()
     first = hits[0] if hits else None
     if (first and first.profile == 'P01834_CL' and first.high_confidence and first.start == 1
             and first.model_span and first.model_span[0] == 1 and sequence.startswith('GTVAAPSVFIFP')):
         bounds[0] = 0, bounds[0][1]
-        adjusted.add(0)
     for i, (left, right) in enumerate(zip(hits, hits[1:]), 1):
         cut = left.end
         if (left.profile != 'human_K' or left.kind != 'VL' or right.profile != 'P01834_CL' or right.kind != 'CL'
@@ -455,8 +452,6 @@ def kappa_junction_bounds(sequence: str, hits: list[Hit], bounds: list[tuple[int
         if (sequence[cut - 10:cut] in KAPPA_FR4 and cut - left.start >= 10
                 and sequence.startswith(('GTVAAPSVFIFP', _FAB_PREFIX[right.profile]), cut, right.end)):
             bounds[i] = cut, bounds[i][1]
-            adjusted.add(i)
-    return adjusted
 
 
 def observed_fab_junctions(sequence: str, hits: list[Hit], bounds: list[tuple[int, int]]) -> dict[int, dict]:
@@ -757,7 +752,7 @@ def complete_ch2_starts(sequence, hits, raw_hits):
     return starts
 
 
-def has_short_fab_linker(sequence: str, hits: list[Hit], variable_starts: dict[int, tuple[int, str]]) -> bool:
+def has_short_fab_linker(sequence: str, hits: list[Hit], variable_starts: dict[int, int]) -> bool:
     """Recognize a short linker before a complete CH1 in a tethered tandem Fab."""
     if len(hits) < 4 or tuple(hit.kind for hit in hits[:4]) != ('VH', 'CH1', 'VL', 'CH1'):
         return False
@@ -768,7 +763,7 @@ def has_short_fab_linker(sequence: str, hits: list[Hit], variable_starts: dict[i
             or not second_constant.model_span or second_constant.model_span[0] != 0
             or not second_constant.envelope or second_constant.envelope[0] != second_constant.start):
         return False
-    start, _ = variable_starts.get(2, (light.start, ''))
+    start = variable_starts.get(2, light.start)
     tether = sequence[first_constant.end:start]
     return [kind for kind, _, _ in gap_parts(tether, first_constant, light)] == ['H', 'L']
 
@@ -861,7 +856,7 @@ def _has_standard_linker_before(sequence: str, left: Hit | ReferenceSplitPart, c
 
 
 def _variable_nterm_starts(sequence: str, hits: list[Hit | ReferenceSplitPart],
-                           split: tuple | None, references: dict[str, str]) -> dict[int, tuple[int, str]]:
+                           split: tuple | None, references: dict[str, str]) -> dict[int, int]:
     starts = {}
     for index, hit in enumerate(hits):
         if (not isinstance(hit, Hit) or hit.kind not in VARIABLE or not hit.high_confidence
@@ -877,12 +872,12 @@ def _variable_nterm_starts(sequence: str, hits: list[Hit | ReferenceSplitPart],
                         if _has_standard_linker_before(sequence, left, cut, references)), None)
             if cut is not None:
                 if cut < hit.start:
-                    starts[index] = cut, 'exact linker boundary'
+                    starts[index] = cut
                 continue
             if isinstance(left, Hit) and (tail := ch3_tail_end(sequence, left, hit.start, references)) is not None:
                 earliest = max(earliest, tail)
         if earliest < hit.start:
-            starts[index] = earliest, 'HMM envelope'
+            starts[index] = earliest
     return starts
 
 
@@ -926,9 +921,7 @@ def _resolved_intrachain_variable_pairs(chain: dict, pending: list[str],
             continue
         # An even number of alternating domains has a unique partition into
         # adjacent, nonoverlapping pairs that covers every domain in the run.
-        for vh, vl in component[::2]:
-            resolved.append((vh, vl))
-            pending.append(f'{chain["name"]}: tentative intrachain VH/VL pairing for domains {vh} and {vl}.')
+        resolved.extend(component[::2])
     return resolved
 
 
@@ -964,12 +957,11 @@ def fab_arms(chains: list[dict]) -> FabModules:
             if (candidates := [match for match in matches if match[0][0] not in tethered[key[0]]])}
 
 
-PreparedChain = tuple[Chain, list[Hit], list[Hit | ReferenceSplitPart], list[tuple[int, int]], tuple | None, str, bool,
-                      dict[int, tuple[int, str]]]
+PreparedChain = tuple[Chain, list[Hit], list[Hit | ReferenceSplitPart], list[tuple[int, int]], tuple | None, str, bool]
 
 
 def _preview_fab_regions(prepared: PreparedChain) -> dict:
-    chain, _, hits, bounds, split, _, _, _ = prepared
+    chain, _, hits, bounds, split, _, _ = prepared
     regions = []
     for index, (hit, (start, end)) in enumerate(zip(hits, bounds)):
         if regions and start > regions[-1]['end']:
@@ -1010,7 +1002,7 @@ def _crossed_module_pair(prepared: list[PreparedChain], pending: list[str],
                          references: dict[str, str]) -> CrossedModule | None:
     """Locate crossed modules and test whether their hinge boundaries complement one another."""
     previews = [_preview_fab_regions(item) for item in prepared]
-    by_name = {chain.name: (chain, hits, bounds) for chain, _, hits, bounds, _, _, _, _ in prepared}
+    by_name = {chain.name: (chain, hits, bounds) for chain, _, hits, bounds, _, _, _ in prepared}
     arms = fab_arms(previews)
     vh = [(name, module) for (name, shape), candidates in arms.items() if shape == ('VH', 'CL') for module in candidates]
     vl = [(name, module) for (name, shape), candidates in arms.items() if shape == ('VL', 'CH1') for module in candidates]
@@ -1092,7 +1084,6 @@ def _equivalent_fab_copies(chains: list[dict], arms: FabModules, records: dict[i
 def infer_fab_pairs(chains: list[dict], arms: FabModules, common_light_pairs: list[dict], records: dict[int, str],
                     pending: list[str], warnings: list[dict], swapped: tuple[str, str] | None = None) -> list[dict]:
     if equivalent := _equivalent_fab_copies(chains, arms, records):
-        pending.append('Conventional Fab copies have identical local sequences; displayed copy assignments are interchangeable.')
         return equivalent
     fc_chains = {chain['name'] for chain in chains if any(d['type'] == 'CH3' for d in chain['domains'])}
     shared_heavy = {name for pair in common_light_pairs for name in pair['heavy']}
@@ -1292,14 +1283,12 @@ def _add_intrachain_pairs(chains: list[dict], arms: FabModules, partners: dict[i
 
 
 def _add_dvd_outer_pair(heavy: list[dict], light: list[dict], vh: int, vl: int,
-                        partners: dict[int, list[int]], variable_pairs: list[tuple[int, int]]) -> bool:
+                        partners: dict[int, list[int]], variable_pairs: list[tuple[int, int]]) -> None:
     outer_vh = _dvd_outer_domain(heavy, 'VH', vh)
     outer_vl = _dvd_outer_domain(light, 'VL', vl)
-    if outer_vh is None or outer_vl is None:
-        return False
-    variable_pairs.append((outer_vh, outer_vl))
-    _link_partners(partners, outer_vh, outer_vl)
-    return True
+    if outer_vh is not None and outer_vl is not None:
+        variable_pairs.append((outer_vh, outer_vl))
+        _link_partners(partners, outer_vh, outer_vl)
 
 
 def construct_pairs(chains: list[dict], fab_pairs: list[dict], fc_pairs: list[dict], common_light_pairs: list[dict],
@@ -1319,9 +1308,8 @@ def construct_pairs(chains: list[dict], fab_pairs: list[dict], fc_pairs: list[di
         variable_pairs.append((vh, vl))
         _link_partners(partners, vh, vl)
         _link_partners(partners, heavy_constant, light_constant)
-        if equivalent and _add_dvd_outer_pair(chain_domains[heavy_name], chain_domains[light_name], vh, vl,
-                                              partners, variable_pairs):
-            pending.append(f'{heavy_name} / {light_name}: tentative outer DVD-Ig variable-domain pairing.')
+        if equivalent:
+            _add_dvd_outer_pair(chain_domains[heavy_name], chain_domains[light_name], vh, vl, partners, variable_pairs)
 
     for pair in fab_pairs:
         shape = ('VH', 'CL') if pair['evidence'] == 'crossed_fab_modules' else ('VH', 'CH1')
@@ -1490,14 +1478,13 @@ def _publish_domain_annotations(molecule: dict, physical_sequences: dict[str, st
         trace[molecule['id']]['variable_queries'] = queries
 
 
-def _record_fc_pairs(fc_pairs: list[dict], regions: dict[str, dict], pending: list[str]) -> None:
+def _record_fc_pairs(fc_pairs: list[dict], regions: dict[str, dict]) -> None:
     for pair in fc_pairs:
         if pair['evidence'] == 'complementary_artig_eu_signatures':
             for name, role in zip(pair['chains'], ('ARTIG-pos', 'ARTIG-neg')):
                 chain = regions[name]
                 ch3 = next(d for d in chain['domains'] if d['type'] == 'CH3')
                 ch3['eu']['pairing_role'] = role
-        pending.append(f'Tentative Fc pairing: {" / ".join(fc_chain_names(pair))}.')
 
 
 def _review_limited_subclass_boundaries(name: str, domains: list[dict], pending: list[str]) -> None:
@@ -1536,14 +1523,6 @@ def _finalize_molecule_fc(annotated: list[dict], constructs: list[list[tuple[str
                 message = f'{name}: {domain["type"]} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).'
                 pending.append(message)
                 warnings.append({'code': 'eu_reference', 'message': message, 'domain_ids': [domain['id']]})
-            if eu and eu.get('reference_version') == SHARED_IGG1_CH3_VERSION:
-                pending.append(f'{name}: CH3 fits {SHARED_IGG1_CH3_VERSION}; CH1 EU 214 is unavailable to distinguish them.')
-            if eu and eu['substitutions']:
-                names = ', '.join(substitution['name'] for substitution in eu['substitutions'])
-                pending.append(f'{name}: {domain["type"]} EU substitutions relative to {eu["reference"]}: {names}.')
-            if eu and eu.get('deletions'):
-                names = ', '.join(deletion['name'] for deletion in eu['deletions'])
-                pending.append(f'{name}: {domain["type"]} EU deletions relative to {eu["reference"]}: {names}.')
 
 
 def _warn(pending: list[str], warnings: list[dict], code: str, message: str, domain_id: int | None = None) -> None:
@@ -1567,7 +1546,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         grouped.setdefault(chain.molecule, []).append((chain, hits))
     response = []
     for molecule, items in grouped.items():
-        pending = ['Stoichiometry is not inferred; each input record represents one chain.']
+        pending = []
         warnings = []
 
         next_id = 1
@@ -1579,18 +1558,14 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         prepared = []
         for chain, raw_hits in items:
             profile_reviews: list[str] = []
-            hits, ambiguous = select_hits(raw_hits, len(chain.sequence), review=profile_reviews)
-            pending.extend(f'{chain.name}: {issue}' for issue in ambiguous)
-            warnings.extend({'code': 'profile_overlap', 'message': f'{chain.name}: {issue}'} for issue in profile_reviews)
+            hits, _ = select_hits(raw_hits, len(chain.sequence), review=profile_reviews)
+            for issue in profile_reviews:
+                _warn(pending, warnings, 'profile_overlap', f'{chain.name}: {issue}')
             reference_split = _reference_split_parts(chain.sequence, hits)
             profile_hits = hits
             split = reference_split or select_split_parts(raw_hits, hits, len(chain.sequence))
             if not split:
-                revised = tandem_vhh(hits, raw_hits, chain.sequence)
-                if revised != hits:
-                    pending.append(f'{chain.name}: tandem VHH assignments supported by matching profiles and linkers.')
-                    hits = revised
-                hits = reference_vhh_modules(chain.sequence, hits)
+                hits = reference_vhh_modules(chain.sequence, tandem_vhh(hits, raw_hits, chain.sequence))
             split_sequence = ''
             if split:
                 hits = sorted(set(hits[1:] if reference_split else hits).union(split), key=lambda hit: hit.start)
@@ -1601,9 +1576,9 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             variable_starts = _variable_nterm_starts(chain.sequence, hits, split, eu_references)
             short_fab_linker = not split and has_short_fab_linker(chain.sequence, hits, variable_starts)
             bounds = junction_bounds(hits, short_fab_linker)
-            for index, (start, _) in variable_starts.items():
+            for index, start in variable_starts.items():
                 bounds[index] = start, bounds[index][1]
-            prepared.append((chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker, variable_starts))
+            prepared.append((chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker))
             if trace is not None:
                 trace[molecule, chain.name] = {'hits': raw_hits, 'selected': profile_hits if reference_split else hits}
         start = len(pending)
@@ -1611,14 +1586,15 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         _record_warnings(pending, warnings, 'crossed_fab_pairing', start)
         upper_hinges: dict[int, UpperHinge] = {}
         local_hinge_eu: dict[int, dict] = {}
-        for chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker, variable_starts in prepared:
+        for chain, raw_hits, hits, bounds, split, split_sequence, short_fab_linker in prepared:
             split_id = None
             domains, tokens = [], []
             hit_ids: dict[Hit | ReferenceSplitPart, int] = {}
             hinge_contexts: list[tuple[int, list[Hit | ReferenceSplitPart]]] = []
             position = 0
             previous = None
-            kappa_adjusted = kappa_junction_bounds(chain.sequence, hits, bounds) if not split else set()
+            if not split:
+                kappa_junction_bounds(chain.sequence, hits, bounds)
             fab_junctions = observed_fab_junctions(chain.sequence, hits, bounds) if not split else {}
             complete_starts = complete_ch2_starts(chain.sequence, hits, raw_hits) if not split else {}
             crossed_seam = None
@@ -1641,7 +1617,6 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             fragments = []
             length = len(chain.sequence)
             for index, (hit, (start, end)) in enumerate(zip([*hits, None], [*bounds, (length, length)])):
-                original_start = start
                 start, engineered_hinge = engineered_igg4_ch2_start(
                     chain.sequence, previous, hit, position, start, end, raw_hits,
                 )
@@ -1710,8 +1685,6 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                                 'evalue': closest.evalue,
                                 'coverage': closest.coverage,
                             }
-                        unassigned = f'{chain.name}: unassigned residues {position + 1}–{stop}.'
-                        pending.append(unassigned)
                         if position == 0 and hit and hit.kind in VARIABLE and hit.high_confidence and (
                             15 <= len(seq) <= 30 and seq.startswith('M') and any(
                                 sum(residue in HYDROPHOBIC for residue in seq[i:i + 8]) >= 7 for i in range(2, len(seq) - 9)
@@ -1719,9 +1692,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             and seq[-1] in 'ACGST' and seq[-3] in 'ACGSTV'
                         ):
                             region['candidate'] = {'evidence': 'signal_peptide'}
-                            pending.append(f'{chain.name}: signal-peptide-like leader at residues 1–{stop}; original input retained.')
+                            _warn(pending, warnings, 'signal_peptide',
+                                  f'{chain.name}: signal-peptide-like leader at residues 1–{stop}; original input retained.', next_id)
                         else:
-                            warnings.append({'code': 'unassigned_residues', 'message': unassigned, 'domain_ids': [next_id]})
+                            _warn(pending, warnings, 'unassigned_residues',
+                                  f'{chain.name}: unassigned residues {position + 1}–{stop}.', next_id)
                         if (previous and hit and previous.high_confidence and hit.high_confidence
                                 and (previous.profile, hit.profile) == ('P01860_CH1', 'P01860_CH2')
                                 and seq.count('CPRCP') >= 2):
@@ -1732,9 +1707,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             and any(reference.startswith(seq) for _, reference, core in IGHG_HINGES if core is not None)
                         ):
                             region['candidate'] = {'type': 'H', 'evidence': 'igg_hinge_prefix'}
-                            pending.append(f'{chain.name}: possible IgG hinge fragment at residues {position + 1}–{stop}.')
                     elif kind == 'H':
-                        pending.append(f'{chain.name}: tentative IgG hinge at residues {position + 1}–{stop}.')
                         accession, reference, reference_offset, query_offset = hinge_reference
                         region['_hinge_accession'] = accession
                         if accession in {'P01859', 'P01860'} and hit and hit.kind == 'CH2':
@@ -1759,15 +1732,11 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     position = stop
                 if hit:
                     terminal_extension = None
-                    ch3_fusion_tail = False
                     next_start = bounds[index + 1][0] if index + 1 < len(bounds) else length
                     if isinstance(hit, Hit) and (tail_end := ch3_tail_end(chain.sequence, hit, next_start, eu_references)):
                         end = tail_end
                         if end == length:
                             terminal_extension = {'start': hit.end + 1, 'end': end, 'confidence': 'tentative'}
-                            pending.append(f'{chain.name}: tentative CH3 terminal extension at residues {hit.end + 1}–{end}.')
-                        elif end != hit.end:
-                            ch3_fusion_tail = True
                     seq = chain.sequence[start:end]
                     split_index = split.index(hit) + 1 if split and hit in split else None
                     if split_index == 1:
@@ -1810,21 +1779,6 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if (start, end) != (hit.start, hit.end) and not terminal_extension:
                         domain['junction_adjustment'] = {'alignment_start': hit.start + 1, 'alignment_end': hit.end,
                                                              'confidence': 'tentative'}
-                        if canonical_start is not None:
-                            evidence = 'matched IgG1 lower hinge at the canonical EU 236 gap'
-                        elif original_start != start:
-                            evidence = 'alternate CH2 profile'
-                        elif index in fab_junctions or index + 1 in fab_junctions and end != hit.end:
-                            evidence = 'matched Fab variable and constant reference flanks'
-                            if index in variable_starts:
-                                evidence = f'{variable_starts[index][1]} and {evidence}'
-                        elif index in kappa_adjusted:
-                            evidence = 'matched kappa variable and constant reference flanks'
-                        elif ch3_fusion_tail and start == hit.start:
-                            evidence = 'matched CH3 tail anchor'
-                        else:
-                            _, evidence = variable_starts.get(index, (start, 'HMM envelope'))
-                        pending.append(f'{chain.name}: tentative {hit.kind} junction boundary from {evidence}.')
                     if terminal_extension:
                         domain['terminal_extension'] = terminal_extension
                     domains.append(domain)
@@ -1835,8 +1789,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 previous = hit
             for hinge_id, anchors in hinge_contexts:
                 eu_evidence.depend(hinge_id, (hit_ids[anchor] for anchor in anchors))
-            if select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies):
-                pending.append(f'{chain.name}: IgG1 constant regions are compatible with REM (ENA Y14737 / IGHG1*03).')
+            select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies)
             constructs.append(tokens)
             annotated.append({'name': chain.name, 'domains': domains})
             if fragments:
@@ -1847,25 +1800,21 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         common_light_pairs = infer_common_light_pairs(annotated, sequences, arms)
         swapped = (crossed_modules[3], crossed_modules[0]) if crossed_modules and crossed_modules[3] else None
         pairs = infer_fab_pairs(annotated, arms, common_light_pairs, records, pending, warnings, swapped)
-        for pair in pairs:
-            pending.append(f'Tentative Fab pairing: {pair["heavy"]} / {pair["light"]}.')
         start = len(pending)
         fc_pairs = infer_fc_pairs(annotated, pending)
         _record_warnings(pending, warnings, 'fc_pairing', start)
-        _record_fc_pairs(fc_pairs, regions, pending)
-        for pair in common_light_pairs:
-            heavy_names = ', '.join(pair['heavy'])
-            pending.append(f'Tentative common light chain: {pair["light"]} for {heavy_names}.')
-        if len(common_light_pairs) == 2:
-            pending.append('Common light chain records have identical sequences; displayed copy assignments are interchangeable.')
+        _record_fc_pairs(fc_pairs, regions)
         partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending, arms, warnings)
         if fv_pair := _standalone_fv_pair(annotated):
             vh, vl = fv_pair
             partners.update({vh: [vl], vl: [vh]})
             variable_pairs.append(fv_pair)
-            pending.append(f'Tentative interchain Fv pairing for domains {vh} and {vl}.')
-        elif len(items) > 1 and len(pairs) * 2 != len(items) and not common_light_pairs:
-            pending.append('Remaining chain pairing is not inferred from the profile hits.')
+        elif not any(warning['code'] in {'fab_pairing', 'crossed_fab_pairing'} for warning in warnings):
+            unmatched = {kind: {chain['name'] for chain in annotated if any(
+                domain['type'] == kind and domain['id'] not in partners for domain in chain['domains']
+            )} for kind in ('VH', 'VL')}
+            if unmatched['VH'] and unmatched['VL'] and len(unmatched['VH'] | unmatched['VL']) > 1:
+                _warn(pending, warnings, 'unresolved_pairing', 'Unresolved VH/VL pairing across chains requires review.')
         if trace is not None:
             trace[molecule] = {'partners': partners}
         _finalize_molecule_fc(annotated, constructs, sequences, eu_evidence, pending, warnings)
@@ -2046,18 +1995,16 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
                 'source': 'sequence topology' if rule == 'topology' else 'ANARCI',
                 'observed_sites': sites,
             }
-            if rule != 'strict':
-                domain['confidence'] = 'tentative'
+            if rule == 'strict':
+                continue
+            domain['confidence'] = 'tentative'
             observed = ', '.join(f'{site["position"]}{site["observed"]}' for site in sites)
             evidence = f'{rule} IMGT hallmark heuristic: {observed}' if sites else 'first-pass IMGT evidence; final IMGT numbering unavailable'
             if rule == 'topology':
                 evidence = 'single-domain fusion topology'
             message = (f'{chain["name"]}: VHH classification candidate at residues {domain["start"]}–{domain["end"]} '
-                       f'({evidence}). High profile confidence supports variable-domain '
-                       'detection; this does not establish camelid origin or autonomous antigen binding.')
-            molecule['pending'].append(message)
-            if rule != 'strict':
-                molecule['warnings'].append({'code': 'vhh_classification', 'message': message, 'domain_ids': [domain['id']]})
+                       f'({evidence}); review VH/VHH classification.')
+            _warn(molecule['pending'], molecule['warnings'], 'vhh_classification', message, domain['id'])
 
 
 def _variable_queries(molecules: list[dict], trace: dict) -> list[tuple[dict, str]]:

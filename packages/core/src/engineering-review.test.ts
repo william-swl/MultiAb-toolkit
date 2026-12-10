@@ -319,14 +319,14 @@ test('does not assume a stale mapping or unambiguous light-chain assignment', as
   expect((await reviews(source.replace(/(\|VL[^\n]+)\n/, '$1|VH(3:2)\n'), 'DSFV-SITES', annotations))[0]?.message).toContain('uniquely');
 });
 
-test('keeps sequence review informational through Batch results, CSV and HTML', () => {
+test('keeps informational engineering reviews in CSV and omits them from the PDF report HTML', () => {
   const source = 'X(1)\nASEQ(1)=QNGT;';
   const result = renderBatchRow({ id: 'review', index: 0, source, original: source });
   expect(result.status).toBe('pass');
   expect(result.messages).toContainEqual(expect.stringContaining('[N-SEQUON]'));
   const report = readBatchTable(batchResultsCsv([result]), ',');
   expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).toContain('NGT 2-4');
-  expect(batchReportHtml([result])).toContain('NGT 2-4');
+  expect(batchReportHtml([result])).not.toContain('NGT 2-4');
 });
 
 

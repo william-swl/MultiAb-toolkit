@@ -1,4 +1,5 @@
 import type { AbmlComment, AbmlDomain, AbmlMolecule } from './abml-model.js';
+import { visibleAbmlComments } from './abml-presets.js';
 import { attachedGlycan, boxInside, boxesOverlap, GLYCAN_REACH } from './abml-geometry.js';
 import type { DiagramBox, HorizontalDirection } from './abml-geometry.js';
 import { assembleChains } from './chain-sequences.js';
@@ -94,12 +95,13 @@ function dimensions(domain: DiagramNode['domain']): readonly [number, number] {
 }
 
 export function diagramComments(domain: AbmlDomain): AbmlComment[] {
-  return domain.commentGroups.flatMap(group => group.flatMap(comment => {
+  return visibleAbmlComments(domain, { hideManagedPresets: true }).flatMap(({ key, value: text, span }) => {
+    const comment = { key, value: text, span };
     if (comment.key === 'LENGTH') return [];
     if (comment.key !== 'NOTE') return [comment];
-    const value = comment.value.split(';').filter(part => !part.trimStart().startsWith('@MultiAb:')).join(';').trim();
+    const value = comment.value.split(';').filter(part => !/^\s*@MultiAb:/i.test(part)).join(';').trim();
     return value ? [{ ...comment, value }] : [];
-  }));
+  });
 }
 
 function wrap(value: string): string[] {

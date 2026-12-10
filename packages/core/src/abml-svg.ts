@@ -304,7 +304,10 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const description = specificity === undefined ? identity : `${identity} · specificity ${specificity}`;
     const source = comments ? molecule.chains[node.chain]?.domains[node.index] : undefined;
     const eu = domain.id === undefined ? undefined : euByDomain.get(domain.id);
-    const described = options.interactive || eu ? describeDomainMutations(molecule, node.chain, node.index, euByDomain) : [];
+    const templatePdf = options.pdfMutationKey && !eu && /^CH\d$/.test(type)
+      && !molecule.sequences.some(record => record.id === domain.id && record.kind === 'ASEQ');
+    const described = options.interactive || eu || templatePdf
+      ? describeDomainMutations(molecule, node.chain, node.index, euByDomain) : [];
     const mutations = options.interactive ? described : [];
     const activeIds = new Set(mutations.map(({ id }) => id));
     const activePresets = ABML_PRESETS.filter(({ id }) => activeIds.has(id));
@@ -349,7 +352,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
       const confirmed = domain.id === undefined || firstNode(domain.id) !== node ? undefined : eu?.presets;
       const presetNames = described.filter(({ id }) => ABML_PRESETS.some(item => item.id === id && item.term)
-        && (options.interactive || confirmed?.includes(id) || id.startsWith('IHH-AAA-'))).map(({ name }) => name);
+        && (options.interactive || templatePdf || confirmed?.includes(id) || id.startsWith('IHH-AAA-'))).map(({ name }) => name);
       let detail = specificity === undefined ? presetNames.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
       if (options.pdfMutationKey && specificity === undefined && /^CH\d$/.test(type) && detail.length > 13) {
         const address = domain.id === undefined ? `domain ${node.index + 1}` : `ID ${domain.id}`;

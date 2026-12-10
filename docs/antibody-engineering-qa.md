@@ -68,7 +68,7 @@ Editor 的 Library 按常规构型、1+1 双抗、1+2 多抗、2+2 四价和常�
 
 逐链序列 PDF 将链级和域级警告放在对应位置，并在有编辑记录的域后列出 **Mutations**。预设合并显示名称、涉及位点和编号体系，例如 `YTE (M252Y/S254T/T256E, EU)`。观测替换优先使用当前位置的 EU 或 Kabat 坐标，无编号时显示域内位置。内部删除来自后端删除记录，排除参考固有缺口并合并重复的预设删除。交界插入、删除、替换直接显示残基变化。全长及逐域序列使用浅琥珀背景标出当前编号体系的 CDR，并使用分类色粗体标出突变，重叠时保留两种样式。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs)
 
-导入时，具备相应 CH1 和 CH3 证据的 IgG1 可区分 REM 与 `G1m17,nG1m1`。例如在有其余参考证据时，CH1 K214 加 CH3 E356K/M358 保持 `G1m17,nG1m1`，只报告 E356K。缺少 CH1 EU 214 证据时，CH3 使用两个同种异型共有的参考背景，并在 `pending` 说明歧义。核心层校验供给序列时，按这两种已绑定的 CH3 参考版本核对 EU 356；撤销现有预设时会恢复该版本的参考残基，撤销编辑器记录的修改则恢复编辑前的实际残基。IgG3 Fab 在局部证据支持时可输出 CH1 Cys131–CL Cys214。IgG2 Fab 与 IgG2、IgG3 及混合亚型的 Fc 铰链键会按证据提示复核。IgG2 的提示注明可能存在不同二硫键异构体。杂合 Fc 两侧若保留同一已支持铰链参考的 EU Cys226 与 Cys229，仍可给出预测键，不等于实测成键。
+导入时，具备相应 CH1 和 CH3 证据的 IgG1 可区分 REM 与 `G1m17,nG1m1`。例如在有其余参考证据时，CH1 K214 加 CH3 E356K/M358 保持 `G1m17,nG1m1`，只报告 E356K。缺少 CH1 EU 214 证据时，CH3 使用两个同种异型共有的参考背景，版本记录在 `reference_version`。核心层校验供给序列时，按这两种已绑定的 CH3 参考版本核对 EU 356；撤销现有预设时会恢复该版本的参考残基，撤销编辑器记录的修改则恢复编辑前的实际残基。IgG3 Fab 在局部证据支持时可输出 CH1 Cys131–CL Cys214。IgG2 Fab 与 IgG2、IgG3 及混合亚型的 Fc 铰链键会按证据提示复核。IgG2 的提示注明可能存在不同二硫键异构体。杂合 Fc 两侧若保留同一已支持铰链参考的 EU Cys226 与 Cys229，仍可给出预测键，不等于实测成键。
 
 ### VH/VHH 分类与复核
 
@@ -111,7 +111,7 @@ T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经�
 
 已有完整匹配的标准接头保留原切点。否则从原比对起点向 N 端逐位检查，使用保留最长标准接头的切点。标准接头包括仓库定义的 G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、Bird 和 DVD 接头。检查也覆盖参考支持的 CH3 尾段之后及 CH1 上铰链之后。前一域后无匹配接头时，按包络恢复自定义接头或未知前导区之后的可变域残基，并保留参考支持的 CH3 尾段。比如标准接头之后的 `IQLTQ` 或 `QVLTQ` 缺少 IMGT 首位残基，接头末端的 S 仍归接头。对应测试为 `test_variable_nterm_preserves_the_longest_exact_linker_in_the_envelope` 和 `test_variable_nterm_protects_the_reference_supported_ch3_tail`。[接头和 CH3 测试](../apps/sequence_service/test_recognize.py)
 
-`junction_adjustment` 保留原始一基比对坐标，`pending` 说明依据是 HMM 包络、精确接头边界还是 CH3 尾段锚点（此类常规微调不写入 `warnings`）。恢复的残基写入可变域的 `domain_sequences`（`ASEQ`），ANARCI 对最终序列编号。包络与接头匹配给出暂定边界，信号肽切割位置仍需独立证据。真实模型的 `test_variable_nterm_with_default_hmmer_and_anarci` 核对逐段拼回输入、两套编号与 ASEQ 的绑定以及 CH3 双删除。短 Fab 接头和同一可变域两端均调整时的证据，分别由 `test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start` 和 `test_variable_nterm_and_observed_fab_seam_report_both_sources` 覆盖。[端到端测试](../apps/sequence_service/test_recognize.py) · [七套基准](stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
+`junction_adjustment` 保留原始一基比对坐标。HMM 包络、精确接头和参考支持的 CH3 尾段只影响结构化边界记录。恢复的残基写入可变域的 `domain_sequences`（`ASEQ`），ANARCI 对最终序列编号。包络与接头匹配给出暂定边界，信号肽切割位置仍需独立证据。真实模型的 `test_variable_nterm_with_default_hmmer_and_anarci` 核对逐段拼回输入、两套编号与 ASEQ 的绑定以及 CH3 双删除。短 Fab 接头和同一可变域两端均调整时的证据，分别由 `test_short_serine_linker_requires_a_tethered_fab_and_complete_ch1_start` 和 `test_variable_nterm_and_observed_fab_seam_retain_evidence_without_warning` 覆盖。[端到端测试](../apps/sequence_service/test_recognize.py) · [七套基准](stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
 
 ## VHH 真实样本验收
 

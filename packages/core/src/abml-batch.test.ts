@@ -81,6 +81,18 @@ describe('batch import and reports', () => {
     expect(result[2]?.summary).toBeUndefined();
   });
 
+  it('keeps batch diagrams free of comment boxes and leads reports with the warning that explains the status', () => {
+    const [row] = rows('ID,AbML\nReview,"CH5[CLASS:IgG,MOD:test,NOTE:Manual remark]"');
+    expect(row?.status).toBe('warning');
+    expect(row?.svg).not.toMatch(/>NOTE: Manual remark|>MOD: test/i);
+    const report = batchReportHtml([row!]);
+    const [detail, summary] = report.split('<h1>Errors and warnings</h1>');
+    expect(detail).toContain('Unknown MOD value: TEST');
+    expect(detail).not.toContain('extension: CH5');
+    expect(summary).toContain('warning · Unknown MOD value: TEST');
+    expect(summary).not.toContain('extension: CH5');
+  });
+
   it('exports inferred common-light sites with a separate copy review', () => {
     const result = rows('ID,AbML\nShared,"VH.a(1:3)|VH.b(2:3)|VL(3:1,2)"');
     const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');

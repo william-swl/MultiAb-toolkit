@@ -27,8 +27,9 @@
 - [x] 分子命名随项目恢复，单分子图片、FASTA 与 PDF 显示名称。[界面及验收](../docs/feature-map.md#分子名称与单分子导出)
 - [x] 单分子图片省去备注栏，PDF 用编号关联密集的 CH 突变标签。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
 - [x] 工作区共用顶栏，支持 FASTA 拖放、历史跳转和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
-- [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态只列异常原因，CSV 和 PDF 保留完整诊断。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
+- [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态随当前异常原因更新。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
 - [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按阶梯对称向两侧外展；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)
+- [x] 精简序列导入与 PDF 复核项，支持 Batch 逐行下载与 ZIP 同格式的 PDF。汇总报告使用当前异常原因，并在详情大图列出密集突变。[原型](prototype/batch-row-pdf-and-clean-review.html) · [导出验收](../docs/feature-map.md#批量预览及导出)
 - [ ] 为编辑器和批量界面补全中英文状态原型及设计 tokens，并落实语言切换、持久化和语言资源键校验。
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
@@ -123,13 +124,13 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **前端请求**：`Editor → Start from sequences` 将逐链输入或上传的 FASTA 标准化（去空白、转大写、校验合法氨基酸字母 `ACDEFGHIKLMNPQRSTVWYBXZJUO`、链名分子内唯一、每链 ≤ 2,500 残基、每次 ≤ 128 链）后发送；`Batch` 按 `ID` 完整分组，以 `csv` 格式发送。每批最多 128 条链和 400,000 个序列化 CSV 字符。前端超时预算为 **105 秒**（对应后端 60 秒扫描 + 30 秒 ANARCI 编号预算）。
 - **对称 Fc 组装**：全链注释预览中，对只有一个未配对 Fc 单元、一个未拆分 CH3 且缺少异源二聚化特征的候选，用户可将 `N` 条输入链复制为 `2N ≤ 128` 条具名记录并重新注释。带异源二聚化特征的单条 Fc 提示补充互补链。服务返回预期链数后才更新预览。导入弹窗支持英文和简体中文，语言偏好保存在本地。[功能规则与验收](../docs/feature-map.md#对称-fc-序列导入)
 - **后端响应**：返回 `{ molecules: [...] }`，每个分子包含：
-  - `id`、`abml`（纯结构拓扑）、`domain_sequences`（逐域 `ASEQ` 映射）、`pending`（完整识别说明）、`warnings`（含代码、说明和可选域 ID）、`specificity_note`
+  - `id`、`abml`（纯结构拓扑）、`domain_sequences`（逐域 `ASEQ` 映射）、`pending`（待人工复核的识别说明）、`warnings`（含代码、说明和可选域 ID）、`specificity_note`
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
   - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable` 和可选的 `classification_review`）
   - `structure_annotations`（可选）包含局部证据支持的 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。已解析、符合经典位点表且两端均为半胱氨酸的键可标记为 `canonical`，符合局部工程位点或 CrossMab 拓扑的候选键标记为 `predicted`。存在配对或位点歧义时写入 `pending`；纯序列输入不会被标记为有来源确认的 `annotated`。CH3 配对本身不产生二硫键。
 - **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。CVL006 仅提供公开拓扑，因缺少可核实的完整链序列而直接显示拓扑。
-- **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 校验后，将结构和编号证据一并写入快照及历史。无效附加证据写入 `pending`，拓扑仍可载入。缺少有效结构或编号证据的导入不锁定 Fc 参考选择。
+- **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 校验后，将结构和编号证据一并写入快照及历史。无效附加证据呈现为导入警告，拓扑仍可载入。缺少有效结构或编号证据的导入不锁定 Fc 参考选择。
 
 ### 2.3 单域刷新（`format: "domain"`）
 
@@ -272,5 +273,5 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **语法和图形。** 拆分域按实际位置绑定残基证据。二硫键偏移采用每段的法向量，相邻线段在拐点斜接。SVG 最终视口纳入曲线、多键路径和标签。共轻链价态按互配 VH/VL 的特异性交集统计。[AbML 语法](../docs/abml-grammar.md) · [几何和模板测试](../packages/core/src/abml-render.test.ts)
 - **工程审查。** 审查使用已绑定的编号、链结构和证据依赖，提示 Fc 效应、Protein A、FcRn 及铰链和 CrossMab 设计风险。[规则和测试索引](../docs/antibody-engineering-qa.md)
 - **批量和导出。** 批量表支持在含 AbML 和序列列的表中切换映射，编辑行后更新诊断并清除过期的导入说明。逐链 PDF 和批量 PDF 共用 Unicode 字体，逐链 Unique 视图汇总物理链警告。Chromium CLI 为内容加载、渲染评估和打印各提供 120 秒预算。[批量数据测试](../apps/web/src/batch-worker.test.ts) · [逐链 PDF 验收](../scripts/verify-chain-downloads.mjs)
-- **逐链序列 PDF。** 全长与逐域序列以浅琥珀底色标出当前 IMGT 或 Kabat 体系的 CDR，以分类色粗体标出突变。域后列出预设、观测替换、删除和交界编辑，合并重复删除。Unique 组的域结构一致时将不同突变清单按物理链编号展示。链与域警告随链或域显示，工程审查见 Editor 面板及 Batch 报告。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载验收](../scripts/verify-chain-downloads.mjs)
+- **逐链序列 PDF。** 全长与逐域序列以浅琥珀底色标出当前 IMGT 或 Kabat 体系的 CDR，以分类色粗体标出突变。域后列出预设、观测替换、删除和交界编辑，合并重复删除。Unique 组的域结构一致时将不同突变清单按物理链编号展示。链与域警告随链或域显示，工程信息见 Editor 面板和 Results CSV，需行动的警告也出现在 Batch PDF。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载验收](../scripts/verify-chain-downloads.mjs)
 - **静态检查和验收。** 仓库可直接运行固定版本的 `ruff check .`。浏览器验收同时启动参考模型服务和模拟服务。模拟服务创建自己的临时 HMM 与索引，清空继承的 EU 参考路径，避免把参考模型的 EU 文件与模拟 HMM 混用。[验收工作流](../.github/workflows/vibe-engine.yml) · [模拟服务](../apps/sequence_service/mock_acceptance.py)

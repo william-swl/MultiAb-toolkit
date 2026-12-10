@@ -15,8 +15,6 @@ export interface BatchDisplayRow extends BatchResult, EditorProject {
   statusReasons: readonly string[];
   classificationReviews: readonly ClassificationReviewGroup[];
   sequenceNotes?: {
-    pending: readonly string[];
-    information: string;
     warnings: readonly RecognitionWarning[];
     numbering: readonly SequenceNumberingIssue[];
     language: SequenceImportLanguage;
@@ -82,21 +80,24 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
   }) : undefined;
   const { id, index } = input;
   const row = renderBatchRow({ id, index, source: split.abml, original: splitOriginal.abml }, {
-    ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, true, bound), pins) } : {}),
+    ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, false, bound), pins) } : {}),
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     metadata: svgMetadata(split.abml, nextProject),
   }, bound);
   const reviews = molecule && row.svg ? classificationReviewGroups(molecule, domainAnnotations) : [];
-  const numbering = sequenceNotes ? domainNumberingMessages(sequenceNotes.language, sequenceNotes.numbering) : [];
-  const diagnostics = sequenceNotes ? [...sequenceNotes.pending, sequenceNotes.information,
-    ...sequenceNotes.warnings.map(warning => warning.message)].filter(Boolean) : [];
-  const messages = [...row.messages, ...[...new Set(diagnostics)].map(note => `Sequence import: ${note}`), ...numbering];
-  const importedWarnings = sequenceNotes && sequenceWarningsApply(split.abml, splitOriginal.abml, sequenceNotes.reviewIds, molecule)
-    ? [...sequenceNotes.warnings.filter(warning => warning.code !== 'vhh_classification').map(warning => warning.message), ...numbering] : [];
-  const statusReasons = [...new Set([...row.warnings, ...importedWarnings])];
-  return { ...row, messages, statusReasons, classificationReviews: reviews,
-    status: row.status === 'pass' && (statusReasons.length || reviews.length) ? 'warning' : row.status,
+  const activeNotes = sequenceNotes && sequenceWarningsApply(split.abml, splitOriginal.abml, sequenceNotes.reviewIds, molecule) ? sequenceNotes : undefined;
+  const numbering = activeNotes ? domainNumberingMessages(activeNotes.language, activeNotes.numbering) : [];
+  const importedWarnings = activeNotes
+    ? activeNotes.warnings.filter(warning => warning.code !== 'vhh_classification'
+      || !warning.domain_ids?.some(id => activeNotes.reviewIds.includes(id))).map(warning => warning.message) : [];
+  const statusReasons = [...new Set([...row.warnings, ...importedWarnings, ...numbering])];
+  const reviewMessage = reviews.length ? sequenceImportText(sequenceNotes?.language ?? 'en')('vhhReviewTitle') : undefined;
+  const warnings = reviewMessage ? [...statusReasons, reviewMessage] : statusReasons;
+  const messages = [...row.messages, ...importedWarnings.map(note => `Sequence import: ${note}`),
+    ...numbering, ...(reviewMessage ? [reviewMessage] : [])];
+  return { ...row, warnings, messages, statusReasons, classificationReviews: reviews,
+    status: row.status === 'pass' && warnings.length ? 'warning' : row.status,
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}),
@@ -104,8 +105,8 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
 }
 
 function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage) {
-  const { id, abml, sequences, pending, specificity_note, annotations, domainAnnotations, domainNumberingIssues, autoPaired, warnings } = molecule;
-  const notes = { pending, information: specificity_note, warnings: warnings ?? [], numbering: domainNumberingIssues ?? [],
+  const { id, abml, sequences, annotations, domainAnnotations, domainNumberingIssues, autoPaired, warnings } = molecule;
+  const notes = { warnings: warnings ?? [], numbering: domainNumberingIssues ?? [],
     language, reviewIds: domainAnnotations?.filter(record => record.classification_review).map(record => record.domain_id) ?? [] };
   const project: EditorProject = {
     ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations,
