@@ -232,11 +232,11 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   const lightWarnings = lightTypeWarnings(chains, molecule, annotations);
   const selections = unique ? groupChainSequences(chains).map((group, index) => ({
     chain: group.representative, members: group.chains, aligned: haveMatchingChainDomainStructure(group.chains),
-    name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`,
+    name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`, isTemplate: group.isTemplate,
   })) : chains.map(chain => ({
-    chain, members: [chain], aligned: true, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate),
+    chain, members: [chain], aligned: true, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate), isTemplate: chain.isTemplate,
   }));
-  const pdfChains = selections.map(({ chain, members, aligned, name, source }) => {
+  const pdfChains = selections.map(({ chain, members, aligned, name, source, isTemplate }) => {
     const chainNotes = members.flatMap(member => fabTruncationWarnings(molecule, member.chainIndex));
     if (!aligned) {
       chainNotes.push(`${name}: ${structureWarning}`);
@@ -263,7 +263,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
         mutations: pdfGroupMutations(molecule, selected, segment.domainIndex, euByDomain),
       };
     });
-    return { name, source, sequenceLength: chain.length, notes: [...new Set(chainNotes)], fullRuns: chain.sequence === null ? [] : fullRuns, domains };
+    return { name, source, isTemplate, sequenceLength: chain.length, notes: [...new Set(chainNotes)], fullRuns: chain.sequence === null ? [] : fullRuns, domains };
   });
   const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
   return {

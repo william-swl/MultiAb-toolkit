@@ -45,6 +45,11 @@
 - **Inspector → Summary** 根据导入的纯拓扑文字区分有 `{n}` 的域级声明与未声明域间键。域级声明以金色实线绘制，Cys 位点由序列或残基证据支持。摘要提供序列导入与可用的参考亚类入口。切换参考亚类保留原有键声明。[浏览器与渲染验收](../scripts/verify-editor-browser.mjs) · [域键测试](../packages/core/src/abml-render.test.ts)
 - **Sequences** 可选择域、编辑单域序列、复制去重链，以及导出 FASTA 和 PDF。域的增删从画布、Add domains 和 Inspector 操作。**All chains / Unique**、**IMGT / Kabat**、**Replace / Append** 及 **Editor / Batch** 使用等宽滑动分段控件，并尊重减少动态效果。切换编号体系时，恒定域和接头沿用已缓存的投影。[序列浏览器验收](../scripts/verify-editor-browser.mjs)
 
+## AbML 域级同步高亮
+
+- 可编辑 AbML、只读 Mini、链大纲和画布按物理链顺序和链内域顺序对应。Linker 和同一个 ID 的不同拆分片段分别对应各自的画布节点。文本使用解析器记录的 UTF-16 起止偏移，Mini 重新编号后按自身文本重新定位。[双语原型](../.specs/prototype/abml-sync-highlight-and-template-warning.html) · [偏移与编号测试](../apps/web/src/abml-sync.test.ts)
+- 悬停任意一个域时，三个位置同步亮起。光标在域内或恰好位于域末端时定位单域。拖选按选区与域文本的重叠范围高亮，可以跨链。点选画布或大纲会滚动已展开的 AbML 文本以露出对应域，焦点留在原控件。存在错误级诊断时暂停同步，修正后恢复。[Editor 浏览器验收](../scripts/verify-editor-browser.mjs)
+
 ## 分子名称与单分子导出
 
 - 在 **Editor** 构型画布上方填写 **Molecule name / 分子名称**。名称可留空，最多 80 个 UTF-16 代码单元。保存时去掉首尾空白，将连续空白与控制字符折叠成空格。Enter 或失焦保存，Escape 取消本次输入。顶栏语言按钮在英文和简体中文间切换，默认英文。Editor、Batch 和导入预览使用同一偏好。语言和已保存的名称会在刷新后恢复。[界面原型](../.specs/prototype/workbench-streamline-and-antigen.html)
@@ -97,6 +102,7 @@
 - 保存 ASEQ 时分配缺少的域 ID，对可编号域请求后端编号并重算 Unique。编号服务不可用时仍保留序列；成功回填编号不会增加 Undo 步。新 Linker 默认 `(G₄S)₃`（15 aa），可按重复次数调整或改用自定义序列。
 - 验证命令：`test`、`fc-workflow`。逐链组装测试核对参考序列、FR/CDR 边界与拆分域。浏览器测试校验 Unique 高亮、同步改写与单次编号请求、原子撤销、Linker 默认值和长度、同步删除，以及 All chains 单独编辑后的重新分组。
 - **Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图，大纲链接到各链、全长序列、域明细、各结构域和 **Sequence guide**。链与域的警告保留在对应位置。已有 ASEQ 优先于参考模板，默认示例涵盖每条链上有参考的域。面板指出长度未知的链和域。**Unique** 按全长序列去重并保留物理链编号和拷贝数，FASTA 和 PDF 随视图切换。完整的已提供序列可复制，模板组保留标识。
+- **All chains** 和 **Unique** 的模板组装标题前显示琥珀色警告图标，来源标签和悬停提示跟随界面语言。Unique 组内任一成员为模板组装时，整组显示警告。Editor 与 Batch 单行和 ZIP 的链序列 PDF 共用同一规则，在链标题和 **Full-length sequence** 标题前绘制矢量三角。氨基酸残基仍以可选取和复制的文本输出。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [浏览器下载验收](../scripts/verify-chain-downloads.mjs)
 - PDF 的全长及逐域序列均可选取和复制。浅琥珀底色标出按当前 IMGT 或 Kabat 体系投影的 CDR，分类色粗体标出突变残基，两种样式可叠加。**Sequence guide** 标注当前体系和六类突变色。每个有编辑记录的域在序列后显示 **Mutations**。同一域的 `K447del` 等删除只显示一次。Unique 组的域结构一致时，重复的突变清单合并，清单有差异时标注物理链编号。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts)
 - 下载验收可运行 `node scripts/verify-chain-downloads.mjs`，通过 `CHROMIUM_BIN` 指定 Chromium，通过 `MULTIAB_TEST_URL` 指定本地服务。测试从浏览器下载 FASTA 和 PDF，核对实际残基、突变清单、CDR 与突变渲染、正文和书签、分页及 Linker 矢量曲线。macOS 使用 Swift PDFKit 读取文本，Linux 使用 `pdftotext`。[下载验收脚本](../scripts/verify-chain-downloads.mjs)
 - 结构图通过特异性色相及 VH/VL 深浅识别可变域，序列面板、Help 和序列 PDF 与 Modification 共用六类突变配色。CrossMab 作为结构操作显示。界面在相邻残基的悬停详情中显示整项删除。

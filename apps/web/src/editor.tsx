@@ -28,6 +28,7 @@ import { annotateDomain, loadAnnotationEndpoint, rememberAnnotationEndpoint } fr
 import { ButtonHints, domainDisplayName, DomainChip, HintButton, Icon, IconButton, Panel, ResizeHandle, SegmentedControl, domainFamily, useConfirmDialog } from './ui';
 import type { ToastNotification } from './ui';
 import { LAYOUT_KEY, LAYOUT_SIZES, loadLayout, type LayoutSize } from './editor-layout';
+import { abmlDomainTokens, abmlSelectionKeys, abmlSourceParts, type AbmlDomainToken } from './abml-sync';
 
 interface Drag { readonly pointer: number; readonly key?: string; readonly origin: Offset; readonly start: Offset; readonly scale: number; readonly inspect: boolean }
 const ZERO = { x: 0, y: 0 };
@@ -112,6 +113,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const pendingNumbering = useRef<{ controller: AbortController; target: NumberingTarget } | undefined>(undefined);
   const automaticNumbering = useRef(new Map<AbortController, readonly NumberingTarget[]>());
   const [hoveredChains, setHoveredChains] = useState<readonly number[]>();
+  const [hoveredDomain, setHoveredDomain] = useState<string>();
+  const [sourceSelectedDomains, setSourceSelectedDomains] = useState<{ tokens: readonly AbmlDomainToken[]; keys: string[] }>();
   const [selected, setSelected] = useState<string>();
   const [insertMode, setInsertMode] = useState<InsertMode>('after');
   const [{ zoom, pan, center }, setView] = useState({ zoom: 1, pan: ZERO, center: ZERO });
@@ -163,6 +166,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (helpOpen) helpDialog.current?.showModal();
   }, [helpOpen]);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const lastExternalSelection = useRef<{ value: string; start: number; end: number } | undefined>(undefined);
   const viewportRef = useRef<HTMLDivElement>(null);
   const keyHandler = useRef<(event: KeyboardEvent) => void>(() => undefined);
 
@@ -287,6 +292,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   }), [language, t]);
   const paletteGlyphs = useMemo(() => new Map(PALETTE.flatMap(({ types }) => types.map((type) => [type, renderAbmlDomainIcon(type)]))), []);
   const { svg, bounds } = useMemo(() => renderAbmlDiagram(displayModel, options), [displayModel, options]);
+  const diagramMarkup = useMemo(() => ({ __html: svg }), [svg]);
   useEffect(() => {
     const diagram = viewportRef.current?.querySelector('.diagram');
     if (!diagram) return;
@@ -298,6 +304,99 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   }, [hoveredChains, svg]);
   const canEdit = !hasErrors;
   const miniSource = useMemo(() => mini && canEdit ? serializeMinimalAbml(displayModel) : undefined, [mini, canEdit, displayModel]);
+  // Match the LF line endings used by textarea.value and its selection offsets.
+  const displayedSource = (miniSource ?? text).replace(/\r\n?/g, '\n');
+  const sourceCollapsed = layout.sourceEditorCollapsed && !hasErrors;
+  const sourceVisible = panels.source && tab === 'source' && !sourceCollapsed;
+  const sourceTokens = useMemo(() => canEdit ? abmlDomainTokens(displayedSource) : [], [canEdit, displayedSource]);
+  const sourceParts = useMemo(() => abmlSourceParts(displayedSource, sourceTokens), [displayedSource, sourceTokens]);
+  const rangeKeys = sourceVisible && sourceSelectedDomains?.tokens === sourceTokens ? sourceSelectedDomains.keys : undefined;
+  const highlightedDomains = useMemo(() => {
+    const keys = new Set(rangeKeys);
+    if (canEdit && hoveredDomain) keys.add(hoveredDomain);
+    return keys;
+  }, [rangeKeys, canEdit, hoveredDomain]);
+  useLayoutEffect(() => {
+    const diagram = viewportRef.current?.querySelector('.diagram');
+    if (!diagram) return;
+    diagram.toggleAttribute('data-domain-highlighting', highlightedDomains.size > 0);
+    for (const node of diagram.querySelectorAll<SVGGElement>('[data-node]')) {
+      const key = node.dataset.node!;
+      node.toggleAttribute('data-domain-highlight', highlightedDomains.has(key));
+      node.toggleAttribute('data-domain-selected', canEdit && key === selected);
+    }
+  }, [canEdit, highlightedDomains, selected, svg]);
+
+  function syncSourceScroll(): void {
+    const field = sourceRef.current;
+    const backdrop = backdropRef.current;
+    if (!field || !backdrop) return;
+    backdrop.scrollTop = field.scrollTop;
+    backdrop.scrollLeft = field.scrollLeft;
+  }
+
+  useLayoutEffect(() => {
+    const field = sourceRef.current;
+    const backdrop = backdropRef.current;
+    if (!field || !backdrop) return;
+    function alignSource() {
+      if (!field || !backdrop) return;
+      // Match the textarea's text area, excluding any visible scrollbars.
+      backdrop.style.width = `${field.clientWidth}px`;
+      backdrop.style.height = `${field.clientHeight}px`;
+      syncSourceScroll();
+    }
+    alignSource();
+    const observer = new ResizeObserver(alignSource);
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [displayedSource, sourceVisible]);
+
+  function revealSourceDomain(key: string | undefined): void {
+    const field = sourceRef.current;
+    const backdrop = backdropRef.current;
+    if (!key || !field?.clientHeight || !backdrop) return;
+    syncSourceScroll();
+    const token = backdrop.querySelector(`[data-source-domain="${key}"]`);
+    const visible = backdrop.getBoundingClientRect();
+    const rects = Array.from(token?.getClientRects() ?? []);
+    const first = rects[0];
+    if (!first || rects.some(rect => rect.top >= visible.top && rect.bottom <= visible.bottom)) return;
+    field.scrollTop += first.top < visible.top ? first.top - visible.top : first.bottom - visible.bottom;
+    syncSourceScroll();
+  }
+
+  useLayoutEffect(() => {
+    if (sourceVisible && sourceRef.current !== document.activeElement) revealSourceDomain(selected);
+  }, [sourceVisible, sourceTokens, selected]);
+
+  function hoverSource(event: PointerEvent<HTMLTextAreaElement>): void {
+    if (event.pointerType === 'touch' || !sourceTokens.length) return;
+    const { clientX, clientY } = event;
+    const backdrop = backdropRef.current;
+    if (!backdrop) return;
+    const visible = backdrop.getBoundingClientRect();
+    let key: string | undefined;
+    if (clientX >= visible.left && clientX < visible.right && clientY >= visible.top && clientY < visible.bottom) {
+      for (const token of backdrop.querySelectorAll<HTMLElement>('[data-source-domain]')) {
+        if (!Array.from(token.getClientRects()).some(rect => clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom)) continue;
+        key = token.dataset.sourceDomain;
+        break;
+      }
+    }
+    setHoveredDomain(key);
+  }
+
+  function selectSource(field: HTMLTextAreaElement, locateCaret: boolean): void {
+    if (!sourceTokens.length || field.value !== displayedSource) return;
+    if (!locateCaret && field.selectionStart === field.selectionEnd) return;
+    const external = lastExternalSelection.current;
+    if (!locateCaret && external?.value === field.value && external.start === field.selectionStart && external.end === field.selectionEnd) return;
+    lastExternalSelection.current = undefined;
+    const keys = abmlSelectionKeys(sourceTokens, field.selectionStart, field.selectionEnd);
+    if (locateCaret && keys.length === 1 && keys[0] !== selected) select(keys[0], true);
+    setSourceSelectedDomains(keys.length > (locateCaret ? 1 : 0) ? { tokens: sourceTokens, keys } : undefined);
+  }
   const topologyOnly = !!summary.domainCount && !displayModel.sequences.some(record => record.kind === 'ASEQ')
     && !annotations?.arms.length && !annotations?.disulfides?.length
     && ['abml-paste', 'abml-file', 'batch-abml', 'unknown'].includes(history.present.provenance?.source ?? 'unknown');
@@ -844,7 +943,15 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     }
   }
 
-  function select(key: string | undefined) {
+  function select(key: string | undefined, fromSource = false) {
+    if (!fromSource) {
+      setSourceSelectedDomains(undefined);
+      const field = sourceRef.current;
+      // A delayed select event for the existing caret must not replace an external selection.
+      lastExternalSelection.current = field && field === document.activeElement
+        ? { value: field.value, start: field.selectionStart, end: field.selectionEnd } : undefined;
+      revealSourceDomain(key);
+    }
     if (key !== selected) {
       setSpecificityDraft(undefined);
       setCommentError(undefined);
@@ -928,7 +1035,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (sequenceOpen || confirmDialog || event.defaultPrevented || (event.target instanceof Element && event.target.closest('dialog'))) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
-      if (event.target !== sourceRef.current && editable(event.target)) return;
+      if ((event.target !== sourceRef.current || miniSource !== undefined) && editable(event.target)) return;
       if (key === 'z' || (event.ctrlKey && key === 'y')) {
         event.preventDefault();
         undo(key === 'y' || event.shiftKey ? 'redo' : 'undo');
@@ -991,7 +1098,13 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
 
   function onPointerMove(event: PointerEvent<HTMLDivElement>): void {
     const currentDrag = drag.current;
-    if (!currentDrag || event.pointerId !== currentDrag.pointer) return;
+    if (!currentDrag) {
+      if (canEdit && event.pointerType !== 'touch') {
+        setHoveredDomain(event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]')?.dataset.node : undefined);
+      }
+      return;
+    }
+    if (event.pointerId !== currentDrag.pointer) return;
     const { key, origin, start, scale } = currentDrag;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
@@ -1155,7 +1268,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       onResizing={(dragging) => setResizing(dragging ? key : undefined)}/>;
   }
 
-  const sourceCollapsed = layout.sourceEditorCollapsed && !hasErrors;
   const workspaceStyle: CSSProperties & Record<`--${string}`, string> = {
     '--preferred-source-width': `${layout.sourceWidth}px`,
     '--preferred-inspector-width': `${layout.inspectorWidth}px`,
@@ -1212,6 +1324,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                   ...mutations.map(({ name, sites, summary: detail }) => [[evidenceText(t, name), evidenceText(t, sites)].filter(Boolean).join(' — '), evidenceText(t, detail)].filter(Boolean).join('\n'))].filter(Boolean).join('\n');
                 return <DomainChip key={node.key} domain={domain.type} domainId={domain.id} split={domain.split}
                   data-hint={hint} data-hint-multiline="" data-mutated={mutations.length ? 'true' : undefined}
+                  data-domain-highlight={highlightedDomains.has(node.key) || undefined}
+                  onPointerEnter={event => { if (canEdit && event.pointerType !== 'touch') setHoveredDomain(node.key); }}
+                  onPointerLeave={() => setHoveredDomain(undefined)}
                   aria-pressed={selected === node.key} onClick={() => select(node.key)}/>;
               })}</div>
             </li>)}</ol> : <p className="hint">{t('noChains')}</p>}
@@ -1227,6 +1342,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                 <button type="button" disabled={!canEdit || mini || !summary.domainCount} onClick={tidyAbml}>{t('tidyAbml')}</button>
                 <button type="button" className="source-mini" aria-pressed={mini} aria-controls={`${panelId}-source-fields`} disabled={!canEdit || !summary.domainCount}
                   onClick={() => {
+                    setSourceSelectedDomains(undefined);
+                    setHoveredDomain(undefined);
                     setMini(!mini);
                     setLayout(prefs => ({ ...prefs, sourceEditorCollapsed: false }));
                   }}>{t('miniAbml')}</button>
@@ -1237,13 +1354,29 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               </div>
             </div>
             <div className="source-fields" id={`${panelId}-source-fields`} hidden={sourceCollapsed}>
-            {miniSource !== undefined ? <textarea aria-label={t('miniAbmlSource')} className="source" readOnly spellCheck={false} value={miniSource}/>
-              : <textarea aria-label={t('abmlSource')} className="source" ref={sourceRef} spellCheck={false} value={text} aria-invalid={hasErrors}
-              placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL" onPaste={pasteAbml} onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
+            <div className="source-editor">
+              <div aria-hidden="true" className="source-backdrop" ref={backdropRef}>
+                {sourceParts.map(({ key, text: part }) => key === undefined ? part : <span key={key} className="source-token" data-source-domain={key}
+                  data-selected={selected === key || undefined} data-highlighted={highlightedDomains.has(key) || undefined}>{part}</span>)}
+                {displayedSource.endsWith('\n') && '\u200b'}
+              </div>
+              <textarea aria-label={t(miniSource !== undefined ? 'miniAbmlSource' : 'abmlSource')} className="source" ref={sourceRef} spellCheck={false}
+              value={displayedSource} readOnly={miniSource !== undefined} aria-invalid={hasErrors} placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL"
+              onScroll={syncSourceScroll} onPointerMove={hoverSource} onPointerLeave={() => setHoveredDomain(undefined)}
+              onPointerDown={() => { lastExternalSelection.current = undefined; }}
+              onFocus={() => { lastExternalSelection.current = undefined; }}
+              onSelect={event => selectSource(event.currentTarget, false)} onClick={event => selectSource(event.currentTarget, true)}
+              onKeyUp={event => {
+                if (/^(Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(event.key)) selectSource(event.currentTarget, true);
+              }}
+              onPaste={miniSource === undefined ? pasteAbml : undefined}
+              onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
                 const inputType = (event.nativeEvent as InputEvent).inputType;
                 setNotice('');
+                setHoveredDomain(undefined);
                 commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
-              }}/>}
+              }}/>
+            </div>
             <div className="source-feedback">{miniSource !== undefined ? <p className="hint">{t('miniSourceHint')}</p> : current.diagnostics.length > 0 ? <ul className="diagnostics" aria-label={t('abmlDiagnostics')}>{current.diagnostics.map(({ severity, message, span, code }, index) => <li key={`${code}-${index}`}>
               <button type="button" data-severity={severity} data-hint={t('abmlHighlight', { position: span.start + 1 })} onClick={() => { sourceRef.current?.focus(); sourceRef.current?.setSelectionRange(span.start, span.end); }}>
                 <Icon name={severity === 'error' ? 'error' : 'warning'}/><span>{message}</span><small>{t('characterNumber', { position: span.start + 1 })}</small>
@@ -1324,6 +1457,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
         </div>}
         <div className="viewport" ref={viewportRef} tabIndex={0} aria-label={t('diagramCanvas')} data-dropping={dropping || undefined}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}
+          onPointerLeave={() => setHoveredDomain(undefined)}
           onKeyDown={(event) => {
             if ((event.key === 'Enter' || event.key === ' ') && selectAnnotation(event.target)) {
               event.preventDefault();
@@ -1335,7 +1469,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
           onDoubleClick={() => { if (pressedModule.current) unpin(pressedModule.current); }}
           onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true); } }}
           onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }} onDrop={(event) => void onDrop(event)}>
-          {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={{ __html: svg }}/>
+          {frame.nodes.length ? <div className="diagram" style={previewStyle} dangerouslySetInnerHTML={diagramMarkup}/>
             : <div className="empty"><h2>{t('startStructure')}</h2><p>{t('emptyStructureHint')}</p>
               <div className="row wrap" onPointerDown={event => event.stopPropagation()}>
                 <button type="button" className="primary" onClick={() => { setDrawer('palette'); document.getElementById(`${panelId}-palette-toggle`)?.focus(); }}>{t('historyInsert')}</button>

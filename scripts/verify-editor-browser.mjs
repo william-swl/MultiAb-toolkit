@@ -2022,6 +2022,83 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.ok(Math.abs((await librarySearchTop()) - searchTop) < 2);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.library-grid')).gridTemplateColumns.split(' ').length"), 2);
   assert.equal((await layoutSize('.library-card img')).height, 88);
+
+  await button('AbML');
+  await panel('Sequences', false);
+  const syncFixture = "VHH'1(20)[NOTE: A-B 🧬] - L(22)[LENGTH:3] - VHH'2(20)\n |  VL(44)";
+  assert.equal(await paste(syncFixture), true);
+  await button('Fit diagram');
+  const sourceToken = key => `.source-token[data-source-domain="${key}"]`;
+  const syncNode = key => `.diagram [data-node="${key}"]`;
+  const splitChip = '.chain-outline li:first-child .domain-chip:nth-child(3)';
+  const isHighlighted = key => evaluate(`document.querySelector(${JSON.stringify(sourceToken(key))}).dataset.highlighted === 'true'
+    && document.querySelector(${JSON.stringify(syncNode(key))}).hasAttribute('data-domain-highlight')`);
+  const movePointer = point => request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  const sourcePoint = (key, edge = 'center') => evaluate(`(() => {
+    const rect = document.querySelector(${JSON.stringify(sourceToken(key))}).getClientRects()[0];
+    return { x: ${edge === 'start' ? 'rect.left + 1' : edge === 'end' ? 'rect.right - 1' : 'rect.x + rect.width / 2'}, y: rect.y + rect.height / 2 };
+  })()`);
+  const hoveredLinker = await linkerPoint('c0d1');
+  await movePointer(hoveredLinker);
+  await until(() => isHighlighted('c0d1'), 'canvas linker highlights AbML');
+  assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('${syncNode('c0d1')} [data-linker-hit]')).stroke`), 'rgba(0, 0, 0, 0)');
+  await mouse('mousePressed', hoveredLinker);
+  await mouse('mouseReleased', hoveredLinker);
+  assert.equal(await evaluate(`document.querySelector('${sourceToken('c0d1')}').dataset.selected`), 'true');
+  await movePointer(await boxCenter(splitChip));
+  await until(() => isHighlighted('c0d2'), 'outline highlights the second split part');
+  assert.equal(await evaluate(`document.querySelector('${sourceToken('c0d0')}').hasAttribute('data-highlighted')`), false);
+  const textLinker = await sourcePoint('c0d1');
+  await movePointer(textLinker);
+  await until(() => isHighlighted('c0d1'), 'AbML pointer highlights the linker');
+  await mouse('mousePressed', textLinker);
+  await mouse('mouseReleased', textLinker);
+  assert.equal(await evaluate(`document.querySelector('${syncNode('c0d1')}').hasAttribute('data-domain-selected')`), true);
+  await evaluate(`(() => {
+    const field = document.querySelector('${source}');
+    const start = field.value.indexOf("VHH'2") - 1;
+    field.setSelectionRange(start, start);
+  })()`);
+  await layoutKey('ArrowRight', 39);
+  await until(() => evaluate(`document.querySelector('${syncNode('c0d2')}').hasAttribute('data-domain-selected')`), 'keyboard caret movement selects the second split part');
+  await mouse('mousePressed', await sourcePoint('c0d1', 'start'));
+  await mouse('mouseMoved', await sourcePoint('c1d0', 'end'));
+  await mouse('mouseReleased', await sourcePoint('c1d0', 'end'));
+  const highlightedNodes = () => evaluate("[...document.querySelectorAll('.diagram [data-domain-highlight]')].map(node => node.dataset.node)");
+  await until(async () => (await highlightedNodes()).join() === 'c0d1,c0d2,c1d0', 'native drag selection spans domains and chains');
+  assert.equal(await evaluate("document.querySelectorAll('.chain-outline [data-domain-highlight]').length"), 3);
+
+  await button('Mini');
+  const miniLinker = await sourcePoint('c0d1');
+  await mouse('mousePressed', miniLinker);
+  await mouse('mouseReleased', miniLinker);
+  await until(() => evaluate(`document.querySelector('${miniField}').readOnly
+    && document.querySelector('${sourceToken('c0d1')}').textContent === 'L(2)'
+    && document.querySelector('${syncNode('c0d1')}').hasAttribute('data-domain-selected')`), 'Mini selection maps by position after renumbering');
+  await button('Mini');
+  const longSource = syncFixture.replace('\n |', '\n'.repeat(18) + ' |');
+  await insert(source, longSource, true);
+  await evaluate(`document.querySelector('${source}').scrollTop = 0`);
+  const lastGlyph = await boxCenter(`${syncNode('c1d0')} [data-glyph=variable]`);
+  await mouse('mousePressed', lastGlyph);
+  await mouse('mouseReleased', lastGlyph);
+  await until(() => evaluate(`(() => {
+    const field = document.querySelector('${source}');
+    const backdrop = document.querySelector('.source-backdrop');
+    const token = document.querySelector('${sourceToken('c1d0')}');
+    const visible = field.getBoundingClientRect(), rect = token.getBoundingClientRect();
+    return field.scrollTop > 0 && backdrop.scrollTop === field.scrollTop && backdrop.clientWidth === field.clientWidth
+      && rect.top >= visible.top && rect.bottom <= visible.bottom && document.activeElement === document.querySelector('.viewport');
+  })()`), 'canvas selection reveals the offscreen AbML token and preserves focus');
+  await insert(source, longSource.replace('VL(44)', 'INVALID'));
+  await until(() => evaluate(`document.querySelector('${source}').getAttribute('aria-invalid') === 'true'
+    && !document.querySelector('.source-token, .diagram[data-domain-highlighting], .diagram [data-domain-selected], .chain-outline [data-domain-highlight]')`), 'syntax errors suspend source sync');
+  await movePointer(lastGlyph);
+  assert.deepEqual(await highlightedNodes(), []);
+  await insert(source, syncFixture, true);
+  await until(() => evaluate(`!!document.querySelector('${sourceToken('c1d0')}')`), 'source sync resumes after correction');
+  console.log('AbML synchronization passed: text, split domains, linker, outline, keyboard and drag selection, Mini, scroll alignment and syntax errors.');
+
   console.log('Workbench ergonomics passed: default chain space, four drag handles, keyboard sizing, mutually exclusive drawers, collapse and size persistence, and sticky Library search.');
   console.log(`Linker and canvas acceptance passed. Maximum tracking error ${maxError.toFixed(2)} CSS px, stable release and Undo, selectable linker sections, signed SVG layout round trip, and responsive canvas.`);
   console.log('Editor browser acceptance passed: panels and tabs, layout controls and keyboard hints, clear and undo with pins, domain duplication and sequence records, declared S–S round trip, AbML editing and presets, library, retired project imports and saved state, glycan and dock glyphs, project SVG, clipboard PNG and sequence PDF, bound EU evidence and portable AbML.');

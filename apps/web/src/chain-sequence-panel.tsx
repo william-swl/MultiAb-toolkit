@@ -11,7 +11,7 @@ import { buildChainSequenceReport, changeSignature, lightTypeWarnings,
   projectNumbering, projectResidues, sequenceWarnings } from './chain-sequence-report';
 import type { Projection } from './chain-sequence-report';
 import { downloadBlob, moleculeFilename } from './export';
-import { domainDisplayName, HintButton, SegmentedControl } from './ui';
+import { domainDisplayName, HintButton, Icon, SegmentedControl } from './ui';
 import './chain-sequence-panel.css';
 
 export type ChainView = 'all' | 'unique';
@@ -319,6 +319,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
   }
   function renderChain(chain: Chain, members: readonly Chain[], aligned: boolean, group?: ChainSequenceGroup, groupIndex = 0) {
     const { sequence, length, chainIndex } = chain;
+    const isTemplate = group?.isTemplate ?? chain.isTemplate;
     const title = group ? (sequence ? t('uniqueNumber', { number: groupIndex + 1 }) : t('unresolved')) : t('chainNumber', { number: chainIndex + 1 });
     const copyable = group && sequence && !group.isTemplate && /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence);
     const draft = currentAction?.chain === chainIndex ? currentAction : undefined;
@@ -332,7 +333,10 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     const representedChains = aligned ? members : [chain];
     return <section className={group ? 'cs-chain cs-unique-chain' : 'cs-chain'} key={chainIndex} aria-label={group ? groupHeading(t, group, groupIndex) : title}
       onMouseEnter={group ? () => setHoveredGroup(chainIndex) : undefined} onMouseLeave={group ? () => setHoveredGroup(undefined) : undefined}>
-      <header><div><h3>{title}</h3><span>{group && <>{groupMembers(t, group)} · </>}{length === null ? t('lengthUnknown') : `${length} aa`} · {chainSource(t, group?.isTemplate ?? chain.isTemplate)}</span></div>
+      <header><div><h3>{isTemplate && <span className="cs-template-warning" role="img" aria-label={t('templateAssemblyWarning')}
+        title={t('templateAssemblyWarning')}><Icon name="warning" size={14}/></span>}{title}</h3>
+        <span>{group && <>{groupMembers(t, group)} · </>}{length === null ? t('lengthUnknown') : `${length} aa`} · </span>
+        <span className={isTemplate ? 'cs-template-label' : undefined}>{chainSource(t, isTemplate)}</span></div>
         <div className="cs-domain-actions">
           {copyable && <button type="button" className="cs-copy-sequence" disabled={disabled} aria-label={t('copyUniqueSequence', { number: groupIndex + 1 })}
             onClick={() => void copySequence(sequence, groupIndex)}>{t('copySequence')}</button>}

@@ -41,6 +41,10 @@ function chainSections(contents) {
   return [full, details];
 }
 
+function countTemplateWarnings(contents) {
+  return [...contents.matchAll(/^44\. [\d.]+ m\n50\. [\d.]+ l\n38\. [\d.]+ l\n44\. [\d.]+ l\nh\nB$/gm)].length;
+}
+
 function verifyCdr(section, cdrChannels, inkChannels, residue) {
   const highlights = [...section.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n([\d.]+) [\d.]+ [\d.]+ -12\. re\nf\nBT\n\/F\d+ 10 Tf\n[^\n]+\n([\d.]+ [\d.]+ [\d.]+) rg\n([\d.]+) [\d.]+ Td\n\(([A-Z]+)\) Tj/gm)];
   assert.ok(highlights.some(([, background, boxX, color, textX, text]) =>
@@ -269,6 +273,22 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.ok(chains[0].startsWith('ACDEFGHIK'));
   assert.equal(chains[0].length, 107);
   assert.equal(chains[1], 'GGGG');
+  const templateBadges = () => evaluate(`[...document.querySelectorAll('.cs-chain > header')].map(header => {
+    const warning = header.querySelector('h3 > .cs-template-warning');
+    return [header.querySelector('.cs-template-label')?.textContent ?? null, warning?.getAttribute('aria-label') ?? null,
+      warning?.title === warning?.getAttribute('aria-label') && !!warning?.querySelector('svg')];
+  })`);
+  const englishWarning = /^Template assembly includes reference, framework, or unresolved placeholder residues/;
+  const badges = await templateBadges();
+  assert.equal(badges[0][0], 'Template assembly');
+  assert.match(badges[0][1], englishWarning);
+  assert.equal(badges[0][2], true);
+  assert.deepEqual(badges[1], [null, null, false]);
+  await click('Switch to Chinese');
+  await wait("document.querySelector('.cs-template-label')?.textContent === '模板组装'");
+  assert.match((await templateBadges())[0][1], /^模板组装包含参考模板、框架模板或未解析的占位残基/);
+  await click('切换至 English');
+  await wait("document.querySelector('.cs-template-label')?.textContent === 'Template assembly'");
   await click('Download FASTA');
   await click('Download PDF');
   for (const ext of ['fasta', 'pdf']) {
@@ -288,6 +308,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.ok(firstDomains, 'Domain headings are followed directly by their sequences');
   assert.deepEqual(firstDomains.slice(1).map(sequence => sequence.replace(/\s/g, '')), [chains[0].slice(0, 9), chains[0].slice(9)]);
   assert.match(text, /Chain 2\s+4 aa \/ Supplied sequence/);
+  const { contents: allContent } = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
+  const [templateChain, suppliedChain] = allContent.slice(1).join('\n').split('(Chain 2) Tj');
+  const [beforeChainTitle, afterChainTitle] = templateChain.split('(Chain 1) Tj');
+  const [beforeFullLength, templateResidues] = afterChainTitle.split('(Full-length sequence) Tj');
+  assert.equal(countTemplateWarnings(beforeChainTitle), 1);
+  assert.equal(countTemplateWarnings(beforeFullLength), 1);
+  assert.equal(countTemplateWarnings(templateResidues), 0);
+  assert.equal(countTemplateWarnings(suppliedChain), 0);
   verifyCompactPdf(text);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
@@ -374,6 +402,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(`document.querySelectorAll('.cs-unique-chain').length === 4`);
   assert.match(await evaluate(`document.querySelector('.cs-unique-chain').textContent`), /Chains 1, 3 \/ 2 copies/);
   assert.equal(await evaluate(`document.querySelectorAll('.cs-unique-chain button[aria-label^="Copy unique sequence"]').length`), 3);
+  const uniqueBadges = await templateBadges();
+  assert.deepEqual(uniqueBadges.slice(0, 3), Array.from({ length: 3 }, () => [null, null, false]));
+  assert.equal(uniqueBadges[3][0], 'Template assembly');
+  assert.match(uniqueBadges[3][1], englishWarning);
   await request('Browser.grantPermissions', { origin: base.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
   await request('Page.bringToFront');
   await request('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -397,6 +429,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(uniquePdf, /Unique 1\s+4 aa \/ Chains 1, 3 \/ 2 copies/);
   assert.match(uniquePdf.replace(/\s+/g, ' '), /Unique 1: These chains have different domain boundaries or types\..*? Full-length sequence/);
   assert.doesNotMatch(uniquePdf, /Chain 3\s+4 aa/);
+  const { contents: uniqueContent } = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
+  const [uniqueOverview, uniqueTemplate] = uniqueContent.slice(1).join('\n').split('(Unique 3) Tj');
+  assert.equal(countTemplateWarnings(uniqueOverview), 0);
+  assert.equal(countTemplateWarnings(uniqueTemplate), 2);
   verifyCompactPdf(uniquePdf);
   await setName(moleculeName);
   await click('Download FASTA');

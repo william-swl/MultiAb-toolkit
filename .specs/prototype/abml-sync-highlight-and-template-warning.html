@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiAb · AbML Domain Sync Highlight &amp; Template Assembly Warning Prototype</title>
+<style>
+  /* Design tokens — Light-only Porcelain Lab / Precision Instrument (synced with apps/web/src/styles.css) */
+  :root {
+    font: 13px/1.48 'Inter', system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    --bg: #e9eef5;
+    --surface: #f8fafd;
+    --surface-elevated: #ffffff;
+    --surface-glass: rgb(248 250 253 / .92);
+    --field: #f1f5fa;
+    --canvas: #fcfcfb;
+    --grid-dot: rgb(100 116 139 / .22);
+    --hover: #edf2f8;
+    --selected: #e1eaf6;
+    --line: #d6dfeb;
+    --line-strong: #b6c4d6;
+    --ink: #0f172a;
+    --muted: #4b5a6e;
+    --faint: #5f6e82;
+    --accent: #2563eb;
+    --accent-strong: #1d4ed8;
+    --accent-soft: rgb(37 99 235 / .1);
+    --accent-border: rgb(37 99 235 / .34);
+    --accent-glow: 0 0 0 3px rgb(37 99 235 / .14);
+    --heavy: #2a78d6;
+    --light: #eb6834;
+    --other: #525866;
+    --ok: #0e7c4d;
+    --ok-soft: #e2f5ec;
+    --warning: #9a5b00;
+    --warning-strong: #b45309;
+    --warning-border: #d97706;
+    --warning-soft: #fef2d6;
+    --error: #c22828;
+    --error-soft: #fde8e8;
+    --shadow-xs: 0 1px 2px rgb(15 23 42 / .05);
+    --shadow-sm: 0 1px 2px rgb(15 23 42 / .06), 0 4px 12px rgb(15 23 42 / .04);
+    --shadow: 0 12px 32px rgb(15 23 42 / .14), 0 2px 6px rgb(15 23 42 / .06);
+
+    /* Feature tokens */
+    --source-selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);
+    --source-selected-ring: color-mix(in srgb, var(--accent) 52%, transparent);
+    --source-hover-bg: color-mix(in srgb, var(--accent) 28%, transparent);
+    --source-hover-ring: var(--accent);
+    --diagram-dim-opacity: 0.45;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; color: var(--ink); background: #cbd5e1; color-scheme: light; }
+  h1, h2, h3, h4, p, ul, ol { margin: 0; }
+  ul, ol { padding: 0; list-style: none; }
+
+  /* Prototype harness */
+  .proto-harness {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+    padding: 8px 14px; background: #0f172a; color: #f8fafc; font-size: 12px;
+  }
+  .proto-harness strong { font-size: 12.5px; color: #fff; }
+  .proto-harness label { display: inline-flex; align-items: center; gap: 6px; color: #cbd5e1; }
+  .proto-harness select, .proto-harness button {
+    height: 26px; padding: 0 9px; border-radius: 6px; font-size: 12px;
+    border: 1px solid #334155; background: #1e293b; color: #f8fafc; cursor: pointer;
+  }
+  .proto-harness button:hover { background: #334155; }
+  .proto-stage { padding: 14px; display: flex; justify-content: center; }
+  .proto-frame {
+    width: 100%; max-width: 1320px; border-radius: 12px; overflow: hidden;
+    border: 1px solid #94a3b8; background: var(--bg);
+    box-shadow: 0 18px 44px rgb(15 23 42 / .18);
+    transition: max-width .2s var(--ease);
+  }
+  .proto-frame[data-width='narrow'] { max-width: 400px; }
+
+  /* Controls */
+  button, textarea { font: inherit; color: inherit; }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface-elevated); box-shadow: var(--shadow-xs);
+    font-weight: 550; font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--hover); border-color: var(--line-strong); }
+  button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-strong); }
+  .icon { width: 16px; height: 16px; display: block; flex: none; }
+
+  /* Workspace layout */
+  .workspace {
+    display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: 680px;
+  }
+  .proto-frame[data-width='narrow'] .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Left Source Panel */
+  .source-panel {
+    display: flex; flex-direction: column; min-width: 0;
+    background: var(--surface); border-right: 1px solid var(--line);
+  }
+  .proto-frame[data-width='narrow'] .source-panel { border-right: 0; border-bottom: 1px solid var(--line); }
+  .side-heading {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface-elevated);
+  }
+  .side-heading h2 { font-size: 12.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+  .count {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px;
+    padding: 0 6px; border-radius: 999px; background: var(--hover); border: 1px solid var(--line);
+    color: var(--muted); font: 600 11px var(--mono);
+  }
+  .chain-outline {
+    padding: 10px 12px; border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--field) 42%, var(--surface));
+    display: grid; gap: 10px;
+  }
+  .chain-name { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; display: block; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .domain-chip {
+    height: 24px; padding: 0 7px; border-radius: 7px; font: 650 11px var(--mono);
+    border: 1.5px solid var(--line-strong); background: var(--surface-elevated);
+    transition: border-color .12s var(--ease), background-color .12s var(--ease), box-shadow .12s var(--ease);
+  }
+  .domain-chip[data-family='heavy'] { border-color: color-mix(in srgb, var(--heavy) 55%, var(--line)); }
+  .domain-chip[data-family='light'] { border-color: color-mix(in srgb, var(--light) 55%, var(--line)); }
+  .domain-chip small { opacity: .65; font-weight: 600; }
+  .domain-chip[data-domain-highlight='true'] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface-elevated));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+    color: var(--accent-strong);
+  }
+  .domain-chip[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  /* AbML Source Editor with Synchronized Backdrop Highlight */
+  .source-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; flex: 1; }
+  .source-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .source-state {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px 3px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650;
+  }
+  .source-state.is-ok { color: var(--ok); background: var(--ok-soft); }
+  .source-state.is-error { color: var(--error); background: var(--error-soft); }
+  .source-editor {
+    position: relative; flex: 1 1 auto; min-height: 112px; display: flex;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--field);
+    overflow: hidden; transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+  }
+  .source-editor:hover { border-color: var(--line-strong); }
+  .source-editor:has(.source:focus-visible) { border-color: var(--accent); box-shadow: var(--accent-glow); }
+  .source-editor:has(.source[aria-invalid='true']) { border-color: var(--error); box-shadow: 0 0 0 3px var(--error-soft); }
+  .source-backdrop, .source {
+    margin: 0; padding: 9px 10px; border: 0; width: 100%; height: 100%;
+    font: 12px/1.68 var(--mono); letter-spacing: 0; tab-size: 2;
+    white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
+  }
+  .source-backdrop {
+    position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+    color: transparent; user-select: none;
+  }
+  .source-backdrop-inner { min-height: 100%; }
+  .source {
+    position: relative; z-index: 1; flex: 1 1 auto; resize: none; overflow: auto;
+    background: transparent; color: var(--ink); caret-color: var(--ink); outline: none;
+  }
+  .source[readonly] { color: var(--muted); }
+  .source-token { border-radius: 4px; transition: background-color .1s var(--ease), box-shadow .1s var(--ease); }
+  .source-token[data-selected='true'] {
+    background: var(--source-selected-bg);
+    box-shadow: inset 0 0 0 1px var(--source-selected-ring);
+  }
+  .source-token[data-highlighted='true'] {
+    background: var(--source-hover-bg);
+    box-shadow: inset 0 0 0 1.5px var(--source-hover-ring);
+  }
+  .hint { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+
+  /* Right Canvas + Sequences Drawer */
+  .canvas-col { display: flex; flex-direction: column; min-width: 0; background: var(--canvas); }
+  .viewport {
+    position: relative; display: grid; place-items: center; min-height: 270px; padding: 16px;
+    background-color: var(--canvas);
+    background-image:
+      radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent) 4%, transparent) 0%, transparent 62%),
+      radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 100% 100%, 22px 22px;
+  }
+  .diagram svg { display: block; width: min(100%, 420px); height: auto; }
+  .diagram [data-node] { cursor: pointer; filter: drop-shadow(0 2px 3px rgb(15 23 42 / .14)); transition: filter .15s var(--ease), opacity .15s var(--ease); }
+  .diagram[data-domain-highlighting] [data-node]:not([data-domain-highlight]):not([data-selected]) { opacity: var(--diagram-dim-opacity); }
+  .diagram [data-node][data-domain-highlight] {
+    filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 72%, transparent));
+  }
+  .diagram [data-node][data-domain-highlight] [data-glyph] {
+    stroke: var(--accent);
+    stroke-width: 3.2;
+  }
+  .diagram [data-node][data-domain-highlight] [data-linker-hit] {
+    stroke: var(--accent);
+    stroke-width: 5.5;
+  }
+  .diagram [data-node][data-selected] [data-glyph] {
+    stroke: var(--accent);
+    stroke-width: 3.2;
+  }
+  .diagram [data-node][data-selected] [data-linker-hit] {
+    stroke: var(--accent);
+    stroke-width: 5.5;
+  }
+  .sync-badge {
+    position: absolute; top: 10px; right: 12px; padding: 3px 9px; border-radius: 999px;
+    background: var(--surface-glass); border: 1px solid var(--line);
+    font: 600 11px var(--mono); color: var(--muted); backdrop-filter: blur(8px);
+  }
+  .sync-badge strong { color: var(--accent-strong); }
+
+  /* Sequences Drawer */
+  .sequences-drawer {
+    border-top: 1px solid var(--accent-border); background: var(--surface); padding: 12px 16px 16px;
+    display: grid; gap: 10px;
+  }
+  .cs-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 8px; border-bottom: 1px solid var(--line);
+  }
+  .cs-chain {
+    border-top: 1px solid var(--line-strong); padding-top: 2px;
+  }
+  .cs-chain:first-of-type { border-top: 0; }
+  .cs-chain > header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
+    padding: 9px 0;
+  }
+  .cs-chain-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+  .cs-chain > header h3 { font-size: 13.5px; font-weight: 700; letter-spacing: -.01em; }
+  .cs-chain-meta { font-size: 12px; color: var(--muted); display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+  /* Prominent Template Assembly Warning Symbol */
+  .cs-template-warning {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--warning-soft);
+    border: 1.5px solid var(--warning-border);
+    color: var(--warning);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--warning-border) 28%, transparent);
+    cursor: help;
+  }
+  .cs-template-warning svg { width: 14px; height: 14px; }
+  .cs-source-template {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 7px; border-radius: 999px;
+    background: var(--warning-soft);
+    border: 1px solid color-mix(in srgb, var(--warning-border) 55%, var(--line));
+    color: var(--warning);
+    font-size: 11.5px; font-weight: 650;
+  }
+
+  .cs-domain {
+    display: grid; grid-template-columns: minmax(56px, max-content) minmax(0, 1fr);
+    gap: 8px 10px; align-items: start;
+    border-inline-start: 3px solid transparent; padding: 7px 10px; border-top: 1px solid var(--line);
+    border-radius: 0 8px 8px 0;
+  }
+  .cs-domain[data-selected='true'] { border-inline-start-color: var(--accent); background: var(--accent-soft); }
+  .cs-domain-btn { height: auto; padding: 3px 7px; font: 650 11.5px var(--mono); }
+  .cs-sequence { font: 12px/1.65 var(--mono); overflow-wrap: anywhere; color: var(--ink); }
+
+  /* PDF Preview Strip */
+  .pdf-preview {
+    margin-top: 4px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: #fff; box-shadow: var(--shadow-xs); display: grid; gap: 8px;
+  }
+  .pdf-preview-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+  .pdf-chain-head { display: flex; align-items: center; gap: 7px; }
+  .pdf-chain-head strong { font-size: 15px; color: #1e2933; }
+  .pdf-chain-sub { font-size: 11px; color: var(--warning); font-weight: 600; }
+  .pdf-seq-head { display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: #1e2933; }
+  .pdf-seq-body { font: 11px/1.5 var(--mono); color: #1e2933; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="proto-harness">
+  <strong data-i18n="harnessTitle"></strong>
+  <label><span data-i18n="langLabel"></span>
+    <select id="lang-select">
+      <option value="en">English</option>
+      <option value="zh">中文</option>
+    </select>
+  </label>
+  <label><span data-i18n="widthLabel"></span>
+    <select id="width-select">
+      <option value="desktop" data-i18n="widthDesktop"></option>
+      <option value="narrow" data-i18n="widthNarrow"></option>
+    </select>
+  </label>
+  <label><span data-i18n="abmlModeLabel"></span>
+    <select id="mode-select">
+      <option value="normal" data-i18n="modeNormal"></option>
+      <option value="mini" data-i18n="modeMini"></option>
+      <option value="error" data-i18n="modeError"></option>
+    </select>
+  </label>
+  <label><span data-i18n="seqViewLabel"></span>
+    <select id="view-select">
+      <option value="all" data-i18n="viewAll"></option>
+      <option value="unique" data-i18n="viewUnique"></option>
+    </select>
+  </label>
+</div>
+
+<div class="proto-stage">
+  <div class="proto-frame" id="frame">
+    <main class="workspace">
+      <section class="source-panel">
+        <header class="side-heading">
+          <h2><span data-i18n="chainsHeading"></span><span class="count">2</span></h2>
+        </header>
+        <div class="chain-outline" id="chain-outline"></div>
+        <div class="source-body">
+          <div class="source-head">
+            <span class="source-state is-ok" id="source-state"></span>
+            <button type="button" id="mini-btn" aria-pressed="false">Mini</button>
+          </div>
+          <div class="source-editor" id="source-editor">
+            <div class="source-backdrop" id="source-backdrop" aria-hidden="true">
+              <div class="source-backdrop-inner" id="source-backdrop-inner"></div>
+            </div>
+            <textarea class="source" id="source-textarea" spellcheck="false"></textarea>
+          </div>
+          <p class="hint" id="source-hint"></p>
+        </div>
+      </section>
+
+      <section class="canvas-col">
+        <div class="viewport">
+          <div class="sync-badge" id="sync-badge"></div>
+          <div class="diagram" id="diagram">
+            <svg viewBox="0 0 380 230" role="group" aria-label="Interactive domain schematic">
+              <!-- Backbone lines -->
+              <line x1="120" y1="62" x2="120" y2="86" stroke="#1e3a52" stroke-width="3" stroke-linecap="round"/>
+              <line x1="120" y1="122" x2="120" y2="146" stroke="#1e3a52" stroke-width="3" stroke-linecap="round"/>
+              <line x1="255" y1="62" x2="255" y2="86" stroke="#1e3a52" stroke-width="3" stroke-linecap="round"/>
+              <!-- Disulfide bond -->
+              <line x1="158" y1="104" x2="217" y2="104" stroke="#c68600" stroke-width="2.5" stroke-linecap="round"/>
+              <!-- Visible Linker curve (between c0d1 CH1 and c0d3 VHH) -->
+              <path d="M120 122 C132 128 108 134 120 140 C132 146 108 152 120 158" fill="none" stroke="#0f172a" stroke-width="3.2" stroke-linecap="round"/>
+
+              <!-- Chain 0: VH(1:4)-CH1(2:5)-L(3)-VHH(6) -->
+              <g data-node="c0d0">
+                <rect data-glyph="variable" x="82" y="26" width="76" height="36" rx="10" fill="#2563eb" stroke="#1e3a52" stroke-width="1.7"/>
+                <text x="120" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">VH</text>
+                <text x="120" y="56" text-anchor="middle" font-size="9" fill="#fff">.a</text>
+              </g>
+              <g data-node="c0d1">
+                <rect data-glyph="constant" x="82" y="86" width="76" height="36" rx="10" fill="#dce3ed" stroke="#1e3a52" stroke-width="1.7"/>
+                <text x="120" y="108" text-anchor="middle" font-size="12" font-weight="700" fill="#192f3c">CH1</text>
+              </g>
+              <g data-node="c0d2">
+                <path data-linker-hit="true" d="M120 122 C132 128 108 134 120 140 C132 146 108 152 120 158" fill="none" stroke="transparent" stroke-width="14" stroke-linecap="round"/>
+              </g>
+              <g data-node="c0d3">
+                <rect data-glyph="variable" x="82" y="158" width="76" height="36" rx="10" fill="#ea580c" stroke="#1e3a52" stroke-width="1.7"/>
+                <text x="120" y="177" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">VHH</text>
+                <text x="120" y="188" text-anchor="middle" font-size="9" fill="#fff">.b</text>
+              </g>
+
+              <!-- Chain 1: VL(4:1)-CL(5:2) -->
+              <g data-node="c1d0">
+                <rect data-glyph="variable" x="217" y="26" width="76" height="36" rx="10" fill="#bad1f9" stroke="#1e3a52" stroke-width="1.7"/>
+                <text x="255" y="45" text-anchor="middle" font-size="12" font-weight="700" fill="#192f3c">VL</text>
+                <text x="255" y="56" text-anchor="middle" font-size="9" fill="#192f3c">.a</text>
+              </g>
+              <g data-node="c1d1">
+                <rect data-glyph="constant" x="217" y="86" width="76" height="36" rx="10" fill="#dce3ed" stroke="#1e3a52" stroke-width="1.7"/>
+                <text x="255" y="108" text-anchor="middle" font-size="12" font-weight="700" fill="#192f3c">CL</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <section class="sequences-drawer" id="sequences-drawer"></section>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+const COPY = {
+  en: {
+    harnessTitle: 'Prototype · Domain Sync Highlight & Template Warning',
+    langLabel: 'Language',
+    widthLabel: 'Viewport',
+    widthDesktop: 'Desktop (1320px)',
+    widthNarrow: 'Narrow (400px)',
+    abmlModeLabel: 'AbML state',
+    modeNormal: 'Editable AbML',
+    modeMini: 'Mini (read-only)',
+    modeError: 'Syntax error (sync paused)',
+    seqViewLabel: 'Sequences view',
+    viewAll: 'All chains',
+    viewUnique: 'Unique',
+    chainsHeading: 'Chains',
+    validAbml: 'Valid AbML',
+    abmlError: '1 error',
+    sourceHintNormal: 'Hover, click, or move caret in AbML or diagram to sync domain highlight.',
+    sourceHintMini: 'Read-only compact AbML. Hover or click any domain to sync with the diagram.',
+    sourceHintError: 'Syntax error detected: showing last valid diagram; AbML highlight paused until fixed.',
+    chain1Title: '1. Heavy fusion chain',
+    chain2Title: '2. Light chain',
+    syncIdle: 'Hover or click a domain in AbML or diagram',
+    syncSelected: 'Selected',
+    syncHovered: 'Hovered',
+    seqToolbarTitle: 'Sequences',
+    templateAssembly: 'Template assembly',
+    suppliedSequence: 'Supplied sequence',
+    templateWarningHint: 'Template assembly: includes reference, framework, or unresolved placeholder residues rather than molecule-specific sequence.',
+    chainLabel: n => `Chain ${n}`,
+    uniqueLabel: n => `Unique ${n}`,
+    copiesLabel: (chains, count) => `Chains ${chains} (${count} ${count === 1 ? 'copy' : 'copies'})`,
+    pdfPreviewLabel: 'Chain Sequence PDF preview (Template assembly chain)',
+    fullLength: 'Full-length sequence',
+  },
+  zh: {
+    harnessTitle: '原型 · 域级同步高亮 & 模板组装警告符号',
+    langLabel: '语言',
+    widthLabel: '视口',
+    widthDesktop: '桌面 (1320px)',
+    widthNarrow: '窄屏 (400px)',
+    abmlModeLabel: 'AbML 状态',
+    modeNormal: '可编辑 AbML',
+    modeMini: 'Mini（只读）',
+    modeError: '语法错误（暂停同步）',
+    seqViewLabel: '序列视图',
+    viewAll: '全部链',
+    viewUnique: '去重链',
+    chainsHeading: '链',
+    validAbml: '有效 AbML',
+    abmlError: '1 个错误',
+    sourceHintNormal: '在 AbML 文本或构型图中悬停、点击或移动光标，均可精确到域级同步高亮。',
+    sourceHintMini: '只读精简 AbML。悬停或点击任意结构域均可与构型图同步高亮。',
+    sourceHintError: '检测到语法错误：构型图保留上次有效结构，修复前暂停 AbML 高亮。',
+    chain1Title: '1. 重链融合链',
+    chain2Title: '2. 轻链',
+    syncIdle: '在 AbML 或构型图中悬停 / 点击任意结构域',
+    syncSelected: '已选中',
+    syncHovered: '悬停高亮',
+    seqToolbarTitle: '链序列',
+    templateAssembly: '模板组装',
+    suppliedSequence: '提供序列',
+    templateWarningHint: '模板组装：包含参考模板、框架模板或未解析占位残基，并非分子特异性实测序列。',
+    chainLabel: n => `链 ${n}`,
+    uniqueLabel: n => `唯一链 ${n}`,
+    copiesLabel: (chains, count) => `链 ${chains}（${count} 拷贝）`,
+    pdfPreviewLabel: '链序列 PDF 预览（模板组装链）',
+    fullLength: 'Full-length sequence',
+  },
+};
+
+const WARNING_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.2 2.4 20h19.2L12 3.2z" fill="#fef2d6" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.5v4.8M12 17.3h.01" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+const PDF_WARNING_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20.5h20L12 3z" fill="#fef2d6" stroke="#b45309" stroke-width="2.1" stroke-linejoin="round"/><path d="M12 9.5v5M12 17.4h.01" stroke="#b45309" stroke-width="2.3" stroke-linecap="round"/></svg>`;
+
+const SOURCES = {
+  normal: 'VH.a(1:4)[ANTI:HER2]-CH1(2:5){1}-L(3)[LENGTH:15]-VHH.b(6)[ANTI:CD3]|VL.a(4:1)-CL(5:2){1}',
+  mini: 'VH.a(1:5)-CH1(2:6){1}-L(3)-VHH.b(4)|VL.a(5:1)-CL(6:2){1}',
+  error: 'VH.a(1:4)[ANTI:HER2]-BROKEN-L(3)|VL.a(4:1)-CL(5:2){1}',
+};
+
+const CHAIN_CHIPS = [
+  {
+    chain: 0, titleKey: 'chain1Title',
+    domains: [
+      { key: 'c0d0', label: 'VH', id: 1, family: 'heavy' },
+      { key: 'c0d1', label: 'CH1', id: 2, family: 'heavy' },
+      { key: 'c0d2', label: 'L', id: 3, family: 'other' },
+      { key: 'c0d3', label: 'VHH', id: 6, family: 'heavy' },
+    ],
+  },
+  {
+    chain: 1, titleKey: 'chain2Title',
+    domains: [
+      { key: 'c1d0', label: 'VL', id: 4, family: 'light' },
+      { key: 'c1d1', label: 'CL', id: 5, family: 'light' },
+    ],
+  },
+];
+
+let lang = 'en';
+let mode = 'normal';
+let seqView = 'all';
+let selectedKey = 'c0d1';
+let hoveredKey = null;
+let rangeKeys = [];
+
+const textarea = document.getElementById('source-textarea');
+const backdrop = document.getElementById('source-backdrop');
+const backdropInner = document.getElementById('source-backdrop-inner');
+const diagram = document.getElementById('diagram');
+
+function tokenizeAbml(text) {
+  const tokens = [];
+  let chain = 0;
+  let index = 0;
+  let i = 0;
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (i >= text.length) break;
+    if (text[i] === '|') { chain++; index = 0; i++; continue; }
+    if (text[i] === '-') { i++; continue; }
+    const start = i;
+    let inBracket = false;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '[') inBracket = true;
+      else if (ch === ']') inBracket = false;
+      else if (!inBracket && (ch === '-' || ch === '|')) break;
+      i++;
+    }
+    let end = i;
+    while (end > start && /\s/.test(text[end - 1])) end--;
+    if (end > start) {
+      tokens.push({ key: `c${chain}d${index}`, start, end });
+      index++;
+    }
+  }
+  return tokens;
+}
+
+function activeHighlights() {
+  const set = new Set(rangeKeys);
+  if (hoveredKey) set.add(hoveredKey);
+  return set;
+}
+
+function renderBackdrop() {
+  const text = textarea.value;
+  if (mode === 'error') {
+    backdropInner.textContent = text;
+    return;
+  }
+  const tokens = tokenizeAbml(text);
+  const highlighted = activeHighlights();
+  const frag = document.createDocumentFragment();
+  let cursor = 0;
+  for (const tok of tokens) {
+    if (tok.start > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, tok.start)));
+    const span = document.createElement('span');
+    span.className = 'source-token';
+    span.dataset.node = tok.key;
+    if (selectedKey === tok.key) span.dataset.selected = 'true';
+    if (highlighted.has(tok.key)) span.dataset.highlighted = 'true';
+    span.textContent = text.slice(tok.start, tok.end);
+    frag.appendChild(span);
+    cursor = tok.end;
+  }
+  if (cursor < text.length) frag.appendChild(document.createTextNode(text.slice(cursor)));
+  if (text.endsWith('\n')) frag.appendChild(document.createTextNode('\n'));
+  backdropInner.replaceChildren(frag);
+  backdrop.scrollTop = textarea.scrollTop;
+  backdrop.scrollLeft = textarea.scrollLeft;
+}
+
+function renderDiagramHighlights() {
+  const highlighted = activeHighlights();
+  diagram.toggleAttribute('data-domain-highlighting', highlighted.size > 0);
+  for (const el of diagram.querySelectorAll('[data-node]')) {
+    const key = el.dataset.node;
+    el.toggleAttribute('data-selected', selectedKey === key);
+    el.toggleAttribute('data-domain-highlight', highlighted.has(key));
+  }
+  for (const chip of document.querySelectorAll('.domain-chip')) {
+    const key = chip.dataset.node;
+    chip.setAttribute('aria-pressed', String(selectedKey === key));
+    chip.toggleAttribute('data-domain-highlight', highlighted.has(key));
+  }
+  for (const row of document.querySelectorAll('.cs-domain')) {
+    row.dataset.selected = String(row.dataset.node === selectedKey);
+  }
+  const t = COPY[lang];
+  const badge = document.getElementById('sync-badge');
+  if (hoveredKey) badge.innerHTML = `${t.syncHovered}: <strong>${hoveredKey}</strong>`;
+  else if (rangeKeys.length > 1) badge.innerHTML = `${t.syncSelected}: <strong>${rangeKeys.join(', ')}</strong>`;
+  else if (selectedKey) badge.innerHTML = `${t.syncSelected}: <strong>${selectedKey}</strong>`;
+  else badge.textContent = t.syncIdle;
+}
+
+function renderOutline() {
+  const t = COPY[lang];
+  const root = document.getElementById('chain-outline');
+  root.innerHTML = CHAIN_CHIPS.map(c => `
+    <div>
+      <span class="chain-name">${t[c.titleKey]}</span>
+      <div class="chip-row">
+        ${c.domains.map(d => `<button type="button" class="domain-chip" data-node="${d.key}" data-family="${d.family}" aria-pressed="${selectedKey === d.key}">${d.label}<small>${d.id}</small></button>`).join('')}
+      </div>
+    </div>
+  `).join('');
+  for (const chip of root.querySelectorAll('.domain-chip')) {
+    chip.addEventListener('click', () => { selectedKey = chip.dataset.node; rangeKeys = []; syncAll(); });
+    chip.addEventListener('mouseenter', () => { hoveredKey = chip.dataset.node; syncAll(); });
+    chip.addEventListener('mouseleave', () => { hoveredKey = null; syncAll(); });
+  }
+}
+
+function renderSequences() {
+  const t = COPY[lang];
+  const root = document.getElementById('sequences-drawer');
+  const isUnique = seqView === 'unique';
+  const chains = [
+    {
+      title: isUnique ? t.uniqueLabel(1) : t.chainLabel(1),
+      meta: `${isUnique ? `${t.copiesLabel('1', 1)} · ` : ''}355 aa`,
+      isTemplate: true,
+      domains: [
+        { key: 'c0d0', label: 'VH(1)', seq: 'EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSS' },
+        { key: 'c0d1', label: 'CH1(2)', seq: 'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKV' },
+        { key: 'c0d2', label: 'L(3)', seq: 'GGGGSGGGGSGGGGS' },
+        { key: 'c0d3', label: 'VHH(6)', seq: 'QVQLQESGGGLVQAGGSLRLSCAASGRTFSSYAMGWFRQAPGKEREFVAAISWSGGSTYYADSVKGRFTISRDNAKNTVYLQMNSLKPEDTAVYYCAADR...' },
+      ],
+    },
+    {
+      title: isUnique ? t.uniqueLabel(2) : t.chainLabel(2),
+      meta: `${isUnique ? `${t.copiesLabel('2', 1)} · ` : ''}214 aa`,
+      isTemplate: false,
+      domains: [
+        { key: 'c1d0', label: 'VL(4)', seq: 'DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK' },
+        { key: 'c1d1', label: 'CL(5)', seq: 'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC' },
+      ],
+    },
+  ];
+  root.innerHTML = `
+    <div class="cs-toolbar">
+      <strong>${t.seqToolbarTitle}</strong>
+      <span class="hint">${isUnique ? t.viewUnique : t.viewAll}</span>
+    </div>
+    ${chains.map(c => `
+      <section class="cs-chain" ${c.isTemplate ? 'data-template="true"' : ''}>
+        <header>
+          <div class="cs-chain-title-row">
+            ${c.isTemplate ? `<span class="cs-template-warning" role="img" aria-label="${t.templateWarningHint}" title="${t.templateWarningHint}">${WARNING_SVG}</span>` : ''}
+            <h3>${c.title}</h3>
+            <span class="cs-chain-meta">
+              <span>${c.meta} ·</span>
+              ${c.isTemplate ? `<span class="cs-source-template">${t.templateAssembly}</span>` : `<span>${t.suppliedSequence}</span>`}
+            </span>
+          </div>
+        </header>
+        ${c.domains.map(d => `
+          <div class="cs-domain" data-node="${d.key}" data-selected="${selectedKey === d.key}">
+            <button type="button" class="cs-domain-btn" data-node="${d.key}">${d.label}</button>
+            <div class="cs-sequence">${d.seq}</div>
+          </div>
+        `).join('')}
+      </section>
+    `).join('')}
+    <div class="pdf-preview">
+      <div class="pdf-preview-label">${t.pdfPreviewLabel}</div>
+      <div class="pdf-chain-head">${PDF_WARNING_SVG}<strong>${isUnique ? 'Unique 1' : 'Chain 1'}</strong></div>
+      <div class="pdf-chain-sub">${isUnique ? 'Chains 1 / 1 copy / ' : ''}355 aa / Template assembly</div>
+      <div class="pdf-seq-head">${PDF_WARNING_SVG}<span>${t.fullLength}</span></div>
+      <div class="pdf-seq-body">EVQLVESGGGLVQPGGSLRLSCAASGFNIKDTYIHWVRQAPGKGLEWVARIYPTNGYTRYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCSRWGGDGFYAMDYWGQGTLVTVSSASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKVGGGGSGGGGSGGGGS...</div>
+    </div>
+  `;
+  for (const btn of root.querySelectorAll('.cs-domain-btn')) {
+    btn.addEventListener('click', () => { selectedKey = btn.dataset.node; rangeKeys = []; syncAll(); });
+  }
+}
+
+function syncAll() {
+  renderBackdrop();
+  renderDiagramHighlights();
+}
+
+function applyCopy() {
+  const t = COPY[lang];
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = t[el.dataset.i18n];
+  }
+  const state = document.getElementById('source-state');
+  state.className = `source-state ${mode === 'error' ? 'is-error' : 'is-ok'}`;
+  state.textContent = mode === 'error' ? t.abmlError : t.validAbml;
+  document.getElementById('mini-btn').setAttribute('aria-pressed', String(mode === 'mini'));
+  textarea.readOnly = mode === 'mini';
+  textarea.setAttribute('aria-invalid', String(mode === 'error'));
+  textarea.value = SOURCES[mode];
+  document.getElementById('source-hint').textContent =
+    mode === 'error' ? t.sourceHintError : mode === 'mini' ? t.sourceHintMini : t.sourceHintNormal;
+  renderOutline();
+  renderSequences();
+  syncAll();
+}
+
+// Diagram hover & click
+diagram.addEventListener('pointermove', e => {
+  const node = e.target.closest?.('[data-node]');
+  const next = node?.dataset.node ?? null;
+  if (next !== hoveredKey) { hoveredKey = next; syncAll(); }
+});
+diagram.addEventListener('pointerleave', () => {
+  if (hoveredKey !== null) { hoveredKey = null; syncAll(); }
+});
+diagram.addEventListener('click', e => {
+  const node = e.target.closest?.('[data-node]');
+  if (node) { selectedKey = node.dataset.node; rangeKeys = []; syncAll(); }
+});
+
+// Textarea hover via backdrop rects
+textarea.addEventListener('mousemove', e => {
+  if (mode === 'error') return;
+  let hit = null;
+  for (const span of backdropInner.querySelectorAll('[data-node]')) {
+    for (const r of span.getClientRects()) {
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+        hit = span.dataset.node;
+        break;
+      }
+    }
+    if (hit) break;
+  }
+  if (hit !== hoveredKey) { hoveredKey = hit; syncAll(); }
+});
+textarea.addEventListener('mouseleave', () => {
+  if (hoveredKey !== null) { hoveredKey = null; syncAll(); }
+});
+textarea.addEventListener('scroll', () => {
+  backdrop.scrollTop = textarea.scrollTop;
+  backdrop.scrollLeft = textarea.scrollLeft;
+});
+function syncFromCaret() {
+  if (mode === 'error') return;
+  const tokens = tokenizeAbml(textarea.value);
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  if (start === end) {
+    const found = tokens.find(tok => start >= tok.start && start <= tok.end);
+    rangeKeys = [];
+    if (found) { selectedKey = found.key; syncAll(); }
+  } else {
+    rangeKeys = tokens.filter(tok => tok.start < end && tok.end > start).map(tok => tok.key);
+    if (rangeKeys.length === 1) selectedKey = rangeKeys[0];
+    syncAll();
+  }
+}
+textarea.addEventListener('select', syncFromCaret);
+textarea.addEventListener('click', syncFromCaret);
+textarea.addEventListener('keyup', syncFromCaret);
+textarea.addEventListener('input', syncAll);
+
+document.getElementById('lang-select').addEventListener('change', e => { lang = e.target.value; applyCopy(); });
+document.getElementById('width-select').addEventListener('change', e => { document.getElementById('frame').dataset.width = e.target.value; });
+document.getElementById('mode-select').addEventListener('change', e => { mode = e.target.value; applyCopy(); });
+document.getElementById('view-select').addEventListener('change', e => { seqView = e.target.value; renderSequences(); });
+document.getElementById('mini-btn').addEventListener('click', () => {
+  mode = mode === 'mini' ? 'normal' : 'mini';
+  document.getElementById('mode-select').value = mode;
+  applyCopy();
+});
+
+applyCopy();
+</script>
+</body>
+</html>

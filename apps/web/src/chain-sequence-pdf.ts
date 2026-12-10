@@ -31,6 +31,7 @@ export interface PdfSequenceDomain {
 export interface PdfSequenceChain {
   readonly name: string;
   readonly source: string;
+  readonly isTemplate?: boolean;
   readonly sequenceLength: number | null;
   readonly notes: readonly string[];
   readonly fullRuns: readonly SequenceTextRun[];
@@ -80,19 +81,30 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   function space(height: number): void {
     if (y + height > bottom) page(true);
   }
-  function paragraph(text: string, size = 9, bold = false, color = ink): void {
+  function paragraph(text: string, size = 9, bold = false, color = ink, templateWarning = false): void {
     const unicode = usesPdfUnicode(text);
     const family = unicode ? PDF_UNICODE_FONT : 'helvetica';
     const weight = bold && !unicode ? 'bold' : 'normal';
     const lineHeight = size + 4;
     doc.setFont(family, weight).setFontSize(size);
-    const lines: string[] = doc.splitTextToSize(text, width);
-    for (const line of lines) {
+    const inset = templateWarning ? size + 4 : 0;
+    const lines: string[] = doc.splitTextToSize(text, width - inset);
+    for (const [index, line] of lines.entries()) {
       space(lineHeight);
+      if (templateWarning && index === 0) drawTemplateWarning(y + size * .57);
       doc.setFont(family, weight).setFontSize(size).setTextColor(color);
-      doc.text(line, margin, y, { baseline: 'top' });
+      doc.text(line, margin + inset, y, { baseline: 'top' });
       y += lineHeight;
     }
+  }
+  function drawTemplateWarning(center: number): void {
+    const x = margin + 6;
+    doc.saveGraphicsState();
+    doc.setFillColor(cdrBackground).setDrawColor('#9a5b00').setLineWidth(1);
+    doc.triangle(x, center - 6, x + 6, center + 5, x - 6, center + 5, 'FD');
+    doc.line(x, center - 2, x, center + 1);
+    doc.setFillColor('#9a5b00').circle(x, center + 3, .65, 'F');
+    doc.restoreGraphicsState();
   }
   function bookmark(title: string, parent?: PdfBookmark): PdfBookmark {
     const entry: PdfBookmark = { title, page: doc.getNumberOfPages(), top: pageHeight - y + 6, children: [] };
@@ -187,13 +199,13 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     }
     context = chain.name;
     const chapter = bookmark(chain.name);
-    paragraph(chain.name, 18, true);
+    paragraph(chain.name, 18, true, ink, chain.isTemplate);
     paragraph(`${chain.sequenceLength === null ? 'Length unresolved' : `${chain.sequenceLength} aa`} / ${chain.source}`, 10, false, muted);
     for (const note of chain.notes) paragraph(note);
     y += 8;
     space(32);
     bookmark('Full-length sequence', chapter);
-    paragraph('Full-length sequence', 11, true);
+    paragraph('Full-length sequence', 11, true, ink, chain.isTemplate);
     if (chain.fullRuns.length) residues(chain.fullRuns);
     else paragraph('Full-length sequence unresolved. Available residues are shown by domain.');
     y += 14;

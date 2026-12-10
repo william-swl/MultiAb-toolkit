@@ -15,6 +15,7 @@ vi.mock('svg2pdf.js', async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 const abml = (text: string) => parseAbml(text).molecule;
+const warningTriangle = /^44\. [\d.]+ m\n50\. [\d.]+ l\n38\. [\d.]+ l\n44\. [\d.]+ l\nh\nB$/gm;
 const change = (from: string, to: string, index: number, details: Partial<ChainSequenceSegment['changes'][number]> = {}) =>
   ({ from, to, index, eu: null, presetId: null, category: 'other' as const, origin: 'observed' as const, ...details });
 
@@ -193,6 +194,36 @@ test('writes CDR fills before selectable text in both sequence sections and pagi
   expect(titles).toEqual(['Format', 'Full-length sequence', 'VH(1)', 'X(2)', 'Domain details', 'Chain 1', 'Sequence guide']);
 });
 
+// docs/feature-map.md#editor-逐链序列与下载
+test('marks template headings in physical and unique reports while leaving residues selectable', async () => {
+  vi.stubGlobal('DOMParser', class {
+    parseFromString() {
+      return { documentElement: { localName: 'svg', getAttribute: () => '100', setAttribute: () => {}, querySelectorAll: () => [] } };
+    }
+  });
+  const template = assembleChains(abml('CH1(2)'))[0]!.sequence;
+  expect(template).toMatch(/^[A-Z]+$/);
+  const molecule = abml(`CH1(1)|CH1(2)|X(3)\nASEQ(1)=${template};\nASEQ(3)=ACDE;`);
+  const makeReport = (unique: boolean) => buildChainSequenceReport({ molecule, formatSvg: '<svg/>', unique });
+  const all = makeReport(false);
+  const unique = makeReport(true);
+  expect(all.chains.map(({ isTemplate }) => isTemplate)).toEqual([false, true, false]);
+  expect(unique.chains.map(({ isTemplate }) => isTemplate)).toEqual([true, false]);
+  for (const [report, templateName, suppliedName] of [[all, 'Chain 2', 'Chain 3'], [unique, 'Unique 1', 'Unique 2']] as const) {
+    const { streams } = await pdfStreams(await chainSequencePdf(report));
+    const content = streams.join('\n');
+    expect(content.match(warningTriangle)).toHaveLength(2);
+    const [beforeTitle, afterTitle] = content.split(`(${templateName}) Tj`);
+    expect(beforeTitle!.match(warningTriangle)).toHaveLength(1);
+    const [templateSection, suppliedSection] = afterTitle!.split(`(${suppliedName}) Tj`);
+    const [beforeFullLength, residues] = templateSection!.split('(Full-length sequence) Tj');
+    expect(beforeFullLength!.match(warningTriangle)).toHaveLength(1);
+    expect(residues!.match(warningTriangle)).toBeNull();
+    expect(suppliedSection!.match(warningTriangle)).toBeNull();
+    expect(suppliedSection).toContain('(ACDE) Tj');
+  }
+});
+
 // docs/feature-map.md#批量预览及导出
 test('builds chain reports from the current row and writes one PDF per row, including unresolved rows', async () => {
   vi.stubGlobal('DOMParser', class {
@@ -231,6 +262,7 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   const invalid = await pdfStreams(PDFs[1]!.pdf);
   expect(current.raw).toContain('/Title (Renamed)');
   expect(current.streams.join('\n')).toContain('(FGHI) Tj');
+  expect(current.streams.join('\n').match(warningTriangle)).toHaveLength(2);
   expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
   expect(current.streams.join('\n')).not.toMatch(/Diagnostics|Informational engineering review/);
   expect((await pdfStreams(await batchRowSequencePdf(rows[0]!))).streams).toEqual(current.streams);
