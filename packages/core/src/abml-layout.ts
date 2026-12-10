@@ -333,7 +333,9 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   const fc = chains.filter(({ role }) => role === 'fc');
   const first = fc[0];
   const second = fc[1];
-  const useFc = first !== undefined && second !== undefined && fc.length === 2;
+  const useFc = first !== undefined && second !== undefined && fc.length === 2
+    && (links[first.i]?.has(second.i) || [first, second].every(({ domains }) => domains.every(({ type, id }) =>
+      id === undefined || !['H', 'CH2', 'CH3', 'CH4', 'CHS'].includes(type))));
   const shorts = chains.filter(({ i, role, domains }) =>
     (role === 'light' || role === 'fab') && (fc.some(heavy => links[i]?.has(heavy.i))
       || (role === 'light' && !links[i]?.size && fc.some(heavy =>

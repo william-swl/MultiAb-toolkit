@@ -4,13 +4,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
   ABML_DOMAIN_TYPES, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, referenceSubclassChains, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
-  collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
+  collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setAbmlDomainType, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, fabSubclassBondWarnings, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
@@ -776,39 +776,14 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
         ...bond, left: refreshEndpoint(bond.left), right: refreshEndpoint(bond.right),
       })) } : annotations;
       const nextStructure = validatedStructureAnnotations(molecule, refreshed);
-      const droppedBonds = previousBonds.length - (nextStructure?.disulfides?.length ?? 0);
-      let edited = molecule;
-      if (droppedBonds > 0) {
-        const retainedCounts = new Map<string, number>();
-        for (const bond of nextStructure?.disulfides ?? []) {
-          const key = disulfideKey(bond.left.domainId, bond.right.domainId);
-          retainedCounts.set(key, (retainedCounts.get(key) ?? 0) + 1);
-        }
-        const lostCounts = new Map<string, { left: number; right: number; count: number }>();
-        for (const { left, right } of previousBonds) {
-          const key = disulfideKey(left.domainId, right.domainId);
-          const endpoints = [left, right].filter(endpoint => changed.has(endpoint.domainId));
-          if (!endpoints.some(endpoint => after.get(endpoint.domainId)?.[endpoint.position - 1] !== 'C')) continue;
-          const old = lostCounts.get(key);
-          lostCounts.set(key, { left: left.domainId, right: right.domainId, count: (old?.count ?? 0) + 1 });
-        }
-        if (lostCounts.size) {
-          let removed = 0;
-          for (const [key, loss] of lostCounts) {
-            const domain = edited.chains.flatMap(chain => chain.domains).find(item => item.id === loss.left);
-            const count = domain?.disulfides[domain.partners.indexOf(loss.right)] ?? 0;
-            const next = Math.max(retainedCounts.get(key) ?? 0, count - loss.count, 0);
-            if (next >= count) continue;
-            edited = setAbmlPair(edited, loss.left, loss.right, next);
-            removed += count - next;
-          }
-          if (removed && !await confirmCurrent({
-            title: t('saveSequenceRemoveBonds'),
-            body: t('aseqRemovedBonds', { count: removed }),
-            confirmLabel: t('saveSequence'), danger: true,
-          })) return false;
-        }
-      }
+      const { molecule: edited, removed } = removeLostSequenceDisulfides(
+        molecule, previousBonds, nextStructure?.disulfides ?? [], changed, after,
+      );
+      if (removed && !await confirmCurrent({
+        title: t('saveSequenceRemoveBonds'),
+        body: t('aseqRemovedBonds', { count: removed }),
+        confirmLabel: t('saveSequence'), danger: true,
+      })) return false;
       commitText(serializeStructureAbml(edited), true, false, nextStructure ?? null, remaining ?? null, { sequences: extractDomainSequences(edited), domainMetadata: extractDomainMetadata(edited) }, 'historySequence');
       const numbering = edited.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
         id !== undefined && affected.has(id) ? [{ chain, index }] : []));

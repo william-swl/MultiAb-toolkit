@@ -54,6 +54,7 @@ class CrossMabReferenceTests(unittest.TestCase):
                 self.assertEqual(end['sequence'][end['position'] - 1], 'C')
                 self.assertEqual(next(c.sequence for c in chains if c.name == end['chain'])[end['chainPosition'] - 1], 'C')
 
+    # docs/antibody-engineering-qa.md#fc-配对和工程编辑
     def test_local_evidence_preserves_each_residue_and_supported_bonds(self) -> None:
         chains, scans = reference_request()
         result, = annotate(chains, scans)
@@ -74,6 +75,10 @@ class CrossMabReferenceTests(unittest.TestCase):
             frozenset((('reference-2', 232), ('reference-1', 242))): 'canonical',
             frozenset((('reference-2', 235), ('reference-1', 245))): 'canonical',
         })  # No CH3 EU reference mapping was submitted.
+        tails = [domain['id'] for chain in result['chains'] for domain in chain['domains'] if domain['type'] == 'CH3']
+        for first, second in (tails, tails[::-1]):
+            self.assertIn(f'CH3({first}:{second})', result['abml'])
+            self.assertNotIn(f'CH3({first}:{second})' + '{', result['abml'])
         self.assert_residue_coverage(chains, result)
 
     def test_remote_substitution_renaming_and_order_do_not_change_local_evidence(self) -> None:

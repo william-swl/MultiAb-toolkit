@@ -297,12 +297,16 @@ export function editAbmlDisulfide(molecule: AbmlMolecule, annotations: Structure
   if (ambiguous.has(from) || ambiguous.has(to)) return { molecule, annotations };
   const key = disulfideKey(from, to);
   const arm = diagramCrossMabArms(numbered, annotations).find(({ arm }) => disulfideKey(arm.ch1, arm.cl) === key)?.arm;
-  const declared = Math.max(a.disulfides[a.partners.indexOf(to)] ?? 0, b.disulfides[b.partners.indexOf(from)] ?? 0);
+  const leftCount = a.disulfides[a.partners.indexOf(to)] ?? 0;
+  const rightCount = b.disulfides[b.partners.indexOf(from)] ?? 0;
+  const declared = Math.max(leftCount, rightCount);
   const bonds = annotations?.disulfides ?? [];
   const others = bonds.filter(({ left, right }) => disulfideKey(left.domainId, right.domainId) !== key);
   const connected = declared > 0 || arm?.bond === 'annotated' || others.length !== bonds.length;
-  if (connected === enabled && (!enabled || count === undefined || count === declared)) return { molecule, annotations };
-  const nextCount = enabled ? count ?? (hingePair ? 2 : 1) : 0;
+  if (connected === enabled && (!enabled || leftCount === rightCount && (count === undefined || count === declared))) {
+    return { molecule, annotations };
+  }
+  const nextCount = enabled ? count ?? (declared || (hingePair ? 2 : 1)) : 0;
   if (enabled && nextCount < bonds.length - others.length) throw Error('Remove the residue-level hinge bond annotations before reducing their declared count.');
   const next = enabled || declared ? setAbmlPair(numbered, from, to, nextCount) : molecule;
   const arms = (annotations?.arms ?? []).map((entry): CrossMabArm => {
@@ -425,7 +429,8 @@ export function fabCrossoverTopology(molecule: AbmlMolecule) {
   return constants.flatMap(ch1 => {
     if (ch1.domain.type !== 'CH1') return [];
     const [cl, ...others] = partners(ch1, 'CL');
-    if (!cl || others.length || ch1.chain === cl.chain || partners(cl, 'CH1').length !== 1) return [];
+    if (!cl || others.length || ch1.chain === cl.chain || partners(cl, 'CH1').length !== 1
+      || !ch1.domain.partners.includes(cl.domain.id!) || !cl.domain.partners.includes(ch1.domain.id!)) return [];
     const heavy = priorVariable(ch1);
     const light = priorVariable(cl);
     const domains = molecule.chains[cl.chain]!.domains;

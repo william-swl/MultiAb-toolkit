@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
 import type { EditorProject, EditorSnapshot, History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
@@ -20,6 +20,27 @@ const structure: StructureAnnotations = { version: 1, arms: [], disulfides: [{
   right: { domainId: 8, position: 1, sequence: 'C', chain: '2', chainPosition: 1 },
   evidence: 'canonical', source: 'Fixture',
 }] };
+
+// docs/abml-grammar.md#二硫键校验和编辑
+test('removes a declared bond after a sequence edit even if only the right endpoint declares it', () => {
+  const molecule = parseAbml('VH(3:8)|CH2(8:3){1}\nASEQ(3)=AA;\nASEQ(8)=C;').molecule;
+  const result = removeLostSequenceDisulfides(molecule, structure.disulfides!, [], new Set([3]), new Map([[3, 'AA']]));
+  expect(result.removed).toBe(1);
+  expect(result.molecule.chains.map(({ domains }) => domains[0]?.disulfides)).toEqual([[], []]);
+});
+
+test('preserves a retained residue bond when another cysteine on the same pair is lost', () => {
+  const molecule = parseAbml('H(3:8){1}|H(8:3){2}\nASEQ(3)=AC;\nASEQ(8)=CC;').molecule;
+  const reference = structure.disulfides![0]!;
+  const lost = { ...reference, left: { ...reference.left, position: 1, sequence: 'CC' }, right: { ...reference.right, sequence: 'CC' } };
+  const surviving = { ...reference, left: { ...reference.left, sequence: 'CC' },
+    right: { ...reference.right, position: 2, sequence: 'CC' } };
+  const result = removeLostSequenceDisulfides(molecule, [lost, surviving], [
+    { ...surviving, left: { ...surviving.left, sequence: 'AC' } },
+  ], new Set([3]), new Map([[3, 'AC']]));
+  expect(result.removed).toBe(1);
+  expect(result.molecule.chains.map(({ domains }) => domains[0]?.disulfides)).toEqual([[1], [1]]);
+});
 
 afterEach(() => vi.unstubAllGlobals());
 

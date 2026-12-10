@@ -8,6 +8,7 @@ from .crossmab import UpperHinge
 from .eu_numbering import cysteine_chain_positions
 
 Region = dict[str, Any]
+COMPATIBLE_FC_PAIR = 'compatible_fc_modules'
 
 
 class Site(NamedTuple):
@@ -240,23 +241,18 @@ def _resolved_non_cysteine(eu: Region, position: int) -> bool:
 
 
 def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[int, Region],
-                   pending: list[str], sequences: dict[str, str]) -> list[Candidate]:
+                   pending: list[str]) -> list[Candidate]:
     fc = {name: module for name, chain in chains.items() if (module := _fc_modules(chain))}
     ch3 = {name: domain for name, chain in chains.items() if (domain := _unique_ch3(chain))}
-    paired = [(pair['knob'], pair['hole']) if 'knob' in pair else tuple(pair['chains']) for pair in pairs]
-    explicit_pairing = bool(paired)
-    # The two-module fallback supports hinge inference. Generic CH3 bonds need an explicit Fc pair.
-    fc_sequences = {sequences[name][hinge['start'] - 1:tail['end']] for name, (hinge, _, tail) in fc.items()}
-    if (not paired and len(fc) == 2 and fc.keys() == ch3.keys()
-            and (len(fc_sequences) == 1 or all(not fc_pairing_role(domain.get('eu', {})) for domain in ch3.values()))
-            and sum(d['type'] == 'CH3' for c in chains.values() for d in c['domains']) == 2):
-        paired.append(tuple(fc))
     result = []
-    for first, second in paired:
+    for pair in pairs:
+        first, second = pair['chains'] if 'chains' in pair else (pair['knob'], pair['hole'])
         if first in fc and second in fc:
             result.extend(_fc_hinge_candidates(first, second, fc[first], fc[second], hinges, pending))
         elif first in fc or second in fc:
             pending.append(f'{first} / {second}: Fc hinge disulfides require review; one hinge could not be resolved.')
+        if pair.get('evidence') == COMPATIBLE_FC_PAIR:
+            continue
         left, right = ch3.get(first, {}), ch3.get(second, {})
         a, b = left.get('eu', {}), right.get('eu', {})
         roles = frozenset(fc_pairing_role(eu, allow_unpaired_artig=True) for eu in (a, b))
@@ -272,7 +268,7 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
             x, y, p, q = resolved[0]
             if design:
                 source = f'Complementary {design} CH3 roles'
-            elif explicit_pairing and _resolved_non_cysteine(a, q) and _resolved_non_cysteine(b, p):
+            elif _resolved_non_cysteine(a, q) and _resolved_non_cysteine(b, p):
                 source = 'Paired CH3 domains with complementary cysteines'
             else:
                 continue
@@ -290,7 +286,7 @@ def resolve_disulfides(sequences: dict[str, str], chains: dict[str, Region], fin
                        local_hinges: dict[int, Region], pending: list[str]) -> list[Region]:
     candidates = _fab_candidates(chains, sequences, partners, upper_hinges, local_hinges, pending)
     candidates += _fab2_hinge_candidates(chains, sequences, partners, local_hinges, pending)
-    candidates += _fc_candidates(chains, fc_pairs, local_hinges, pending, sequences)
+    candidates += _fc_candidates(chains, fc_pairs, local_hinges, pending)
     # Count physical sites, not (site, domain) tuples, and refuse all competitors rather than taking the first.
     occupied = Counter((site.chain, site.position) for pair in candidates for site in pair[:2])
     result = []

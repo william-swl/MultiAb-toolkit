@@ -1,6 +1,6 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializePortableAbml, serializeStructureAbml, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
-import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, ResidueDisulfide, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -31,6 +31,31 @@ function readSpecificityDisplay(data: object): SpecificityDisplay | undefined {
 
 export function canSetFcSubclass({ provenance }: EditorProject): boolean {
   return provenance?.backendAnnotation === undefined;
+}
+
+export function removeLostSequenceDisulfides(molecule: AbmlMolecule, previous: readonly ResidueDisulfide[],
+  retained: readonly ResidueDisulfide[], changed: ReadonlySet<number>, sequences: ReadonlyMap<number, string>) {
+  if (retained.length >= previous.length) return { molecule, removed: 0 };
+  const retainedCounts = new Map<string, number>();
+  for (const { left, right } of retained) {
+    const key = disulfideKey(left.domainId, right.domainId);
+    retainedCounts.set(key, (retainedCounts.get(key) ?? 0) + 1);
+  }
+  const losses = new Map<string, { left: number; right: number; count: number }>();
+  for (const { left, right } of previous) {
+    if (![left, right].some(({ domainId, position }) => changed.has(domainId) && sequences.get(domainId)?.[position - 1] !== 'C')) continue;
+    const key = disulfideKey(left.domainId, right.domainId);
+    losses.set(key, { left: left.domainId, right: right.domainId, count: (losses.get(key)?.count ?? 0) + 1 });
+  }
+  let removed = 0;
+  for (const [key, loss] of losses) {
+    const count = declaredDisulfidesForDomain(molecule, loss.left).get(loss.right) ?? 0;
+    const next = Math.max(retainedCounts.get(key) ?? 0, count - loss.count, 0);
+    if (next >= count) continue;
+    molecule = setAbmlPair(molecule, loss.left, loss.right, next);
+    removed += count - next;
+  }
+  return { molecule, removed };
 }
 
 export function splitAbmlSequences(input: string, sequences?: readonly DomainSequence[]): {

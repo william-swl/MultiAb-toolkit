@@ -10,7 +10,7 @@ import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
 import { batchRowPdfFilename, batchRowSequencePdf, batchSequencePdfZip } from './chain-sequence-report';
 import { batchFastaNames, DuplicateFastaName, sequenceBatchColumns } from './batch-sequences';
 import type { BatchUploadMode } from './batch-sequences';
-import { sequenceImportText } from './sequence-import-language';
+import { evidenceText, sequenceImportText } from './sequence-import-language';
 import type { HistoryAction, LanguagePreference } from './sequence-import-language';
 import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
@@ -430,7 +430,8 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
               <div className="batch-table"><table>
                 <thead><tr><th scope="col">{t('batchRow')}</th><th scope="col">{t('moleculeName')}</th><th scope="col">{t('batchStructure')}</th><th scope="col">{t('batchStatus')}</th></tr></thead>
                 <tbody>{visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map(row => {
-                  const reasons = row.classificationReviews.length ? [t('vhhReviewTitle'), ...row.statusReasons] : row.statusReasons;
+                  const localizedReasons = row.statusReasons.map(reason => evidenceText(t, reason));
+                  const reasons = row.classificationReviews.length ? [t('vhhReviewTitle'), ...localizedReasons] : localizedReasons;
                   const hiddenReasons = reasons.slice(2);
                   return <tr key={row.index}>
                     <td className="numeric">{row.index + 1}</td>

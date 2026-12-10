@@ -145,9 +145,10 @@ function changeAbmlDomainType(molecule: AbmlMolecule, address: DomainAddress, ty
   const hasCH4 = type === 'CH4' || molecule.chains[address.chain]!.domains.some(part => part !== domain && part.type === 'CH4');
   for (const { candidate: peer, hasCH4: extendedPeer } of peers) if (id !== undefined) {
     const pair = [type, peer.type].sort().join(':');
-    if (!['VH:VL', 'CH1:CL', 'CL:H', 'H:H', 'CH3:CH3', 'CH4:CH4', 'CHS:J', 'CHS:CHS'].includes(pair)
-      && !(pair === 'CH2:CH2' && hasCH4 && extendedPeer)) molecule = setAbmlPair(molecule, id, peer.id!, null);
-    else if (domain.disulfides[domain.partners.indexOf(peer.id!)] || peer.disulfides[peer.partners.indexOf(id)]) {
+    if (!['VH:VL', 'CH1:CL', 'CL:H', 'H:H', 'CH2:CH2', 'CH3:CH3', 'CH4:CH4', 'CHS:J', 'CHS:CHS'].includes(pair)) {
+      molecule = setAbmlPair(molecule, id, peer.id!, null);
+    } else if (!(pair === 'CH2:CH2' && hasCH4 && extendedPeer)
+      && (domain.disulfides[domain.partners.indexOf(peer.id!)] || peer.disulfides[peer.partners.indexOf(id)])) {
       molecule = setAbmlPair(molecule, id, peer.id!, 0);
     }
   }
@@ -356,7 +357,8 @@ export function deleteAbmlDomains(molecule: AbmlMolecule, targets: readonly Doma
   return cleanBondOwnership(updateAbmlDomains({ ...result, sequences: molecule.sequences.filter(({ id }) => !removedIds.has(id)) }, (domain) => {
     if (!domain.partners.some(partner => removedIds.has(partner))) return domain;
     const kept = domain.partners.map((partner, i) => ({ partner, bond: domain.disulfides[i] ?? 0 })).filter(({ partner }) => !removedIds.has(partner));
-    return { ...domain, partners: kept.map(({ partner }) => partner), disulfides: domain.disulfides.length ? kept.map(({ bond }) => bond) : [] };
+    const bonds = kept.map(({ bond }) => bond);
+    return { ...domain, partners: kept.map(({ partner }) => partner), disulfides: bonds.some(Boolean) ? bonds : [] };
   }));
 }
 
@@ -452,10 +454,11 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
       const target = copied.get(partner);
       return target === undefined ? [] : [{ target, value: domain.disulfides[i] ?? 0 }];
     });
+    const bonds = partners.map(({ value }) => value);
     return {
       ...setDomainMetadata(domain, { kihDisulfideOwned: undefined }), ...(id === undefined ? {} : { id: copied.get(id) ?? id }),
       span: NEW_SPAN,
-      partners: partners.map(({ target }) => target), disulfides: domain.disulfides.length ? partners.map(({ value }) => value) : [],
+      partners: partners.map(({ target }) => target), disulfides: bonds.some(Boolean) ? bonds : [],
     };
   });
   const sequences = [...molecule.sequences, ...molecule.sequences.flatMap((sequence) => {
@@ -470,12 +473,14 @@ export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlM
       kind === 'ASEQ' && id === domain.id && /PQVCT|TLPPC[RQ]/i.test(value))));
   if (asymmetric) return result;
   const otherDomains = molecule.chains.flatMap((entry, index) => index === chainIndex ? [] : entry.domains);
+  const hasFcPartner = chain.domains.some(domain => domain.id !== undefined && ['H', 'CH2', 'CH3', 'CH4'].includes(domain.type)
+    && otherDomains.some(peer => peer.id !== undefined && peer.type === domain.type
+      && (domain.partners.includes(peer.id) || peer.partners.includes(domain.id!))));
+  if (hasFcPartner) return result;
   for (const domain of chain.domains) {
     if (domain.id === undefined || !['H', 'CH3', 'CH4'].includes(domain.type)) continue;
     const id = copied.get(domain.id)!;
-    const paired = otherDomains.some(peer => peer.id !== undefined && (domain.type !== 'H' || peer.type === 'H')
-      && (domain.partners.includes(peer.id) || peer.partners.includes(domain.id!)));
-    if (paired || (domain.type === 'CH3' || domain.type === 'CH4') && domain.partners.length > 0) continue;
+    if (domain.type !== 'H' && domain.partners.length > 0) continue;
     // Copying can suggest a symmetric association, but Cys count alone does not
     // establish hinge connectivity. Only existing intrachain bonds are copied.
     result = setAbmlPair(result, domain.id, id, 0);

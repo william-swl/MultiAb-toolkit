@@ -89,8 +89,7 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
           candidates[j]?.add(i);
           directed[i]?.add(j);
         }
-        const count = domain.disulfides[index];
-        if (count === undefined) continue;
+        const count = domain.disulfides[index] ?? 0;
         const key = `${Math.min(i, j)}:${Math.max(i, j)}`;
         const declared = pairBonds.get(key) ?? new Set<number>();
         declared.add(count);
@@ -169,15 +168,6 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     bindingSites.push({ domains: site, specificities, targets, inference: inferredLight ? 'common-light' : null });
   }
 
-  for (const { arm } of diagramCrossMabArms(molecule, annotations)) {
-    if (arm.bond !== 'annotated') continue;
-    const ch1 = ids.get(arm.ch1);
-    const cl = ids.get(arm.cl);
-    if (ch1 === undefined || cl === undefined) continue;
-    const key = `${Math.min(ch1, cl)}:${Math.max(ch1, cl)}`;
-    const declared = pairBonds.get(key);
-    if (!declared || (declared.size === 1 && declared.has(0))) pairBonds.set(key, new Set([1]));
-  }
   const explicit = new Map<string, number>();
   for (const { left, right } of annotations?.disulfides ?? []) {
     const a = ids.get(left.domainId);
@@ -185,6 +175,14 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     if (a === undefined || b === undefined || a === b || duplicateIds.has(left.domainId) || duplicateIds.has(right.domainId)) continue;
     const key = `${Math.min(a, b)}:${Math.max(a, b)}`;
     explicit.set(key, (explicit.get(key) ?? 0) + 1);
+  }
+  for (const { arm } of diagramCrossMabArms(molecule, annotations)) {
+    if (arm.bond !== 'annotated') continue;
+    const ch1 = ids.get(arm.ch1);
+    const cl = ids.get(arm.cl);
+    if (ch1 === undefined || cl === undefined) continue;
+    const key = `${Math.min(ch1, cl)}:${Math.max(ch1, cl)}`;
+    if (!explicit.has(key)) explicit.set(key, 1);
   }
   let disulfideCount = 0;
   let conflictingDisulfidePairs = 0;

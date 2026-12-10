@@ -46,6 +46,9 @@ export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
       if (modifiers.some((flag) => !modifiersAllowed.has(flag))) report('invalid-modifier', 'Unknown modification symbol', span);
       if (id === undefined && partners.length) report('unnumbered-partner', 'Domains with partners require an explicit ID', span);
       if (id === undefined && disulfides.length) report('unnumbered-disulfide', 'Disulfide counts require a domain reference', span);
+      if (disulfides.length && disulfides.length !== partners.length) {
+        report('disulfide-count', 'The number of disulfide values must match the partner list', span);
+      }
       if (partners.some((partner) => !integer(partner, 1))) report('invalid-partner', 'Partner IDs must be positive safe integers', span);
       if (disulfides.some((count) => !integer(count, 0))) report('invalid-disulfide', 'Disulfide counts must be nonnegative safe integers', span);
       for (const group of domain.commentGroups) {
@@ -167,9 +170,6 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         if (flag === '!') report('invalid-glycan-modifier', '! requires CH2 or CH3 on a CH4-containing chain', span);
         else report('invalid-domain-modifier', `${flag} cannot be used on ${type}`, span);
       }
-      if (disulfides.length > 0 && disulfides.length !== partners.length) {
-        report('disulfide-count', 'The number of disulfide values must match the partner list', span);
-      }
       if (new Set(partners).size !== partners.length) report('duplicate-partner', 'Partner IDs must be unique', span);
       for (const [index, partner] of partners.entries()) {
         const reverse = interactionSets.get(partner);
@@ -178,8 +178,8 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         else if (id !== undefined && !reverse.has(id)) report('one-way-pair', `Partner ${partner} does not refer back to ${id}`, span, 'warning');
         if (id === undefined || id === partner) continue;
         const pair = `${Math.min(id, partner)}:${Math.max(id, partner)}`;
-        const count = disulfides[index];
-        if (count !== undefined) {
+        if (reverse) {
+          const count = disulfides[index] ?? 0;
           const prior = bonds.get(pair);
           if (prior === undefined) bonds.set(pair, count);
           else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');

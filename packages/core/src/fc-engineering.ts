@@ -183,11 +183,15 @@ export type EuByDomain = ReadonlyMap<number, BackendEuNumbering>;
 type Target = { address: DomainAddress; domain: AbmlDomain };
 
 function linked(a: AbmlDomain, b: AbmlDomain): boolean {
-  return (b.id !== undefined && a.partners.includes(b.id)) || (a.id !== undefined && b.partners.includes(a.id));
+  return a.id !== undefined && b.id !== undefined && a.partners.includes(b.id) && b.partners.includes(a.id);
+}
+
+function hasNonIggTopology(domains: readonly AbmlDomain[]): boolean {
+  return domains.some(({ type }) => type === 'CH4' || type === 'CHS');
 }
 
 export function findFcUnits(molecule: AbmlMolecule): FcUnit[] {
-  const chains = molecule.chains.flatMap(({ domains }, chain) => domains.some(d => d.split === undefined && !isNonIggConstant(d)
+  const chains = molecule.chains.flatMap(({ domains }, chain) => !hasNonIggTopology(domains) && domains.some(d => d.split === undefined && !isNonIggConstant(d)
     && (d.type === 'CH2' || d.type === 'CH3')) ? [chain] : []);
   const units: FcUnit[] = [];
   const paired = new Set<number>();
@@ -212,7 +216,7 @@ export function fcReferenceSubclass(molecule: AbmlMolecule, chains: readonly num
 }
 
 export function referenceSubclassChains(molecule: AbmlMolecule): number[] {
-  return molecule.chains.flatMap(({ domains }, index) => domains.some(domain => domain.split === undefined && !isNonIggConstant(domain)
+  return molecule.chains.flatMap(({ domains }, index) => !hasNonIggTopology(domains) && domains.some(domain => domain.split === undefined && !isNonIggConstant(domain)
     && ['CH1', 'H', 'CH2', 'CH3'].includes(domain.type)) ? [index] : []);
 }
 
@@ -228,12 +232,15 @@ export function reviewFcSubclassBatch(molecule: AbmlMolecule, chains: readonly n
 }
 
 function targetAt(molecule: AbmlMolecule, address: DomainAddress): Target | undefined {
-  const domain = molecule.chains[address.chain]?.domains[address.index];
-  return domain && domain.split === undefined && !isNonIggConstant(domain) ? { domain, address } : undefined;
+  const domains = molecule.chains[address.chain]?.domains;
+  const domain = domains?.[address.index];
+  return domain && domain.split === undefined && !isNonIggConstant(domain) && !hasNonIggTopology(domains) ? { domain, address } : undefined;
 }
 
 function targetsOn(molecule: AbmlMolecule, chain: number, kind: FcMutationEntry['domain']): Target[] {
-  return molecule.chains[chain]!.domains.flatMap((domain, index) => domain.type === kind && domain.split === undefined && !isNonIggConstant(domain)
+  const domains = molecule.chains[chain]!.domains;
+  if (hasNonIggTopology(domains)) return [];
+  return domains.flatMap((domain, index) => domain.type === kind && domain.split === undefined && !isNonIggConstant(domain)
     ? [{ domain, address: { chain, index } }] : []);
 }
 
@@ -446,6 +453,12 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
   try {
     if (!entry) throw Error('Unknown Fc mutation.');
     if (!units.length) throw Error('No Fc chains on the canvas.');
+    if (selection && hasNonIggTopology(molecule.chains[selection.chain]?.domains ?? [])) {
+      throw Error('The selected Fc domain is unavailable.');
+    }
+    if (entry.presets[1] && standaloneChains.length > 1) {
+      throw Error('Pair the Fc chains before applying this mutation to multiple chains.');
+    }
     const chains = units.flatMap(({ chains: [a, b] }) => b === undefined ? [a] : [a, b]);
     if (new Set(chains).size !== chains.length) throw Error('An Fc chain has multiple partners. Resolve the Fc pairing before applying a group edit.');
     const layer = entry.annotationOnly ? 'annotation' : 'sequence';

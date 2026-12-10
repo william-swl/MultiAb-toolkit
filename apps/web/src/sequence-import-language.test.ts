@@ -30,6 +30,10 @@ test('translates mutation names, nested reasons, numbering details and SVG hover
   expect(evidenceText(zh, reason)).toBe('链 2 · 后端 EU 编号未验证 LS 的所有参考残基');
   expect(evidenceText(zh, 'Kabat unavailable: ANARCI found no variable-domain hit.')).toBe('Kabat 编号不可用：ANARCI 未命中可变域。');
   expect(evidenceText(zh, 'Unexpected source note: <raw>')).toBe('Unexpected source note: <raw>');
+  expect(evidenceText(zh, 'Pair the Fc chains before applying this mutation to multiple chains.'))
+    .toBe('请先配对 Fc 链，再对多条链应用此突变。');
+  expect(evidenceText(zh, 'HC A: Fc pairing role KIH-knob requires a complementary Fc chain.'))
+    .toBe('HC A：Fc 配对角色 KIH-knob 需要一条互补的 Fc 链。');
   const { molecule } = parseAbml('CH3>(1)[MOD:NOPROTEINA]');
   const svg = renderAbmlSvg(molecule, { interactive: true, formatHoverText: text => evidenceText(zh, text) });
   expect(svg).toContain('凸起符号（&gt;） · 无序列编辑');

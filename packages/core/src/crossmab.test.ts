@@ -1,6 +1,6 @@
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
-import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
+import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, findFvUnits, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { StructureAnnotations } from '@multiab/core';
 
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
@@ -233,6 +233,13 @@ test('round trips intrachain residue evidence and allows H–H count changes', (
   expect(serializeAbml(editAbmlDisulfide(two, undefined, a, other, true, 3).molecule)).toContain('{3}');
 });
 
+// docs/abml-grammar.md#二硫键校验和编辑
+test.each([undefined, 2])('repairs inconsistent counts to the larger declaration (%s)', count => {
+  const { molecule } = parseAbml('H(1:2){2}|H(2:1){1}');
+  const edited = editAbmlDisulfide(molecule, undefined, { chain: 0, index: 0 }, { chain: 1, index: 0 }, true, count);
+  expect(serializeAbml(edited.molecule)).toBe('H(1:2){2}|H(2:1){2}');
+});
+
 test('distinguishes a variable crossover and warns when both Fab arms are crossed', () => {
   const molecule = parseAbml('VL(1)-CH1_(2:7)-H(3)-CH2(4)-CH3(5)|VH(6)-CL+(7:2)|VH(8)-CL(9:14)-H(10)-CH2(11)-CH3(12)|VL(13)-CH1(14:9)').molecule;
   expect(fabCrossoverTopology(molecule).map(arm => arm.kind)).toEqual(['CrossMab VH–VL', 'CrossMab CH1–CL']);
@@ -245,3 +252,13 @@ test('calls a whole Fab crossover only when the CL side carries the downstream F
   const upstream = parseAbml('VH(1)-CH1(2:5)|CH3(3)-VL(4)-CL(5:2)').molecule;
   expect(fabCrossoverTopology(upstream)).toMatchObject([{ kind: 'Conventional Fab', fcChain: 0 }]);
 });
+
+// docs/antibody-engineering-qa.md#fc-配对和工程编辑
+test.each(['VL(1:3)-CH1(2:4)|VH(3)-CL(4)', 'VL(1)-CH1(2)|VH(3:1)-CL(4:2)'])(
+  'keeps one-way CrossMab references out of crossover and Fv units (%s)', source => {
+    const model = parseAbml(`${source}-CH2(5)-CH3(6)`).molecule;
+    expect(fabCrossoverTopology(model)).toEqual([]);
+    expect(findFvUnits(model)).toEqual([]);
+    expect(reviewAntibodyEngineering(model).map(item => item.code)).not.toContain('CROSSMAB-FC-PAIRING');
+  },
+);

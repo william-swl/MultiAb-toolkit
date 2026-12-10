@@ -36,6 +36,7 @@
 - [x] Editor 顶栏导入和导出会话 JSON。AbML 使用 Standard / Mini 与可定位的 Valid / Error 诊断。Notes 合并 MOD 和 NOTE，也展示当前改动和证据。移除 Inspector 的 Domain actions 与重复的编辑入口，保留拆分结构的解析与渲染。[双语原型](prototype/editor-cleanup-and-session-json.html) · [语法与验收](../docs/abml-grammar.md#notes-显示规则)
 - [x] AbML（含 Mini）、画布和链大纲同步域级悬停与选中，支持跨域选区。模板组装链在 Sequences 和逐分子链序列 PDF 中显示警告。[双语原型](prototype/abml-sync-highlight-and-template-warning.html) · [同步规则与验收](../docs/feature-map.md#abml-域级同步高亮) · [警告规则与验收](../docs/feature-map.md#editor-逐链序列与下载)
 - [x] 工作台采用浅色单主题，Help 弹窗整合快捷键和图例。Reset 清除固定位置并适应画布，等宽选择控件稳定布局。Gallery 默认展示来源支持的抗原名，Gallery 与 Library 构型自动填充分子名。批量 FASTA 拒绝重名，逐分子 PDF 使用分子名。突变、CrossMab、序列警告及工程复核支持中英文。[原型](prototype/ui-polish-and-help-legend.html) · [工作台与验收](../docs/feature-map.md#确定性渲染与工作台)
+- [x] AbML 校验、摘要和编辑统一按伙伴位置读取二硫键计数。序列识别和 Library 为兼容 Fc 输出双向 `CH3:CH3`，铰链键单独按证据判定。Fc 工程采用互指配对，排除含 `CH4` 或 `CHS` 的链，并阻止跨多条独立 Fc 链批量套用成对突变。[AbML 规则与验收](../docs/abml-grammar.md#二硫键校验和编辑) · [Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑)
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
 
@@ -216,6 +217,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - **常规 Fab / CrossMab 交换 Fab**：跨链寻找唯一互补的 `VH–CH1` + `VL–CL` 或 `VH–CL` + `VL–CH1`；
   - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争。优先保留另一物理链上的互补 Fab 模块所锚定的可变域；
   - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
+  - **兼容 Fc**：全分子只有两套无竞争、相邻且高置信度的 `CH2–CH3` 模块，已知 CH3 亚型兼容且未发现冲突的异源角色时，生成双向非共价 `CH3:CH3`。铰链连接使用独立的局部证据。[推断回归](../apps/sequence_service/test_recognize.py)
   - **共轻链**：特定三链输入中，两条不同 VH 的常规重链搭配唯一高置信 `VL–CL` 轻链；
   - **CrossMab 结构推断**：从高置信 `VH–CL` 和 `VL–CH1` 域模块之间唯一的互补配对识别交叉臂。支持的 CH1 末端上铰链以 `upper_hinge` 表达，随 CH1 的 ASEQ 保存。残基级二硫键根据配对和局部坐标确定。链间配对有歧义时，仍可根据局部交界证据识别独立 `VL–CH1` 链的短接头。[配对歧义的回归测试](../apps/sequence_service/test_crossmab.py)
 

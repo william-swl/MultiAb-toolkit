@@ -1,7 +1,7 @@
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import {
-  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
+  ABML_LIBRARY, ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
   deleteAbmlDomain, deleteAbmlDomains, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, isIsolatedAbmlSplit,
   layoutAbml, normalizeDomainAseq, parseAbml, readDomainAnnotations, reclassifyHeavyVariableDomains, resolveClassificationReview, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
@@ -167,6 +167,23 @@ test('copies a heavy chain with a Fab hinge bond and adds only an H–H and CH3�
   expect(copyAbmlChain(copy, 0).chains[3]?.domains[2]?.partners).toEqual([]);
 });
 
+// docs/antibody-engineering-qa.md#fc-配对和工程编辑
+test('copying an already paired Library IgG1 leaves both original arms unchanged', () => {
+  const { molecule } = parseAbml(ABML_LIBRARY[0]!.abml);
+  const copy = copyAbmlChain(molecule, 0);
+  expect(copy.chains.slice(0, 4)).toEqual(molecule.chains);
+  expect(copy.chains[4]?.domains.flatMap(domain => domain.partners)).toEqual([]);
+});
+
+test.each(['H(1)-CH2(2)-CH3(3:6)|H(4)-CH2(5)-CH3(6:3)', 'H(1)-CH2(2)-CH3(3)|H(4)-CH2(5:2)-CH3(6)'])(
+  'leaves free Fc positions unlinked when the source chain is already connected (%s)', source => {
+    const { molecule } = parseAbml(source);
+    const copy = copyAbmlChain(molecule, 0);
+    expect(copy.chains.slice(0, 2)).toEqual(molecule.chains);
+    expect(copy.chains[2]?.domains.flatMap(domain => domain.partners)).toEqual([]);
+  },
+);
+
 test.each(['SPPA', 'SPPC', 'EPKSCDKTHTCPPCPA', 'EPKSCDKTHTSPPSPA', 'ERKCCVECPPCP', 'ESKYGPPCPSCPA'])(
   'copying a chain does not infer hinge disulfides from sequence %s', sequence => {
     const { molecule } = parseAbml(`H(1)-CH2(2)-CH3(3)\nASEQ(1)=${sequence};`);
@@ -217,6 +234,24 @@ test('deleting the last occurrence of a domain removes its references and sequen
   const { molecule } = parseAbml('VH(1:2)|VL(2:1)\nASEQ(1)=ACDE;');
   expect(serializeAbml(deleteAbmlDomain(molecule, { chain: 0, index: 0 }))).toBe('VL(2)');
 });
+
+// docs/abml-grammar.md#二硫键校验和编辑
+test('removes all-zero bond lists after deleting an endpoint or copying a chain', () => {
+  const source = parseAbml('CH1(2:7)-CL(7:2,3){0,1}|H(3:7){1}').molecule;
+  expect(serializeAbml(deleteAbmlDomain(source, { chain: 1, index: 0 }))).toBe('CH1(2:7)-CL(7:2)');
+  const copied = copyAbmlChain(source, 0);
+  expect(copied.chains[2]?.domains[1]).toMatchObject({ partners: [8], disulfides: [] });
+});
+
+// docs/abml-grammar.md#二硫键校验和编辑
+test.each([['', '', 0], ['-CH4', '', 0], ['-CH4', '-CH4', 1]])(
+  'retains CH2 pairing and keeps a bond only with CH4 on both chains (%s / %s)', (a, b, count) => {
+    const molecule = parseAbml(`X(1:2){1}${a}|CH2(2:1){1}${b}`).molecule;
+    const edited = setAbmlDomainType(molecule, { chain: 0, index: 0 }, 'CH2');
+    expect(edited.chains[0]?.domains[0]).toMatchObject({ type: 'CH2', partners: [2], disulfides: count ? [count] : [] });
+    expect(edited.chains[1]?.domains[0]).toMatchObject({ partners: [1], disulfides: count ? [count] : [] });
+  },
+);
 
 test('copy leaves a legacy CH2 pair in the original chain without reproducing it', () => {
   const { molecule } = parseAbml('CH2(1:2)-CH2(2:1)');

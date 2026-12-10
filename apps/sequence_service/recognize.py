@@ -23,6 +23,7 @@ from .crossmab import (
     terminal_upper_hinge,
 )
 from .disulfides import (
+    COMPATIBLE_FC_PAIR,
     fc_pairing_role,
     fv_engineered_disulfides,
     resolve_disulfides,
@@ -1122,38 +1123,54 @@ def infer_fab_pairs(chains: list[dict], arms: FabModules, common_light_pairs: li
 
 def _fc_pair_signature(eu: dict) -> str | None:
     role = fc_pairing_role(eu, allow_unpaired_artig=True)
+    sites = igg4_cfae_sites(eu)
     if role == 'cFAE-F405L-R409K':
-        return role if igg4_cfae_sites(eu) == ('L', 'K') else None
+        return role if sites == ('L', 'K') else None
     # WT-at-405/409 is only a candidate role; do not add it to the EU annotation.
-    return role or ('IgG4-WT-405-409' if igg4_cfae_sites(eu) == ('F', 'R') else None)
+    return role or {('F', 'R'): 'IgG4-WT-405-409', ('L', 'R'): 'cFAE-F405L', ('F', 'K'): 'cFAE-R409K'}.get(sites)
 
 
-def _adjacent_fc_signature(chain: dict, pending: list[str]) -> tuple[str, str] | None:
-    domains = chain['domains']
-    fc = [region for region in domains if region['type'] in {'CH2', 'CH3'}]
-    if [d['type'] for d in fc] != ['CH2', 'CH3'] or any(d['confidence'] != 'high' for d in fc):
+def _fc_pairing_module(chain: dict, notes: list[str]) -> tuple[str | None, str] | None:
+    name, domains = chain['name'], chain['domains']
+    fc = [domain for domain in domains if domain['type'] in {'CH2', 'CH3'}]
+    if [d['type'] for d in fc] != ['CH2', 'CH3'] or any(d['confidence'] != 'high' or 'split' in d for d in fc):
         return None
     ch2, ch3 = fc
     eu = ch3.get('eu', {})
     role = _fc_pair_signature(eu)
-    if not role:
-        return None
     if domains.index(ch3) != domains.index(ch2) + 1 or ch2.get('end', 0) + 1 != ch3.get('start', 1):
-        pending.append(f'{chain["name"]}: CH3 signature {role}; CH2 and CH3 are separated. '
-                       'Review the intervening segment before assigning Fc pairing or disulfides.')
+        if role:
+            notes.append(f'{name}: CH3 signature {role}; CH2 and CH3 are separated. '
+                         'Review the intervening segment before assigning Fc pairing or disulfides.')
         return None
-    return role, eu.get('reference', '')
+    return role, eu.get('reference') or ch3.get('profile', '').partition('_')[0]
+
+
+def _compatible_fc_pair(modules: list[tuple[str, str | None, str]], notes: list[str]) -> dict | None:
+    engineered = [(name, role) for name, role, _ in modules if role and role != 'IgG4-WT-405-409']
+    if len(engineered) == 1:
+        name, role = engineered[0]
+        notes.append(f'{name}: Fc pairing role {role} requires a complementary Fc chain.')
+    # REM E356K alone also matches a provisional ART-Ig role.
+    rem_copies = all(role == 'ARTIG-pos' and reference == 'Y14737' for _, role, reference in modules)
+    subclasses = {'IgG1' if ref == 'Y14737' else HEAVY_SUBCLASSES[ref]
+                  for _, _, ref in modules if ref in HEAVY_SUBCLASSES}
+    if (not engineered or rem_copies) and len(subclasses) <= 1:
+        return dict(chains=[name for name, _, _ in modules], confidence='tentative', evidence=COMPATIBLE_FC_PAIR)
+    return None
 
 
 def infer_fc_pairs(chains: list[dict], pending: list[str] | None = None) -> list[dict]:
     notes = [] if pending is None else pending
+    eligible = [chain for chain in chains if not any(domain['type'] in {'CH4', 'CHS'} for domain in chain['domains'])]
     signatures: dict[str, list[str]] = {}
-    for chain in chains:
-        if signature := _adjacent_fc_signature(chain, notes):
-            role, reference = signature
-            if role in {'cFAE-F405L', 'cFAE-K409R'} and reference not in {'P01857', 'Y14737'}:
-                continue
-            signatures.setdefault(role, []).append(chain['name'])
+    modules: list[tuple[str, str | None, str]] = []
+    for chain in eligible:
+        if module := _fc_pairing_module(chain, notes):
+            role, reference = module
+            modules.append((chain['name'], role, reference))
+            if role and (role not in {'cFAE-F405L', 'cFAE-K409R'} or reference in {'P01857', 'Y14737'}):
+                signatures.setdefault(role, []).append(chain['name'])
     pairs = []
     for first, second, design in (
         ('KIH-knob', 'KIH-hole', 'kih'), ('cFAE-F405L', 'cFAE-K409R', 'cfae'),
@@ -1166,6 +1183,9 @@ def infer_fc_pairs(chains: list[dict], pending: list[str] | None = None) -> list
             pairs.append(dict(**partners, confidence='tentative', evidence=f'complementary_{design}_eu_signatures'))
         elif left and right:
             notes.append(f'Competing {design} Fc partners ({", ".join(left)} / {", ".join(right)}) require review.')
+    ch3_count = sum(domain['type'] == 'CH3' for chain in eligible for domain in chain['domains'])
+    if not pairs and len(modules) == ch3_count == 2 and (pair := _compatible_fc_pair(modules, notes)):
+        pairs.append(pair)
     return pairs
 
 

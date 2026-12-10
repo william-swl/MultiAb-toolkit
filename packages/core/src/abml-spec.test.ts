@@ -76,6 +76,14 @@ test('validates class-specific CH3 glycan edits and CH2 bonds', () => {
   expect(validateAbml(igg).map(issue => issue.code)).toEqual(expect.arrayContaining(['invalid-glycan-modifier', 'unusual-domain-pair']));
 });
 
+// docs/abml-grammar.md#二硫键校验和编辑
+test('uses the value in each partner slot, including implicit zero and one-way declarations', () => {
+  expect(validateAbml(parseAbml('CH1(2:7)|CL(7:2,3){0,1}|H(3)').molecule).map(({ code }) => code))
+    .toEqual(['one-way-pair']);
+  expect(validateAbml(parseAbml('H(1:2){2}|H(2:1)').molecule).map(({ code }) => code))
+    .toEqual(['conflicting-disulfides']);
+});
+
 test('rejects missing bond references, invalid specificity and zero lengths', () => {
   expect(parseAbml('VH{1}').diagnostics.some(issue => issue.severity === 'error')).toBe(true);
   expect(validateAbml(parseAbml('H.a(1)[LENGTH:0]').molecule).map(issue => issue.code)).toEqual(expect.arrayContaining(['invalid-length', 'invalid-specificity']));

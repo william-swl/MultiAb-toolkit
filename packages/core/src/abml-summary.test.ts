@@ -34,6 +34,14 @@ describe('AbML summary', () => {
     expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 1, conflictingDisulfidePairs: 1 });
   });
 
+  // docs/abml-grammar.md#二硫键校验和编辑
+  test.each([
+    ['CH1(2:7)|H(3:7,10){1,2}|CL(7:2,3)|H(10:3){2}', 2, 1],
+    ['CH1(2:7)|CL(7:2,3){0,1}|H(3)', 1, 0],
+  ])('reports the declared bonds and conflicts for %s', (source, disulfideCount, conflictingDisulfidePairs) => {
+    expect(summarizeAbml(parseAbml(source).molecule)).toMatchObject({ disulfideCount, conflictingDisulfidePairs });
+  });
+
   test('does not guess the total valency of an ambiguous or implicit pairing', () => {
     const { molecule } = parseAbml('VH.a-VH.b|VL.a|VHH.c');
     expect(summarizeAbml(molecule)).toMatchObject({ valency: null, specificityValency: { c: 1 }, unresolvedVariableDomains: [{ type: 'VH' }, { type: 'VH' }, { type: 'VL' }] });

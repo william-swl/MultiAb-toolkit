@@ -139,6 +139,13 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 | 检查序列导入 | 区分经典和工程接点；共享轻链若无法唯一指派，显示待复核而非确认两条键。常见 IgG1 等位背景不作为工程替换；末端缺失与下游还有域的 CH3 分别处理。 |
 | 检查结构图 | 典型 IgG Fc 的糖链向两侧 CH2 外侧绘制；含 CH4 的 IgM/IgE 类 Fc 图按 CH3 示意。图元表示候选位点，糖型与占有率需实验测定。铰链上的 S228P 是突变标签，不表示新增 S–S。 |
 
+### Fc 配对和工程编辑
+
+- 序列识别优先采用唯一的互补 Fc 工程角色。两条兼容 Fc 链各有一套相邻、高置信度的 `CH2–CH3`，且没有竞争的 CH3 或冲突角色时，输出双向非共价 `CH3:CH3`。这适用于 IgG1、IgG2、IgG3、IgG4 以及铰链 C226S/C229S 的 IgG1。只识别到一侧异源角色时发出 `fc_pairing` 复核提示。两条 IgG1(REM) 都只满足暂定的 E356K 角色时仍可作为兼容 Fc 配对。[序列回归](../apps/sequence_service/test_recognize.py) · [真实模型与 Library 回归](../apps/sequence_service/test_api.py)
+- 铰链键依据局部 EU 位点证据独立判断。兼容 Fc 的非共价配对不产生 CH3 二硫键，IgG2/IgG3 铰链连接仍需复核。`CH2:CH2` 继续接受手工输入。CrossMab 的 Fab 和铰链键保留各自的域与残基证据。[二硫键语法](abml-grammar.md#二硫键校验和编辑) · [序列回归](../apps/sequence_service/test_recognize.py) · [CrossMab 残基回归](../apps/sequence_service/test_crossmab.py)
+- Fc 工程单元识别需要 `H:H`、`CH2:CH2` 或 `CH3:CH3` 双向互指。Fab 才能在 CH1/CL 互指时进入交叉拓扑判断，Fv 也要求 VH/VL 互指。含 `CH4` 或 `CHS` 的链排除在 IgG Fc 工程及参考亚型选择之外。跨多条独立 Fc 链应用成对非对称突变时显示提示，单选独立链仍可编辑适用的单侧角色。[Fc 工程回归](../packages/core/src/fc-engineering.test.ts) · [CrossMab 拓扑回归](../packages/core/src/crossmab.test.ts) · [双语提示回归](../apps/web/src/sequence-import-language.test.ts)
+- 已有跨链 Fc 关联时，复制链会保留原链的配对，副本不会再连回原链的其他 Fc 域。两条已编号 Fc 链之间没有连接时分列绘制。两条 Fc 的接口域均未编号时可预览二聚体轮廓。[复制回归](../packages/core/src/abml-edit.test.ts) · [布局回归](../packages/core/src/abml-render.test.ts)
+
 ### 审计新增的对照
 
 - **格式识别。** 当 `VH–CH1` 与 `VL–CL` 互配且 CL 下游有 Fc 时，拓扑标为 CrossMab Fab。CH3 位于 CL 上游时不作为交叉依据。手工 IgE 示意中的两个 Cε2 键对应相反链的 Cys241 和 Cys328。手工 VHH 拆分可在 FR1 设边界，拼接后恢复所用参考序列。[CrossMab 测试](../packages/core/src/crossmab.test.ts) · [模板测试](../packages/core/src/abml-render.test.ts) · [人 IgE Fc 链间键研究](https://pubmed.ncbi.nlm.nih.gov/1828428/)

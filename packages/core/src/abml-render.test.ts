@@ -104,7 +104,7 @@ test('does not infer bonds in a generic IgG when a reference subclass is selecte
 });
 
 test('manually declared Fab bonds survive a conflicting subclass change, without a second reference bond', () => {
-  const source = defaultIgG.replace('CL(7:2)', 'CL(7:2){1}');
+  const source = defaultIgG.replace('CL(7:2)', 'CL(7:2){1}').replace('CH1(2:7)', 'CH1(2:7){1}');
   const { molecule } = reviewFcSubclass(parseAbml(source).molecule, 0, 'IgG1');
   expect(serializeAbml(molecule)).toContain('CL(7:2){1}');
   expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
@@ -412,6 +412,15 @@ test('renders an Fc dimer scaffold and bounds long annotations', () => {
   expect(layout.labels[0]?.lines.length).toBeGreaterThan(6);
 });
 
+// docs/antibody-engineering-qa.md#fc-配对和工程编辑
+test.each([
+  ['H(1)-CH2(2)-CH3(3)|H(4)-CH2(5)-CH3(6)', 'lanes'],
+  ['H(1)-CH2(2)-CH3(3:6)|H(4)-CH2(5)-CH3(6:3)', 'fc-dimer'],
+  ['H-CH2-CH3|H-CH2-CH3', 'fc-dimer'],
+])('chooses the scaffold for %s', (source, scaffold) => {
+  expect(layoutAbml(parseAbml(source).molecule).scaffold).toBe(scaffold);
+});
+
 test('escapes user title and comments as text', () => {
   const input = 'VHH[NOTE:<script>alert(1)</script>]';
   const svg = renderAbmlSvg(parseAbml(input).molecule, { title: '"<title>' });
@@ -623,7 +632,7 @@ test('warns when a tandem IgG1 Fab has no adjacent hinge and keeps its declared 
 });
 
 test('selecting a reference Fab subclass preserves the bond declaration and gold solid path', () => {
-  const molecule = projectFixture(defaultIgG.replace('CL(7:2)', 'CL(7:2){1}'));
+  const molecule = projectFixture(defaultIgG.replace('CL(7:2)', 'CL(7:2){1}').replace('CH1(2:7)', 'CH1(2:7){1}'));
   for (const subclass of ['IgG1(REM)', 'IgG4', null] as const) {
     const typed = reviewFcSubclass(molecule, 0, subclass).molecule;
     expect(summarizeAbml(typed).disulfideCount).toBe(1);

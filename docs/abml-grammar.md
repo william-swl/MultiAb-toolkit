@@ -34,13 +34,13 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - 修饰符、split 序号和特异性可按任意顺序读入。同一域最多有一个 split 序号和一组特异性。序列化顺序固定为域类型、修饰符（`> @ + _ ! *`）、`'n`、`.特异性`。`VH`、`VL`、`VHH` 和 `X` 支持特异性。`CH2` 允许去糖基化标记 `!`，含 `CH4` 的 IgM、IgE 类链也允许 `CH3!`。
 - 可省略域编号。只有同一条链内、同类型、split 序号不同的拆分部分可共用显式编号。重新编号时，这些部分仍共享编号，伙伴和序列引用一起重映射。
 - 拆分域须至少有两段，片段号恰好连续覆盖 `1…n`。中间允许穿插接头或其他域。若给出完整 `ASEQ` 和每段 `LENGTH`，各段长度之和必须等于序列长度。只给第 1 段，或给第 1、第 3 段但缺第 2 段，均保留原图和输入、报告警告，并计入未解析域。价态只计确定的位点，完整的第 1、第 2 段 VHH 计一个位点。存在其他配对歧义时，价态仍保留未确定状态。[摘要回归](../packages/core/src/abml-summary.test.ts) · [批量 CSV 回归](../packages/core/src/abml-batch.test.ts)
-- 二硫键列表只能跟在带伙伴的引用之后。第 *i* 个值与第 *i* 个伙伴对应，列表长度必须相等。`J(81:8,80){1,1}` 含两个伙伴和两个二硫键值。两条都含 `CH4` 的链可以声明 `CH2:CH2` 键，其他 `CH2:CH2` 键提示复核。同一拆分域的互作校验汇总所有有效分段的修饰和特异性。
+- 二硫键列表跟在带伙伴的引用之后。同一拆分域的互作校验汇总所有有效分段的修饰和特异性。[二硫键校验和编辑](#二硫键校验和编辑)
 - `NOTE` 在同组注释里必须排在最后，其逗号保留为正文。括号组可重复，注释正文保留大小写和空白。`LENGTH` 为正整数，与 `ASEQ` 长度不一致时提示复核。拆分域使用各段之和。`TYPE` 在 `X` 上接受 `ZIPPER`、`FUSION` 或 `OTHER`，在 `C` 上接受 `OPDM`、`SPDP`、`SMCC` 或 `OTHER`。
 - `MOD` 保留词以原规范 §14.2 为准。`NOFCGR` 按 FcγR 功能降低解释。`REMDISULPHIDE` 和 `REMDISULFIDE` 都是合法保留词。`CONJUGATION` 已退役并返回 `unknown-mod-term` 警告。
 - 序列段位于构型末尾（AbML 1.3 可选语法）。`ASEQ(n)` 和 `DSEQ(n)` 分别关联域 `n` 的氨基酸与 DNA 文本。拆分域的 `ASEQ` 对应其各部分拼接后的完整域。化学交联剂 `C` 不接收序列记录。工作台导入该标准语法后，将序列存入项目伴随数据。编辑区与 **Copy AbML** 显示相同的源码文本。
 - 生成的预设使用标准注释，例如 `CH3*(4)[MOD:DISULFIDE,NOTE:KIH-Y349C]`。CH2 去糖基化用 `!`，N297Q 预设写为 `CH2!(2)[NOTE:N297Q]`。组内分隔写成 `[MOD:...,NOTE:...]`。
 
-共轻链 Fv 在 VH 与 VL 均声明字母时按交集汇总。`VH.a` 和 `VH.b` 分别配 `VL.ab` 时，各得到一个 `a` 和 `b` 位点。残基级结构键与域级声明对同一组域端点取已声明数量与结构证据数中的较大者。[语法回归](../packages/core/src/abml-spec.test.ts) · [价态与键计数测试](../packages/core/src/abml-summary.test.ts)
+- 共轻链 Fv 在 VH 与 VL 均声明字母时按交集汇总。`VH.a` 和 `VH.b` 分别配 `VL.ab` 时，各得到一个 `a` 和 `b` 位点。[价态回归](../packages/core/src/abml-summary.test.ts)
 - `VA`、`CA`、`VB`、`CB`、`VG`、`CG`、`VD`、`CD` 已退役。它们出现在域位置时，两种解析模式均返回 `unknown-domain`，并指出域名和源码位置。`[ANTI:CD3]`、注释正文和序列残基按原语法解析。
 - 兼容模式接受 `CH5` 域和 `CLASS` 注释并提示扩展语法。严格模式使用上表的抗体域词表。
 
@@ -49,6 +49,12 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 `parseAbml(text)` 返回可继续检查的分子模型和语法诊断；出错时模型可能不完整。再调用 `validateAbml(molecule)` 检查编号、伙伴与修饰等语义。两类诊断的位置都是相对于原文的 UTF-16 半开区间，可直接传给 `text.slice(start, end)`。应先检查两类诊断，再导出有效结构。
 
 `serializeAbml(molecule)` 规范化文本并保留显式编号。给出 `{ numbering: 'sequential' }` 时按链顺序重编，并同步映射伙伴和序列引用。`serializeStructureAbml` 省略序列段，`serializePortableAbml` 也会清理输入中旧的私有备注。重复出现的合法拆分 ID 在重编后仍共享编号。
+
+## 二硫键校验和编辑
+
+- `{…}` 每一项与同位置的伙伴 ID 对应。`J(81:8,80){1,1}` 有两个伙伴，各声明一条键。`VH(1){2}` 缺少伙伴，`H(3:7,10){1}` 少一个计数。两种错误均在语法校验中拦截，序列化同样拒绝输出。[语法回归](../packages/core/src/abml.test.ts)
+- 已列出的伙伴省略 `{…}` 时，该项计数为 0。`H(3:7,10){1,2}` 与 `CL(7:2,3)` 对域 3 和域 7 的声明冲突，校验报告 `conflicting-disulfides`，摘要标记一组冲突。对 `CH1(2:7)` 与 `CL(7:2,3){0,1}`，两端对域 2 和域 7 均声明 0。单向引用仍可显示并报告 `one-way-pair`。摘要对同一域对取一致的声明计数与结构证据数的较大值，冲突时由结构证据提供计数。[规范回归](../packages/core/src/abml-spec.test.ts) · [摘要回归](../packages/core/src/abml-summary.test.ts) · [注释证据回归](../packages/core/src/crossmab.test.ts)
+- 删除域或复制链时，编辑器去掉操作后只剩零的计数列表。改域类型时可以保留 `CH2:CH2` 配对，两条链都含 `CH4` 时才保留其共价计数。编辑已有二硫键可把 `{2}` 和 `{1}` 同步为两端各 `{2}`。编辑 ASEQ 移除有证据的 Cys 时，用两端声明的最大计数减去失去的键数，保留仍有残基证据支持的计数。[域编辑回归](../packages/core/src/abml-edit.test.ts) · [键编辑回归](../packages/core/src/crossmab.test.ts) · [ASEQ 编辑回归](../apps/web/src/editor-state.test.ts)
 
 ## Standard 与 Mini
 

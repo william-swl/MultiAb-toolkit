@@ -99,6 +99,7 @@ describe('AbML structure', () => {
     ['H(4:5)|H(5)', 'one-way-pair'],
     ["VH'1(1)", 'isolated-split'],
     ['H(4:5){1}|H(5:4){2}', 'conflicting-disulfides'],
+    ['H(3:7,10){1,2}|CL(7:2,3)|CH1(2:7)|H(10:3){2}', 'conflicting-disulfides'],
     ['H(4:5)', 'dangling-partner'],
     ['VH>!', 'invalid-glycan-modifier'],
     ['CH3>@', 'conflicting-modifiers'],
@@ -111,6 +112,12 @@ describe('AbML structure', () => {
 });
 
 describe('parser recovery and syntax boundaries', () => {
+  // docs/abml-grammar.md#二硫键校验和编辑
+  test.each(['VH(1){2}', 'H(3:7,10){1}'])('refuses to serialize invalid bond lists in %s', source => {
+    const { molecule } = parseAbml(source);
+    expect(() => serializeAbml(molecule)).toThrow(/number of disulfide values/);
+  });
+
   test('an unclosed comment bracket does not discard later chains', () => {
     const { molecule, diagnostics } = parseAbml('VH[NOTE:abc | VL(1) - CL(2)');
     expect(diagnostics.map(({ code }) => code)).toContain('unclosed-comment');

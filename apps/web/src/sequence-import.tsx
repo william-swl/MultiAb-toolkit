@@ -4,7 +4,7 @@ import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
 import { annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
-import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
+import { domainNumberingMessages, evidenceText, sequenceImportText } from './sequence-import-language';
 import type { LanguagePreference } from './sequence-import-language';
 import { Icon } from './ui';
 import { StructurePreview } from './structure-preview';
@@ -210,7 +210,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
             </button>
           </>}
           <StructurePreview abml={result.molecule.abml} sequences={result.molecule.sequences} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} domainMetadata={result.molecule.domainMetadata} label={t('inferredFormat')}/>
-          {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+          {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{evidenceText(t, note)}</li>)}</ul>}
         </section>}
       </div>
       <footer className="row wrap end">

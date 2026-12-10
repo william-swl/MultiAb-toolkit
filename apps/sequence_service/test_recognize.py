@@ -493,7 +493,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     domains = [{'type': kind, 'id': first + offset, 'start': start, 'end': end, 'confidence': 'high', 'profile': profile}
                                for offset, (kind, start, end, profile) in enumerate((
                                    ('H', 1, 2, ''), ('CH2', 3, 3, f'{ch2_ref}_CH2'), ('CH3', 4, 4, f'{ch2_ref}_CH3')))]
-                    chains[name] = {'domains': domains}
+                    chains[name] = {'name': name, 'domains': domains}
                     numbering[first] = {
                         'reference': accession,
                         'residues': [
@@ -504,7 +504,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     final.update({first: hinge, first + 1: 'A', first + 2: 'A'})
                 pending: list[str] = []
                 bonds = resolve_disulfides(dict.fromkeys(chain_names, hinge + 'AA'), chains, final, {},
-                                           [], {}, numbering, pending)
+                                           infer_fc_pairs(list(chains.values())), {}, numbering, pending)
                 self.assertEqual(any('mixed-subclass Fc requires review' in note for note in pending), accession != ch2_ref)
                 self.assertEqual([bond['evidence'] for bond in bonds], expected)
                 if accession in {'P01859', 'P01860'}:
@@ -562,6 +562,14 @@ class SequenceAnnotationTests(unittest.TestCase):
                     edited = ch3.copy()
                     edited[positions.index(int(signature[1:-1]))] = signature[-1]
                     sequences.append(ch2 + ''.join(edited))
+                if accession == 'P01857' and design == 'cfae':
+                    fasta = f'>wt\n{ch2 + refs[profile]}\n>mutant\n{sequences[1]}'
+                    single, = annotate(read_chains(fasta, 'fasta'), [hits, hits], refs)
+                    self.assertEqual(single['fc_pair_candidates'], [])
+                    self.assertIn({
+                        'code': 'fc_pairing',
+                        'message': 'mutant: Fc pairing role cFAE-K409R requires a complementary Fc chain.',
+                    }, single['warnings'])
                 for symmetric in (False, True):
                     left = sequences[int(symmetric)]
                     fasta = f'>left\n{left}\n>right\n{sequences[1]}'
@@ -940,6 +948,32 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(gap_parts(payload + linker, anchor, None), [('X', None, 30)])
         self.assertEqual(gap_parts(linker, anchor, None), [('X', None, 10)])
 
+    # docs/antibody-engineering-qa.md#fc-配对和工程编辑
+    def test_two_compatible_fc_chains_pair_without_requiring_hinge_bonds(self) -> None:
+        ch2, ch3 = 'PEFLGGPS' * 10, 'QPREPQVY' * 10
+        for accession, hinge in (
+            ('P01857', 'EPKSCDKTHTCPPCPA'), ('P01857', 'EPKSCDKTHTSPPSPA'),
+            ('P01859', 'ERKCCVECPPCPA'), ('P01860', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPA'),
+            ('P01861', 'ESKYGPPCPSCPA'),
+        ):
+            with self.subTest(accession=accession, hinge=hinge):
+                offset = len(hinge)
+                sequence = hinge + ch2 + ch3
+                hits = [
+                    Hit('CH2', offset, offset + len(ch2), 100, 1e-20, f'{accession}_CH2', 1),
+                    Hit('CH3', offset + len(ch2), len(sequence), 100, 1e-20, f'{accession}_CH3', 1),
+                ]
+                chains = [Chain('Fc', name, sequence) for name in ('a', 'b')]
+                result, = annotate(chains, [hits, hits])
+                a, b = (next(d['id'] for d in row['domains'] if d['type'] == 'CH3') for row in result['chains'])
+                self.assertIn(f'CH3({a}:{b})', result['abml'])
+                self.assertIn(f'CH3({b}:{a})', result['abml'])
+                self.assertNotIn(f'CH3({a}:{b})' + '{', result['abml'])
+                self.assertNotIn(f'CH3({b}:{a})' + '{', result['abml'])
+                self.assertEqual(result['fc_pair_candidates'][0]['chains'], ['a', 'b'])
+                extra, = annotate([*chains, Chain('Fc', 'c', sequence)], [hits, hits, hits])
+                self.assertEqual(extra['fc_pair_candidates'], [])
+
     def test_fc_uses_unique_complementary_unambiguous_presets(self) -> None:
         def fc(name: str, role: str | None, alternate: str | None = None, reference: str = 'P01857') -> dict:
             ch2 = {'type': 'CH2', 'confidence': 'high'}
@@ -955,6 +989,9 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(infer_fc_pairs([knob, fc('b', None, 'alternate')]), [])
         self.assertEqual(len(infer_fc_pairs([knob, fc('b', 'KIH-hole', 'alternate')])), 1)
         self.assertEqual(infer_fc_pairs([knob, fc('b', 'RF')]), [])
+        pending = []
+        self.assertEqual(infer_fc_pairs([knob, fc('b', None)], pending), [])
+        self.assertEqual(pending, ['a: Fc pairing role KIH-knob requires a complementary Fc chain.'])
         left, right = fc('left', 'cFAE-F405L'), fc('right', 'cFAE-K409R')
         self.assertEqual(infer_fc_pairs([left, right]), [
             {'chains': ['left', 'right'], 'confidence': 'tentative', 'evidence': 'complementary_cfae_eu_signatures'},
@@ -1015,7 +1052,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             },
         ])
         self.assertEqual(predicted[0]['abml'].splitlines()[0],
-                         'VH.a(1:9)-CH1(2:10)-CH2(3)-CH3(4)|VH.b(5:9)-CH1(6:10)-CH2(7)-CH3(8)|VL(9:1,5)-CL(10:2,6)')
+                         'VH.a(1:9)-CH1(2:10)-CH2(3)-CH3(4:8)|VH.b(5:9)-CH1(6:10)-CH2(7)-CH3(8:4)|VL(9:1,5)-CL(10:2,6)')
         labels = {chains[0].molecule: {'common_light_pairs': [['b', 'c'], ['a', 'c']]}}
         self.assertEqual(score_annotations(labels, chains, {}, predicted)['common_light_pairs']['matched'], 2)
         same_vh = read_chains('>a\nACDEFGHI\n>b\nACKLFGHI\n>c\nACDE', 'fasta')
@@ -1027,7 +1064,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         result, = annotate([*chains, same_light], [heavy, heavy, light, light], trace=trace)
         self.assertEqual([(pair['heavy'], pair['light']) for pair in result['common_light_pair_candidates']],
                          [(['a'], 'c'), (['b'], 'd')])
-        self.assertEqual(trace[chains[0].molecule]['partners'], {1: [9], 9: [1], 2: [10], 10: [2],
+        self.assertEqual(trace[chains[0].molecule]['partners'], {1: [9], 9: [1], 2: [10], 10: [2], 4: [8], 8: [4],
                                                                 5: [11], 11: [5], 6: [12], 12: [6]})
 
     def test_common_light_accepts_a_recognized_terminal_fusion(self) -> None:
@@ -1084,7 +1121,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertEqual(bonds, [])
                 self.assertEqual(resolve_disulfides(sequences, chains, final, {}, [], {}, {}, []), [])
 
-    def test_implicit_fc_hinge_pair_does_not_establish_generic_ch3_pairing(self) -> None:
+    def test_compatible_fc_pair_keeps_hinge_bonds_without_inventing_ch3_bonds(self) -> None:
         chains, sequences, final, hinges = {}, {}, {}, {}
         for index, (name, tail) in enumerate((('first', 'SC'), ('second', 'CY'))):
             hinge, ch2, ch3 = range(index * 3 + 1, index * 3 + 4)
@@ -1127,8 +1164,9 @@ class SequenceAnnotationTests(unittest.TestCase):
                 ],
             }
 
-        self.assertEqual(infer_fc_pairs(list(chains.values())), [])
-        bonds = resolve_disulfides(sequences, chains, final, {}, [], {}, hinges, [])
+        pairs = infer_fc_pairs(list(chains.values()))
+        self.assertEqual([pair['chains'] for pair in pairs], [['first', 'second']])
+        bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, hinges, [])
         self.assertEqual([bond['evidence'] for bond in bonds], ['canonical', 'canonical'])
 
         chains['first']['domains'][-1]['eu']['pairing_role'] = 'cFAE-F405L'
