@@ -1,7 +1,7 @@
 import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
   describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
   haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainSequences } from '@multiab/core';
-import type { AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
+import type { SpecificityDisplay, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DiagramLayout, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { BatchDisplayRow } from './batch-worker';
 import type { PdfDomainMutation, SequenceReport, SequenceTextRun } from './chain-sequence-pdf';
@@ -196,9 +196,9 @@ export function sequenceWarnings(lightWarnings: ReadonlyMap<string, string>, cha
 }
 
 export function sequenceReportDiagram(molecule: AbmlMolecule, layout: DiagramLayout, automaticLayout: DiagramLayout,
-  annotations?: StructureAnnotations, bindings?: ReadonlyMap<number, DomainAnnotationBinding>, glycans = true): string {
+  annotations?: StructureAnnotations, bindings?: ReadonlyMap<number, DomainAnnotationBinding>, specificityDisplay?: SpecificityDisplay): string {
   return renderAbmlSvg(molecule, {
-    layout, automaticLayout, theme: 'light', comments: false, chainLabels: true, glycans, pdfMutationKey: true,
+    layout, automaticLayout, theme: 'light', comments: false, chainLabels: true, pdfMutationKey: true, ...(specificityDisplay ? { specificityDisplay } : {}),
     ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
   });
 }
@@ -269,7 +269,7 @@ export function batchRowPdfStructure(row: BatchDisplayRow) {
   const bindings = bindDomainAnnotationsSync(molecule, row.domainAnnotations);
   const automatic = layoutAbml(molecule, false, bindings);
   const layout = row.pins && Object.keys(row.pins).length ? pinLayout(automatic, row.pins) : automatic;
-  return { molecule, bindings, formatSvg: sequenceReportDiagram(molecule, layout, automatic, row.annotations, bindings) };
+  return { molecule, bindings, formatSvg: sequenceReportDiagram(molecule, layout, automatic, row.annotations, bindings, row.specificityDisplay) };
 }
 
 export async function batchRowSequencePdf(row: BatchDisplayRow): Promise<Blob> {

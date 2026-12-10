@@ -2,7 +2,6 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
-import { jumpToHistory } from './editor-state';
 import type { History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
@@ -283,7 +282,7 @@ test('drops old linker pins when loading history and opening or saving a project
   expect(JSON.parse(svgMetadata(abml, { pins }))).toEqual({ ...metadata, pins: expected });
 });
 
-test('labels recorded changes and jumps backward and forward without dropping any history', () => {
+test('labels recorded changes and preserves snapshots through undo and redo', () => {
   const initial: History = { past: [], present: { text: 'VHH.a', validText: 'VHH.a', pins: {} }, future: [] };
   const renamed = record(initial, { ...initial.present, moleculeName: 'Construct A' }, false, 'historyRename');
   const pinned = record(renamed, { ...renamed.present, pins: { c0d0: { x: 20, y: 3 } } }, false, 'historyPin');
@@ -291,12 +290,22 @@ test('labels recorded changes and jumps backward and forward without dropping an
   expect(pinned.present.actionLabel).toBe('historyPin');
   expect(pinned.past[1]?.actionLabel).toBe('historyRename');
   expect(record(pinned, pinned.present, false, 'historySource')).toBe(pinned);
-  expect(jumpToHistory(pinned, 2)).toBe(pinned);
-  expect(jumpToHistory(pinned, -1)).toBe(pinned);
-  expect(jumpToHistory(pinned, 0.5)).toBe(pinned);
-  expect(jumpToHistory(pinned, 3)).toBe(pinned);
-  const oldest = jumpToHistory(pinned, 0);
+  const previous = travel(pinned, 'undo');
+  expect(previous.present).toEqual(renamed.present);
+  const oldest = travel(previous, 'undo');
   expect(oldest).toEqual({ ...initial, future: [renamed.present, pinned.present] });
-  expect(jumpToHistory(oldest, 2)).toEqual(pinned);
-  expect(travel(jumpToHistory(oldest, 1), 'redo')).toEqual(pinned);
+  expect(travel(travel(oldest, 'redo'), 'redo')).toEqual(pinned);
+});
+
+// docs/feature-map.md#特异性抗原标注和导出
+test('restores specificity display from project SVG and local storage and tracks undo', () => {
+  const text = 'VHH.a[ANTI:抗原A]';
+  expect(readSvgMetadata(svgMetadata(text, { specificityDisplay: 'antigen' }))).toEqual({ abml: text, specificityDisplay: 'antigen' });
+  expect(readSvgMetadata(svgMetadata(text, { specificityDisplay: 'code' }))).toEqual({ abml: text, specificityDisplay: 'code' });
+  expect(readSvgMetadata(text)).toEqual({ abml: text });
+  const present = { text, validText: text, pins: {} };
+  const history = record({ past: [], present, future: [] }, { ...present, specificityDisplay: 'antigen' });
+  expect(travel(history, 'undo').present).toEqual(present);
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(history.present) });
+  expect(loadHistory().present).toEqual(history.present);
 });

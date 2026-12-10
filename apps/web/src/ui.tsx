@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, Ref, RefObject } from 'react';
 import type { AbmlDomainType } from '@multiab/core';
-import { sequenceImportText } from './sequence-import-language';
+import { sequenceImportText, useWorkbenchText } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
 
 const PATHS = {
-  history: 'M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v5l3 2',
+  language: 'M3 5h12M9 3v2m4 0c0 5-4 9-9 12m2-9c2 3 4 5 7 6m0 6 4-10 4 10m-6.4-4h4.8',
+  download: 'M12 4v12m-5-5 5 5 5-5M4 20h16',
+  expand: 'm5 10 7 7 7-7',
+  collapse: 'm5 14 7-7 7 7',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
@@ -83,6 +86,7 @@ export function useConfirmDialog(): {
   confirm: (request: ConfirmRequest) => Promise<boolean>;
   confirmDialog: ReactElement | null;
 } {
+  const t = useWorkbenchText();
   const [pending, setPending] = useState<PendingConfirmation | null>(null);
   const active = useRef<PendingConfirmation | null>(null);
   const mounted = useRef(false);
@@ -139,9 +143,9 @@ export function useConfirmDialog(): {
     <header><h2 id={titleId}>{pending.request.title}</h2></header>
     <div className="confirm-dialog-body" id={bodyId}>{pending.request.body}</div>
     <footer className="row wrap end">
-      <button type="button" ref={cancelRef} onClick={() => finish(false)}>Cancel</button>
+      <button type="button" ref={cancelRef} onClick={() => finish(false)}>{t('cancel')}</button>
       <button type="button" className={pending.request.danger ? 'danger' : 'primary'} onClick={() => finish(true)}>
-        {pending.request.confirmLabel ?? 'Confirm'}
+        {pending.request.confirmLabel ?? t('confirm')}
       </button>
     </footer>
   </dialog>;
@@ -216,17 +220,23 @@ export function domainFamily(type: string): 'heavy' | 'light' | 'other' {
   return OTHER.has(type) ? 'other' : 'heavy';
 }
 
-export const DOMAIN_NAMES: Record<string, string> = {
-  VH: 'Heavy-chain variable', CH1: 'Heavy-chain constant 1', H: 'Hinge', CH2: 'Heavy-chain constant 2', CH3: 'Heavy-chain constant 3',
-  CH4: 'Heavy-chain constant 4', CHS: 'Secretory tail', VL: 'Light-chain variable', CL: 'Light-chain constant', VHH: 'Single-domain variable',
-  L: 'Linker', X: 'Other or unassigned', C: 'Chemical linker', J: 'J chain', CH5: 'Heavy-chain constant 5',
-};
+const domainKeys = {
+  VH: 'domainVh', VL: 'domainVl', VHH: 'domainVhh', H: 'domainH', CHS: 'domainChs',
+  CL: 'domainCl', L: 'domainL', X: 'domainX', C: 'domainC', J: 'domainJ',
+} as const;
+
+export function domainDisplayName(t: ReturnType<typeof sequenceImportText>, type: string): string {
+  if (/^CH[1-5]$/.test(type)) return t('constantHeavy', { number: Number(type[2]) });
+  const key = domainKeys[type as keyof typeof domainKeys];
+  return key ? t(key) : type;
+}
 
 export function DomainChip({ domain, domainId, split, glyph, title, 'data-hint': hint, ...props }: Omit<ButtonProps, 'type' | 'id'> & {
   domain: AbmlDomainType | string; domainId?: number | undefined; split?: number | undefined; glyph?: ReactNode;
 }) {
+  const t = useWorkbenchText();
   return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split}
-    data-glyph-chip={glyph ? '' : undefined} data-hint={hint ?? title ?? (glyph ? undefined : DOMAIN_NAMES[domain] ?? domain)} {...props}>
+    data-glyph-chip={glyph ? '' : undefined} data-hint={hint ?? title ?? (glyph ? undefined : domainDisplayName(t, domain))} {...props}>
     {glyph}{domain}{domainId !== undefined && <small>{domainId}</small>}
   </button>;
 }
@@ -421,11 +431,12 @@ interface TopBarProps {
   theme: 'light' | 'dark';
   language: SequenceImportLanguage;
   onToggleTheme: () => void;
+  onLanguageChange: (language: SequenceImportLanguage) => void;
   onMode: (mode: WorkspaceMode) => void;
   actionsRef: Ref<HTMLDivElement>;
 }
 
-export function TopBar({ mode, theme, language, onToggleTheme, onMode, actionsRef }: TopBarProps) {
+export function TopBar({ mode, theme, language, onToggleTheme, onLanguageChange, onMode, actionsRef }: TopBarProps) {
   const header = useRef<HTMLElement>(null);
   const t = sequenceImportText(language);
   return <header className="topbar" ref={header}>
@@ -441,7 +452,6 @@ export function TopBar({ mode, theme, language, onToggleTheme, onMode, actionsRe
       </div>
       <div className="brand-copy">
         <h1>MultiAb</h1>
-        <p className="brand-tag">AbML 1.3</p>
       </div>
     </div>
     <nav className="sliding-segmented" aria-label={t('workspace')} data-mode={mode}>
@@ -451,6 +461,7 @@ export function TopBar({ mode, theme, language, onToggleTheme, onMode, actionsRe
     </nav>
     <div className="topbar-actions">
       <div className="workspace-actions" ref={actionsRef}/>
+      <IconButton icon="language" label={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}/>
       <IconButton icon={theme === 'light' ? 'moon' : 'sun'} label={t(theme === 'light' ? 'darkTheme' : 'lightTheme')} onClick={onToggleTheme}/>
     </div>
   </header>;

@@ -1,3 +1,4 @@
+import { collectSpecificityAntigens } from './abml-edit.js';
 import type { AbmlMolecule } from './abml-model.js';
 import { diagramComments, diagramNodeBoxes, domainAnchor, layoutAbml } from './abml-layout.js';
 import type { DiagramEdge, DiagramNode, DiagramLayout } from './abml-layout.js';
@@ -14,7 +15,10 @@ import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotation, DomainAnnotationBinding } from './domain-annotations.js';
 import { normalizeMoleculeName } from './molecule-name.js';
 
+export type SpecificityDisplay = 'code' | 'antigen';
+
 export interface DiagramRenderOptions {
+  readonly specificityDisplay?: SpecificityDisplay;
   readonly theme?: 'light' | 'dark';
   readonly labels?: boolean;
   readonly chainLabels?: boolean;
@@ -91,6 +95,23 @@ function bondPaths(points: readonly DiagramPoint[], count: number, stroke: strin
       ? `<line data-bond-line="true" x1="${path[0]![0]}" y1="${path[0]![1]}" x2="${path[1]![0]}" y2="${path[1]![1]}" ${stroke}/>`
       : `<path data-bond-line="true" d="${pathData(path)}" ${stroke}/>`;
   }).join('');
+}
+
+function fitAntigenLabel(label: string, width: number): { text: string; size: number } {
+  const glyphs = [...new Intl.Segmenter().segment(label)].map(({ segment }) => segment);
+  const advance = (glyph: string) => /^[MW@%mw]$/.test(glyph) ? 1.04
+    : /^[\x20-\x7e]$/.test(glyph) ? 0.85 : 1.2;
+  const fullWidth = glyphs.reduce((sum, glyph) => sum + advance(glyph), 0);
+  const size = Math.min(9, Math.floor(width * 10 / fullWidth) / 10);
+  if (size >= 7) return { text: label, size };
+  let units = advance('…');
+  let text = '';
+  for (const glyph of glyphs) {
+    units += advance(glyph);
+    if (units * 7 > width) break;
+    text += glyph;
+  }
+  return { text: text + '…', size: 7 };
 }
 
 export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOptions = {}): string {
@@ -294,6 +315,8 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     }
   }
   const slots = specificitySlots(layout.nodes.flatMap(({ domain }) => domain.specificity ? [domain.specificity] : []));
+  const antigens = new Map(options.specificityDisplay === 'antigen' ? collectSpecificityAntigens(molecule)
+    .map(({ specificity, antigen, inferred }) => [specificity, antigen ?? inferred]) : []);
   const mutationKey: { domain: string; names: string[] }[] = [];
   for (const node of layout.nodes) {
     const { x, y, width: w, height: h, domain, fcInward, glycanDirection } = node;
@@ -301,7 +324,8 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const [cx, cy] = center(node);
     const arm = domain.id === undefined ? undefined : arms.get(domain.id);
     const identity = `Chain ${node.chain + 1}, ${type}${domain.id === undefined ? '' : options.interactive ? ` (ID ${domain.id})` : ` · ID ${domain.id}`}`;
-    const description = specificity === undefined ? identity : `${identity} · specificity ${specificity}`;
+    const antigen = specificity === undefined ? undefined : antigens.get(specificity);
+    const description = specificity === undefined ? identity : `${identity} · specificity ${specificity}${antigen ? ` · ${antigen}` : ''}`;
     const source = comments ? molecule.chains[node.chain]?.domains[node.index] : undefined;
     const eu = domain.id === undefined ? undefined : euByDomain.get(domain.id);
     const templatePdf = options.pdfMutationKey && !eu && /^CH\d$/.test(type)
@@ -354,6 +378,8 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       const presetNames = described.filter(({ id }) => ABML_PRESETS.some(item => item.id === id && item.term)
         && (options.interactive || templatePdf || confirmed?.includes(id) || id.startsWith('IHH-AAA-'))).map(({ name }) => name);
       let detail = specificity === undefined ? presetNames.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
+      const fittedAntigen = antigen ? fitAntigenLabel(antigen, w - 10) : undefined;
+      if (fittedAntigen) detail = fittedAntigen.text;
       if (options.pdfMutationKey && specificity === undefined && /^CH\d$/.test(type) && detail.length > 13) {
         const address = domain.id === undefined ? `domain ${node.index + 1}` : `ID ${domain.id}`;
         mutationKey.push({ domain: `Chain ${node.chain + 1}, ${short} (${address})`, names: presetNames });
@@ -365,7 +391,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       const anchor = hinge ? fcInward === -1 ? 'end' : 'start' : 'middle';
       const ink = glyphInk(type, theme, slot);
       svg.push(`<text x="${tx}" y="${cy + (detail ? 1 : 4)}" text-anchor="${anchor}" font-size="12" font-weight="700" fill="${ink}">${xml(short)}</text>`);
-      if (detail) svg.push(`<text x="${tx}" y="${cy + 12}" text-anchor="${anchor}" font-size="9"${detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}"${mutationLabel}>${xml(detail)}</text>`);
+      if (detail) svg.push(`<text x="${tx}" y="${cy + 12}" text-anchor="${anchor}" font-size="${fittedAntigen?.size ?? 9}"${antigen ? ` data-specificity-antigen="${xml(antigen)}"` : ''}${!fittedAntigen && detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}"${mutationLabel}>${xml(detail)}</text>`);
     }
     const innerChargeX = fcInward === undefined ? undefined : fcInward === 1 ? x + w - 6 : x + 6;
     if (modifiers.includes('+')) svg.push(glyphCharge(innerChargeX ?? x + 6, y + h - 6, '+', theme, !options.interactive));

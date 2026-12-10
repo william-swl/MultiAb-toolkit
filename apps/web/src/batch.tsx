@@ -12,7 +12,7 @@ import { sequenceBatchColumns } from './batch-sequences';
 import type { BatchUploadMode } from './batch-sequences';
 import { sequenceImportText } from './sequence-import-language';
 import type { HistoryAction, LanguagePreference } from './sequence-import-language';
-import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint } from './sequence-request';
+import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob, moleculeFilename } from './export';
 import { storeZip } from './zip';
 import { ButtonHints, Icon } from './ui';
@@ -42,7 +42,7 @@ interface BatchProps extends LanguagePreference {
 function openHistory(row: BatchDisplayRow): History {
   const present: EditorSnapshot = {
     text: row.source, validText: row.svg ? row.source : '', pins: row.pins ?? {},
-    moleculeName: row.moleculeName ?? row.id,
+    moleculeName: row.moleculeName ?? row.id, specificityDisplay: row.specificityDisplay,
     ...(row.sequences?.length ? { sequences: row.sequences } : {}),
     ...(row.provenance ? { provenance: row.provenance } : {}),
     ...(row.annotations ? { annotations: row.annotations } : {}),
@@ -51,7 +51,7 @@ function openHistory(row: BatchDisplayRow): History {
   return { past: [], present, future: [] };
 }
 
-export function Batch({ active, editingActive, onEditingChange, toolbar, notify, theme, language, onLanguageChange }: BatchProps) {
+export function Batch({ active, editingActive, onEditingChange, toolbar, notify, theme, language }: BatchProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
   const job = useRef<PendingJob | undefined>(undefined);
@@ -245,7 +245,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     if (!snapshot || sameSnapshot(snapshot, start.present)) return;
     const id = snapshot.moleculeName || row.importedId || row.id;
     run('batchSaving', { kind: 'edit', row: { index: row.index, id, original: row.original, source: snapshot.text },
-      pins: snapshot.pins, moleculeName: id, sequences: snapshot.sequences, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations });
+      pins: snapshot.pins, moleculeName: id, specificityDisplay: snapshot.specificityDisplay, sequences: snapshot.sequences, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations });
   }, [editing, editingActive]);
 
   function saveRename(row: BatchDisplayRow, value: string) {
@@ -328,15 +328,15 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
         <main className="batch-main">
           <section className="batch-setup" aria-label={t('batchSetup')}>
             <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
-              <div className="row wrap batch-input-heading">
-                <h2>{t('batchLoadFasta')}</h2>
-                <select className="batch-language" aria-label={t('editorLanguage')} value={language} onChange={event => onLanguageChange(event.currentTarget.value === 'zh' ? 'zh' : 'en')}>
-                  <option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option>
-                </select>
-              </div>
-              <label className="field stacked batch-service">{t('serviceUrl')}
-                <input type="url" value={sequenceEndpoint} disabled={unavailable} onChange={event => setSequenceEndpoint(event.target.value)}/>
-              </label>
+              <h2>{t('batchLoadFasta')}</h2>
+              <details className="batch-service">
+                <summary>{t('advancedSettings')}</summary>
+                <label className="field stacked">{t('serviceUrl')}
+                  <input type="url" value={sequenceEndpoint} disabled={unavailable}
+                    onChange={event => setSequenceEndpoint(event.currentTarget.value)}
+                    onBlur={event => { if (event.currentTarget.value !== loadAnnotationEndpoint()) rememberAnnotationEndpoint(event.currentTarget.value); }}/>
+                </label>
+              </details>
               <label className="compact-dropzone" data-dropping={dropping === 'fasta' || undefined} data-disabled={unavailable || undefined} {...dropzoneHandlers('fasta')}>
                 <input type="file" aria-label={t('batchLoadFasta')} accept={FASTA_FILE_TYPES} multiple disabled={unavailable}
                   onChange={event => {
@@ -452,8 +452,6 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
                         <button type="button" className="link" disabled={!canEditRows} onClick={() => openRow(row)}>{row.id}</button>
                         <button type="button" className="batch-edit" disabled={!canEditRows}
                           aria-label={t('batchRenameRow', { name: row.id })} onClick={() => setRename({ index: row.index, name: row.id })}>{t('batchRename')}</button>
-                        <button type="button" className="batch-edit" disabled={!canEditRows}
-                          aria-label={t('batchEditRow', { number: row.index + 1, name: row.id })} onClick={() => openRow(row)}>{t('batchEdit')}</button>
                         <button type="button" className="batch-edit batch-download-pdf" disabled={!canEditRows}
                           aria-label={t('batchDownloadRowPdf', { number: row.index + 1, name: row.id })}
                           onClick={() => void downloadPdf(row)}>{t('batchRowPdf')}</button>
@@ -494,7 +492,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
       </div>
     </div>
     {editing && editingActive && <div className="workspace-view batch-row-view" data-active={active} inert={!active}>
-      <Editor key={editing.row.index} active={active} toolbar={toolbar} notify={notify} theme={theme} language={language} onLanguageChange={onLanguageChange} batch={{
+      <Editor key={editing.row.index} active={active} toolbar={toolbar} notify={notify} theme={theme} language={language} batch={{
         id: editing.row.importedId ?? editing.row.id,
         history: editing.start,
         ...(editing.row.annotationEndpoint ? { annotationEndpoint: editing.row.annotationEndpoint } : {}),

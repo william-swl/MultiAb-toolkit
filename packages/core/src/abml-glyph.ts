@@ -166,7 +166,8 @@ export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier
   return `<g data-glyph="charge">${nativeTitle ? `<title>${modifier === '+' ? 'Positive' : 'Negative'} charge pair</title>` : ''}<circle cx="${x}" cy="${y}" r="5.5" fill="${theme.surface}" stroke="${theme.outline}"/><path d="M${x - 2.5},${y}h5${modifier === '+' ? `m-2.5,-2.5v5` : ''}" fill="none" stroke="${theme.text}" stroke-width="1.2"/></g>`;
 }
 
-export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
+export function renderAbmlLegend(mode?: 'light' | 'dark', text?: (label: string) => string): string {
+  const escape = (label: string) => label.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   const theme = diagramTheme(mode);
   const domain = (type: AbmlDomainType, slot?: number) => glyphShape(type, { x: 5, y: -9, width: 28, height: 18 }, theme, { slot });
   const connection = (color: string, width: number): string => `<path d="M5 0h28" stroke="${color}" stroke-width="${width}"/>`;
@@ -177,6 +178,6 @@ export function renderAbmlLegend(mode?: 'light' | 'dark'): string {
     ['Fc N-glycan (CH2 ! hides)', glyphGlycan(17, 0, theme)], ['Charge pair (+ / _)', glyphCharge(13, 0, '+', theme) + glyphCharge(26, 0, '_', theme)],
     ['Knob (>) / Hole (@)', glyphShape('CL', { x: 4, y: -8, width: 14, height: 16 }, theme, { joint: '>' }) + glyphShape('CL', { x: 21, y: -8, width: 14, height: 16 }, theme, { joint: '@', mirror: true })],
   ];
-  const rows = entries.map(([label, mark], i) => `<g transform="translate(0 ${13 + 26 * i})">${mark}<text x="43" y="4" fill="${theme.text}" font-size="12">${label?.replace('>', '&gt;')}</text></g>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="224" height="${entries.length * 26}" viewBox="0 0 224 ${entries.length * 26}" role="img" aria-label="Domain and connection legend" font-family="system-ui, sans-serif">${rows}</svg>`;
+  const rows = entries.map(([label, mark], i) => `<g transform="translate(0 ${13 + 26 * i})">${mark}<text x="43" y="4" fill="${theme.text}" font-size="12">${escape(text ? text(label!) : label!)}</text></g>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="224" height="${entries.length * 26}" viewBox="0 0 224 ${entries.length * 26}" role="img" aria-label="${escape(text?.('Domain and connection legend') ?? 'Domain and connection legend')}" font-family="system-ui, sans-serif">${rows}</svg>`;
 }

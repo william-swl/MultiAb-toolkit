@@ -52,3 +52,11 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 ## 规范示例的勘误
 
 V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测试夹具应使用 `VL'1(1)-L(2)-X(3)-L(4)-VL'2(1)-CL(5)`。同页的 `[ADC]` 示例将配对 `CL` 的第二个重链恒定域写成 `CH(11:9)`；按 V1.3 域表使用 `CH1(11:9)`。该示例的 `[ADC]` 在解析时返回 `retired-adc`。
+
+
+## 特异性抗原标注
+
+- `[ANTI:PD-1]` 是 AbML 域注释。相同特异性代码的域归为一组，例如 `VH.a[ANTI:PD-1]|VL.a` 在抗原模式下两个域都显示 `PD-1`。编辑该组会修剪名称首尾空白，同步域上的 ANTI 并保留其他注释。空名称清除组内 ANTI，名称中的 `]` 或半角逗号会被拒绝。
+- 源码中的同组 ANTI 不一致时，显示按链顺序遇到的第一个非空值。共享特异性优先采用自身 ANTI。若 `.a` 和 `.b` 分别标注 `PD-1` 与 `VEGF`，无自身 ANTI 的 `VL.ab` 显示 `PD-1/VEGF`。任一组成代码未命名时回退 `.ab`，推导值只用于显示。
+- 字号按域宽及字符估算宽度从 9 缩至 7。仍超出时按可见字素截断并加省略号，交互画布在悬停时提供完整名称。抗原显示保留原特异性配色及结合位点统计。默认代码模式沿用特异性代码。
+- [汇总、清除与保留注释测试](../packages/core/src/abml-edit.test.ts) · [标签回退、中文宽度及 XML 转义测试](../packages/core/src/abml-render.test.ts)

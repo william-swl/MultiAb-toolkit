@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Batch } from './batch';
 import { Editor } from './editor';
-import { loadSequenceImportLanguage, rememberSequenceImportLanguage } from './sequence-import-language';
+import { loadSequenceImportLanguage, rememberSequenceImportLanguage, WorkbenchLanguage } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
 import { Toast, TopBar } from './ui';
 import type { ToastNotification, WorkspaceMode } from './ui';
@@ -59,11 +59,11 @@ function App() {
     document.documentElement.lang = language;
   }, [theme, language]);
 
-  const preferences = { theme, language, onLanguageChange, toolbar, notify };
+  const preferences = { theme, language, toolbar, notify };
   const editorActive = view === 'editor';
-  return <div className="app application" data-theme={theme}>
+  return <WorkbenchLanguage.Provider value={language}><div className="app application" data-theme={theme}>
     <TopBar mode={batchEditing ? 'editor' : view} theme={theme} language={language}
-      onToggleTheme={onToggleTheme} onMode={onMode} actionsRef={setToolbar}/>
+      onToggleTheme={onToggleTheme} onLanguageChange={onLanguageChange} onMode={onMode} actionsRef={setToolbar}/>
     <div className="workspace-stage">
       <div className="workspace-view" data-active={editorActive} inert={!editorActive}>
         <Editor {...preferences} active={editorActive}/>
@@ -75,7 +75,7 @@ function App() {
     <div className="toast-layer">
       {toast && <Toast key={toast.id} {...toast} language={language} onDismiss={notify}/>}
     </div>
-  </div>;
+  </div></WorkbenchLanguage.Provider>;
 }
 
 createRoot(root).render(<App />);

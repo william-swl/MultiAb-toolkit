@@ -5,6 +5,7 @@ import { markPrefix, retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
 import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, setDomainLightType, setDomainSubclass, subclassKey } from './sequence-metadata.js';
+import { specificitySlots } from './abml-glyph.js';
 import { hasFvSpecificityMismatch } from './abml-validation.js';
 
 export { NEW_SPAN, newAbmlComment } from './abml-model.js';
@@ -216,6 +217,49 @@ export function createAbmlDomain(type: AbmlDomainType): AbmlDomain {
 
 export function updateAbmlDomains(molecule: AbmlMolecule, update: (domain: AbmlDomain, address: DomainAddress) => AbmlDomain): AbmlMolecule {
   return { ...molecule, chains: molecule.chains.map((chain, c) => ({ ...chain, domains: chain.domains.map((domain, index) => update(domain, { chain: c, index })) })) };
+}
+
+export interface SpecificityAntigen {
+  readonly specificity: string;
+  readonly antigen?: string;
+  readonly inferred?: string;
+  readonly slot?: number;
+}
+
+export function collectSpecificityAntigens(molecule: AbmlMolecule): SpecificityAntigen[] {
+  const names = new Map<string, string | undefined>();
+  for (const { domains } of molecule.chains) for (const domain of domains) {
+    const { specificity } = domain;
+    if (!specificity) continue;
+    const antigen = domain.commentGroups.flat().find(comment => comment.key === 'ANTI' && comment.value.trim())?.value.trim();
+    names.set(specificity, names.get(specificity) ?? antigen);
+  }
+  const slots = specificitySlots([...names.keys()]);
+  return [...names.keys()].sort().map(specificity => {
+    const antigen = names.get(specificity);
+    const components = [...new Set(specificity)].map(letter => names.get(letter));
+    const inferred = !antigen && specificity.length > 1 && components.every(Boolean) ? components.join('/') : undefined;
+    const slot = slots.get(specificity);
+    return { specificity, ...(antigen ? { antigen } : {}), ...(inferred ? { inferred } : {}), ...(slot !== undefined ? { slot } : {}) };
+  });
+}
+
+export function setSpecificityAntigen(molecule: AbmlMolecule, specificity: string, antigen: string): AbmlMolecule {
+  const value = antigen.trim();
+  if (value.includes(']') || value.includes(',')) throw new Error('Antigen names cannot contain ] or ,.');
+  if (!specificity) return molecule;
+  return updateAbmlDomains(molecule, domain => {
+    if (domain.specificity !== specificity) return domain;
+    let replaced = false;
+    const commentGroups = domain.commentGroups.map(group => group.flatMap(comment => {
+      if (comment.key !== 'ANTI') return [comment];
+      if (!value || replaced) return [];
+      replaced = true;
+      return [{ ...comment, value }];
+    })).filter(group => group.length > 0);
+    if (value && !replaced) commentGroups.push([newAbmlComment('ANTI', value)]);
+    return { ...domain, commentGroups };
+  });
 }
 
 export function numberAbmlForEditing(molecule: AbmlMolecule): AbmlMolecule {

@@ -658,3 +658,16 @@ test('fans Fc C-terminal VHH and scFv fusions symmetrically outward without coll
   const crowded = 'VH-CH1-H-CH2-CH3-L-VL-L-VH|VL-CL-X-X-X-X-X|VH-CH1-H-CH2-CH3-L-VL-L-VH|VL-CL-X-X-X-X-X';
   expect(checkDiagramGeometry(layoutAbml(parseAbml(crowded).molecule, false))).toEqual([]);
 });
+
+// docs/abml-grammar.md#特异性抗原标注
+test('renders optional antigen labels with code fallback, width limits and XML escaping', () => {
+  const label = '受体抗原'.repeat(12);
+  const { molecule } = parseAbml(`VHH.a[ANTI:${label}]|VH.b[ANTI:A&B]|VL.b|X.c`);
+  const code = renderAbmlSvg(molecule, { comments: false });
+  expect(code).toMatch(/>\.a<\/text>/);
+  expect(code).not.toContain(label);
+  const named = renderAbmlSvg(molecule, { comments: false, specificityDisplay: 'antigen' });
+  expect(named).toMatch(/font-size="7" data-specificity-antigen="[^"]+"[^>]*>受体[^<]*…<\/text>/);
+  expect(named.match(/>A&amp;B<\/text>/g)).toHaveLength(2);
+  expect(named).toMatch(/>\.c<\/text>/);
+});

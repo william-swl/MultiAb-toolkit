@@ -119,12 +119,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   // docs/feature-map.md#构型导出的备注与突变标签
   async function verifyDiagramExports() {
     const note = 'Retained project note';
-    const exportAbml = `CH3*(1)[NOTE:${note}][MOD:ENHANCEFCRN,NOTE:LS; @MultiAb:flag]|VHH(2)\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
+    const exportAbml = `CH3*(1)[NOTE:${note}][MOD:ENHANCEFCRN,NOTE:LS; @MultiAb:flag]|VHH.a(2)[ANTI:抗原A]\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
     const exportPins = { c0d0: { x: -15, y: 20 } };
     const residues = [[405, 'F', 'L'], [428, 'M', 'L'], [434, 'N', 'S'], [435, 'H', 'R'], [436, 'Y', 'F']]
       .map(([eu, reference, observed], i) => ({ domain_position: i + 1, eu, reference, observed, name: `${reference}${eu}${observed}` }));
     const hash = value => createHash('sha256').update(value).digest('hex');
-    const exportProject = { format: 'MultiAb project', version: 2, abml: exportAbml, pins: exportPins, annotations: { domains: [{
+    const exportProject = { format: 'MultiAb project', version: 2, abml: exportAbml, specificityDisplay: 'antigen', pins: exportPins, annotations: { domains: [{
       domain_id: 1, domain_type: 'CH3', eu: { scheme: 'EU', reference: 'P01857', aseq_sha256: hash('LLSRF'), reference_sha256: hash('FMNHY'),
         residues, substitutions: residues, deletions: [], unnumbered: 0, presets: ['LS', 'cFAE-F405L', 'RF'] },
     }] } };
@@ -135,31 +135,20 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     })()`);
     await dropExport(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(exportProject)}</metadata></svg>`);
     await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
-    await click('Export SVG');
+    await click('Export project SVG');
     const svgPath = join(directory, 'multiab.svg');
     const exportSvg = await until(() => readFile(svgPath, 'utf8'), 'diagram SVG with Comments enabled');
     assert.doesNotMatch(exportSvg.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), new RegExp(note));
     await unlink(svgPath);
-    await click('Export PNG');
-    const pngPath = join(directory, 'multiab.png');
-    const exportPng = await until(() => readFile(pngPath), 'diagram PNG with Comments enabled');
-    await unlink(pngPath);
+    assert.match(exportSvg, /data-specificity-antigen="抗原A"/);
     await evaluate(`Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
       const png = await item.getType('image/png');
-      window.exportClipboardHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await png.arrayBuffer())),
-        byte => byte.toString(16).padStart(2, '0')).join('');
+      const prefix = new Uint8Array(await png.slice(0, 8).arrayBuffer());
+      window.exportClipboardHeader = Array.from(prefix, byte => byte.toString(16).padStart(2, '0')).join('');
       delete navigator.clipboard.write;
     }})`);
     await click('Copy diagram image');
-    assert.equal(await wait('window.exportClipboardHash'), hash(exportPng));
-    await click('Comments');
-    await click('Export PNG');
-    assert.deepEqual(await until(() => readFile(pngPath), 'diagram PNG with Comments disabled'), exportPng);
-    await unlink(pngPath);
-    await click('Export SVG');
-    assert.equal(await until(() => readFile(svgPath, 'utf8'), 'diagram SVG with Comments disabled'), exportSvg);
-    await unlink(svgPath);
-    await click('Comments');
+    assert.equal(await wait('window.exportClipboardHeader'), '89504e470d0a1a0a');
     await input(sourceField, 'VHH');
     await wait(`document.querySelectorAll('.diagram [data-node]').length === 1`);
     await dropExport(exportSvg);
@@ -172,36 +161,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.match(pdfStructure(exportSequencePdf).format, /LS \/ cFAE F405L \/ RF/);
     await unlink(pdfPath);
     if (process.env.MULTIAB_TEST_DIAGRAM_SEQUENCE_PDF) await writeFile(process.env.MULTIAB_TEST_DIAGRAM_SEQUENCE_PDF, exportSequencePdf);
-    const printMarkup = await evaluate(`(async () => {
-      const append = document.body.append;
-      let url;
-      document.body.append = frame => { url = frame.src; };
-      try { ${button('Export PDF')}.click(); }
-      finally { document.body.append = append; }
-      return fetch(url).then(response => response.text());
-    })()`);
-    await evaluate("localStorage.removeItem('multiab.editor.v1')");
-    await request('Page.navigate', { url: 'about:blank' });
-    const { frameTree: printTree } = await request('Page.getFrameTree');
-    await request('Page.setDocumentContent', { frameId: printTree.frame.id, html: printMarkup });
-    assert.equal(await evaluate(`(() => {
-      const key = document.querySelector('[data-pdf-mutation-key]');
-      const bounds = key.ownerSVGElement.viewBox.baseVal;
-      const box = key.getBBox();
-      return box.x >= bounds.x && box.y >= bounds.y && box.x + box.width <= bounds.x + bounds.width
-        && box.y + box.height <= bounds.y + bounds.height;
-    })()`), true, 'the mutation key fits inside the exported SVG');
-    const printPdf = Buffer.from((await request('Page.printToPDF', { printBackground: true, preferCSSPageSize: true })).data, 'base64');
-    assert.equal([...printPdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length, 1);
-    const printPath = join(directory, 'diagram.pdf');
-    await writeFile(printPath, printPdf);
-    const printedText = pdfText(printPath).replace(/\s+/g, ' ');
-    assert.match(printedText, /\[1\] Chain 1, CH3 \(ID 1\) LS \/ cFAE F405L \/ RF/);
-    assert.match(printedText, /NOTE: Retained project note/);
-    assert.doesNotMatch(printedText, /NOTE: LS|MOD: ENHANCEFCRN/);
-    if (process.env.MULTIAB_TEST_DIAGRAM_PDF) await writeFile(process.env.MULTIAB_TEST_DIAGRAM_PDF, printPdf);
-    await request('Page.navigate', { url: base.href });
-    await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
+    const antigenPdf = join(directory, 'antigen-chains.pdf');
+    await writeFile(antigenPdf, exportSequencePdf);
+    assert.match(pdfText(antigenPdf).replace(/\s+/g, ''), /抗原A/, 'the sequence PDF diagram preserves the selected antigen label');
+    await click('Sequences');
   }
   await verifyDiagramExports();
 
@@ -225,7 +188,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }
   await unlink(pdfPath);
   // docs/feature-map.md#分子名称与单分子导出
-  const nameInput = '.molecule-name-field input';
+  const nameInput = '.toolbar-name-input';
   const setName = async (name) => {
     await evaluate(`(() => {
       const field = document.querySelector('${nameInput}');
@@ -337,7 +300,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(highlights, [['disulfide', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['kih', 'W']]);
   const mutatedHinge = await hover(`document.querySelector('.cs-residue-change[data-category="disulfide"]')`);
   assert.match(mutatedHinge, /IMGT H\d+EU 228.*Disulfide.*S228P.*S → P · engineered/);
-  const categories = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help li')].map(li => li.textContent)`);
+  const categories = await evaluate(`[...document.querySelectorAll('.inspector .cs-color-help li')].map(li => li.textContent)`);
   assert.deepEqual(categories, ['FR', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'Others']);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories);
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
@@ -367,7 +330,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
-  const browserSwatches = await evaluate(`[...document.querySelectorAll('.chain-sequence-panel .cs-color-help li')].map(li => ({
+  const browserSwatches = await evaluate(`[...document.querySelectorAll('.inspector .cs-color-help li')].map(li => ({
     label: li.textContent, channels: getComputedStyle(li.querySelector('i')).backgroundColor.match(/\\d+/g).map(Number),
   }))`);
   assert.equal(swatchFills.length, 7);
@@ -528,7 +491,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await request('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...moved });
     await until(async () => Math.abs((await location()).x - point.x) > 10, `moved ${node}`);
   };
-  await click('Fit');
+  await click('Fit diagram');
   await moveDomain('c0d1');
   await waitLabels(heavySite, heavyLabels);
   await waitLabels(lightSite, lightLabels);
@@ -597,7 +560,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const section of chainSections(pdfStructure(kabatPdf).contents)) assert.doesNotMatch(section, /-12\. re\nf/);
   await click('IMGT');
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
-  await click('Export SVG');
+  await click('Export project SVG');
   const projectPath = join(directory, 'multiab.svg');
   await until(async () => (await readdir(directory)).includes('multiab.svg'), 'numbered project SVG');
   const project = await readFile(projectPath, 'utf8');
@@ -622,7 +585,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await waitLabels(lightSite, lightLabels);
   await wait(reviewVerified);
   await unlink(projectPath);
-  await click('Export SVG');
+  await click('Export project SVG');
   const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened SVG export');
   assert.deepEqual(await metadata(reopenedProject), saved);
   assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
@@ -633,7 +596,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const long = 'ACDEFGHIKLMNPQRSTVWY'.repeat(248);
   await input('[aria-label="AbML source"]', `X(1)-L(2)-VHH(3)|VL(4)\nASEQ(1)=${long};\nASEQ(2)=GSG;\nASEQ(3)=TTQA;\nASEQ(4)=MNPK;`);
   await wait(`!!document.querySelector('.diagram [data-linker="c0d0:c0d2"]')`);
-  await click('Fit');
+  await click('Fit diagram');
   const linker = () => evaluate(`document.querySelector('.diagram [data-linker]').getAttribute('d')`);
   const originalLinker = await linker();
   const domain = await evaluate(`(() => {
@@ -719,7 +682,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.equal(await evaluate(`${ch1}.querySelector('.cs-sequence code')?.textContent ?? ''`), '');
     const svgPath = join(directory, 'multiab.svg');
     await unlink(svgPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    await click('Export SVG');
+    await click('Export project SVG');
     const svg = await until(() => readFile(svgPath, 'utf8'), `${isotype} project SVG`);
     await unlink(svgPath);
     await input(sourceField, 'VHH');

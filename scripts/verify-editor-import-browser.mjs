@@ -64,11 +64,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       element.click();
       return true;
     })()`), name);
-    if (name === 'Load into Editor') {
+    if (name === 'Load into Editor' || name === '载入编辑器') {
       await until(() => evaluate(`!document.querySelector('.sequence-dialog')`), 'sequence import dialog unmounted');
     }
   };
-  const source = () => evaluate('document.querySelector(\'[aria-label="AbML source"]\').value');
+  const source = () => evaluate("document.querySelector('textarea.source').value");
   const setField = (selector, value) => evaluate(`(() => {
     const field = document.querySelector(${quote(selector)});
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${quote(value)});
@@ -86,7 +86,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const storedNumbering = () => evaluate(`JSON.parse(localStorage.getItem('multiab.editor.v1')).domainAnnotations`);
   const canvasMutations = selector => evaluate(`document.querySelector(${quote(`.diagram [data-node="${selector}"]`)})?.dataset.domainMutations ?? ''`);
   const downloadProject = async () => {
-    await button('Export SVG');
+    await button('Export project SVG');
     const path = join(directory, 'multiab.svg');
     const svg = await until(() => readFile(path, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error;
@@ -144,12 +144,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         return Response.json({ molecules: [{ id: ${quote(name)}, abml, pending: [], specificity_note: '' }] });
       };
     })()`);
-    const startPreview = async (fixture) => {
+    const startPreview = async (fixture, language = 'en') => {
       await setupResponse(fixture);
-      await button('Start from sequences');
+      await button(language === 'zh' ? '从序列开始' : 'Start from sequences');
       await upload(fixture.chains.map(([name, sequence]) => `>${name}\n${sequence}*`).join('\n'));
       await expectRows(fixture.chains.length);
-      await button('Annotate sequences');
+      await button(language === 'zh' ? '注释序列' : 'Annotate sequences');
       await waitForPreview();
       assert.equal(await source(), original);
     };
@@ -185,13 +185,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
     await button('Dark theme');
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
-    await startPreview({ ...fixtures[1], failOnce: false });
-    const selectLanguage = language => evaluate(`(() => {
-      const select = document.querySelector('.sequence-dialog select');
-      select.value = ${quote(language)};
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-    await selectLanguage('zh');
+    await button('Switch to Chinese');
+    await startPreview({ ...fixtures[1], failOnce: false }, 'zh');
     await until(() => evaluate("document.querySelector('.sequence-dialog').lang === 'zh'"), 'Chinese import dialog');
     assert.match(await evaluate("document.querySelector('.sequence-result').textContent"), /组装对称 Fc（1 → 2 条链）/);
     assert.equal(await evaluate(`(() => {
@@ -208,8 +203,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
     await button('从序列开始');
     assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
-    await selectLanguage('en');
-    await button('Cancel');
+    await button('取消');
+    await button('切换至 English');
     await request('Emulation.clearDeviceMetricsOverride');
     console.log('Symmetric Fc import verified for IgG, scFv-Fc and IgG-scFv, including retry, undo, heterodimer guidance and Chinese on a narrow dark layout.');
     return;
@@ -566,11 +561,6 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   console.log('Faricimab example passed: four reference chains and matching annotation FASTA.');
 
   const previewNotes = () => evaluate(`[...document.querySelectorAll('.sequence-result ul li')].map(node => node.textContent)`);
-  const selectLanguage = language => evaluate(`(() => {
-    const select = document.querySelector('.sequence-dialog select');
-    select.value = ${quote(language)};
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
   const numberingNotes = {
     en: [
       'Some domain numbering is unavailable. Damaged domain record: ID 7.',
@@ -580,19 +570,17 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     zh: ['部分域编号不可用。域记录损坏（ID 7）。', '部分域编号不可用。域记录冲突（ID 8）。', '部分域编号不可用。第 4 条记录损坏。'],
   };
   await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
-  for (const theme of ['light', 'dark']) {
+  for (const [theme, language] of [['light', 'en'], ['light', 'zh'], ['dark', 'zh']]) {
     if (theme === 'dark') await button('深色主题');
+    if (await evaluate('document.documentElement.lang') !== language) await button('Switch to Chinese');
     await evaluate("window.annotationMode = 'partial'");
-    await button(theme === 'dark' ? '从序列开始' : 'Start from sequences');
-    assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), theme === 'light' ? 'en' : 'zh');
-    await selectLanguage('en');
+    await button(language === 'zh' ? '从序列开始' : 'Start from sequences');
+    assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), language);
     await upload(fasta);
     await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'numbering preview FASTA records');
-    await button('Annotate sequences');
+    await button(language === 'zh' ? '注释序列' : 'Annotate sequences');
     await waitForPreview();
-    assert.deepEqual((await previewNotes()).slice(-3), numberingNotes.en);
-    await selectLanguage('zh');
-    assert.deepEqual((await previewNotes()).slice(-3), numberingNotes.zh);
+    assert.deepEqual((await previewNotes()).slice(-3), numberingNotes[language]);
     const shades = await evaluate(`(() => {
       const dialog = document.querySelector('.sequence-dialog');
       const note = dialog.querySelector('.sequence-result ul li:last-child');
@@ -603,17 +591,16 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     const [bright, dim] = [shades.color, shades.background].map(luminance).sort((left, right) => right - left);
     assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, `${theme} numbering hints meet AA contrast`);
     if (theme === 'light') {
-      await button('取消');
-      await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
+      await button(language === 'zh' ? '取消' : 'Cancel');
+      await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
     }
   }
   await evaluate("window.annotationMode = 'unreadable-numbering'");
   await button('注释序列');
   await waitForPreview();
   assert.equal((await previewNotes()).at(-1), '无法读取序列服务返回的域编号列表。');
-  await selectLanguage('en');
-  assert.equal((await previewNotes()).at(-1), 'The sequence service returned unreadable domain annotations.');
-  await button('Load into Editor');
+  await button('载入编辑器');
+  await button('切换至 English');
   assert.equal(await source(), response.molecules[0].abml);
   await button('Undo');
   assert.equal(await source(), original);

@@ -12,9 +12,9 @@
 
 ## 确定性渲染与工作台
 
-- 入口：浏览器 **Editor**，或调用 `layoutAbml` 和 `renderAbmlSvg`。左侧 **Chains** 列出链和结构域。右侧 **Info** 显示域属性、**Comments** 及氨基酸序列。画布按域之间的二硫键数量绘制键线，选中相连的任一域可查看可用的半胱氨酸位置和来源。画布的 **Comments** 开关控制鼠标悬停在结构域时显示的浮动备注，**Modification** 提供逐对二硫键及 Fc 预设，**Legend** 说明画布和底部域按钮的图形。画布上的 **Clear canvas** 可一次撤销，选中域后的 **Duplicate domain** 创建带独立编号的副本，**Layout** 可处理固定位置和重叠。底部的 **Sequences**、**Add domains** 和 **History** 默认收起，三个抽屉互斥。左右侧栏、AbML 编辑区和 Sequences 抽屉可用鼠标或键盘调节尺寸，AbML 可折叠；浏览器会记住布局偏好。物理 Linker 用随两端结构域伸缩的实线螺旋绘制，连续 L 可沿线分别选中。普通模块可拖到负坐标，双击恢复自动位置，项目 SVG 可保存并重开手动布局。普通域配对保留排版和汇总语义。
+- **Editor** 左侧的 **Chains** 列出链及结构域，可从每条链的标题复制整链。**Info** 提供域属性、抗原标注和 **Notes**。备注在悬停结构域时显示。**Modification** 管理 Fab、CrossMab、二硫键与 Fc 预设。**Legend** 汇集图形及残基配色说明。画布工具栏包含分子名、适应画布、布局、特异性显示、复制图像和清空。底栏将 **Sequences**、**Add domains**、状态和键盘快捷键放在一起，两个抽屉互斥。左右侧栏、AbML 输入区和序列抽屉可用鼠标或键盘调整。双击结构域可解除固定。项目 SVG 可保存并恢复手动布局。
 - 验证命令：`test`、`fc-workflow`。浏览器检查 50%、100%、200% 下四方向拖拽、连续 L 命中、取消拖拽和一次撤销、负坐标 SVG 往返，以及桌面和窄屏的画板与底部面板。验收还检查四处分隔条拖动、键盘调整、刷新保留偏好和抽屉互斥。
-- 什么结果算通过：24 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 或项目 SVG 时，诊断指出退役项并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Layout 的三项操作各有悬停与键盘提示，外点、Esc 或执行后收起。成对 Fc 糖链分别向外，计入结构图边界与手动解重叠，配对线避开第三域。浏览器脚本检查 SVG、PNG、复制图片与单页 PDF 导出，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。
+- 什么结果算通过：24 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 或项目 SVG 时，诊断指出退役项并保留当前项目。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Layout 的重叠处理及重置操作各有悬停与键盘提示，外点、Esc 或执行后收起。成对 Fc 糖链分别向外，计入结构图边界与手动解重叠，配对线避开第三域。浏览器脚本检查 项目 SVG、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。
 
 ## Library 固定参考序列
 
@@ -25,9 +25,9 @@
 ## 工作区切换、通知与历史
 
 - **Editor / Batch** 共用顶部栏。切换期间 Editor 画布保留尺寸、视图位置和内容。支持减少动态效果系统设置。
-- **History** 显示当前会话中已记录的编辑步骤。点任意步骤可恢复当时的名称、结构与布局，并同步更新 Undo 和 Redo。回到过去后继续编辑会截断原有后续步骤。自动编号回填到对应快照。手动刷新编号单独记为一步。
+- 顶栏 Undo、Redo 及快捷键恢复名称、AbML、注释和布局。回到早期状态后继续编辑会截断后续步骤。自动编号回填到对应快照，手动刷新编号单独记为一步。
 - 通知显示在视口右下角。信息和成功通知 3.5 秒后消失，警告和错误 7 秒后消失。悬停或键盘聚焦暂停计时。支持手动关闭，适用的操作在通知中提供 Undo。
-- [界面原型](../.specs/prototype/ux-and-batch-fasta.html) · [历史跳转单测](../apps/web/src/editor-state.test.ts) · [双语键单测](../apps/web/src/sequence-import-language.test.ts) · [切换、通知与抽屉浏览器验收](../scripts/verify-batch-browser.mjs)
+- [界面原型](../.specs/prototype/workbench-streamline-and-antigen.html) · [撤销与重做单测](../apps/web/src/editor-state.test.ts) · [双语键单测](../apps/web/src/sequence-import-language.test.ts) · [切换、通知与抽屉浏览器验收](../scripts/verify-batch-browser.mjs)
 
 ## AbML 文本往返与诊断
 
@@ -40,23 +40,29 @@
 
 ## 分子名称与单分子导出
 
-- 在 **Editor** 构型画布上方填写 **Molecule name / 分子名称**。名称可留空，最多 80 个 UTF-16 代码单元。保存时去掉首尾空白，将连续空白与控制字符折叠成空格。Enter 或失焦保存，Escape 取消本次输入。画布语言默认为英文，切换语言后，序列导入弹窗使用同一设置。语言和已保存的名称会在刷新后恢复。[界面原型](../.specs/prototype/molecule-name.html)
+- 在 **Editor** 构型画布上方填写 **Molecule name / 分子名称**。名称可留空，最多 80 个 UTF-16 代码单元。保存时去掉首尾空白，将连续空白与控制字符折叠成空格。Enter 或失焦保存，Escape 取消本次输入。顶栏语言按钮在英文和简体中文间切换，默认英文。Editor、Batch 和导入预览使用同一偏好。语言和已保存的名称会在刷新后恢复。[界面原型](../.specs/prototype/workbench-streamline-and-antigen.html)
 - 名称保存在项目快照，支持撤销和重做。编辑当前结构会保留名称。清空、载入普通模板或纯 AbML 时清除名称，打开带名称的项目 SVG 时恢复名称。Batch 行内改名和 Editor 的名称字段共用该行的历史。两处名称在返回 Batch 后同步，批量表、CSV、图片 ZIP 和两种 PDF 均使用最新名称。
-- 复制的 PNG、下载的 PNG 和 SVG、构型打印 PDF 都在图上方显示名称。长标题换行，关闭 **Labels** 时仍显示。项目 SVG 同时在 v2 元数据保存完整名称，例如 `moleculeName: "候选分子 07"`。序列 PDF 在首页构型上方显示名称，并将名称写入 PDF 标题。
+- 复制的 PNG 和导出的项目 SVG 在构型上方显示名称，长标题自动换行。项目 SVG 的 v2 元数据保存完整名称，例如 `moleculeName: "候选分子 07"`。链序列 PDF 在首页构型上方显示名称，并将其写入 PDF 标题。
 - 全链及唯一链 FASTA 在每条记录标题行末尾追加 ` molecule=名称`，例如 `>unique_1 copies=2 chains=1,3 TEMPLATE molecule=候选分子 07`。导出保留原有链 ID、拷贝数、模板标识和序列。命名后的图片和报告用名称生成文件名，序列文件带 `-chains` 后缀。文件名中的路径分隔符和系统保留字符用连字符替换，Windows 保留名加下划线前缀。空名称沿用原格式与默认文件名。
 - 单元测试覆盖[项目快照及 SVG 元数据](../apps/web/src/editor-state.test.ts)、[构型标题](../packages/core/src/abml-render.test.ts)、[两种 FASTA](../packages/core/src/chain-sequences.test.ts)和[链序列 PDF 与安全文件名](../apps/web/src/chain-sequence-pdf.test.ts)。浏览器复核入口为 [Editor](../scripts/verify-editor-browser.mjs)、[链序列下载](../scripts/verify-chain-downloads.mjs)和[批量单行编辑](../scripts/verify-batch-browser.mjs)。
 
 ## 构型导出的备注与突变标签
 
-- **Export PNG**、**Export SVG** 和 **Copy diagram image** 使用画布已保存的域位置，输出无备注栏的构型图。SVG 的项目元数据保留 AbML 备注、注释和固定位置，重开时可继续编辑。
-- **Export PDF** 和链序列报告的 **Format** 图显示编号验证或由模板声明的 CH 突变。托管预设的 `MOD` 和 `NOTE` 从备注框中省略，用户自写的文字仍可随构型打印。超过域内单行容量的标签显示为 `[1]` 等编号，按物理链和结构域在图下列出完整名称，换行时保留各突变名的完整性。构型打印中的普通备注随 **Comments** 开关，域内标签及对应的编号清单随 **Labels** 开关。
-- [构型渲染单测](../packages/core/src/abml-render.test.ts)核对短标签和编号清单。[Chromium 下载验收](../scripts/verify-chain-downloads.mjs)核对 PNG 与剪贴板图像、SVG 及项目恢复、打印 PDF 和序列 PDF 首页。
+- AbML 区的 **Export project SVG** 和画布的 **Copy diagram image** 使用已保存的域位置。图像省去备注栏，项目 SVG 的元数据保留 AbML 备注、注释和固定位置。
+- 链序列 PDF 的首页构型图显示编号验证或模板声明的 CH 突变。长标签显示为 `[1]` 等编号，并按物理链和结构域在图下列出完整名称。
+- [构型渲染单测](../packages/core/src/abml-render.test.ts)核对域内标签与编号清单。[Chromium 下载验收](../scripts/verify-chain-downloads.mjs)核对剪贴板 PNG、项目 SVG 往返及链序列 PDF。
+
+## 特异性抗原标注和导出
+
+- 在 **Info → Specificity & Antigens** 按特异性填写抗原名称，或选中带特异性的可变域或 X 后在 **Domain** 编辑同一字段。Enter 或失焦提交，Escape 取消当前输入。提交将所有同代码的域更新为同一个 `[ANTI:名称]`，留空清除，单次撤销可恢复该组。输入的 `]` 和半角逗号会触发校验。
+- 画布默认显示 `.a / .b`，切换后显示抗原名称。缺少名称的域显示特异性代码，共享轻链可按组成代码推导显示名称。长名称按域宽缩小或省略，悬停可读完整名称。详见 [AbML 标注规则](abml-grammar.md#特异性抗原标注)。
+- `specificityDisplay` 保存于 Editor 快照、项目 SVG v2 元数据及 Batch 行会话。项目重开时恢复显示模式，缺少该字段时用代码模式。复制图像、项目 SVG、Batch 缩略图和链序列 PDF 使用相同模式。[状态回归](../apps/web/src/editor-state.test.ts) · [Batch 和 PDF 图回归](../apps/web/src/batch-worker.test.ts) · [画布和 SVG 验收](../scripts/verify-editor-browser.mjs) · [中文 PDF 验收](../scripts/verify-chain-downloads.mjs)
 
 ## 批量预览及导出
 
 - **Batch → Load a table** 支持 CSV、TSV 和 XLSX 的 AbML 列映射，以及 **ID、Chain、Sequence** 表。**Load FASTA files** 支持同时选择或拖入多个 `.fa`、`.faa`、`.fasta` 或 `.fas`。每个文件对应一个分子，每条记录对应一个物理链副本。名称取自文件名去掉扩展名，同名按导入顺序追加 ` (2)`、` (3)` 等后缀。默认 **Replace**，**Append** 保留已有行、名称、编号证据和独立历史。文件读取或整批注释失败时，原有结果可继续使用。[输入和 Worker 测试](../apps/web/src/batch-sequences.test.ts) · [导入原子性测试](../apps/web/src/batch-worker.test.ts)
-- FASTA 的 **Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
-- 点击分子名、构型缩略图或 **Edit** 可编辑任意行。**Rename** 支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 **History**、Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、域固定位置、结构与域注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
+- FASTA 卡片在 **Advanced settings** 下提供序列服务地址，离开字段时保存有效地址。**Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
+- 点击分子名或构型缩略图可编辑任意行。**Rename** 支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
 - 每行的 **PDF** 下载当前分子的 `<名称>-chains.pdf`。**Download all PDFs (ZIP)** 使用相同的逐分子报告，ZIP 内的文件名带行号以区分同名分子。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，警告行和渲染失败行包含复核原因。列表筛选只影响当前查看范围。[逐行按钮原型](../.specs/prototype/batch-row-pdf-and-clean-review.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
 - **Batch summary PDF** 和 CLI 批量 PDF 提供结构总览、每行详情及 **Errors and warnings**。大图用编号关联密集突变；缩略图、SVG ZIP 和 PNG ZIP 使用干净的构型图。汇总末页引用触发该行异常的首条原因。[批量核心测试](../packages/core/src/abml-batch.test.ts) · [PDF 与 ZIP 浏览器验收](../scripts/verify-batch-browser.mjs) · [状态与诊断规则](stage-5-status.md#batch-状态与导出)
 

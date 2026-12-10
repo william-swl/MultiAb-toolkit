@@ -28,7 +28,7 @@ export { boxesOverlap } from './abml-geometry.js';
 export type { ChainRole, DiagramBox, DiagramEdge, DiagramLabel, DiagramLayout, DiagramNode } from './abml-layout.js';
 export { renderAbmlDiagram, renderAbmlSvg } from './abml-svg.js';
 export { renderAbmlDomainIcon, renderAbmlLegend } from './abml-glyph.js';
-export type { DiagramRenderOptions } from './abml-svg.js';
+export type { DiagramRenderOptions, SpecificityDisplay } from './abml-svg.js';
 export { ABML_LIBRARY } from './abml-library.js';
 export { fabSubclassBondWarnings, fabTruncationWarnings } from './reference-disulfides.js';
 export type { AbmlLibraryEntry, LibraryGroup } from './abml-library.js';

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain,
+  ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
   deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
   layoutAbml, normalizeDomainAseq, parseAbml, readDomainAnnotations, reclassifyHeavyVariableDomains, resolveClassificationReview, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
@@ -401,4 +401,21 @@ test.each([['IgG1', 'H(3:4){1}'], ['IgG4', 'CH1(2:4){1}']] as const)('auto-pairs
   const output = serializeAbml(autoPairAbml(molecule, true));
   expect(output).toContain(expected);
   expect(summarizeAbml(parseAbml(output).molecule).disulfideCount).toBe(1);
+});
+
+// docs/abml-grammar.md#特异性抗原标注
+test('groups ANTI by code and resolves shared light-chain labels from all named codes', () => {
+  const molecule = parseAbml('VH.a[ANTI:PD-1,NOTE:keep]-X.a|VHH.b[ANTI:VEGF]|VL.ab|VL.bc').molecule;
+  expect(collectSpecificityAntigens(molecule)).toEqual([
+    { specificity: 'a', antigen: 'PD-1', slot: 0 },
+    { specificity: 'ab', inferred: 'PD-1/VEGF', slot: 2 },
+    { specificity: 'b', antigen: 'VEGF', slot: 1 },
+    { specificity: 'bc', slot: 3 },
+  ]);
+  const updated = setSpecificityAntigen(molecule, 'a', '  受体A  ');
+  expect(serializeAbml(updated)).toBe('VH.a[ANTI:受体A,NOTE:keep]-X.a[ANTI:受体A]|VHH.b[ANTI:VEGF]|VL.ab|VL.bc');
+  const shared = setSpecificityAntigen(updated, 'ab', 'Explicit');
+  expect(collectSpecificityAntigens(shared)[1]).toEqual({ specificity: 'ab', antigen: 'Explicit', slot: 2 });
+  expect(serializeAbml(setSpecificityAntigen(shared, 'a', ''))).toBe('VH.a[NOTE:keep]-X.a|VHH.b[ANTI:VEGF]|VL.ab[ANTI:Explicit]|VL.bc');
+  for (const invalid of ['bad,name', 'bad]name']) expect(() => setSpecificityAntigen(molecule, 'a', invalid)).toThrow();
 });

@@ -182,7 +182,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await request('Emulation.clearDeviceMetricsOverride');
   await click('Open structure for row 1: English one');
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing English one/);
-  const currentName = "document.querySelector('.workspace-view[data-active=true] > .editor-app .molecule-name-field input')";
+  const currentName = "document.querySelector('.workspace-view[data-active=true] > .editor-app .toolbar-name-input')";
   assert.equal(await evaluate(`${currentName}.value`), 'English one');
   await evaluate(`${currentName}.focus()`);
   await evaluate(`${currentName}.select()`);
@@ -192,10 +192,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Back to Batch');
   await click('Open structure for row 1: Row-only title');
   assert.equal(await evaluate(`${currentName}.value`), 'Row-only title');
-  await click('SVG');
+  await click('Export project SVG');
   assert.match((await download('Row-only title.svg')).toString(), /data-molecule-name="true"[^>]*><tspan[^>]*>Row-only title/);
   await click('Back to Batch');
-  await click('Edit row 2: IgG1');
+  await click('IgG1');
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing IgG1/);
   assert.equal(await evaluate(`${currentName}.value`), 'IgG1');
   await click('Back to Batch');
@@ -256,7 +256,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   const rowButton = async (label) => {
     const { x, y } = await evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find((item) => !item.closest('[inert]') && item.offsetWidth && item.textContent === ${JSON.stringify(label)});
+      const button = [...document.querySelectorAll('button')].find((item) => !item.closest('[inert]') && item.offsetWidth && (item.textContent === ${JSON.stringify(label)} || item.getAttribute('aria-label') === ${JSON.stringify(label)}));
       const rect = button.getBoundingClientRect();
       return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     })()`);
@@ -272,7 +272,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await setSequence('ACDE');
-  await rowButton('SVG');
+  await rowButton('Export project SVG');
   const exportedRow = await projectMetadata((await download('中文样本甲.svg')).toString());
   assert.equal(exportedRow.abml, 'VHH.c(1)');
   assert.deepEqual(exportedRow.sequences, [{ kind: 'ASEQ', id: 1, value: 'ACDE' }]);
@@ -397,7 +397,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("[...document.querySelectorAll('.filters button')].some(button => button.textContent === 'Error21' && !document.querySelector('.batch-main input[aria-label=\"Table file\"]').disabled)"), 'error filter ready');
   await click('Error21');
   await click('Next');
-  await click('Edit row 21: Invalid 21');
+  await click('Invalid 21');
   await evaluate(`(() => {
     const source = document.querySelector('.workspace-view[data-active=true] > .editor-app textarea[aria-label="AbML source"]');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(source, 'VHH.a');
@@ -484,7 +484,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(async () => /Kabat \d+[A-Z]*IMGT \d+[A-Z]*.*backend annotation/.test(await hover('VH')), 'verified backend Kabat and IMGT tooltip');
     await until(async () => /IMGT [\d.]+EU \d+.*backend annotation/.test(await hover('CH1')), 'verified backend EU and IMGT C-domain tooltip');
 
-    await rowButton('SVG');
+    await rowButton('Export project SVG');
     const before = await projectMetadata((await download('trastuzumab.svg')).toString());
     assert.equal(before.version, 2);
     assert.deepEqual(before.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
@@ -596,7 +596,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await setRowSource('VHH(1)\nASEQ(1)=FGHI;');
-    await setName('.batch-row-view .molecule-name-field input', 'Latest construct');
+    await setName('.batch-row-view .toolbar-name-input', 'Latest construct');
     await evaluate(`${currentName}.blur()`);
     await click('Batch');
     await click('IgG-half');
@@ -604,10 +604,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Back to Batch');
     await click('Latest construct');
     assert.equal(await evaluate(`${currentName}.value`), 'Latest construct');
-    await click('History');
-    await click('1. Initial state');
-    assert.equal(await evaluate(`${currentName}.value`), 'VHH');
-    await click('4. Rename molecule');
+    await click('Undo');
+    assert.notEqual(await evaluate(`${currentName}.value`), 'Latest construct');
+    await click('Redo');
     assert.equal(await evaluate(`${currentName}.value`), 'Latest construct');
     assert.equal(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), 'VHH(1)');
     await click('Back to Batch');
@@ -692,12 +691,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
 
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('Dark theme');
-    const chooseLanguage = language => evaluate(`(() => {
-      const field = document.querySelector('.batch-language');
-      field.value = ${JSON.stringify(language)};
-      field.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
-    await chooseLanguage('zh');
+    await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
     assert.equal(await evaluate(`(() => {
       const header = document.querySelector('.topbar');
@@ -726,7 +720,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.equal(await evaluate(`['.workspace-view', '.sliding-thumb'].every(selector =>
       getComputedStyle(document.querySelector(selector)).transitionDuration === '0s')`), true);
     await request('Emulation.setEmulatedMedia', { features: [] });
-    await chooseLanguage('en');
+    await click('切换至 English');
     await click('Light theme');
     await request('Emulation.clearDeviceMetricsOverride');
   } finally {
@@ -745,6 +739,14 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(denseReport.find(page => page.includes('Row 1 -')) ?? '', /LS \/ cFAE F405L \/ RF/);
   assert.doesNotMatch(denseReport.find(page => page.includes('Structure overview')) ?? '', /LS \/ cFAE F405L \/ RF/);
 
+  const endpointKey = 'multiab.annotation-endpoint.v1';
+  const customEndpoint = 'http://localhost:8274/v1/alternate';
+  assert.equal(await evaluate("document.querySelector('.batch-service').open"), false);
+  await evaluate("document.querySelector('.batch-service summary').click()");
+  assert.equal(await setEndpoint(customEndpoint), true);
+  await evaluate(`document.querySelector('.batch-service input').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`);
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(endpointKey)})`), customEndpoint);
+
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");
   await until(() => evaluate("document.querySelector('.batch-main .alert')?.textContent.includes('worker stopped')"), 'worker failure shown');
   assert.equal(await evaluate(`(() => {
@@ -755,4 +757,5 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);
+
 });

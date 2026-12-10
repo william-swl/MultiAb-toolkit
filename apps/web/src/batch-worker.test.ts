@@ -172,3 +172,30 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   expect(csv).toContain('"Batch (2)"');
   expect(csv).not.toContain('"Renamed"');
 });
+
+// docs/feature-map.md#特异性抗原标注和导出
+test('keeps the edited specificity display through Batch rendering, rename and the PDF diagram', async () => {
+  vi.resetModules();
+  const worker = new EventTarget();
+  const replies: BatchReply[] = [];
+  vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
+  await import('./batch-worker');
+  const { batchRowPdfStructure } = await import('./chain-sequence-report');
+  const { readSvgMetadata } = await import('./editor-state');
+  async function send(data: BatchRequest) {
+    replies.length = 0;
+    worker.dispatchEvent(new MessageEvent('message', { data }));
+    await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
+  }
+  const source = 'VHH.a(1)[ANTI:抗原A]';
+  await send({ kind: 'render', table: { headers: ['ID', 'AbML'], rows: [['Initial', source]] }, mapping: { id: 0, abml: 1 } });
+  const row = replies.find(reply => reply.kind === 'rows')!.rows[0]!;
+  expect(row.svg).not.toContain('data-specificity-antigen');
+  await send({ kind: 'edit', row, pins: {}, specificityDisplay: 'antigen' });
+  await send({ kind: 'rename', index: 0, name: 'Renamed' });
+  const renamed = replies.find(reply => reply.kind === 'edited')!.row;
+  expect(renamed.specificityDisplay).toBe('antigen');
+  expect(renamed.svg).toContain('data-specificity-antigen="抗原A"');
+  expect(readSvgMetadata(renamed.svg!.match(/<metadata>(.*?)<\/metadata>/)![1]!.replaceAll('&quot;', '"'))).toMatchObject({ specificityDisplay: 'antigen' });
+  expect(batchRowPdfStructure(renamed).formatSvg).toContain('data-specificity-antigen="抗原A"');
+});

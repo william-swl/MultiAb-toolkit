@@ -146,7 +146,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
 
   const crossArm = '.workspace-view[data-active=true] > .editor-app [aria-label="Fab transfer details"]';
   await selectDomain('c1d2');
-  await click('Edit in Modification');
+  await click('Modification');
   await waitText(crossArm, '209–213 · chain end');
   assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
   assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').textContent.includes('EPKSC')`), true);
@@ -166,8 +166,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   })()`);
   assert.deepEqual(crossedLayout, { aligned: true, gap: 22, labelOverlap: false });
   await waitText('.cs-junction', 'Observed insertion (SS) is already included in the Linker ASEQ.');
-  await click('Comments');
-  await click('Fit');
+  await click('Fit diagram');
   if (process.env.MULTIAB_CROSSMAB_SCREENSHOT) {
     const { data } = await request('Page.captureScreenshot', { format: 'png' });
     await writeFile(process.env.MULTIAB_CROSSMAB_SCREENSHOT, Buffer.from(data, 'base64'));
@@ -188,19 +187,18 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Create CrossMab arm');
   await waitText(crossArm, '209–213 · chain end');
   assert.equal(await source(), original);
-  await click('Tidy');
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
   await click('Dark theme');
   assert.equal(await evaluate(`document.querySelector('.editor-app').dataset.theme`), 'dark');
   await request('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
-  await click('Fit');
+  await click('Fit diagram');
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
   assert.equal(await evaluate('document.documentElement.scrollWidth === window.innerWidth'), true);
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   await click('Light theme');
   await request('Page.reload', { ignoreCache: true });
   await until(() => evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length === 1`), 'browser storage restored');
-  await click('Export SVG');
+  await click('Export project SVG');
   const saved = (await download('multiab.svg')).toString('utf8');
   assert.match(saved, /MultiAb project/);
   assert.doesNotMatch(saved, /data-bond-line="true"[^>]*stroke-dasharray/);
@@ -225,5 +223,5 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdfText = pdf.toString('latin1');
   assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 3);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, history, Tidy, reload, SVG reopen, 375 px dark mode, batch thumbnail and three-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, SVG reopen, 375 px dark mode, batch thumbnail and three-page linked PDF.');
 });

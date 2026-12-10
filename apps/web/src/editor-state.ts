@@ -1,6 +1,6 @@
 import type { HistoryAction } from './sequence-import-language';
 import { ABML_LIBRARY, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainSequences, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainSequences, readStructureAnnotations, serializeStructureAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
-import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainSequence, StructureAnnotations } from '@multiab/core';
+import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -13,12 +13,19 @@ export interface EditorProvenance {
 }
 export interface EditorProject {
   readonly moleculeName?: string;
+  readonly specificityDisplay?: SpecificityDisplay | undefined;
   readonly pins?: Pins;
   readonly sequences?: readonly DomainSequence[] | undefined;
   readonly annotations?: StructureAnnotations | undefined;
   readonly domainAnnotations?: readonly DomainAnnotation[] | undefined;
   readonly domainNumberingIssues?: readonly SequenceNumberingIssue[] | undefined;
   readonly provenance?: EditorProvenance | undefined;
+}
+
+function readSpecificityDisplay(data: object): SpecificityDisplay | undefined {
+  if (!('specificityDisplay' in data)) return;
+  const value = data.specificityDisplay;
+  if (value === 'code' || value === 'antigen') return value;
 }
 
 export function canSetFcSubclass({ provenance }: EditorProject): boolean {
@@ -130,9 +137,11 @@ export function loadHistory(): History {
     const domainAnnotations = numbering?.records;
     const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
     const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
+    const specificityDisplay = readSpecificityDisplay(data);
     return { past: [], present: { text, validText: splitValid.abml, pins: positions,
       ...(sequences?.length ? { sequences } : {}),
       ...(moleculeName ? { moleculeName } : {}),
+      ...(specificityDisplay ? { specificityDisplay } : {}),
       ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
       ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
       ...(provenance ? { provenance } : {}) }, future: [] };
@@ -156,18 +165,19 @@ function readPins(value: unknown, model: AbmlMolecule): Pins {
   return pins;
 }
 
-export function svgMetadata(text: string, { sequences: rawSequences, annotations, domainAnnotations, provenance, pins, moleculeName: rawName }: EditorProject = {}): string {
+export function svgMetadata(text: string, { sequences: rawSequences, annotations, domainAnnotations, provenance, pins, moleculeName: rawName, specificityDisplay }: EditorProject = {}): string {
   const split = splitAbmlSequences(text, rawSequences);
   const sequences = split.sequences?.length ? split.sequences : undefined;
   const structure = annotations?.arms.length || annotations?.disulfides?.length ? annotations : undefined;
   const domains = domainAnnotations?.length ? domainAnnotations : undefined;
   const positions = pins && Object.keys(pins).length ? readPins(pins, assess(split.abml, sequences).molecule) : {};
   const moleculeName = normalizeMoleculeName(rawName);
-  return sequences || structure || domains || provenance || Object.keys(positions).length || moleculeName
+  return sequences || structure || domains || provenance || Object.keys(positions).length || moleculeName || specificityDisplay
     ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: split.abml,
       ...(sequences ? { sequences } : {}),
       annotations: { structure, domains }, provenance,
       ...(moleculeName ? { moleculeName } : {}),
+      ...(specificityDisplay ? { specificityDisplay } : {}),
       ...(Object.keys(positions).length ? { pins: positions } : {}) }) : split.abml;
 }
 
@@ -194,15 +204,18 @@ export function readSvgMetadata(metadata: string): { abml: string } & EditorProj
   const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
   const pins = 'pins' in data ? readPins(data.pins, assess(abml, sequences).molecule) : {};
   const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
+  const specificityDisplay = data.version === 2 ? readSpecificityDisplay(data) : undefined;
   return { abml, ...(sequences?.length ? { sequences } : {}), ...(Object.keys(pins).length ? { pins } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(moleculeName ? { moleculeName } : {}),
+    ...(specificityDisplay ? { specificityDisplay } : {}),
     ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
     ...(provenance ? { provenance } : {}) };
 }
 
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
   if (left.text !== right.text || left.validText !== right.validText) return false;
+  if ((left.specificityDisplay ?? 'code') !== (right.specificityDisplay ?? 'code')) return false;
   if (left.moleculeName !== right.moleculeName) return false;
   if (left.provenance?.source !== right.provenance?.source || left.provenance?.backendAnnotation !== right.provenance?.backendAnnotation) return false;
   if (left.sequences !== right.sequences && JSON.stringify(left.sequences) !== JSON.stringify(right.sequences)) return false;
@@ -313,12 +326,6 @@ export function travel(history: History, direction: 'undo' | 'redo'): History {
   }
   const [next, ...future] = history.future;
   return next ? { past: [...history.past, history.present], present: next, future } : history;
-}
-
-export function jumpToHistory(history: History, index: number): History {
-  if (!Number.isInteger(index) || index < 0 || index > history.past.length + history.future.length || index === history.past.length) return history;
-  const timeline = [...history.past, history.present, ...history.future];
-  return { past: timeline.slice(0, index), present: timeline[index]!, future: timeline.slice(index + 1) };
 }
 
 export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = true): Pins {

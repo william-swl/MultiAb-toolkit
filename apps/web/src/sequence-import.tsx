@@ -12,7 +12,7 @@ import { StructurePreview } from './structure-preview';
 type DraftChain = SequenceChain & { key: number };
 const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
-export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed, language, onLanguageChange }: LanguagePreference & {
+export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed, language }: LanguagePreference & {
   theme: 'light' | 'dark'; initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
   onEndpointConfirmed: (endpoint: string) => void;
 }): ReactElement {
@@ -152,12 +152,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
     onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }}
     onDrop={event => { event.preventDefault(); setDropping(false); void importFiles(event.dataTransfer.files); }}>
     <header>
-      <div className="row wrap">
-        <h2 id={title}>{t('title')}</h2>
-        <label className="row hint">{t('language')} <select value={language} onChange={event => onLanguageChange(event.currentTarget.value === 'zh' ? 'zh' : 'en')}>
-          <option value="en" lang="en">English</option><option value="zh" lang="zh">简体中文</option>
-        </select></label>
-      </div>
+      <h2 id={title}>{t('title')}</h2>
       <p className="hint">{t('instructions')}</p>
     </header>
     <form onSubmit={submit}>

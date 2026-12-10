@@ -66,7 +66,7 @@ function sequenceWarningsApply(source: string, original: string, reviewIds: read
 
 async function renderProjectRow(input: BatchInput, project: EditorProject,
   pins?: EditorSnapshot['pins'], sequenceNotes?: BatchDisplayRow['sequenceNotes']): Promise<BatchDisplayRow> {
-  const { annotations, domainAnnotations, provenance, moleculeName } = project;
+  const { annotations, domainAnnotations, provenance, moleculeName, specificityDisplay } = project;
   const split = splitAbmlSequences(input.source, project.sequences);
   const sequences = split.sequences;
   const splitOriginal = splitAbmlSequences(input.original, project.sequences);
@@ -83,7 +83,7 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, false, bound), pins) } : {}),
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    metadata: svgMetadata(split.abml, nextProject),
+    ...(specificityDisplay ? { specificityDisplay } : {}), metadata: svgMetadata(split.abml, nextProject),
   }, bound);
   const reviews = molecule && row.svg ? classificationReviewGroups(molecule, domainAnnotations) : [];
   const activeNotes = sequenceNotes && sequenceWarningsApply(split.abml, splitOriginal.abml, sequenceNotes.reviewIds, molecule) ? sequenceNotes : undefined;
@@ -101,7 +101,7 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}),
-    ...(pins ? { pins } : {}), ...(moleculeName ? { moleculeName } : {}) };
+    ...(pins ? { pins } : {}), ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}) };
 }
 
 function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage) {
