@@ -212,6 +212,7 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   const rows: BatchDisplayRow[] = [
     { id: 'Renamed', index: 0, source, original: 'VHH(1)\nASEQ(1)=ACDE;', svg: formatSvg, status: 'pass', messages: ['Informational engineering review'], warnings: [], statusReasons: [], classificationReviews: [] },
     { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Informational message', 'Invalid AbML'], warnings: ['Invalid AbML'], statusReasons: ['Invalid AbML'], classificationReviews: [] },
+    { id: 'UNRENDERABLE', index: 2, source: 'BAD', original: 'BAD', status: 'error', messages: ['Second report'], warnings: ['Second report'], statusReasons: ['Second report'], classificationReviews: [] },
   ];
   const archive = await batchSequencePdfZip(rows, progress);
   const bytes = await archive.arrayBuffer();
@@ -225,7 +226,7 @@ test('builds chain reports from the current row and writes one PDF per row, incl
     PDFs.push({ name, pdf: new Blob([bytes.slice(dataStart, dataStart + size)]) });
     cursor = dataStart + size;
   }
-  expect(PDFs.map(({ name }) => name)).toEqual(['1-Renamed-chains.pdf', '2-Unrenderable-chains.pdf']);
+  expect(PDFs.map(({ name }) => name)).toEqual(['Renamed.pdf', 'row-2/Unrenderable.pdf', 'row-3/UNRENDERABLE.pdf']);
   const current = await pdfStreams(PDFs[0]!.pdf);
   const invalid = await pdfStreams(PDFs[1]!.pdf);
   expect(current.raw).toContain('/Title (Renamed)');
@@ -236,5 +237,6 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   expect(invalid.streams.join('\n')).toContain('(Diagnostics) Tj');
   expect(invalid.streams.join('\n')).toContain('(Invalid AbML) Tj');
   expect(invalid.streams.join('\n')).not.toContain('Informational message');
-  expect(progress.mock.calls).toEqual([[1], [2]]);
+  expect((await pdfStreams(PDFs[2]!.pdf)).streams.join('\n')).toContain('(Second report) Tj');
+  expect(progress.mock.calls).toEqual([[1], [2], [3]]);
 });

@@ -36,6 +36,8 @@ Batch 的 Error 来自 AbML 解析、校验或渲染失败。Warning 来自当�
 
 序列服务的 `warnings[]` 提供 `code`、`message` 和可选的 `domain_ids`，`pending` 提供待人工复核的文本。复核内容包括未识别的 `X`、低置信度域、竞争重叠、拆分边界、竞争或未解析的互补配对、IgG2/IgG3 铰链和 CH3 尾段、EU 参考歧义、二硫键与不确定的 VH/VHH 分类。疑似信号肽使用 `signal_peptide` 提醒，保留原始残基。常规配对、参考支持的铰链与接头调整、常规 EU 替换与缺失、共享参考背景及严格 VHH 分类保留在结构化结果。**Start from sequences** 显示结构化警告、AbML 警告及损坏编号提示。旧服务的文本响应会筛出可识别的复核项，并将信号肽提示合并为一条。[识别测试](../apps/sequence_service/test_recognize.py) · [真实 API 测试](../apps/sequence_service/test_api.py) · [导入浏览器验收](../scripts/verify-editor-import-browser.mjs)
 
+多 FASTA 上传使用文件名主干作为分子名称。批内重名或 Append 时与已有分子重名会拒绝整个上传。逐分子 PDF 使用 `<分子名>.pdf`。[FASTA 名称和 PDF 导出验收](feature-map.md#批量预览及导出)
+
 **Results CSV** 保留当前 AbML 诊断、工程信息和有效的导入复核项。Batch 的逐行 PDF、ZIP 内的逐分子 PDF、汇总 PDF 及 CLI 批量报告的诊断使用当前错误与复核原因。逐分子 PDF 有原因时才生成 **Diagnostics**。汇总报告的 **Errors and warnings** 按行引用首条错误或警告。AbML 导出保留纯结构拓扑，逐分子 PDF 另列当前链序列。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [批量浏览器验收](../scripts/verify-batch-browser.mjs)
 
 受体–Fc 链在高置信、相邻的 CH2/CH3 前出现与 IgG1 或 IgG4 参考相符的铰链后缀时，将前段标为 `X` 并单列暂定 `H`。高置信 κ VL–CL 的单残基包络冲突可由已核对的 FR4 和 CL 首端解决，原始坐标保留在 `junction_adjustment`。仍无法归属的残基在 `X` 中保留。

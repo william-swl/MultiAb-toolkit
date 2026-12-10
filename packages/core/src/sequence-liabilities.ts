@@ -1,3 +1,5 @@
+import { englishReviewText } from './engineering-review-text.js';
+import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
 import { constantReferenceSite } from './constant-numbering.js';
 import { variableRegionsForScheme } from './variable-numbering.js';
@@ -13,15 +15,15 @@ export interface EngineeringReview {
 const aminoAcid = /^[ACDEFGHIKLMNPQRSTVWY]$/;
 const sequonPattern = /^N[ACDEFGHIKLMNQRSTVWY][ST]$/;
 const motifRules = {
-  'N-SEQUON': { message: 'Potential N-linked glycosylation sequons', sourceUrl: 'https://doi.org/10.1021/bi972217k' },
-  'FC-N297-GLYCAN': { message: 'Conserved Fc glycosylation sequon (informational)', sourceUrl: 'https://doi.org/10.3389/fimmu.2014.00520' },
-  'ASN-MOTIF': { message: 'Asn deamidation motifs for review', sourceUrl: 'https://doi.org/10.1371/journal.pone.0100736' },
-  'ASP-MOTIF': { message: 'Asp isomerization motifs for review', sourceUrl: 'https://doi.org/10.1371/journal.pone.0100736' },
-  'ASP-PRO': { message: 'Asp-Pro motifs for acid cleavage review' },
-  'EXTRA-CYS': { message: 'Noncanonical or isolated Cys with connectivity unresolved' },
-  'VHH-CYS-CANDIDATE': { message: 'Possible noncanonical VHH intradomain disulfide (informational)' },
-  OXIDATION: { message: 'Met/Trp oxidation sites for review', sourceUrl: 'https://doi.org/10.1021/mp9001872' },
-} as const satisfies Record<string, { message: string; sourceUrl?: string }>;
+  'N-SEQUON': { key: 'reviewMotifN', message: 'Potential N-linked glycosylation sequons', sourceUrl: 'https://doi.org/10.1021/bi972217k' },
+  'FC-N297-GLYCAN': { key: 'reviewMotifN297', message: 'Conserved Fc glycosylation sequon (informational)', sourceUrl: 'https://doi.org/10.3389/fimmu.2014.00520' },
+  'ASN-MOTIF': { key: 'reviewMotifAsn', message: 'Asn deamidation motifs for review', sourceUrl: 'https://doi.org/10.1371/journal.pone.0100736' },
+  'ASP-MOTIF': { key: 'reviewMotifAsp', message: 'Asp isomerization motifs for review', sourceUrl: 'https://doi.org/10.1371/journal.pone.0100736' },
+  'ASP-PRO': { key: 'reviewMotifAspPro', message: 'Asp-Pro motifs for acid cleavage review' },
+  'EXTRA-CYS': { key: 'reviewMotifCys', message: 'Noncanonical or isolated Cys with connectivity unresolved' },
+  'VHH-CYS-CANDIDATE': { key: 'reviewMotifVhhCys', message: 'Possible noncanonical VHH intradomain disulfide (informational)' },
+  OXIDATION: { key: 'reviewMotifOxidation', message: 'Met/Trp oxidation sites for review', sourceUrl: 'https://doi.org/10.1021/mp9001872' },
+} as const satisfies Record<string, { key: string; message: string; sourceUrl?: string }>;
 
 const constantPairs: Partial<Record<string, readonly [number, number]>> = {
   CH1: [144, 200], CH2: [261, 321], CH3: [367, 425], CL: [134, 194],
@@ -49,23 +51,23 @@ function isFvJunction(left?: ChainSequenceSegment, right?: ChainSequenceSegment)
 }
 
 /** Screen known residues in physical chain order, including supplied/template junctions. */
-export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: ReadonlySet<number> | undefined): EngineeringReview[] {
+export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: ReadonlySet<number> | undefined, text: EngineeringReviewText = englishReviewText): EngineeringReview[] {
   const chainNumber = chain.chainIndex + 1;
   const notes: EngineeringReview[] = [];
   function add(code: string, message: string, sourceUrl?: string): void {
-    notes.push({ code, chains: [chainNumber], message: `Chain ${chainNumber}. ${message}`, ...(sourceUrl ? { sourceUrl } : {}) });
+    notes.push({ code, chains: [chainNumber], message: text('reviewChainLead', "Chain {{0}}. {{1}}", chainNumber, message), ...(sourceUrl ? { sourceUrl } : {}) });
   }
 
   const [first, second] = chain.segments;
   const nTerminal = first?.origin === 'aseq' ? first.sequence?.[0] : undefined;
   if (nTerminal === 'Q' || nTerminal === 'E') {
-    add('N-TERMINUS', `Supplied N-terminal ${nTerminal} at residue 1 is a candidate for pyroglutamate formation.`);
+    add('N-TERMINUS', text('reviewNTerminal', "Supplied N-terminal {{0}} at residue 1 is a candidate for pyroglutamate formation.", nTerminal));
   }
   if (first?.domain.type === 'X' && first.origin === 'aseq' && first.sequence && second?.origin === 'aseq'
     && ['VH', 'VL', 'VHH'].includes(second.domain.type)) {
     const mature = second.sequence?.[0];
     if (mature === 'Q' || mature === 'E') {
-      add('N-TERMINUS', `If the leading segment is a signal peptide, mature N-terminal ${mature} at supplied residue ${first.sequence.length + 1} may form pyroglutamate.`);
+      add('N-TERMINUS', text('reviewNTerminalMature', "If the leading segment is a signal peptide, mature N-terminal {{0}} at supplied residue {{1}} may form pyroglutamate.", mature, first.sequence.length + 1));
     }
   }
 
@@ -78,10 +80,10 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
   }
   function location(first: Residue, last: Residue): string {
     if (first.relative && first.segment !== last.segment) {
-      return `segment ${first.segment.domainIndex + 1} residue ${first.position} to segment ${last.segment.domainIndex + 1} residue ${last.position} (junction)${first.region}`;
+      return text('reviewJunctionRange', "segment {{0}} residue {{1}} to segment {{2}} residue {{3}} (junction){{4}}", first.segment.domainIndex + 1, first.position, last.segment.domainIndex + 1, last.position, first.region);
     }
-    const prefix = first.relative ? `${first.segment.domain.type}(${first.segment.domain.id ?? `segment ${first.segment.domainIndex + 1}`}) residues ` : '';
-    return `${prefix}${first.position}-${last.position} (${first.segment === last.segment ? first.segment.domain.type : 'junction'})${first.region}`;
+    const prefix = first.relative ? text('reviewRelativeResidues', "{{0}}({{1}}) residues ", first.segment.domain.type, first.segment.domain.id ?? text('reviewSegment', "segment {{0}}", first.segment.domainIndex + 1)) : '';
+    return text('reviewResidueRange', "{{0}}{{1}}-{{2}} ({{3}}){{4}}", prefix, first.position, last.position, first.segment === last.segment ? first.segment.domain.type : text('reviewJunction', 'junction'), first.region);
   }
 
   const window: Residue[] = [];
@@ -103,12 +105,12 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
       const moderateAsn = exposedRegion && /^N[HN]$/.test(pair);
       const moderateAsp = exposedRegion && /^D[DH]$/.test(pair);
       const example = `${pair} ${location(first, second)}`;
-      if (!fcN297 && (/^N[GST]$/.test(pair) || moderateAsn)) record('ASN-MOTIF', `${example}${moderateAsn ? ' (moderate motif)' : ''}`);
-      if (/^D[GST]$/.test(pair) || moderateAsp) record('ASP-MOTIF', `${example}${moderateAsp ? ' (moderate motif)' : ''}`);
+      if (!fcN297 && (/^N[GST]$/.test(pair) || moderateAsn)) record('ASN-MOTIF', `${example}${moderateAsn ? text('reviewModerate', ' (moderate motif)') : ''}`);
+      if (/^D[GST]$/.test(pair) || moderateAsp) record('ASP-MOTIF', `${example}${moderateAsp ? text('reviewModerate', ' (moderate motif)') : ''}`);
     }
     if (suppliedPair && pair === 'DP') record('ASP-PRO', `${pair} ${location(first, second)}`);
     if (sequon) {
-      const example = `${pair}${third.aa} ${location(first, third)}${fourth?.aa === 'P' ? ' (following Pro reduces glycosylation likelihood)' : ''}`;
+      const example = `${pair}${third.aa} ${location(first, third)}${fourth?.aa === 'P' ? text('reviewFollowingPro', ' (following Pro reduces glycosylation likelihood)') : ''}`;
       if (fcN297) record('FC-N297-GLYCAN', `${example} / Fc EU N297`);
       else if (suppliedPair || third.segment.origin === 'aseq') record('N-SEQUON', example);
     }
@@ -129,24 +131,24 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
     if (direct || domain.type === 'L' && isFvJunction(prior, next)) {
       const linkerLength = direct ? 0 : length;
       const direction = (direct ? domain.type : prior?.domain.type) === 'VH' ? 'VH-VL' : 'VL-VH';
-      const span = direct ? '0 aa linker (direct junction)' : length === null ? 'linker length unresolved'
-        : `${length} aa linker (${origin === 'aseq' ? 'supplied' : 'declared length'})`;
-      const risk = linkerLength === null ? 'Linker length can affect pairing and oligomerization.' : linkerLength <= 5
-        ? 'In the typical diabody or multimer range. Intrachain pairing may be hindered.' : linkerLength <= 11
-        ? 'In the monomer–dimer transition range.' : linkerLength < 15 ? 'Review pairing in this intermediate length range.'
-        : 'In the common monomeric VH–VL range. VL–VH often needs at least 18–20 aa.';
-      add('SCFV-LINKER', `${direction} order with ${span}. ${risk}`, 'https://doi.org/10.1073/pnas.90.14.6444');
+      const span = direct ? text('reviewLinkerDirect', '0 aa linker (direct junction)') : length === null ? text('reviewLinkerUnknown', 'linker length unresolved')
+        : text('reviewLinkerLength', "{{0}} aa linker ({{1}})", length, origin === 'aseq' ? text('reviewSupplied', 'supplied') : text('reviewDeclaredLength', 'declared length'));
+      const risk = linkerLength === null ? text('reviewLinkerPairing', 'Linker length can affect pairing and oligomerization.') : linkerLength <= 5
+        ? text('reviewLinkerMultimer', 'In the typical diabody or multimer range. Intrachain pairing may be hindered.') : linkerLength <= 11
+        ? text('reviewLinkerTransition', 'In the monomer–dimer transition range.') : linkerLength < 15 ? text('reviewLinkerIntermediate', 'Review pairing in this intermediate length range.')
+        : text('reviewLinkerMonomer', 'In the common monomeric VH–VL range. VL–VH often needs at least 18–20 aa.');
+      add('SCFV-LINKER', text('reviewLinker', "{{0}} order with {{1}}. {{2}}", direction, span, risk), 'https://doi.org/10.1073/pnas.90.14.6444');
     }
 
     const terminal = index === chain.segments.length - 1;
     if (domain.type === 'CH3' && eu?.evidence && eu.residues.length) {
       const lys = eu.residues.find(site => site.eu === 447 && site.observed === 'K');
-      const evidence = `${origin === 'aseq' ? 'supplied sequence' : 'template'} against ${eu.reference.accession}`;
+      const evidence = text('reviewEvidence', "{{0}} against {{1}}", origin === 'aseq' ? text('reviewSuppliedSequence', 'supplied sequence') : text('reviewTemplate', 'template'), eu.reference.accession);
       if (lys && lys.domainPosition === length) {
-        const position = Number.isSafeInteger(lys.chainPosition) ? ` at chain residue ${lys.chainPosition}` : '';
-        add('FC-K447', `EU K447${position} is ${terminal ? 'at the C terminus and may be processed' : 'internal to the chain'} (${evidence}).`, eu.reference.sourceUrl);
+        const position = Number.isSafeInteger(lys.chainPosition) ? text('reviewAtChainResidue', " at chain residue {{0}}", lys.chainPosition!) : '';
+        add('FC-K447', text('reviewK447', "EU K447{{0}} is {{1}} ({{2}}).", position, terminal ? text('reviewK447Terminal', 'at the C terminus and may be processed') : text('reviewK447Internal', 'internal to the chain'), evidence), eu.reference.sourceUrl);
       } else if (terminal && eu.evidence.deletions.some(site => site.eu === 447 && site.reference === 'K')) {
-        add('FC-K447', `EU K447 is absent from the supplied C terminus (${evidence}).`, eu.reference.sourceUrl);
+        add('FC-K447', text('reviewK447Absent', "EU K447 is absent from the supplied C terminus ({{0}}).", evidence), eu.reference.sourceUrl);
       }
     }
 
@@ -173,7 +175,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
       const canonicalConstant = constantPairs[domain.type]?.map(position => eu?.residues.find(site => site.eu === position)
         ?? (eu?.evidence?.deletions.some(site => site.eu === position) ? { observed: '', domainPosition: null } : undefined));
       const hasAnnotatedCys = (local: number): boolean => start !== null && annotatedCys?.has(start + local) === true;
-      const cysLocation = (local: number): string => start === null ? `segment ${index + 1} residue ${local}` : `${start + local}`;
+      const cysLocation = (local: number): string => start === null ? text('reviewSegmentResidue', "segment {{0}} residue {{1}}", index + 1, local) : `${start + local}`;
       const isolated = new Set<number>();
       for (const pair of [canonicalVariable, canonicalConstant]) {
         if (pair?.every(site => site && (site.observed === '' || aminoAcid.test(site.observed))) && pair.filter(site => site?.observed === 'C').length === 1) {
@@ -194,7 +196,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         if (early.length > 0 && early.length === late.length && extra.length === early.length + late.length) {
           for (const { local } of extra) candidateVhhCys.add(local);
           const locations = extra.map(({ local }) => cysLocation(local)).join(', ');
-          record('VHH-CYS-CANDIDATE', `${start === null ? '' : 'chain residues '}${locations} (VHH IMGT)`);
+          record('VHH-CYS-CANDIDATE', `${start === null ? '' : text('reviewChainResidues', 'chain residues ')}${locations} (VHH IMGT)`);
         }
       }
       for (let i = 0; i < sequence.length; i++) {
@@ -205,7 +207,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         }
         const local = i + 1;
         const regionName = regions?.[i] ?? segment.regions.find(region => i >= region.start && i < region.end)?.name;
-        const region = regionName ? regionName.startsWith('CDR') ? ' [CDR]' : ' [FR]' : constantKinds.has(domain.type) ? ' [Constant]' : '';
+        const region = regionName ? regionName.startsWith('CDR') ? ' [CDR]' : ' [FR]' : constantKinds.has(domain.type) ? text('reviewConstantRegion', ' [Constant]') : '';
         const v = numberedVariable.get(local);
         const c = numberedConstant.get(local);
         const label = `${domain.type}${v ? ` ${variable!.scheme} ${v.position}${v.insertion.trim()}` : c ? ` ${eu!.coordinateSystem ?? 'EU'} ${c.position}` : ''}`;
@@ -216,7 +218,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         if (aa === 'C' && !hasAnnotatedCys(local) && !candidateVhhCys.has(local)
           && (isolated.has(local) || domain.type === 'L' || unnumbered || origin === 'aseq' && interchain
             || v && (v.insertion.trim() || !variablePair.includes(v.position)) || c && c.reference !== 'C')) {
-          const detail = isolated.has(local) ? ' (isolated canonical Cys)' : interchain ? ' (unresolved interchain Cys)' : '';
+          const detail = isolated.has(local) ? text('reviewIsolatedCys', ' (isolated canonical Cys)') : interchain ? text('reviewInterchainCys', ' (unresolved interchain Cys)') : '';
           record('EXTRA-CYS', `${cysLocation(local)} (${label})${region}${detail}`);
         }
         const position = (start ?? 0) + local;
@@ -235,9 +237,9 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
   }
   flushMotifs();
   for (const [code, { count, examples }] of motifs) {
-    const { message, sourceUrl } = motifRules[code] as { message: string; sourceUrl?: string };
+    const { key, message, sourceUrl } = motifRules[code] as { key: string; message: string; sourceUrl?: string };
     const remaining = count - examples.length;
-    add(code, `${message}${['ASN-MOTIF', 'ASP-MOTIF', 'ASP-PRO', 'N-SEQUON'].includes(code) ? ' in supplied sequence or at its junctions' : ''}. ${examples.join(', ')}${remaining ? ` and ${remaining} more` : ''}.`, sourceUrl);
+    add(code, text('reviewMotifSummary', "{{0}}{{1}}. {{2}}{{3}}.", text(key, message), ['ASN-MOTIF', 'ASP-MOTIF', 'ASP-PRO', 'N-SEQUON'].includes(code) ? text('reviewMotifSupplied', ' in supplied sequence or at its junctions') : '', examples.join(', '), remaining ? text('reviewMotifMore', " and {{0}} more", remaining) : ''), sourceUrl);
   }
   return notes;
 }

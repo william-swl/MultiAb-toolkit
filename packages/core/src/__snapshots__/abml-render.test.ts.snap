@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`renders a stable compact light SVG and a distinct dark theme 1`] = `
+exports[`renders a stable compact SVG 1`] = `
 "<svg xmlns="http://www.w3.org/2000/svg" width="434" height="100" viewBox="0 0 434 100" role="img" aria-label="AbML domain schematic" font-family="'Inter', system-ui, sans-serif">
 <title>AbML domain schematic</title>
 <desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>

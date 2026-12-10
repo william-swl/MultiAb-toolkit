@@ -207,7 +207,7 @@ export function sequenceWarnings(lightWarnings: ReadonlyMap<string, string>, cha
 export function sequenceReportDiagram(molecule: AbmlMolecule, layout: DiagramLayout, automaticLayout: DiagramLayout,
   annotations?: StructureAnnotations, bindings?: ReadonlyMap<number, DomainAnnotationBinding>, specificityDisplay?: SpecificityDisplay): string {
   return renderAbmlSvg(molecule, {
-    layout, automaticLayout, theme: 'light', comments: false, chainLabels: true, pdfMutationKey: true, ...(specificityDisplay ? { specificityDisplay } : {}),
+    layout, automaticLayout, comments: false, chainLabels: true, pdfMutationKey: true, ...(specificityDisplay ? { specificityDisplay } : {}),
     ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
   });
 }
@@ -284,15 +284,24 @@ export function batchRowPdfStructure(row: BatchDisplayRow) {
 export async function batchRowSequencePdf(row: BatchDisplayRow): Promise<Blob> {
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
   return chainSequencePdf(buildChainSequenceReport({
-    ...batchRowPdfStructure(row), moleculeName: row.id, annotations: row.annotations, diagnostics: row.warnings,
+    ...batchRowPdfStructure(row), moleculeName: row.moleculeName ?? row.id, annotations: row.annotations, diagnostics: row.warnings,
   }));
 }
 
+export function batchRowPdfFilename(row: Pick<BatchDisplayRow, 'id' | 'moleculeName'>): string {
+  return moleculeFilename(row.moleculeName ?? row.id, 'molecule', '.pdf');
+}
+
 export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void): Promise<Blob> {
+  const names = rows.map(batchRowPdfFilename);
+  const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(nameKey(name), (counts.get(nameKey(name)) ?? 0) + 1);
   const files = [];
   for (const [index, row] of rows.entries()) {
     const data = await batchRowSequencePdf(row);
-    files.push({ name: `${row.index + 1}-${moleculeFilename(row.id, 'molecule', '-chains.pdf')}`, data });
+    const name = names[index]!;
+    files.push({ name: counts.get(nameKey(name)) === 1 ? name : `row-${row.index + 1}/${name}`, data });
     progress(index + 1);
     await new Promise(resolve => setTimeout(resolve, 0));
   }

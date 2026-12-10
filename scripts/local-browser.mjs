@@ -5,5 +5,10 @@ export async function withBrowser(run) {
   if (!chrome) throw new Error('Set CHROMIUM_BIN to a local Chromium or Google Chrome executable.');
   const base = new URL(process.env.MULTIAB_TEST_URL ?? 'http://localhost:5173');
   if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) throw new Error('Browser acceptance requires a local development origin.');
-  await withChromium(chrome, (browser) => run({ ...browser, base }));
+  await withChromium(chrome, async (browser) => {
+    await browser.request('Network.enable');
+    // Exercise the workbench with its local font fallbacks, without waiting on the font CDN.
+    await browser.request('Network.setBlockedURLs', { urls: ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*'] });
+    await run({ ...browser, base });
+  });
 }

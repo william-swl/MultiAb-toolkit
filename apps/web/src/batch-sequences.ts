@@ -1,4 +1,4 @@
-import { MAX_BATCH_ROWS, MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName } from '@multiab/core';
+import { MAX_BATCH_ROWS, normalizeMoleculeName } from '@multiab/core';
 import type { BatchTable } from '@multiab/core';
 import { annotateSequenceCsv, duplicateSymmetricChains, FASTA_FILE_PATTERN, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import { assess } from './editor-state';
@@ -34,21 +34,33 @@ function sequenceGroups(table: BatchTable, columns: readonly number[]): Map<stri
   return groups;
 }
 
+export class DuplicateFastaName extends Error {
+  constructor(readonly moleculeName: string) {
+    super(`Duplicate FASTA molecule name: “${moleculeName}”.`);
+  }
+}
+
+export function batchFastaNames(files: readonly File[], existingNames: readonly string[], mode: BatchUploadMode): string[] {
+  const nameKey = (value: string) => normalizeMoleculeName(value).normalize('NFC').toLowerCase();
+  const names = new Set(mode === 'append' ? existingNames.map(nameKey) : []);
+  return files.map(file => {
+    const id = normalizeMoleculeName(file.name.replace(FASTA_FILE_PATTERN, '')) || 'Molecule';
+    const key = nameKey(id);
+    if (names.has(key)) throw new DuplicateFastaName(id);
+    names.add(key);
+    return id;
+  });
+}
+
 export async function readBatchFasta(files: readonly File[], existingNames: readonly string[], mode: BatchUploadMode): Promise<BatchSequenceInput[]> {
-  const names = new Set(mode === 'append' ? existingNames : []);
   if (!files.length || files.some(file => !FASTA_FILE_PATTERN.test(file.name))) throw new Error('Choose only .fa, .faa, .fasta or .fas files.');
   if (files.length + (mode === 'append' ? existingNames.length : 0) > MAX_BATCH_ROWS) {
     throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} molecules.`);
   }
   const inputs: BatchSequenceInput[] = [];
-  for (const file of files) {
-    const base = normalizeMoleculeName(file.name.replace(FASTA_FILE_PATTERN, '')) || 'Molecule';
-    let id = base;
-    for (let copy = 2; names.has(id); copy++) {
-      const suffix = ` (${copy})`;
-      id = normalizeMoleculeName(base.slice(0, MAX_MOLECULE_NAME_LENGTH - suffix.length)) + suffix;
-    }
-    names.add(id);
+  const names = batchFastaNames(files, existingNames, mode);
+  for (const [index, file] of files.entries()) {
+    const id = names[index]!;
     try {
       inputs.push({ id, chains: await readFasta(file) });
     } catch (error) {

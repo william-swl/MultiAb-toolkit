@@ -1,3 +1,5 @@
+import { englishReviewText } from './engineering-review-text.js';
+import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { AbmlDomain } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
@@ -12,27 +14,27 @@ const hasManagedDesign = (domain: AbmlDomain): boolean => {
 
 type Site = { segment: ChainSequenceSegment; chain: number; offset: number | null };
 
-function checkSite({ segment, chain, offset }: Site, position: number): { label: string; cysteine: boolean; resolved?: boolean } {
+function checkSite({ segment, chain, offset }: Site, position: number, text: EngineeringReviewText): { label: string; cysteine: boolean; resolved?: boolean } {
   const { domain, sequence } = segment;
-  const label = `Chain ${chain} ${domain.type} Kabat ${position}`;
+  const label = text('reviewDsFvSite', "Chain {{0}} {{1}} Kabat {{2}}", chain, domain.type, position);
   const preset = presetFor(domain);
   const change = preset && hasManagedDesign(domain)
     && segment.changes.find(candidate => candidate.presetId === preset.id && 'kabat' in candidate
       && candidate.kabat === position && sequence?.[candidate.index] === 'C');
   if (change) {
-    const location = offset === null ? 'chain position unresolved' : `chain residue ${offset + change.index + 1}`;
-    const provenance = change.origin === 'engineered' ? `managed FR change from ${change.from}` : 'observed cysteine';
-    return { label: `${label}: C (domain residue ${change.index + 1}, ${location}; ${provenance}).`, cysteine: true, resolved: true };
+    const location = offset === null ? text('reviewChainPositionUnknown', 'chain position unresolved') : text('reviewChainResidue', "chain residue {{0}}", offset + change.index + 1);
+    const provenance = change.origin === 'engineered' ? text('reviewManagedFr', "managed FR change from {{0}}", change.from) : text('reviewObservedCys', 'observed cysteine');
+    return { label: text('reviewDsFvManagedSite', "{{0}}: C (domain residue {{1}}, {{2}}; {{3}}).", label, change.index + 1, location, provenance), cysteine: true, resolved: true };
   }
   const map = segment.variableNumbering?.maps.find(value => value.scheme === 'Kabat');
   const site = map?.residues.find(residue => residue.position === position && residue.insertion === '');
-  if (!site || !map) return { label: `${label}: no valid exact-site declaration.`, cysteine: false };
-  const location = site.chainPosition === null ? 'chain position unresolved' : `chain residue ${site.chainPosition}`;
-  return { label: `${label}: ${site.observed} (domain residue ${site.domainPosition}, ${location}; original residue not declared; source: ${map.source}).`,
+  if (!site || !map) return { label: text('reviewDsFvExactSite', "{{0}}: no valid exact-site declaration.", label), cysteine: false };
+  const location = site.chainPosition === null ? text('reviewChainPositionUnknown', 'chain position unresolved') : text('reviewChainResidue', "chain residue {{0}}", site.chainPosition);
+  return { label: text('reviewDsFvDeclaredSite', "{{0}}: {{1}} (domain residue {{2}}, {{3}}; original residue not declared; source: {{4}}).", label, site.observed, site.domainPosition, location, map.source),
     cysteine: site.observed === 'C', resolved: true };
 }
 
-export function reviewDsFv(chains: readonly ChainSequence[]): EngineeringReview[] {
+export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringReviewText = englishReviewText): EngineeringReview[] {
   const sites = chains.map(({ chainIndex, segments }) => {
     let offset: number | null = 0;
     return segments.map((segment): Site => {
@@ -58,25 +60,25 @@ export function reviewDsFv(chains: readonly ChainSequence[]): EngineeringReview[
     const [vh, vl] = pair ?? [];
     const source = vh ?? site;
     const selected = source.segment.domain;
-    const scope = `Chain ${source.chain} ${selected.type}${selected.id === undefined ? '' : `(${selected.id})`} dsFv review`;
+    const scope = text('reviewDsFvScope', "Chain {{0}} {{1}}{{2}} dsFv review", source.chain, selected.type, selected.id === undefined ? '' : `(${selected.id})`);
     if (!vh || !vl) {
       results.push({ code: 'DSFV-SITES', chains: [site.chain],
-        message: `${scope}: requires a uniquely and reciprocally paired unsplit VH/VL.` });
+        message: text('reviewDsFvUnpaired', "{{0}}: requires a uniquely and reciprocally paired unsplit VH/VL.", scope) });
       continue;
     }
     reviewed.add(vh);
     reviewed.add(vl);
-    const endpoints = [checkSite(vh, 44), checkSite(vl, 100)];
-    const status = endpoints.every(endpoint => endpoint.cysteine) ? 'Both specified cysteines are present.' : 'The specified cysteine pair is not verified.';
+    const endpoints = [checkSite(vh, 44, text), checkSite(vl, 100, text)];
+    const status = endpoints.every(endpoint => endpoint.cysteine) ? text('reviewDsFvCysPresent', 'Both specified cysteines are present.') : text('reviewDsFvCysUnverified', 'The specified cysteine pair is not verified.');
     const h = vh.segment.domain;
     const l = vl.segment.domain;
     const declared = (h.disulfides[h.partners.indexOf(l.id!)] ?? 0) > 0 || (l.disulfides[l.partners.indexOf(h.id!)] ?? 0) > 0;
-    const connectivity = declared ? 'A VH–VL disulfide is declared in AbML. Experimental connectivity is unconfirmed.'
-      : 'No VH–VL disulfide is declared in AbML. Connectivity is unconfirmed.';
-    const conserved = [checkSite(vh, 22), checkSite(vh, 92), checkSite(vl, 23), checkSite(vl, 88)];
+    const connectivity = declared ? text('reviewDsFvDeclared', 'A VH–VL disulfide is declared in AbML. Experimental connectivity is unconfirmed.')
+      : text('reviewDsFvUndeclared', 'No VH–VL disulfide is declared in AbML. Connectivity is unconfirmed.');
+    const conserved = [checkSite(vh, 22, text), checkSite(vh, 92, text), checkSite(vl, 23, text), checkSite(vl, 88, text)];
     const missing = conserved.filter(site => site.resolved && !site.cysteine);
-    const canonical = missing.length ? ` Conserved domain cysteine missing. ${missing.map(site => site.label).join(' ')}`
-      : conserved.every(site => site.cysteine) ? ' Conserved domain cysteines verified.' : ' Conserved domain cysteines could not all be verified.';
+    const canonical = missing.length ? text('reviewDsFvCanonicalMissing', " Conserved domain cysteine missing. {{0}}", missing.map(site => site.label).join(' '))
+      : conserved.every(site => site.cysteine) ? text('reviewDsFvCanonicalVerified', ' Conserved domain cysteines verified.') : text('reviewDsFvCanonicalUnknown', ' Conserved domain cysteines could not all be verified.');
     results.push({ code: 'DSFV-SITES', chains: [...new Set([vh.chain, vl.chain])].sort((a, b) => a - b),
       message: `${scope}. ${endpoints.map(endpoint => endpoint.label).join(' ')} ${status} ${connectivity}${canonical}` });
   }

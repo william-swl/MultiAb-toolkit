@@ -7,8 +7,8 @@ import type { PdfBookmark } from './pdf-outline';
 import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
 /** Runs remain selectable text, including residues drawn in different colors. */
-const mutationColors = new Map(MUTATION_CATEGORIES.map(({ id, light }) => [id, light]));
-const cdrBackground = '#fef2d6'; // Light theme --warning-soft, including when the editor is dark.
+const mutationColors = new Map(MUTATION_CATEGORIES.map(({ id, color }) => [id, color]));
+const cdrBackground = '#fef2d6'; // Matches the CDR background in the workbench.
 export interface SequenceTextRun {
   readonly text: string;
   readonly category?: MutationCategory;
@@ -239,11 +239,11 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   space(30);
   paragraph('Bold colored text marks mutated residues:', 9, true);
   let x = margin;
-  for (const { label, light } of MUTATION_CATEGORIES) {
+  for (const { label, color } of MUTATION_CATEGORIES) {
     doc.setFont('helvetica', 'normal').setFontSize(9);
     const slot = doc.getTextWidth(label) + 25;
     if (x + slot > right) { x = margin; y += 15; space(15); }
-    doc.setFillColor(light).rect(x, y + 1, 7, 7, 'F');
+    doc.setFillColor(color).rect(x, y + 1, 7, 7, 'F');
     doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
     doc.text(label, x + 11, y, { baseline: 'top' });
     x += slot;

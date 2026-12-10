@@ -1,5 +1,6 @@
+import { ABML_LIBRARY, describePreset, parseAbml, renderAbmlSvg, reviewAntibodyEngineering, withDomainMetadata } from '@multiab/core';
 import { expect, test } from 'vitest';
-import { sequenceImportResources, sequenceImportText } from './sequence-import-language';
+import { engineeringReviewText, evidenceText, presetText, sequenceImportResources, sequenceImportText } from './sequence-import-language';
 
 test('keeps English and Chinese keys and interpolation variables synchronized', () => {
   const { en, zh } = sequenceImportResources;
@@ -18,4 +19,40 @@ test('keeps English and Chinese keys and interpolation variables synchronized', 
   expect(sequenceImportText('zh')('libraryOneOneOne')).toBe('1+1+1 三抗');
   expect(sequenceImportText('en')('libraryAddAction', { title: 'Fab' })).toBe('Add Fab to diagram');
   expect(sequenceImportText('zh')('libraryAddAction', { title: 'Fab' })).toBe('将 Fab 添加到当前图');
+});
+
+test('translates mutation names, nested reasons, numbering details and SVG hover text', () => {
+  const zh = sequenceImportText('zh');
+  const en = sequenceImportText('en');
+  expect(presetText(zh, describePreset('KIH-knob'))).toMatchObject({ name: 'KiH 凸起（Knob）', sites: 'T366W (EU)', summary: expect.stringContaining('异源二聚') });
+  const reason = 'Chain 2 · Backend EU numbering does not verify all reference residues for LS';
+  expect(evidenceText(en, reason)).toBe(reason);
+  expect(evidenceText(zh, reason)).toBe('链 2 · 后端 EU 编号未验证 LS 的所有参考残基');
+  expect(evidenceText(zh, 'Kabat unavailable: ANARCI found no variable-domain hit.')).toBe('Kabat 编号不可用：ANARCI 未命中可变域。');
+  expect(evidenceText(zh, 'Unexpected source note: <raw>')).toBe('Unexpected source note: <raw>');
+  const { molecule } = parseAbml('CH3>(1)[MOD:NOPROTEINA]');
+  const svg = renderAbmlSvg(molecule, { interactive: true, formatHoverText: text => evidenceText(zh, text) });
+  expect(svg).toContain('凸起符号（&gt;） · 无序列编辑');
+  expect(svg).toContain('不结合 Protein A（NOPROTEINA）');
+  expect(svg).toContain('链 1，CH3（ID 1）');
+});
+
+test('keeps engineering evidence and source links stable when switching review language', () => {
+  const english = engineeringReviewText(sequenceImportText('en'));
+  const chinese = engineeringReviewText(sequenceImportText('zh'));
+  const molecules = ABML_LIBRARY.map(entry => withDomainMetadata(parseAbml(entry.abml).molecule, entry.domainMetadata));
+  molecules.push(parseAbml('VH-L[LENGTH:4]-VL|VHH(1)\nASEQ(1)=QNSSDP;').molecule);
+  const codes = new Set<string>();
+  for (const molecule of molecules) {
+    const original = reviewAntibodyEngineering(molecule);
+    const localized = reviewAntibodyEngineering(molecule, undefined, undefined, chinese);
+    expect(reviewAntibodyEngineering(molecule, undefined, undefined, english)).toEqual(original);
+    expect(localized.map(({ message, ...entry }) => {
+      expect(message).toMatch(/\p{Script=Han}/u);
+      expect(message).not.toMatch(/{{\d+}}/);
+      codes.add(entry.code);
+      return entry;
+    })).toEqual(original.map(({ message: _message, ...entry }) => entry));
+  }
+  expect([...codes]).toEqual(expect.arrayContaining(['PROTEIN-A', 'PROTEIN-L', 'SCFV-LINKER', 'N-TERMINUS', 'ASP-PRO']));
 });

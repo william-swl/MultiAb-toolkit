@@ -1,3 +1,4 @@
+import { parseAbml, serializeAbml, setSpecificityAntigen } from '@multiab/core';
 import type { DomainMetadataMap } from '@multiab/core';
 import type { SequenceChain } from './sequence-request';
 import { FARICIMAB } from './gallery-faricimab';
@@ -14,9 +15,13 @@ interface GalleryMetadata {
 }
 
 export type GalleryEntry = GalleryMetadata & (
-  { readonly chains: readonly SequenceChain[]; readonly topology?: never; readonly domainMetadata?: never }
-  | { readonly topology: string; readonly domainMetadata?: DomainMetadataMap; readonly chains?: never }
+  { readonly chains: readonly SequenceChain[]; readonly antigens: readonly (readonly string[])[]; readonly topology?: never; readonly domainMetadata?: never }
+  | { readonly topology: string; readonly antigens?: never; readonly domainMetadata?: DomainMetadataMap; readonly chains?: never }
 );
+
+function iggAntigens(antigen: string): string[][] {
+  return [[antigen], [antigen], [antigen], [antigen]];
+}
 
 function iggChains(heavy: string, light: string): SequenceChain[] {
   return [heavy, light, heavy, light].map((sequence, index) => ({ name: `Chain-${index + 1}`, sequence }));
@@ -55,6 +60,7 @@ const SONELOKIMAB_CHAIN = 'DVQLVESGGGLVQPGGSLRLSCAASGRTFSSYVVGWFRQAPGKEREFIGAISG
 export const GALLERY: readonly GalleryEntry[] = [
   {
     name: 'Dupilumab',
+    antigens: iggAntigens('IL-4Rα'),
     target: 'IL-4 receptor α (IL-4Rα); blocks signaling by IL-4 and IL-13 through the shared receptor.',
     format: 'Human IgG4κ. Two identical heavy chains and two identical κ light chains.',
     sequenceSummary: 'Complete published mature chains: 2 × 451 aa heavy and 2 × 219 aa light. The heavy chain is the C-terminal lysine-clipped reference.',
@@ -73,6 +79,7 @@ export const GALLERY: readonly GalleryEntry[] = [
   },
   {
     name: 'Abdakibart',
+    antigens: iggAntigens('IL-1β'),
     target: 'IL-1β. Also known as AVTX-009 or LY2189102.',
     format: 'Humanized IgG4κ. Two identical heavy chains and two identical κ light chains.',
     sequenceSummary: 'Complete NIH GSRS mature-chain reference: 2 × 447 aa heavy and 2 × 214 aa light. The heavy-chain reference retains Gln1 and Lys447; partial terminal processing is reported separately.',
@@ -89,6 +96,7 @@ export const GALLERY: readonly GalleryEntry[] = [
   },
   {
     name: 'Bimekizumab',
+    antigens: iggAntigens('IL-17A/F'),
     target: 'IL-17A and IL-17F. Each Fab recognizes both cytokines; the antibody also neutralizes the IL-17A/F heterodimer.',
     format: 'Humanized IgG1κ. Two identical heavy chains and two identical κ light chains; the Fab arms are equivalent.',
     sequenceSummary: 'Complete published mature chains: 2 × 455 aa heavy and 2 × 214 aa light. The reference retains the heavy-chain C-terminal Lys455.',
@@ -109,6 +117,7 @@ export const GALLERY: readonly GalleryEntry[] = [
   },
   {
     name: 'Sonelokimab',
+    antigens: [['IL-17F', 'Albumin', 'IL-17A/F']],
     target: 'IL-17A and IL-17F. It also binds human serum albumin to extend half-life.',
     format: 'Single 378-aa chain, no Fc or light chain. N→C: IL-17F VHH → 9-aa linker → albumin VHH → 9-aa linker → IL-17A/IL-17F VHH.',
     sequenceSummary: 'Complete published 378-aa mature chain, including both 9-aa linkers.',
@@ -129,3 +138,28 @@ export const GALLERY: readonly GalleryEntry[] = [
   PUMITAMIG,
   CVL006,
 ];
+
+/** The reference chain order and variable-domain order identify targets independently of the service's letter assignment. */
+export function annotateGalleryAntigens(abml: string, entry: GalleryEntry): string {
+  const { antigens } = entry;
+  if (!antigens) return abml;
+  const parsed = parseAbml(abml);
+  if (parsed.diagnostics.some(({ severity }) => severity === 'error')) return abml;
+  const domains = parsed.molecule.chains.map(chain => chain.domains.filter(({ type }) => type === 'VH' || type === 'VL' || type === 'VHH'));
+  if (domains.length !== antigens.length || domains.some((chain, index) => chain.length !== antigens[index]?.length)) return abml;
+
+  const assignments = new Map<string, Set<string>>();
+  domains.forEach((chain, chainIndex) => chain.forEach(({ specificity }, domainIndex) => {
+    if (!specificity) return;
+    const antigen = antigens[chainIndex]![domainIndex]!;
+    const candidates = assignments.get(specificity) ?? new Set<string>();
+    candidates.add(antigen);
+    assignments.set(specificity, candidates);
+  }));
+
+  let molecule = parsed.molecule;
+  for (const [specificity, candidates] of assignments) {
+    if (candidates.size === 1) molecule = setSpecificityAntigen(molecule, specificity, [...candidates][0]!);
+  }
+  return molecule === parsed.molecule ? abml : serializeAbml(molecule);
+}

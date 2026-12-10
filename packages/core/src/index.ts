@@ -39,3 +39,6 @@ export { batchReportHtml } from './batch-report.js';
 
 export { extractDomainMetadata, readDomainMetadata, setDomainMetadata, withDomainMetadata } from './project-domain-metadata.js';
 export type { DomainMetadataMap, ProjectDomainMetadata } from './project-domain-metadata.js';
+
+export { englishReviewText } from './engineering-review-text.js';
+export type { EngineeringReviewText } from './engineering-review-text.js';

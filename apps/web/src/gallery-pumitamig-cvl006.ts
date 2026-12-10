@@ -18,6 +18,7 @@ const pumitamigLight = [
 ];
 export const PUMITAMIG = {
   name: 'Pumitamig',
+  antigens: [['VEGF-A', 'PD-L1'], ['VEGF-A'], ['VEGF-A', 'PD-L1'], ['VEGF-A']],
   target: 'VEGF-A and PD-L1 (CD274). Also known as BNT327, PM8002 and BMS-986545.',
   format: 'Symmetric 2+2 humanized IgG1κ. Each VEGF-A Fab is paired with a PD-L1 single VH fused to the heavy-chain C terminus.',
   sequenceSummary: 'Complete mature GSRS chains in Gallery order: heavy fusion 578 aa, κ light 214 aa, heavy fusion 578 aa, κ light 214 aa. The two copies of each chain are identical.',

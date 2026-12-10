@@ -128,9 +128,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.deepEqual(await geometry(), viewport);
   await click('Batch');
   assert.equal(await unloadPrevented(), false, 'Opening an empty Batch does not add an unload guard');
-  await click('Dark theme');
-  assert.equal(await evaluate("document.querySelector('.application').dataset.theme"), 'dark');
-  await click('Light theme');
 
   const referenceFab = 'VH(1)-CH1(2:5)-H(3)|VL(4)-CL(5:2)';
   const englishRows = [
@@ -170,10 +167,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   const lightPdfContrast = await rowPdfContrast();
   assert.ok(lightPdfContrast >= 4.5, `Light row PDF button contrast: ${lightPdfContrast.toFixed(2)}`);
-  await click('Dark theme');
-  const darkPdfContrast = await rowPdfContrast();
-  assert.ok(darkPdfContrast >= 4.5, `Dark row PDF button contrast: ${darkPdfContrast.toFixed(2)}`);
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.batch-thumb img')).backgroundColor"), 'rgb(232, 236, 241)');
   assert.match(await evaluate("document.querySelector('.batch-thumb button').title"), /Exports render on light paper/);
   for (const width of [960, 640]) {
     await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -199,7 +192,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing IgG1/);
   assert.equal(await evaluate(`${currentName}.value`), 'IgG1');
   await click('Back to Batch');
-  await click('Light theme');
   await click('Batch summary PDF');
   const englishPdf = await download('multiab-batch.pdf');
   assert.equal(englishPdf.subarray(0, 5).toString(), '%PDF-');
@@ -311,7 +303,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const lastSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '3-*.svg'], { encoding: 'utf8' });
   assert.doesNotMatch(lastSvg.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), /NOTE: demo/);
   await click('Download PDF for row 2: 错误样本');
-  const failedReport = pdfStreams(await download('错误样本-chains.pdf')).map(([, stream]) => stream).join('\n');
+  const failedReport = pdfStreams(await download('错误样本.pdf')).map(([, stream]) => stream).join('\n');
   assert.match(failedReport, /Diagnostics.*Unsupported domain type: VG/s);
 
   await click('Batch summary PDF');
@@ -578,6 +570,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.deepEqual(await names(), ['IgG-half', 'VHH']);
     assert.deepEqual(calls.map(groups => groups.map(([id, chains]) => [id, chains.length])), [[['IgG-half', 1], ['VHH', 1]], [['IgG-half', 2]]]);
     assert.equal(await evaluate("document.querySelector('.batch-table .paired-tag').textContent"), 'Auto-paired');
+    assert.equal(await evaluate("document.querySelector('.fasta-chip-list')"), null);
 
     await click('Rename VHH');
     const setName = (selector, name) => evaluate(`(() => {
@@ -614,12 +607,20 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Append');
     await evaluate("document.querySelector('.switch-control input').click()");
     await uploadFasta([['IgG-half.faa', '>HC\nACDE']]);
+    await until(() => evaluate(`document.querySelector('.batch-main .alert')?.textContent.includes('“IgG-half” already exists')`), 'duplicate on append');
+    assert.deepEqual(await names(), ['IgG-half', 'Latest construct']);
+    assert.equal(calls.length, 2);
+    await uploadFasta([['Third.fa', '>HC\nACDE'], ['third.fasta', '>HC\nACDE']]);
+    await until(() => evaluate(`document.querySelector('.batch-main .alert')?.textContent.includes('“third” already exists')`), 'duplicate within upload');
+    assert.deepEqual(await names(), ['IgG-half', 'Latest construct']);
+    assert.equal(calls.length, 2);
+    await uploadFasta([['Third.faa', '>HC\nACDE']]);
     await until(async () => (await status())?.includes('Rendered 3 molecules'), 'FASTA append preserves edited rows');
-    assert.deepEqual(await names(), ['IgG-half', 'Latest construct', 'IgG-half (2)']);
+    assert.deepEqual(await names(), ['IgG-half', 'Latest construct', 'Third']);
     assert.equal(calls.length, 3, 'disabled auto-pair makes only one request for this upload');
 
     await click('Download PDF for row 2: Latest construct');
-    const singlePdf = await download('Latest construct-chains.pdf');
+    const singlePdf = await download('Latest construct.pdf');
     assert.match(singlePdf.toString('latin1'), /\/Title \(Latest construct\)/);
     const singleContents = pdfStreams(singlePdf).map(([, stream]) => stream);
     assert.match(singleContents.join('\n'), /\(FGHI\) Tj/);
@@ -629,7 +630,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const zip = 'multiab-chain-reports.zip';
     await download(zip);
     const listing = execFileSync('unzip', ['-Z1', join(directory, zip)], { encoding: 'utf8' }).trim().split('\n');
-    assert.deepEqual(listing, ['1-IgG-half-chains.pdf', '2-Latest construct-chains.pdf', '3-IgG-half (2)-chains.pdf']);
+    assert.deepEqual(listing, ['IgG-half.pdf', 'Latest construct.pdf', 'Third.pdf']);
     const editedPdf = execFileSync('unzip', ['-p', join(directory, zip), listing[1]]);
     assert.match(editedPdf.toString('latin1'), /\/Title \(Latest construct\)/);
     assert.deepEqual(pdfStreams(editedPdf).map(([, stream]) => stream), singleContents);
@@ -690,7 +691,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.match(reviewPages.find(page => page.includes('Errors and warnings')) ?? '', /Boundary - warning - Unassigned residues 8-12/);
 
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
-    await click('Dark theme');
     await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
     assert.equal(await evaluate(`(() => {
@@ -701,7 +701,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     })()`), true);
     assert.equal(await evaluate(`${row(3)}.querySelector('.vhh-review-inline button').textContent`), '保留 VHH');
     await click('下载第 3 行 PDF：Review');
-    const pendingPdf = pdfStreams(await download('Review-chains.pdf')).map(([, stream]) => stream).join('\n');
+    const pendingPdf = pdfStreams(await download('Review.pdf')).map(([, stream]) => stream).join('\n');
     assert.match(pendingPdf, /Diagnostics.*Review VH\/VHH classification/s);
     assert.equal(await evaluate(`(() => {
       const table = document.querySelector('.batch-table');
@@ -721,7 +721,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       getComputedStyle(document.querySelector(selector)).transitionDuration === '0s')`), true);
     await request('Emulation.setEmulatedMedia', { features: [] });
     await click('切换至 English');
-    await click('Light theme');
     await request('Emulation.clearDeviceMetricsOverride');
   } finally {
     server.close();

@@ -11,24 +11,12 @@ import './styles.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing application root');
 
-const THEME_KEY = 'multiab.theme.v1';
-
 function App() {
   const [language, setLanguage] = useState(loadSequenceImportLanguage);
   function onLanguageChange(next: SequenceImportLanguage) {
     setLanguage(next);
     rememberSequenceImportLanguage(next);
   }
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try { return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'; }
-    catch { return 'light'; }
-  });
-  function onToggleTheme() {
-    const next = theme === 'light' ? 'dark' : 'light';
-    setTheme(next);
-    try { localStorage.setItem(THEME_KEY, next); } catch { console.warn('Could not save the theme preference.'); }
-  }
-
   const [view, setView] = useState<WorkspaceMode>('editor');
   const [hasBatch, setHasBatch] = useState(false);
   const [batchEditing, setBatchEditing] = useState(false);
@@ -55,15 +43,14 @@ function App() {
   }
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
     document.documentElement.lang = language;
-  }, [theme, language]);
+  }, [language]);
 
-  const preferences = { theme, language, toolbar, notify };
+  const preferences = { language, toolbar, notify };
   const editorActive = view === 'editor';
-  return <WorkbenchLanguage.Provider value={language}><div className="app application" data-theme={theme}>
-    <TopBar mode={batchEditing ? 'editor' : view} theme={theme} language={language}
-      onToggleTheme={onToggleTheme} onLanguageChange={onLanguageChange} onMode={onMode} actionsRef={setToolbar}/>
+  return <WorkbenchLanguage.Provider value={language}><div className="app application">
+    <TopBar mode={batchEditing ? 'editor' : view} language={language}
+      onLanguageChange={onLanguageChange} onMode={onMode} actionsRef={setToolbar}/>
     <div className="workspace-stage">
       <div className="workspace-view" data-active={editorActive} inert={!editorActive}>
         <Editor {...preferences} active={editorActive}/>

@@ -1,5 +1,6 @@
 import { renderBatchRow } from '@multiab/core';
 import { expect, test, vi } from 'vitest';
+import { batchRowPdfFilename } from './chain-sequence-report';
 import { diagramKey } from './batch-pdf';
 
 // svg2pdf.js patches jsPDF for browsers and needs a DOM at import time; the cache key does not use it.
@@ -18,4 +19,10 @@ test('identical structures in rows with different IDs share one PDF diagram cach
   expect(first).not.toBe(second);
   expect(diagramKey(first)).toBe(diagramKey(second));
   expect(diagramKey(svg('Row A', 'VHH'))).not.toBe(diagramKey(first));
+});
+
+test('names batch sequence PDFs after the current molecule, preserving Unicode and safe file names', () => {
+  expect(batchRowPdfFilename({ id: 'Original', moleculeName: '候选 A/B' })).toBe('候选 A-B.pdf');
+  expect(batchRowPdfFilename({ id: 'Latest' })).toBe('Latest.pdf');
+  expect(batchRowPdfFilename({ id: 'CON' })).toBe('_CON.pdf');
 });

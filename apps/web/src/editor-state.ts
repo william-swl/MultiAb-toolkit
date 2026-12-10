@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, renumberAbml, serializePortableAbml, serializeStructureAbml, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, renumberAbml, serializePortableAbml, serializeStructureAbml, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -54,8 +54,9 @@ export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'ga
   return { source, ...(hasEvidence ? { backendAnnotation: 'whole-chain' } : {}) };
 }
 
-export function libraryProject({ abml, sequences, annotations, domainAnnotations, domainMetadata }: AbmlLibraryEntry): EditorProject {
-  return { ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata,
+export function libraryProject({ abml, title, group, sequences, annotations, domainAnnotations, domainMetadata }: AbmlLibraryEntry): EditorProject {
+  return { ...(group === 'blocks' ? {} : { moleculeName: title }),
+    ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata,
     provenance: sequenceProvenance('library', abml, { sequences, annotations, domainAnnotations, domainMetadata }) };
 }
 
@@ -397,32 +398,6 @@ export function travel(history: History, direction: 'undo' | 'redo'): History {
   }
   const [next, ...future] = history.future;
   return next ? { past: [...history.past, history.present], present: next, future } : history;
-}
-
-export function relaxPins(layout: DiagramLayout, pins: Pins, glycans: boolean = true): Pins {
-  const pinnedLayout = pinLayout(layout, pins);
-  const modules = pinnedLayout.nodes.filter(node => node.domain.type !== 'L');
-  const pinned = modules.filter(node => pins[node.key] !== undefined);
-  const occupied = pinned.flatMap(node => diagramNodeBoxes(node, glycans));
-  const result = Object.fromEntries(pinned.map(node => [node.key, pins[node.key]!]));
-  for (const node of modules) {
-    if (pins[node.key] !== undefined) continue;
-    const original = node.y;
-    let y = original;
-    let boxes = diagramNodeBoxes(node, glycans);
-    for (;;) {
-      let next = y;
-      for (const box of boxes) for (const blocker of occupied) {
-        if (boxesOverlap(box, blocker, 5)) next = Math.max(next, y + blocker.y + blocker.height + 8 - box.y);
-      }
-      if (next === y) break;
-      y = next;
-      boxes = diagramNodeBoxes({ ...node, y }, glycans);
-    }
-    if (y !== original) result[node.key] = { x: 0, y: y - original };
-    occupied.push(...boxes);
-  }
-  return result;
 }
 
 export function pinLayout(layout: DiagramLayout, pins: Pins): DiagramLayout {

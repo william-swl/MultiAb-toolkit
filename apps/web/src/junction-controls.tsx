@@ -5,7 +5,7 @@ import type { AbmlMolecule, ChainSequence as Chain, ChainSequenceSegment as Segm
 import './chain-sequence-panel.css';
 
 type JunctionValue = NonNullable<Parameters<typeof import('@multiab/core').applyJunctionEdit>[3]>;
-const domainName = (s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : ` part ${s.domain.split}`}`;
+const domainName = (t: ReturnType<typeof useWorkbenchText>, s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : t('domainPart', { part: s.domain.split })}`;
 
 export function JunctionControls({ chain, constant, neighbor, linker, molecule, disabled, save, selectNeighbor }: {
   chain: Chain; constant: Segment; neighbor?: Segment | undefined; linker?: Segment | undefined; molecule: AbmlMolecule; disabled: boolean;
@@ -23,7 +23,7 @@ export function JunctionControls({ chain, constant, neighbor, linker, molecule, 
   const observation = linker?.changes.find(c => c.junction && c.origin === 'observed');
   const chainLabel = t('chainNumber', { number: chain.chainIndex + 1 });
   if (linker && observation) return <fieldset className="cs-junction"><legend>{t('variableConstantJunction')}</legend>
-    <p>{t('chain')}{" "}{chain.chainIndex + 1}: {neighbor ? domainName(neighbor) : t('variableDomain')} → {domainName(linker)} → {domainName(constant)}.</p>
+    <p>{chainLabel}: {neighbor ? domainName(t, neighbor) : t('variableDomain')} → {domainName(t, linker)} → {domainName(t, constant)}.</p>
     <p>{t('observedJunctionChange', { change: observation.from ? t('replacement', { from: observation.from, to: observation.to }) : t('insertion', { to: observation.to }) })}</p>
     {neighbor && <button className="link" type="button" onClick={selectNeighbor}>{t('selectOtherJunction')}</button>}
   </fieldset>;
@@ -31,7 +31,7 @@ export function JunctionControls({ chain, constant, neighbor, linker, molecule, 
   const baseline = boundary ? boundary.from + (constant.sequence ?? '').slice(boundary.to.length) : constant.sequence ?? '';
   const blocked = disabled || !allowed || !valid || unchanged || (kind === 'substitute' && baseline.startsWith(residue));
   return <fieldset className="cs-junction"><legend>{t('variableConstantJunction')}</legend>
-    <p>{t('chain')}{" "}{chain.chainIndex + 1} · {neighbor ? domainName(neighbor) : t('noPrecedingDomain')} → {domainName(constant)}{baseline ? ` · ${t('junctionInitial', { residue: baseline.slice(0, 2) })}` : ''}.</p>
+    <p>{chainLabel} · {neighbor ? domainName(t, neighbor) : t('noPrecedingDomain')} → {domainName(t, constant)}{baseline ? ` · ${t('junctionInitial', { residue: baseline.slice(0, 2) })}` : ''}.</p>
     {neighbor && <button className="link" type="button" onClick={selectNeighbor}>{t('selectOtherJunction')}</button>}
     {!allowed && <p className="cs-missing">{t('junctionEditBlocked')}</p>}
     <div className="cs-junction-fields"><label>{t('junctionOperation')}<select value={kind} disabled={disabled || !allowed}

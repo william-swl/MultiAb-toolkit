@@ -31,6 +31,7 @@ const IVONESCIMAB_VEGFA_LC = 'DIQMTQSPSSLSASVGDRVTITCSASQDISNYLNWYQQKPGKAPKVLIYF
 
 export const GLOFITAMAB = {
   name: 'Glofitamab',
+  antigens: [['CD20', 'CD3ε'], ['CD20'], ['CD20'], ['CD20'], ['CD3ε']],
   target: 'CD20 (MS4A1) and CD3ε (CD3E), with two binding sites for CD20 and one for CD3ε.',
   format: 'Asymmetric 2+1 IgG1. The long heavy chain carries an N-terminal CD20 Fab followed by a CD3ε Fab with exchanged VH/VL domains. The other heavy chain carries a CD20 Fab.',
   sequenceSummary: 'Five complete mature reference chains in GSRS order: tandem CD20/CD3ε heavy (674 aa), CD20 heavy (449 aa), two identical CD20 κ light chains (219 aa each), and crossed CD3ε VH–Cκ short chain (232 aa).',
@@ -51,6 +52,7 @@ export const GLOFITAMAB = {
 
 export const IVONESCIMAB = {
   name: 'Ivonescimab',
+  antigens: [['VEGF-A', 'PD-1', 'PD-1'], ['VEGF-A', 'PD-1', 'PD-1'], ['VEGF-A'], ['VEGF-A']],
   target: 'VEGF-A (VEGFA) and PD-1 (PDCD1), with two binding sites for each target.',
   format: 'Symmetric 2+2 IgG1κ with two VEGF-A Fabs. Each heavy chain is fused at its C terminus to a PD-1 scFv in VH–linker–Vκ order.',
   sequenceSummary: 'Four complete mature reference chains in GSRS order: two identical heavy-chain fusions (719 aa each) followed by two identical VEGF-A κ light chains (214 aa each). The reference includes the Fc segment’s Lys453 at the internal fusion junction.',

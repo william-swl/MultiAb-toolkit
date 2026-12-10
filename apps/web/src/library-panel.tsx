@@ -15,16 +15,15 @@ const groupLabels = {
   blocks: 'libraryBlocks',
 } as const satisfies Record<LibraryGroup, keyof typeof sequenceImportResources.en.translation>;
 
-function thumbnail({ id, abml, sequences, annotations, domainAnnotations, domainMetadata }: AbmlLibraryEntry, theme: 'light' | 'dark') {
-  const key = `${theme}:${id}`;
-  let url = thumbnails.get(key);
+function thumbnail({ id, abml, sequences, annotations, domainAnnotations, domainMetadata }: AbmlLibraryEntry) {
+  let url = thumbnails.get(id);
   if (!url) {
     const molecule = withDomainMetadata(withDomainSequences(parseAbml(abml).molecule, sequences), domainMetadata);
     const svg = renderAbmlSvg(molecule, {
-      theme, labels: false, comments: false, glycans: true, ...(annotations ? { annotations } : {}), domainAnnotations,
+      labels: false, comments: false, glycans: true, ...(annotations ? { annotations } : {}), domainAnnotations,
     });
     url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    thumbnails.set(key, url);
+    thumbnails.set(id, url);
   }
   return url;
 }
@@ -33,8 +32,8 @@ function searchText(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/[‐‑–—−]/g, '-').replace(/[′’]/g, "'");
 }
 
-export function LibraryPanel({ theme, active, language, onPick }: {
-  active: boolean; theme: 'light' | 'dark'; language: SequenceImportLanguage; onPick: (entry: AbmlLibraryEntry) => void;
+export function LibraryPanel({ active, language, onPick }: {
+  active: boolean; language: SequenceImportLanguage; onPick: (entry: AbmlLibraryEntry) => void;
 }) {
   const [query, setQuery] = useState('');
   const t = sequenceImportText(language);
@@ -64,7 +63,7 @@ export function LibraryPanel({ theme, active, language, onPick }: {
         const action = t(group === 'blocks' ? 'libraryAddAction' : 'libraryReplaceAction', { title });
         return <button type="button" key={entry.id} data-library-id={entry.id}
           className="library-card" aria-label={action} data-hint={action} onClick={() => onPick(entry)}>
-          {active && <img src={thumbnail(entry, theme)} alt="" loading="lazy"/>}
+          {active && <img src={thumbnail(entry)} alt="" loading="lazy"/>}
           {group === 'blocks' && <span className="library-add-mark" aria-hidden="true">+</span>}
           <span className="library-card-foot">
             <span className="library-card-name">{entry.title}</span>

@@ -191,14 +191,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await waitText(crossArm, '209–213 · chain end');
   assert.equal(await source(), original);
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
-  await click('Dark theme');
-  assert.equal(await evaluate(`document.querySelector('.editor-app').dataset.theme`), 'dark');
   await request('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
   await click('Fit diagram');
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
   assert.equal(await evaluate('document.documentElement.scrollWidth === window.innerWidth'), true);
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
-  await click('Light theme');
   await request('Page.reload', { ignoreCache: true });
   await until(() => evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length === 1`), 'browser storage restored');
   await click('Export project SVG');
@@ -226,5 +223,5 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdfText = pdf.toString('latin1');
   assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 3);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, SVG reopen, 375 px dark mode, batch thumbnail and three-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, SVG reopen, 375 px layout, batch thumbnail and three-page linked PDF.');
 });

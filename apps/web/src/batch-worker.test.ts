@@ -161,15 +161,18 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   expect(edited?.svg).toContain('&quot;moleculeName&quot;:&quot;Batch&quot;');
   expect(edited?.svg).toContain('&quot;sequences&quot;');
 
-  await send({ ...input, files: [...input.files], mode: 'append', autoPair: false });
-  expect(replies.find(reply => reply.kind === 'fastaRows')?.rows[0]).toMatchObject({ id: 'Batch (2)', index: 1, summary: { chainCount: 1 } });
+  await send({ ...input, files: [...input.files], mode: 'append', autoPair: false, language: 'zh' }, 'error');
+  expect(replies.at(-1)).toMatchObject({ message: expect.stringContaining('“Batch”重名') });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await send({ ...input, files: [new File(['>HC\nACDE'], 'Next.fa')], mode: 'append', autoPair: false });
+  expect(replies.find(reply => reply.kind === 'fastaRows')?.rows[0]).toMatchObject({ id: 'Next', index: 1, summary: { chainCount: 1 } });
 
   await send({ ...input, files: [new File(['Invalid'], 'broken.fa')] }, 'error');
   await send({ kind: 'export', format: 'csv' });
   const csv = replies.find(reply => reply.kind === 'exported')?.content;
   expect(csv).toContain('"Batch","pass","X(1)"');
   expect(csv).not.toContain('ASEQ(');
-  expect(csv).toContain('"Batch (2)"');
+  expect(csv).toContain('"Next"');
   expect(csv).not.toContain('"Renamed"');
 });
 

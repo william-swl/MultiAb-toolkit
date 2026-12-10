@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, svgMetadata, tidyProject, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, svgMetadata, tidyProject, travel } from './editor-state';
 import type { EditorSnapshot, History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
@@ -93,6 +93,8 @@ test('opens the annotated Library IgG1 at startup and preserves Library provenan
   expect(canSetFcSubclass(initial)).toBe(false);
   const cross = ABML_LIBRARY.find(({ id }) => id === 'igg1-kih-crossmab-2-1')!;
   const project = libraryProject(cross);
+  expect(project.moleculeName).toBe(cross.title);
+  expect(libraryProject(ABML_LIBRARY.find(entry => entry.group === 'blocks')!).moleculeName).toBeUndefined();
   const loaded = { text: cross.abml, validText: cross.abml, pins: {}, ...project };
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(loaded) });
   expect(loadHistory().present).toEqual(loaded);
@@ -305,28 +307,6 @@ test('recognizes unrelated manually entered antibodies despite their shared cons
     .toEqual({ source: 'sequences' });
 });
 
-test('relax repositions an unpinned neighbor without moving the pin', () => {
-  const layout = layoutAbml(parseAbml('VH-CH1').molecule);
-  const pins = { c0d0: { x: 0, y: 58 } };
-  const result = relaxPins(layout, pins);
-  expect(result.c0d0).toEqual(pins.c0d0);
-  expect(result.c0d1?.y).toBeGreaterThan(30);
-  expect(pinLayout(layout, result).nodes[1]?.y).toBeGreaterThan(pinLayout(layout, pins).nodes[1]?.y ?? Infinity);
-});
-
-test('resolves a pinned CH2 glycan overlap without moving the pinned domain', () => {
-  const layout = layoutAbml(parseAbml('CH2|CH3').molecule);
-  const [glycosylated, neighbor] = layout.nodes;
-  const offset = neighbor!.x - (glycosylated!.x + glycosylated!.width) - 8;
-  const pins = { c0d0: { x: offset, y: 0 } };
-  expect(checkDiagramGeometry(pinLayout(layout, pins))).toEqual(['overlap:glycan:c0d0:c1d0']);
-  expect(relaxPins(layout, pins, false)).toEqual(pins);
-  const adjusted = relaxPins(layout, pins);
-  expect(adjusted.c0d0).toEqual(pins.c0d0);
-  expect(adjusted.c1d0?.y).toBeGreaterThan(0);
-  expect(checkDiagramGeometry(pinLayout(layout, adjusted))).toEqual([]);
-});
-
 test('keeps a negatively pinned domain and its left-facing glycan inside layout bounds', () => {
   const layout = layoutAbml(parseAbml('CH2-CH3(1:2)|CH2-CH3(2:1)').molecule);
   const original = layout.nodes[0]!;
@@ -345,7 +325,6 @@ test('drops old linker pins when loading history and opening or saving a project
   expect(loadHistory().present.pins).toEqual(expected);
   const layout = layoutAbml(parseAbml(abml).molecule);
   expect(pinLayout(layout, pins)).toEqual(pinLayout(layout, expected));
-  expect(relaxPins(layout, pins)).toEqual(expected);
   const metadata = { format: 'MultiAb project', version: 2, abml, annotations: {}, pins };
   expect(readSvgMetadata(JSON.stringify(metadata))).toEqual({ abml, pins: expected });
   expect(JSON.parse(svgMetadata(abml, { pins }))).toEqual({ ...metadata, pins: expected });

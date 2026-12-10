@@ -138,16 +138,9 @@
   }
 </style>
 
-<div class="app proto-shell" id="app" data-theme="light">
+<div class="app proto-shell" id="app">
   <header class="proto-bar">
     <strong data-i18n="protoTitle">Library Redesign &amp; Non-IgG Notice Prototype</strong>
-    <label>
-      <span data-i18n="themeLabel">Theme</span>
-      <select id="themeSelect">
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
     <label>
       <span data-i18n="langLabel">Language</span>
       <select id="langSelect">
@@ -232,7 +225,7 @@
 const I18N = {
   en: {
     protoTitle: 'Library Redesign & Non-IgG Notice Prototype',
-    themeLabel: 'Theme',
+
     langLabel: 'Language',
     viewportLabel: 'Viewport',
     toggleEmpty: 'Simulate empty search',
@@ -266,7 +259,7 @@ const I18N = {
   },
   zh: {
     protoTitle: 'Library 重构与非 IgG 提醒原型',
-    themeLabel: '主题',
+
     langLabel: '语言',
     viewportLabel: '视口',
     toggleEmpty: '模拟空搜索结果',
@@ -421,10 +414,6 @@ function render() {
   document.getElementById('resetBannerBtn')?.addEventListener('click', () => { cleared = false; render(); });
 }
 
-document.getElementById('themeSelect').addEventListener('change', e => {
-  app.dataset.theme = e.target.value;
-  document.documentElement.dataset.theme = e.target.value;
-});
 document.getElementById('langSelect').addEventListener('change', e => { lang = e.target.value; render(); });
 document.getElementById('viewportSelect').addEventListener('change', e => { stage.dataset.viewport = e.target.value; });
 document.getElementById('toggleEmptyBtn').addEventListener('click', () => {

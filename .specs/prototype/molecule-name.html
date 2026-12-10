@@ -50,14 +50,11 @@
   .export-paper h3 { font-size: 15px; margin: 4px 0 6px; }
   [hidden] { display: none !important; }
 </style>
-<main class="app name-preview" data-theme="light">
+<main class="app name-preview">
   <div class="preview-frame">
     <div class="row wrap preview-controls">
       <label class="row hint"><span id="state-label"></span>
         <select id="state"><option value="empty"></option><option value="named"></option><option value="editing"></option><option value="long"></option></select>
-      </label>
-      <label class="row hint"><span id="theme-label"></span>
-        <select id="theme"><option value="light"></option><option value="dark"></option></select>
       </label>
     </div>
     <section class="preview-surface" aria-label="MultiAb">
@@ -98,13 +95,13 @@
   const copy = {
     en: {
       state: 'Preview state', empty: 'Unnamed', named: 'Named', editing: 'Editing', long: 'Long name',
-      theme: 'Theme', light: 'Light', dark: 'Dark', language: 'Language', name: 'Molecule name', placeholder: 'Optional name',
+      language: 'Language', name: 'Molecule name', placeholder: 'Optional name',
       fit: 'Fit', layout: 'Layout', labels: 'Labels', exports: 'Export preview', image: 'Copied image', pdf: 'Diagram PDF', sequence: 'Sequence PDF', format: 'Format',
       draft: 'Candidate 08', longName: 'Candidate 07 · Comparison panel / Repeat run with visible molecule name',
     },
     zh: {
       state: '预览状态', empty: '未命名', named: '已命名', editing: '输入中', long: '长名称',
-      theme: '主题', light: '浅色', dark: '深色', language: '语言', name: '分子名称', placeholder: '可选名称',
+      language: '语言', name: '分子名称', placeholder: '可选名称',
       fit: '适应画布', layout: '布局', labels: '标签', exports: '导出预览', image: '复制图片', pdf: '构型 PDF', sequence: '链序列 PDF', format: '构型',
       draft: '候选分子 08', longName: '候选分子 07 · 第二轮对照 / 用于复核跨文件显示和构型图片文字的长名称示例',
     },
@@ -128,7 +125,6 @@
     const text = copy[language.value];
     document.documentElement.lang = language.value;
     get('state-label').textContent = text.state;
-    get('theme-label').textContent = text.theme;
     get('name-label').textContent = text.name;
     get('export-label').textContent = text.exports;
     for (const id of ['fit', 'layout', 'labels', 'image', 'pdf', 'sequence', 'format']) {
@@ -136,9 +132,8 @@
     }
     field.placeholder = text.placeholder;
     language.setAttribute('aria-label', text.language);
-    for (const option of [...state.options, ...get('theme').options]) option.textContent = text[option.value];
+    for (const option of state.options) option.textContent = text[option.value];
   }
-  get('theme').addEventListener('change', event => { document.querySelector('main').dataset.theme = event.target.value; });
   language.addEventListener('change', renderLanguage);
   state.addEventListener('change', () => {
     const text = copy[language.value];

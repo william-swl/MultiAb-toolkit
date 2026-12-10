@@ -1,8 +1,8 @@
-import { assembleChains, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
+import { assembleChains, collectSpecificityAntigens, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
 import type { DiagramLayout } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { assess } from './editor-state';
-import { GALLERY } from './gallery';
+import { annotateGalleryAntigens, GALLERY } from './gallery';
 
 const formats = [
   ['Dupilumab', [451, 219, 451, 219]], ['Abdakibart', [447, 214, 447, 214]],
@@ -73,4 +73,31 @@ test('labels the curated Pumitamig IMGT substitutions and Faricimab KiH sequence
   expect(pdL1?.map(({ sequence }) => `${sequence[567]}${sequence[572]}`)).toEqual(['KQ', 'KQ']);
   const faricimab = GALLERY.find(({ name }) => name === 'Faricimab')!;
   expect(faricimab.modifications.join(' ')).toMatch(/Vλ.*Cκ.*T366W.*T366S\/L368A\/Y407V/);
+});
+
+// docs/feature-map.md#editor-的抗体-gallery-和序列导入
+test.each([
+  ['Dupilumab', 'VH.z|VL.z|VH.z|VL.z', { z: 'IL-4Rα' }],
+  ['Abdakibart', 'VH.k|VL.k|VH.k|VL.k', { k: 'IL-1β' }],
+  ['Bimekizumab', 'VH.a|VL.a|VH.a|VL.a', { a: 'IL-17A/F' }],
+  ['Sonelokimab', 'VHH.c-L-VH.b-L-VHH.a', { a: 'IL-17A/F', b: 'Albumin', c: 'IL-17F' }],
+  ['Faricimab', 'VH.b|VL.b|VH.a|VL.a', { a: 'Ang-2', b: 'VEGF-A' }],
+  ['Glofitamab', 'VH.z(1:2)-CH1-L-VL.a|VH.z|VL.z(2:1)|VL.z|VH.a', { a: 'CD3ε', z: 'CD20' }],
+  ['Ivonescimab', 'VH.b-CH3-L-VH.a-L-VL.a|VH.b-CH3-L-VH.a-L-VL.a|VL.b|VL.b', { a: 'PD-1', b: 'VEGF-A' }],
+  ['Pumitamig', 'VH.b-CH3-L-VH.a|VL.b|VH.b-CH3-L-VH.a|VL.b', { a: 'PD-L1', b: 'VEGF-A' }],
+] as const)('maps %s targets by chain and variable domain order', (name, abml, expected) => {
+  const entry = GALLERY.find(reference => reference.name === name)!;
+  const annotated = annotateGalleryAntigens(abml, entry);
+  expect(Object.fromEntries(collectSpecificityAntigens(assess(annotated).molecule).map(({ specificity, antigen }) => [specificity, antigen]))).toEqual(expected);
+  expect(annotated.replace(/\[ANTI:[^\]]*\]/g, '')).toBe(abml);
+  expect(annotateGalleryAntigens(annotated, entry)).toBe(annotated);
+});
+
+test('preserves CVL006 labels and skips ambiguous or incomplete recognition', () => {
+  const cvl = GALLERY.find(({ name }) => name === 'CVL006')!;
+  expect(annotateGalleryAntigens(cvl.topology!, cvl)).toBe(cvl.topology);
+  const sonelokimab = GALLERY.find(({ name }) => name === 'Sonelokimab')!;
+  expect(annotateGalleryAntigens('VHH.a-L-VHH.b', sonelokimab)).toBe('VHH.a-L-VHH.b');
+  const ambiguous = 'VHH.a(1)[NOTE:Retain]-L-VHH.a-L-VHH.c';
+  expect(annotateGalleryAntigens(ambiguous, sonelokimab)).toBe(ambiguous + '[ANTI:IL-17A/F]');
 });

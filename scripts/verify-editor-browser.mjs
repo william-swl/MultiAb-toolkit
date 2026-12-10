@@ -90,7 +90,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     });
   })()`);
   assert.equal(await outwardGlycans('.diagram'), true);
-  assert.equal(await evaluate("document.querySelectorAll('.canvas-toolbar .toggle').length"), 1);
+  assert.equal(await evaluate("document.querySelectorAll('.canvas-toolbar .sliding-segmented').length"), 1);
   assert.equal(await evaluate("document.querySelector('.topbar .export-group')"), null);
 
   await insert(source, 'VHH.a(1)');
@@ -143,10 +143,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const afterZoom = await graphPoint();
   assert.ok(Math.abs(beforeZoom.x - afterZoom.x) < 0.005 && Math.abs(beforeZoom.y - afterZoom.y) < 0.005);
   await button('Fit diagram');
-  await button('Dark theme');
-  await until(() => evaluate("document.querySelector('.app').dataset.theme === 'dark'"), 'dark theme');
-  await reloadAndWait("document.querySelector('.app')?.dataset.theme === 'dark'", 'persisted dark theme after reload');
-  await button('Light theme');
+  await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  assert.equal(await evaluate("document.querySelector('[data-theme]')"), null);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.app')).colorScheme"), 'light');
+  assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#fcfcfb"/);
+  await request('Emulation.setEmulatedMedia', { features: [] });
 
   await button('Modification');
   const mutationGroups = '[role=tabpanel]:not([hidden]) .fc-mutation-group';
@@ -160,11 +161,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }
   assert.equal(await evaluate("document.querySelector('.inspector [role=tab][aria-selected=true]').textContent"), 'Modification');
   assert.equal(await evaluate("document.querySelector('.source-panel .chain-list').children.length"), 4);
-  await button('Legend');
-  const legend = await evaluate("document.querySelector('.diagram-legend:not([hidden])').textContent");
+  await button('Help & Legend');
+  await until(() => evaluate("document.querySelector('.help-dialog')?.matches(':modal')"), 'modal help');
+  const legend = await evaluate("document.querySelector('.legend-card').textContent");
+  const residueLegendColors = await evaluate(`Object.fromEntries([...document.querySelectorAll('.legend-card .cs-color-help li')]
+    .map(item => [item.textContent.trim(), getComputedStyle(item.querySelector('i')).backgroundColor]))`);
   assert.match(legend, /Disulfide/);
   assert.match(legend, /CDR.*amber/i);
   assert.doesNotMatch(legend, /(?:Template|Proposed) disulfide|Stretched domain pairing|Conjugation site/);
+  await button('Close help');
   await button('Modification');
   const disulfideGroup = `${mutationGroups}[data-category=disulfide]`;
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Select a domain to edit its disulfide/);
@@ -188,9 +193,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => Math.abs((await inspectHead()) - headTop) <= 1, 'sticky inspector heading stays in place');
   await button('Clear selection');
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-  const layoutTrigger = '.layout-menu > summary';
-  const layoutOpen = () => evaluate("document.querySelector('.layout-menu').open");
-  const layoutOption = (name) => `[...document.querySelectorAll('.layout-options button')].find(item => item.textContent === ${JSON.stringify(name)})`;
+  const selection = () => evaluate("document.querySelector('.chain-list .domain-chip[aria-pressed=true]')?.textContent ?? null");
+  const layoutTrigger = selector('Reset layout');
   const layoutKey = async (key, windowsVirtualKeyCode) => {
     await request('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode, text: key === 'Enter' ? '\r' : '' });
     await request('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode });
@@ -209,53 +213,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const layoutHint = (hint) => until(() => evaluate(`document.querySelector('.button-hint:popover-open')?.textContent === ${JSON.stringify(hint)}`), hint);
   const focusLayoutTrigger = () => evaluate(`document.querySelector(${JSON.stringify(layoutTrigger)}).focus()`);
   const layoutTriggerFocused = () => evaluate(`document.activeElement.matches(${JSON.stringify(layoutTrigger)})`);
-  const selection = () => evaluate("document.querySelector('.chain-list .domain-chip[aria-pressed=true]')?.textContent ?? null");
 
-  await click(layoutTrigger);
-  for (const [name, unavailable] of [
-    ['Resolve overlaps', 'Keep pinned domains fixed and move overlapping unpinned domains down. Drag a domain first to fix its position.'],
-  ]) {
-    const option = layoutOption(name);
-    assert.equal(await evaluate(`(${option}).disabled`), true);
-    assert.equal(await evaluate(`(${option}).getAttribute('aria-description')`), unavailable);
-    await leavePointer();
-    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    await layoutHover(option);
-    await layoutHint(unavailable);
-    await layoutClick(option);
-    assert.equal(await layoutOpen(), true);
-  }
-  const zoomBeforeOutsideClick = await zoomLevel();
-  await layoutClick(`document.querySelector(${JSON.stringify(selector('Zoom out'))})`);
-  assert.equal(await layoutOpen(), false);
-  assert.ok((await zoomLevel()) < zoomBeforeOutsideClick);
-
-  await click('.chain-list .domain-chip');
-  const selectionBeforeEscape = await selection();
-  assert.ok(selectionBeforeEscape);
-  await click(layoutTrigger);
-  await focusLayoutTrigger();
-  await layoutKey('Tab', 9);
-  assert.equal(await evaluate("document.activeElement.textContent"), 'Reset layout');
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(layoutTrigger)}).textContent`), '');
+  await leavePointer();
+  await layoutHover(`document.querySelector(${JSON.stringify(layoutTrigger)})`);
   await layoutHint('Discard manual positions and fit the automatic layout');
-  await layoutKey('Escape', 27);
-  assert.equal(await layoutOpen(), false);
-  assert.equal(await layoutTriggerFocused(), true);
-  assert.equal(await selection(), selectionBeforeEscape);
-  await layoutKey('Escape', 27);
-  assert.equal(await selection(), null);
-
-  await click(layoutTrigger);
   await focusLayoutTrigger();
-  await layoutKey('Tab', 9);
+  const zoomBeforeReset = await zoomLevel();
+  await button('Zoom out');
+  assert.ok((await zoomLevel()) < zoomBeforeReset);
   await layoutKey('Enter', 13);
-  assert.equal(await layoutOpen(), false);
   assert.equal(await layoutTriggerFocused(), true);
-  assert.equal(await zoomLevel(), zoomBeforeOutsideClick);
-  await button('Zoom in');
-  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-  assert.ok((await zoomLevel()) > zoomBeforeOutsideClick);
-  await button('Fit diagram');
+  assert.equal(await zoomLevel(), zoomBeforeReset);
 
   const choose = (name, value) => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(selector(name))});
@@ -676,13 +645,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), 'VL(3)-CH1(2)');
   await key('Escape');
   assert.equal(await selectedChip(), null);
-  const helpLabel = 'Keyboard shortcuts';
+  const helpLabel = 'Help & Legend';
+  await evaluate(`document.querySelector(${JSON.stringify(selector(helpLabel))}).focus()`);
   await click(selector(helpLabel));
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), 'Close help');
-  const help = await evaluate("document.querySelector('[role=dialog][aria-label=\"Editor help\"]').textContent");
+  const help = await evaluate("document.querySelector('.help-dialog:modal').textContent");
   assert.ok(help.includes('Delete the selected domain'));
-  assert.ok(!help.includes('Residue colors'));
-  await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  assert.ok(help.includes('Residue colors'));
+  await layoutKey('Escape', 27);
+  await until(() => evaluate("!document.querySelector('.help-dialog')"), 'Escape closes Help');
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), helpLabel);
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
   await dock('VHH');
@@ -834,41 +805,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...anchor, button: 'left', clickCount: 1 });
   await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: anchor.x + 10, y: anchor.y + 6, buttons: 1 });
   await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x: anchor.x + 10, y: anchor.y + 6, button: 'left', clickCount: 1 });
-  const draggedPin = await until(async () => (await snapshot()).pins.c0d0, 'drag records a pin');
+  await until(async () => (await snapshot()).pins.c0d0, 'drag records a pin');
   await request('Input.dispatchMouseEvent', wheel);
-  const viewZoom = await until(async () => { const value = await zoomLevel(); return value > fitZoom && value; }, 'zoom after pinning');
+  await until(async () => { const value = await zoomLevel(); return value > fitZoom && value; }, 'zoom after pinning');
   const viewPan = await layoutPan();
   assert.notEqual(viewPan, fitPan);
-  await click(layoutTrigger);
-  const enabledLayoutHints = [
-    ['Resolve overlaps', 'Keep pinned domains fixed and move overlapping unpinned domains down'],
-    ['Reset layout', 'Discard manual positions and fit the automatic layout'],
-  ];
-  for (const [name, hint] of enabledLayoutHints) {
-    await layoutHover(layoutOption(name));
-    await layoutHint(hint);
-  }
-  await focusLayoutTrigger();
-  for (const [name, hint] of enabledLayoutHints) {
-    await layoutKey('Tab', 9);
-    assert.equal(await evaluate('document.activeElement.textContent'), name);
-    await layoutHint(hint);
-  }
-  await layoutClick(layoutOption('Resolve overlaps'));
-  assert.equal(await layoutOpen(), false);
-  const resolved = await snapshot();
-  assert.deepEqual(resolved.pins.c0d0, draggedPin);
-  assert.equal(await zoomLevel(), viewZoom);
-  assert.equal(await layoutPan(), viewPan);
-
-  await click(layoutTrigger);
-  await layoutClick(layoutOption('Reset layout'));
-  assert.equal(await layoutOpen(), false);
+  const pinned = await snapshot();
+  await layoutClick(`document.querySelector(${JSON.stringify(layoutTrigger)})`);
   assert.deepEqual((await snapshot()).pins, {});
-  await until(async () => (await zoomLevel()) === fitZoom && (await layoutPan()) === fitPan, 'Re-layout fits the automatic positions');
+  await until(async () => (await zoomLevel()) === fitZoom && (await layoutPan()) === fitPan, 'Reset fits the automatic positions');
   await button('Undo');
   const project = await snapshot();
-  assert.deepEqual(project, resolved);
+  assert.deepEqual(project, pinned);
   await button('Clear canvas');
   assert.equal(await text(), '');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
@@ -1044,8 +992,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await paste(beforeDock), true);
   assert.equal(await subclassLocked(), false);
 
-  await click(selector('Dark theme'));
-  assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#1a1a19"/);
   await click(selector('Export project SVG'));
   const svg = await until(() => readFile(junctionPath, 'utf8'), 'SVG download');
   await unlink(junctionPath);
@@ -1130,7 +1076,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await commitAntigen();
   await until(async () => (await text()).match(/\[ANTI:抗原A\]/g)?.length === 2, 'antigen applied to the entire specificity group');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-specificity-antigen]').length"), 0);
-  await button('Toggle specificity labels');
+  const toolbarWidths = () => evaluate(`[...document.querySelectorAll('.canvas-toolbar-right > *')]
+    .map(el => el.getBoundingClientRect().width)`);
+  const beforeLabels = await toolbarWidths();
+  await button('Antigen names');
+  assert.deepEqual(await toolbarWidths(), beforeLabels);
+  assert.equal(await evaluate(`(() => {
+    const options = [...document.querySelectorAll('.canvas-toolbar-right .sliding-segmented button')];
+    return options.length === 2 && options[0].offsetWidth === options[1].offsetWidth;
+  })()`), true);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.diagram [data-specificity-antigen]')].map(el => el.dataset.specificityAntigen)"),
     ['抗原A', '抗原A', 'VEGF', '抗原A/VEGF']);
   assert.match(await evaluate("document.querySelector('.diagram [data-node=c3d0]').textContent"), /\.c/);
@@ -1150,7 +1104,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await dropSvg(antigenSvg, 'antigens.svg');
   await until(async () => (await snapshot()).specificityDisplay === 'antigen', 'SVG restores antigen mode');
   assert.equal((await text()).match(/\[ANTI:抗原A\]/g)?.length, 2);
-  await button('Toggle specificity labels');
+  await button('.a / .b');
   await insert(source, initialStructure);
   const structure = await text();
   await insert(source, `${structure}\n`);
@@ -1279,8 +1233,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await paste(bondFixture), true);
   await button('Info');
   await until(() => evaluate("document.querySelector('.bond-precision')?.textContent.includes('Cysteine positions are unverified')"), 'domain-only bond evidence');
-  const bondTheme = await evaluate("document.querySelector('.application').dataset.theme");
-  assert.ok((await renderedBondLines()).join('').includes(bondTheme === 'dark' ? 'stroke="#f4b93e"' : 'stroke="#c68600"'));
+  assert.match((await renderedBondLines()).join(''), /stroke="#c68600"/);
   assert.doesNotMatch((await renderedBondLines()).join(''), /stroke-dasharray/);
   await button('Choose reference subclass');
   await until(() => evaluate("document.activeElement?.hasAttribute('data-reference-subclass')"), 'reference subclass focus');
@@ -1433,7 +1386,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.ok(red > green && green > blue && alpha > 0 && alpha < 255, `CDR background is translucent amber: ${channels}`);
     const legendSelector = '.chain-sequence-panel .cs-sequence-legend';
     assert.equal(await evaluate(`document.querySelector('${legendSelector} > summary').textContent`), 'Sequence evidence');
-    const legend = await evaluate("document.querySelector('.inspector .cs-color-help').textContent");
     assert.match(legend, /CDR \(amber\)/);
     assert.doesNotMatch(legend, /FR \(neutral\)/);
   };
@@ -1511,8 +1463,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertInline('K447del', 'CH3');
   const assertMutationColors = async (appliedCategories) => {
     const { legend, groups, names, appliedNames } = await evaluate(`(() => {
-      const legend = Object.fromEntries([...document.querySelectorAll('.inspector .cs-color-help li')]
-        .map(item => [item.textContent.trim(), getComputedStyle(item.querySelector('i')).backgroundColor]));
+      const legend = ${JSON.stringify(residueLegendColors)};
       const categoryGroups = [...document.querySelectorAll(${JSON.stringify(`${mutationGroups}[data-category]`)})];
       const groups = categoryGroups.map(group => {
         const summary = group.querySelector('summary');
@@ -1531,18 +1482,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     for (const [name, category] of Object.entries(appliedCategories)) assert.equal(appliedNames[name], legend[category], `applied ${name} color`);
     return legend;
   };
-  const themePalettes = [];
-  for (const theme of ['light', 'dark']) {
-    const themeToggle = theme === 'light' ? 'Light theme' : 'Dark theme';
-    if (await evaluate(`document.querySelector('.app').dataset.theme !== '${theme}'`)) await button(themeToggle);
-    await assertRegionStyles();
-    await button('VH1');
-    themePalettes.push(await assertMutationColors({ dsfv: 'FR' }));
-    await button('CH24');
-    await assertMutationColors({ YTE: 'FcRn', LALAPG: 'Effector function' });
-  }
-  assert.notDeepEqual(...themePalettes);
-  await button('Light theme');
+  await assertRegionStyles();
+  await button('VH1');
+  await assertMutationColors({ dsfv: 'FR' });
+  await button('CH24');
+  await assertMutationColors({ YTE: 'FcRn', LALAPG: 'Effector function' });
 
   const numberedState = await snapshot();
   await click(selector('Export project SVG'));
@@ -1572,7 +1516,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   await assertVariableNumbering(true);
   await assertDeletion();
-  console.log('Numbering polish passed. Controlled FR and Fc edits, dependencies, history, SVG reopen, manual staleness, and mutation and sequence presentation in both themes.');
+  console.log('Numbering polish passed. Controlled FR and Fc edits, dependencies, history, SVG reopen, manual staleness, and mutation and sequence presentation.');
   const synchronizedSource = 'VH(1)|VH(2)|VL(3)\nASEQ(1)=GAV;\nASEQ(2)=GAV;\nASEQ(3)=AS;';
   await button('Clear canvas');
   await insert(source, synchronizedSource, true);
@@ -1934,8 +1878,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const crossMabFixture = 'VH.a(1:6)-CL(2:8)-H-CH2-CH3>|VH.b(3:9)-CH1(4:10)-H-CH2-CH3@|VL.a(6:1)-L[LENGTH:15]-CH1(8:2)|VL.b(9:3)-CL(10:4)';
   const bispecific = original.replace('|VH.a(8:', '|VH.b(8:').replace('|VL.a(13:', '|VL.b(13:');
   const responsiveSizes = [[1366, 768], [1440, 900], [960, 800], [390, 844]];
-  for (const { width, height, theme } of ['light', 'dark'].flatMap(theme => responsiveSizes.map(([width, height]) => ({ width, height, theme })))) {
-    if (await evaluate("document.querySelector('.app').dataset.theme") !== theme) await button(theme === 'dark' ? 'Dark theme' : 'Light theme');
+  for (const [width, height] of responsiveSizes) {
     await request('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     assert.equal(await evaluate("Boolean(document.querySelector('.sidebar-resize .resize-handle').getClientRects().length)"), width > 980);
     if (width === 390) {
@@ -1944,7 +1887,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
         await until(() => evaluate(`(() => {
           const row = document.querySelector('.canvas-toolbar-right');
           if (document.documentElement.lang !== '${lang}') return false;
-          const field = row.querySelector('input'), toggle = row.querySelector('.specificity-toggle');
+          const field = row.querySelector('input'), toggle = row.querySelector('.sliding-segmented button[aria-pressed=true]');
           const bounds = row.getBoundingClientRect();
           const luminance = css => css.match(/\\d+/g).slice(0, 3).map(Number).reduce((sum, value, index) => {
             const channel = value / 255;
@@ -1966,7 +1909,23 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
             return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right;
           }) && contrast(getComputedStyle(toggle).color, toggleBackground) >= 4.5
             && contrast(getComputedStyle(field, '::placeholder').color, getComputedStyle(field).backgroundColor) >= 4.5;
-        })()`), `name row fits with AA contrast in ${lang} and ${theme}`);
+        })()`), `name row fits with AA contrast in ${lang}`);
+        await button(lang === 'zh' ? '帮助与图例' : 'Help & Legend');
+        await until(() => evaluate("Boolean(document.querySelector('.help-dialog:modal'))"), `Help opens in ${lang}`);
+        assert.ok(await evaluate(`(() => {
+          const modal = document.querySelector('.help-dialog:modal');
+          const rect = modal.getBoundingClientRect();
+          const centered = Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 2
+            && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) < 2;
+          const rows = [...modal.querySelectorAll('.shortcut-row')];
+          const column = rows[0].querySelector('dd').getBoundingClientRect().left;
+          return centered && rows.every(row => {
+            const description = row.querySelector('dd').getBoundingClientRect();
+            return Math.abs(description.left - column) < 1 && row.querySelector('kbd').getBoundingClientRect().right <= description.left;
+          });
+        })()`), `centered Help and shortcuts fit in ${lang}`);
+        await button(lang === 'zh' ? '关闭帮助' : 'Close help');
+        await until(() => evaluate("!document.querySelector('.help-dialog')"), `Help closes in ${lang}`);
       }
     }
     for (const [name, content] of [['Bispecific IgG', bispecific], ['CrossMab', crossMabFixture]]) {
@@ -2004,7 +1963,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       assert.equal(collapsed.sourceTitle && collapsed.inspectorTitle, width <= 680);
       await button('Show source panel');
       await button('Show inspector');
-      console.log(`Canvas ${name} ${width}×${height} (${theme}): ${Math.round(closed.viewport)}px, ${sequencesOnly.rows} visible domain rows with Sequences; Add domains closes Sequences.`);
+      console.log(`Canvas ${name} ${width}×${height}: ${Math.round(closed.viewport)}px, ${sequencesOnly.rows} visible domain rows with Sequences; Add domains closes Sequences.`);
     }
   }
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });

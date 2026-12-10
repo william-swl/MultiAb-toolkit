@@ -1,5 +1,4 @@
 .chain-sequence-panel, .cs-color-help { --cs-cdr-fill: 15%; }
-.app[data-theme='dark'] :is(.chain-sequence-panel, .cs-color-help) { --cs-cdr-fill: 20%; }
 .chain-sequence-panel {
   min-width: 0; padding: 12px 16px 16px;
   color: var(--ink); background: var(--surface); text-align: left;
@@ -129,5 +128,6 @@
 .cs-junction-fields select { max-width: 100%; }
 .cs-junction-fields input { width: 5.5ch; font-family: var(--mono); }
 
+.cs-copy-sequence { min-inline-size: 8em; }
 .cs-copy-status { margin: 0 0 8px; font-size: 12px; color: var(--accent); font-weight: 550; }
 .cs-unique-chain { padding-bottom: 10px; }

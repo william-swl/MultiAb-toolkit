@@ -1,3 +1,5 @@
+import { englishReviewText } from './engineering-review-text.js';
+import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { adjustAbmlLength, numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
@@ -435,11 +437,17 @@ export function fabCrossoverTopology(molecule: AbmlMolecule) {
   });
 }
 
-export function describeCrossMabBond({ arm, crossed, bondPositions, residueBond }: CrossMabDetails): string {
-  if (!bondPositions) return `Residue-level disulfide unknown · ${arm.source}`;
+export function describeCrossMabBond({ arm, crossed, bondPositions, residueBond }: CrossMabDetails, text: EngineeringReviewText = englishReviewText): string {
+  if (!bondPositions) return text('crossMabBondUnknown', 'Residue-level disulfide unknown · {{0}}', arm.source);
   const ch1Chain = crossed ? arm.shortName : arm.longName;
   const clChain = crossed ? arm.longName : arm.shortName;
-  const status = residueBond ? `${residueBond.evidence} bond` :
-    { annotated: 'annotated bond', removed: 'bond removed from this design', unknown: 'bond evidence unknown' }[arm.bond];
-  return `${ch1Chain} Cys${bondPositions.ch1} ↔ ${clChain} Cys${bondPositions.cl} · ${status} · ${residueBond?.source ?? arm.source}${arm.eu === undefined ? '' : ` (source notation: EU Cys${arm.eu})`}`;
+  const evidence = residueBond?.evidence ?? arm.bond;
+  const status = {
+    annotated: () => text('crossMabBondAnnotated', 'annotated bond'),
+    canonical: () => text('crossMabBondCanonical', 'canonical bond'),
+    predicted: () => text('crossMabBondPredicted', 'predicted bond'),
+    removed: () => text('crossMabBondRemoved', 'bond removed from this design'),
+    unknown: () => text('crossMabBondUnknownEvidence', 'bond evidence unknown'),
+  }[evidence]();
+  return `${ch1Chain} Cys${bondPositions.ch1} ↔ ${clChain} Cys${bondPositions.cl} · ${status} · ${residueBond?.source ?? arm.source}${arm.eu === undefined ? '' : text('crossMabBondSource', ' (source notation: EU Cys{{0}})', arm.eu)}`;
 }

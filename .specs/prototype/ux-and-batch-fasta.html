@@ -89,9 +89,6 @@
     transition: transform var(--proto-thumb-transition);
     pointer-events: none;
   }
-  .app[data-theme='dark'] .sliding-thumb {
-    background: linear-gradient(180deg, #222c3e, #1a2232); border-color: var(--line-strong);
-  }
   .sliding-segmented button {
     position: relative; z-index: 1; height: 26px; padding: 0 16px; border: 0;
     background: transparent; box-shadow: none; color: var(--muted); font-size: 12.5px; border-radius: 7px;
@@ -192,7 +189,7 @@
   [hidden] { display: none !important; }
 </style>
 <body>
-<div class="app proto-shell" id="app" data-theme="light">
+<div class="app proto-shell" id="app">
   <header class="proto-bar">
     <div class="proto-tabs" role="group" aria-label="Prototype sections">
       <button type="button" data-section="all" aria-pressed="true" id="tab-all"></button>
@@ -201,9 +198,6 @@
       <button type="button" data-section="s3" aria-pressed="false" id="tab-s3"></button>
       <button type="button" data-section="s4" aria-pressed="false" id="tab-s4"></button>
     </div>
-    <label class="row"><span id="lbl-theme"></span>
-      <select id="sel-theme"><option value="light" id="opt-light"></option><option value="dark" id="opt-dark"></option></select>
-    </label>
     <label class="row"><span id="lbl-lang"></span>
       <select id="sel-lang"><option value="en">English</option><option value="zh">简体中文</option></select>
     </label>
@@ -364,7 +358,7 @@
 const copy = {
   en: {
     all: 'All sections', s1: '1. Sequence Import', s2: '2. Smooth Switch', s3: '3. Toast & History', s4: '4. Batch FASTA',
-    theme: 'Theme', light: 'Light', dark: 'Dark', lang: 'Language',
+    lang: 'Language',
     s1Title: '1. Start from sequences — Drag & drop FASTA + smooth chain scroll',
     s1ToggleDrop: 'Toggle drag highlight', s1AddChain: '+ Add chain (smooth scroll)',
     s1DlgTitle: 'Start from sequences', s1DlgSub: 'Drop a FASTA file anywhere in this dialog to replace the chain list.',
@@ -393,7 +387,7 @@ const copy = {
   },
   zh: {
     all: '全部模块', s1: '1. 序列导入', s2: '2. 平滑切换', s3: '3. Toast 与历史', s4: '4. 批量 FASTA',
-    theme: '主题', light: '浅色', dark: '深色', lang: '语言',
+    lang: '语言',
     s1Title: '1. Start from sequences — 拖拽上传 FASTA 与新增链平滑滚动',
     s1ToggleDrop: '切换拖拽高亮态', s1AddChain: '+ 添加链（平滑滚动）',
     s1DlgTitle: '从序列开始', s1DlgSub: '将 FASTA 文件拖入弹窗任意位置即可直接替换当前链列表。',
@@ -494,7 +488,6 @@ function render() {
   document.documentElement.lang = lang;
   $('tab-all').textContent = t.all; $('tab-s1').textContent = t.s1; $('tab-s2').textContent = t.s2;
   $('tab-s3').textContent = t.s3; $('tab-s4').textContent = t.s4;
-  $('lbl-theme').textContent = t.theme; $('opt-light').textContent = t.light; $('opt-dark').textContent = t.dark;
   $('lbl-lang').textContent = t.lang;
   $('s1-title').textContent = t.s1Title; $('s1-toggle-drop').textContent = t.s1ToggleDrop; $('s1-add-chain').textContent = t.s1AddChain;
   $('s1-dlg-title').textContent = t.s1DlgTitle; $('s1-dlg-sub').textContent = t.s1DlgSub;
@@ -517,7 +510,6 @@ function render() {
   renderChains(); renderHistory(); renderBatch();
 }
 
-$('sel-theme').onchange = e => { $('app').dataset.theme = e.target.value; };
 $('sel-lang').onchange = e => { lang = e.target.value; render(); };
 document.querySelectorAll('[data-section]').forEach(btn => btn.onclick = () => {
   const sec = btn.dataset.section;

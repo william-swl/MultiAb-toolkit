@@ -2,13 +2,13 @@ import { galleryTextKeys, useWorkbenchText } from './sequence-import-language';
 import { useEffect, useRef, useState } from 'react';
 import { assess, sequenceProvenance } from './editor-state';
 import type { EditorProject } from './editor-state';
-import { GALLERY } from './gallery';
+import { annotateGalleryAntigens, GALLERY } from './gallery';
 import { annotateSequences } from './sequence-request';
 import type { SequenceMolecule } from './sequence-request';
 import { StructurePreview } from './structure-preview';
 
-export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick }: {
-  active: boolean; theme: 'light' | 'dark'; endpoint: string;
+export function GalleryPanel({ active, endpoint, onEndpointChange, onPick }: {
+  active: boolean; endpoint: string;
   onEndpointChange: (endpoint: string) => void;
   onPick: (abml: string, title: string, project: EditorProject) => void;
 }) {
@@ -31,8 +31,9 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
       if (!parsed.molecule.chains.length || parsed.diagnostics.some(({ severity }) => severity === 'error')) {
         throw new Error(t('galleryInvalidAbml'));
       }
-      cache.current.set(key, molecule);
-      setResult({ key, molecule });
+      const annotated = { ...molecule, abml: annotateGalleryAntigens(molecule.abml, entry) };
+      cache.current.set(key, annotated);
+      setResult({ key, molecule: annotated });
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
       const message = error instanceof TypeError ? t('galleryUnreachable')
@@ -52,12 +53,12 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
       <header className="gallery-detail-header">
         <h3>{entry.name}</h3>
         <button type="button" className="primary" data-hint={t('loadReferenceHint')} disabled={!preview} onClick={() => {
-          if (preview) onPick(preview, entry.name, { sequences: molecule?.sequences, annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations, domainMetadata: molecule?.domainMetadata ?? entry.domainMetadata,
+          if (preview) onPick(preview, entry.name, { moleculeName: entry.name, specificityDisplay: 'antigen', sequences: molecule?.sequences, annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations, domainMetadata: molecule?.domainMetadata ?? entry.domainMetadata,
             domainNumberingIssues: molecule?.domainNumberingIssues,
             provenance: sequenceProvenance('gallery', preview, molecule ?? {}) });
         }}>{t('openInEditor')}</button>
       </header>
-      {active && (preview ? <StructurePreview abml={preview} theme={theme} label={t('referenceFormat', { name: entry.name })}
+      {active && (preview ? <StructurePreview abml={preview} specificityDisplay="antigen" label={t('referenceFormat', { name: entry.name })}
         sequences={molecule?.sequences} annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations} domainMetadata={molecule?.domainMetadata ?? entry.domainMetadata}/>
         : current && 'error' in current ? <form className="gallery-service-error" onSubmit={event => {
           event.preventDefault();
@@ -72,7 +73,7 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
             <input name="endpoint" type="url" required defaultValue={endpoint}/>
           </label>
           <button type="submit">{t('retryAnnotation')}</button>
-        </form> : <p role="status">{t('annotatingReference')}</p>)}
+        </form> : <p className="structure-preview gallery-preview-loading" role="status">{t('annotatingReference')}</p>)}
       <dl>
         <div><dt>{t('target')}</dt><dd>{copy ? t(copy.target) : entry.target}</dd></div>
         <div><dt>{t('formatAndChains')}</dt><dd>{copy ? t(copy.format) : entry.format}</dd></div>

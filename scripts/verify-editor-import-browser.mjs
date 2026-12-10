@@ -40,6 +40,11 @@ function symmetric(heavyLength, lightLength, heavyHash, lightHash) {
 }
 
 const galleryEndpoint = loopbackEndpoint(process.env.MULTIAB_GALLERY_TEST_URL ?? 'http://127.0.0.1:8274/v1/annotate');
+const galleryAntigens = {
+  Dupilumab: ['IL-4Rα'], Abdakibart: ['IL-1β'], Bimekizumab: ['IL-17A/F'], Sonelokimab: ['IL-17F', 'Albumin', 'IL-17A/F'],
+  Faricimab: ['VEGF-A', 'Ang-2'], Glofitamab: ['CD20', 'CD3ε'], Ivonescimab: ['VEGF-A', 'PD-1'], Pumitamig: ['VEGF-A', 'PD-L1'],
+  CVL006: ['VEGF', 'PD-L1'],
+};
 const galleryBonds = {
   Dupilumab: [0, 0, 4], Abdakibart: [0, 0, 4], Bimekizumab: [0, 0, 4], Sonelokimab: [0, 0, 0],
   Faricimab: [0, 2, 3], Glofitamab: [0, 2, 4], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
@@ -183,7 +188,6 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Cancel');
     assert.equal(await source(), original);
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
-    await button('Dark theme');
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await button('Switch to Chinese');
     await startPreview({ ...fixtures[1], failOnce: false }, 'zh');
@@ -198,7 +202,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       getComputedStyle(document.querySelector('.sequence-dialog')).backgroundColor
     ]`);
     const [bright, dim] = shades.map(luminance).sort((left, right) => right - left);
-    assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, 'dark theme preview text meets AA contrast');
+    assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, 'preview text meets AA contrast');
     await button('取消');
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
     await button('从序列开始');
@@ -206,20 +210,21 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('取消');
     await button('切换至 English');
     await request('Emulation.clearDeviceMetricsOverride');
-    console.log('Symmetric Fc import verified for IgG, scFv-Fc and IgG-scFv, including retry, undo, heterodimer guidance and Chinese on a narrow dark layout.');
+    console.log('Symmetric Fc import verified for IgG, scFv-Fc and IgG-scFv, including retry, undo, heterodimer guidance and Chinese on a narrow layout.');
     return;
   }
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification', 'Legend']);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification']);
   await evaluate(`(() => {
     const fetch = window.fetch.bind(window);
     window.galleryCalls = [];
     window.galleryAvailable = false;
+    window.galleryReady = new Promise(resolve => { window.releaseGallery = resolve; });
     window.fetch = (url, options) => {
       if (String(url) !== 'http://localhost:8274/v1/annotate') return fetch(url, options);
       window.galleryCalls.push(JSON.parse(options.body));
       if (!window.galleryAvailable) return Promise.reject(new TypeError('Network error'));
-      return fetch(${quote(galleryEndpoint)}, options);
+      return window.galleryReady.then(() => fetch(${quote(galleryEndpoint)}, options));
     };
   })()`);
   await button('Library');
@@ -230,6 +235,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), original);
   await evaluate('window.galleryAvailable = true');
   await button('Retry annotation');
+  const loadingHeight = await until(() => evaluate("document.querySelector('.gallery-preview-loading')?.getBoundingClientRect().height"), 'Gallery loading frame');
+  assert.equal(loadingHeight, 156);
+  await evaluate('window.releaseGallery()');
   const svgBonds = `(svg) => ['[data-disulfide=annotated]', '[data-disulfide=predicted]', '[data-disulfide=canonical]']
     .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.querySelector('title').textContent)))`;
   const editorBonds = () => evaluate(`(${svgBonds})(document.querySelector('.diagram svg'))`);
@@ -242,6 +250,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       return image?.alt === ${quote(`${name} format`)} && image.naturalWidth > 0;
     })()`), `${name} preview`);
     assert.equal(await source(), original);
+    assert.equal(await evaluate("document.querySelector('.gallery-detail img').getBoundingClientRect().height"), loadingHeight);
     assert.ok(await evaluate(`document.querySelector('.gallery-detail a[href^="https:"]')?.href`));
     if (!reference) assert.match(await evaluate(`document.querySelector('.gallery-detail').textContent`), /Published topology only: 0 of 4/);
     await button('Open in Editor');
@@ -271,13 +280,17 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     }
     if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
     if (name === 'Ivonescimab') assert.equal((await source()).split('\n')[0].match(/VH/g)?.length, 4);
-    const annotated = await source();
+    const annotated = (await source()).replace(/\[ANTI:[^\]]*\]/g, '');
+    assert.equal(await evaluate("document.querySelector('.toolbar-name-input').value"), name);
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).specificityDisplay"), 'antigen');
+    assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('.diagram [data-specificity-antigen]')]
+      .map(node => node.dataset.specificityAntigen))].sort()`), galleryAntigens[name].slice().sort(), `${name} antigen names`);
     const callsBeforeExport = await evaluate('window.galleryCalls.length');
     const galleryRequest = reference && await evaluate('window.galleryCalls.at(-1)');
     await button('Sequences');
     if (reference) {
       await button('Download FASTA');
-      const path = join(directory, 'multiab-chains.fasta');
+      const path = join(directory, `${name}-chains.fasta`);
       const downloaded = await until(() => readFile(path, 'utf8').catch(error => {
         if (error.code !== 'ENOENT') throw error;
         return false;
@@ -428,7 +441,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
           'Chain-3 / Chain-4: Fab disulfide requires review; local cysteine evidence is incomplete.',
         ]);
       }
-      console.log(`${name}: identical Gallery and import AbML, ${bonds.flat().length} rendered disulfides and verified FASTA.`);
+      console.log(`${name}: matching Gallery and import topology, ${bonds.flat().length} rendered disulfides and verified FASTA.`);
       await button('Undo');
       assert.equal(await source(), original);
     }
@@ -527,13 +540,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await source(), original);
   await button('Cancel');
   await until(() => evaluate("!document.querySelector('dialog')"), 'cancelled dialog');
-  await button('Dark theme');
-  await until(() => evaluate("document.querySelector('.editor-app').dataset.theme === 'dark'"), 'dark Editor');
-  const darkGallery = await hoverGalleryPrimary();
   await button('Start from sequences');
   await upload('﻿>Chain 1\r\nAC\r\nDE\r\n>Chain 2\r\nFGHI\r\n');
   await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'FASTA records');
-  const darkImport = await annotateWithStationaryPointer();
+  await annotateWithStationaryPointer();
   const calls = await evaluate('window.annotationCalls');
   assert.deepEqual(calls, Array(6).fill({ format: 'fasta', text: fasta }));
   await button('Load into Editor');
@@ -542,8 +552,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Undo');
   assert.equal(await source(), original);
   await request('Emulation.clearDeviceMetricsOverride');
-  await button('Light theme');
-  console.log(`Primary button hover contrast (Annotate / Load with stationary pointer / Gallery): light ${lightImport.annotate} / ${lightImport.load} / ${lightGallery}, dark ${darkImport.annotate} / ${darkImport.load} / ${darkGallery}.`);
+  console.log(`Primary button hover contrast (Annotate / Load with stationary pointer / Gallery): ${lightImport.annotate} / ${lightImport.load} / ${lightGallery}.`);
 
   await button('Start from sequences');
   await button('Use Faricimab example');
@@ -575,8 +584,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     zh: ['部分域编号不可用。域记录损坏（ID 7）。', '部分域编号不可用。域记录冲突（ID 8）。', '部分域编号不可用。第 4 条记录损坏。'],
   };
   await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
-  for (const [theme, language] of [['light', 'en'], ['light', 'zh'], ['dark', 'zh']]) {
-    if (theme === 'dark') await button('深色主题');
+  for (const language of ['en', 'zh']) {
     if (await evaluate('document.documentElement.lang') !== language) await button('Switch to Chinese');
     await evaluate("window.annotationMode = 'partial'");
     await button(language === 'zh' ? '从序列开始' : 'Start from sequences');
@@ -594,8 +602,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     })()`);
     assert.equal(shades.fits, true);
     const [bright, dim] = [shades.color, shades.background].map(luminance).sort((left, right) => right - left);
-    assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, `${theme} numbering hints meet AA contrast`);
-    if (theme === 'light') {
+    assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, `${language} numbering hints meet AA contrast`);
+    if (language === 'en') {
       await button(language === 'zh' ? '取消' : 'Cancel');
       await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
     }
@@ -610,9 +618,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Undo');
   assert.equal(await source(), original);
   await request('Emulation.clearDeviceMetricsOverride');
-  await button('Light theme');
   await evaluate("window.annotationMode = 'single'");
-  console.log('Partial numbering preview passed in English and Chinese on narrow light and dark layouts.');
+  console.log('Partial numbering preview passed in English and Chinese on a narrow layout.');
 
   if (process.env.MULTIAB_SEQUENCE_TEST_URL) {
     const endpoint = loopbackEndpoint(process.env.MULTIAB_SEQUENCE_TEST_URL);

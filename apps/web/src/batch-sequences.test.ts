@@ -65,22 +65,28 @@ describe('Batch sequence tables', () => {
 
 // docs/feature-map.md#批量预览及导出
 describe('Batch FASTA inputs', () => {
-  it('uses one molecule per file, normalizes sequence records, and reserves names on append', async () => {
-    const files = [new File(['>H\na c de*\n>L\nFGHI\n'], 'Candidate.FASTA'), new File(['>A\nKL'], 'Candidate.fa')];
-    const existing = ['Candidate', 'Candidate (2)'];
-    const replacement = await readBatchFasta(files, existing, 'replace');
-    expect(replacement).toEqual([
+  it('uses one molecule per file, normalizes residues and ignores prior names in Replace mode', async () => {
+    const first = new File(['>H\na c de*\n>L\nFGHI\n'], 'Candidate.FASTA');
+    const next = new File(['>A\nKL'], 'Other.fa');
+    expect(await readBatchFasta([first, next], ['Candidate'], 'replace')).toEqual([
       { id: 'Candidate', chains: [{ name: 'H', sequence: 'ACDE' }, { name: 'L', sequence: 'FGHI' }] },
-      { id: 'Candidate (2)', chains: [{ name: 'A', sequence: 'KL' }] },
+      { id: 'Other', chains: [{ name: 'A', sequence: 'KL' }] },
     ]);
-    expect((await readBatchFasta(files, existing, 'append')).map(({ id }) => id)).toEqual(['Candidate (3)', 'Candidate (4)']);
     const long = '分'.repeat(79) + '🧪';
-    const [first, second] = await readBatchFasta([new File(['>A\nAC'], `${long}.fas`), new File(['>A\nAC'], `${long}.faa`)], [], 'replace');
-    expect(first?.id.isWellFormed()).toBe(true);
-    expect(second?.id).toMatch(/ \(2\)$/);
-    expect(second?.id.length).toBeLessThanOrEqual(80);
-    await expect(readBatchFasta([new File(['ACDE'], 'broken.fasta')], existing, 'append')).rejects.toThrow('broken.fasta: Start each FASTA');
-    await expect(readBatchFasta([new File(['ACDE'], 'broken.txt')], existing, 'append')).rejects.toThrow('Choose only');
+    const [result] = await readBatchFasta([new File(['>A\nAC'], `${long}.fas`)], [], 'replace');
+    expect(result?.id.isWellFormed()).toBe(true);
+    await expect(readBatchFasta([new File(['ACDE'], 'broken.fasta')], [], 'append')).rejects.toThrow('broken.fasta: Start each FASTA');
+    await expect(readBatchFasta([new File(['ACDE'], 'broken.txt')], [], 'append')).rejects.toThrow('Choose only');
+  });
+
+  it('rejects repeated normalized names within a selection and against saved rows on append', async () => {
+    const first = new File(['>H\nACDE'], 'Candidate.FASTA');
+    const sameName = new File(['>A\nKL'], ' candidate.fa');
+    await expect(readBatchFasta([first, sameName], [], 'replace')).rejects.toMatchObject({ moleculeName: 'candidate' });
+    await expect(readBatchFasta([first], ['CANDIDATE'], 'append')).rejects.toMatchObject({ moleculeName: 'Candidate' });
+    const composed = new File(['>A\nKL'], 'Café.fa');
+    await expect(readBatchFasta([composed], ['Café'], 'append')).rejects.toMatchObject({ moleculeName: 'Café' });
+    await expect(readBatchFasta([sameName], ['Candidate'], 'replace')).resolves.toHaveLength(1);
   });
 
   it('resubmits only a symmetric half-molecule and retains reannotation evidence', async () => {

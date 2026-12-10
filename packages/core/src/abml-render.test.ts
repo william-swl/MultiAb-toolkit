@@ -388,15 +388,14 @@ test('describes named junction and charge glyphs without attributing edits to ba
   expect(interactive).not.toMatch(/<title>|Knob symbol|Positive charge symbol/);
 });
 
-test('renders a stable compact light SVG and a distinct dark theme', () => {
+test('renders a stable compact SVG', () => {
   const { molecule } = parseAbml('VHH.a(5)[ANTI:Target A]');
   expect(renderAbmlSvg(molecule)).toMatchSnapshot();
-  expect(renderAbmlSvg(molecule, { theme: 'dark' })).toContain('fill="#1a1a19"');
 });
 
-test.each(['light', 'dark'] as const)('separates specificity, variable type and constants in %s diagrams', theme => {
+test('separates specificity, variable type and constants in diagrams', () => {
   const { molecule } = parseAbml('VH.a-VL.a-VH.b-VL.b-VH.c-VL.c-VHH.a-CH1-CL-CH2-CH3-CH4-CH5-CHS');
-  const svg = renderAbmlSvg(molecule, { theme });
+  const svg = renderAbmlSvg(molecule);
   const colors = Array.from(svg.matchAll(/data-glyph="(?:variable|constant)"[^>]*?fill="(#[\da-f]+)"/g), match => match[1]);
   expect(colors).toHaveLength(14);
   expect(new Set(colors.slice(0, 6)).size).toBe(6);

@@ -1,4 +1,4 @@
-import { useWorkbenchText } from './sequence-import-language';
+import { engineeringReviewText, evidenceText, useWorkbenchText } from './sequence-import-language';
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { assembleChains, describeCrossMabBond, fabCrossoverTopology, reviewAntibodyEngineering } from '@multiab/core';
@@ -12,7 +12,7 @@ function CrossMabExchange({ details, disabled, onExchange }: {
 }): ReactElement | null {
   const t = useWorkbenchText();
   if (!details.canExchange) return null;
-  return <button type="button" disabled={disabled} onClick={() => onExchange(details)}>
+  return <button className="crossmab-exchange" type="button" disabled={disabled} onClick={() => onExchange(details)}>
     {details.crossed ? t('restoreConventionalFab') : t('createCrossMab')}
   </button>;
 }
@@ -26,20 +26,21 @@ export function CrossMabArmList({ molecule, annotations, bindings, arms, disable
   onExchange: (details: CrossMabDetails) => void;
 }): ReactElement {
   const t = useWorkbenchText();
+  const kindText = (kind: string) => kind === 'Conventional Fab' ? t('conventionalFab') : evidenceText(t, kind);
   const topology = fabCrossoverTopology(molecule);
   const unannotated = topology.filter(({ ch1, kind }) => kind !== 'Conventional Fab' && !arms.some(({ arm }) => arm.ch1 === ch1.domain.id));
-  const warnings = reviewAntibodyEngineering(molecule, annotations, assembleChains(molecule, bindings))
+  const warnings = reviewAntibodyEngineering(molecule, annotations, assembleChains(molecule, bindings), engineeringReviewText(t))
     .filter(({ code }) => code.startsWith('CROSSMAB-'));
   if (!arms.length && !unannotated.length) return <p className="hint">{t('noRecognizedFabArms')}</p>;
   return <>
     {warnings.map(({ code, message }) => <p key={code} className="cs-warning" role="status">{message}</p>)}
     <ul className="fc-arm-list">{arms.map(details => <li key={`${details.arm.ch1}:${details.arm.cl}`}>
-      <span>{t('chains')}{" "}{details.ch1.chain + 1} and {details.cl.chain + 1} · {topology.find(({ ch1 }) => ch1.domain.id === details.arm.ch1)?.kind
-        ?? (details.crossed ? 'CrossMab CH1–CL' : t('conventionalFab'))}</span>
+      <span>{t('crossMabChains', { 0: details.ch1.chain + 1, 1: details.cl.chain + 1 })} · {kindText(
+        topology.find(({ ch1 }) => ch1.domain.id === details.arm.ch1)?.kind ?? (details.crossed ? 'CrossMab CH1–CL' : 'Conventional Fab'))}</span>
       {details.canExchange ? <CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
         : <small className="hint">{t('exchangeUnavailable')}</small>}
     </li>)}{unannotated.map(({ ch1, cl, kind }) => <li key={`${ch1.domain.id}:${cl.domain.id}`}>
-      <span>{t('chains')}{" "}{ch1.chain + 1} and {cl.chain + 1} · {kind === 'Conventional Fab' ? t('conventionalFab') : kind}</span>
+      <span>{t('crossMabChains', { 0: ch1.chain + 1, 1: cl.chain + 1 })} · {kindText(kind)}</span>
       <small className="hint">{t('noCuratedBoundary')}</small>
     </li>)}</ul>
   </>;
@@ -62,7 +63,7 @@ export function CrossMabPanel({ details, suggestedUpper, onExchange, onAnnotate,
       <div><dt>{t('upperHinge')}</dt><dd>{arm.upper === null ? t('transferUnknown') : arm.upper === '' ? t('noUpperHingeTransfer') : <>
         <code>{arm.upper}</code> · {t('residueRange', { start: ch1End! + 1, end: upperEnd! })}{upperAtChainEnd ? ' ' + t('chainEnd') : ''}
       </>}</dd></div>
-      <div><dt>{t('fabDisulfide')}</dt><dd>{describeCrossMabBond(details)}</dd></div>
+      <div><dt>{t('fabDisulfide')}</dt><dd>{describeCrossMabBond(details, engineeringReviewText(t))}</dd></div>
     </dl> : <p className="hint">{t('unknownFabEvidence')}</p>}
     {showExchange && details && <CrossMabExchange details={details} onExchange={onExchange}/>}
     <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open}>{arm ? t('editAnnotation') : t('recordBoundaryBond')}</button>

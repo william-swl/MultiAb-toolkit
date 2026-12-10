@@ -10,10 +10,9 @@
   .sequence-dialog footer { position: static; }
   .sequence-result ul[hidden] { display: none; }
 </style>
-<main class="app" data-theme="light">
+<main class="app">
   <div class="row wrap">
     <label>Language / 语言 <select id="language"><option value="en">English</option><option value="zh">简体中文</option></select></label>
-    <label>Theme / 主题 <select id="theme"><option value="light">Light / 浅色</option><option value="dark">Dark / 深色</option></select></label>
     <label>Preview / 预览 <select id="state">
       <option value="partial">Damaged domain / 域记录损坏</option>
       <option value="conflict">Conflicting ID / 域 ID 冲突</option>
@@ -63,7 +62,6 @@
     const state = get('state').value;
     const copy = messages[language];
     document.documentElement.lang = language;
-    document.querySelector('main').dataset.theme = get('theme').value;
     for (const key of ['title', 'heading', 'count', 'cancel', 'annotate', 'load']) get(key).textContent = copy[key];
     get('notes').hidden = state === 'valid';
     get('numbering').textContent = copy[state] ?? '';

@@ -12,8 +12,8 @@ import { StructurePreview } from './structure-preview';
 type DraftChain = SequenceChain & { key: number };
 const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
-export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndpointConfirmed, language }: LanguagePreference & {
-  theme: 'light' | 'dark'; initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
+export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointConfirmed, language }: LanguagePreference & {
+  initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
   onEndpointConfirmed: (endpoint: string) => void;
 }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -209,7 +209,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
               {t('assemble', { input: chains.length, output: 2 * chains.length })}
             </button>
           </>}
-          <StructurePreview abml={result.molecule.abml} sequences={result.molecule.sequences} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} domainMetadata={result.molecule.domainMetadata} theme={theme} label={t('inferredFormat')}/>
+          <StructurePreview abml={result.molecule.abml} sequences={result.molecule.sequences} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} domainMetadata={result.molecule.domainMetadata} label={t('inferredFormat')}/>
           {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
         </section>}
       </div>

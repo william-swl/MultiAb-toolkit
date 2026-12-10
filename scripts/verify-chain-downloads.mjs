@@ -311,8 +311,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(highlights, [['disulfide', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['kih', 'W']]);
   const mutatedHinge = await hover(`document.querySelector('.cs-residue-change[data-category="disulfide"]')`);
   assert.match(mutatedHinge, /IMGT H\d+EU 228.*Disulfide.*S228P.*S → P · engineered/);
-  const categories = await evaluate(`[...document.querySelectorAll('.inspector .cs-color-help li')].map(li => li.textContent)`);
+  await click('Help & Legend');
+  await wait("document.querySelector('.help-dialog')?.matches(':modal')");
+  const categories = await evaluate(`[...document.querySelectorAll('.help-dialog .cs-color-help li')].map(li => li.textContent)`);
   assert.deepEqual(categories, ['FR', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'Others']);
+  const browserSwatches = await evaluate(`[...document.querySelectorAll('.help-dialog .cs-color-help li')].map(li => ({
+    label: li.textContent, channels: getComputedStyle(li.querySelector('i')).backgroundColor.match(/\\d+/g).map(Number),
+  }))`);
+  await click('Close help');
+  await wait("!document.querySelector('.help-dialog')");
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories);
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
   const review = 'details:has(summary)';
@@ -341,9 +348,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
-  const browserSwatches = await evaluate(`[...document.querySelectorAll('.inspector .cs-color-help li')].map(li => ({
-    label: li.textContent, channels: getComputedStyle(li.querySelector('i')).backgroundColor.match(/\\d+/g).map(Number),
-  }))`);
   assert.equal(swatchFills.length, 7);
   assert.ok(matchesRgb(swatchFills[0], lightCdrChannels), 'CDR guide swatch matches the light warning token');
   browserSwatches.forEach(({ label, channels }, i) => {
@@ -403,7 +407,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Sequences');
   assert.equal(await evaluate(`${button('Unique')}.getAttribute('aria-pressed')`), 'true');
   await request('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
-  await click('Dark theme');
   assert.equal(await evaluate('document.documentElement.scrollWidth === window.innerWidth'), true);
   await click('All chains');
   await wait(`document.querySelectorAll('.cs-chain').length === 5`);
@@ -470,12 +473,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const firstHeavy = residue(heavy, 0);
   assert.equal(await evaluate(`${firstHeavy}.dataset.region`), 'CDR1');
   const regionBackground = site => evaluate(`getComputedStyle(${site}).backgroundColor`);
-  for (const theme of ['Light theme', 'Dark theme']) {
-    await click(theme);
-    assert.notEqual(await regionBackground(firstHeavy), 'rgba(0, 0, 0, 0)');
-    assert.equal(await regionBackground(heavySite), 'rgba(0, 0, 0, 0)');
-    assert.match(await hover(firstHeavy), /CDR1Kabat 44IMGT 38/);
-  }
+  assert.notEqual(await regionBackground(firstHeavy), 'rgba(0, 0, 0, 0)');
+  assert.equal(await regionBackground(heavySite), 'rgba(0, 0, 0, 0)');
+  assert.match(await hover(firstHeavy), /CDR1Kabat 44IMGT 38/);
   await click('Kabat');
   assert.equal(await evaluate(`${button('Kabat')}.getAttribute('aria-pressed')`), 'true');
   await wait(`${firstHeavy}?.dataset.region === 'FR2'`);

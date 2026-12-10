@@ -26,6 +26,7 @@ export const FARICIMAB_CHAINS = [
 
 export const FARICIMAB = {
   name: 'Faricimab',
+  antigens: [['VEGF-A'], ['VEGF-A'], ['Ang-2'], ['Ang-2']],
   target: 'VEGF-A and angiopoietin-2 (Ang-2), with one Fab for each target.',
   format: 'Asymmetric 1+1 IgG1 CrossMab. The VEGF-A Fab is conventional; the Ang-2 Fab has a CH1/CL crossover.',
   sequenceSummary: 'Four complete mature reference chains in VEGF-HC, VEGF-LC, ANG2-HC, ANG2-LC order (453, 214, 463, 213 aa). Both long chains retain the terminal lysine in this reference.',

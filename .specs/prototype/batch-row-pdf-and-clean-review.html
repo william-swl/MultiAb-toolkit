@@ -52,7 +52,6 @@
     display: grid; place-items: center; width: 100%; height: 68px; border-radius: 6px;
     background: #fcfcfb; border: 1px solid var(--line); padding: 4px;
   }
-  .app[data-theme='dark'] .thumb-clean { background: #eef2f7; }
   .thumb-clean svg { width: 100%; height: 100%; }
 
   .review-preview-box {
@@ -70,7 +69,7 @@
 </style>
 
 <body>
-<div class="app batch-app proto-shell" id="app" data-theme="light">
+<div class="app batch-app proto-shell" id="app">
   <header class="proto-bar">
     <strong data-i18n="title">MultiAb Prototype · Batch Per-Row PDF Download &amp; Clean Review</strong>
     <label>
@@ -78,13 +77,6 @@
       <select id="lang">
         <option value="en">English</option>
         <option value="zh">简体中文</option>
-      </select>
-    </label>
-    <label>
-      <span data-i18n="themeLabel">Theme</span>
-      <select id="theme">
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
       </select>
     </label>
     <button type="button" id="narrowToggle" aria-pressed="false" data-i18n="narrowBtn">Narrow (680px)</button>
@@ -137,7 +129,7 @@
 const copy = {
   en: {
     title: 'MultiAb Prototype · Batch Per-Row PDF Download & Clean Review',
-    langLabel: 'Language', themeLabel: 'Theme', narrowBtn: 'Narrow (680px)',
+    langLabel: 'Language', narrowBtn: 'Narrow (680px)',
     batchTitle: '1. Batch Results Table (Per-Row PDF Download + Clean Thumbnails)',
     status: n => `Rendered · ${n} molecules`,
     allPdfs: 'Download all PDFs (ZIP)',
@@ -146,7 +138,7 @@ const copy = {
     colRow: 'Row', colName: 'Molecule name', colStructure: 'Structure', colStatus: 'Status',
     pass: 'Passed', warning: 'Warning', error: 'Error',
     edit: 'Edit', rename: 'Rename', downloadPdf: 'PDF', paired: 'Auto-paired',
-    downloading: name => `Downloading ${name}-chains.pdf…`,
+    downloading: name => `Downloading ${name}.pdf…`,
     importTitle: '2. Sequence Import Preview (Meaningful Warnings Only)',
     importClean: 'Clean Faricimab (0 warnings)',
     importWarn: 'Molecule with real issues (2 warnings)',
@@ -159,7 +151,7 @@ const copy = {
   },
   zh: {
     title: 'MultiAb 原型 · 批量逐项下载 PDF 与精简提示',
-    langLabel: '语言', themeLabel: '主题', narrowBtn: '窄屏（680px）',
+    langLabel: '语言', narrowBtn: '窄屏（680px）',
     batchTitle: '1. 批量结果表（每行直接下载 PDF + 无 MOD/NOTE 缩略图）',
     status: n => `已渲染 · ${n} 个分子`,
     allPdfs: '下载全部 PDF（ZIP）',
@@ -168,7 +160,7 @@ const copy = {
     colRow: '行号', colName: '分子名称', colStructure: '构型', colStatus: '状态',
     pass: '通过', warning: '警告', error: '错误',
     edit: '编辑', rename: '重命名', downloadPdf: 'PDF', paired: '已自动配对',
-    downloading: name => `正在下载 ${name}-chains.pdf…`,
+    downloading: name => `正在下载 ${name}.pdf…`,
     importTitle: '2. 序列导入预览（仅保留有意义的提醒）',
     importClean: '正常 Faricimab（0 条提醒）',
     importWarn: '存在异常的分子（2 条提醒）',
@@ -265,10 +257,6 @@ function render() {
 }
 
 document.getElementById('lang').onchange = e => { lang = e.target.value; render(); };
-document.getElementById('theme').onchange = e => {
-  document.getElementById('app').dataset.theme = e.target.value;
-  document.documentElement.dataset.theme = e.target.value;
-};
 document.getElementById('narrowToggle').onclick = e => {
   const next = e.target.getAttribute('aria-pressed') !== 'true';
   e.target.setAttribute('aria-pressed', String(next));

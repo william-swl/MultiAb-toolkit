@@ -2,7 +2,7 @@ import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bin
 import type { AbmlMolecule, BatchInput, BatchMapping, BatchResult, BatchTable, ClassificationReviewGroup } from '@multiab/core';
 import { pinLayout, sequenceProvenance, splitAbmlSequences, svgMetadata } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
-import { annotateBatchFasta, annotateBatchSequences, readBatchFasta } from './batch-sequences';
+import { annotateBatchFasta, annotateBatchSequences, DuplicateFastaName, readBatchFasta } from './batch-sequences';
 import type { BatchFastaMolecule, BatchUploadMode } from './batch-sequences';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
@@ -193,7 +193,8 @@ async function handleRequest(data: BatchRequest): Promise<void> {
   } catch (error) {
     const sequenceRequest = data.kind === 'annotate' || data.kind === 'fasta';
     const t = sequenceImportText('language' in data ? data.language : 'en');
-    const message = sequenceRequest && error instanceof DOMException && error.name === 'TimeoutError'
+    const message = error instanceof DuplicateFastaName ? t('batchFastaDuplicate', { name: error.moleculeName })
+      : sequenceRequest && error instanceof DOMException && error.name === 'TimeoutError'
       ? t('timeout') : sequenceRequest && error instanceof TypeError ? t('unreachable')
         : error instanceof Error ? error.message : t('batchRunError');
     reply({ kind: 'error', message });

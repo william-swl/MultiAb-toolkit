@@ -19,12 +19,6 @@
     --primary-ink: white;
     min-height: 100dvh;
   }
-  .preview[data-theme='dark'] {
-    --segmented-active: var(--selected);
-    --disulfide-stroke: #edba53;
-    --primary-ink: #06131f;
-    --primary-hover: #7dd3fc;
-  }
   .preview-toolbar, .preview-titlebar, .card-head, .actions, .preview-toolbar label {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
   }
@@ -69,8 +63,7 @@
   .preview .segmented button, .preview .sliding-segmented button { font-weight: 650; }
   .preview .segmented button:active:not(:disabled), .preview .sliding-segmented button:active:not(:disabled) { transform: none; }
   .preview .segmented button:not([aria-pressed='true']):hover:not(:disabled) { background: transparent; color: var(--ink); border-color: transparent; }
-  .preview .segmented button[aria-pressed='true'],
-  .preview[data-theme='dark'] .segmented button[aria-pressed='true'] { background: var(--segmented-active); }
+  .preview .segmented button[aria-pressed='true'] { background: var(--segmented-active); }
   .preview .sliding-segmented { --switch-transition: var(--segmented-duration) var(--ease); width: max-content; max-width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .preview .sliding-thumb { background: var(--segmented-active); transform: translateX(calc(100% * var(--active-index, 0))); }
   .preview .sliding-segmented button { min-width: 0; font-size: 12px; }
@@ -102,7 +95,7 @@
   }
 </style>
 </head>
-<body class="app preview" data-theme="light">
+<body class="app preview">
 <div class="preview-toolbar">
   <strong data-l10n="prototype"></strong>
   <label><span data-l10n="scenario"></span><select id="scenario">
@@ -124,7 +117,6 @@
       <button type="button" data-value="batch" data-l10n="batch"></button>
     </div>
     <div class="actions">
-      <button type="button" id="theme" data-l10n="darkTheme"></button>
       <button type="button" id="language">中文</button>
     </div>
   </header>
@@ -263,7 +255,7 @@ const copy = {
   en: {
     prototype: 'MultiAb prototype', scenario: 'Scenario', project: 'Project with sequence evidence', topology: 'Text with domain-level bonds',
     unlinked: 'Text without declared bonds', invalidScenario: 'Invalid AbML draft', viewport: 'Preview width', wide: 'Full width', narrow: 'Narrow · 390 px',
-    workspace: 'Workspace', editor: 'Editor', batch: 'Batch', lightTheme: 'Light theme', darkTheme: 'Dark theme',
+    workspace: 'Workspace', editor: 'Editor', batch: 'Batch',
     valid: 'Valid AbML', invalid: 'Invalid AbML', tidy: 'Tidy', tidyLabel: 'Tidy domain numbers', mini: 'Mini',
     expand: 'Expand', collapse: 'Collapse', abmlSource: 'AbML source', miniSource: 'Mini AbML',
     sourceHint: 'Separate chains with |.', miniHint: 'Read-only view of domains, partners and domain-level bonds.',
@@ -284,7 +276,7 @@ const copy = {
   zh: {
     prototype: 'MultiAb 原型', scenario: '验收场景', project: '含序列证据的项目', topology: '声明了域级二硫键的文本',
     unlinked: '未声明二硫键的文本', invalidScenario: '存在语法错误的草稿', viewport: '预览宽度', wide: '全宽', narrow: '窄屏 · 390 px',
-    workspace: '工作区', editor: '编辑器', batch: '批量', lightTheme: '浅色主题', darkTheme: '深色主题',
+    workspace: '工作区', editor: '编辑器', batch: '批量',
     valid: 'AbML 有效', invalid: 'AbML 有错误', tidy: '整理', tidyLabel: '整理域编号', mini: '最简',
     expand: '展开', collapse: '折叠', abmlSource: 'AbML 源码', miniSource: '最简 AbML',
     sourceHint: '用 | 分隔各链。', miniHint: '只读视图，显示结构域、配对和域级二硫键。',
@@ -338,7 +330,6 @@ function render() {
     });
   });
   $('frame').dataset.size = $('viewport').value;
-  $('theme').textContent = t(document.body.dataset.theme === 'dark' ? 'lightTheme' : 'darkTheme');
   $('language').textContent = language === 'en' ? '中文' : 'English';
   $('editor').hidden = switches.workspace !== 'editor';
   $('batch').hidden = switches.workspace !== 'batch';
@@ -438,10 +429,6 @@ $('scenario').onchange = () => {
   render();
 };
 $('viewport').onchange = render;
-$('theme').onclick = () => {
-  document.body.dataset.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
-  render();
-};
 $('language').onclick = () => {
   language = language === 'en' ? 'zh' : 'en';
   try { localStorage.setItem('multiab.prototype.purity.language', language); } catch { /* local preview */ }

@@ -11,8 +11,7 @@ const PATHS = {
   collapse: 'm5 14 7-7 7 7',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
-  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
-  moon: 'M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z',
+  reset: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7',
   plus: 'M12 5v14M5 12h14',
   sequences: 'M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10',
   addDomain: 'M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M17 3v8m-4-4h8',
@@ -245,12 +244,13 @@ export function DomainChip({ domain, domainId, split, glyph, title, 'data-hint':
 export function Panel({ title, actions, children, className = '', help }: {
   title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; help?: string;
 }) {
+  const t = useWorkbenchText();
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   return <section className={`panel-section ${className}`}>
     <header className="panel-section-head"><h3>{title}</h3>{(actions || help) && <div className="row">
       {actions}
-      {help && <IconButton icon="info" label={`About ${title}`} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}/>}
+      {help && <IconButton icon="info" label={typeof title === 'string' ? t('panelAbout', { title }) : t('info')} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}/>}
     </div>}</header>
     {help && <p className="help-note" id={id} hidden={!expanded}>{help}</p>}
     {children}
@@ -429,9 +429,7 @@ export type WorkspaceMode = 'editor' | 'batch';
 
 interface TopBarProps {
   mode: WorkspaceMode;
-  theme: 'light' | 'dark';
   language: SequenceImportLanguage;
-  onToggleTheme: () => void;
   onLanguageChange: (language: SequenceImportLanguage) => void;
   onMode: (mode: WorkspaceMode) => void;
   actionsRef: Ref<HTMLDivElement>;
@@ -455,7 +453,7 @@ export function SegmentedControl<Value extends string>({ label, value, options, 
   </Group>;
 }
 
-export function TopBar({ mode, theme, language, onToggleTheme, onLanguageChange, onMode, actionsRef }: TopBarProps) {
+export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef }: TopBarProps) {
   const header = useRef<HTMLElement>(null);
   const t = sequenceImportText(language);
   return <header className="topbar" ref={header}>
@@ -478,7 +476,6 @@ export function TopBar({ mode, theme, language, onToggleTheme, onLanguageChange,
     <div className="topbar-actions">
       <div className="workspace-actions" ref={actionsRef}/>
       <IconButton icon="language" label={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}/>
-      <IconButton icon={theme === 'light' ? 'moon' : 'sun'} label={t(theme === 'light' ? 'darkTheme' : 'lightTheme')} onClick={onToggleTheme}/>
     </div>
   </header>;
 }

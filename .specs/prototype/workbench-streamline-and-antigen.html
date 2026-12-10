@@ -30,7 +30,6 @@
     display: flex; justify-content: center; align-items: flex-start;
     background: #cbd5e1;
   }
-  .proto-stage[data-theme='dark'] { background: #06090f; }
   .proto-frame {
     width: 100%; max-width: 1360px; height: 740px;
     border-radius: 12px; overflow: hidden;
@@ -160,12 +159,6 @@
       <option value="mobile">Mobile (412px)</option>
     </select>
   </label>
-  <label>Theme
-    <select id="ctl-theme">
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select>
-  </label>
   <label>Language
     <select id="ctl-lang">
       <option value="en">English</option>
@@ -174,9 +167,9 @@
   </label>
 </div>
 
-<div class="proto-stage" id="stage" data-theme="light">
+<div class="proto-stage" id="stage">
   <div class="proto-frame" id="frame" data-width="desktop">
-    <div class="app application" id="app" data-theme="light">
+    <div class="app application" id="app">
       <!-- TOPBAR: No AbML 1.3 badge, No Export group; Language icon + Theme icon at far right -->
       <header class="topbar">
         <div class="brand">
@@ -207,9 +200,6 @@
           <!-- Single compact icon button for EN/ZH toggle -->
           <button type="button" class="icon-button lang-icon-btn" id="btn-lang" aria-label="Switch language">
             <svg class="icon" width="16" height="16" viewBox="0 0 24 24"><path d="M4 6h9M8.5 4v2m-3 0c.6 3.5 2.7 6.4 6 8.2M11 6c-.8 3.2-3 6-6.5 8.2M14 19l3.5-9L21 19m-5.9-2.6h4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <button type="button" class="icon-button" id="btn-theme" aria-label="Toggle theme">
-            <svg class="icon" width="16" height="16" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
       </header>
@@ -620,21 +610,11 @@ function setView(view) {
 
 $('ctl-view').addEventListener('change', e => setView(e.target.value));
 $('ctl-width').addEventListener('change', e => { $('frame').dataset.width = e.target.value; });
-$('ctl-theme').addEventListener('change', e => {
-  $('app').dataset.theme = e.target.value;
-  $('stage').dataset.theme = e.target.value;
-});
 $('ctl-lang').addEventListener('change', e => { lang = e.target.value; render(); });
 $('btn-lang').addEventListener('click', () => {
   lang = lang === 'en' ? 'zh' : 'en';
   $('ctl-lang').value = lang;
   render();
-});
-$('btn-theme').addEventListener('click', () => {
-  const next = $('app').dataset.theme === 'light' ? 'dark' : 'light';
-  $('app').dataset.theme = next;
-  $('stage').dataset.theme = next;
-  $('ctl-theme').value = next;
 });
 $('btn-antigen-toggle').addEventListener('click', () => { showAntigen = !showAntigen; syncDiagram(); });
 $('inp-anti-a').addEventListener('input', e => { $('inp-sel-anti').value = e.target.value; syncDiagram(); });
