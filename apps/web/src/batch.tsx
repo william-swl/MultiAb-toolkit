@@ -455,7 +455,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
                       </div>}
                     </th>
                     <td className="batch-thumb">{row.svg ? <button type="button" disabled={!canEditRows} aria-label={t('batchOpenStructure', { number: row.index + 1, name: row.id })}
-                      title={t('batchOpenStructureHint')} onClick={() => openRow(row)}><img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`}/></button>
+                      data-hint={t('batchOpenStructureHint')} onClick={() => openRow(row)}><img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`}/></button>
                       : <span className="hint">{t('batchNoDiagram')}</span>}</td>
                     <td className={`batch-${row.status}`}>
                       <div className="status-cell-stack">

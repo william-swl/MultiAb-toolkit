@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, renumberAbml, serializePortableAbml, serializeStructureAbml, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializePortableAbml, serializeStructureAbml, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -87,22 +87,6 @@ export function appendLibraryProject(current: EditorSnapshot, entry: AbmlLibrary
   return { snapshot, firstAdded, wasEmpty: false };
 }
 
-export function tidyProject(snapshot: EditorSnapshot): EditorSnapshot {
-  const { molecule, idMap } = renumberAbml(assess(snapshot.text, snapshot.sequences, snapshot.domainMetadata).molecule);
-  const remap = (id: number) => idMap.get(id) ?? id;
-  const annotations = snapshot.annotations && {
-    ...snapshot.annotations,
-    arms: snapshot.annotations.arms.map(arm => ({ ...arm, ch1: remap(arm.ch1), cl: remap(arm.cl), hinge: remap(arm.hinge) })),
-    disulfides: snapshot.annotations.disulfides?.map(bond => ({
-      ...bond, left: { ...bond.left, domainId: remap(bond.left.domainId) }, right: { ...bond.right, domainId: remap(bond.right.domainId) },
-    })) ?? [],
-  };
-  const text = serializeStructureAbml(molecule);
-  const sequences = extractDomainSequences(molecule);
-  const domainAnnotations = snapshot.domainAnnotations && remapDomainAnnotations(snapshot.domainAnnotations, idMap);
-  return { ...snapshot, text, validText: text, sequences, annotations, domainAnnotations, domainMetadata: extractDomainMetadata(molecule) };
-}
-
 export function retainSourceMetadata(molecule: AbmlMolecule, previous: AbmlMolecule, metadata?: DomainMetadataMap): AbmlMolecule {
   const hydrated = withDomainMetadata(molecule, metadata, previous);
   if (!metadata) return hydrated;
@@ -151,19 +135,22 @@ export function keepsImportedSequence(previous: AbmlMolecule, next: AbmlMolecule
   return overlap > 0 && overlap * 2 >= Math.max(before.all.size, after.all.size);
 }
 
+function parseProvenance(value: unknown): EditorProvenance | undefined {
+  if (!value || typeof value !== 'object' || !('source' in value)) return undefined;
+  const source = EDITOR_SOURCES.find(candidate => candidate === value.source);
+  const backend = 'backendAnnotation' in value ? value.backendAnnotation : undefined;
+  const backendAnnotation = BACKEND_ANNOTATIONS.find(candidate => candidate === backend);
+  if (source && (backend === undefined || backendAnnotation)) {
+    return { source, ...(backendAnnotation ? { backendAnnotation } : {}) };
+  }
+}
+
 function readProvenance(value: unknown, annotations?: StructureAnnotations, domains?: readonly DomainAnnotation[]): EditorProvenance | undefined {
   const hasEvidence = Boolean(annotations?.arms.length || annotations?.disulfides?.length
     || domains?.some(record => record.eu || record.variable_numbering?.length));
-  if (value && typeof value === 'object' && 'source' in value) {
-    const source = EDITOR_SOURCES.find(candidate => candidate === value.source);
-    const backend = 'backendAnnotation' in value ? value.backendAnnotation : undefined;
-    const backendAnnotation = BACKEND_ANNOTATIONS.find(candidate => candidate === backend);
-    if (source && (backend === undefined || backendAnnotation)) {
-      return { source, ...(backendAnnotation && (backendAnnotation !== 'whole-chain' || hasEvidence) ? { backendAnnotation } : {}) };
-    }
-  }
-  if (hasEvidence) return { source: 'unknown', backendAnnotation: 'legacy' };
-  return undefined;
+  const provenance = parseProvenance(value);
+  if (provenance?.backendAnnotation === 'whole-chain' && !hasEvidence) return { source: provenance.source };
+  return provenance ?? (hasEvidence ? { source: 'unknown', backendAnnotation: 'legacy' } : undefined);
 }
 export interface EditorSnapshot extends EditorProject { readonly text: string; readonly validText: string; readonly pins: Pins; readonly actionLabel?: HistoryAction }
 export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
@@ -232,56 +219,69 @@ function readPins(value: unknown, model: AbmlMolecule): Pins {
   return pins;
 }
 
-export function svgMetadata(text: string, { sequences: rawSequences, annotations, domainAnnotations, domainMetadata, provenance, pins, moleculeName: rawName, specificityDisplay }: EditorProject = {}): string {
-  const split = splitAbmlSequences(text, rawSequences);
-  const sequences = split.sequences?.length ? split.sequences : undefined;
-  const structure = annotations?.arms.length || annotations?.disulfides?.length ? annotations : undefined;
-  const domains = domainAnnotations?.length ? domainAnnotations : undefined;
-  const positions = pins && Object.keys(pins).length ? readPins(pins, assess(split.abml, sequences).molecule) : {};
-  const moleculeName = normalizeMoleculeName(rawName);
-  return sequences || structure || domains || domainMetadata || provenance || Object.keys(positions).length || moleculeName || specificityDisplay
-    ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: split.abml,
-      ...(sequences ? { sequences } : {}),
-      annotations: { structure, domains }, domainMetadata, provenance,
-      ...(moleculeName ? { moleculeName } : {}),
-      ...(specificityDisplay ? { specificityDisplay } : {}),
-      ...(Object.keys(positions).length ? { pins: positions } : {}) }) : split.abml;
+const SESSION_FORMAT = 'MultiAb session';
+export const SESSION_VERSION = 1;
+export const MAX_SESSION_BYTES = 32_000_000;
+
+export class EditorSessionError extends Error {
+  constructor(readonly kind: 'format' | 'version' | 'field', readonly detail?: string | number) {
+    super(kind === 'version' ? `Unsupported session version ${detail}`
+      : kind === 'field' ? `Invalid session field: ${detail}` : 'Unreadable MultiAb session');
+  }
 }
 
-export function readSvgMetadata(metadata: string): { abml: string } & EditorProject {
-  if (!metadata.trimStart().startsWith('{')) return splitAbmlSequences(metadata);
-  const data: unknown = JSON.parse(metadata);
-  if (!data || typeof data !== 'object' || !('format' in data) || data.format !== 'MultiAb project' || !('version' in data)
-    || (data.version !== 1 && data.version !== 2) || !('abml' in data) || typeof data.abml !== 'string'
-    || !('annotations' in data) || !data.annotations || typeof data.annotations !== 'object' || Array.isArray(data.annotations)) {
-    throw new Error('This SVG uses an unreadable MultiAb project format.');
+export function serializeEditorSession(
+  { text, validText, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, pins, specificityDisplay, provenance }: EditorSnapshot,
+): string {
+  return JSON.stringify({
+    format: SESSION_FORMAT, version: SESSION_VERSION, abml: validText,
+    draft: text === validText ? undefined : text,
+    sequences, annotations, domainAnnotations, domainMetadata, moleculeName, pins: readPins(pins, assess(validText).molecule), specificityDisplay, provenance,
+  }, null, 2);
+}
+
+export function readEditorSession(content: string): EditorSnapshot {
+  let input: unknown;
+  try { input = JSON.parse(content); } catch { throw new EditorSessionError('format'); }
+  if (!input || typeof input !== 'object' || !('format' in input) || input.format !== SESSION_FORMAT) {
+    throw new EditorSessionError('format');
   }
-  const { abml: rawAbml, annotations: payload } = data;
-  const rawSequences = 'sequences' in data ? data.sequences : undefined;
-  const parsedSequences = readDomainSequences(rawSequences);
-  if (rawSequences !== undefined && !parsedSequences) throw new Error('This SVG has invalid domain sequences.');
-  const { abml, sequences } = splitAbmlSequences(rawAbml, parsedSequences);
-  const rawMetadata = data.version === 2 && 'domainMetadata' in data ? data.domainMetadata : undefined;
-  const metadataMap = readDomainMetadata(rawMetadata);
-  if (rawMetadata !== undefined && !metadataMap) throw new Error('This SVG has invalid domain metadata.');
-  const domainMetadata = extractDomainMetadata(assess(abml, sequences, metadataMap).molecule);
-  const structure = data.version === 1 ? payload : 'structure' in payload ? payload.structure : undefined;
-  const domains = data.version === 2 && 'domains' in payload ? payload.domains : undefined;
-  const annotations = readStructureAnnotations(structure);
-  if (structure !== undefined && !annotations) throw new Error('This SVG has invalid structure annotations.');
-  const numbering = inspectDomainAnnotations(domains);
-  if (domains !== undefined && !numbering) throw new Error('This SVG has invalid domain annotations.');
+  const data = input as Record<string, unknown>;
+  if (typeof data.version !== 'number') throw new EditorSessionError('field', 'version');
+  if (data.version !== SESSION_VERSION) throw new EditorSessionError('version', data.version);
+  const { abml: rawAbml, draft } = data;
+  if (typeof rawAbml !== 'string') throw new EditorSessionError('field', 'abml');
+  if (draft !== undefined && typeof draft !== 'string') throw new EditorSessionError('field', 'draft');
+  const supplied = readDomainSequences(data.sequences);
+  if (data.sequences !== undefined && (!Array.isArray(data.sequences) || !supplied)) throw new EditorSessionError('field', 'sequences');
+  const domainMetadata = readDomainMetadata(data.domainMetadata);
+  if (data.domainMetadata !== undefined && !domainMetadata) throw new EditorSessionError('field', 'domainMetadata');
+  const { abml, sequences } = splitAbmlSequences(rawAbml, supplied);
+  if (supplied && abml !== rawAbml && sequences !== supplied) throw new EditorSessionError('field', 'sequences');
+  const parsed = assess(abml, sequences, domainMetadata);
+  if (!parsed.molecule.chains.length || parsed.diagnostics.some(({ severity }) => severity === 'error')) throw new EditorSessionError('field', 'abml');
+  if (draft !== undefined && !assess(draft, sequences, domainMetadata).diagnostics.some(({ severity }) => severity === 'error')) {
+    throw new EditorSessionError('field', 'draft');
+  }
+  const annotations = readStructureAnnotations(data.annotations);
+  if (data.annotations !== undefined && !annotations) throw new EditorSessionError('field', 'annotations');
+  const numbering = inspectDomainAnnotations(data.domainAnnotations);
+  if (data.domainAnnotations !== undefined && !numbering) throw new EditorSessionError('field', 'domainAnnotations');
   const domainAnnotations = numbering?.records;
-  const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
-  const pins = 'pins' in data ? readPins(data.pins, assess(abml, sequences).molecule) : {};
-  const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
-  const specificityDisplay = data.version === 2 ? readSpecificityDisplay(data) : undefined;
-  return { abml, ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}), ...(Object.keys(pins).length ? { pins } : {}),
+  const provenance = parseProvenance(data.provenance);
+  if (data.provenance !== undefined && !provenance) throw new EditorSessionError('field', 'provenance');
+  const pins = readPins(data.pins, parsed.molecule);
+  if (data.pins !== undefined && (!data.pins || typeof data.pins !== 'object' || Array.isArray(data.pins)
+    || Object.keys(data.pins).length !== Object.keys(pins).length)) throw new EditorSessionError('field', 'pins');
+  const moleculeName = normalizeMoleculeName(data.moleculeName);
+  if (data.moleculeName !== undefined && typeof data.moleculeName !== 'string') throw new EditorSessionError('field', 'moleculeName');
+  const specificityDisplay = readSpecificityDisplay(data);
+  if (data.specificityDisplay !== undefined && !specificityDisplay) throw new EditorSessionError('field', 'specificityDisplay');
+  return { text: draft ?? abml, validText: abml, pins,
+    ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    ...(moleculeName ? { moleculeName } : {}),
-    ...(specificityDisplay ? { specificityDisplay } : {}),
-    ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
-    ...(provenance ? { provenance } : {}) };
+    ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}),
+    ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}), ...(provenance ? { provenance } : {}) };
 }
 
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {

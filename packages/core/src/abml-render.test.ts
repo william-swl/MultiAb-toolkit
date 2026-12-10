@@ -412,9 +412,9 @@ test('renders an Fc dimer scaffold and bounds long annotations', () => {
   expect(layout.labels[0]?.lines.length).toBeGreaterThan(6);
 });
 
-test('escapes user title, comments and metadata as text', () => {
+test('escapes user title and comments as text', () => {
   const input = 'VHH[NOTE:<script>alert(1)</script>]';
-  const svg = renderAbmlSvg(parseAbml(input).molecule, { title: '"<title>', metadata: input });
+  const svg = renderAbmlSvg(parseAbml(input).molecule, { title: '"<title>' });
   expect(svg).not.toContain('<script>');
   expect(svg).toContain('&lt;script&gt;');
   expect(svg).toContain('&quot;&lt;title&gt;');

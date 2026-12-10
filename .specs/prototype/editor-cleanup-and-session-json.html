@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiAb · Editor cleanup &amp; session JSON prototype</title>
+<style>
+  /* Design tokens — same as apps/web/src/styles.css */
+  :root{font:13px/1.48 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+    --bg:#e9eef5;--surface:#f8fafd;--elevated:#fff;--field:#f1f5fa;--hover:#edf2f8;--line:#d6dfeb;--line-strong:#b6c4d6;
+    --ink:#0f172a;--muted:#4b5a6e;--accent:#2563eb;--accent-soft:rgb(37 99 235/.1);--accent-border:rgb(37 99 235/.34);
+    --ok:#0e7c4d;--ok-soft:#e2f5ec;--warning:#9a5b00;--warning-soft:#fef2d6;--error:#c22828;--error-soft:#fde8e8;
+    --shadow:0 12px 32px rgb(15 23 42/.14),0 2px 6px rgb(15 23 42/.06)}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:16px}
+  h1{font-size:18px;margin:0 0 4px} h2{font-size:12px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  p{margin:0}
+  .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+  .seg{display:inline-flex;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:2px}
+  .seg button{border:0;background:none;padding:3px 10px;border-radius:6px;font:inherit;color:var(--muted);cursor:pointer}
+  .seg button[aria-pressed=true]{background:var(--elevated);color:var(--ink);box-shadow:0 1px 2px rgb(15 23 42/.1);font-weight:600}
+  button{font:inherit;cursor:pointer}
+  .ghost{border:1px solid var(--line);background:var(--elevated);border-radius:8px;padding:4px 10px;color:var(--ink)}
+  .icon{width:28px;height:28px;border:1px solid var(--line);background:var(--elevated);border-radius:8px;display:inline-grid;place-items:center;color:var(--muted)}
+  /* AbML head */
+  .head{display:flex;align-items:center;gap:8px;margin-bottom:6px;position:relative}
+  .state{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;border:1px solid transparent;font-weight:600;font-size:12px}
+  .state.ok{background:var(--ok-soft);color:var(--ok)}
+  .state.err{background:var(--error-soft);color:var(--error);border-color:#f3b4b4;cursor:pointer}
+  .editor{position:relative}
+  .editor textarea{width:100%;height:92px;resize:none;font:12px/1.5 var(--mono);padding:8px 40px 8px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--field);color:var(--ink)}
+  .editor textarea[aria-invalid=true]{border-color:var(--error)}
+  .editor .icon{position:absolute;top:6px;right:6px;width:26px;height:26px}
+  .errors{position:absolute;top:34px;left:0;right:0;z-index:2;background:var(--elevated);border:1px solid var(--line-strong);border-radius:8px;box-shadow:var(--shadow);padding:6px}
+  .errors li{display:flex;gap:8px;padding:5px 6px;border-radius:6px;color:var(--error);list-style:none}
+  .errors li:hover{background:var(--hover)} .errors small{margin-left:auto;color:var(--muted);white-space:nowrap}
+  .errors ul{margin:0;padding:0}
+  /* Notes */
+  .note-group{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:8px 10px;margin-bottom:8px;display:flex;gap:8px;align-items:flex-start}
+  .note-group b{font:600 11px var(--mono);color:var(--accent);margin-right:6px}
+  .note-group .sites{display:block;color:var(--muted);font-size:12px}
+  .note-group .x{margin-left:auto;border:0;background:none;color:var(--muted);font-size:16px}
+  .lock{margin-left:auto;color:var(--muted);font-size:12px;border:1px dashed var(--line-strong);border-radius:6px;padding:0 6px}
+  .help{background:var(--accent-soft);border:1px solid var(--accent-border);border-radius:8px;padding:8px 10px;margin:6px 0 10px;color:var(--ink)}
+  .help dt{font:600 11px var(--mono);color:var(--accent);margin-top:4px} .help dd{margin:0}
+  .row{display:flex;gap:8px}.row input{flex:1;min-width:0;padding:5px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--elevated);font:inherit}
+  /* top bar */
+  .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+  .bar .sp{flex:1}.bar .brand{font-weight:700}
+  .toast{margin-top:8px;padding:6px 10px;border-radius:8px;background:var(--error-soft);color:var(--error)}
+  .toast.ok{background:var(--ok-soft);color:var(--ok)}
+  /* tooltip */
+  .tip{position:relative;display:inline-flex;color:var(--warning)}
+  .tip .bubble{position:absolute;left:0;bottom:130%;background:#0f172a;color:#fff;padding:6px 10px;border-radius:8px;white-space:normal;width:min(240px,calc(100vw - 80px));font-size:12px;box-shadow:var(--shadow)}
+  .chain-title{display:flex;gap:6px;align-items:center;font-weight:600;margin-top:34px}
+  .label{color:var(--muted);font-size:11px;margin-top:6px;display:block}
+  @media(max-width:480px){.bar .sp{flex-basis:100%;height:0}}
+  @media(max-width:380px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1 data-i18n="title">Editor cleanup &amp; session JSON</h1><p style="color:var(--muted)" data-i18n="sub">Editor interaction states</p></div>
+  <div class="seg" role="group" aria-label="Language"><button aria-pressed="true" data-lang="en">EN</button><button aria-pressed="false" data-lang="zh">中文</button></div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <h2 data-i18n="h_bar">1 · Top bar — Import / Export at top right</h2>
+  <div class="bar"><span class="brand">MultiAb</span><span class="seg"><button aria-pressed="true" data-i18n="editor">Editor</button><button aria-pressed="false" data-i18n="batch">Batch</button></span><span class="sp"></span>
+    <button class="ghost" data-i18n="undo" data-i18n-aria="undo" aria-label="Undo">Undo</button>
+    <button class="ghost" data-i18n="import">Import session</button>
+    <button class="ghost" data-i18n="export">Export session</button>
+    <button class="ghost">EN / 中</button></div>
+  <div class="toast ok" data-i18n="t_ok">Exported molecule.multiab.json</div>
+  <div class="toast" data-i18n="t_bad">Cannot import: unsupported session version 9 (expected 1).</div>
+  <p style="margin-top:6px;color:var(--muted)" data-i18n="bar_note">Import also accepts a .json dropped on the canvas. Export is disabled while the canvas is empty. Project SVG export/import is removed.</p>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <h2 data-i18n="h_abml_ok">2 · AbML — valid</h2>
+    <div class="head"><div class="seg" role="group"><button aria-pressed="true" data-i18n="standard">Standard</button><button aria-pressed="false">Mini</button></div>
+      <span class="state ok">✓ <span data-i18n="valid">Valid</span></span></div>
+    <div class="editor"><textarea aria-label="AbML">VH.a(1:2)-CH1-H|VL.a(2:1)-CL</textarea><button class="icon" aria-label="Copy" data-i18n-aria="copy">⧉</button></div>
+    <p style="margin-top:6px;color:var(--muted)" data-i18n="abml_note">Nothing below the input. No Tidy, export, collapse or bottom Copy buttons.</p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="h_abml_err">3 · AbML — error (click to expand)</h2>
+    <div class="head"><div class="seg"><button aria-pressed="true" data-i18n="standard">Standard</button><button aria-pressed="false">Mini</button></div>
+      <button class="state err" aria-expanded="true">⚠ <span data-i18n="error">Error</span> ▾</button>
+      <div class="errors" role="region" style="top:36px"><ul>
+        <li>✕ <span data-i18n="e1">Unknown domain type “VX”</span><small data-i18n="c1">char 3</small></li>
+        <li>✕ <span data-i18n="e2">Unclosed “(” in connection</span><small data-i18n="c2">char 12</small></li>
+        <li>⚠ <span data-i18n="warn">Review the pairing.</span></li></ul></div></div>
+    <div class="editor" style="margin-top:120px"><textarea aria-invalid="true" aria-label="AbML">VX.a(1:2-CH1</textarea><button class="icon" data-i18n-aria="copy" aria-label="Copy">⧉</button></div>
+    <p style="margin-top:6px;color:var(--muted)" data-i18n="err_note">Warnings join the same list (⚠ icon); the badge stays Valid or Error only. Clicking an entry selects its characters.</p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="h_mini">4 · AbML — Mini (read only)</h2>
+    <div class="head"><div class="seg"><button aria-pressed="false" data-i18n="standard">Standard</button><button aria-pressed="true">Mini</button></div><span class="state ok">✓ <span data-i18n="valid">Valid</span></span></div>
+    <div class="editor"><textarea readonly aria-label="Mini AbML">VH-CH1-H|VL-CL</textarea><button class="icon" data-i18n-aria="copy" aria-label="Copy">⧉</button></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="h_notes">5 · Notes — MOD + NOTE grouped</h2>
+    <div style="display:flex;justify-content:space-between"><b data-i18n="notes">Notes</b><button class="icon" aria-label="Help" data-i18n-aria="help" aria-expanded="true">i</button></div>
+    <dl class="help"><dt>NOTE</dt><dd data-i18n="d_note">Free text note, e.g. [NOTE:Reviewed]</dd>
+      <dt>MOD</dt><dd data-i18n="d_mod">Modification code, e.g. [MOD:NOFCGR]</dd>
+      <dt>ANTI</dt><dd data-i18n="d_anti">Antigen/specificity, e.g. [ANTI:Target A]</dd>
+      <dt>TYPE</dt><dd data-i18n="d_type">Domain subtype, e.g. [TYPE:kappa]</dd>
+      <dt>LENGTH</dt><dd data-i18n="d_len">Length hint, e.g. [LENGTH:15]</dd></dl>
+    <div class="note-group"><div><b>MOD</b>NOFCGR<span class="sites">NOTE LALAPG · L234A / L235A / P329G (EU)</span></div><span class="lock" data-i18n="lock">Set in Modification</span></div>
+    <div class="note-group"><div><b>MOD</b>OTHER<span class="sites">NOTE IHH-AAA (CH2) · I253A / H310A (EU)</span></div><span class="lock" data-i18n="lock">Set in Modification</span></div>
+    <div class="note-group"><div><b>NOTE</b>Fc silenced</div><button class="x" data-i18n-aria="remove" aria-label="Remove NOTE">×</button></div>
+    <div class="row"><input placeholder="Note text" data-i18n-ph="ph"><button class="ghost" data-i18n="add">Add</button></div>
+    <p style="margin-top:6px;color:var(--muted)" data-i18n="notes_note">Every change applied in Modification (Fc, FR, CrossMab, junction, disulfide) appears here. Locked groups cannot be removed here; hover the lock text for the reason.</p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="h_insp">6 · Inspector header — no copy / delete / close</h2>
+    <div style="display:flex;gap:10px;align-items:center"><span class="seg" style="padding:3px 8px">CH2</span><div><b><span data-i18n="domain">CH2 domain</span></b><p style="color:var(--muted)" data-i18n="insp">Chain 1 · position 3</p></div></div>
+    <p style="margin-top:8px;color:var(--muted)" data-i18n="insp_note">Domain actions (split, clear split, release pin) are gone. Release pin remains via double-click on the canvas or Reset layout.</p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="h_tpl">7 · Template assembly chain warning — hover</h2>
+    <div class="chain-title"><span class="tip" tabindex="0" role="img" aria-label="Template assembly warning" data-i18n-aria="tpl">⚠<span class="bubble" role="tooltip" data-i18n="tpl">This chain was assembled from reference templates, not supplied sequences. Verify before use.</span></span>Chain 1 · IgG1 heavy</div>
+    <span class="label" data-i18n="tpl_note">Tooltip opens on hover and keyboard focus.</span>
+  </section>
+</div>
+
+<script>
+const T={en:{title:'Editor cleanup & session JSON',sub:'Editor interaction states',h_bar:'1 · Top bar — Import / Export at top right',undo:'Undo',import:'Import session',export:'Export session',t_ok:'Exported molecule.multiab.json',t_bad:'Cannot import: unsupported session version 9 (expected 1).',bar_note:'Import also accepts a .json dropped on the canvas. Export is disabled while the canvas is empty. Project SVG export/import is removed.',h_abml_ok:'2 · AbML — valid',abml_note:'Nothing below the input. No Tidy, export, collapse or bottom Copy buttons.',h_abml_err:'3 · AbML — error (click to expand)',editor:'Editor',batch:'Batch',standard:'Standard',valid:'Valid',error:'Error',warn:'Review the pairing.',notes:'Notes',help:'Help',remove:'Remove NOTE',domain:'CH2 domain',e1:'Unknown domain type “VX”',e2:'Unclosed “(” in connection',c1:'char 3',c2:'char 12',err_note:'Warnings join the same list (⚠ icon); the badge stays Valid or Error only. Clicking an entry selects its characters.',h_mini:'4 · AbML — Mini (read only)',h_notes:'5 · Notes — MOD + NOTE grouped',d_note:'Free text note, e.g. [NOTE:Reviewed]',d_mod:'Modification code, e.g. [MOD:NOFCGR]',d_anti:'Antigen/specificity, e.g. [ANTI:Target A]',d_type:'Domain subtype, e.g. [TYPE:kappa]',d_len:'Length hint, e.g. [LENGTH:15]',lock:'Set in Modification',add:'Add',notes_note:'Every change applied in Modification (Fc, FR, CrossMab, junction, disulfide) appears here. Locked groups cannot be removed here; hover the lock text for the reason.',h_insp:'6 · Inspector header — no copy / delete / close',insp:'Chain 1 · position 3',insp_note:'Domain actions (split, clear split, release pin) are gone. Release pin remains via double-click on the canvas or Reset layout.',h_tpl:'7 · Template assembly chain warning — hover',tpl:'This chain was assembled from reference templates, not supplied sequences. Verify before use.',tpl_note:'Tooltip opens on hover and keyboard focus.',ph:'Note text',copy:'Copy'},
+zh:{title:'Editor 精简与会话 JSON',sub:'Editor 交互状态',h_bar:'1 · 顶栏——导入/导出在右上角',undo:'撤销',import:'导入会话',export:'导出会话',t_ok:'已导出 molecule.multiab.json',t_bad:'无法导入：不支持的会话版本 9（需要 1）。',bar_note:'也可把 .json 拖到画布导入。画布为空时导出禁用。项目 SVG 导出/导入已移除。',h_abml_ok:'2 · AbML——有效',abml_note:'输入框下方不放任何内容；无 Tidy、导出、折叠和底部复制按钮。',h_abml_err:'3 · AbML——报错（点击展开）',editor:'编辑器',batch:'批量',standard:'标准',valid:'有效',error:'错误',warn:'请检查配对。',notes:'备注',help:'帮助',remove:'删除 NOTE',domain:'CH2 结构域',e1:'未知结构域类型“VX”',e2:'连接中的“(”未闭合',c1:'第 3 字符',c2:'第 12 字符',err_note:'警告并入同一列表（⚠ 图标）；状态只有 Valid / Error。点击条目选中对应字符。',h_mini:'4 · AbML——Mini（只读）',h_notes:'5 · Notes——MOD 与 NOTE 成组',d_note:'自由文本备注，如 [NOTE:Reviewed]',d_mod:'修饰代码，如 [MOD:NOFCGR]',d_anti:'抗原/特异性，如 [ANTI:Target A]',d_type:'域亚型，如 [TYPE:kappa]',d_len:'长度提示，如 [LENGTH:15]',lock:'由 Modification 管理',add:'添加',notes_note:'Modification 中的所有改动（Fc、FR、CrossMab、连接子、二硫键）都会显示在这里。锁定的组不可在此删除，悬停锁定标记查看原因。',h_insp:'6 · Inspector 标题——无复制/删除/关闭',insp:'链 1 · 位置 3',insp_note:'Domain actions（拆分、清除拆分、释放固定）已移除。释放固定仍可双击画布或用 Reset layout。',h_tpl:'7 · 模板组装链警示——悬停',tpl:'此链由参考模板组装，并非提供的序列。使用前请核对。',tpl_note:'悬停和键盘聚焦均可展开提示。',ph:'备注文本',copy:'复制'}};
+function set(l){document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=T[l][e.dataset.i18n]);
+ document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=T[l][e.dataset.i18nPh]);
+ document.querySelectorAll('[data-i18n-aria]').forEach(e=>e.setAttribute('aria-label',T[l][e.dataset.i18nAria]));
+ document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===l))}
+document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>set(b.dataset.lang));
+document.querySelectorAll('.state.err').forEach(button=>{
+ const list=button.nextElementSibling;
+ button.onclick=()=>{list.hidden=!list.hidden;button.setAttribute('aria-expanded',String(!list.hidden))};
+});
+document.querySelectorAll('.tip').forEach(t=>{const b=t.querySelector('.bubble');b.hidden=true;
+ const s=v=>b.hidden=!v;t.onmouseenter=t.onfocus=()=>s(true);t.onmouseleave=t.onblur=()=>s(false)});
+</script>
+</body>
+</html>

@@ -91,18 +91,18 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const storedNumbering = () => evaluate(`JSON.parse(localStorage.getItem('multiab.editor.v1')).domainAnnotations`);
   const canvasMutations = selector => evaluate(`document.querySelector(${quote(`.diagram [data-node="${selector}"]`)})?.dataset.domainMutations ?? ''`);
   const downloadProject = async () => {
-    await button('Export project SVG');
-    const path = join(directory, 'multiab.svg');
+    await button('Export session');
+    const path = join(directory, 'multiab.multiab.json');
     const svg = await until(() => readFile(path, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error;
       return false;
-    }), 'project SVG');
+    }), 'session JSON');
     await unlink(path);
     return svg;
   };
   const reopenProject = svg => evaluate(`(() => {
     const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File([${quote(svg)}], 'project.svg', { type: 'image/svg+xml' }));
+    dataTransfer.items.add(new File([${quote(svg)}], 'project.json', { type: 'application/json' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
   })()`);
   const luminance = (rgb) => {
@@ -275,7 +275,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         return bond.querySelector('[data-bond-line]').getAttribute('stroke-dasharray');
       })()`);
       assert.equal(evidence, null, `${name} canonical bonds are solid`);
-      await until(() => evaluate(`document.querySelector('[aria-label="Disulfide evidence"]')?.textContent.includes('Canonical · confirmed')`), `${name} confirmed domain evidence`);
+      await until(() => evaluate(`document.querySelector('.annotations')?.textContent.includes('Canonical · confirmed')`), `${name} confirmed domain evidence`);
       await button('Gallery');
     }
     if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
@@ -690,14 +690,13 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.doesNotMatch(appliedStructure, /ASEQ\(/);
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
     const project = await downloadProject();
-    const visible = project.replace(/<metadata>[\s\S]*?<\/metadata>/, '');
-    assert.doesNotMatch(visible.split(`data-node="${key}"`)[1]?.split('data-node=')[0] ?? '', /LALAPG|IHH-AAA|rapid clearance/i);
+    assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
     await button('Undo');
     await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'verified Faricimab after undo');
     await button('Redo');
     await until(async () => (await source()) === appliedStructure && (await editedSequence()) === wt, 'edited Faricimab after redo');
     await reopenProject(project);
-    await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('Loaded project.svg')`), 'edited Faricimab project reopened');
+    await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('Loaded project.json')`), 'edited Faricimab project reopened');
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
     await setField('[aria-label="AbML source"]', `${annotated}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${value};`).join('\n')}`);
     await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'old evidence rebinds to the restored sequence');
@@ -721,16 +720,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       await reopenProject(project);
       assert.deepEqual(await storedNumbering(), records);
       if (accession === 'P0DOY3') {
-        const damaged = await evaluate(`(() => {
-          const document = new DOMParser().parseFromString(${quote(project)}, 'image/svg+xml');
-          const metadata = document.querySelector('metadata');
-          const saved = JSON.parse(metadata.textContent);
-          const cl = saved.annotations.domains.find(record => record.domain_id === ${cl.domain_id});
-          cl.eu.aseq_sha256 = 'damaged';
-          metadata.textContent = JSON.stringify(saved);
-          return new XMLSerializer().serializeToString(document);
-        })()`);
-        await reopenProject(damaged);
+        const damaged = JSON.parse(project);
+        damaged.domainAnnotations.find(record => record.domain_id === cl.domain_id).eu.aseq_sha256 = 'damaged';
+        await reopenProject(JSON.stringify(damaged));
         await until(async () => (await storedNumbering())?.length === 6, 'six independent annotations survive a damaged CL record');
         await until(() => evaluate(`document.querySelector('.toast[data-tone="warning"] [role=status]')?.textContent.includes('Damaged domain record: ID ${cl.domain_id}.')`),
           'damaged numbering warning on reopen');
@@ -745,11 +737,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       const count = () => evaluate(`document.querySelectorAll('.diagram [data-glyph="glycan"]').length`);
       assert.equal(await count(), expected, motif);
       const project = await downloadProject();
-      assert.equal((project.match(/data-glyph="glycan"/g) ?? []).length, expected, motif);
       await reopenProject(project);
       assert.equal(await count(), expected, motif);
     }
-    console.log('Default-model browser acceptance passed: lambda-2 and lambda-3 Kabat Cys214, all seven records, and N297 glycan rendering and SVG round trips.');
+    console.log('Default-model browser acceptance passed: lambda-2 and lambda-3 Kabat Cys214, all seven records, and N297 glycan rendering and session JSON round trips.');
   }
   console.log('Editor acceptance passed: Gallery entries, chain input and FASTA parity, failed requests preserve the document, and undo restores it.');
 });

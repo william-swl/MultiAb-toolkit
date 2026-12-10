@@ -1,6 +1,6 @@
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
-import { annotateCrossMabArm, assembleChains, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
+import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { StructureAnnotations } from '@multiab/core';
 
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
@@ -143,17 +143,11 @@ test('ignores legacy proposal metadata while keeping explicit declarations and c
   expect(summarizeAbml(conflicting, annotations).conflictingDisulfidePairs).toBe(1);
 });
 
-test('preserves upper-hinge ownership when duplicating CH1 or removing the reference bond', () => {
+test('preserves upper-hinge ownership when removing the reference bond', () => {
   const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
   const annotations: StructureAnnotations = { version: 1, arms: [arm] };
   const ch1 = { chain: 0, index: 1 };
   const cl = { chain: 1, index: 1 };
-  const duplicate = duplicateAbmlDomain(molecule, ch1);
-  expect(duplicate.chains[0]?.domains[2]).toMatchObject({ type: 'CH1', id: 9, partners: [], disulfides: [] });
-  expect(duplicate.sequences.find(({ id }) => id === 9)?.value).toBe(arm.ch1Sequence);
-  expect(crossMabDetails(duplicate, annotations)[0]?.canExchange).toBe(false);
-  expect(renderAbmlSvg(duplicate, { annotations }).match(/data-part="upper-hinge"/g)).toHaveLength(1);
-
   const removed = editAbmlDisulfide(molecule, annotations, ch1, cl, false);
   expect(removed.annotations?.arms[0]?.bond).toBe('removed');
   expect(renderAbmlSvg(removed.molecule, { annotations: removed.annotations })).not.toContain('data-bond=');

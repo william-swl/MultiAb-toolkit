@@ -334,7 +334,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     return <section className={group ? 'cs-chain cs-unique-chain' : 'cs-chain'} key={chainIndex} aria-label={group ? groupHeading(t, group, groupIndex) : title}
       onMouseEnter={group ? () => setHoveredGroup(chainIndex) : undefined} onMouseLeave={group ? () => setHoveredGroup(undefined) : undefined}>
       <header><div><h3>{isTemplate && <span className="cs-template-warning" role="img" aria-label={t('templateAssemblyWarning')}
-        title={t('templateAssemblyWarning')}><Icon name="warning" size={14}/></span>}{title}</h3>
+        tabIndex={0} data-hint={t('templateAssemblyWarning')} data-hint-multiline=""><Icon name="warning" size={14}/></span>}{title}</h3>
         <span>{group && <>{groupMembers(t, group)} · </>}{length === null ? t('lengthUnknown') : `${length} aa`} · </span>
         <span className={isTemplate ? 'cs-template-label' : undefined}>{chainSource(t, isTemplate)}</span></div>
         <div className="cs-domain-actions">

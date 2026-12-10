@@ -162,7 +162,7 @@ export interface ToastNotification {
   message: string | ((language: SequenceImportLanguage) => string);
   tone: 'info' | 'success' | 'warning' | 'error';
   action?: () => void;
-  actionLabel?: 'undo' | 'exportProject';
+  actionLabel?: 'undo' | 'exportSession';
 }
 
 export function Toast({ message, tone, action, actionLabel = 'undo', language, onDismiss }: ToastNotification & {
@@ -242,7 +242,7 @@ export function DomainChip({ domain, domainId, split, glyph, title, 'data-hint':
 }
 
 export function Panel({ title, actions, children, className = '', help }: {
-  title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; help?: string;
+  title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; help?: ReactNode;
 }) {
   const t = useWorkbenchText();
   const [expanded, setExpanded] = useState(false);
@@ -252,7 +252,7 @@ export function Panel({ title, actions, children, className = '', help }: {
       {actions}
       {help && <IconButton icon="info" label={typeof title === 'string' ? t('panelAbout', { title }) : t('info')} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}/>}
     </div>}</header>
-    {help && <p className="help-note" id={id} hidden={!expanded}>{help}</p>}
+    {help && <div className="help-note" id={id} hidden={!expanded}>{help}</div>}
     {children}
   </section>;
 }

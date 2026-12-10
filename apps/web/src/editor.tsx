@@ -1,16 +1,16 @@
-import { evidenceText, presetText, useWorkbenchText, type WorkbenchKey } from './sequence-import-language';
+import { engineeringReviewText, evidenceText, presetText, useWorkbenchText, type WorkbenchKey } from './sequence-import-language';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_DOMAIN_TYPES, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, referenceSubclassChains, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, visibleAbmlComments, MOD_TERM_LABELS,
-  clearAbmlSplit, collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, duplicateAbmlDomain, insertAbmlDomains, isIsolatedAbmlSplit, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
-  annotateCrossMabArm, crossMabDetails, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
+  ABML_DOMAIN_TYPES, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, referenceSubclassChains, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
+  collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setAbmlDomainType, setAbmlPair, setDomainAseq, supportsDomainSpecificity,
+  annotateCrossMabArm, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, fabSubclassBondWarnings, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readSvgMetadata, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, svgMetadata, tidyProject, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
@@ -34,7 +34,6 @@ interface Drag { readonly pointer: number; readonly key?: string; readonly origi
 const ZERO = { x: 0, y: 0 };
 const TYPING_INTERVAL = 750;
 const MAX_ABML_BYTES = 2_000_000;
-const MAX_PROJECT_SVG_BYTES = 32_000_000;
 const PANEL_KEY = 'multiab.panels.v1';
 const clampZoom = (value: number) => Math.max(.15, Math.min(5, value));
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -63,6 +62,8 @@ const legendKeys: Readonly<Record<string, WorkbenchKey>> = {
   'Charge pair (+ / _)': 'legendCharges',
   'Knob (>) / Hole (@)': 'legendKnobHole',
 };
+
+const NOTE_HELP = [['NOTE', 'noteHelpNote'], ['MOD', 'noteHelpMod'], ['ANTI', 'noteHelpAnti'], ['TYPE', 'noteHelpType'], ['LENGTH', 'noteHelpLength']] as const;
 
 const SHORTCUTS: readonly [string, WorkbenchKey][] = [
   [`${MOD} Z`, 'undo'], [MAC ? '⌘ ⇧ Z' : 'Ctrl Y', 'redo'], ['Delete', 'deleteSelected'],
@@ -125,6 +126,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const [libraryOpened, setLibraryOpened] = useState(false);
   const [tab, setTab] = useState<SourceTab>('source');
   const [mini, setMini] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('info');
   const [mutationDisclosure, setMutationDisclosure] = useState<MutationDisclosureOverrides>({});
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -166,6 +168,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (helpOpen) helpDialog.current?.showModal();
   }, [helpOpen]);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const importGeneration = useRef(0);
   const backdropRef = useRef<HTMLDivElement>(null);
   const lastExternalSelection = useRef<{ value: string; start: number; end: number } | undefined>(undefined);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -235,7 +239,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   }, []);
 
   const hasPins = Object.keys(pins).length > 0;
-  const current = useMemo(() => assess(text, sequences, domainMetadata), [text, sequences, domainMetadata]);
+  const current = useMemo(() => assess(text.replace(/\r\n?/g, '\n'), sequences, domainMetadata), [text, sequences, domainMetadata]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const vhhReviews = useMemo(() => hasErrors ? [] : classificationReviewGroups(current.molecule, history.present.domainAnnotations),
     [current, hasErrors, history.present.domainAnnotations]);
@@ -306,8 +310,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const miniSource = useMemo(() => mini && canEdit ? serializeMinimalAbml(displayModel) : undefined, [mini, canEdit, displayModel]);
   // Match the LF line endings used by textarea.value and its selection offsets.
   const displayedSource = (miniSource ?? text).replace(/\r\n?/g, '\n');
-  const sourceCollapsed = layout.sourceEditorCollapsed && !hasErrors;
-  const sourceVisible = panels.source && tab === 'source' && !sourceCollapsed;
+  const sourceVisible = panels.source && tab === 'source';
   const sourceTokens = useMemo(() => canEdit ? abmlDomainTokens(displayedSource) : [], [canEdit, displayedSource]);
   const sourceParts = useMemo(() => abmlSourceParts(displayedSource, sourceTokens), [displayedSource, sourceTokens]);
   const rangeKeys = sourceVisible && sourceSelectedDomains?.tokens === sourceTokens ? sourceSelectedDomains.keys : undefined;
@@ -605,7 +608,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   function loadText(value: string, label: string, { sequences: projectSequences, annotations, domainAnnotations, domainNumberingIssues, ...project }: EditorProject): void {
     const split = splitAbmlSequences(value, projectSequences);
     const issue = assess(split.abml, split.sequences).diagnostics.find(({ severity }) => severity === 'error');
-    if (issue) { notify(t('loadStructureFailed', { name: label, detail: issue.message }), 'error'); return; }
+    if (issue) { notify(t('loadStructureFailed', { name: label, detail: evidenceText(t, issue.message) }), 'error'); return; }
     cancelNumberingRefresh();
     setNameDraft(undefined);
     setMini(false);
@@ -838,25 +841,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     select(undefined);
     pendingFit.current = true;
     notify(t('canvasCleared'), 'success', history.present);
-  }
-
-  function duplicateSelected(): void {
-    if (!active || active.domain.split !== undefined) return;
-    if (edit((molecule) => duplicateAbmlDomain(molecule, active), false, false, 'historyDuplicate')) {
-      select(`c${active.chain}d${active.index + 1}`);
-      setNotice(t('domainDuplicated'));
-    }
-  }
-
-  function splitSelected() {
-    if (!active) return;
-    edit((raw) => {
-      const molecule = numberAbmlForEditing(raw);
-      return { ...molecule, chains: molecule.chains.map((chain, ci) => ci !== active.chain ? chain : {
-        ...chain, domains: chain.domains.flatMap((domain, index) => index !== active.index || domain.split !== undefined ? [domain] :
-          [{ ...domain, split: 1 }, createAbmlDomain('X'), { ...domain, split: 2, partners: [], disulfides: [], commentGroups: [], modifiers: [] }]),
-      }) };
-    }, false, false, 'historySplit');
   }
 
   function deleteSelected() {
@@ -1145,24 +1129,25 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     updatePins(next, 'historyUnpin');
   }
 
-  function exportSvg(project = false) {
+  function exportSvg() {
     return renderAbmlSvg(displayModel, { layout: committedLayout, automaticLayout: automatic,
       comments: false, specificityDisplay,
-      ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}), ...(moleculeName ? { moleculeName } : {}),
-      ...(project ? { metadata: svgMetadata(validText, history.present) } : {}) });
+      ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}), ...(moleculeName ? { moleculeName } : {}) });
   }
 
   function sequenceFormatSvg(): string {
     return sequenceReportDiagram(displayModel, committedLayout, automatic, annotations, bindings, specificityDisplay);
   }
 
-  function downloadProject() {
+  function downloadSession() {
     try {
       if (!displayModel.chains.length) return;
-      const blob = new Blob([exportSvg(true)], { type: 'image/svg+xml;charset=utf-8' });
-      downloadBlob(blob, moleculeFilename(moleculeName, 'multiab', '.svg'));
-      notify(t('projectExportStarted'), 'info');
-    } catch (error) { notify(error instanceof Error ? evidenceText(t, error.message) : t('exportFailed'), 'error'); }
+      const filename = moleculeFilename(moleculeName, 'multiab', '.multiab.json');
+      const blob = new Blob([serializeEditorSession(history.present)], { type: 'application/json' });
+      if (blob.size > MAX_SESSION_BYTES) { notify(t('sessionLimit'), 'error'); return; }
+      downloadBlob(blob, filename);
+      notify(t('sessionExported', { filename }), 'success');
+    } catch { notify(t('exportFailed'), 'error'); }
   }
 
   async function copyImage() {
@@ -1173,54 +1158,73 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     } catch { notify(t('diagramCopyFailed'), 'error'); }
   }
 
-  function tidyAbml(): void {
-    if (!canEdit || mini) return;
-    cancelNumberingRefresh();
-    lastTyping.current = undefined;
-    setHistory(prior => record(prior, tidyProject(prior.present), false, 'historyTidy'));
-  }
-
   async function copyAbml(): Promise<void> {
     const copiedProject = history.present;
     try {
       await navigator.clipboard.writeText(miniSource ?? text);
-      const containsProjectData = Boolean(sequences?.length || annotations || domainMetadata || domainAnnotations?.length || moleculeName || specificityDisplay === 'antigen');
+      const containsProjectData = Boolean(sequences?.length || annotations || domainMetadata || domainAnnotations?.length || moleculeName || specificityDisplay === 'antigen' || hasPins);
       const detail = miniSource !== undefined && (containsProjectData || displayModel.chains.some(chain =>
         chain.domains.some(domain => domain.commentGroups.length))) ? t('miniCopyDetail')
         : containsProjectData ? t('roundTripAdvice') : '';
       const message = [t(miniSource !== undefined ? 'miniCopied' : 'abmlCopied'), detail].filter(Boolean).join(' ');
       if (miniSource !== undefined && detail && latestSnapshot.current === copiedProject) {
-        publishToast({ message, tone: 'warning', actionLabel: 'exportProject', action: () => {
-          if (latestSnapshot.current === copiedProject && !rootRef.current?.closest('[inert]')) downloadProject();
+        publishToast({ message, tone: 'warning', actionLabel: 'exportSession', action: () => {
+          if (latestSnapshot.current === copiedProject && !rootRef.current?.closest('[inert]')) downloadSession();
           else publishToast();
         } });
       } else notify(message, detail ? 'warning' : 'success');
     } catch { notify(t('clipboardUnavailable'), 'error'); }
   }
 
-  async function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setDropping(false);
-    const file = event.dataTransfer.files[0];
-    const entry = [...event.dataTransfer.items].find(({ kind }) => kind === 'file')?.webkitGetAsEntry?.();
-    if (entry?.isDirectory) { setNotice(t('dropAbmlSvg')); return; }
-    if (!file) return;
-    const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
-    if (file.size > (isSvg ? MAX_PROJECT_SVG_BYTES : MAX_ABML_BYTES)) {
-      setNotice(isSvg ? t('svgLimit') : t('abmlLimit'));
+  async function importFile(file: File): Promise<void> {
+    const attempt = ++importGeneration.current;
+    const before = latestSnapshot.current;
+    const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
+    if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') { notify(t('dropAbmlJson'), 'error'); return; }
+    if (file.size > (isJson ? MAX_SESSION_BYTES : MAX_ABML_BYTES)) {
+      notify(t(isJson ? 'sessionLimit' : 'abmlLimit'), 'error');
       return;
     }
-    cancelNumberingRefresh();
+    const stillCurrent = () => attempt === importGeneration.current && before === latestSnapshot.current
+      && rootRef.current && !rootRef.current.closest('[inert]');
     let content: string;
-    try { content = await file.text(); } catch { setNotice(t('readFileFailed', { name: file.name })); return; }
-    if (isSvg || content.trimStart().startsWith('<')) {
-      const metadata = new DOMParser().parseFromString(content, 'image/svg+xml').querySelector('metadata')?.textContent?.trim();
-      if (!metadata) { setNotice(t('missingSvgAbml')); return; }
-      try {
-        const project = readSvgMetadata(metadata);
-        loadText(project.abml, file.name, project);
-      } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('openSvgFailed')); }
-    } else loadText(content.trim(), file.name, { provenance: { source: 'abml-file' } });
+    try { content = await file.text(); }
+    catch { if (stillCurrent()) notify(t('readFileFailed', { name: file.name }), 'error'); return; }
+    if (!stillCurrent()) return;
+    if (!isJson) {
+      if (content.trimStart().startsWith('<')) { notify(t('dropAbmlJson'), 'error'); return; }
+      loadText(content.trim(), file.name, { provenance: { source: 'abml-file' } });
+      return;
+    }
+    try {
+      const project = readEditorSession(content);
+      cancelNumberingRefresh();
+      lastTyping.current = undefined;
+      setNameDraft(undefined);
+      setMini(false);
+      setDiagnosticsOpen(false);
+      setHistory(prior => record(prior, project, false, 'historyLoad'));
+      select(undefined);
+      openTab('source');
+      pendingFit.current = true;
+      const warnings = domainNumberingMessages(language, project.domainNumberingIssues);
+      notify(warnings.length ? warnings.join(' ') : t('loadedStructure', { name: file.name }), warnings.length ? 'warning' : 'success');
+    } catch (error) {
+      const message = error instanceof EditorSessionError && error.kind === 'version'
+        ? t('sessionVersionError', { version: String(error.detail), expected: SESSION_VERSION })
+        : error instanceof EditorSessionError && error.kind === 'field'
+          ? t('sessionFieldError', { field: String(error.detail) }) : t('sessionInvalid');
+      notify(message, 'error');
+    }
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>): void {
+    event.preventDefault();
+    setDropping(false);
+    const entry = [...event.dataTransfer.items].find(({ kind }) => kind === 'file')?.webkitGetAsEntry?.();
+    if (entry?.isDirectory) { notify(t('dropAbmlJson'), 'error'); return; }
+    const file = event.dataTransfer.files[0];
+    if (file) void importFile(file);
   }
 
   const previewStyle = { width: `${bounds.width * zoom}px`, transform: `translate(${pan.x + (bounds.x - center.x) * zoom}px, ${pan.y + (bounds.y - center.y) * zoom}px)` };
@@ -1239,8 +1243,10 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const selectedAntigen = antigens.find(item => item.specificity === chosen?.specificity);
   const numberingTarget = active && domainAnnotationRequest(displayModel, active.chain, active.index);
   const numberingBinding = numberingTarget && bindings?.get(numberingTarget.domain_id);
-  const junctionChain = useMemo(() => active && inspectorTab === 'modification' ? assembleChains(displayModel)[active.chain] : undefined,
-    [active, displayModel, inspectorTab]);
+  const hasSelection = Boolean(active);
+  const assembled = useMemo(() => hasSelection ? assembleChains(displayModel, bindings) : [], [hasSelection, displayModel, bindings]);
+  const selectedChain = active && assembled[active.chain];
+  const junctionChain = inspectorTab === 'modification' ? selectedChain : undefined;
   const followsSelection = active && junctionChain?.segments[active.index + 1];
   const junctionIndex = active && chosen && (chosen.type === 'VH' || chosen.type === 'VL'
     ? active.index + (followsSelection?.changes.some(change => change.junction) ? 2 : 1)
@@ -1252,8 +1258,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const junctionVisible = junctionConstant && junctionNeighbor && junctionConstant.domain.split === undefined && junctionNeighbor.domain.split === undefined
     && (junctionConstant.domain.type === 'CH1' || junctionConstant.domain.type === 'CL')
     && (junctionNeighbor.domain.type === 'VH' || junctionNeighbor.domain.type === 'VL');
-  const errors = current.diagnostics.filter(({ severity }) => severity === 'error').length;
-  const warnings = current.diagnostics.filter(({ severity }) => severity === 'warning').length;
   const chainRoles = new Map(frame.nodes.map(({ chain, role }) => [chain, role]));
   const status = hasErrors
     ? [notice, t('lastValidStructure')].filter(Boolean).join(' ')
@@ -1275,12 +1279,42 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     '--sequence-drawer-height': `${layout.sequenceDrawerHeight}px`,
   };
   const selectedMutations = active ? describeDomainMutations(displayModel, active.chain, active.index, euByDomain).map(item => ({ ...item, ...presetText(t, item) })) : [];
-  const comments = chosen ? visibleAbmlComments(chosen) : [];
+  const groups = chosen ? groupNotes(visibleAbmlComments(chosen)) : [];
+  const armNote = chosen?.id === undefined ? undefined : arms.find(({ arm }) => [arm.ch1, arm.cl, arm.hinge].includes(chosen.id!));
+  const declaredNotes = chosen?.id === undefined ? [] : [...declaredDisulfidesForDomain(displayModel, chosen.id)];
+  const segment = active && selectedChain?.segments[active.index];
+  const junctionNotes = active && selectedChain?.segments.slice(active.index, active.index + 3).flatMap((item, offset, nearby) => {
+    if (offset && segment?.domain.type !== 'VH' && segment?.domain.type !== 'VL' && segment?.domain.type !== 'L') return [];
+    if (offset === 2 && nearby[1]?.domain.type !== 'L') return [];
+    return item.changes.filter(change => change.junction && change.origin === 'engineered');
+  });
+  const changes: { id: string; name: string; sites?: string | undefined; summary?: string }[] = [
+    ...(chosen?.metadata?.subclass ? [{ id: 'subclass', name: t('referenceSubclass'), sites: chosen.metadata.subclass }] : []),
+    ...(selectedFab && selectedFab.kind !== 'Conventional Fab' ? [{ id: 'crossover', name: evidenceText(t, selectedFab.kind) }] : []),
+    ...(armNote ? [{ id: 'hinge-transfer', name: t('fabHingeTransfer'),
+      sites: describeCrossMabBond(armNote, engineeringReviewText(t)) }] : []),
+    ...(junctionNotes?.length || chosen && getJunctionEdit(chosen) ? [{
+      id: 'junction', name: t('junctionEdit'), sites: junctionNotes?.map(({ from, to }) => `${from || '∅'} → ${to || '∅'}`).join(' · '),
+    }] : []),
+    ...declaredNotes.map(([id, count]) => ({ id: `declared-${id}`, name: t('declaredAbml'), sites: t('noteDeclaredBond', { id, count }) })),
+    ...selectedResidueBonds.map(({ bond, leftChain, rightChain, leftPosition, rightPosition }) => ({
+      id: `bond-${bond.left.domainId}-${bond.left.position}-${bond.right.domainId}-${bond.right.position}`,
+      name: { annotated: t('referenceAnnotation'), canonical: t('canonicalConfirmed'), predicted: t('predicted') }[bond.evidence],
+      sites: t('residueBondDescription', { leftChain: leftChain + 1, rightChain: rightChain + 1, leftPosition, rightPosition }),
+      summary: bond.source,
+    })),
+  ];
+  const locked = <small className="annotation-lock" tabIndex={0} data-hint={t('managedByModification')}>{t('noteLocked')}</small>;
 
   return <div className="app editor-app" ref={rootRef}
     data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'} data-resizing={resizing}>
     <ButtonHints root={rootRef}/>
     {confirmDialog}
+    <input type="file" ref={importRef} hidden accept=".json,.abml,.txt,application/json,text/plain" onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = '';
+      if (file) void importFile(file);
+    }}/>
     {sequenceOpen && <SequenceImport language={language} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
       onEndpointConfirmed={changeAnnotationEndpoint}
       onLoad={({ abml, id, sequences: loadedSequences, annotations, domainAnnotations, domainMetadata }) => {
@@ -1291,8 +1325,12 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     {workspaceActive && toolbar && createPortal(<>
       {batch && <p className="row-context" title={t('batchEditing', { name: moleculeName || batch.id })}>{t('batchEditing', { name: moleculeName || batch.id })}</p>}
       <div className="row" role="group" aria-label={t('history')}>
-        <IconButton icon="undo" label={t('undo')} title={history.past.length ? `${t('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
-        <IconButton icon="redo" label={t('redo')} title={history.future.length ? `${t('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
+        <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${t('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
+        <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${t('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
+      </div>
+      <div className="row session-actions">
+        <button type="button" data-hint={t('dropAbmlJson')} onClick={() => importRef.current?.click()}>{t('importSession')}</button>
+        <button type="button" disabled={!displayModel.chains.length} onClick={downloadSession}>{t('exportSession')}</button>
       </div>
       {batch && <button type="button" className="primary" onClick={() => batch.onBack()}>{t('batchBack')}</button>}
     </>, toolbar)}
@@ -1331,29 +1369,45 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               })}</div>
             </li>)}</ol> : <p className="hint">{t('noChains')}</p>}
           </div>}
-          {!sourceCollapsed && tab === 'source' && resizeHandle('sourceEditorHeight', t('resizeAbml'), 'horizontal', -1)}
-          <div className="side-body source-body" data-collapsed={sourceCollapsed || undefined}>
-            <div className="source-head">
-              <span className={`source-state ${errors ? 'is-error' : warnings ? 'is-warning' : 'is-ok'}`}>
-                <Icon name={errors ? 'error' : warnings ? 'warning' : 'check'}/>
-                {errors ? t('abmlError', { count: errors }) : warnings ? t('abmlWarning', { count: warnings }) : t('validAbml')}
-              </span>
-              <div className="row">
-                <button type="button" disabled={!canEdit || mini || !summary.domainCount} onClick={tidyAbml}>{t('tidyAbml')}</button>
-                <button type="button" className="source-mini" aria-pressed={mini} aria-controls={`${panelId}-source-fields`} disabled={!canEdit || !summary.domainCount}
-                  onClick={() => {
-                    setSourceSelectedDomains(undefined);
-                    setHoveredDomain(undefined);
-                    setMini(!mini);
-                    setLayout(prefs => ({ ...prefs, sourceEditorCollapsed: false }));
-                  }}>{t('miniAbml')}</button>
-                <IconButton icon="download" label={t('exportProject')} disabled={!displayModel.chains.length} onClick={downloadProject}/>
-                <IconButton icon={sourceCollapsed ? 'expand' : 'collapse'} label={t(sourceCollapsed ? 'expandAbml' : 'collapseAbml')}
-                  aria-expanded={!sourceCollapsed} aria-controls={`${panelId}-source-fields`} disabled={hasErrors}
-                  onClick={() => setLayout(prefs => ({ ...prefs, sourceEditorCollapsed: !prefs.sourceEditorCollapsed }))}/>
-              </div>
+          {tab === 'source' && resizeHandle('sourceEditorHeight', t('resizeAbml'), 'horizontal', -1)}
+          <div className="side-body source-body">
+            <div className="source-head" onKeyDown={event => {
+              if (event.key === 'Escape' && diagnosticsOpen) {
+                event.preventDefault();
+                setDiagnosticsOpen(false);
+                event.currentTarget.querySelector<HTMLButtonElement>('.source-state')?.focus();
+              }
+            }} onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setDiagnosticsOpen(false);
+            }}>
+              <SegmentedControl compact label={t('abmlFormat')} value={miniSource === undefined ? 'standard' : 'mini'}
+                options={[{ value: 'standard', label: t('standardAbml') }, { value: 'mini', label: t('miniAbml') }]}
+                disabled={!canEdit || !summary.domainCount} onChange={value => {
+                  setSourceSelectedDomains(undefined);
+                  setHoveredDomain(undefined);
+                  setMini(value === 'mini');
+                }}/>
+              {current.diagnostics.length ? <button type="button" className={`source-state ${hasErrors ? 'is-error' : 'is-ok'}`}
+                aria-expanded={diagnosticsOpen} aria-controls={`${panelId}-diagnostics`} data-hint={t('abmlDiagnostics')}
+                onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>
+                <Icon name={hasErrors ? 'error' : 'check'}/>{t(hasErrors ? 'errorAbml' : 'validAbml')}<Icon name="expand"/>
+              </button> : <span className="source-state is-ok"><Icon name="check"/>{t('validAbml')}</span>}
+              {current.diagnostics.length > 0 && <ul className="diagnostics" id={`${panelId}-diagnostics`}
+                aria-label={t('abmlDiagnostics')} hidden={!diagnosticsOpen}>{current.diagnostics.map(({ severity, message, span, code }, index) =>
+                  <li key={`${code}-${index}`}>
+                    <button type="button" data-severity={severity} aria-label={`${t(severity === 'error' ? 'errorAbml' : severity === 'warning' ? 'warningAbml' : 'info')} · ${evidenceText(t, message)}`}
+                      onClick={() => {
+                        setMini(false);
+                        setDiagnosticsOpen(false);
+                        requestAnimationFrame(() => {
+                          sourceRef.current?.focus();
+                          sourceRef.current?.setSelectionRange(span.start, span.end);
+                        });
+                      }}>
+                      <Icon name={severity === 'error' ? 'error' : 'warning'}/><span>{evidenceText(t, message)}</span><small>{t('characterNumber', { position: span.start + 1 })}</small>
+                    </button>
+                  </li>)}</ul>}
             </div>
-            <div className="source-fields" id={`${panelId}-source-fields`} hidden={sourceCollapsed}>
             <div className="source-editor">
               <div aria-hidden="true" className="source-backdrop" ref={backdropRef}>
                 {sourceParts.map(({ key, text: part }) => key === undefined ? part : <span key={key} className="source-token" data-source-domain={key}
@@ -1373,17 +1427,13 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
                 const inputType = (event.nativeEvent as InputEvent).inputType;
                 setNotice('');
+                setMini(false);
+                setDiagnosticsOpen(false);
                 setHoveredDomain(undefined);
                 commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
               }}/>
-            </div>
-            <div className="source-feedback">{miniSource !== undefined ? <p className="hint">{t('miniSourceHint')}</p> : current.diagnostics.length > 0 ? <ul className="diagnostics" aria-label={t('abmlDiagnostics')}>{current.diagnostics.map(({ severity, message, span, code }, index) => <li key={`${code}-${index}`}>
-              <button type="button" data-severity={severity} data-hint={t('abmlHighlight', { position: span.start + 1 })} onClick={() => { sourceRef.current?.focus(); sourceRef.current?.setSelectionRange(span.start, span.end); }}>
-                <Icon name={severity === 'error' ? 'error' : 'warning'}/><span>{message}</span><small>{t('characterNumber', { position: span.start + 1 })}</small>
-              </button></li>)}</ul>
-              : <p className="hint">{t('sourceSyntax', { separator: '|' })}</p>}</div>
-            <div className="row source-copy"><button type="button" disabled={!canEdit || !summary.domainCount}
-              onClick={() => void copyAbml()}>{t(miniSource !== undefined ? 'copyMiniAbml' : 'copyAbml')}</button></div>
+              <IconButton className="icon-button source-copy" icon="copy" label={t(miniSource !== undefined ? 'copyMiniAbml' : 'copyAbml')}
+                disabled={!displayedSource.trim()} onClick={() => void copyAbml()}/>
             </div>
           </div>
           </div>
@@ -1406,8 +1456,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               <output aria-label={t('zoomLevel')}>{Math.round(zoom * 100)}%</output>
               <IconButton icon="plus" label={t('zoomIn')} onClick={() => zoomBy(1.25)}/>
             </div>
-            <IconButton icon="fit" label={t('fitDiagram')} title={t('fitDiagramHint')} onClick={fit}/>
-            <IconButton icon="reset" label={t('resetLayout')} title={t('resetLayoutHint')} disabled={!displayModel.chains.length}
+            <IconButton icon="fit" label={t('fitDiagram')} data-hint={t('fitDiagramHint')} onClick={fit}/>
+            <IconButton icon="reset" label={t('resetLayout')} data-hint={t('resetLayoutHint')} disabled={!displayModel.chains.length}
               onClick={() => {
                 if (hasPins) {
                   pendingFit.current = true;
@@ -1437,7 +1487,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
             <span className="toolbar-divider" aria-hidden="true"/>
             <IconButton icon="image" label={t('copyDiagram')} disabled={!displayModel.chains.length} onClick={() => void copyImage()}/>
             <IconButton icon="trash" label={t('historyClear')} disabled={!text && !validText && !moleculeName}
-              title={t(text || validText || moleculeName ? 'clearCanvasHint' : 'canvasEmpty')} onClick={clearCanvas}/>
+              data-hint={t(text || validText || moleculeName ? 'clearCanvasHint' : 'canvasEmpty')} onClick={clearCanvas}/>
           </div>
         </div>
         {nonIgg.length > 0 && <div className="non-igg-banner" lang={language}>
@@ -1528,22 +1578,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               <header className="selection-head">
                 <span className="domain-chip static" data-family={domainFamily(chosen.type)} aria-hidden="true">{chosen.type}</span>
                 <div><h2>{domainDisplayName(t, chosen.type)}</h2><p>{t('chainNumber', { number: active.chain + 1 })}{t('chainPositionSuffix', { position: active.index + 1 })}{chosen.id === undefined ? '' : t('domainIdSuffix', { id: chosen.id })}{chosen.split === undefined ? '' : t('domainPartSuffix', { part: chosen.split })}</p></div>
-                <div className="row selection-actions">
-                  <IconButton icon="copy" label={t('duplicateDomain')} disabled={!canEdit || chosen.split !== undefined}
-                    title={!canEdit ? t('fixBeforeDuplicate') : chosen.split !== undefined ? t('splitDuplicateBlocked') : t('duplicateDomainHint')} onClick={duplicateSelected}/>
-                  <IconButton icon="trash" className="icon-button danger" label={t('deleteDomain')} disabled={!canEdit}
-                    title={t('deleteDomainHint')} onClick={deleteSelected}/>
-                  <IconButton icon="close" label={t('clearSelection')} title={t('clearSelectionHint')} onClick={() => select(undefined)}/>
-                </div>
               </header>
-              <details className="domain-actions">
-                <summary data-hint={t('domainActionsHint')}>{t('domainActions')}</summary>
-                <fieldset className="row wrap" disabled={!canEdit}>
-                  <button type="button" onClick={splitSelected} disabled={chosen.split !== undefined} data-hint={t('splitHint')}>{t('splitDomain')}</button>
-                  {chosen.split !== undefined && <button type="button" disabled={!isIsolatedAbmlSplit(current.molecule, active)} data-hint={t('clearSplitHint')} onClick={() => edit((molecule) => clearAbmlSplit(molecule, active), true, false, 'historyClearSplit')}>{t('clearSplit')}</button>}
-                  <button type="button" disabled={!pins[active.key]} data-hint={t('releasePinHint')} onClick={() => unpin(active.key)}>{t('releasePin')}</button>
-                </fieldset>
-              </details>
             </div>}
           <div className="inspector-body">
             <div role="tabpanel" id={`${panelId}-info-panel`} aria-labelledby={`${panelId}-info-tab`} hidden={inspectorTab !== 'info'}>
@@ -1583,31 +1618,42 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     {refreshingDomain === numberingTarget.domain_id ? t('annotating') : numberingBinding ? t('reannotate') : t('annotateDomain')}
                   </button>}
                 </Panel>
-                {selectedResidueBonds.length > 0 && <Panel title={t('disulfideEvidence')}>
-                  <dl className="crossmab-details" aria-label={t('disulfideEvidence')}>
-                    {selectedResidueBonds.map(({ bond, leftChain, rightChain, leftPosition, rightPosition }) => <div key={`${bond.left.domainId}:${bond.left.position}`}>
-                      <dt>{{ annotated: t('referenceAnnotation'), canonical: t('canonicalConfirmed'), predicted: t('predicted') }[bond.evidence]}</dt>
-                      <dd>{t('residueBondDescription', { leftChain: leftChain + 1, rightChain: rightChain + 1, leftPosition, rightPosition })}</dd>
-                      <dd>{bond.source}</dd>
-                    </div>)}
-                  </dl>
-                </Panel>}
-                <Panel title={t('notes')} help={t('notesHint')}>
-                  {(comments.length > 0 || selectedMutations.length > 0) && <ul className="annotations">{comments.map(({ key, value, groupIndex, commentIndex, managed }) => {
-                    const modLabel = key === 'MOD' ? MOD_TERM_LABELS[value.toUpperCase()] : undefined;
-                    const detail = modLabel && evidenceText(t, modLabel);
-                    const mutation = managed && key === 'NOTE' ? selectedMutations.find(({ id }) => id === value) : undefined;
-                    const hint = detail ?? mutation?.summary;
-                    return <li className="annotation" key={`${groupIndex}.${commentIndex}`}>
-                      <span tabIndex={hint ? 0 : undefined} data-hint={hint}><b>{key}</b> {mutation?.name ?? value}{managed && <small className="managed-badge">{t('managed')}</small>}
-                        {mutation?.sites && <small className="annotation-sites">{mutation.sites}</small>}</span>
-                      <HintButton type="button" className="icon-button" aria-label={t('removeComment', { key })} disabled={!canEdit || managed}
-                        hint={managed ? t('managedByModification') : !canEdit ? t('fixBeforeCommentRemoval') : t('removeComment', { key })}
-                        onClick={() => editSelected((domain) => ({ ...domain, commentGroups: domain.commentGroups.map((g, index) => index === groupIndex ? g.filter((_, i) => i !== commentIndex) : g).filter((g) => g.length > 0) }), false, 'historyComment')}><Icon name="close"/></HintButton>
-                    </li>;
-                  })}{selectedMutations.filter(({ id }) => !comments.some(comment => comment.managed && comment.key === 'NOTE' && comment.value === id)).map(({ id, name, sites, summary: detail }) => <li className="annotation" key={id}>
-                    <span tabIndex={detail ? 0 : undefined} data-hint={detail}><b>{t('mutation')}</b> {name}{sites && <small className="annotation-sites">{sites}</small>}</span>
-                  </li>)}</ul>}
+                <Panel title={t('notes')} help={<dl className="notes-help">{NOTE_HELP.map(([key, label]) =>
+                  <div key={key}><dt>{key}</dt><dd>{t(label)}</dd></div>)}</dl>}>
+                  {(groups.length > 0 || selectedMutations.length > 0 || changes.length > 0) && <ul className="annotations">
+                    {groups.map(group => {
+                      const [first, ...paired] = group;
+                      const { key, value, groupIndex, commentIndex, managed } = first;
+                      const modLabel = key === 'MOD' ? MOD_TERM_LABELS[value.toUpperCase()] : undefined;
+                      const related = (key === 'NOTE' ? group : paired).map(comment =>
+                        managed ? selectedMutations.find(mutation => mutation.id === comment.value.trim()) : undefined);
+                      const hint = (modLabel && evidenceText(t, modLabel)) || (related[0] || undefined)?.summary;
+                      const indices = new Set(group.map(comment => comment.commentIndex));
+                      return <li className="annotation" key={`${groupIndex}.${commentIndex}`}>
+                        <div tabIndex={hint ? 0 : undefined} data-hint={hint}>
+                          <b>{key}</b>{key === 'NOTE' && related[0] ? related[0].name : value}
+                          {paired.map((comment, index) => {
+                            const mutation = related[index];
+                            return <small className="annotation-sites" key={comment.commentIndex}><b>{comment.key}</b>
+                              {mutation?.name ?? comment.value}{mutation?.sites ? ` · ${mutation.sites}` : ''}</small>;
+                          })}
+                          {key === 'NOTE' && related[0] && related[0].sites && <small className="annotation-sites">{related[0].sites}</small>}
+                        </div>
+                        {managed ? locked : <HintButton className="icon-button" aria-label={t('removeComment', { key })}
+                          onClick={() => editSelected(domain => ({
+                            ...domain, commentGroups: domain.commentGroups.map((entry, index) =>
+                              index === groupIndex ? entry.filter((_, i) => !indices.has(i)) : entry).filter(entry => entry.length),
+                          }), false, 'historyComment')}><Icon name="close"/></HintButton>}
+                      </li>;
+                    })}
+                    {[...selectedMutations.filter(({ id }) => !groups.some(group =>
+                      group.some(comment => comment.managed && comment.key === 'NOTE' && comment.value.trim() === id))), ...changes]
+                      .map(({ id, name, sites, summary: detail }) => <li className="annotation" key={id}>
+                        <div>{name}{sites && <small className="annotation-sites">{sites}</small>}
+                          {detail && <small className="annotation-sites">{detail}</small>}</div>
+                        {locked}
+                      </li>)}
+                  </ul>}
                   <form className="annotation-form" onSubmit={(event) => {
                     event.preventDefault();
                     if (!commentValue.trim()) return;
@@ -1724,6 +1770,19 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       </div>
     </dialog>}
   </div>;
+}
+
+type Note = ReturnType<typeof visibleAbmlComments>[number];
+
+function groupNotes(comments: readonly Note[]): [Note, ...Note[]][] {
+  const owners = new Map<Note, Note>();
+  for (const note of comments.filter(({ key }) => key === 'NOTE')) {
+    const mods = comments.filter(comment => comment.key === 'MOD'
+      && comment.groupIndex === note.groupIndex && comment.managed === note.managed);
+    if (mods.length === 1) owners.set(note, mods[0]!);
+  }
+  return comments.flatMap((comment): [Note, ...Note[]][] => owners.has(comment) ? []
+    : [[comment, ...comments.filter(note => owners.get(note) === comment)]]);
 }
 
 function AntigenField({ item, t, disabled, onSave }: {

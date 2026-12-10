@@ -36,10 +36,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     input.files = transfer.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  const dropSvg = (svg) => evaluate(`(() => {
+  const dropSession = (svg) => evaluate(`(() => {
     const canvas = document.querySelector('.workspace-view[data-active=true] > .editor-app .viewport');
     const files = new DataTransfer();
-    files.items.add(new File([${q(svg)}], 'reopened.svg', { type: 'image/svg+xml' }));
+    files.items.add(new File([${q(svg)}], 'reopened.json', { type: 'application/json' }));
     canvas.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
   const waitText = (selector, text) => until(() => evaluate(`document.querySelector(${q(selector)})?.textContent.includes(${q(text)})`), text);
@@ -91,7 +91,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
 
   // E03: exchange the Ang-2 Fab from Modification with no selected domain.
-  const assertUnselected = async () => assert.equal(await evaluate(`Boolean(document.querySelector('.inspector [aria-label="Clear selection"]'))`), false);
+  const assertUnselected = async () => assert.equal(await evaluate(`Boolean(document.querySelector('.inspector .selection'))`), false);
   await click('Modification');
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]').disabled`), true);
   await assertUnselected();
@@ -103,7 +103,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(restored[2], chainText[2]);
   assert.match(restored[1], /-CL/);
   assert.match(restored[3], /-L\(\d+\)\[LENGTH:2\]-CH1.*?-H\(/);
-  await click('Clear selection');
+  await evaluate(`document.querySelector('.viewport').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await assertUnselected();
   await click('Create CrossMab arm', 'Chains 4 and 2');
   assert.equal(await source(), original);
@@ -124,7 +124,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 2 && title.endsWith('canonical')));
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 1 && title.endsWith('predicted')));
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide=canonical]').length`), 2);
-  assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label="Disulfide evidence"]'))`), false);
+  assert.equal(await evaluate(`Boolean(document.querySelector('.annotations'))`), false);
   const selectDomain = (key) => evaluate(`(() => {
     const target = document.querySelector('.diagram [data-node="' + ${q(key)} + '"]');
     const viewport = target.closest('.viewport');
@@ -138,7 +138,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     }
   })()`);
   await selectDomain('c2d2');
-  const evidence = '[aria-label="Disulfide evidence"]';
+  const evidence = '.annotations';
   await waitText(evidence, 'Cys232');
   const hingeEvidence = await evaluate(`document.querySelector(${q(evidence)}).textContent`);
   for (const position of [232, 242, 235, 245]) assert.match(hingeEvidence, new RegExp(`Cys${position}`));
@@ -198,19 +198,20 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   await request('Page.reload', { ignoreCache: true });
   await until(() => evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length === 1`), 'browser storage restored');
-  await click('Export project SVG');
-  const saved = (await download('multiab.svg')).toString('utf8');
-  assert.match(saved, /MultiAb project/);
-  assert.doesNotMatch(saved, /data-bond-line="true"[^>]*stroke-dasharray/);
-  assert.match(saved, /&quot;evidence&quot;:&quot;predicted&quot;/);
-  assert.match(saved, /&quot;chainPosition&quot;:365/);
+  await click('Export session');
+  const saved = (await download('multiab.multiab.json')).toString('utf8');
+  const session = JSON.parse(saved);
+  assert.equal(session.format, 'MultiAb session');
+  assert.ok(session.annotations.disulfides.some(bond => bond.evidence === 'predicted'
+    && [bond.left, bond.right].some(endpoint => endpoint.chainPosition === 365)));
+
 
   await click('Batch');
   await upload('.batch-main input[aria-label="Table file"]', 'ID,AbML\r\nCrossMab,VHH\r\n', 'crossmab.csv');
   await click('Render rows');
   await click('CrossMab');
-  await dropSvg(saved);
-  await until(() => evaluate(`document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'project SVG reopened in batch row');
+  await dropSession(saved);
+  await until(() => evaluate(`document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'session JSON reopened in batch row');
   assert.deepEqual(await fcBonds(), originalFcBonds);
   await assertSolidBonds();
   await click('Back to Batch');
@@ -223,5 +224,5 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdfText = pdf.toString('latin1');
   assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 3);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, SVG reopen, 375 px layout, batch thumbnail and three-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and three-page linked PDF.');
 });

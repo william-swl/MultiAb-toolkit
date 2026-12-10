@@ -372,21 +372,6 @@ export function deleteAbmlDomain(molecule: AbmlMolecule, address: DomainAddress)
   return molecule.chains[address.chain]?.domains[address.index] ? deleteAbmlDomains(molecule, [address]) : molecule;
 }
 
-export function duplicateAbmlDomain(molecule: AbmlMolecule, { chain, index }: DomainAddress): AbmlMolecule {
-  const target = molecule.chains[chain]?.domains[index];
-  if (!target || target.split !== undefined) return molecule;
-  const id = domainIdAllocator(molecule)();
-  const copy: AbmlDomain = { ...setDomainMetadata(target, { kihDisulfideOwned: undefined }), id, partners: [], disulfides: [], span: NEW_SPAN };
-  return {
-    ...molecule,
-    chains: molecule.chains.map((entry, at) => at !== chain ? entry : {
-      ...entry, domains: [...entry.domains.slice(0, index + 1), copy, ...entry.domains.slice(index + 1)],
-    }),
-    sequences: [...molecule.sequences, ...molecule.sequences.filter((sequence) => sequence.id === target.id)
-      .map((sequence) => ({ ...sequence, id, span: NEW_SPAN }))],
-  };
-}
-
 /** Applies an update to a domain and every fragment that shares its split ID. */
 export function updateAbmlDomainGroup(molecule: AbmlMolecule, address: DomainAddress, update: (domain: AbmlDomain) => AbmlDomain): AbmlMolecule {
   const target = molecule.chains[address.chain]?.domains[address.index];

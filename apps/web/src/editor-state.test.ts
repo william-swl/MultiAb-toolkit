@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, svgMetadata, tidyProject, travel } from './editor-state';
-import type { EditorSnapshot, History } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
+import type { EditorProject, EditorSnapshot, History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
 const sequences = [
@@ -23,27 +23,23 @@ const structure: StructureAnnotations = { version: 1, arms: [], disulfides: [{
 
 afterEach(() => vi.unstubAllGlobals());
 
-// docs/abml-grammar.md#tidy-与-mini
-test('Tidy remaps sequences, residue endpoints and owned peers through a v2 SVG round trip', () => {
-  const text = 'CH3(9:4){1}[NOTE:Retain this]|CH3(4:9){1}';
+const session = (abml: string, payload: Record<string, unknown> = {}) =>
+  JSON.stringify({ format: 'MultiAb session', version: 1, abml, ...payload });
+const roundTrip = (text: string, project: EditorProject = {}) =>
+  readEditorSession(serializeEditorSession({ text, validText: text, pins: {}, ...project }));
+
+// docs/abml-grammar.md#会话-json
+test('round trips a complete session including an invalid draft, signed pins and separately bound evidence', () => {
   const original: EditorSnapshot = {
-    text, validText: text, pins: { c0d0: { x: 8, y: 10 } }, moleculeName: 'Fixture',
-    sequences: [{ id: 9, kind: 'ASEQ', value: 'AC' }, { id: 4, kind: 'ASEQ', value: 'CG' }],
-    domainMetadata: { 9: { subclass: 'IgG4', kihDisulfideOwned: 4 }, 4: { subclass: 'IgG4' } },
-    annotations: { version: 1, arms: [], disulfides: [{
-      left: { domainId: 9, position: 2, sequence: 'AC', chain: '1', chainPosition: 2 },
-      right: { domainId: 4, position: 1, sequence: 'CG', chain: '2', chainPosition: 1 }, source: 'Fixture', evidence: 'canonical',
-    }] },
+    text: `${abml}-BROKEN`, validText: abml, sequences, pins: { c0d0: { x: -8, y: 10 } },
+    moleculeName: 'Fixture 会话', specificityDisplay: 'antigen', domainAnnotations: [staleDomain], annotations: structure,
+    domainMetadata: { 8: { subclass: 'IgG1' } }, provenance: { source: 'sequences', backendAnnotation: 'whole-chain' },
   };
-  const tidied = tidyProject(original);
-  const reopened = readSvgMetadata(svgMetadata(tidied.text, tidied));
-  expect(reopened.abml).toBe('CH3(1:2){1}[NOTE:Retain this]|CH3(2:1){1}');
-  expect(reopened.domainMetadata).toEqual({ 1: { subclass: 'IgG4', kihDisulfideOwned: 2 }, 2: { subclass: 'IgG4' } });
-  expect(reopened.sequences?.map(({ id }) => id)).toEqual([1, 2]);
-  expect(reopened.annotations?.disulfides?.[0]).toMatchObject({ left: { domainId: 1 }, right: { domainId: 2 } });
-  expect(reopened.pins).toEqual(original.pins);
-  expect(reopened.moleculeName).toBe(original.moleculeName);
-  expect(original.domainMetadata?.[9]?.kihDisulfideOwned).toBe(4);
+  const json = serializeEditorSession({ ...original, actionLabel: 'historySource' });
+  expect(readEditorSession(json)).toEqual(original);
+  expect(JSON.parse(json)).not.toHaveProperty('actionLabel');
+  expect(JSON.parse(json)).not.toHaveProperty('past');
+  expect(JSON.parse(json)).not.toHaveProperty('future');
 });
 
 test('removing a controlled preset from the source retires its baseline and preserves the reference', () => {
@@ -98,7 +94,7 @@ test('opens the annotated Library IgG1 at startup and preserves Library provenan
   const loaded = { text: cross.abml, validText: cross.abml, pins: {}, ...project };
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(loaded) });
   expect(loadHistory().present).toEqual(loaded);
-  expect(readSvgMetadata(svgMetadata(cross.abml, project))).toEqual({ abml: cross.abml, ...project });
+  expect(roundTrip(cross.abml, project)).toEqual({ text: cross.abml, validText: cross.abml, pins: {}, ...project });
 });
 
 test('history restores the last valid rendering and saved pins', () => {
@@ -120,15 +116,15 @@ test('equal pins in a new object do not add an Undo step, while a moved pin does
 });
 
 // docs/feature-map.md#分子名称与单分子导出
-test('records the molecule name independently of AbML and restores it from storage and project SVG', () => {
+test('records the molecule name independently of AbML and restores it from storage and session JSON', () => {
   const before: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };
   const moleculeName = '候选分子 <A&B>';
   const named = record(before, { ...before.present, moleculeName });
   expect(travel(named, 'undo')).toEqual({ ...before, future: [named.present] });
   expect(travel(travel(named, 'undo'), 'redo')).toEqual(named);
   expect(record(named, { ...named.present })).toBe(named);
-  expect(readSvgMetadata(svgMetadata(abml, { sequences, moleculeName: `  ${moleculeName}\n` }))).toEqual({ abml, sequences, moleculeName });
-  expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
+  expect(roundTrip(abml, { sequences, moleculeName: `  ${moleculeName}\n` })).toEqual({ ...before.present, moleculeName });
+  expect(roundTrip(abml)).toEqual({ text: abml, validText: abml, pins: {} });
   for (const [value, expected] of [[undefined, undefined], [17, undefined], ['\t', undefined],
     [` ${moleculeName} `, moleculeName], ['候'.repeat(99), '候'.repeat(80)]]) {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ ...before.present, moleculeName: value }) });
@@ -136,30 +132,26 @@ test('records the molecule name independently of AbML and restores it from stora
   }
 });
 
-test('opens plain and v1 project metadata and writes v2 structure and numbering independently', async () => {
-  expect(readSvgMetadata(svgMetadata(abml))).toEqual({ abml });
-  expect(readSvgMetadata(svgMetadata(legacyAbml))).toEqual({ abml, sequences });
-  const provenance = { source: 'unknown', backendAnnotation: 'legacy' };
-  expect(readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 1, abml: legacyAbml, annotations: structure })))
-    .toEqual({ abml, sequences, annotations: structure, provenance });
-  expect(readSvgMetadata(svgMetadata(abml, { sequences, annotations: structure }))).toEqual({ abml, sequences, annotations: structure, provenance });
-  const evidence = [staleDomain];
-  const metadata = svgMetadata(abml, { sequences, domainAnnotations: evidence });
-  expect(JSON.parse(metadata)).toEqual({ format: 'MultiAb project', version: 2, abml, sequences, annotations: { domains: evidence } });
-  const reopened = readSvgMetadata(metadata);
-  expect(reopened).toEqual({ abml, sequences, domainAnnotations: evidence, provenance: { source: 'unknown', backendAnnotation: 'legacy' } });
-  expect((await bindDomainAnnotations(assess(reopened.abml, reopened.sequences).molecule, reopened.domainAnnotations)).get(3)?.stale).toEqual(['Kabat']);
-  expect(readSvgMetadata(svgMetadata(abml, { sequences, annotations: structure, domainAnnotations: evidence }))).toEqual({ abml, sequences, annotations: structure, domainAnnotations: evidence, provenance: reopened.provenance });
+test('opens inline sequences and preserves stale numbering for the binding layer', async () => {
+  expect(readEditorSession(session(legacyAbml))).toEqual({ text: abml, validText: abml, pins: {}, sequences });
+  const reopened = roundTrip(abml, { sequences, annotations: structure, domainAnnotations: [staleDomain] });
+  expect(reopened).toMatchObject({ sequences, annotations: structure, domainAnnotations: [staleDomain] });
+  expect((await bindDomainAnnotations(assess(reopened.validText, reopened.sequences).molecule, reopened.domainAnnotations)).get(3)?.stale).toEqual(['Kabat']);
 });
 
-test('rejects an unreadable SVG numbering list and isolates damaged entries in a readable list', () => {
-  expect(() => readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml,
-    annotations: { domains: { ...staleDomain, variable_numbering: ['Kabat'] } },
-  }))).toThrow('invalid domain annotations');
-  const recovered = readSvgMetadata(JSON.stringify({ format: 'MultiAb project', version: 2, abml, sequences,
-    annotations: { domains: [staleDomain, { domain_id: 8, domain_type: 'CH2', eu: {} }] },
+test('rejects unreadable sessions and isolates damaged records in a readable numbering list', () => {
+  expect(() => readEditorSession('{')).toThrow('Unreadable MultiAb session');
+  expect(() => readEditorSession(session(abml, { version: 2 }))).toThrow('Unsupported session version 2');
+  expect(() => readEditorSession(session(abml, { format: 'MultiAb project' }))).toThrow('Unreadable MultiAb session');
+  for (const [field, invalid] of Object.entries({
+    abml: 'BROKEN', draft: abml, sequences: 'AC', annotations: {}, domainMetadata: [],
+    domainAnnotations: {}, moleculeName: 42, pins: { c0d0: { x: 2 } }, specificityDisplay: 'invalid',
+  })) expect(() => readEditorSession(session(abml, { [field]: invalid }))).toThrow(`Invalid session field: ${field}`);
+  const recovered = readEditorSession(session(abml, { sequences,
+    domainAnnotations: [staleDomain, { domain_id: 8, domain_type: 'CH2', eu: {} }],
   }));
-  expect(recovered).toMatchObject({ abml, sequences, domainAnnotations: [staleDomain], domainNumberingIssues: [{ kind: 'damaged-domain', id: 8 }] });
+  expect(recovered).toMatchObject({ validText: abml, sequences, domainAnnotations: [staleDomain],
+    domainNumberingIssues: [{ kind: 'damaged-domain', id: 8 }] });
 });
 
 test('restores saved numbering records and pins beside an invalid draft', () => {
@@ -239,17 +231,16 @@ test('a provenance-only change is recorded and survives project export and local
   for (const provenance of [pasted.present.provenance, { source: 'sequences', backendAnnotation: 'whole-chain' } as const]) {
     const present = { ...pasted.present, provenance,
       ...(provenance?.backendAnnotation ? { domainAnnotations: [staleDomain] } : {}) };
-    const project = readSvgMetadata(svgMetadata(abml, present));
+    const project = roundTrip(abml, present);
     expect(project.provenance).toEqual(provenance);
     expect(canSetFcSubclass(project)).toBe(canSetFcSubclass(present));
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(present) });
     expect(loadHistory().present).toEqual(present);
   }
-  expect(readSvgMetadata(svgMetadata(abml, { sequences, provenance: { source: 'sequences', backendAnnotation: 'whole-chain' } })).provenance)
-    .toEqual({ source: 'sequences' });
-  const invalidProvenance = JSON.stringify({ format: 'MultiAb project', version: 2, abml, sequences, annotations: {},
-    provenance: { source: 'abml-paste', backendAnnotation: 'unrecognized' } });
-  expect(canSetFcSubclass(readSvgMetadata(invalidProvenance))).toBe(true);
+  const provenance = { source: 'sequences', backendAnnotation: 'whole-chain' } as const;
+  expect(roundTrip(abml, { sequences, provenance }).provenance).toEqual(provenance);
+  expect(() => readEditorSession(session(abml, { provenance: { source: 'abml-paste', backendAnnotation: 'unrecognized' } })))
+    .toThrow('Invalid session field: provenance');
 });
 
 async function validEvidence(domain_id: number, domain_type: string, sequence: string): Promise<DomainAnnotation> {
@@ -316,7 +307,7 @@ test('keeps a negatively pinned domain and its left-facing glycan inside layout 
   expect(checkDiagramGeometry(pinned)).toEqual([]);
 });
 
-test('drops old linker pins when loading history and opening or saving a project SVG', () => {
+test('drops old linker pins when loading history and saving session JSON', () => {
   const abml = 'VH-L-VL';
   const pins = { c0d0: { x: -141, y: -38 }, c0d1: { x: 35, y: 20 } };
   const expected = { c0d0: pins.c0d0 };
@@ -325,9 +316,8 @@ test('drops old linker pins when loading history and opening or saving a project
   expect(loadHistory().present.pins).toEqual(expected);
   const layout = layoutAbml(parseAbml(abml).molecule);
   expect(pinLayout(layout, pins)).toEqual(pinLayout(layout, expected));
-  const metadata = { format: 'MultiAb project', version: 2, abml, annotations: {}, pins };
-  expect(readSvgMetadata(JSON.stringify(metadata))).toEqual({ abml, pins: expected });
-  expect(JSON.parse(svgMetadata(abml, { pins }))).toEqual({ ...metadata, pins: expected });
+  expect(roundTrip(abml, { pins })).toEqual({ text: abml, validText: abml, pins: expected });
+  expect(() => readEditorSession(session(abml, { pins }))).toThrow('Invalid session field: pins');
 });
 
 test('labels recorded changes and preserves snapshots through undo and redo', () => {
@@ -346,11 +336,11 @@ test('labels recorded changes and preserves snapshots through undo and redo', ()
 });
 
 // docs/feature-map.md#特异性抗原标注和导出
-test('restores specificity display from project SVG and local storage and tracks undo', () => {
+test('restores specificity display from session JSON and local storage and tracks undo', () => {
   const text = 'VHH.a[ANTI:抗原A]';
-  expect(readSvgMetadata(svgMetadata(text, { specificityDisplay: 'antigen' }))).toEqual({ abml: text, specificityDisplay: 'antigen' });
-  expect(readSvgMetadata(svgMetadata(text, { specificityDisplay: 'code' }))).toEqual({ abml: text, specificityDisplay: 'code' });
-  expect(readSvgMetadata(text)).toEqual({ abml: text });
+  expect(roundTrip(text, { specificityDisplay: 'antigen' }).specificityDisplay).toBe('antigen');
+  expect(roundTrip(text, { specificityDisplay: 'code' }).specificityDisplay).toBe('code');
+  expect(roundTrip(text).specificityDisplay).toBeUndefined();
   const present = { text, validText: text, pins: {} };
   const history = record({ past: [], present, future: [] }, { ...present, specificityDisplay: 'antigen' });
   expect(travel(history, 'undo').present).toEqual(present);

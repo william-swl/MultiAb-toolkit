@@ -1,6 +1,6 @@
 import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, classificationReviewGroups, extractDomainMetadata, extractDomainSequences, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow, resolveClassificationReview, serializeStructureAbml, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlMolecule, BatchInput, BatchMapping, BatchResult, BatchTable, ClassificationReviewGroup } from '@multiab/core';
-import { pinLayout, sequenceProvenance, splitAbmlSequences, svgMetadata } from './editor-state';
+import { pinLayout, sequenceProvenance, splitAbmlSequences } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
 import { annotateBatchFasta, annotateBatchSequences, DuplicateFastaName, readBatchFasta } from './batch-sequences';
 import type { BatchFastaMolecule, BatchUploadMode } from './batch-sequences';
@@ -70,7 +70,6 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
   const split = splitAbmlSequences(input.source, project.sequences);
   const sequences = split.sequences;
   const splitOriginal = splitAbmlSequences(input.original, project.sequences);
-  const nextProject: EditorProject = { ...project, ...(sequences?.length ? { sequences } : {}) };
   const hasPins = !!pins && Object.keys(pins).length > 0;
   const molecule = hasPins || domainMetadata || domainAnnotations?.length || sequenceNotes?.reviewIds.length || sequences?.length
     ? withDomainMetadata(withDomainSequences(parseAbml(split.abml).molecule, sequences), domainMetadata) : undefined;
@@ -84,7 +83,7 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(domainMetadata ? { domainMetadata } : {}),
-    ...(specificityDisplay ? { specificityDisplay } : {}), metadata: svgMetadata(split.abml, nextProject),
+    ...(specificityDisplay ? { specificityDisplay } : {}),
   }, bound);
   const reviews = molecule && row.svg ? classificationReviewGroups(molecule, domainAnnotations) : [];
   const activeNotes = sequenceNotes && sequenceWarningsApply(split.abml, splitOriginal.abml, sequenceNotes.reviewIds, molecule) ? sequenceNotes : undefined;
@@ -138,7 +137,6 @@ async function handleRequest(data: BatchRequest): Promise<void> {
         const sequences = split.sequences;
         const rendered = renderBatchRow({ ...row, source: split.abml, original: split.abml }, {
           ...(sequences?.length ? { sequences } : {}),
-          metadata: svgMetadata(split.abml, { provenance, ...(sequences?.length ? { sequences } : {}) }),
         });
         return { ...rendered, ...(sequences?.length ? { sequences } : {}), statusReasons: rendered.warnings, classificationReviews: [], provenance };
       });

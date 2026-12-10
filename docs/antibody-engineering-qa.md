@@ -13,7 +13,7 @@
 | 两条重链间的键数 | 上述三种图库分子均断言一对 H–H，计数为 2。通用 AbML 有重复声明去重和冲突检测。[图库](../apps/web/src/gallery.test.ts#L56) · [汇总](../packages/core/src/abml-summary.test.ts) | 覆盖的两个亚型在此项上恰好同为 2。即使程序给所有亚型都填 2，这组样例也发现不了。IgG2 铰链识别已有单测，识别出铰链还不能给出逐键配对。[识别](../apps/sequence_service/test_recognize.py#L404) |
 | RF 与 Protein A | IgG1 CH3 预设断言 H435R/Y436F（EU）、写入位置、类别、序列化和可逆性；浏览器脚本检查所选链及 `NOPROTEINA` 标签。[残基测试](../packages/core/src/fc-sequence.test.ts#L10) · [浏览器脚本](../scripts/verify-editor-browser.mjs#L171) | 没有联合覆盖 VH3 家族、另一条重链的 Fc 状态及所用 Protein A 配体。这个标签不能作为整分子亲和力读数。 |
 
-手工 AbML 中，`{n}` 表示每对结构域之间声明的 S–S 键数。仅导入构型时，Inspector 分开显示已声明域级键和未声明域间键两种状态。选择参考亚类可查阅参考序列，原有键声明由用户保留和维护。残基级结构证据由序列服务或项目 SVG 提供。所有域间 S–S 标记采用金色实线。[渲染与亚类回归](../packages/core/src/abml-render.test.ts)
+手工 AbML 中，`{n}` 表示每对结构域之间声明的 S–S 键数。仅导入构型时，Inspector 分开显示已声明域级键和未声明域间键两种状态。选择参考亚类可查阅参考序列，原有键声明由用户保留和维护。残基级结构证据由序列服务或会话 JSON 提供。所有域间 S–S 标记采用金色实线。[渲染与亚类回归](../packages/core/src/abml-render.test.ts)
 
 **Copy chain** 保留已有链内声明键和原链的其他连接；新副本与原链之间只建立域级配对，不依据 Cys 数量自动声明 H–H 二硫键，具体连接须另行注释。
 
@@ -95,7 +95,7 @@ CrossMab Fab（Fc 长链为 `VL–CL–H–CH2–CH3`，短链为 `VH–CH1`）�
 
 截短 Fc 可在 CH2 起点证据明确时保留短铰链，C226/C229 替换不等于存在该位点的键。识别出有完整侧翼的一至三段 IgG3 重复铰链后保留 `H`，并提示复核其多态性和连接。只有重复基序、缺少侧翼的候选仍保留 `X`。受支持的 IgG2/IgG3 CH3 `SLSLS` 尾部补齐 EU 445–447，缺少可信锚点时提示复核。
 
-在 **Sequences** 悬停可变域残基，即可查看 Kabat 和 IMGT 标签及来源。插入码会原样显示，例如 Kabat `44A`。链上游长度未知时，链位置显示为未解析。修改 ASEQ 后可在 **Info → Domain** 点击 **Re-annotate**，撤销到原序列时可恢复原绑定。项目 SVG 保存编号证据和序列。复制纯 AbML 时保留标准 AbML 域、配对引用、序列和注释。
+在 **Sequences** 悬停可变域残基，即可查看 Kabat 和 IMGT 标签及来源。插入码会原样显示，例如 Kabat `44A`。链上游长度未知时，链位置显示为未解析。修改 ASEQ 后可在 **Info → Domain** 点击 **Re-annotate**，撤销到原序列时可恢复原绑定。会话 JSON 保存编号证据和序列。复制纯 AbML 时保留标准 AbML 域、配对引用、序列和注释。
 
 | 复核问题 | 当前行为 |
 |---|---|

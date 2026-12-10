@@ -2,7 +2,7 @@ import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import {
   ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
-  deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
+  deleteAbmlDomain, deleteAbmlDomains, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
   hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, isIsolatedAbmlSplit,
   layoutAbml, normalizeDomainAseq, parseAbml, readDomainAnnotations, reclassifyHeavyVariableDomains, resolveClassificationReview, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
   summarizeAbml, setDomainMetadata, updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
@@ -212,13 +212,6 @@ test('generic CH3 modification flags and manual notes do not prevent homopairing
   expect(copyAbmlChain(molecule, 0).chains[1]?.domains[2]?.partners).toEqual([3]);
 });
 
-test('reserves dangling IDs and strips single-instance bond ownership when duplicating a domain', () => {
-  const molecule = projectFixture('CH3(1:6){1}[NOTE:Keep]|CH3(6:1){1}\nASEQ(1)=AC;', { 1: { kihDisulfideOwned: 6 } });
-  const edited = duplicateAbmlDomain(molecule, { chain: 0, index: 0 });
-  expect(edited.chains[0]?.domains[1]).toMatchObject({ id: 7, partners: [], commentGroups: [[{ value: 'Keep' }]] });
-  expect(edited.chains[0]?.domains[1]?.metadata).toBeUndefined();
-  expect(edited.sequences.at(-1)).toMatchObject({ id: 7, value: 'AC' });
-});
 
 test('deleting the last occurrence of a domain removes its references and sequence', () => {
   const { molecule } = parseAbml('VH(1:2)|VL(2:1)\nASEQ(1)=ACDE;');

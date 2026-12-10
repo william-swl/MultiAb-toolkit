@@ -8,7 +8,7 @@ export const LAYOUT_SIZES = {
 } as const;
 
 export type LayoutSize = keyof typeof LAYOUT_SIZES;
-export type LayoutPrefs = Record<LayoutSize, number> & { sourceEditorCollapsed: boolean };
+export type LayoutPrefs = Record<LayoutSize, number>;
 
 function size(key: LayoutSize, value: unknown): number {
   const { min, max, defaultValue } = LAYOUT_SIZES[key];
@@ -27,7 +27,6 @@ export function parseLayout(raw: string | null): LayoutPrefs {
     inspectorWidth: size('inspectorWidth', read('inspectorWidth')),
     sourceEditorHeight: size('sourceEditorHeight', read('sourceEditorHeight')),
     sequenceDrawerHeight: size('sequenceDrawerHeight', read('sequenceDrawerHeight')),
-    sourceEditorCollapsed: read('sourceEditorCollapsed') === true,
   };
 }
 

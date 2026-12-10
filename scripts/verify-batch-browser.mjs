@@ -39,7 +39,6 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     return true;
   })()`), `upload ${name}`);
   const subclassSelect = `document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label="Fc preset subclass"]')`;
-  const projectMetadata = svg => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml').querySelector('metadata').textContent)`);
   const status = () => evaluate("document.querySelector('.batch-main [role=status]')?.textContent");
   const setEndpoint = (endpoint) => evaluate(`(() => {
     const field = document.querySelector('.batch-main input[type=url]');
@@ -167,7 +166,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   const lightPdfContrast = await rowPdfContrast();
   assert.ok(lightPdfContrast >= 4.5, `Light row PDF button contrast: ${lightPdfContrast.toFixed(2)}`);
-  assert.match(await evaluate("document.querySelector('.batch-thumb button').title"), /Exports render on light paper/);
+  assert.match(await evaluate("document.querySelector('.batch-thumb button').dataset.hint"), /Exports render on light paper/);
   for (const width of [960, 640]) {
     await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.equal(await evaluate("document.querySelector('.batch-table').getBoundingClientRect().right <= innerWidth"), true, `Batch table fits at ${width}px`);
@@ -185,8 +184,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Back to Batch');
   await click('Open structure for row 1: Row-only title');
   assert.equal(await evaluate(`${currentName}.value`), 'Row-only title');
-  await click('Export project SVG');
-  assert.match((await download('Row-only title.svg')).toString(), /data-molecule-name="true"[^>]*><tspan[^>]*>Row-only title/);
+  await click('Export session');
+  assert.equal(JSON.parse((await download('Row-only title.multiab.json')).toString()).moleculeName, 'Row-only title');
   await click('Back to Batch');
   await click('IgG1');
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing IgG1/);
@@ -264,8 +263,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     field.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await setSequence('ACDE');
-  await rowButton('Export project SVG');
-  const exportedRow = await projectMetadata((await download('中文样本甲.svg')).toString());
+  await rowButton('Export session');
+  const exportedRow = JSON.parse((await download('中文样本甲.multiab.json')).toString());
   assert.equal(exportedRow.abml, 'VHH.c(1)');
   assert.deepEqual(exportedRow.sequences, [{ kind: 'ASEQ', id: 1, value: 'ACDE' }]);
   await setSequence('FGHI');
@@ -301,7 +300,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   const lastSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '3-*.svg'], { encoding: 'utf8' });
-  assert.doesNotMatch(lastSvg.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), /NOTE: demo/);
+  assert.doesNotMatch(lastSvg, /NOTE: demo/);
   await click('Download PDF for row 2: 错误样本');
   const failedReport = pdfStreams(await download('错误样本.pdf')).map(([, stream]) => stream).join('\n');
   assert.match(failedReport, /Diagnostics.*Unsupported domain type: VG/s);
@@ -442,10 +441,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('SVG ZIP');
     await download('multiab-svg.zip');
     const annotatedSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-*.svg'], { encoding: 'utf8' });
-    const annotated = await projectMetadata(annotatedSvg);
-    assert.equal(annotated.abml, expected[0].abml);
-    assert.deepEqual(annotated.provenance, { source: 'batch-sequences' });
-    assert.ok(!(annotated.annotations.domains ?? []).some(domain => ['H', 'CH2', 'CH3'].includes(domain.domain_type) && domain.eu));
+    assert.match(annotatedSvg, /<svg/);
+    assert.doesNotMatch(annotatedSvg, /<metadata>/);
 
     await click('Batch summary PDF');
     const sequencePdf = await download('multiab-batch.pdf');
@@ -476,12 +473,12 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await until(async () => /Kabat \d+[A-Z]*IMGT \d+[A-Z]*.*backend annotation/.test(await hover('VH')), 'verified backend Kabat and IMGT tooltip');
     await until(async () => /IMGT [\d.]+EU \d+.*backend annotation/.test(await hover('CH1')), 'verified backend EU and IMGT C-domain tooltip');
 
-    await rowButton('Export project SVG');
-    const before = await projectMetadata((await download('trastuzumab.svg')).toString());
-    assert.equal(before.version, 2);
+    await rowButton('Export session');
+    const before = JSON.parse((await download('trastuzumab.multiab.json')).toString());
+    assert.equal(before.version, 1);
     assert.deepEqual(before.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
     const sequences = new Map((before.sequences ?? []).map(({ id, value }) => [id, value]));
-    const numbered = before.annotations.domains.flatMap(({ domain_id, eu, variable_numbering }) =>
+    const numbered = before.domainAnnotations.flatMap(({ domain_id, eu, variable_numbering }) =>
       [...(eu ? [eu] : []), ...(variable_numbering ?? [])].map(map => [domain_id, map]));
     assert.deepEqual([...new Set(numbered.map(([, map]) => map.scheme))].sort(), ['EU', 'IMGT', 'Kabat']);
     for (const [id, map] of numbered) {
@@ -501,10 +498,17 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
     await click('SVG ZIP');
     await download('multiab-svg.zip');
-    const saved = await projectMetadata(execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-trastuzumab.svg'], { encoding: 'utf8' }));
+    const svg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-trastuzumab.svg'], { encoding: 'utf8' });
+    assert.doesNotMatch(svg, /<metadata>/);
+    await rename(join(directory, 'trastuzumab.multiab.json'), join(directory, 'before-trastuzumab.multiab.json'));
+    await click('trastuzumab');
+    await rowButton('Export session');
+    const saved = JSON.parse((await download('trastuzumab.multiab.json')).toString());
     assert.equal(saved.abml, updated);
-    assert.deepEqual(saved.annotations.domains, before.annotations.domains);
-    console.log('Batch numbering acceptance passed: real EU, Kabat and IMGT, exact ASEQ binding, row edit and project SVG ZIP.');
+    assert.deepEqual(saved.domainAnnotations, before.domainAnnotations);
+    await click('Back to Batch');
+    console.log('Batch numbering acceptance passed: real EU, Kabat and IMGT, exact ASEQ binding, row session and SVG ZIP.');
+
   }
 
   // A dedicated loopback fixture exercises the Worker from the browser without external sequence data.
@@ -731,7 +735,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Render rows');
   await until(async () => (await status())?.includes('Rendered 1 / 1 rows'), 'dense mutation structure rendered');
   const thumb = await evaluate("decodeURIComponent(document.querySelector('.batch-thumb img').src.split(',', 2)[1])");
-  assert.doesNotMatch(thumb.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), /data-pdf-mutation-key|MOD:|NOTE:/);
+  assert.doesNotMatch(thumb, /data-pdf-mutation-key|MOD:|NOTE:/);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'review-summary.pdf'));
   await click('Batch summary PDF');
   const denseReport = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream);

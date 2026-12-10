@@ -120,12 +120,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Page.navigate', { url: base.href });
   await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
   const pdfPath = join(directory, 'multiab-chains.pdf');
-  const loadProject = async (abml, domainMetadata, name = 'fixture.svg') => {
-    const project = JSON.stringify({ format: 'MultiAb project', version: 2, abml, annotations: {}, domainMetadata });
+  const loadProject = async (abml, domainMetadata, name = 'fixture.json') => {
+    const project = JSON.stringify({ format: 'MultiAb session', version: 1, abml, domainMetadata });
     await evaluate(`(() => {
       const files = new DataTransfer();
-      files.items.add(new File([${JSON.stringify(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${project}</metadata></svg>`)}],
-        ${JSON.stringify(name)}, { type: 'image/svg+xml' }));
+      files.items.add(new File([${JSON.stringify(project)}],
+        ${JSON.stringify(name)}, { type: 'application/json' }));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
     })()`);
     await wait(`document.querySelector('[role=status]')?.textContent.includes(${JSON.stringify(`Loaded ${name}`)})`);
@@ -139,23 +139,23 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const residues = [[405, 'F', 'L'], [428, 'M', 'L'], [434, 'N', 'S'], [435, 'H', 'R'], [436, 'Y', 'F']]
       .map(([eu, reference, observed], i) => ({ domain_position: i + 1, eu, reference, observed, name: `${reference}${eu}${observed}` }));
     const hash = value => createHash('sha256').update(value).digest('hex');
-    const exportProject = { format: 'MultiAb project', version: 2, abml: exportAbml, specificityDisplay: 'antigen', pins: exportPins, annotations: { domains: [{
+    const exportProject = { format: 'MultiAb session', version: 1, abml: exportAbml, specificityDisplay: 'antigen', pins: exportPins, domainAnnotations: [{
       domain_id: 1, domain_type: 'CH3', eu: { scheme: 'EU', reference: 'P01857', aseq_sha256: hash('LLSRF'), reference_sha256: hash('FMNHY'),
         residues, substitutions: residues, deletions: [], unnumbered: 0, presets: ['LS', 'cFAE-F405L', 'RF'] },
-    }] } };
+    }] };
     const dropExport = (svg) => evaluate(`(() => {
       const files = new DataTransfer();
-      files.items.add(new File([${JSON.stringify(svg)}], 'export-regression.svg', { type: 'image/svg+xml' }));
+      files.items.add(new File([${JSON.stringify(svg)}], 'export-regression.json', { type: 'application/json' }));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
     })()`);
-    await dropExport(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(exportProject)}</metadata></svg>`);
+    await dropExport(JSON.stringify(exportProject));
     await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
-    await click('Export project SVG');
-    const svgPath = join(directory, 'multiab.svg');
-    const exportSvg = await until(() => readFile(svgPath, 'utf8'), 'diagram SVG with Comments enabled');
-    assert.doesNotMatch(exportSvg.replace(/<metadata>[\s\S]*?<\/metadata>/, ''), new RegExp(note));
+    await click('Export session');
+    const svgPath = join(directory, 'multiab.multiab.json');
+    const exported = await until(() => readFile(svgPath, 'utf8'), 'session with Comments enabled');
+    assert.ok(JSON.parse(exported).abml.includes(note));
+    assert.equal(JSON.parse(exported).specificityDisplay, 'antigen');
     await unlink(svgPath);
-    assert.match(exportSvg, /data-specificity-antigen="抗原A"/);
     await evaluate(`Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
       const png = await item.getType('image/png');
       const prefix = new Uint8Array(await png.slice(0, 8).arrayBuffer());
@@ -166,7 +166,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.equal(await wait('window.exportClipboardHeader'), '89504e470d0a1a0a');
     await input(sourceField, 'VHH');
     await wait(`document.querySelectorAll('.diagram [data-node]').length === 1`);
-    await dropExport(exportSvg);
+    await dropExport(exported);
     await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
     assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).pins"), exportPins);
     await click('Sequences');
@@ -189,7 +189,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate(`document.querySelectorAll('.cs-chain').length`), 5);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), false);
   const lightSource = 'VL(1)-CL(2)';
-  await loadProject(lightSource, { 1: { lightType: 'kappa' }, 2: { lightType: 'lambda' } }, 'light-mismatch.svg');
+  await loadProject(lightSource, { 1: { lightType: 'kappa' }, 2: { lightType: 'lambda' } }, 'light-mismatch.json');
   const mismatchText = await wait(`document.querySelector('.cs-warning')?.textContent.match(/^Light type mismatch.*/)?.[0]`);
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'PDF with domain warning');
@@ -256,17 +256,17 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Select VL(1) in chain 1');
   assert.equal(await evaluate(`${lightType}?.value`), 'kappa');
   const crossed = 'VH(1:3)-CL(2:4)|VL(3:1)-CH1(4:2)';
-  await loadProject(crossed, { 2: { lightType: 'lambda' }, 3: { lightType: 'kappa' } }, 'crossed.svg');
+  await loadProject(crossed, { 2: { lightType: 'lambda' }, 3: { lightType: 'kappa' } }, 'crossed.json');
   const crossedNote = `[...document.querySelectorAll('.chain-sequence-panel .hint')].some(note => note.textContent.includes('Light chain design note: VL(3) on chain 2 is kappa'))`;
   await wait(crossedNote);
   await input('[aria-label="AbML source"]', crossed.replace('VL(3:1)', 'VL(3)'));
   await wait(`!(${crossedNote})`);
-  await loadProject('VH(1)-CH1(2)|VHH(3) ASEQ(3)=GGGG;', { 2: { subclass: 'IgA' } }, 'unresolved.svg');
+  await loadProject('VH(1)-CH1(2)|VHH(3) ASEQ(3)=GGGG;', { 2: { subclass: 'IgA' } }, 'unresolved.json');
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('chain 1, CH1')`);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
   const firstConstant = residue(row('Select CH1(2) in chain 1'), 0);
   for (const [subclass, first] of [['IgG1', 'A'], ['IgG1(REM)', 'A'], ['IgG4', 'A']]) {
-    await loadProject('VH(1)-CH1(2)|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;', { 2: { subclass } }, `${subclass}.svg`);
+    await loadProject('VH(1)-CH1(2)|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;', { 2: { subclass } }, `${subclass}.json`);
     await hover(firstConstant, new RegExp(`^${first} CH1.*IMGT [\\d.]+EU 118.*reference template`));
   }
   const chains = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
@@ -276,7 +276,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const templateBadges = () => evaluate(`[...document.querySelectorAll('.cs-chain > header')].map(header => {
     const warning = header.querySelector('h3 > .cs-template-warning');
     return [header.querySelector('.cs-template-label')?.textContent ?? null, warning?.getAttribute('aria-label') ?? null,
-      warning?.title === warning?.getAttribute('aria-label') && !!warning?.querySelector('svg')];
+      warning?.getAttribute('data-hint') === warning?.getAttribute('aria-label') && warning?.tabIndex === 0 && !warning?.hasAttribute('title') && !!warning?.querySelector('svg')];
   })`);
   const englishWarning = /^Template assembly includes reference, framework, or unresolved placeholder residues/;
   const badges = await templateBadges();
@@ -284,6 +284,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(badges[0][1], englishWarning);
   assert.equal(badges[0][2], true);
   assert.deepEqual(badges[1], [null, null, false]);
+  await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await evaluate("document.querySelector('.cs-template-warning').focus()");
+  await wait("[...document.querySelectorAll('.button-hint:popover-open')].some(hint => hint.textContent.startsWith('Template assembly includes'))");
+
   await click('Switch to Chinese');
   await wait("document.querySelector('.cs-template-label')?.textContent === '模板组装'");
   assert.match((await templateBadges())[0][1], /^模板组装包含参考模板、框架模板或未解析的占位残基/);
@@ -609,34 +613,32 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const section of chainSections(pdfStructure(kabatPdf).contents)) assert.doesNotMatch(section, /-12\. re\nf/);
   await click('IMGT');
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
-  await click('Export project SVG');
-  const projectPath = join(directory, 'multiab.svg');
-  await until(async () => (await readdir(directory)).includes('multiab.svg'), 'numbered project SVG');
+  await click('Export session');
+  const projectPath = join(directory, 'multiab.multiab.json');
+  await until(async () => (await readdir(directory)).includes('multiab.multiab.json'), 'numbered session JSON');
   const project = await readFile(projectPath, 'utf8');
-  const metadata = markup => evaluate(`JSON.parse(new DOMParser().parseFromString(${JSON.stringify(markup)}, 'image/svg+xml').querySelector('metadata').textContent)`);
-  const saved = await metadata(project);
-  assert.equal(saved.format, 'MultiAb project');
-  assert.equal(saved.version, 2);
+  const saved = JSON.parse(project);
+  assert.equal(saved.format, 'MultiAb session');
+  assert.equal(saved.version, 1);
   assert.doesNotMatch(saved.abml, /ASEQ\(/);
   assert.ok(saved.sequences.some(({ id, value }) => id === 1 && value === 'CG'));
-  assert.deepEqual(saved.annotations, { domains: [originalHeavy, originalLight] });
+  assert.deepEqual(saved.domainAnnotations, [originalHeavy, originalLight]);
   assert.doesNotMatch(saved.abml, /@MultiAb:variableNumbering|aseq_sha256|ANARCI/);
-  assert.doesNotMatch(project, /<line [^>]*><title>.*disulfide bond/);
   await input(sourceField, 'VHH');
   await wait(`!(${heavy})`);
   await evaluate(`(() => {
     window.numberingService.offline = true;
     const files = new DataTransfer();
-    files.items.add(new File([${JSON.stringify(project)}], 'numbered.svg', { type: 'image/svg+xml' }));
+    files.items.add(new File([${JSON.stringify(project)}], 'numbered.json', { type: 'application/json' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
   await waitLabels(heavySite, heavyLabels);
   await waitLabels(lightSite, lightLabels);
   await wait(reviewVerified);
   await unlink(projectPath);
-  await click('Export project SVG');
-  const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened SVG export');
-  assert.deepEqual(await metadata(reopenedProject), saved);
+  await click('Export session');
+  const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened session export');
+  assert.deepEqual(JSON.parse(reopenedProject), saved);
   assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
   await evaluate('window.numberingService.restore()');
 
@@ -723,29 +725,29 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ['IgE', 'PSVFPLTRCCKNIPSNATSVTLGCLATGYFPEPVMVTWDTGSLNGTTMTLPATTLTLSGHYATISLLTVSGAWAKQMFTCRVAHTPSSTDWVDNKTFS'],
   ]) {
     const source = 'VH(1)-CH1(2)-CH2(3)';
-    await loadProject(source, { 2: { subclass: isotype }, 3: { subclass: isotype } }, `${isotype}.svg`);
+    await loadProject(source, { 2: { subclass: isotype }, 3: { subclass: isotype } }, `${isotype}.json`);
     if (await evaluate(`${button('Sequences')}.getAttribute('aria-expanded') === 'false'`)) await click('Sequences');
     await wait(`document.querySelector('.non-igg-banner')?.textContent.includes('${isotype}')`);
     const ch1 = row('Select CH1(2) in chain 1');
     await wait(`!!${ch1} && ${button('Download FASTA')}.disabled`);
     assert.equal(await evaluate(`${ch1}.querySelector('.cs-sequence code')?.textContent ?? ''`), '');
-    const svgPath = join(directory, 'multiab.svg');
+    const svgPath = join(directory, 'multiab.multiab.json');
     await unlink(svgPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    await click('Export project SVG');
-    const svg = await until(() => readFile(svgPath, 'utf8'), `${isotype} project SVG`);
+    await click('Export session');
+    const svg = await until(() => readFile(svgPath, 'utf8'), `${isotype} session JSON`);
     await unlink(svgPath);
     await input(sourceField, 'VHH');
     await evaluate(`(() => {
       const dataTransfer = new DataTransfer();
-      dataTransfer.items.add(new File([${JSON.stringify(svg)}], 'isotype.svg', {type: 'image/svg+xml'}));
+      dataTransfer.items.add(new File([${JSON.stringify(svg)}], 'isotype.json', {type: 'application/json'}));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
     })()`);
-    await wait(`document.querySelector('[role=status]')?.textContent.includes('Loaded isotype.svg')`);
+    await wait(`document.querySelector('[role=status]')?.textContent.includes('Loaded isotype.json')`);
     assert.equal(await sourceValue(), source);
     const supplied = `${source}\nASEQ(2)=${sequence};`;
     await input(sourceField, supplied);
     await wait(`${ch1}.querySelector('.cs-sequence code')?.textContent === ${JSON.stringify(sequence)}`);
     assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
   }
-  console.log('Sequence browser acceptance passed: chain views, clipboard, migrated reference selectors, Fc edits, Kabat/IMGT and constant numbering hover, dsFv review, SVG reopening, FASTA and PDF.');
+  console.log('Sequence browser acceptance passed: chain views, clipboard, migrated reference selectors, Fc edits, Kabat/IMGT and constant numbering hover, dsFv review, session reopening, FASTA and PDF.');
 });

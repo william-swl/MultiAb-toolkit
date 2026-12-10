@@ -25,7 +25,6 @@ export interface DiagramRenderOptions {
   readonly comments?: boolean;
   readonly pdfMutationKey?: boolean;
   readonly glycans?: boolean;
-  readonly metadata?: string;
   readonly title?: string;
   readonly moleculeName?: string;
   readonly layout?: DiagramLayout;
@@ -149,7 +148,6 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     `<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>`,
     `<defs><linearGradient id="abml-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/><stop offset="48%" stop-color="#ffffff" stop-opacity="0"/><stop offset="100%" stop-color="#0f172a" stop-opacity="0.1"/></linearGradient></defs>`,
   ];
-  if (options.metadata !== undefined) svg.push(`<metadata>${xml(options.metadata)}</metadata>`);
   const bondLabels: string[] = [];
   const footprints = layout.nodes.filter(node => node.domain.type !== 'L').map(node => ({ key: node.key, boxes: diagramNodeBoxes(node, glycan) }));
   const labelObstacles: DiagramBox[] = footprints.flatMap(({ boxes }) => boxes);

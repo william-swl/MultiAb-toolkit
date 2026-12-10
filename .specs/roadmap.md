@@ -31,8 +31,9 @@
 - [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按阶梯对称向两侧外展；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)
 - [x] 精简序列导入与 PDF 复核项，支持 Batch 逐行下载与 ZIP 同格式的 PDF。汇总报告使用当前异常原因，并在详情大图列出密集突变。[原型](prototype/batch-row-pdf-and-clean-review.html) · [导出验收](../docs/feature-map.md#批量预览及导出)
 - [x] Library 使用六组及五链 2+1 CrossMab 快照。常用元件一键追加，保留原 Fc 支架和配对证据。[界面与验收](../docs/feature-map.md#library-固定参考序列)
-- [x] Editor 与 Batch 精简工作台。顶栏语言按钮统一切换，i18next 资源校验中英文键及插值变量一致。AbML ANTI 注释支持按特异性批量编辑，画布、复制图像、项目 SVG 与链序列 PDF 共用显示模式。[原型](prototype/workbench-streamline-and-antigen.html) · [功能和验收](../docs/feature-map.md#特异性抗原标注和导出)
-- [x] Mini 只读查看和复制，Tidy 顺序重编项目 ID。Sequences 专注序列检视、编辑和导出，四处二元切换共享滑块。纯拓扑导入提示域级二硫键精度。标准 AbML 与项目域元数据分别通过结构文本和 SVG v2 保存，24 条 Library 快照经真实模型复核。[原型](prototype/abml-purity-mini-and-sequences-ux.html) · [规则与验收](../docs/abml-grammar.md#tidy-与-mini)
+- [x] Editor 与 Batch 精简工作台。顶栏语言按钮统一切换，i18next 资源校验中英文键及插值变量一致。AbML ANTI 注释支持按特异性批量编辑，画布、复制图像、Batch 构型图与链序列 PDF 共用显示模式。[原型](prototype/workbench-streamline-and-antigen.html) · [功能和验收](../docs/feature-map.md#特异性抗原标注和导出)
+- [x] Mini 只读查看和复制。Sequences 专注序列检视、编辑和导出，四处二元切换共享滑块。纯拓扑导入提示域级二硫键精度。24 条 Library 快照经真实模型复核。[原型](prototype/abml-purity-mini-and-sequences-ux.html) · [规则与验收](../docs/abml-grammar.md#standard-与-mini)
+- [x] Editor 顶栏导入和导出会话 JSON。AbML 使用 Standard / Mini 与可定位的 Valid / Error 诊断。Notes 合并 MOD 和 NOTE，也展示当前改动和证据。移除 Inspector 的 Domain actions 与重复的编辑入口，保留拆分结构的解析与渲染。[双语原型](prototype/editor-cleanup-and-session-json.html) · [语法与验收](../docs/abml-grammar.md#notes-显示规则)
 - [x] AbML（含 Mini）、画布和链大纲同步域级悬停与选中，支持跨域选区。模板组装链在 Sequences 和逐分子链序列 PDF 中显示警告。[双语原型](prototype/abml-sync-highlight-and-template-warning.html) · [同步规则与验收](../docs/feature-map.md#abml-域级同步高亮) · [警告规则与验收](../docs/feature-map.md#editor-逐链序列与下载)
 - [x] 工作台采用浅色单主题，Help 弹窗整合快捷键和图例。Reset 清除固定位置并适应画布，等宽选择控件稳定布局。Gallery 默认展示来源支持的抗原名，Gallery 与 Library 构型自动填充分子名。批量 FASTA 拒绝重名，逐分子 PDF 使用分子名。突变、CrossMab、序列警告及工程复核支持中英文。[原型](prototype/ui-polish-and-help-legend.html) · [工作台与验收](../docs/feature-map.md#确定性渲染与工作台)
 
@@ -63,7 +64,7 @@
 │  1. 解析、校验、排版并渲染 AbML 为交互式 SVG / PNG / PDF            │
 │  2. bindDomainAnnotations() 校对 domain_id、ASEQ 指纹与上下文依赖   │
 │  3. 展示编号、工程审查提示；ASEQ 改动后标为 stale 并支持单域刷新     │
-│  4. 导出两档产物：便携纯 AbML 与可离线恢复的 v2 项目 SVG             │
+│  4. 导出两档产物：便携纯 AbML 与可离线恢复的 v1 会话 JSON             │
 └───────────────────────────────────────────────────────────────────┘
 ```
 
@@ -91,7 +92,7 @@
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
 - **Library 离线构型。** 内置 24 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为具备两对 Fab 且两链具备 EU Cys226/Cys229 的 IgG1 F(ab′)₂ 标注两条 H–H 键。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 
-- **固定模型验收。** CI 在质量门禁前准备默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、SVG 恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
+- **固定模型验收。** CI 在质量门禁前准备默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、会话恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 
 ### 1.3 本地启动
 
@@ -160,7 +161,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **域级依赖失效**：若某域的 EU 编号依赖其他域（例如 REM 判定依赖相邻 `CH2`/`CH3`/`CH1`），`eu.dependencies` 记录相关域的 `{ domain_id, aseq_sha256 }`。只要任一依赖域被修改、删除或移出同一条链，对应 EU 映射即变为 `stale`，而其他独立证据继续有效；删除域时会通过 `retainDomainAnnotations()` 标记 `missing_dependency: true`，防止后续 ID 复用时误复活旧证据。
 - **两档导出**：
   - **复制 / 导出纯 AbML**（[`abml-serializer.ts`](../packages/core/src/abml-serializer.ts#L45-L55) 的 `serializePortableAbml()`）：剥离所有 `@MultiAb:` 私有注释、所有权标记与内联序列，输出兼容 `abYdraw` 的标准纯结构文本 AbML。
-  - **导出项目 SVG（v2）**（[`editor-state.ts`](../apps/web/src/editor-state.ts#L160-L175)）：将 `{ format: "MultiAb project", version: 2, abml, sequences, annotations: { structure, domains } }` 写入 SVG `<metadata>`，支持离线重开完整恢复域序列、结构注释与逐域编号（同时兼容读入外部含 `ASEQ` 的纯文本 AbML 与 v1 结构注释 SVG）。
+  - **导出会话 JSON（v1）**（[字段与恢复规则](../docs/abml-grammar.md#会话-json)）。会话保存标准 AbML、域序列、结构注释、逐域编号、名称、固定位置、特异性显示和溯源。顶栏和文件拖放共用校验与恢复。
 
 ---
 

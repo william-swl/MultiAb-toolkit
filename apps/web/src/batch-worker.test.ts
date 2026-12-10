@@ -158,8 +158,8 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   await send({ kind: 'edit', row: { ...renamed, id: 'Batch', source }, pins: { c0d0: { x: 15, y: 5 } }, sequences, moleculeName: 'Batch' });
   const edited = replies.find(reply => reply.kind === 'edited')?.row;
   expect(edited).toMatchObject({ id: 'Batch', importedId: 'Batch', source, sequences, pins: { c0d0: { x: 15, y: 5 } } });
-  expect(edited?.svg).toContain('&quot;moleculeName&quot;:&quot;Batch&quot;');
-  expect(edited?.svg).toContain('&quot;sequences&quot;');
+  expect(edited?.svg).toContain('<title>Batch</title>');
+  expect(edited?.svg).not.toContain('<metadata>');
 
   await send({ ...input, files: [...input.files], mode: 'append', autoPair: false, language: 'zh' }, 'error');
   expect(replies.at(-1)).toMatchObject({ message: expect.stringContaining('“Batch”重名') });
@@ -184,7 +184,6 @@ test('keeps the edited specificity display through Batch rendering, rename and t
   vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
   await import('./batch-worker');
   const { batchRowPdfStructure } = await import('./chain-sequence-report');
-  const { readSvgMetadata } = await import('./editor-state');
   async function send(data: BatchRequest) {
     replies.length = 0;
     worker.dispatchEvent(new MessageEvent('message', { data }));
@@ -199,6 +198,6 @@ test('keeps the edited specificity display through Batch rendering, rename and t
   const renamed = replies.find(reply => reply.kind === 'edited')!.row;
   expect(renamed.specificityDisplay).toBe('antigen');
   expect(renamed.svg).toContain('data-specificity-antigen="抗原A"');
-  expect(readSvgMetadata(renamed.svg!.match(/<metadata>(.*?)<\/metadata>/)![1]!.replaceAll('&quot;', '"'))).toMatchObject({ specificityDisplay: 'antigen' });
+  expect(renamed.svg).not.toContain('<metadata>');
   expect(batchRowPdfStructure(renamed).formatSvg).toContain('data-specificity-antigen="抗原A"');
 });

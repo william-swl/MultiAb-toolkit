@@ -50,11 +50,21 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 
 `serializeAbml(molecule)` 规范化文本并保留显式编号。给出 `{ numbering: 'sequential' }` 时按链顺序重编，并同步映射伙伴和序列引用。`serializeStructureAbml` 省略序列段，`serializePortableAbml` 也会清理输入中旧的私有备注。重复出现的合法拆分 ID 在重编后仍共享编号。
 
-## Tidy 与 Mini
+## Standard 与 Mini
 
-- **Tidy** 按链与域的出现顺序重编 ID。项目同时重映射序列记录、编号证据及其依赖、逐残基二硫键端点、CrossMab 臂及拥有的 KiH 配对引用。标准注释、域类型、拆分片段、特异性和画布固定位置一同保留。编辑器把 Tidy 记为一个可撤销操作。[项目重编与 SVG 往返测试](../apps/web/src/editor-state.test.ts)
-- **Mini** 使用相同的顺序编号，保留配对及与伙伴对应的 `{n}`，省去全部方括号注释与内联序列。点击 **Mini** 查看只读文本，**Copy Mini** 复制该视图。带序列或项目证据时，通知提供 **Export project SVG**。[最简构型语法测试](../packages/core/src/abml-spec.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
-- **项目 SVG v2** 的 JSON `<metadata>` 保存源码、域序列、结构证据、编号、布局和按域 ID 索引的 `domainMetadata`。该字段保存参考亚型、轻链类型、识别到的交界、受管编辑的反向恢复依据及预设所有权。导入、Library 追加、删除和域类型变更都按当前分子关联这些记录。[项目往返测试](../apps/web/src/editor-state.test.ts) · [核心编辑测试](../packages/core/src/abml-edit.test.ts)
+- **Standard** 保留结构域 ID、标准注释与编辑能力。**Mini** 以只读形式按链和域的出现顺序重编显示 ID，保留配对及其 `{n}`，省去方括号注释和内联序列。输入框右上角复制当前视图，Mini 复制后可通过通知导出会话。拆分片段继续按各自位置解析与渲染。[最简构型测试](../packages/core/src/abml-spec.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- 报错时画布显示最近一次有效结构。点击 **Error** 展开诊断，选择条目定位原文。只有警告的 AbML 仍显示 **Valid**，可点击查看警告。诊断区用图标标记严重度。[浏览器验收](../scripts/verify-editor-browser.mjs)
+
+## 会话 JSON
+
+- 顶栏 **Export session** 下载 `<名称>.multiab.json`。**Import session** 或将 `.json` 拖入画布可离线恢复。版本标识为 `format: "MultiAb session"` 和 `version: 1`。两种入口也可读取普通 AbML 文本。
+- `abml` 保存最近一次有效的标准 AbML。当前文本有语法错误时，`draft` 保存待修正的文本。其余字段包括 `sequences`（ASEQ/DSEQ）、`annotations`（结构证据）、`domainMetadata`（按域 ID 存放的参考类型、交界与编辑所有权）、`domainAnnotations`（逐域编号及其依赖）、`moleculeName`、`pins`、`specificityDisplay` 和 `provenance`。浏览器缩放、平移、面板布局和撤销历史保存在各自的工作区状态。
+- 导入先校验版本、各字段、AbML 及固定位置，再以一次可撤销操作恢复。编号列表内的损坏或重复记录会单独隔离并提示，其他记录仍可恢复。有效编号继续由序列指纹和上下文依赖校验。旧 SVG 只作图片使用。[会话单测](../apps/web/src/editor-state.test.ts) · [文件选择与拖放验收](../scripts/verify-editor-browser.mjs) · [编号隔离验收](../scripts/verify-editor-import-browser.mjs)
+
+## Notes 显示规则
+
+- 同一方括号中相配的 `MOD` 与 `NOTE` 显示为一组，独立注释可单独删除。受 Modification 管理的组列出已知位点，并显示一个锁定提示。帮助列出 NOTE、MOD、ANTI、TYPE、LENGTH 的含义和例子。
+- Notes 读取当前结构域及相关的项目字段，展示 Fc/FR 预设、参考亚类、交叉臂与边界来源、Junction 编辑及二硫键。域级声明与残基级证据使用各自的标签，残基级条目保留证据类别和来源。应用、移除和撤销使用相同的项目状态。[浏览器验收](../scripts/verify-editor-browser.mjs) · [二硫键证据验收](../scripts/verify-crossmab-browser.mjs)
 
 ## 规范示例的勘误
 

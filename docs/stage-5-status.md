@@ -78,7 +78,7 @@ VH/VHH 分类结合 HMM、IMGT 和融合拓扑。仅需复核的域在 `domain_a
 
 全链响应在 `molecules[].domain_annotations` 返回各域的证据。每份 EU、Kabat 或 IMGT 映射都带有该域的 ASEQ 摘要。残基以一基 `domain_position` 记录。全链 EU 映射可附原始输入的 `chain_position`。依赖其他域的 EU 映射同时记录对应域 ID 和摘要。编号失败在该域的 `unavailable` 中说明，其他域仍可返回证据。
 
-刷新使用同一 `POST /v1/annotate`，请求传 `format: "domain"`、`domain_id`、`domain_type` 和 `aseq`。需要链上下文时，`context.domains` 按物理链顺序提供各域的相同三项字段，含当前域一次。服务在 `domain_annotation` 返回新证据。项目 SVG 保存证据供离线恢复。[编号使用说明](antibody-engineering-qa.md#如何使用工程提示)
+刷新使用同一 `POST /v1/annotate`，请求传 `format: "domain"`、`domain_id`、`domain_type` 和 `aseq`。需要链上下文时，`context.domains` 按物理链顺序提供各域的相同三项字段，含当前域一次。服务在 `domain_annotation` 返回新证据。会话 JSON 保存证据供离线恢复。[编号使用说明](antibody-engineering-qa.md#如何使用工程提示)
 
 将 `MULTIAB_NUMBERING_TEST_MODELS` 指向新建的默认库，并用 `PYTHON_BIN` 选中已安装固定依赖的 Python，即可运行发布库回归。
 
