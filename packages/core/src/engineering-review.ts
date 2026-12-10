@@ -36,16 +36,6 @@ function evidence(segment: ChainSequenceSegment): string {
   return `${segment.origin === 'aseq' ? segment.source : 'template'} against ${segment.eu?.reference.accession ?? 'the selected reference'}`;
 }
 
-function uniqueNote(segment: ChainSequenceSegment, prefix: string): string | undefined {
-  const notes = segment.domain.commentGroups.flat().filter(({ key, value }) => key === 'NOTE' && value.trim().startsWith(prefix));
-  return notes.length === 1 ? notes[0]?.value.trim().slice(prefix.length) : undefined;
-}
-
-function family(segment: ChainSequenceSegment): string | undefined {
-  const value = uniqueNote(segment, '@MultiAb:variableFamily=');
-  return value && /^(?:IGHV[1-7]|IGKV[1-7]|IGLV(?:[1-9]|10|11))$/.test(value) ? value : undefined;
-}
-
 function euResidue(segment: ChainSequenceSegment, position: number): string | undefined {
   return segment.eu?.residues.find(site => site.eu === position)?.observed;
 }
@@ -58,8 +48,6 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
     && euResidue(segment, 435) === 'R' && euResidue(segment, 436) === 'F');
   const rf = ch3.filter(site => !nativeIgg3.includes(site)
     && euResidue(site.segment, 435) === 'R' && euResidue(site.segment, 436) === 'F');
-  const vh3 = vhs.filter(({ segment }) => family(segment) === 'IGHV3');
-  const vhContribution = vh3.length ? `Declared VH3 on ${chainList(vh3)} may support variable-domain binding.` : '';
   const unverified = ch3.filter(({ segment }) => hasAbmlPreset(segment.domain, rfPreset)
     && !rf.some(site => site.segment === segment) && !nativeIgg3.some(site => site.segment === segment));
   const cautions: EngineeringReview[] = unverified.map(({ chain }) => ({ code: 'RF-UNVERIFIED', chains: [chain],
@@ -67,12 +55,12 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
   if (vhhs.length || ihh.length) {
     const variable = vhhs.length ? `VHH on ${chainList(vhhs)} may contribute to Protein A binding depending on its family and the ligand.` : '';
     const fc = ihh.length ? `IHH-AAA on ${chainList(ihh)} disrupts Fc Protein A binding. Assess the other Fc chain and any variable-domain binding independently.` : '';
-    cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs, ...vh3]), message: [fc, variable, vhContribution].filter(Boolean).join(' '),
+    cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs]), message: [fc, variable].filter(Boolean).join(' '),
       sourceUrl: referenceUrls.proteinA });
   }
   for (const { chain } of nativeIgg3) {
-    cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([{ chain }, ...vh3]), sourceUrl: referenceUrls.proteinA,
-      message: [`Chain ${chain} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.`, vhContribution].filter(Boolean).join(' ') });
+    cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
+      message: `Chain ${chain} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.` });
   }
   for (const location of ch3) {
     const { chain, segment } = location;
@@ -86,8 +74,7 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
   const other = ch3.filter(site => !rf.includes(site) && rf.some(rfSite => rfSite.chain !== site.chain));
   const native = other.filter(({ segment }) => euResidue(segment, 435) === 'H' && euResidue(segment, 436) === 'Y');
   const knownWeak = other.filter(site => nativeIgg3.includes(site) || ihh.includes(site));
-  const unknown = vhs.filter(({ segment }) => !family(segment)?.startsWith('IGHV'));
-  const chains = chainNumbers([...rf, ...other, ...vh3, ...unknown, ...vhhs]);
+  const chains = chainNumbers([...rf, ...other, ...vhs, ...vhhs]);
   const describe = ({ chain, segment }: LocatedSegment): string => `chain ${chain} (${evidence(segment)})`;
   const components = [
     `RF at Fc EU 435/436 on ${rf.map(describe).join(', ')}.`,
@@ -97,9 +84,8 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
     knownWeak.length ? `Fc Protein A binding is expected to be weak or lost on ${knownWeak.map(describe).join(', ')}.` : '',
     rf.some(site => !ch3.some(candidate => candidate.chain !== site.chain)) || other.length > native.length + knownWeak.length
       ? 'Protein A contribution from other Fc chains is unresolved.' : '',
-    vhContribution,
     vhhs.length ? `VHH on ${chainList(vhhs)} may also support variable-domain binding.` : '',
-    unknown.length ? 'Variable-domain contribution is unresolved for VH regions without a declared family.' : '',
+    vhs.length ? 'Variable-domain contribution from VH regions is unresolved.' : '',
     'Whole-molecule Protein A binding depends on the construct and ligand.',
   ];
   cautions.push({ code: 'RF-PROTEIN-A', chains, message: components.filter(Boolean).join(' '), sourceUrl: referenceUrls.proteinA });
@@ -107,16 +93,9 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
 }
 
 function proteinLReview({ chain, segment }: LocatedSegment): EngineeringReview {
-  const geneFamily = family(segment);
-  const type = getDomainLightType(segment.domain);
-  const conflict = geneFamily?.startsWith('IGHV') || (type === 'lambda' && geneFamily?.startsWith('IGKV')) ||
-    (type === 'kappa' && geneFamily?.startsWith('IGLV'));
-  let message = 'Protein L assessment is unresolved. It depends on the VL family and the ligand.';
-  if (!conflict && /^IGKV[134]$/.test(geneFamily ?? '')) {
-    message = `Declared ${geneFamily} is in a V-kappa family reported to bind native Protein L. Actual binding depends on the construct and ligand.`;
-  } else if (!conflict && (geneFamily === 'IGKV2' || geneFamily?.startsWith('IGLV') || type === 'lambda')) {
-    message = `Declared ${geneFamily ?? 'V-lambda'} is outside the reported V-kappa 1/3/4 family pattern for native Protein L.`;
-  }
+  const message = getDomainLightType(segment.domain) === 'lambda'
+    ? 'V-lambda is outside the reported V-kappa 1/3/4 family pattern for native Protein L.'
+    : 'Protein L assessment is unresolved. It depends on the VL family and the ligand.';
   return { code: 'PROTEIN-L', chains: [chain], message: `Chain ${chain} VL. ${message}`, sourceUrl: referenceUrls.proteinL };
 }
 
@@ -178,17 +157,11 @@ function hasComplementaryCfae(a: ChainSequenceSegment, b: ChainSequenceSegment):
 
 function kiHReview(scopes: readonly LocatedSegment[][], ch3: readonly LocatedSegment[],
   bonds: ReturnType<typeof residueDisulfideDetails>): EngineeringReview[] {
-  const legacy = ch3.filter(({ segment }) => ['S354C/Y349C', 'Y349C/S354C'].includes(uniqueNote(segment, '@MultiAb:kihDisulfide=') ?? ''));
   const presets = ABML_PRESETS.filter(preset => preset.id === 'KIH-S354C' || preset.id === 'KIH-Y349C');
   const requested = ch3.filter(({ segment }) => presets.some(preset => hasFcPresetEdit(segment.domain, preset.id)
     || hasAbmlPreset(segment.domain, preset)));
-  // Older files recorded the design without an Fc pair. Keep the legacy unique-chain fallback.
-  const unpairedLegacy = legacy.filter(site => !scopes.some(scope => scope.includes(site) && scope.some(other => other.chain !== site.chain)));
-  const scopedLegacy = legacy.filter(site => !unpairedLegacy.includes(site));
-  const checks = scopes.map(scope => ({ scope, requests: [...requested, ...scopedLegacy] }));
-  if (unpairedLegacy.length) checks.push({ scope: [...ch3], requests: unpairedLegacy });
-  return checks.flatMap(({ scope, requests }) => {
-    const marked = requests.filter(site => scope.includes(site));
+  return scopes.flatMap(scope => {
+    const marked = requested.filter(site => scope.includes(site));
     const pairs = scope.flatMap(left => scope.flatMap(right => {
       if (left.chain === right.chain || !matches(left.segment, { 354: 'C' }) || !matches(right.segment, { 349: 'C' })) return [];
       const design = fcPairDesign(left.segment, right.segment);

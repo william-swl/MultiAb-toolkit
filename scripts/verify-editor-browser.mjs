@@ -33,6 +33,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await evaluate(`document.querySelector(${key}).click()`);
     await evaluate('new Promise((resolve) => requestAnimationFrame(() => resolve(true)))');
   };
+  const snapshot = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))");
   const text = () => evaluate("document.querySelector('[aria-label=\"AbML source\"]').value");
   const source = '[aria-label="AbML source"]';
   const paste = (value, full = true) => evaluate(`(() => {
@@ -71,7 +72,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(defaultProject.provenance, { source: 'library', backendAnnotation: 'whole-chain' });
   assert.equal(defaultProject.annotations.disulfides.length, 4);
   assert.ok(defaultProject.domainAnnotations.some(record => record.variable_numbering?.length === 2));
-  const original = 'VH.a(1:6)-CH1(2:7)[NOTE:@MultiAb:referenceFab]-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)[NOTE:@MultiAb:referenceFab]-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
+  const original = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
   assert.equal(await paste(original), true);
   const outwardGlycans = (scope) => evaluate(`(() => {
     const glycans = [...document.querySelectorAll(${JSON.stringify(scope + ' [data-glyph=glycan]')})];
@@ -296,7 +297,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await selection(), null);
   assert.equal(await subclassLocked(), false);
   await chooseSubclass('IgG1');
-  assert.match(await text(), /@MultiAb:subclass=IgG1/);
+  assert.equal(await text(), original);
+  assert.equal((await snapshot()).domainMetadata[4].subclass, 'IgG1');
   await button('Undo');
   assert.equal(await text(), original);
   assert.equal(await paste('BROKEN'), false);
@@ -317,20 +319,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await chooseSubclass('IgG1');
   await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'IgG1 subclass applied');
   const igg1Bonds = await renderedBondLines();
-  assert.equal(igg1Bonds.length, 4);
+  assert.deepEqual(igg1Bonds, genericBonds);
   await chooseSubclass('IgG4');
   await until(() => evaluate(`${subclassField}.value === 'IgG4'`), 'IgG4 subclass applied');
   const igg4Bonds = await renderedBondLines();
-  assert.equal(igg4Bonds.length, 4);
-  assert.notDeepEqual(igg4Bonds, igg1Bonds);
+  assert.deepEqual(igg4Bonds, igg1Bonds);
   await button('Undo');
   await until(() => evaluate(`${subclassField}.value === 'IgG1'`), 'Undo restores the IgG1 subclass');
   assert.deepEqual(await renderedBondLines(), igg1Bonds);
   await button('CH35');
   await chooseSubclass('IgG4');
-  const pairedSubclass = (await text()).split('|');
-  assert.match(pairedSubclass[0], /@MultiAb:subclass=IgG4/);
-  assert.match(pairedSubclass[2], /@MultiAb:subclass=IgG4/);
+  const pairedSubclass = (await snapshot()).domainMetadata;
+  assert.equal(pairedSubclass[5].subclass, 'IgG4');
+  assert.equal(pairedSubclass[12].subclass, 'IgG4');
   await button('Clear selection');
   await insert(source, original);
   // Real ASEQ is not a mutable reference; manual comments never belong to a managed preset.
@@ -364,11 +365,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await chooseSubclass('IgG1');
   for (const name of ['YTE', 'LALAPG', 'KiH', 'KiH disulfide', 'RF']) await click(preset(name));
   assert.equal(await selection(), null);
-  const presetChains = (abml, name, subclass) => abml.split('\n')[0].split('|').flatMap((chain, index) =>
-    ['v1', 'v2'].some(version => chain.includes(`@MultiAb:fcEdit:${version}:${subclass}:${name}:`)) ? [index + 1] : []);
   const assertPresetChains = async (expected, subclass = 'IgG1') => {
-    const abml = await text();
-    for (const [name, chains] of Object.entries(expected)) assert.deepEqual(presetChains(abml, name, subclass), chains, name);
+    const { text: abml, domainMetadata } = await snapshot();
+    for (const [name, chains] of Object.entries(expected)) {
+      const actual = abml.split('|').flatMap((chain, index) =>
+        [...chain.matchAll(/\((\d+)/g)].some(([, id]) => domainMetadata?.[id]?.fcEdits?.some(edit =>
+          edit.preset === name && edit.subclass === subclass)) ? [index + 1] : []);
+      assert.deepEqual(actual, chains, name);
+    }
   };
   await assertPresetChains({ YTE: [1, 3], LALAPG: [1, 3], 'KIH-knob': [1], 'KIH-hole': [3], 'KIH-S354C': [1], 'KIH-Y349C': [3], RF: [3] });
   const hoverHint = async (targetSelector, expected, scroll = true) => {
@@ -399,11 +403,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Modification');
   assert.match((await text()).split('|')[2], /NOPROTEINA/);
   assert.doesNotMatch((await text()).split('|')[0], /NOPROTEINA/);
-  assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
+  assert.equal((await text()).match(/NOTE:LALAPG\]/g)?.length, 2);
   await click(preset('YTE'));
   assert.doesNotMatch(await text(), /YTE|ENHANCEFCRN/);
   await assertPresetChains({ LALAPG: [1, 3] });
-  assert.equal((await text()).match(/NOTE:LALAPG;/g)?.length, 2);
+  assert.equal((await text()).match(/NOTE:LALAPG\]/g)?.length, 2);
   await click(preset('YTE'));
   await assertPresetChains({ YTE: [1, 3] });
   const beforeWarnings = await text();
@@ -602,7 +606,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await evaluate(`document.querySelector('.inspector [role=tabpanel]:not([hidden])').textContent`), /Amino-acid sequence/);
   await button('VL13');
   await choose('Light chain type', 'lambda');
-  assert.match(await text(), /@MultiAb:lightType=lambda/);
+  assert.equal((await snapshot()).domainMetadata[13].lightType, 'lambda');
+  assert.doesNotMatch(await text(), /@MultiAb:/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Light chain type'))}).value`), 'lambda');
   await insert(source, beforeSequenceEdits + '\nASEQ(12)=ACDE;');
   assert.doesNotMatch(await text(), /ASEQ\(/);
@@ -684,7 +689,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await text()) === 'VL(3)-CH1(2)|VHH(4)', 'no selection starts a new chain');
   assert.equal(await evaluate("document.querySelector('.dock button[data-glyph-chip] [data-glyph=variable]') !== null"), true);
 
-  const snapshot = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))");
   // A compact curated CrossMab: CH1 is on the VL chain, CL on the VH chain.
   const curated = 'VH(1)-CL(2:7)-H(3)-CH2(4)-CH3(5)|VL(6)-CH1(7:2)[LENGTH:3][NOTE:retain me]\nASEQ(1)=GG;\nASEQ(2)=AC;\nASEQ(3)=CD;\nASEQ(4)=EF;\nASEQ(5)=GH;\nASEQ(6)=VV;\nASEQ(7)=ADC;';
   const arm = { ch1:7, cl:2, hinge:3, longName:'Long arm', shortName:'Short arm', upper:'C', ch1Sequence:'ADC', clSequence:'AC', hingeSequence:'CD', eu:220, source:'Reviewed test record', bond:'annotated', endpoints:{ch1:3, cl:2} };
@@ -1016,9 +1020,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertPresetChains({ YTE: [1, 3] }, 'IgG1(REM)');
   await button('Undo');
   assert.equal(await text(), remAbml);
-  const legacy = 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=IgA][NOTE:Retain this]-CH2(3)[NOTE:@MultiAb:subclass=IgM]\nASEQ(2)=ACDE;';
-  const legacyStructure = 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=IgA][NOTE:Retain this]-CH2(3)[NOTE:@MultiAb:subclass=IgM]';
-  assert.equal(await paste(legacy), true);
+  const legacyStructure = 'VH(1)-CH1(2)[NOTE:Retain this]-CH2(3)';
+  const nonIgGProject = { format: 'MultiAb project', version: 2, abml: legacyStructure, annotations: {},
+    sequences: [{ kind: 'ASEQ', id: 2, value: 'ACDE' }], domainMetadata: { 2: { subclass: 'IgA' }, 3: { subclass: 'IgM' } } };
+  await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(nonIgGProject)}</metadata></svg>`, 'non-igg.svg');
+  await until(async () => (await snapshot()).domainMetadata?.[2]?.subclass === 'IgA', 'load non-IgG sidecar');
   assert.equal(await text(), legacyStructure);
   assert.match(await evaluate("document.querySelector('.non-igg-banner')?.textContent"), /IgA, IgM/);
   await click('.non-igg-clear-btn');
@@ -1209,8 +1215,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 14);
 
   const portableAbml = 'X(2)-CH3(5)[NOTE:Retain this]|VH(3:8)|VL(8:3)';
-  const annotatedStructure = portableAbml.replace('CH3(5)[NOTE:Retain this]', 'CH3(5)[NOTE:Retain this][NOTE:@MultiAb:subclass=IgG1]')
-    .replace('VL(8:3)', 'VL(8:3)[NOTE:@MultiAb:variableNumbering=v1:Kabat:Legacy:AC:2 100 C]');
+  const annotatedStructure = portableAbml;
   const annotatedAbml = `${annotatedStructure}\nASEQ(2)=GG;\nASEQ(5)=AK;\nASEQ(8)=AC;\nDSEQ(8)=GCTTGT;`;
   const sha256 = value => createHash('sha256').update(value).digest('hex');
   const euEvidence = {
@@ -1225,7 +1230,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   if (!await evaluate("!!document.querySelector('.chain-sequence-panel')")) await button('Sequences');
   const euResidue = '.cs-residue[data-chain="0"][data-domain="1"][data-residue="1"]';
   assert.doesNotMatch(await residueTooltip(euResidue), /EU 447/);
-  const euProject = { format: 'MultiAb project', version: 2, abml: annotatedAbml, annotations: { domains: [euEvidence] } };
+  const euProject = { format: 'MultiAb project', version: 2, abml: annotatedAbml, annotations: { domains: [euEvidence] }, domainMetadata: { 5: { subclass: 'IgG1' } } };
   await dropSvg(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${JSON.stringify(euProject)}</metadata></svg>`, 'eu-evidence.svg');
   const verifiedEu = chainPosition => until(async () => {
     const label = await residueTooltip(euResidue);
@@ -1250,6 +1255,46 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate('window.copiedAbml'), portableAbml);
   assert.equal(await text(), annotatedStructure);
   assert.deepEqual((await snapshot()).domainAnnotations, [euEvidence]);
+  const beforeMini = await snapshot();
+  await button('Mini');
+  const miniField = '[aria-label="Mini AbML source"]';
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(miniField)}).readOnly`), true);
+  const miniText = 'X(1)-CH3(2)|VH(3:4)|VL(4:3)';
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(miniField)}).value`), miniText);
+  await button('Copy Mini');
+  assert.equal(await evaluate('window.copiedAbml'), miniText);
+  assert.match(await evaluate("document.querySelector('.toast-action')?.textContent"), /Export project SVG/);
+  await button('Mini');
+  assert.deepEqual(await snapshot(), beforeMini);
+  await button('Tidy');
+  const tidied = await snapshot();
+  assert.equal(tidied.domainMetadata[2].subclass, 'IgG1');
+  assert.equal(tidied.domainAnnotations[0].domain_id, 2);
+  assert.deepEqual(tidied.sequences.map(record => record.id), [1, 2, 4, 4]);
+  assert.match(await text(), /CH3\(2\)\[NOTE:Retain this\]/);
+  await button('Undo');
+  assert.deepEqual(await snapshot(), beforeMini);
+
+  const bondFixture = 'VH.a(12:18)-CH1(14:20){1}|VL.a(18:12)-CL(20:14){1}';
+  assert.equal(await paste(bondFixture), true);
+  await button('Info');
+  await until(() => evaluate("document.querySelector('.bond-precision')?.textContent.includes('Cysteine positions are unverified')"), 'domain-only bond evidence');
+  const bondTheme = await evaluate("document.querySelector('.application').dataset.theme");
+  assert.ok((await renderedBondLines()).join('').includes(bondTheme === 'dark' ? 'stroke="#f4b93e"' : 'stroke="#c68600"'));
+  assert.doesNotMatch((await renderedBondLines()).join(''), /stroke-dasharray/);
+  await button('Choose reference subclass');
+  await until(() => evaluate("document.activeElement?.hasAttribute('data-reference-subclass')"), 'reference subclass focus');
+  await chooseSubclass('IgG4');
+  await until(async () => (await snapshot()).domainMetadata?.[14]?.subclass === 'IgG4', 'template Fab reference');
+  assert.equal(await text(), bondFixture);
+  await button('Undo');
+  assert.equal(await paste(bondFixture.replaceAll('{1}', '')), true);
+  await button('Info');
+  await until(() => evaluate("document.querySelector('.bond-precision')?.textContent.includes('No interdomain disulfide bonds declared')"), 'no bond declaration');
+  await button('Undo');
+  await button('Undo');
+  assert.deepEqual(await snapshot(), beforeMini);
+
   await button('Modification');
   for (const [reference, subclass, aseq, observed] of [
     ['P01857', 'IgG1', 'EPKSCDKTHTCPPCPA', 'P'],
@@ -1516,7 +1561,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(manualAbml, /ASEQ\(4\)=AAQTEG;/);
   await evaluate(`document.querySelector(${JSON.stringify(source)}).select()`);
   await request('Input.insertText', { text: manualAbml });
-  await until(async () => (await text()) === manualAbml, 'hand-edited ASEQ');
+  await until(async () => (await snapshot()).sequences?.some(record => record.id === 1 && record.value === 'GQV'), 'hand-edited ASEQ');
+  assert.equal(await text(), numberedState.text);
   for (const scheme of ['EU', 'IMGT', 'Kabat']) {
     await until(async () => (await sequenceWarnings()).includes(`${scheme} numbering is stale`), `${scheme} evidence stales after manual edit`);
   }
@@ -1577,25 +1623,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Redo');
   assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
 
-  await panelControl(firstUnique, '+ Add domain');
-  await panelControl(firstUnique, 'Confirm add');
-  const withLinkers = await text();
-  assert.match(withLinkers, /VH\(1\)-L\(4\)\[LENGTH:15\]\|VH\(2\)-L\(5\)\[LENGTH:15\]/);
-  assert.doesNotMatch(withLinkers, /ASEQ\(/);
-  assert.equal((await seqMap()).get(4), 'GGGGSGGGGSGGGGS');
-  assert.equal((await seqMap()).get(5), 'GGGGSGGGGSGGGGS');
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.chain-sequence-panel button')).some(button => ['Delete', '+ Add domain'].includes(button.textContent.trim()))"), false);
+  await insert(source, 'VH(1)-L(4)[LENGTH:15]|VH(2)-L(5)[LENGTH:15]|VL(3)\nASEQ(1)=GQV;ASEQ(2)=GQV;', true);
   await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Edit');
   await panelControl(firstUnique, '×4');
   await panelControl(firstUnique, 'Confirm');
   assert.equal((await seqMap()).get(4), 'GGGGSGGGGSGGGGSGGGGS');
   assert.equal((await seqMap()).get(5), 'GGGGSGGGGSGGGGSGGGGS');
-  const resizedLinkers = await snapshot();
-  await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Delete');
-  await panelControl(firstUnique, 'Confirm delete');
-  assert.equal((await seqMap()).has(4), false);
-  assert.equal((await seqMap()).has(5), false);
-  await button('Undo');
-  assert.deepEqual(await snapshot(), resizedLinkers);
   await button('All chains');
   const firstChain = '.cs-chain[aria-label="Chain 1"]';
   await panelControl(`${firstChain} .cs-domain:nth-last-child(1)`, 'Edit');
@@ -1609,12 +1643,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, 'X(1)-X(2)|X(3)-X(4)\nASEQ(1)=AC;\nASEQ(2)=DE;\nASEQ(3)=A;\nASEQ(4)=CDE;', true);
   assert.equal(await uniqueCount(), 1);
   assert.match(await evaluate(`document.querySelector('.cs-unique-chain').textContent`), /different domain boundaries/i);
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.cs-unique-chain button')).filter(button => ['Edit', 'Delete', '+ Add domain'].includes(button.textContent.trim())).every(button => button.disabled)`), true);
-  console.log('Sequence editing passed. Unique hover, linked edits with deduplicated numbering and one-step Undo, linker defaults and editing, synchronized deletion, physical-chain regrouping, and mismatched-boundary protection.');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.cs-unique-chain button')).filter(button => button.textContent.trim() === 'Edit').every(button => button.disabled)`), true);
+  console.log('Sequence editing passed. Unique hover, linked edits with deduplicated numbering and one-step Undo, linker editing, physical-chain regrouping, and mismatched-boundary protection.');
   // Exercise the real import/annotate controls with local synthetic service responses.
-  const importedFc = 'H(1)-CH2(2)[NOTE:@MultiAb:subclass=IgG1]-CH3(3)';
+  const importedFc = 'H(1)-CH2(2)-CH3(3)';
   const domainFc = 'VH(1)-H(2)-CH2(3)-CH3(4)\nASEQ(1)=AC;\nASEQ(3)=AC;';
-  const importResult = { molecules: [{ id: 'Synthetic Fc', abml: importedFc, pending: [], specificity_note: '' }] };
+  const importResult = { molecules: [{ id: 'Synthetic Fc', abml: importedFc, domain_metadata: { 2: { subclass: 'IgG1' } }, pending: [], specificity_note: '' }] };
   const variableResult = variableEvidence(1, 'VH', 'AC', { Kabat: [1, 2] });
   const fcResult = constantEvidence(3, 'CH2', 'AC', [252, 253]);
   await evaluate(`(() => {

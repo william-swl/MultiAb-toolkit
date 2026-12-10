@@ -1,4 +1,4 @@
-const igg1 = '[NOTE:@MultiAb:subclass=IgG1]';
+import type { DomainMetadataMap } from '@multiab/core';
 
 // NIH GSRS QEA2EG9S3E mature sequences with WHO List 94 domain assignments.
 // Fc slices follow the editor's EU reference. They include CHS Gly452 in CH3;
@@ -50,10 +50,11 @@ export const CVL006 = {
     { label: 'Wang et al., Antibody Therapeutics (2025), Fig. 1A and Results (format and intact Fc)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12202206/' },
   ],
   // No ASEQs: do not substitute parental bevacizumab or infer the VHH/linker sequence.
+  domainMetadata: Object.fromEntries([2, 3, 4, 5, 11, 12, 13, 14].map(id => [id, { subclass: 'IgG1' }])) satisfies DomainMetadataMap,
   topology: [
-    `VH.a(1:8)[ANTI:VEGF]-CH1(2:9)${igg1}-H(3:12)${igg1}-CH2(4:13)${igg1}-CH3(5:14)${igg1}`,
+    `VH.a(1:8)[ANTI:VEGF]-CH1(2:9)-H(3:12)-CH2(4:13)-CH3(5:14)`,
     `VHH.b(6)[ANTI:PD-L1]-L(7)[NOTE:Flexible linker; sequence and length unknown]-VL.a(8:1)-CL(9:2)`,
-    `VH.a(10:17)[ANTI:VEGF]-CH1(11:18)${igg1}-H(12:3)${igg1}-CH2(13:4)${igg1}-CH3(14:5)${igg1}`,
+    `VH.a(10:17)[ANTI:VEGF]-CH1(11:18)-H(12:3)-CH2(13:4)-CH3(14:5)`,
     `VHH.b(15)[ANTI:PD-L1]-L(16)[NOTE:Flexible linker; sequence and length unknown]-VL.a(17:10)-CL(18:11)`,
   ].join('|'),
 } as const;

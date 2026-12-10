@@ -63,9 +63,9 @@ PRESET_RULES = {
         ('P329G', '*', 'NOFCGR', ('P329G',)),
         ('FALA', '*', 'NOFCGR', ('F234A', 'L235A')),
         ('L235E', '*', 'NOFCGR', ('L235E',)),
-        ('N297A', '!', 'NOGLYCOS', ('N297A',)),
-        ('N297G', '!', 'NOGLYCOS', ('N297G',)),
-        ('N297Q', '!', 'NOGLYCOS', ('N297Q',)),
+        ('N297A', '!', None, ('N297A',)),
+        ('N297G', '!', None, ('N297G',)),
+        ('N297Q', '!', None, ('N297Q',)),
         ('IHH-AAA-CH2', '*', 'OTHER', ('I253A', 'H310A')),
     ),
     'CH3': (
@@ -604,7 +604,7 @@ def preset_comments(kind: str, eu: dict[str, Any], *, ihh_aaa: bool = False) -> 
     # Ambiguous subclass references permit only consensus structural pairing roles.
     flags = ''
     groups = []
-    presets = []
+    presets: dict[str, bool] = {}
     rules = (('S228P', '*', 'STABILIZATION', ('S228P',)),) if kind == 'H' and eu['reference'] == 'P01861' else PRESET_RULES.get(kind, ())
     for identifier, flag, term, signature in rules:
         if identifier in KIH_ROLE_PRESETS or identifier.startswith(('cFAE-', 'ARTIG-')):
@@ -622,11 +622,12 @@ def preset_comments(kind: str, eu: dict[str, Any], *, ihh_aaa: bool = False) -> 
             continue
         if not _matches_signature(eu, signature) or (identifier in {'LALA', 'P329G'} and 'LALAPG' in presets):
             continue
-        ownership = 'preset' if flag in flags else 'flag'
-        if ownership == 'flag':
+        owns_flag = flag not in flags
+        if owns_flag:
             flags += flag
-        presets.append(identifier)
-        mod = f'MOD:{term}, ' if term else ''
-        groups.append(f'[{mod}NOTE:{identifier}; @MultiAb:{ownership}]')
-    eu['presets'] = presets
+        presets[identifier] = owns_flag
+        mod = f'MOD:{term},' if term else ''
+        groups.append(f'[{mod}NOTE:{identifier}]')
+    eu['presets'] = list(presets)
+    eu['_preset_ownership'] = presets
     return ''.join(flag for flag in '>@+_!*' if flag in flags), ''.join(groups)

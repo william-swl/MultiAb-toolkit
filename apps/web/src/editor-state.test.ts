@@ -1,8 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, sequenceProvenance, STORAGE_KEY, svgMetadata, travel } from './editor-state';
-import type { History } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readSvgMetadata, record, recordNumberingResult, relaxPins, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, svgMetadata, tidyProject, travel } from './editor-state';
+import type { EditorSnapshot, History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
 const sequences = [
@@ -22,6 +22,39 @@ const structure: StructureAnnotations = { version: 1, arms: [], disulfides: [{
 }] };
 
 afterEach(() => vi.unstubAllGlobals());
+
+// docs/abml-grammar.md#tidy-与-mini
+test('Tidy remaps sequences, residue endpoints and owned peers through a v2 SVG round trip', () => {
+  const text = 'CH3(9:4){1}[NOTE:Retain this]|CH3(4:9){1}';
+  const original: EditorSnapshot = {
+    text, validText: text, pins: { c0d0: { x: 8, y: 10 } }, moleculeName: 'Fixture',
+    sequences: [{ id: 9, kind: 'ASEQ', value: 'AC' }, { id: 4, kind: 'ASEQ', value: 'CG' }],
+    domainMetadata: { 9: { subclass: 'IgG4', kihDisulfideOwned: 4 }, 4: { subclass: 'IgG4' } },
+    annotations: { version: 1, arms: [], disulfides: [{
+      left: { domainId: 9, position: 2, sequence: 'AC', chain: '1', chainPosition: 2 },
+      right: { domainId: 4, position: 1, sequence: 'CG', chain: '2', chainPosition: 1 }, source: 'Fixture', evidence: 'canonical',
+    }] },
+  };
+  const tidied = tidyProject(original);
+  const reopened = readSvgMetadata(svgMetadata(tidied.text, tidied));
+  expect(reopened.abml).toBe('CH3(1:2){1}[NOTE:Retain this]|CH3(2:1){1}');
+  expect(reopened.domainMetadata).toEqual({ 1: { subclass: 'IgG4', kihDisulfideOwned: 2 }, 2: { subclass: 'IgG4' } });
+  expect(reopened.sequences?.map(({ id }) => id)).toEqual([1, 2]);
+  expect(reopened.annotations?.disulfides?.[0]).toMatchObject({ left: { domainId: 1 }, right: { domainId: 2 } });
+  expect(reopened.pins).toEqual(original.pins);
+  expect(reopened.moleculeName).toBe(original.moleculeName);
+  expect(original.domainMetadata?.[9]?.kihDisulfideOwned).toBe(4);
+});
+
+test('removing a controlled preset from the source retires its baseline and preserves the reference', () => {
+  const before = parseAbml('CH2*(7)[MOD:ENHANCEFCRN,NOTE:YTE]').molecule;
+  const after = parseAbml('CH2(7)[NOTE:Retain this]').molecule;
+  const model = retainSourceMetadata(after, before, { 7: {
+    subclass: 'IgG1', presets: { YTE: true },
+    fcEdits: [{ preset: 'YTE', subclass: 'IgG1', mode: 'ref', fromChars: 'MST', owned: [0, 1, 2], annotation: true }],
+  } });
+  expect(model.chains[0]?.domains[0]?.metadata).toEqual({ subclass: 'IgG1' });
+});
 
 test.each(['scfv', 'fab-igg1', 'fc-igg1', 'igg1-kih-crossmab-2-1'])('appends %s with current layout and verified evidence', id => {
   const base = ABML_LIBRARY[0]!;

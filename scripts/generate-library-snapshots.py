@@ -64,6 +64,7 @@ def snapshots(entries: list[dict], molecules: list[dict]) -> dict[str, dict]:
         item['id']: {
             'abml': item['abml'],
             'domainSequences': item['domain_sequences'],
+            'domainMetadata': item['domain_metadata'],
             'annotations': item.get('structure_annotations'),
             'domainAnnotations': item['domain_annotations'],
         }

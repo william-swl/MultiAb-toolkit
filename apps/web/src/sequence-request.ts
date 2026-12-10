@@ -1,6 +1,6 @@
 import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, findFcUnits, hasAbmlPreset,
-  inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readDomainSequences, readStructureAnnotations } from '@multiab/core';
-import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, DomainSequence, StructureAnnotations } from '@multiab/core';
+  inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readDomainMetadata, readDomainSequences, readStructureAnnotations } from '@multiab/core';
+import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, DomainMetadataMap, DomainSequence, StructureAnnotations } from '@multiab/core';
 
 export const MAX_SEQUENCE_CHAINS = 128;
 export const FASTA_FILE_PATTERN = /\.(fa|faa|fasta|fas)$/i;
@@ -25,6 +25,7 @@ export interface SequenceMolecule {
   warnings?: readonly RecognitionWarning[];
   annotations?: StructureAnnotations;
   domainAnnotations?: readonly DomainAnnotation[];
+  domainMetadata?: DomainMetadataMap;
   domainNumberingIssues?: readonly SequenceNumberingIssue[];
 }
 
@@ -252,6 +253,9 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
     const sequences = readDomainSequences(rawSequences);
     const sequenceIssue = rawSequences != null && !sequences;
     const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
+    const rawMetadata = 'domain_metadata' in molecule ? molecule.domain_metadata : undefined;
+    const domainMetadata = readDomainMetadata(rawMetadata);
+    if (rawMetadata !== undefined && !domainMetadata) throw new Error('The sequence service returned unreadable domain metadata.');
     const rawNumbering = 'domain_annotations' in molecule ? molecule.domain_annotations : undefined;
     const numbering = inspectDomainAnnotations(rawNumbering);
     const numberingIssues: readonly SequenceNumberingIssue[] | undefined = rawNumbering != null && !numbering
@@ -275,6 +279,7 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
       ...(warnings.length ? { warnings } : {}),
       ...(annotations?.arms.length || annotations?.disulfides?.length ? { annotations } : {}),
       ...(numbering?.records.length ? { domainAnnotations: numbering.records } : {}),
+      ...(domainMetadata && Object.keys(domainMetadata).length ? { domainMetadata } : {}),
       ...(numberingIssues?.length ? { domainNumberingIssues: numberingIssues } : {}) };
   });
 }

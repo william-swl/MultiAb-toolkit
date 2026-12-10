@@ -1,9 +1,10 @@
+import { projectFixture } from './project-fixture.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { ABML_LIBRARY, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
 
-const defaultIgG = 'VH.a(1:6)-CH1(2:7)[NOTE:@MultiAb:referenceFab]-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)[NOTE:@MultiAb:referenceFab]-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
+const defaultIgG = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
 const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
 
 // docs/feature-map.md#分子名称与单分子导出
@@ -19,13 +20,13 @@ test('renders a wrapped, escaped molecule name above the structure with Labels d
 });
 
 test('prints manual comment text without repeating managed mutation annotations', () => {
-  const { molecule } = parseAbml('CH2*(1)[MOD:NOFCGR,NOTE:LALAPG; @MultiAb:flag; Keep this][NOTE:Manual remark]');
+  const { molecule } = parseAbml('CH2*(1)[MOD:NOFCGR,NOTE:LALAPG][NOTE:Keep this][NOTE:Manual remark]');
   const svg = renderAbmlSvg(molecule, { comments: true, pdfMutationKey: true });
   expect(svg).toContain('>LALAPG</text>');
   expect(svg).toContain('>NOTE: Keep this</text>');
   expect(svg).toContain('>NOTE: Manual remark</text>');
   expect(svg).not.toMatch(/MOD: NOFCGR|NOTE: LALAPG|@MultiAb:/);
-  expect(serializeAbml(molecule)).toContain('LALAPG; @MultiAb:flag; Keep this');
+  expect(serializeAbml(molecule)).toContain('[NOTE:Keep this]');
 });
 
 test('both diagram and export discard annotation presets when ASEQ changes', () => {
@@ -41,7 +42,7 @@ test('both diagram and export discard annotation presets when ASEQ changes', () 
     expect(svg('AAG')).toContain('LALAPG');
     expect(svg('LLP')).not.toContain('LALAPG');
   }
-  const declared = parseAbml('CH2*(1)[MOD:NOFCGR, NOTE:LALAPG; @MultiAb:flag]\nASEQ(1)=LLP;').molecule;
+  const declared = parseAbml('CH2*(1)[MOD:NOFCGR, NOTE:LALAPG]\nASEQ(1)=LLP;').molecule;
   const svg = renderAbmlSvg(declared, { domainAnnotations, interactive: true });
   expect(svg).toContain('NOTE: LALAPG');
   expect(svg).not.toContain('Reduces FcγR / C1q effector function');
@@ -96,13 +97,10 @@ test.each([['NST', 1], ['AST', 0], ['DST', 0], ['NSA', 0], ['NPT', 0], ['NGTP', 
     expect(renderAbmlSvg(molecule)).toContain('data-glyph="glycan"');
   });
 
-test('never projects template edges from the generic IgG or its legacy notes', () => {
-  const legacy = defaultIgG.replace('CH1(2:7)', 'CH1(2:7)[NOTE:@MultiAb:referenceFab; @MultiAb:subclass=IgG1]');
-  for (const source of [defaultIgG, legacy]) {
-    const { molecule } = parseAbml(source);
-    expect(summarizeAbml(molecule).disulfideCount).toBe(0);
-    expect(renderAbmlSvg(molecule)).not.toMatch(/data-disulfide|data-reference-fab|@MultiAb:/);
-  }
+test('does not infer bonds in a generic IgG when a reference subclass is selected', () => {
+  const molecule = projectFixture(defaultIgG, { 2: { subclass: 'IgG1' } });
+  expect(summarizeAbml(molecule).disulfideCount).toBe(0);
+  expect(renderAbmlSvg(molecule)).not.toMatch(/data-disulfide|data-reference-fab|@MultiAb:/);
 });
 
 test('manually declared Fab bonds survive a conflicting subclass change, without a second reference bond', () => {
@@ -124,8 +122,8 @@ test('keeps default auto-pair noncovalent and does not project a reference onto 
 test.each(['IgG1', 'IgG1(REM)'] as const)('reviews %s Fab truncation without projecting a bond on supplied chains', subclass => {
   const ch1 = HEAVY_REFERENCES[subclass].CH1.sequence;
   for (const [tail, retained] of [['', false], ['EPKS', false], ['EPKSC', true]] as const) {
-    const source = `VH(1)-CH1(2:4)[NOTE:@MultiAb:subclass=${subclass}]${tail ? '-H(5)' : ''}|VL(3)-CL(4:2)\nASEQ(2)=${ch1};${tail ? `ASEQ(5)=${tail};` : ''}`;
-    const { molecule } = parseAbml(source);
+    const source = `VH(1)-CH1(2:4)${tail ? '-H(5)' : ''}|VL(3)-CL(4:2)\nASEQ(2)=${ch1};${tail ? `ASEQ(5)=${tail};` : ''}`;
+    const molecule = projectFixture(source, { 2: { subclass } });
     expect(fabTruncationWarnings(molecule, 0)).toEqual([expect.stringContaining(retained ? 'retains EU Cys220' : 'ends before the conventional EU Cys220')]);
     expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 0 });
     expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
@@ -175,7 +173,7 @@ const expectedLibraryCounts = new Map(Object.values(expectedLibrary).flatMap(gro
 test('ships 24 distinct formats in the approved catalog order', () => {
   expect(ABML_LIBRARY.map(({ group, id }) => [group, id])).toEqual(
     Object.entries(expectedLibrary).flatMap(([group, ids]) => Object.keys(ids).map(id => [group, id])));
-  expect(new Set(ABML_LIBRARY.map(({ abml }) => abml)).size).toBe(24);
+  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(24);
 });
 
 const libraryMolecule = (id: string) => {
@@ -239,13 +237,13 @@ test('binds a residue-level split-domain bond to the physical segment owning its
   expect(summarizeAbml(molecule, annotations).disulfideCount).toBe(1);
 });
 
-test('projects a reference hinge only after choosing matching subclasses for both template halves', () => {
-  const { molecule } = parseAbml('H(1:4)[NOTE:@MultiAb:referenceFab]-CH2(2)-CH3(3:6)|H(4:1)[NOTE:@MultiAb:referenceFab]-CH2(5)-CH3(6:3)');
+test('leaves hinge topology unchanged when both reference subclasses are selected', () => {
+  const { molecule } = parseAbml('H(1:4)-CH2(2)-CH3(3:6)|H(4:1)-CH2(5)-CH3(6:3)');
   expect(summarizeAbml(molecule).disulfideCount).toBe(0);
   const one = reviewFcSubclass(molecule, 0, 'IgG1').molecule;
   expect(summarizeAbml(one).disulfideCount).toBe(0);
   const pair = reviewFcSubclass(one, 1, 'IgG1(REM)').molecule;
-  expect(summarizeAbml(pair).disulfideCount).toBe(2);
+  expect(summarizeAbml(pair).disulfideCount).toBe(0);
   expect(summarizeAbml(reviewFcSubclass(pair, 0, null).molecule).disulfideCount).toBe(0);
 });
 
@@ -356,7 +354,7 @@ test('keeps the accessible SVG name and domain hover details in interactive mode
 });
 
 test('keeps mutation descriptions independent of comments and preserves full domain identity', () => {
-  const { molecule } = parseAbml('CH2.longSpecificity(4)[NOTE:LALAPG][MOD:NOFCGR][NOTE:Unrelated retained text][NOTE:@MultiAb:subclass=IgG1]-CH3(5)[MOD:NOPROTEINA]\nASEQ(4)=AAG;');
+  const { molecule } = parseAbml('CH2*.longSpecificity(4)[MOD:NOFCGR,NOTE:LALAPG][NOTE:Unrelated retained text]-CH3(5)[MOD:NOPROTEINA]\nASEQ(4)=AAG;');
   const substitutions = [{ domain_position: 1, eu: 234, observed: 'A', reference: 'L', name: 'L234A' },
     { domain_position: 2, eu: 235, observed: 'A', reference: 'L', name: 'L235A' },
     { domain_position: 3, eu: 329, observed: 'G', reference: 'P', name: 'P329G' }];
@@ -380,7 +378,7 @@ test('keeps mutation descriptions independent of comments and preserves full dom
 });
 
 test('describes named junction and charge glyphs without attributing edits to bare symbols', () => {
-  const { molecule } = parseAbml('CH3>(1)[NOTE:KIH-knob; @MultiAb:flag]|CH3+(2)[NOTE:DDKK-pos; @MultiAb:flag]|CH3@(3)|CH3_(4)|CH2*(5)[NOTE:FALA; @MultiAb:flag]');
+  const { molecule } = parseAbml('CH3>(1)[NOTE:KIH-knob]|CH3+(2)[NOTE:DDKK-pos]|CH3@(3)|CH3_(4)|CH2*(5)[MOD:NOFCGR,NOTE:FALA]');
   const interactive = renderAbmlSvg(molecule, { interactive: true, comments: false });
   expect(interactive).toContain('data-domain-mutations="KIH knob — T366W (EU)&#10;');
   expect(interactive).toContain('data-domain-mutations="DD–KK (+) — D/E356K / D399K (EU)&#10;');
@@ -540,7 +538,7 @@ test('moves only the short chain beside an outward Fc glycan', () => {
 });
 
 test('split fragments share one interaction and public labels hide preset metadata', () => {
-  const { molecule } = parseAbml("VL'1(1)-X(2)-VL'2(1:4)|VH(4:1){1}|CH2*[MOD:ENHANCEFCRN, NOTE:YTE; @MultiAb:flag][MOD:NOFCGR, NOTE:LALAPG; @MultiAb:preset]");
+  const { molecule } = parseAbml("VL'1(1)-X(2)-VL'2(1:4)|VH(4:1){1}|CH2*[MOD:ENHANCEFCRN, NOTE:YTE][MOD:NOFCGR, NOTE:LALAPG]");
   const layout = layoutAbml(molecule);
   expect(layout.edges.filter(({ kind }) => kind === 'interaction')).toEqual([
     { from: 'c1d0', to: 'c0d2', kind: 'interaction', disulfides: 1 },
@@ -552,7 +550,7 @@ test('split fragments share one interaction and public labels hide preset metada
 
 
 test('renders a confirmed S228P beside the hinge without extending its glyph', () => {
-  const { molecule } = parseAbml('CH1-H*(1)[MOD:STABILIZATION,NOTE:S228P; @MultiAb:flag]-CH2\nASEQ(1)=P;');
+  const { molecule } = parseAbml('CH1-H*(1)[MOD:STABILIZATION,NOTE:S228P]-CH2\nASEQ(1)=P;');
   const substitution = { domain_position: 1, eu: 228, observed: 'P', reference: 'S', name: 'S228P' };
   const domainAnnotations: readonly DomainAnnotation[] = [{ domain_id: 1, domain_type: 'H', eu: {
     scheme: 'EU', reference: 'P01861', aseq_sha256: digest('P'), reference_sha256: digest('S'),
@@ -587,7 +585,7 @@ test.each([['VH', 'VL', 28], ['VHH', 'VHH', 28], ['CH2', 'VH', 28]] as const)(
 
 test('changes neither layout nor comment-free SVG when AbML sequences and notes change', () => {
   const topology = 'CH1(1:3)-H(2)|CL(3:1)|CH2*(4)';
-  const altered = 'CH1(1:3)[NOTE:@MultiAb:junction=example]-H(2)[NOTE:@MultiAb:subclass=IgG1]|CL(3:1)[NOTE:@MultiAb:referenceFab]|CH2*(4)[NOTE:YTE; @MultiAb:flag]';
+  const altered = 'CH1(1:3)[NOTE:Example seam]-H(2)|CL(3:1)|CH2*(4)[MOD:ENHANCEFCRN,NOTE:YTE]';
   const sources = [`${topology}\nASEQ(4)=YTE;`, `${altered}\nASEQ(4)=YTE; ASEQ(1)=AC; DSEQ(2)=GCT;`, `${altered}\nASEQ(4)=YTE; ASEQ(1)=GG;`];
   const molecules = sources.map(source => parseAbml(source).molecule);
   const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
@@ -619,43 +617,28 @@ test('changes neither layout nor comment-free SVG when AbML sequences and notes 
 
 
 test('warns when a tandem IgG1 Fab has no adjacent hinge and keeps its declared bond', () => {
-  const { molecule } = parseAbml(`VH-CH1(1:2){1}[NOTE:@MultiAb:subclass=IgG1]-L-VH-CH1-H|VL-CL(2:1){1}\nASEQ(1)=${HEAVY_REFERENCES.IgG1.CH1.sequence};`);
+  const molecule = projectFixture(`VH-CH1(1:2){1}-L-VH-CH1-H|VL-CL(2:1){1}\nASEQ(1)=${HEAVY_REFERENCES.IgG1.CH1.sequence};`, { 1: { subclass: 'IgG1' } });
   expect(fabTruncationWarnings(molecule, 0)[0]).toContain('without an adjacent hinge');
   expect(fabSubclassBondWarnings(molecule, 0)[0]).toContain('heavy endpoint differs');
   expect(summarizeAbml(molecule).disulfideCount).toBe(1);
 });
 
-test('manual reference Fab declares no subclass bond until IgG4 is selected', () => {
-  const { molecule } = parseAbml('VH.a(1:3)-CH1(2:4)[NOTE:@MultiAb:referenceFab]|VL.a(3:1)-CL(4:2)');
-  expect(summarizeAbml(molecule).disulfideCount).toBe(0);
-  const igg4 = reviewFcSubclass(molecule, 0, 'IgG4').molecule;
-  expect(summarizeAbml(igg4).disulfideCount).toBe(1);
-  expect(serializeAbml(igg4)).toContain('CH1(2:4){1}');
-  expect(summarizeAbml(reviewFcSubclass(igg4, 0, null).molecule).disulfideCount).toBe(0);
+test('selecting a reference Fab subclass preserves the bond declaration and gold solid path', () => {
+  const molecule = projectFixture(defaultIgG.replace('CL(7:2)', 'CL(7:2){1}'));
+  for (const subclass of ['IgG1(REM)', 'IgG4', null] as const) {
+    const typed = reviewFcSubclass(molecule, 0, subclass).molecule;
+    expect(summarizeAbml(typed).disulfideCount).toBe(1);
+    const bond = renderAbmlSvg(typed).match(/<g data-interaction="[^"]+" data-disulfide="declared"[^\n]+/)?.[0];
+    expect(bond).toContain('data-bond-count="1"');
+    expect(bond).not.toContain('stroke-dasharray');
+  }
 });
 
-test('switching a reference Fab to IgG1(REM) draws the H–CL bond, and clearing restores the original SVG', () => {
-  const { molecule } = parseAbml(defaultIgG);
-  const baseline = renderAbmlSvg(molecule, { comments: false });
-  expect(baseline).not.toContain('data-disulfide');
-  const rem = reviewFcSubclass(molecule, 0, 'IgG1(REM)').molecule;
-  const layout = layoutAbml(rem, false);
-  const [hinge, light] = [3, 7].map(id => layout.nodes.find(node => node.domain.id === id)!);
-  const bond = renderAbmlSvg(rem, { layout, comments: false }).match(/<g data-interaction="c0d2:c1d1"[^\n]+/)?.[0];
-  expect(bond).toContain('data-disulfide="declared" data-bond-count="1"');
-  expect(bond).toContain(`x1="${hinge!.x + hinge!.width / 2}" y1="${hinge!.y + hinge!.height / 2}" x2="${light!.x + light!.width / 2}" y2="${light!.y + light!.height / 2}"`);
-  expect(renderAbmlSvg(reviewFcSubclass(rem, 0, null).molecule, { comments: false })).toBe(baseline);
-});
-
-test('a manual framework split exports the same masked VHH', () => {
-  const { sequence } = FRAMEWORK_REFERENCES.VHH;
-  const cut = 12;
-  const { molecule } = parseAbml(`VHH'1.a(1)[LENGTH:${cut},NOTE:@MultiAb:splitVhhTemplate]-L[LENGTH:15]-VHH'2.a(1)[LENGTH:${sequence.length - cut}]`);
-  const chains = assembleChains(molecule);
-  expect(exportChainsFasta(chains)).toContain('TEMPLATE');
-  const split = chains[0]!.segments.filter(s => s.domain.split !== undefined);
-  expect(split.map(s => s.origin)).toEqual(['framework', 'framework']);
-  expect(split.map(s => s.sequence).join('')).toBe(sequence);
+test('a sequence-free VHH split stays unresolved without explicit ASEQ', () => {
+  const molecule = projectFixture("VHH'1.a(1)[LENGTH:12]-L[LENGTH:15]-VHH'2.a(1)[LENGTH:99]");
+  const split = assembleChains(molecule)[0]!.segments.filter(segment => segment.domain.split !== undefined);
+  expect(split.map(segment => segment.origin)).toEqual(['unknown', 'unknown']);
+  expect(split.map(segment => segment.sequence)).toEqual([null, null]);
 });
 
 test('still reads a legacy directly paired CH2 dimer without diagnostics', () => {

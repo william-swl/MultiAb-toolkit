@@ -116,10 +116,21 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Page.navigate', { url: base.href });
   await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
   const pdfPath = join(directory, 'multiab-chains.pdf');
+  const loadProject = async (abml, domainMetadata, name = 'fixture.svg') => {
+    const project = JSON.stringify({ format: 'MultiAb project', version: 2, abml, annotations: {}, domainMetadata });
+    await evaluate(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File([${JSON.stringify(`<svg xmlns="http://www.w3.org/2000/svg"><metadata>${project}</metadata></svg>`)}],
+        ${JSON.stringify(name)}, { type: 'image/svg+xml' }));
+      document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
+    })()`);
+    await wait(`document.querySelector('[role=status]')?.textContent.includes(${JSON.stringify(`Loaded ${name}`)})`);
+  };
+
   // docs/feature-map.md#构型导出的备注与突变标签
   async function verifyDiagramExports() {
     const note = 'Retained project note';
-    const exportAbml = `CH3*(1)[NOTE:${note}][MOD:ENHANCEFCRN,NOTE:LS; @MultiAb:flag]|VHH.a(2)[ANTI:抗原A]\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
+    const exportAbml = `CH3*(1)[NOTE:${note}][MOD:ENHANCEFCRN,NOTE:LS]|VHH.a(2)[ANTI:抗原A]\nASEQ(1)=LLSRF; ASEQ(2)=AC;`;
     const exportPins = { c0d0: { x: -15, y: 20 } };
     const residues = [[405, 'F', 'L'], [428, 'M', 'L'], [434, 'N', 'S'], [435, 'H', 'R'], [436, 'Y', 'F']]
       .map(([eu, reference, observed], i) => ({ domain_position: i + 1, eu, reference, observed, name: `${reference}${eu}${observed}` }));
@@ -173,8 +184,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(`document.querySelectorAll('.cs-sequence').length === 14`);
   assert.equal(await evaluate(`document.querySelectorAll('.cs-chain').length`), 5);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), false);
-  const lightSource = 'VL(1)[NOTE:@MultiAb:lightType=kappa]-CL(2)[NOTE:@MultiAb:lightType=lambda]';
-  await input('[aria-label="AbML source"]', lightSource);
+  const lightSource = 'VL(1)-CL(2)';
+  await loadProject(lightSource, { 1: { lightType: 'kappa' }, 2: { lightType: 'lambda' } }, 'light-mismatch.svg');
   const mismatchText = await wait(`document.querySelector('.cs-warning')?.textContent.match(/^Light type mismatch.*/)?.[0]`);
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'PDF with domain warning');
@@ -240,18 +251,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`), true);
   await click('Select VL(1) in chain 1');
   assert.equal(await evaluate(`${lightType}?.value`), 'kappa');
-  const crossed = 'VH(1:3)-CL(2:4)[NOTE:@MultiAb:lightType=lambda]|VL(3:1)[NOTE:@MultiAb:lightType=kappa]-CH1(4:2)';
-  await input('[aria-label="AbML source"]', crossed);
+  const crossed = 'VH(1:3)-CL(2:4)|VL(3:1)-CH1(4:2)';
+  await loadProject(crossed, { 2: { lightType: 'lambda' }, 3: { lightType: 'kappa' } }, 'crossed.svg');
   const crossedNote = `[...document.querySelectorAll('.chain-sequence-panel .hint')].some(note => note.textContent.includes('Light chain design note: VL(3) on chain 2 is kappa'))`;
   await wait(crossedNote);
   await input('[aria-label="AbML source"]', crossed.replace('VL(3:1)', 'VL(3)'));
   await wait(`!(${crossedNote})`);
-  await input('[aria-label="AbML source"]', 'VH(1)-CH1(2)[NOTE:@MultiAb:subclass=unsupported]|VHH(3) ASEQ(3)=GGGG;');
+  await loadProject('VH(1)-CH1(2)|VHH(3) ASEQ(3)=GGGG;', { 2: { subclass: 'IgA' } }, 'unresolved.svg');
   await wait(`document.querySelector('.cs-warning')?.textContent.includes('chain 1, CH1')`);
   assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
   const firstConstant = residue(row('Select CH1(2) in chain 1'), 0);
   for (const [subclass, first] of [['IgG1', 'A'], ['IgG1(REM)', 'A'], ['IgG4', 'A']]) {
-    await input(sourceField, `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;`);
+    await loadProject('VH(1)-CH1(2)|VHH(3)\nASEQ(1)=ACDEFGHIK;\nASEQ(3)=GGGG;', { 2: { subclass } }, `${subclass}.svg`);
     await hover(firstConstant, new RegExp(`^${first} CH1.*IMGT [\\d.]+EU 118.*reference template`));
   }
   const chains = await evaluate(`[...document.querySelectorAll('.cs-chain')].map(c => [...c.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join(''))`);
@@ -437,7 +448,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   const requests = () => evaluate('window.numberingService.requests');
   await input(sourceField, numberedAbml.replace('VH(1:2)', `VH(1:2)${legacyNote}`));
-  await wait(`${heavy}.querySelector('.cs-warning')?.textContent.includes('legacy manual numbering note')`);
+  await wait(`!document.querySelector('[aria-label="AbML source"]').value.includes('@MultiAb:')`);
   assert.match(await hover(heavySite), /Kabat —IMGT —/);
   assert.match(await hover(lightSite), /Kabat —IMGT —/);
   await verifyReadOnly();
@@ -466,10 +477,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.match(await hover(firstHeavy), /CDR1Kabat 44IMGT 38/);
   }
   await click('Kabat');
-  assert.equal(await evaluate(`${firstHeavy}.dataset.region`), 'FR2');
+  assert.equal(await evaluate(`${button('Kabat')}.getAttribute('aria-pressed')`), 'true');
+  await wait(`${firstHeavy}?.dataset.region === 'FR2'`);
   assert.equal(await regionBackground(firstHeavy), 'rgba(0, 0, 0, 0)');
   assert.match(await hover(firstHeavy), /FR2Kabat 44IMGT 38/);
   await click('IMGT');
+  await wait(`${firstHeavy}?.dataset.region === 'CDR1'`);
   await verifyReadOnly();
 
   await input(sourceField, numberedAbml.replace('VH(1:2)|VL(2:1)', 'VH(1)[NOTE:Review]|VL(2)'));
@@ -497,7 +510,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await waitLabels(lightSite, lightLabels);
   assert.deepEqual(await requests(), [importRequest]);
 
-  await input(sourceField, numberedAbml.replace('VH(1:2)', 'VH(1:2)[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]'));
+  await input(sourceField, numberedAbml.replace('VH(1:2)', 'VH*(1:2)[MOD:DISULFIDE,NOTE:DSFV-H44C]'));
   const reviewVerified = `/Both specified cysteines are present\\..*Connectivity is unconfirmed\\./i.test(${engineering}?.textContent ?? '')`;
   await wait(reviewVerified);
   assert.deepEqual(await requests(), [importRequest]);
@@ -663,7 +676,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await wait("document.querySelector('.cs-sequence code') !== null");
     assert.equal(await evaluate("[...document.querySelectorAll('.cs-sequence code')].map(el => el.textContent).join('')"), sequence);
     assert.equal(await evaluate("document.querySelectorAll('.cs-residue-change').length"), 0);
-    assert.match(await evaluate("document.querySelector('[aria-label=\"AbML source\"]').value"), /CH3\(4\)\[NOTE:@MultiAb:subclass=IgG1\(REM\)\]/);
+    assert.doesNotMatch(await sourceValue(), /@MultiAb:/);
+    assert.equal(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).domainMetadata[4].subclass"), 'IgG1(REM)');
     console.log('REM browser acceptance passed: real HMM annotation, reference choice, exact supplied residues and no false mutation highlights.');
   }
   // UniProt Ig-like 1 domains for P01876, P01871 and P01854, respectively.
@@ -672,9 +686,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ['IgM', 'PTLFPLVSCENSPSDTSSVAVGCLAQDFLPDSITFSWKYKNNSDISSTRGFPSVLRGGKYAATSQVLLPSKDVMQGTDEHVVCKVQHPNGNKEKNVP'],
     ['IgE', 'PSVFPLTRCCKNIPSNATSVTLGCLATGYFPEPVMVTWDTGSLNGTTMTLPATTLTLSGHYATISLLTVSGAWAKQMFTCRVAHTPSSTDWVDNKTFS'],
   ]) {
-    const source = `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${isotype}]-CH2(3)[NOTE:@MultiAb:subclass=${isotype}]`;
-    await input(sourceField, '');
-    await input(sourceField, source);
+    const source = 'VH(1)-CH1(2)-CH2(3)';
+    await loadProject(source, { 2: { subclass: isotype }, 3: { subclass: isotype } }, `${isotype}.svg`);
     if (await evaluate(`${button('Sequences')}.getAttribute('aria-expanded') === 'false'`)) await click('Sequences');
     await wait(`document.querySelector('.non-igg-banner')?.textContent.includes('${isotype}')`);
     const ch1 = row('Select CH1(2) in chain 1');

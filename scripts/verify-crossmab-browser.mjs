@@ -84,7 +84,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const records = new Map(savedSequences.map(({ id, value }) => [String(id), value]));
   assert.equal(records.get(vlId), sequences.get('ANG2-LC').slice(0, 108));
   assert.equal(records.get(linkerId), 'SS');
-  assert.match(chainText[1], /@MultiAb:junction=observed:v2:insert:-:SS\]/);
+  assert.doesNotMatch(chainText[1], /@MultiAb:/);
+  const metadata = await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).domainMetadata");
+  assert.ok(Object.values(metadata).some(entry => entry.observedJunction?.placement === 'linker' && entry.observedJunction.observed === 'SS'));
+
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
 
   // E03: exchange the Ang-2 Fab from Modification with no selected domain.

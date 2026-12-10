@@ -1,4 +1,4 @@
-import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, classificationReviewGroups, extractDomainSequences, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow, resolveClassificationReview, serializeStructureAbml, updateAbmlDomains, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
+import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, classificationReviewGroups, extractDomainMetadata, extractDomainSequences, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow, resolveClassificationReview, serializeStructureAbml, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlMolecule, BatchInput, BatchMapping, BatchResult, BatchTable, ClassificationReviewGroup } from '@multiab/core';
 import { pinLayout, sequenceProvenance, splitAbmlSequences, svgMetadata } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
@@ -66,14 +66,14 @@ function sequenceWarningsApply(source: string, original: string, reviewIds: read
 
 async function renderProjectRow(input: BatchInput, project: EditorProject,
   pins?: EditorSnapshot['pins'], sequenceNotes?: BatchDisplayRow['sequenceNotes']): Promise<BatchDisplayRow> {
-  const { annotations, domainAnnotations, provenance, moleculeName, specificityDisplay } = project;
+  const { annotations, domainAnnotations, domainMetadata, provenance, moleculeName, specificityDisplay } = project;
   const split = splitAbmlSequences(input.source, project.sequences);
   const sequences = split.sequences;
   const splitOriginal = splitAbmlSequences(input.original, project.sequences);
   const nextProject: EditorProject = { ...project, ...(sequences?.length ? { sequences } : {}) };
   const hasPins = !!pins && Object.keys(pins).length > 0;
-  const molecule = hasPins || domainAnnotations?.length || sequenceNotes?.reviewIds.length || sequences?.length
-    ? withDomainSequences(parseAbml(split.abml).molecule, sequences) : undefined;
+  const molecule = hasPins || domainMetadata || domainAnnotations?.length || sequenceNotes?.reviewIds.length || sequences?.length
+    ? withDomainMetadata(withDomainSequences(parseAbml(split.abml).molecule, sequences), domainMetadata) : undefined;
   const bound = molecule && domainAnnotations?.length ? await bindDomainAnnotations(molecule, domainAnnotations).catch(() => {
     console.warn('Could not bind numbering evidence for this batch row.');
     return undefined;
@@ -83,6 +83,7 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, false, bound), pins) } : {}),
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(domainMetadata ? { domainMetadata } : {}),
     ...(specificityDisplay ? { specificityDisplay } : {}), metadata: svgMetadata(split.abml, nextProject),
   }, bound);
   const reviews = molecule && row.svg ? classificationReviewGroups(molecule, domainAnnotations) : [];
@@ -100,17 +101,18 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     status: row.status === 'pass' && warnings.length ? 'warning' : row.status,
     ...(sequences?.length ? { sequences } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(domainMetadata ? { domainMetadata } : {}),
     ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}),
     ...(pins ? { pins } : {}), ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}) };
 }
 
 function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage) {
-  const { id, abml, sequences, annotations, domainAnnotations, domainNumberingIssues, autoPaired, warnings } = molecule;
+  const { id, abml, sequences, annotations, domainAnnotations, domainMetadata, domainNumberingIssues, autoPaired, warnings } = molecule;
   const notes = { warnings: warnings ?? [], numbering: domainNumberingIssues ?? [],
     language, reviewIds: domainAnnotations?.filter(record => record.classification_review).map(record => record.domain_id) ?? [] };
   const project: EditorProject = {
-    ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations,
-    provenance: sequenceProvenance('batch-sequences', abml, { sequences, annotations, domainAnnotations }),
+    ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata,
+    provenance: sequenceProvenance('batch-sequences', abml, { sequences, annotations, domainAnnotations, domainMetadata }),
   };
   return renderProjectRow({ id, index, source: abml, original: abml }, project, undefined, notes)
     .then(row => ({ ...row, annotationEndpoint: endpoint, ...(autoPaired ? { autoPaired } : {}) }));
@@ -170,10 +172,10 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       } else {
         const group = previous.classificationReviews.find(review => review.domainIds[0] === data.domainId);
         if (!group || !previous.domainAnnotations) throw new Error('The VH/VHH review no longer exists.');
-        const before = withDomainSequences(parseAbml(previous.source).molecule, previous.sequences);
+        const before = withDomainMetadata(withDomainSequences(parseAbml(previous.source).molecule, previous.sequences), previous.domainMetadata);
         const { molecule, domainAnnotations } = resolveClassificationReview(before, previous.domainAnnotations, group, data.action);
         const sequences = extractDomainSequences(molecule);
-        project = { ...previous, ...(sequences.length ? { sequences } : {}), domainAnnotations, annotations: validatedStructureAnnotations(molecule, previous.annotations) };
+        project = { ...previous, ...(sequences.length ? { sequences } : {}), domainAnnotations, domainMetadata: extractDomainMetadata(molecule), annotations: validatedStructureAnnotations(molecule, previous.annotations) };
         if (data.action === 'switch') input = { ...previous, source: serializeStructureAbml(molecule) };
       }
       const row = {

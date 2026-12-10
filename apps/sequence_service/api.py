@@ -240,6 +240,7 @@ class MoleculeAnnotation(BaseModel):
     id: str
     abml: str
     domain_sequences: dict[str, str]
+    domain_metadata: dict[int, dict]
     chains: list[dict]
     domain_annotations: list[DomainAnnotation]
     warnings: list[RecognitionWarning]

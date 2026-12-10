@@ -159,7 +159,7 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(eu['residues'][-1]['chain_position'], len(sequence) - 2)
         self.assertEqual(eu['substitutions'], [])
         self.assertEqual(eu['presets'], [])
-        self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG1]'), 1)
+        self.assertEqual(sum(record.get('subclass') == 'IgG1' for record in result['domain_metadata'].values()), 1)
 
     def test_light_metadata_requires_unambiguous_high_confidence_type(self) -> None:
         sequence = 'ACDEFGHIKLMNPQRSTVWY' * 5
@@ -169,9 +169,9 @@ class EuNumberingTests(unittest.TestCase):
                                ([variable, lambda_hit], None), ([replace(variable, evalue=1e-5)], None)):
             with self.subTest(hits=hits):
                 result, = annotate([Chain('m', 'test', sequence)], [hits])
-                self.assertEqual(result['abml'].count('@MultiAb:lightType='), int(expected is not None))
+                self.assertEqual(sum('lightType' in record for record in result['domain_metadata'].values()), int(expected is not None))
                 if expected:
-                    self.assertIn(f'[NOTE:@MultiAb:lightType={expected}]', result['abml'])
+                    self.assertIn(expected, [record.get('lightType') for record in result['domain_metadata'].values()])
 
     def test_cl_reference_positions_keep_kappa_eu_and_label_lambda_kabat(self) -> None:
         for accession, length, first, end, system in (
@@ -234,8 +234,10 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertEqual({item['name'] for item in eu['substitutions']}, set(signature))
                     self.assertEqual(eu['presets'], [identifier])
                     self.assertTrue(result['abml'].startswith(f'{kind}{flag}(1)['))
-                    mod = f'MOD:{term}, ' if term else ''
-                    self.assertIn(f'[{mod}NOTE:{identifier}; @MultiAb:flag]', result['abml'])
+                    mod = f'MOD:{term},' if term else ''
+                    self.assertIn(f'[{mod}NOTE:{identifier}]', result['abml'])
+                    self.assertEqual(result['domain_metadata'][1]['presets'], {identifier: True})
+                    self.assertNotIn('@MultiAb:', result['abml'])
                     is_role = identifier.startswith(('KIH-', 'cFAE-')) and identifier not in {'KIH-Y349C', 'KIH-S354C'}
                     expected_role = identifier if is_role else None
                     self.assertEqual(eu.get('pairing_role'), expected_role)
@@ -264,7 +266,7 @@ class EuNumberingTests(unittest.TestCase):
                 paired_only = identifier.startswith('ARTIG-')
                 self.assertEqual(eu['presets'], [] if paired_only else [identifier])
                 self.assertEqual({change['name'] for change in eu['substitutions']}, substitutions)
-                self.assertEqual(f'CH3{flag}(1)[NOTE:{identifier}; @MultiAb:flag]' in result['abml'], not paired_only)
+                self.assertEqual(f'CH3{flag}(1)[NOTE:{identifier}]' in result['abml'], not paired_only)
 
     def test_ihh_aaa_requires_both_domains_on_one_chain(self) -> None:
         ch2 = list(('ACDEFGHIKLMNPQRSTVWY' * 6)[:110])
@@ -280,7 +282,7 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual([domain['eu']['presets'] for domain in complete['domain_annotations']],
                          [['IHH-AAA-CH2'], ['IHH-AAA-CH3']])
         for kind in ('CH2', 'CH3'):
-            self.assertIn(f'[MOD:OTHER, NOTE:IHH-AAA-{kind}; @MultiAb:flag]', complete['abml'])
+            self.assertIn(f'[MOD:OTHER,NOTE:IHH-AAA-{kind}]', complete['abml'])
         split, = annotate([Chain('m', 'ch2', seq2), Chain('m', 'ch3', seq3)], [[hit2], [hit3]], references)
         self.assertNotIn('IHH-AAA', split['abml'])
         partial, = annotate([Chain('m', 'fc', seq2 + references[hit3.profile])], [[hit2, joined]], references)
@@ -306,8 +308,9 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual(eu['presets'], ['RF', role, preset])
                 self.assertIn(disulfide, {item['name'] for item in eu['substitutions']})
                 self.assertTrue(result['abml'].startswith(f'CH3{role_flag}*(1)['))
-                self.assertIn('[MOD:NOPROTEINA, NOTE:RF; @MultiAb:flag]', result['abml'])
-                self.assertIn(f'[MOD:DISULFIDE, NOTE:{preset}; @MultiAb:preset]', result['abml'])
+                self.assertIn('[MOD:NOPROTEINA,NOTE:RF]', result['abml'])
+                self.assertIn(f'[MOD:DISULFIDE,NOTE:{preset}]', result['abml'])
+                self.assertEqual(result['domain_metadata'][1]['presets'], {'RF': True, role: True, preset: False})
 
     def test_ambiguous_subclass_allows_only_consensus_kih_preset(self):
         positions = eu_positions('P01857', 'CH3', 104)
@@ -335,7 +338,7 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual(eu['presets'], ['KIH-knob'])
         self.assertEqual({item['name'] for item in eu['substitutions']}, {'H435R', 'Y436F', 'T366W', 'S354C', 'Y349C'})
         self.assertIn('CH3>(1)', result['abml'])
-        self.assertNotIn('@MultiAb:subclass=', result['abml'])
+        self.assertFalse(any(record.get('subclass') for record in result['domain_metadata'].values()))
         self.assertIn('EU reference ambiguous', ' '.join(result['pending']))
 
     def test_igg4_hinge_substitution_uses_eu_numbering(self) -> None:
@@ -347,7 +350,7 @@ class EuNumberingTests(unittest.TestCase):
                 hits = [Hit('CH1', 0, 4, 50, 1e-20, 'P01861_CH1', 1, model_span=(0, 4)),
                         Hit('CH2', 17, len(sequence), 50, 1e-20, model, 1, model_span=(0, 109))]
                 result, = annotate([Chain('m', 'test', sequence)], [hits], {'P01861_CH1': 'ACDE', model: constant})
-                self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG4]'), 3)
+                self.assertEqual(sum(record.get('subclass') == 'IgG4' for record in result['domain_metadata'].values()), 3)
                 record = next(record for record in result['domain_annotations'] if record['domain_type'] == 'H')
                 eu = record['eu']
                 anchor = next(site for site in eu['residues'] if site['eu'] == 228)
@@ -355,7 +358,7 @@ class EuNumberingTests(unittest.TestCase):
                 expected = ['S228P'] if observed == 'P' else []
                 self.assertEqual([item['name'] for item in eu['substitutions']], expected)
                 self.assertEqual(eu['presets'], expected)
-                self.assertEqual('[MOD:STABILIZATION, NOTE:S228P;' in result['abml'], bool(expected))
+                self.assertEqual('[MOD:STABILIZATION,NOTE:S228P]' in result['abml'], bool(expected))
 
     def test_igg4_hinge_keeps_eu_when_a_different_ch2_profile_supplies_the_start(self) -> None:
         sequence = 'ACDEESKYGPPCPPCPAPEFLGGPS'
@@ -444,7 +447,7 @@ class EuNumberingTests(unittest.TestCase):
                 domains = result['chains'][0]['domains']
                 eu = domains[-1]['eu']
                 self.assertEqual(eu['reference'] == 'Y14737', expected)
-                self.assertEqual('[NOTE:@MultiAb:subclass=IgG1(REM)]' in result['abml'], expected)
+                self.assertEqual(any(record.get('subclass') == 'IgG1(REM)' for record in result['domain_metadata'].values()), expected)
                 self.assertEqual([site['name'] for site in eu['substitutions']], substitutions)
                 if not upstream and tail.startswith(rem_ch3[:25]) and aligned_length == len(rem_ch3):
                     self.assertEqual(eu['reference_version'], 'G1m17,nG1m1 / IGHG1*03')
@@ -458,8 +461,8 @@ class EuNumberingTests(unittest.TestCase):
                                      [(356, 'E'), (358, 'M')])
                     self.assertEqual(domains[0]['eu']['residues'][-2]['observed'], 'K')
                 if expected:
-                    self.assertEqual(result['abml'].count('[NOTE:@MultiAb:subclass=IgG1(REM)]'), len(domains))
-                    self.assertNotIn('[NOTE:@MultiAb:subclass=IgG1]', result['abml'])
+                    self.assertEqual(sum(record.get('subclass') == 'IgG1(REM)' for record in result['domain_metadata'].values()), len(domains))
+                    self.assertFalse(any(record.get('subclass') == 'IgG1' for record in result['domain_metadata'].values()))
                     self.assertTrue(all(domain['eu']['reference'] == 'Y14737' for domain in domains))
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')
                     self.assertEqual(eu['residues'][14], {'chain_position': end + 15, 'eu': 356, 'reference': 'E', 'observed': 'K' if 'E356K' in substitutions else 'E'})

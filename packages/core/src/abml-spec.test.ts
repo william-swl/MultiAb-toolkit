@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseAbml, serializeAbml, serializePortableAbml, validateAbml } from '@multiab/core';
+import { parseAbml, serializeAbml, serializeMinimalAbml, serializePortableAbml, validateAbml } from '@multiab/core';
 
 const numbered = 'VL(1)-CL(2)|VH(3)-CH1(4)-H(5)-CH2(6)-CH3(7)|VL(8)-CL(9)|VH(10)-CH1(11)-H(12)-CH2(13)-CH3(14)';
 const paired = 'VL(1:3)-CL(2:4)|VH(3:1)-CH1(4:2)-H(5:12)-CH2(6:13)-CH3(7:14)|VL(8:10)-CL(9:11)|VH(10:8)-CH1(11:9)-H(12:5)-CH2(13:6)-CH3(14:7)';
@@ -81,4 +81,13 @@ test('rejects missing bond references, invalid specificity and zero lengths', ()
   expect(validateAbml(parseAbml('H.a(1)[LENGTH:0]').molecule).map(issue => issue.code)).toEqual(expect.arrayContaining(['invalid-length', 'invalid-specificity']));
   expect(validateAbml(parseAbml('C(1)\nDSEQ(1)=AAA;').molecule).some(issue => issue.severity === 'error')).toBe(true);
   expect(validateAbml(parseAbml('VH(1)[LENGTH:4]\nASEQ(1)=AAA;').molecule)).toContainEqual(expect.objectContaining({ code: 'aseqlength-mismatch', severity: 'warning' }));
+});
+// docs/abml-grammar.md#tidy-与-mini
+test('Mini preserves split IDs, partner counts, specificity and modifiers in sequential order', () => {
+  const source = "VH.a(20:44)-CH1(30:55){1}[NOTE:keep]-CH2!|VL.a(44:20)-CL(55:30){1}|VHH'1.b(70)[LENGTH:2]-L(71)[LENGTH:3]-VHH'2.b(70)[LENGTH:2]\nASEQ(70)=ACDE;DSEQ(20)=GCT;";
+  const { molecule } = parseAbml(source);
+  const mini = serializeMinimalAbml(molecule);
+  expect(mini).toBe("VH.a(1:4)-CH1(2:5){1}-CH2!(3)|VL.a(4:1)-CL(5:2){1}|VHH'1.b(6)-L(7)-VHH'2.b(6)");
+  expect(serializeAbml(molecule)).toContain('[NOTE:keep]');
+  expect(molecule.sequences).toHaveLength(2);
 });

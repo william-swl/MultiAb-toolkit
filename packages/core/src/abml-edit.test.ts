@@ -1,10 +1,11 @@
+import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import {
   ABML_PRESETS, DEFAULT_LINKER_SEQUENCE, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, classificationReviewGroups, autoPairAbml, clearAbmlSplit, copyAbmlChain, collectSpecificityAntigens, setSpecificityAntigen,
   deleteAbmlDomain, deleteAbmlDomains, duplicateAbmlDomain, exportChainsFasta, getDomainLightType, getDomainSubclass, groupChainSequences,
-  hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, insertDomainAcrossChains, isIsolatedAbmlSplit,
+  hasAbmlPreset, haveMatchingChainDomainStructure, insertAbmlDomains, isIsolatedAbmlSplit,
   layoutAbml, normalizeDomainAseq, parseAbml, readDomainAnnotations, reclassifyHeavyVariableDomains, resolveClassificationReview, serializeAbml, serializePortableAbml, setAbmlPair, setAbmlPreset, setAbmlDomainType, setDomainAseq,
-  summarizeAbml, updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
+  summarizeAbml, setDomainMetadata, updateAbmlDomainGroup, validateAbml, visibleAbmlComments,
 } from '@multiab/core';
 import type { DomainAnnotation } from '@multiab/core';
 
@@ -26,11 +27,12 @@ function render(domain: ReturnType<typeof first>) {
 
 test('appends all chain records, partners and owned bonds with fresh IDs and unchanged specificity', () => {
   const base = parseAbml('VHH.a(1)|VH.b(2:7)').molecule;
-  const addition = parseAbml('VH.a(1:2){1}[NOTE:@MultiAb:referenceHingeBond=2]|VL.a(2:1){1}\nASEQ(1)=AC;DSEQ(2)=TGCTGC;ASEQ(2)=CC;').molecule;
+  const addition = projectFixture('CH3(1:2){1}|CH3(2:1){1}|VH.a(3)\nASEQ(1)=AC;DSEQ(2)=TGCTGC;ASEQ(2)=CC;', { 1: { kihDisulfideOwned: 2 } });
   const { molecule, idMap, firstAdded } = appendAbmlMolecule(base, addition);
   expect(firstAdded).toEqual({ chain: 2, index: 0 });
-  expect([...idMap]).toEqual([[1, 8], [2, 9]]);
-  expect(serializeAbml(molecule)).toBe('VHH.a(1)|VH.b(2:7)|VH.a(8:9){1}[NOTE:@MultiAb:referenceHingeBond=9]|VL.a(9:8){1}\nASEQ(8)=AC;\nDSEQ(9)=TGCTGC;\nASEQ(9)=CC;');
+  expect([...idMap]).toEqual([[1, 8], [2, 9], [3, 10]]);
+  expect(serializeAbml(molecule)).toBe('VHH.a(1)|VH.b(2:7)|CH3(8:9){1}|CH3(9:8){1}|VH.a(10)\nASEQ(8)=AC;\nDSEQ(9)=TGCTGC;\nASEQ(9)=CC;');
+  expect(molecule.chains[2]?.domains[0]?.metadata?.kihDisulfideOwned).toBe(9);
   const empty = appendAbmlMolecule({ chains: [], sequences: [] }, addition);
   expect(empty.molecule).toBe(addition);
   expect(empty.firstAdded).toEqual({ chain: 0, index: 0 });
@@ -86,32 +88,32 @@ test('Fc presets survive text round trips and removing one preserves the other a
   const lala = preset('LALAPG');
   const original = first('CH2[NOTE:Unrelated annotation]');
   const withBoth = setAbmlPreset(setAbmlPreset(original, yte, true), lala, true);
-  const decoded = first(render(withBoth));
+  const decoded = setDomainMetadata(first(render(withBoth)), withBoth.metadata ?? {});
   expect(hasAbmlPreset(decoded, yte)).toBe(true);
   expect(hasAbmlPreset(decoded, lala)).toBe(true);
   const withoutYte = setAbmlPreset(decoded, yte, false);
   expect(render(withoutYte)).not.toContain('ENHANCEFCRN');
   expect(render(withoutYte)).toContain('NOFCGR');
   expect(render(withoutYte)).toContain('Unrelated annotation');
-  expect(render(setAbmlPreset(first(render(withoutYte)), lala, false))).toBe(render(original));
+  expect(render(setAbmlPreset(withoutYte, lala, false))).toBe(render(original));
 });
 
 test('removing a preset preserves a preexisting manual flag and earlier MOD', () => {
   const original = first('CH2*[MOD:ENHANCEFCRN][NOTE:Manual flag]');
   const yte = preset('YTE');
   const modified = setAbmlPreset(original, yte, true);
-  expect(render(setAbmlPreset(first(render(modified)), yte, false))).toBe(render(original));
+  expect(render(setAbmlPreset(setDomainMetadata(first(render(modified)), modified.metadata ?? {}), yte, false))).toBe(render(original));
 });
 
-test('preset ownership transfers between edited notes by exact marker token', () => {
+test('preset modifier ownership transfers while manual notes are preserved', () => {
   const yte = preset('YTE');
   const lala = preset('LALAPG');
-  const input = first('CH2*[MOD:ENHANCEFCRN,NOTE:before; YTE; @MultiAb:flag; @MultiAb:custom; after][MOD:NOFCGR,NOTE:LALAPG; @MultiAb:preset label;  @MultiAb:preset ; more]');
-  const notes = (domain: ReturnType<typeof first>) => visibleAbmlComments(domain).filter(({ key }) => key === 'NOTE').map(({ value }) => value);
-  expect(notes(input)).toEqual(['before; YTE; @MultiAb:custom; after', 'LALAPG; @MultiAb:preset label; more']);
+  const input = setAbmlPreset(setAbmlPreset(first('CH2[NOTE:before; YTE; after]'), yte, true), lala, true);
+  expect(input.metadata?.presets).toEqual({ YTE: true, LALAPG: false });
   const withoutYte = setAbmlPreset(input, yte, false);
-  expect(render(withoutYte)).toBe('CH2*[NOTE:before; @MultiAb:custom; after][MOD:NOFCGR,NOTE:LALAPG; @MultiAb:preset label;  @MultiAb:flag ; more]');
-  expect(render(setAbmlPreset(first(render(withoutYte)), lala, false))).toBe('CH2[NOTE:before; @MultiAb:custom; after][NOTE:@MultiAb:preset label; more]');
+  expect(withoutYte.metadata?.presets).toEqual({ LALAPG: true });
+  expect(render(withoutYte)).toBe('CH2*[NOTE:before; YTE; after][MOD:NOFCGR,NOTE:LALAPG]');
+  expect(render(setAbmlPreset(withoutYte, lala, false))).toBe('CH2[NOTE:before; YTE; after]');
 });
 
 test.each(['manual; @MultiAb:flag', 'N297A; @MultiAb:flag; N297G', 'N297A; @MultiAb:flag; @MultiAb:preset', 'N297A; @MultiAb:flag suffix'])('preserves unrecognized or ambiguous marker-like notes: %s', (note) => {
@@ -122,20 +124,20 @@ test.each(['manual; @MultiAb:flag', 'N297A; @MultiAb:flag; N297G', 'N297A; @Mult
 });
 
 test('visible comments keep physical indexes and distinguish managed from manual comments', () => {
-  const domain = first('CH2*[NOTE:@MultiAb:subclass=IgG1][ANTI:Personal text,NOTE:@MultiAb:fcEdit:v2:private][MOD:ENHANCEFCRN,MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:flag]');
+  const domain = first('CH2*[ANTI:Personal text][MOD:ENHANCEFCRN,MOD:ENHANCEFCRN,NOTE:YTE]');
   expect(visibleAbmlComments(domain).map(({ key, value, groupIndex, commentIndex, managed }) =>
     [key, value, groupIndex, commentIndex, managed])).toEqual([
-    ['ANTI', 'Personal text', 1, 0, false],
-    ['MOD', 'ENHANCEFCRN', 2, 0, true],
-    ['MOD', 'ENHANCEFCRN', 2, 1, false],
-    ['NOTE', 'YTE', 2, 2, true],
+    ['ANTI', 'Personal text', 0, 0, false],
+    ['MOD', 'ENHANCEFCRN', 1, 0, true],
+    ['MOD', 'ENHANCEFCRN', 1, 1, false],
+    ['NOTE', 'YTE', 1, 2, true],
   ]);
-  expect(render(domain)).toContain('YTE; @MultiAb:flag');
+  expect(render(domain)).toContain('NOTE:YTE]');
 });
 
 test('preset removal keeps an extra matching MOD annotation in the managed group', () => {
   const yte = preset('YTE');
-  const input = first('CH2*[MOD:ENHANCEFCRN,MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:flag]');
+  const input = setDomainMetadata(first('CH2*[MOD:ENHANCEFCRN,MOD:ENHANCEFCRN,NOTE:YTE]'), { presets: { YTE: true } });
   expect(render(setAbmlPreset(input, yte, false))).toBe('CH2[MOD:ENHANCEFCRN]');
 });
 
@@ -201,7 +203,7 @@ test('leaves IgG4 S354C Fc chains unpaired when copied', () => {
 });
 
 test.each(['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'])('does not homopair a copied %s chain', id => {
-  const { molecule } = parseAbml(`H(1)-CH2(2)-CH3*(3)[MOD:OTHER,NOTE:${id}; @MultiAb:flag]`);
+  const { molecule } = parseAbml(`H(1)-CH2(2)-CH3*(3)[MOD:OTHER,NOTE:${id}]`);
   expect(copyAbmlChain(molecule, 0).chains[1]?.domains.flatMap(domain => domain.partners)).toEqual([]);
 });
 
@@ -211,10 +213,11 @@ test('generic CH3 modification flags and manual notes do not prevent homopairing
 });
 
 test('reserves dangling IDs and strips single-instance bond ownership when duplicating a domain', () => {
-  const { molecule } = parseAbml('CH3(1:6)[NOTE:@MultiAb:kihDisulfide=owned:6][NOTE:@MultiAb:referenceFabBond=H][NOTE:Keep]\nASEQ(1)=AC;ASEQ(7)=GT;');
+  const molecule = projectFixture('CH3(1:6){1}[NOTE:Keep]|CH3(6:1){1}\nASEQ(1)=AC;', { 1: { kihDisulfideOwned: 6 } });
   const edited = duplicateAbmlDomain(molecule, { chain: 0, index: 0 });
-  expect(edited.chains[0]?.domains[1]).toMatchObject({ id: 8, partners: [], commentGroups: [[{ value: 'Keep' }]] });
-  expect(edited.sequences.at(-1)).toMatchObject({ id: 8, value: 'AC' });
+  expect(edited.chains[0]?.domains[1]).toMatchObject({ id: 7, partners: [], commentGroups: [[{ value: 'Keep' }]] });
+  expect(edited.chains[0]?.domains[1]?.metadata).toBeUndefined();
+  expect(edited.sequences.at(-1)).toMatchObject({ id: 7, value: 'AC' });
 });
 
 test('deleting the last occurrence of a domain removes its references and sequence', () => {
@@ -251,10 +254,10 @@ test('mutually exclusive presets replace each other', () => {
     expect(hasAbmlPreset(result, preset(from))).toBe(false);
     expect(hasAbmlPreset(result, preset(to))).toBe(true);
   };
-  check('KIH-knob', 'KIH-hole', 'CH3(1)', /^CH3@\(1\)\[NOTE:KIH-hole; @MultiAb:flag\]$/);
+  check('KIH-knob', 'KIH-hole', 'CH3(1)', /^CH3@\(1\)\[NOTE:KIH-hole\]$/);
   check('charge-positive', 'charge-negative', 'CH3(1)', /^CH3_\(1\)/);
-  check('LALA', 'LALAPG', 'CH2(1)', /^CH2\*\(1\)\[MOD:NOFCGR,NOTE:LALAPG; @MultiAb:flag\]$/);
-  check('N297A', 'N297G', 'CH2(1)', /^CH2!\(1\)\[MOD:NOGLYCOS,NOTE:N297G; @MultiAb:flag\]$/);
+  check('LALA', 'LALAPG', 'CH2(1)', /^CH2\*\(1\)\[MOD:NOFCGR,NOTE:LALAPG\]$/);
+  check('N297A', 'N297G', 'CH2(1)', /^CH2!\(1\)\[NOTE:N297G\]$/);
 });
 
 test.each(ABML_PRESETS)('$id exports its declared MOD term and keeps its portable note', entry => {
@@ -263,8 +266,7 @@ test.each(ABML_PRESETS)('$id exports its declared MOD term and keeps its portabl
   expect(validateAbml(molecule)).toEqual([]);
   const mod = entry.term ? `MOD:${entry.term},` : '';
   expect(serializePortableAbml(molecule)).toBe(`${entry.domain}${entry.flag}(1)[${mod}NOTE:${entry.id}]`);
-  const legacy = first(`${entry.domain}${entry.flag}(1)[NOTE:${entry.id}; @MultiAb:flag]`);
-  expect(render(setAbmlPreset(legacy, entry, false))).toBe(`${entry.domain}(1)`);
+  expect(render(setAbmlPreset(applied, entry, false))).toBe(`${entry.domain}(1)`);
 });
 
 test('removing a preset never edits hand-written notes with the same words', () => {
@@ -298,21 +300,21 @@ test('normalizes manual sequence input and enforces the supported residue alphab
 });
 
 test('batch ASEQ replaces sequences in place, allocates only target IDs, and preserves unrelated annotations', () => {
-  const { molecule } = parseAbml('VH(2:6){1}[LENGTH:3,NOTE:Manual][NOTE:@MultiAb:frEdit:v1:old]-L-X|CH3(6:2){1}[NOTE:@MultiAb:fcEdit:v1:old][NOTE:@MultiAb:junction=old][NOTE:Keep this]\nASEQ(2)=ACD; ASEQ(6)=DEF;');
+  const { molecule } = parseAbml('VH(2:6){1}[LENGTH:3,NOTE:Manual]-L-X|CH3(6:2){1}[NOTE:Keep this]\nASEQ(2)=ACD; ASEQ(6)=DEF;');
   const result = setDomainAseq(molecule, [{ chain: 0, index: 0 }, { chain: 0, index: 1 }, { chain: 1, index: 0 }, { chain: 0, index: 1 }], 'g s');
   expect(result.domainIds).toEqual([2, 7, 6]);
   expect(serializeAbml(result.molecule)).toBe('VH(2:6){1}[LENGTH:2,NOTE:Manual]-L(7)[LENGTH:2]-X|CH3(6:2){1}[NOTE:Keep this]\nASEQ(2)=GS;\nASEQ(6)=GS;\nASEQ(7)=GS;');
   expect(molecule.sequences.map(({ value }) => value)).toEqual(['ACD', 'DEF']);
 });
 
-test('a direct sequence edit removes stale managed flags and variable-family notes', () => {
-  const { molecule } = parseAbml('CH2!(1)[MOD:NOGLYCOS,NOTE:N297A; @MultiAb:flag]|VH(2)[NOTE:@MultiAb:variableFamily=IGHV3]\nASEQ(1)=AST; ASEQ(2)=AST;');
+test('a direct sequence edit removes stale managed flags', () => {
+  const molecule = projectFixture('CH2!(1)[NOTE:N297A]|VH(2)\nASEQ(1)=AST; ASEQ(2)=AST;', { 1: { presets: { N297A: true } } });
   const edited = setDomainAseq(molecule, [{ chain: 0, index: 0 }, { chain: 1, index: 0 }], 'NST').molecule;
   expect(serializeAbml(edited)).toBe('CH2(1)|VH(2)\nASEQ(1)=NST;\nASEQ(2)=NST;');
 });
 
 test('editing a CH3 tail clears K447del when the verified adjacent glycine changes', () => {
-  const { molecule } = parseAbml('CH3*(1)[MOD:OTHER, NOTE:K447del; @MultiAb:flag]\nASEQ(1)=PG;');
+  const molecule = projectFixture('CH3*(1)[MOD:OTHER,NOTE:K447del]\nASEQ(1)=PG;', { 1: { presets: { K447del: true } } });
   const numbering = new Map([[1, {
     scheme: 'EU' as const, aseq_sha256: 'fixture', reference_sha256: 'fixture', reference: 'P01857',
     unnumbered: 1, residues: [{ eu: 446, domain_position: 2, observed: 'G', reference: 'G' }],
@@ -326,15 +328,16 @@ test('editing a CH3 tail clears K447del when the verified adjacent glycine chang
 });
 
 test('changing domain type removes incompatible records and reciprocal bonds', () => {
-  const { molecule } = parseAbml('VH.a(1:2){1}[ANTI:A][LENGTH:3][NOTE:@MultiAb:variableFamily=IGHV3]|VL.a(2:1){1}\nASEQ(1)=ACD; ASEQ(2)=GCG;');
+  const { molecule } = parseAbml('VH.a(1:2){1}[ANTI:A][LENGTH:3]|VL.a(2:1){1}\nASEQ(1)=ACD; ASEQ(2)=GCG;');
   const edited = setAbmlDomainType(molecule, { chain: 0, index: 0 }, 'CH3');
   expect(serializeAbml(edited)).toBe('CH3(1)|VL.a(2)\nASEQ(2)=GCG;');
 });
 
-test('resaving an unchanged explicit sequence preserves private edit markers', () => {
-  const { molecule } = parseAbml('VH(1)[NOTE:@MultiAb:frEdit:v1:existing]\nASEQ(1)=ACD;');
+test('resaving an unchanged explicit sequence preserves its edit baseline', () => {
+  const molecule = projectFixture('VH(1)\nASEQ(1)=ACD;', { 1: { frEdit: { mode: 'aseq', from: 'G', index: 1, signature: 'ACD', bond: false, annotation: false } } });
   const saved = setDomainAseq(molecule, [{ chain: 0, index: 0 }], 'ac\nd');
   expect(serializeAbml(saved.molecule)).toBe(serializeAbml(molecule));
+  expect(saved.molecule.chains[0]?.domains[0]?.metadata).toEqual(molecule.chains[0]?.domains[0]?.metadata);
 });
 
 test('invalid batch targets, DSEQ conflicts, and shared split IDs cannot partially edit a molecule', () => {
@@ -351,7 +354,7 @@ test('invalid batch targets, DSEQ conflicts, and shared split IDs cannot partial
 test('new linkers are immediately exported and their canvas boxes stay compact after a length edit', () => {
   const { molecule } = parseAbml('X(10)-X(11)|X(12)-X(13)\nASEQ(10)=AC; ASEQ(11)=DE; ASEQ(12)=AC; ASEQ(13)=DE;');
   const targets = [{ chain: 0, index: 0 }, { chain: 1, index: 0 }];
-  const { molecule: withLinker, inserted } = insertDomainAcrossChains(molecule, targets, 'after', 'L');
+  const { molecule: withLinker, inserted } = insertAbmlDomains(molecule, targets, 'L', 'after');
   expect(inserted).toEqual([{ chain: 0, index: 1, id: 14 }, { chain: 1, index: 1, id: 15 }]);
   expect(validateAbml(withLinker)).toEqual([]);
   expect(exportChainsFasta(assembleChains(withLinker))).toBe(`>chain_1\nAC${DEFAULT_LINKER_SEQUENCE}DE\n>chain_2\nAC${DEFAULT_LINKER_SEQUENCE}DE\n`);
@@ -367,25 +370,23 @@ test('new linkers are immediately exported and their canvas boxes stay compact a
 });
 
 test('ordinary insertions inherit unambiguous per-chain metadata and use final addresses', () => {
-  const { molecule } = parseAbml('VH-CH1[NOTE:@MultiAb:subclass=IgG4]-H|VL[NOTE:@MultiAb:lightType=lambda]');
+  const molecule = projectFixture('VH-CH1(3)-H|VL(4)', { 3: { subclass: 'IgG4' }, 4: { lightType: 'lambda' } });
   const targets = [{ chain: 0, index: 2 }, { chain: 0, index: 0 }];
   const heavy = insertAbmlDomains(molecule, targets, 'CH2', 'before');
-  expect(heavy.inserted).toEqual([{ chain: 0, index: 3, id: 1 }, { chain: 0, index: 0, id: 2 }]);
+  expect(heavy.inserted).toEqual([{ chain: 0, index: 3, id: 5 }, { chain: 0, index: 0, id: 6 }]);
   expect(getDomainSubclass(heavy.molecule.chains[0]!.domains[3]!)).toBe('IgG4');
-  const light = insertDomainAcrossChains(heavy.molecule, [{ chain: 1, index: 0 }], 'after', 'CL');
+  const light = insertAbmlDomains(heavy.molecule, [{ chain: 1, index: 0 }], 'CL', 'after');
   expect(getDomainLightType(light.molecule.chains[1]!.domains[1]!)).toBe('lambda');
   expect(assembleChains(light.molecule)[1]?.segments[1]?.origin).toBe('reference');
   const unknown = insertAbmlDomains(molecule, [], 'X', 'chain');
   expect(assembleChains(unknown.molecule)[2]?.segments[0]?.sequence).toBeNull();
 });
 
-test('identical full sequences still group for export but incompatible boundaries block synchronized insertion', () => {
+test('identical full sequences still group for export with incompatible edit addresses', () => {
   const { molecule } = parseAbml('X(1)-X(2)|X(3)-X(4)\nASEQ(1)=A; ASEQ(2)=CDE; ASEQ(3)=AC; ASEQ(4)=DE;');
   const groups = groupChainSequences(assembleChains(molecule));
   expect(groups).toHaveLength(1);
   expect(haveMatchingChainDomainStructure(groups[0]!.chains)).toBe(false);
-  expect(() => insertDomainAcrossChains(molecule, [{ chain: 0, index: 0 }, { chain: 1, index: 0 }], 'after', 'L')).toThrow('All chains');
-  expect(insertDomainAcrossChains(molecule, [{ chain: 0, index: 0 }], 'after', 'L').inserted).toHaveLength(1);
 });
 
 test('batch removal uses original addresses and preserves shared records and unrelated disulfides', () => {
@@ -396,7 +397,7 @@ test('batch removal uses original addresses and preserves shared records and unr
 });
 
 test.each(['CH4', 'CH5', 'CHS'] as const)('does not inherit an IgG subclass on inserted %s', type => {
-  const typed = parseAbml('CH3(1)[NOTE:@MultiAb:subclass=IgG1]').molecule;
+  const typed = projectFixture('CH3(1)', { 1: { subclass: 'IgG1' } });
   const { molecule } = insertAbmlDomains(typed, [{ chain: 0, index: 0 }], type, 'after');
   expect(getDomainSubclass(molecule.chains[0]!.domains[1]!)).toBeNull();
 });
@@ -409,7 +410,7 @@ test.each(['>', '@', '+', '_', '*[NOTE:S354C]', '*[NOTE:Y349C]'])('copies an asy
 });
 
 test.each([['IgG1', 'H(3:4){1}'], ['IgG4', 'CH1(2:4){1}']] as const)('auto-pairs Fab cysteines on the %s endpoint', (subclass, expected) => {
-  const { molecule } = parseAbml(`VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]-H(3)|CL(4)`);
+  const molecule = projectFixture('VH(1)-CH1(2)-H(3)|CL(4)', { 2: { subclass } });
   const output = serializeAbml(autoPairAbml(molecule, true));
   expect(output).toContain(expected);
   expect(summarizeAbml(parseAbml(output).molecule).disulfideCount).toBe(1);

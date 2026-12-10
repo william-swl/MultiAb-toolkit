@@ -15,7 +15,7 @@ import type { HistoryAction, LanguagePreference } from './sequence-import-langua
 import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob, moleculeFilename } from './export';
 import { storeZip } from './zip';
-import { ButtonHints, Icon } from './ui';
+import { ButtonHints, Icon, SegmentedControl } from './ui';
 import type { IconName, ToastNotification } from './ui';
 
 const PAGE_SIZE = 20;
@@ -47,6 +47,7 @@ function openHistory(row: BatchDisplayRow): History {
     ...(row.provenance ? { provenance: row.provenance } : {}),
     ...(row.annotations ? { annotations: row.annotations } : {}),
     ...(row.domainAnnotations?.length ? { domainAnnotations: row.domainAnnotations } : {}),
+    ...(row.domainMetadata ? { domainMetadata: row.domainMetadata } : {}),
   };
   return { past: [], present, future: [] };
 }
@@ -245,7 +246,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     if (!snapshot || sameSnapshot(snapshot, start.present)) return;
     const id = snapshot.moleculeName || row.importedId || row.id;
     run('batchSaving', { kind: 'edit', row: { index: row.index, id, original: row.original, source: snapshot.text },
-      pins: snapshot.pins, moleculeName: id, specificityDisplay: snapshot.specificityDisplay, sequences: snapshot.sequences, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations });
+      pins: snapshot.pins, moleculeName: id, specificityDisplay: snapshot.specificityDisplay, sequences: snapshot.sequences, provenance: snapshot.provenance, annotations: snapshot.annotations, domainAnnotations: snapshot.domainAnnotations, domainMetadata: snapshot.domainMetadata });
   }, [editing, editingActive]);
 
   function saveRename(row: BatchDisplayRow, value: string) {
@@ -348,12 +349,8 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
               </label>
               <div className="switch-row">
                 <span>{t('batchUploadMode')}</span>
-                <div className="segmented small" role="group" aria-label={t('batchUploadMode')}>
-                  {(['replace', 'append'] as const).map(mode =>
-                    <button type="button" key={mode} disabled={unavailable} aria-pressed={fastaMode === mode} onClick={() => setFastaMode(mode)}>
-                      {t(mode === 'replace' ? 'batchReplace' : 'batchAppend')}
-                    </button>)}
-                </div>
+                <SegmentedControl label={t('batchUploadMode')} value={fastaMode} onChange={setFastaMode} compact disabled={unavailable}
+                  options={[{ value: 'replace', label: t('batchReplace') }, { value: 'append', label: t('batchAppend') }]}/>
               </div>
               <label className="switch-row switch-control">
                 <span><strong>{t('batchAutoPair')}</strong><small>{t('batchAutoPairHint')}</small></span>

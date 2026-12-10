@@ -1,5 +1,6 @@
 import { ABML_LIBRARY_SEQUENCES } from './abml-library-sequences.js';
 import { readDomainSequences } from './abml-model.js';
+import type { DomainMetadataMap } from './project-domain-metadata.js';
 import type { DomainSequence } from './abml-model.js';
 import snapshots from './abml-library-snapshots.json' with { type: 'json' };
 import type { DomainAnnotation } from './domain-annotations.js';
@@ -9,6 +10,7 @@ export type { LibraryGroup } from './abml-library-sequences.js';
 interface LibrarySnapshot {
   readonly abml: string;
   readonly sequences?: readonly DomainSequence[];
+  readonly domainMetadata?: DomainMetadataMap;
   readonly annotations?: StructureAnnotations;
   readonly domainAnnotations: readonly DomainAnnotation[];
 }

@@ -1,3 +1,4 @@
+import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { annotateCrossMabArm, assembleChains, crossMabDetails, duplicateAbmlDomain, editAbmlDisulfide, exchangeCrossMabArm, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { StructureAnnotations } from '@multiab/core';
@@ -12,7 +13,8 @@ test('does not display a residue bond when a stale junction invalidates its asse
     right: { domainId: 3, position: 1, sequence: 'C', chain: 'B', chainPosition: 1 }, evidence: 'annotated', source: 'fixture',
   }] };
   expect(residueDisulfideDetails(parseAbml(text).molecule, annotations)).toHaveLength(1);
-  const stale = parseAbml(text.replace('CH1(2:3){1}', 'CH1(2:3){1}[NOTE:@MultiAb:junction=edit:v1:insert:S:VH:CH1:ASEQ:2:AC]')).molecule;
+  const stale = projectFixture(text, { 2: { junctionEdit: { edit: { kind: 'insert', residue: 'S' }, v: 'VH',
+    c: 'CH1', source: 'ASEQ', size: 2, prefix: 'AC' } } });
   expect(assembleChains(stale)[0]!.segments[1]!.sequence).toBeNull();
   expect(residueDisulfideDetails(stale, annotations)).toEqual([]);
   expect(validatedStructureAnnotations(stale, annotations)).toBeUndefined();

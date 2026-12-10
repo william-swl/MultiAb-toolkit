@@ -1,19 +1,9 @@
-import { newAbmlComment } from './abml-edit.js';
 import type { AbmlDomain } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
 import { findFvUnits } from './fr-sequence.js';
 import type { EngineeringReview } from './sequence-liabilities.js';
 
-const key = '@MultiAb:dsFv=';
-const designs = { 'Kabat-VH44/VL100': [44, 100], 'Kabat-VH105/VL43': [105, 43] } as const;
-const defaultDesign = 'Kabat-VH44/VL100';
-function declaredDesign(domain: AbmlDomain): keyof typeof designs | undefined {
-  const notes = declarations(domain);
-  const design = notes.length === 1 ? notes[0]?.value.trim().slice(key.length) : undefined;
-  return design && Object.hasOwn(designs, design) ? design as keyof typeof designs : undefined;
-}
-const declarations = (domain: AbmlDomain) => domain.commentGroups.flat().filter(({ key: kind, value }) => kind === 'NOTE' && value.trim().startsWith(key));
 const presetFor = (domain: AbmlDomain) => ABML_PRESETS.find(preset => preset.domain === domain.type && preset.id.startsWith('DSFV-'));
 const hasManagedDesign = (domain: AbmlDomain): boolean => {
   const preset = presetFor(domain);
@@ -21,18 +11,6 @@ const hasManagedDesign = (domain: AbmlDomain): boolean => {
 };
 
 type Site = { segment: ChainSequenceSegment; chain: number; offset: number | null };
-
-export function hasDsFvReview(domain: AbmlDomain): boolean {
-  return hasManagedDesign(domain) || declaredDesign(domain) !== undefined;
-}
-
-export function setDsFvReview(domain: AbmlDomain, enabled: boolean): AbmlDomain {
-  if (domain.type !== 'VH' || domain.split !== undefined) throw new Error('Select an unsplit VH to enable dsFv review.');
-  const commentGroups = domain.commentGroups.map(group => group.filter(note => note.key !== 'NOTE' || !note.value.trim().startsWith(key)))
-    .filter(group => group.length);
-  if (enabled) commentGroups.push([newAbmlComment('NOTE', key + defaultDesign)]);
-  return { ...domain, commentGroups };
-}
 
 function checkSite({ segment, chain, offset }: Site, position: number): { label: string; cysteine: boolean; resolved?: boolean } {
   const { domain, sequence } = segment;
@@ -75,21 +53,20 @@ export function reviewDsFv(chains: readonly ChainSequence[]): EngineeringReview[
   const reviewed = new Set<Site>();
   for (const site of sites.flat()) {
     const { domain } = site.segment;
-    if (reviewed.has(site) || (!declarations(domain).length && !hasManagedDesign(domain))) continue;
-    const pair = hasManagedDesign(domain) || (hasDsFvReview(domain) && domain.type === 'VH') ? pairs.get(site) : undefined;
+    if (reviewed.has(site) || !hasManagedDesign(domain)) continue;
+    const pair = pairs.get(site);
     const [vh, vl] = pair ?? [];
     const source = vh ?? site;
     const selected = source.segment.domain;
     const scope = `Chain ${source.chain} ${selected.type}${selected.id === undefined ? '' : `(${selected.id})`} dsFv review`;
     if (!vh || !vl) {
       results.push({ code: 'DSFV-SITES', chains: [site.chain],
-        message: `${scope}: requires a single supported design declaration on a uniquely and reciprocally paired unsplit VH/VL.` });
+        message: `${scope}: requires a uniquely and reciprocally paired unsplit VH/VL.` });
       continue;
     }
     reviewed.add(vh);
     reviewed.add(vl);
-    const [heavy, light] = designs[declaredDesign(vh.segment.domain) ?? declaredDesign(vl.segment.domain) ?? defaultDesign];
-    const endpoints = [checkSite(vh, heavy), checkSite(vl, light)];
+    const endpoints = [checkSite(vh, 44), checkSite(vl, 100)];
     const status = endpoints.every(endpoint => endpoint.cysteine) ? 'Both specified cysteines are present.' : 'The specified cysteine pair is not verified.';
     const h = vh.segment.domain;
     const l = vl.segment.domain;

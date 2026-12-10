@@ -52,13 +52,13 @@ export function GalleryPanel({ active, theme, endpoint, onEndpointChange, onPick
       <header className="gallery-detail-header">
         <h3>{entry.name}</h3>
         <button type="button" className="primary" data-hint={t('loadReferenceHint')} disabled={!preview} onClick={() => {
-          if (preview) onPick(preview, entry.name, { sequences: molecule?.sequences, annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations,
+          if (preview) onPick(preview, entry.name, { sequences: molecule?.sequences, annotations: molecule?.annotations, domainAnnotations: molecule?.domainAnnotations, domainMetadata: molecule?.domainMetadata ?? entry.domainMetadata,
             domainNumberingIssues: molecule?.domainNumberingIssues,
             provenance: sequenceProvenance('gallery', preview, molecule ?? {}) });
         }}>{t('openInEditor')}</button>
       </header>
       {active && (preview ? <StructurePreview abml={preview} theme={theme} label={t('referenceFormat', { name: entry.name })}
-        sequences={molecule?.sequences} annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations}/>
+        sequences={molecule?.sequences} annotations={molecule?.annotations} domainAnnotations={molecule?.domainAnnotations} domainMetadata={molecule?.domainMetadata ?? entry.domainMetadata}/>
         : current && 'error' in current ? <form className="gallery-service-error" onSubmit={event => {
           event.preventDefault();
           const nextEndpoint = new FormData(event.currentTarget).get('endpoint');

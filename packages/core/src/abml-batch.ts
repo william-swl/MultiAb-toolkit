@@ -1,3 +1,5 @@
+import { withDomainMetadata } from './project-domain-metadata.js';
+import type { DomainMetadataMap } from './project-domain-metadata.js';
 import { parseAbml } from './abml-parser.js';
 import { withDomainSequences } from './abml-model.js';
 import type { DomainSequence } from './abml-model.js';
@@ -117,6 +119,7 @@ const engineeringWarnings = new Set([
 
 export interface BatchRenderOptions extends DiagramRenderOptions {
   readonly sequences?: readonly DomainSequence[];
+  readonly domainMetadata?: DomainMetadataMap;
 }
 
 export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
@@ -124,7 +127,7 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
   try {
     if (!input.source.trim()) return { ...input, status: 'error', messages: ['AbML is empty.'], warnings: ['AbML is empty.'] };
     const { molecule: parsed, diagnostics } = parseAbml(input.source);
-    const molecule = withDomainSequences(parsed, options?.sequences);
+    const molecule = withDomainMetadata(withDomainSequences(parsed, options?.sequences), options?.domainMetadata);
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
     const errors = issues.filter(({ severity }) => severity === 'error').map(({ message }) => message);
@@ -132,8 +135,7 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     if (errors.length) return { ...input, status: 'error', messages, warnings: [...errors, ...warnings] };
     const bindings = boundNumbering ?? options?.bindings ?? bindDomainAnnotationsSync(molecule, options?.domainAnnotations);
     const hasSequenceEvidence = Boolean(options?.annotations || bindings.size) || molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
-      domains.some(({ commentGroups }) => commentGroups.flat().some(({ key, value }) =>
-        key === 'NOTE' && /^@MultiAb:(?:subclass=|lightType=|variableFamily=|kihDisulfide=|dsFv=|junction=|fcEdit:|frEdit:)/i.test(value.trim()))));
+      domains.some(domain => domain.metadata !== undefined));
     const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings)) : [];
     messages.push(...reviews.map(formatEngineeringReview));
     warnings.push(...reviews.filter(({ code }) => engineeringWarnings.has(code)).map(({ message }) => message));

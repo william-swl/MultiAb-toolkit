@@ -20,7 +20,7 @@
 
 - **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 24 个条目。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击其他构型或从 Gallery 打开分子会替换整图，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/library-redesign.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
 - **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
-- 打开或粘贴带 IgA、IgM、IgE 域级标签的 AbML 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
+- 打开带 IgA、IgM、IgE 域级元数据的项目 SVG 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
 - CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 24 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定和清除标签后恢复。 [界面原型](../.specs/prototype/library-redesign.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 
 ## 工作区切换、通知与历史
@@ -38,6 +38,12 @@
 - 验证命令：`test`
 - 什么结果算通过：拆分域编号、多值二硫键、注释正文和序列字段在往返期间保留；重新编号同步更新伙伴与序列引用；错误诊断定位到原文，并在后续域恢复解析。`[ADC]` 和 `^` 在严格与兼容模式下均返回退役错误。`C` 绑定 ASEQ 属于错误；拓扑倒置、错配或多配对等返回告警，仍可保存。错配的 VH–VL 不计入有效价态。
 - 证据：命令输出和 `.engine/evidence/test.json`。
+
+## Mini、Tidy 与纯拓扑复核
+
+- **Editor → AbML** 的 **Tidy** 顺序重编项目 ID。**Mini** 切换到只读构型视图，支持单独复制。复制含项目证据的 Mini 时，可从通知跳转到项目 SVG 导出。[重编与项目往返规则](abml-grammar.md#tidy-与-mini)
+- **Inspector → Summary** 根据导入的纯拓扑文字区分有 `{n}` 的域级声明与未声明域间键。域级声明以金色实线绘制，Cys 位点由序列或残基证据支持。摘要提供序列导入与可用的参考亚类入口。切换参考亚类保留原有键声明。[浏览器与渲染验收](../scripts/verify-editor-browser.mjs) · [域键测试](../packages/core/src/abml-render.test.ts)
+- **Sequences** 可选择域、编辑单域序列、复制去重链，以及导出 FASTA 和 PDF。域的增删从画布、Add domains 和 Inspector 操作。**All chains / Unique**、**IMGT / Kabat**、**Replace / Append** 及 **Editor / Batch** 使用等宽滑动分段控件，并尊重减少动态效果。切换编号体系时，恒定域和接头沿用已缓存的投影。[序列浏览器验收](../scripts/verify-editor-browser.mjs)
 
 ## 分子名称与单分子导出
 
@@ -105,7 +111,7 @@
 
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
 - CH3 在验证的 EU 445 锚点之后补编 EU 446/447。定位到 CH3 域末端后即可识别 `K447del`，并通过 Revert 补回赖氨酸。融合链中的编辑保留下游连接肽和结构域的序列。
-- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和序列，**Export SVG** 保存可离线恢复的项目及编号证据。
+- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export SVG** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、项目 SVG 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
 ## IgG1(REM) 参考识别
@@ -117,7 +123,7 @@
 
 - 入口：**Editor → Sequences → Engineering review**，以及带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
 - 验证命令：`engineering-review`。浏览器运行 `scripts/verify-chain-downloads.mjs` 和 `scripts/verify-batch-browser.mjs`，检查面板、FASTA 和下载报告。
-- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链及已声明的 VH 家族解读。Protein L 使用可变域声明。已有的 dsFv 审查注释仍只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
+- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链和已验证位点解读。Protein L 提示轻链类型及家族证据的限制。dsFv 预设只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
 
 ## 可变域与恒定域交界编辑
 

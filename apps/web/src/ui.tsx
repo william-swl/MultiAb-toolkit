@@ -163,9 +163,10 @@ export interface ToastNotification {
   message: string | ((language: SequenceImportLanguage) => string);
   tone: 'info' | 'success' | 'warning' | 'error';
   action?: () => void;
+  actionLabel?: 'undo' | 'exportProject';
 }
 
-export function Toast({ message, tone, action, language, onDismiss }: ToastNotification & {
+export function Toast({ message, tone, action, actionLabel = 'undo', language, onDismiss }: ToastNotification & {
   language: SequenceImportLanguage;
   onDismiss: () => void;
 }): ReactElement {
@@ -205,7 +206,7 @@ export function Toast({ message, tone, action, language, onDismiss }: ToastNotif
     }}>
     <Icon name={tone === 'success' ? 'check' : tone}/>
     <div className="toast-message" role={tone === 'error' ? 'alert' : 'status'} aria-atomic="true">{text}</div>
-    {action && <button type="button" className="toast-action" onClick={action}>{t('undo')}</button>}
+    {action && <button type="button" className="toast-action" onClick={action}>{t(actionLabel)}</button>}
     <IconButton className="icon-button toast-dismiss" icon="close" label={t('dismissToast')} onClick={() => onDismiss()}/>
     <div className="toast-progress" aria-hidden="true" style={{ animationDuration: `${duration}ms` }}/>
   </div>;
@@ -436,6 +437,24 @@ interface TopBarProps {
   actionsRef: Ref<HTMLDivElement>;
 }
 
+export function SegmentedControl<Value extends string>({ label, value, options, onChange, compact = false, disabled = false, navigation = false }: {
+  label: string;
+  value: Value;
+  options: readonly { value: Value; label: string; hint?: string }[];
+  onChange: (value: Value) => void;
+  compact?: boolean;
+  disabled?: boolean;
+  navigation?: boolean;
+}) {
+  const Group = navigation ? 'nav' : 'div';
+  return <Group className={`sliding-segmented${compact ? ' small' : ''}`} role={navigation ? undefined : 'group'}
+    aria-label={label} data-second={options[1]?.value === value}>
+    <span className="sliding-thumb" aria-hidden="true"/>
+    {options.map(option => <button type="button" key={option.value} aria-pressed={value === option.value}
+      disabled={disabled} data-hint={option.hint} onClick={() => onChange(option.value)}>{option.label}</button>)}
+  </Group>;
+}
+
 export function TopBar({ mode, theme, language, onToggleTheme, onLanguageChange, onMode, actionsRef }: TopBarProps) {
   const header = useRef<HTMLElement>(null);
   const t = sequenceImportText(language);
@@ -454,11 +473,8 @@ export function TopBar({ mode, theme, language, onToggleTheme, onLanguageChange,
         <h1>MultiAb</h1>
       </div>
     </div>
-    <nav className="sliding-segmented" aria-label={t('workspace')} data-mode={mode}>
-      <span className="sliding-thumb" aria-hidden="true"/>
-      <button type="button" aria-pressed={mode === 'editor'} onClick={() => onMode('editor')}>{t('editor')}</button>
-      <button type="button" aria-pressed={mode === 'batch'} onClick={() => onMode('batch')}>{t('batch')}</button>
-    </nav>
+    <SegmentedControl label={t('workspace')} value={mode} onChange={onMode} navigation
+      options={[{ value: 'editor', label: t('editor') }, { value: 'batch', label: t('batch') }]}/>
     <div className="topbar-actions">
       <div className="workspace-actions" ref={actionsRef}/>
       <IconButton icon="language" label={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}/>

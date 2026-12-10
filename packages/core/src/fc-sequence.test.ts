@@ -1,16 +1,17 @@
+import { projectFixture as mol, reopenProject } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendEuNumbering, DomainAnnotation } from './domain-annotations.js';
 import { inspectSuppliedFcOwnership } from './fc-sequence.js';
-import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, parseAbml, planFcMutationAction, reviewFcSubclass, serializeAbml } from './index.js';
+import { applyFcPreset, assembleChains, getDomainSubclass, hasFcPresetEdit, HEAVY_REFERENCES, planFcMutationAction, reviewFcSubclass, serializeAbml } from './index.js';
 import { referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
-const mol = (s: string) => parseAbml(s).molecule;
-const text = (type: string, subclass = 'IgG1') => `${type}(1)[NOTE:@MultiAb:subclass=${subclass}]`;
+const text = (type: string) => `${type}(1)`;
+const templateDomain = (type: string, subclass: HumanSubclass = 'IgG1') => mol(text(type), { 1: { subclass } });
 const segment = (m: ReturnType<typeof mol>) => assembleChains(m)[0]!.segments[0]!;
 const ch2 = HEAVY_REFERENCES.IgG1.CH2.sequence;
-const supplied = (sequence: string) => mol(`${text('CH2')}\nASEQ(1)=${sequence};`);
+const supplied = (sequence: string) => mol(`${text('CH2')}\nASEQ(1)=${sequence};`, { 1: { subclass: 'IgG1' } });
 const set = (s: string, index: number, aa: string) => s.slice(0, index) + aa + s.slice(index + 1);
 
 type Site = readonly [domainPosition: number, eu: number, reference: string];
@@ -51,8 +52,8 @@ test.each<FrozenCase>([
   ['IgG4', 'CH3', 'KIH-S354C', '13:SC', 'disulfide'], ['IgG4', 'CH3', 'KIH-Y349C', '8:YC', 'disulfide'],
   ['IgG4', 'H', 'S228P', '9:SP', 'disulfide'],
 ])('%s %s %s edits exactly the specified template offsets (%s)', (sc, kind, id, signature, category) => {
-  const original = mol(text(kind, sc));
-  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, id, true)));
+  const original = templateDomain(kind, sc);
+  const edited = reopenProject(applyFcPreset(original, 0, 0, id, true));
   const seg = segment(edited);
   expect(seg.eu?.residues).toHaveLength(seg.sequence!.length);
   expect(seg.changes.map(change => `${change.index}:${change.from}${change.to}`).join(' ')).toBe(signature);
@@ -66,16 +67,15 @@ test.each<FrozenCase>([
 });
 
 test.each(['IgG1', 'IgG1(REM)'])('does not apply the IgG4 double mutation to %s', subclass => {
-  expect(() => applyFcPreset(mol(text('CH3', subclass)), 0, 0, 'cFAE-F405L-R409K', true)).toThrow(/IgG4 only/);
+  expect(() => applyFcPreset(templateDomain('CH3', subclass), 0, 0, 'cFAE-F405L-R409K', true)).toThrow(/IgG4 only/);
 });
 
 test.each([['cFAE-F405L', 64, 'F', 'L'], ['cFAE-R409K', 68, 'R', 'K']] as const)(
   'blocks new IgG4 %s edits and reverts a saved template edit', (id, index, from, to) => {
-    const source = text('CH3', 'IgG4');
-    const original = mol(source);
+    const original = templateDomain('CH3', 'IgG4');
     expect(() => applyFcPreset(original, 0, 0, id, true)).toThrow(/retired/);
-    const old = mol(source.replace('CH3', 'CH3*')
-      + `[MOD:OTHER,NOTE:${id}; @MultiAb:flag][NOTE:@MultiAb:fcEdit:v2:IgG4:${id}:ref:1:1:${from}]`);
+    const old = mol(`CH3*(1)[MOD:OTHER,NOTE:${id}]`, { 1: { subclass: 'IgG4', presets: { [id]: true },
+      fcEdits: [{ preset: id, subclass: 'IgG4', mode: 'ref', owned: [0], fromChars: from, annotation: true }] } });
     expect(segment(old).sequence?.[index]).toBe(to);
     expect(serializeAbml(applyFcPreset(old, 0, 0, id, false))).toBe(serializeAbml(original));
   });
@@ -83,7 +83,7 @@ test.each([['cFAE-F405L', 64, 'F', 'L'], ['cFAE-R409K', 68, 'R', 'K']] as const)
 test.each<HumanSubclass>(['IgG1', 'IgG1(REM)', 'IgG4'])('swaps supplied %s KiH disulfide roles with one verified EU map', async subclass => {
   const reference = HEAVY_REFERENCES[subclass].CH3;
   const sites = contiguousSites(reference.sequence, subclass === 'IgG4' ? 341 : 342);
-  const original = mol(`${text('CH3', subclass)}\nASEQ(1)=${reference.sequence};`);
+  const original = mol(`${text('CH3')}\nASEQ(1)=${reference.sequence};`);
   const initial = await fixture(original, 1, reference, sites);
   const knob = applyFcPreset(original, 0, 0, 'KIH-S354C', true, initial.eu);
   const knobEvidence = await fixture(knob, 1, reference, sites);
@@ -97,8 +97,8 @@ test.each<HumanSubclass>(['IgG1', 'IgG1(REM)', 'IgG4'])('swaps supplied %s KiH d
 });
 
 test('uses backend EU and current chain coordinates independently for the supplied IgG4 hinge', async () => {
-  const source = 'X(1)-H(2)[NOTE:@MultiAb:subclass=IgG4]-CH2(3)[NOTE:@MultiAb:subclass=IgG4]';
-  const original = mol(`${source}\nASEQ(1)=ACDE;ASEQ(2)=ESKYGPPCPPCPA;`);
+  const source = 'X(1)-H(2)-CH2(3)';
+  const original = mol(`${source}\nASEQ(1)=ACDE;ASEQ(2)=ESKYGPPCPPCPA;`, { 2: { subclass: 'IgG4' }, 3: { subclass: 'IgG4' } });
   const verified = await fixture(original, 2, HEAVY_REFERENCES.IgG4.H, [[6, 224, 'P'], [10, 228, 'S']]);
   const [unknown, hinge, template] = assembleChains(original, verified.bindings)[0]!.segments;
   expect(hinge!.eu).toMatchObject({ scheme: 'EU', reference: { accession: 'P01861-1' }, unnumbered: 11 });
@@ -116,7 +116,7 @@ test('uses backend EU and current chain coordinates independently for the suppli
 
 test('uses the verified IgG1(REM) allotype without inferring substitutions from a different selected template', async () => {
   const rem = HEAVY_REFERENCES['IgG1(REM)'].CH1;
-  const reference = mol(`${text('CH1', 'IgG1(REM)')}\nASEQ(1)=${rem.sequence};`);
+  const reference = mol(`${text('CH1')}\nASEQ(1)=${rem.sequence};`);
   const verified = await fixture(reference, 1, rem, contiguousSites(rem.sequence, 118));
   const edited = reviewFcSubclass(reference, 0, 'IgG1').molecule;
   expect(edited.sequences).toBe(reference.sequences);
@@ -130,7 +130,7 @@ test('uses the verified IgG1(REM) allotype without inferring substitutions from 
 });
 
 test('legacy NOTE and modifier alone do not supply residues or ownership', () => {
-  const m = mol(text('CH2') + '[MOD:ENHANCEFCRN,NOTE:YTE; @MultiAb:preset]');
+  const m = mol('CH2*(1)[MOD:ENHANCEFCRN,NOTE:YTE]', { 1: { subclass: 'IgG1' } });
   expect(segment(m).sequence).toBe(ch2);
   expect(segment(m).changes).toEqual([]);
   expect(hasFcPresetEdit(segment(m).domain, 'YTE')).toBe(false);
@@ -144,7 +144,7 @@ test('edits shifted backend coordinates and preserves pre-existing and unrelated
   const original = supplied(initial);
   const sites = contiguousSites(ch2, 232).map(([position, eu, reference]): Site => [position > 10 ? position + 1 : position, eu, reference]);
   const { eu: before } = await ch2Evidence(original, sites);
-  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'YTE', true, before)));
+  const edited = reopenProject(applyFcPreset(original, 0, 0, 'YTE', true, before));
   expect(edited.sequences[0]!.value).toBe(set(set(initial, 23, 'T'), 25, 'E'));
   expect(hasFcPresetEdit(segment(edited).domain, 'YTE')).toBe(true);
   expect(segment(edited).eu).toBeUndefined();
@@ -180,8 +180,8 @@ test('refuses absent, incomplete, incompatible, or stale site evidence and DSEQ 
   expect(() => applyFcPreset(changed, 0, 0, 'LALA', true, eu)).toThrow(/Stale/);
   const dseq = mol(`${text('CH2')}\nASEQ(1)=${ch2};DSEQ(1)=AAA;`);
   expect(() => applyFcPreset(dseq, 0, 0, 'LALA', true, eu)).toThrow(/conflicting DSEQ/);
-  expect(() => applyFcPreset(mol(text('H')), 0, 0, 'S228P', true)).toThrow(/incompatible/);
-  expect(() => applyFcPreset(mol(text('CH3')), 0, 0, 'charge-negative', true)).toThrow(/No supported/);
+  expect(() => applyFcPreset(templateDomain('H'), 0, 0, 'S228P', true)).toThrow(/incompatible/);
+  expect(() => applyFcPreset(templateDomain('CH3'), 0, 0, 'charge-negative', true)).toThrow(/No supported/);
 });
 
 test.each([
@@ -202,7 +202,7 @@ test.each([
   expect(changed[16]).toBe('M');
   expect(() => applyFcPreset(edited, 0, 0, preset, false, eu)).toThrow(/Stale/);
 
-  const reopened = mol(serializeAbml(edited));
+  const reopened = reopenProject(edited);
   const bindings = await bindDomainAnnotations(reopened, carryForwardDomainAnnotations(original, edited, records));
   const current = bindings.get(1)!.eu!;
   expect(current.reference_version).toBe(referenceVersion);
@@ -229,24 +229,22 @@ test('requires the named CH3 reference and matching EU 356 residue for the IgG1 
   }
 });
 
-test('v2 restores actual overwritten residues and v1 still restores reference residues', async () => {
+test('sidecar restores actual overwritten residues after a project round trip', async () => {
   const original = supplied(set(ch2, 2, 'Y'));
   const { eu } = await ch2Evidence(original);
-  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'LALA', true, eu)));
-  expect(serializeAbml(edited)).toContain('@MultiAb:fcEdit:v2:IgG1:LALA:aseq:11:1:YL');
+  const edited = reopenProject(applyFcPreset(original, 0, 0, 'LALA', true, eu));
+  expect(edited.chains[0]?.domains[0]?.metadata?.fcEdits).toMatchObject([{ preset: 'LALA', mode: 'aseq', owned: [0, 1], fromChars: 'YL' }]);
   const { eu: editedEu } = await ch2Evidence(edited);
   expect(inspectSuppliedFcOwnership(segment(edited).domain, edited.sequences[0]!.value, editedEu, true)).toMatchObject([
     { eu: 234, from: 'Y', to: 'A' }, { eu: 235, from: 'L', to: 'A' },
   ]);
   expect(serializeAbml(applyFcPreset(edited, 0, 0, 'LALA', false, editedEu))).toBe(serializeAbml(original));
-  const legacy = mol(serializeAbml(edited).replace('v2:IgG1:LALA:aseq:11:1:YL', 'v1:IgG1:LALA:aseq:11:1'));
-  expect(serializeAbml(applyFcPreset(legacy, 0, 0, 'LALA', false, editedEu))).toBe(serializeAbml(supplied(ch2)));
 });
 
 test('switches rival supplied edits atomically using the current domain map', async () => {
   const reference = HEAVY_REFERENCES.IgG1.CH3;
   const sites = contiguousSites(reference.sequence, 342);
-  const original = mol(`${text('CH3')}|CH3(2)[NOTE:@MultiAb:subclass=IgG1]\nASEQ(1)=${reference.sequence};`);
+  const original = mol(`${text('CH3')}|CH3(2)\nASEQ(1)=${reference.sequence};`, { 1: { subclass: 'IgG1' }, 2: { subclass: 'IgG1' } });
   const before = await fixture(original, 1, reference, sites);
   const knob = applyFcPreset(original, 0, 0, 'KIH-knob', true, before.eu);
   const after = await fixture(knob, 1, reference, sites);
@@ -258,7 +256,7 @@ test('switches rival supplied edits atomically using the current domain map', as
 });
 
 test('review rescopes compatible frozen edits and identifies incompatible ones', () => {
-  let m = mol('H[NOTE:@MultiAb:subclass=IgG4]-CH3[NOTE:@MultiAb:subclass=IgG4]');
+  let m = mol('H(1)-CH3(2)', { 1: { subclass: 'IgG4' }, 2: { subclass: 'IgG4' } });
   m = applyFcPreset(applyFcPreset(m, 0, 0, 'S228P', true), 0, 1, 'LS', true);
   const result = reviewFcSubclass(m, 0, 'IgG1');
   expect(result.conflicts).toEqual([expect.stringContaining('S228P')]);
@@ -299,9 +297,9 @@ test('stale ownership cannot overwrite manually replaced ASEQ even with freshly 
 
 test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s K447del updates frozen templates without EU numbering', subclass => {
   const { sequence } = HEAVY_REFERENCES[subclass].CH3;
-  const template = text('CH3', subclass);
-  const original = mol(`${template}|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]`);
-  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'K447del', true)));
+  const template = text('CH3');
+  const original = mol(`${template}|CH3(2)`, { 1: { subclass }, 2: { subclass } });
+  const edited = reopenProject(applyFcPreset(original, 0, 0, 'K447del', true));
   const [first, second] = assembleChains(edited);
   expect(first!.sequence).toBe(sequence.slice(0, -1));
   expect(first!.length).toBe(sequence.length - 1);
@@ -309,7 +307,7 @@ test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s K447del updates frozen tem
   expect(second!.sequence).toBe(sequence);
   expect(applyFcPreset(edited, 0, 0, 'K447del', true)).toBe(edited);
   expect(serializeAbml(applyFcPreset(edited, 0, 0, 'K447del', false))).toBe(serializeAbml(original));
-  const fusion = mol(`${template}-L(2)-VHH(3)\nASEQ(2)=GGGGS; ASEQ(3)=QVQL;`);
+  const fusion = mol(`${template}-L(2)-VHH(3)\nASEQ(2)=GGGGS; ASEQ(3)=QVQL;`, { 1: { subclass } });
   const shortened = applyFcPreset(fusion, 0, 0, 'K447del', true);
   expect(assembleChains(shortened)[0]!.segments.map(segment => segment.sequence)).toEqual([sequence.slice(0, -1), 'GGGGS', 'QVQL']);
   expect(serializeAbml(applyFcPreset(shortened, 0, 0, 'K447del', false))).toBe(serializeAbml(fusion));
@@ -318,7 +316,7 @@ test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s K447del updates frozen tem
 test('edits and reverts measured CH3 lysine without changing a downstream linker or fusion domain', async () => {
   const reference = HEAVY_REFERENCES.IgG1.CH3;
   const length = reference.sequence.length;
-  const fromFc = (residues: string) => mol(`${text('CH3', 'IgG1')}-L(2)-VHH(3)\nASEQ(1)=${residues}; ASEQ(2)=GGGGSGGGGS; ASEQ(3)=QVQL;`);
+  const fromFc = (residues: string) => mol(`${text('CH3')}-L(2)-VHH(3)\nASEQ(1)=${residues}; ASEQ(2)=GGGGSGGGGS; ASEQ(3)=QVQL;`);
   const clipped = fromFc(reference.sequence.slice(0, -1));
   const sites: Site[] = [[length - 1, 446, 'G'], [length, 447, 'K']];
   const clippedBinding = await fixture(clipped, 1, reference, sites.slice(0, 1), [{ eu: 447, reference: 'K', name: 'K447del' }]);
@@ -332,11 +330,11 @@ test('edits and reverts measured CH3 lysine without changing a downstream linker
 test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s supplied K447del requires a verified terminal site and explicit deletion to undo', async subclass => {
   const reference = HEAVY_REFERENCES[subclass].CH3;
   const length = reference.sequence.length;
-  const withAseq = (residues: string) => mol(`${text('CH3', subclass)}[LENGTH:${residues.length}]|CH3(2)[NOTE:@MultiAb:subclass=${subclass}]\nASEQ(1)=${residues};`);
+  const withAseq = (residues: string) => mol(`${text('CH3')}[LENGTH:${residues.length}]|CH3(2)\nASEQ(1)=${residues};`, { 1: { subclass }, 2: { subclass } });
   const sites: Site[] = [[length - 1, 446, 'G'], [length, 447, 'K']];
   const original = withAseq(reference.sequence);
   const before = await fixture(original, 1, reference, sites);
-  const edited = mol(serializeAbml(applyFcPreset(original, 0, 0, 'K447del', true, before.eu)));
+  const edited = reopenProject(applyFcPreset(original, 0, 0, 'K447del', true, before.eu));
   const [first, second] = assembleChains(edited);
   expect(first!.sequence).toBe(reference.sequence.slice(0, -1));
   expect(first!.length).toBe(length - 1);

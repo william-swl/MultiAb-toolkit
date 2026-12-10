@@ -66,7 +66,8 @@ class CrossMabReferenceTests(unittest.TestCase):
         self.assertEqual([(item['type'], item['start'], item['end']) for item in short['domains']],
                          [('VL', 1, 108), ('L', 109, 110), ('CH1', 111, 208)])
         self.assertEqual([(part['start'], part['end']) for part in short['fragments']], [(209, 213)])
-        self.assertIn('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]', result['abml'])
+        self.assertIn({'placement': 'linker', 'operation': 'insert', 'reference': '', 'observed': 'SS'},
+                                  [record.get('observedJunction') for record in result['domain_metadata'].values()])
         self.assertEqual(bond_sites(result), {
             frozenset((('reference-3', 213), ('reference-1', 236))): 'predicted',
             frozenset((('reference-2', 226), ('reference-4', 214))): 'canonical',

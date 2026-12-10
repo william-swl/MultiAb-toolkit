@@ -1,6 +1,6 @@
 import { numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
-import { newAbmlComment } from './abml-model.js';
+import { setDomainMetadata } from './project-domain-metadata.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, areExclusiveAbmlPresets, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import type { StructureAnnotations } from './crossmab.js';
@@ -85,6 +85,7 @@ const legacyChargeSummary = 'Charge annotation only; no sequence edit';
 
 function presetSummary(preset: (typeof ABML_PRESETS)[number]): string {
   switch (preset.id) {
+    case 'N297A': case 'N297G': case 'N297Q': return 'Removes CH2 N-glycosylation to silence effector function';
     case 'S228P': return 'Stabilizes the IgG4 core hinge and suppresses Fab-arm exchange';
     case 'K447del': return 'Removes C-terminal heavy-chain Lys447';
     case 'RF': return 'Abrogates Protein A binding on one Fc chain for asymmetric purification';
@@ -102,7 +103,6 @@ function presetSummary(preset: (typeof ABML_PRESETS)[number]): string {
   switch (preset.term) {
     case 'ENHANCEFCRN': return 'Enhances FcRn binding to extend serum half-life';
     case 'NOFCGR': return 'Reduces FcγR / C1q effector function';
-    case 'NOGLYCOS': return 'Removes CH2 N-glycosylation to silence effector function';
     default: return '';
   }
 }
@@ -209,6 +209,11 @@ export function fcReferenceSubclass(molecule: AbmlMolecule, chains: readonly num
     .filter(d => d.split === undefined && ['CH1', 'H', 'CH2', 'CH3'].includes(d.type))
     .map(d => inferredDomainSubclass(d, euByDomain)).filter(sc => sc !== null)));
   return subclasses.size > 1 ? 'mixed' : [...subclasses][0] ?? null;
+}
+
+export function referenceSubclassChains(molecule: AbmlMolecule): number[] {
+  return molecule.chains.flatMap(({ domains }, index) => domains.some(domain => domain.split === undefined && !isNonIggConstant(domain)
+    && ['CH1', 'H', 'CH2', 'CH3'].includes(domain.type)) ? [index] : []);
 }
 
 export function reviewFcSubclassBatch(molecule: AbmlMolecule, chains: readonly number[], subclass: HumanSubclass | null,
@@ -556,10 +561,8 @@ function syncKiHDisulfideBond(before: AbmlMolecule, after: AbmlMolecule, pairs: 
     if (!wasPaired && !isPaired) continue;
     let a = targetAt(after, left.address)!.domain, b = targetAt(after, right.address)!.domain;
     const count = Math.max(a.disulfides[a.partners.indexOf(b.id ?? 0)] ?? 0, b.disulfides[b.partners.indexOf(a.id ?? 0)] ?? 0);
-    const marker = (peer: number | undefined) => `@MultiAb:kihDisulfide=owned:${peer}`;
-    const owns = (domain: AbmlDomain, peer: AbmlDomain) => peer.id !== undefined && domain.commentGroups.some(group =>
-      group.some(comment => comment.key === 'NOTE' && comment.value === marker(peer.id)));
-    const wasOwned = owns(a, b) || owns(b, a);
+    const wasOwned = a.metadata?.kihDisulfideOwned === b.id && b.id !== undefined
+      || b.metadata?.kihDisulfideOwned === a.id && a.id !== undefined;
     const supplied = (id: number) => before.sequences.find(s => s.kind === 'ASEQ' && s.id === id)?.value;
     const pairRecords = annotations?.disulfides?.flatMap(({ left: first, right: second }) => {
       if (normalizeAseq(supplied(first.domainId) ?? '') !== first.sequence || normalizeAseq(supplied(second.domainId) ?? '') !== second.sequence) return [];
@@ -588,12 +591,10 @@ function syncKiHDisulfideBond(before: AbmlMolecule, after: AbmlMolecule, pairs: 
       const first = Math.min(a.id!, b.id!);
       const second = Math.max(a.id!, b.id!);
       after = updateAbmlDomains(after, domain => {
-        if (recordOwnership && domain.id === first) return { ...domain,
-          commentGroups: [...domain.commentGroups, [newAbmlComment('NOTE', marker(second))]] };
+        if (recordOwnership && domain.id === first) return setDomainMetadata(domain, { kihDisulfideOwned: second });
         const peer = domain.id === first ? second : domain.id === second ? first : undefined;
-        if (!remove || peer === undefined || !domain.commentGroups.some(group => group.some(c => c.key === 'NOTE' && c.value === marker(peer)))) return domain;
-        return { ...domain, commentGroups: domain.commentGroups.map(group =>
-          group.filter(c => c.key !== 'NOTE' || c.value !== marker(peer))).filter(group => group.length) };
+        return remove && peer !== undefined && domain.metadata?.kihDisulfideOwned === peer
+          ? setDomainMetadata(domain, { kihDisulfideOwned: undefined }) : domain;
       });
     }
   }

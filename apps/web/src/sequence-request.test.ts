@@ -226,7 +226,7 @@ test.each([
   ['scFv-Fc', 'VH(1:3)-L(2)-VL(3:1)-H(4)-CH2(5)-CH3(6)'],
   ['VHH-Fc', 'VHH(1)-H(2)-CH2(3)-CH3(4)'],
   ['hingeless X-Fc', 'X(1)-CH2(2)-CH3(3)'],
-  ['symmetric Fc edits', 'H*(1)[MOD:STABILIZATION, NOTE:S228P; @MultiAb:flag]-CH2(2)-CH3*(3)[MOD:ENHANCEFCRN, NOTE:LS; @MultiAb:flag]'],
+  ['symmetric Fc edits', 'H*(1)[MOD:STABILIZATION, NOTE:S228P]-CH2(2)-CH3*(3)[MOD:ENHANCEFCRN, NOTE:LS]'],
 ])('offers duplication for %s', (_format, abml) => {
   expect(inspectSymmetricFcCandidate(parseAbml(abml).molecule)).toBe('symmetric');
 });
@@ -245,11 +245,11 @@ test.each([
 test.each([
   ['KiH knob', 'CH3>(3)'],
   ['KiH hole', 'CH3@(3)'],
-  ['DD–KK', 'CH3+(3)[NOTE:DDKK-pos; @MultiAb:flag]'],
-  ['ART-Ig', 'CH3_(3)[NOTE:ARTIG-neg; @MultiAb:flag]'],
-  ['cFAE', 'CH3*(3)[MOD:OTHER, NOTE:cFAE-F405L; @MultiAb:flag]'],
-  ['legacy cFAE', 'CH3*(3)[NOTE:cFAE-R409K]'],
-  ['KiH S354C', 'CH3*(3)[MOD:DISULFIDE, NOTE:KIH-S354C; @MultiAb:flag]'],
+  ['DD–KK', 'CH3+(3)[NOTE:DDKK-pos]'],
+  ['ART-Ig', 'CH3_(3)[NOTE:ARTIG-neg]'],
+  ['cFAE', 'CH3*(3)[MOD:OTHER, NOTE:cFAE-F405L]'],
+  ['legacy cFAE', 'CH3*(3)[MOD:OTHER,NOTE:cFAE-R409K]'],
+  ['KiH S354C', 'CH3*(3)[MOD:DISULFIDE, NOTE:KIH-S354C]'],
   ['KiH Y349C', 'CH3*(3)[NOTE:Engineered Y349C]'],
 ])('asks for the complementary chain for AbML %s evidence', (_signature, ch3) => {
   expect(inspectSymmetricFcCandidate(parseAbml(`H(1)-CH2(2)-${ch3}`).molecule)).toBe('heterodimer');

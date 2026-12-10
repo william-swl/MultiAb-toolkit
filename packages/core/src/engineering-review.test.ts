@@ -1,22 +1,23 @@
+import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
 import { assembleChains, batchReportHtml, LIGHT_REFERENCES, batchResultsCsv, bindDomainAnnotations, exportChainsFasta, HEAVY_REFERENCES, parseAbml, readBatchTable, renderAbmlSvg, renderBatchRow, reviewAntibodyEngineering, serializeAbml } from '@multiab/core';
-import type { BackendEuNumbering, DomainAnnotation, StructureAnnotations } from '@multiab/core';
+import type { BackendEuNumbering, DomainAnnotation, DomainMetadataMap, HumanSubclass, StructureAnnotations } from '@multiab/core';
 
-const igg1 = '[NOTE:@MultiAb:subclass=IgG1]';
-const igg4 = '[NOTE:@MultiAb:subclass=IgG4]';
+const refs = (ids: readonly number[], subclass: HumanSubclass): DomainMetadataMap =>
+  Object.fromEntries(ids.map(id => [id, { subclass }]));
 const humanCh3 = HEAVY_REFERENCES.IgG1.CH3.sequence;
 const rf = humanCh3.replace('HNHY', 'HNRF');
 const hash = (sequence: string): string => createHash('sha256').update(sequence, 'ascii').digest('hex');
 
 // Simulate the explicitly selected rows of a service response; production never derives these coordinates.
-function euFixture(source: string): DomainAnnotation[] {
-  const { molecule } = parseAbml(source);
+function euFixture(source: string, metadata?: DomainMetadataMap): DomainAnnotation[] {
+  const molecule = projectFixture(source, metadata);
   return molecule.chains.flatMap(({ domains }) => domains.flatMap(domain => {
     const id = domain.id;
     const sequence = molecule.sequences.find(record => record.kind === 'ASEQ' && record.id === id)?.value;
     if (id === undefined || !sequence || (domain.type !== 'CH1' && domain.type !== 'CH2' && domain.type !== 'CH3' && domain.type !== 'H' && domain.type !== 'CL')) return [];
-    const subclass = domain.commentGroups.flat().some(({ value }) => value === '@MultiAb:subclass=IgG4') ? 'IgG4' : 'IgG1';
+    const subclass = domain.metadata?.subclass === 'IgG4' ? 'IgG4' : 'IgG1';
     const lambda = domain.type === 'CL';
     const ref = lambda ? LIGHT_REFERENCES.lambda : HEAVY_REFERENCES[subclass][domain.type];
     const rows = domain.type === 'CH3' ? [349, 354, 356, 366, 367, 368, 392, 399, 405, 407, 409, 425, 428, 434, 435, 436, 439, 446, 447]
@@ -36,37 +37,37 @@ function euFixture(source: string): DomainAnnotation[] {
   }));
 }
 
-async function reviews(source: string, code: string, annotations: readonly DomainAnnotation[] = euFixture(source)): Promise<ReturnType<typeof reviewAntibodyEngineering>> {
-  const { molecule } = parseAbml(source);
-  return reviewAntibodyEngineering(molecule, undefined, assembleChains(molecule, await bindDomainAnnotations(molecule, annotations))).filter(item => item.code === code);
+async function reviews(source: string, code: string, annotations?: readonly DomainAnnotation[], metadata?: DomainMetadataMap): Promise<ReturnType<typeof reviewAntibodyEngineering>> {
+  const molecule = projectFixture(source, metadata);
+  return reviewAntibodyEngineering(molecule, undefined, assembleChains(molecule, await bindDomainAnnotations(molecule, annotations ?? euFixture(source, metadata)))).filter(item => item.code === code);
 }
 
 test('distinguishes the native IgG4 Ser331 from IgG1 CDC engineering', async () => {
-  for (const [note, subclass] of [[igg4, 'IgG4'], [igg1, 'IgG1']] as const) {
-    const template = `CH2(1)${note}`;
-    expect(await reviews(template, 'CDC-DESIGN')).toEqual([]);
-    expect(await reviews(`${template}\nASEQ(1)=${HEAVY_REFERENCES[subclass].CH2.sequence};`, 'CDC-DESIGN')).toEqual([]);
+  for (const subclass of ['IgG4', 'IgG1'] as const) {
+    const template = 'CH2(1)';
+    expect(await reviews(template, 'CDC-DESIGN', undefined, refs([1], subclass))).toEqual([]);
+    expect(await reviews(`${template}\nASEQ(1)=${HEAVY_REFERENCES[subclass].CH2.sequence};`, 'CDC-DESIGN', undefined, refs([1], subclass))).toEqual([]);
   }
   const ch2 = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 322: 'A', 329: 'G', 331: 'S' });
-  const engineered = `CH2(1)${igg1}\nASEQ(1)=${ch2};`;
+  const engineered = `CH2(1)\nASEQ(1)=${ch2};`;
   expect((await reviews(engineered, 'CDC-DESIGN'))[0]?.message).toContain('K322A/P329G/P331S');
   const [record] = euFixture(engineered);
   expect(await reviews(engineered, 'CDC-DESIGN', [{ ...record!, eu: { ...record!.eu!, alternate_reference: 'P01861' } }])).toEqual([]);
 });
 
-test.each(['IgA', 'IgM', 'IgE'])('keeps %s supplied sequence separate from IgG EU evidence', async isotype => {
+test.each(['IgA', 'IgM', 'IgE'] as const)('keeps %s supplied sequence separate from IgG EU evidence', async isotype => {
   const ch2 = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 331: 'S', 252: 'Y', 254: 'T', 256: 'E' });
-  const source = `CH2(1)[NOTE:@MultiAb:subclass=${isotype}]\nASEQ(1)=${ch2};`;
-  for (const code of ['CDC-DESIGN', 'FC-N297-GLYCAN', 'FCRN-DESIGN']) expect(await reviews(source, code)).toEqual([]);
-  expect((await reviews(source, 'N-SEQUON')).length).toBe(1);
+  const source = `CH2(1)\nASEQ(1)=${ch2};`;
+  for (const code of ['CDC-DESIGN', 'FC-N297-GLYCAN', 'FCRN-DESIGN']) expect(await reviews(source, code, undefined, { 1: { subclass: isotype } })).toEqual([]);
+  expect((await reviews(source, 'N-SEQUON', undefined, { 1: { subclass: isotype } })).length).toBe(1);
 });
 
 test('distinguishes single-site H435R from native IgG3 during Protein A review', async () => {
-  const single = `CH3(1)${igg1}\nASEQ(1)=${humanCh3.replace('HNHY', 'HNRY')};`;
+  const single = `CH3(1)\nASEQ(1)=${humanCh3.replace('HNHY', 'HNRY')};`;
   expect((await reviews(single, 'PROTEIN-A'))[0]?.message).toContain('Fc EU H435R');
   expect(await reviews(single, 'RF-PROTEIN-A')).toEqual([]);
 
-  const native = `CH3(1)[NOTE:@MultiAb:subclass=IgG3]\nASEQ(1)=${rf};`;
+  const native = `CH3(1)\nASEQ(1)=${rf};`;
   const [record] = euFixture(native);
   const eu = record!.eu!;
   const nativeMapping: DomainAnnotation = { ...record!, eu: { ...eu, reference: 'P01860',
@@ -75,16 +76,12 @@ test('distinguishes single-site H435R from native IgG3 during Protein A review',
   expect(await reviews(native, 'RF-PROTEIN-A', [nativeMapping])).toEqual([]);
 });
 
-test.each([
-  ['IGHV3', 'Declared VH3'], ['IGHV1', ''], ['', 'without a declared family'],
-])('checks both Fc chains and VH evidence declared as %s', async (family, expected) => {
-  const vh = family ? `VH[NOTE:@MultiAb:variableFamily=${family}]` : 'VH';
-  const source = `${vh}-CH3(1)${igg1}|CH3(2)${igg1}\nASEQ(1)=${rf};ASEQ(2)=${humanCh3};`;
+test('checks both Fc chains while leaving VH family contribution unresolved', async () => {
+  const source = `VH-CH3(1)|CH3(2)\nASEQ(1)=${rf};ASEQ(2)=${humanCh3};`;
   const [single] = await reviews(source, 'RF-PROTEIN-A');
   expect(single?.message).toContain('H435/Y436 on chain 2 (AbML ASEQ(2) against P01857-1) may retain Fc binding');
   expect(single?.message).toContain('Whole-molecule Protein A binding depends on the construct and ligand');
-  if (expected) expect(single?.message).toContain(expected);
-  else expect(single?.message).not.toMatch(/Declared VH3|without a declared family/);
+  expect(single?.message).toContain('Variable-domain contribution from VH regions is unresolved.');
   const [both] = await reviews(source.replace(`ASEQ(2)=${humanCh3}`, `ASEQ(2)=${rf}`), 'RF-PROTEIN-A');
   expect(both?.chains).toEqual([1, 2]);
   expect(both?.message).not.toContain('may retain Fc binding');
@@ -92,46 +89,43 @@ test.each([
 });
 
 test('reviews isolated H435 substitutions and a disrupted glycosylation sequon', async () => {
-  const single = `CH3(1)${igg1}\nASEQ(1)=${humanCh3.replace('HNHY', 'HNQY')};`;
+  const single = `CH3(1)\nASEQ(1)=${humanCh3.replace('HNHY', 'HNQY')};`;
   expect((await reviews(single, 'PROTEIN-A'))[0]?.message).toContain('H435Q');
   expect((await reviews(single, 'FCRN-DESIGN'))[0]?.message).toContain('H435Q');
   const ch2 = HEAVY_REFERENCES.IgG1.CH2.sequence.replace('NST', 'NPT');
-  const glycan = `CH2(1)${igg1}[MOD:ENHANCEADCC]\nASEQ(1)=${ch2};`;
+  const glycan = `CH2(1)[MOD:ENHANCEADCC]\nASEQ(1)=${ch2};`;
   expect((await reviews(glycan, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('S298P');
 });
 
 test('keeps RF labels and tandem CH3 domains distinct from evidence on another physical chain', async () => {
   const annotation = 'CH3*[MOD:NOPROTEINA,NOTE:RF]';
   expect((await reviews(annotation, 'RF-PROTEIN-A'))).toEqual([]);
-  const [tandem] = await reviews(`CH3(1)${igg1}-CH3(2)${igg1}\nASEQ(1)=${rf};ASEQ(2)=${humanCh3};`, 'RF-PROTEIN-A');
+  const [tandem] = await reviews(`CH3(1)-CH3(2)\nASEQ(1)=${rf};ASEQ(2)=${humanCh3};`, 'RF-PROTEIN-A');
   expect(tandem?.message).toContain('other Fc chains is unresolved');
   expect(tandem?.message).not.toContain('may retain Fc binding');
 });
 
 test.each([
-  ['VL-CL[NOTE:@MultiAb:lightType=kappa]', 'unresolved'],
-  ['VL[NOTE:IGKV1]', 'unresolved'],
-  ['VL[NOTE:@MultiAb:variableFamily=IGKV1]', 'reported to bind'],
-  ['VL[NOTE:@MultiAb:variableFamily=IGKV2]', 'outside the reported'],
-  ['VL[NOTE:@MultiAb:lightType=lambda]', 'outside the reported'],
-  ['VL[NOTE:@MultiAb:lightType=lambda][NOTE:@MultiAb:variableFamily=IGKV1]', 'unresolved'],
-])('requires variable-region evidence for Protein L on %s', async (source, expected) => {
-  expect((await reviews(source, 'PROTEIN-L'))).toEqual([expect.objectContaining({ message: expect.stringContaining(expected) })]);
+  ['VL(1)-CL(2)', { 2: { lightType: 'kappa' } }, 'unresolved'],
+  ['VL(1)[NOTE:IGKV1]', {}, 'unresolved'],
+  ['VL(1)', { 1: { lightType: 'lambda' } }, 'outside the reported'],
+] as const)('requires variable-region evidence for Protein L on %s', async (source, metadata, expected) => {
+  expect((await reviews(source, 'PROTEIN-L', undefined, metadata))).toEqual([expect.objectContaining({ message: expect.stringContaining(expected) })]);
 });
 
 test('reviews extra KiH cysteines only for a selected design and requires distinct chains', async () => {
   const knob = humanCh3.replace('QVSLTCLV', 'QVSLWCLV');
   const hole = humanCh3.replace('QVSLTCLV', 'QVSLSCAV').replace('DGSFFLY', 'DGSFFLV');
-  expect((await reviews(`CH3(1)${igg1}|CH3(2)${igg1}\nASEQ(1)=${knob};ASEQ(2)=${hole};`, 'KIH-DISULFIDE'))).toEqual([]);
-  const marked = `CH3(1)${igg1}[NOTE:@MultiAb:kihDisulfide=S354C/Y349C]`;
+  expect((await reviews(`CH3(1)|CH3(2)\nASEQ(1)=${knob};ASEQ(2)=${hole};`, 'KIH-DISULFIDE'))).toEqual([]);
+  const marked = 'CH3*(1:2)[MOD:DISULFIDE,NOTE:KIH-S354C]';
   const knobCys = knob.replace('TLPPSR', 'TLPPCR');
-  expect((await reviews(`CH3(1)${igg1}\nASEQ(1)=${knobCys};`, 'EXTRA-CYS'))[0]?.message).toContain('CH3 EU 354');
+  expect((await reviews(`CH3(1)\nASEQ(1)=${knobCys};`, 'EXTRA-CYS'))[0]?.message).toContain('CH3 EU 354');
   const holeCys = hole.replace('PQVYT', 'PQVCT');
   const seqs = `\nASEQ(1)=${knobCys};ASEQ(2)=${holeCys};`;
-  const [paired] = await reviews(`${marked}|CH3(2)${igg1}${seqs}`, 'KIH-DISULFIDE');
+  const [paired] = await reviews(`${marked}|CH3(2:1)${seqs}`, 'KIH-DISULFIDE');
   expect(paired?.chains).toEqual([1, 2]);
   expect(paired?.message).toContain('Connectivity is unconfirmed');
-  for (const source of [`${marked}-CH3(2)${igg1}${seqs}`, `${marked}|CH3(2)${igg1}${seqs.replace(holeCys, hole)}`]) {
+  for (const source of [`${marked}-CH3(2:1)${seqs}`, `${marked}|CH3(2:1)${seqs.replace(holeCys, hole)}`]) {
     expect((await reviews(source, 'KIH-DISULFIDE'))[0]?.message).toContain('lacks a uniquely resolved');
   }
 });
@@ -141,17 +135,18 @@ test('reports IgG4 S/P228 and FcRn signatures with an explicit ADCC goal', async
   const p228 = H.sequence.replace('GPPCPS', 'GPPCPP');
   const yte = CH2.sequence.replace('MISRT', 'YITRE');
   const ls = CH3.sequence.replace('MHEALHNH', 'LHEALHSH');
-  const source = `H(1)${igg4}-CH2(2)${igg4}[MOD:ENHANCEADCC]-CH3(3)${igg4}\nASEQ(1)=${H.sequence};ASEQ(2)=${yte};ASEQ(3)=${ls};`;
-  expect((await reviews(source, 'IGG4-HINGE'))[0]?.message).toContain('EU S228');
-  expect((await reviews(source.replace(H.sequence, p228), 'IGG4-HINGE'))[0]?.message).toContain('EU P228');
-  const fcRn = (await reviews(source, 'FCRN-DESIGN')).map(({ message }) => message);
+  const source = `H(1)-CH2(2)[MOD:ENHANCEADCC]-CH3(3)\nASEQ(1)=${H.sequence};ASEQ(2)=${yte};ASEQ(3)=${ls};`;
+  const fixtureMetadata = refs([1, 2, 3], 'IgG4');
+  expect((await reviews(source, 'IGG4-HINGE', undefined, fixtureMetadata))[0]?.message).toContain('EU S228');
+  expect((await reviews(source.replace(H.sequence, p228), 'IGG4-HINGE', undefined, fixtureMetadata))[0]?.message).toContain('EU P228');
+  const fcRn = (await reviews(source, 'FCRN-DESIGN', undefined, fixtureMetadata)).map(({ message }) => message);
   expect(fcRn).toEqual([expect.stringContaining('YTE, EU M252Y/S254T/T256E'), expect.stringContaining('LS, EU M428L/N434S')]);
   expect(fcRn.every(message => message.includes('enhanced ADCC goal is declared'))).toBe(true);
-  expect((await reviews(source.replace('[MOD:ENHANCEADCC]', '[MOD:NOADCC]'), 'FCRN-DESIGN')).every(({ message }) => !message.includes('goal is declared'))).toBe(true);
+  expect((await reviews(source.replace('[MOD:ENHANCEADCC]', '[MOD:NOADCC]'), 'FCRN-DESIGN', undefined, fixtureMetadata)).every(({ message }) => !message.includes('goal is declared'))).toBe(true);
 });
 
 test('reads terminal, missing and internal K447 using the supplied sequence', async () => {
-  const terminal = `CH3(1)${igg1}\nASEQ(1)=${humanCh3};`;
+  const terminal = `CH3(1)\nASEQ(1)=${humanCh3};`;
   expect((await reviews(terminal, 'FC-K447'))[0]?.message).toContain('at the C terminus and may be processed');
   expect((await reviews(terminal.replace(humanCh3, humanCh3.slice(0, -1)), 'FC-K447'))[0]?.message).toContain('absent from the supplied C terminus');
   expect((await reviews(terminal.replace('\n', '-L(2)\n') + 'ASEQ(2)=GS;', 'FC-K447'))[0]?.message).toContain('internal to the chain');
@@ -178,7 +173,7 @@ test('scans resolved supplied sequence within one physical chain and leaves FAST
 });
 
 test('reports unresolved interchain and unnumbered cysteines from supplied residues', async () => {
-  const source = `H(1)${igg1}[LENGTH:5]-X(2)\nASEQ(1)=EPKSC;ASEQ(2)=AC;`;
+  const source = `H(1)[LENGTH:5]-X(2)\nASEQ(1)=EPKSC;ASEQ(2)=AC;`;
   const [finding] = await reviews(source, 'EXTRA-CYS');
   expect(finding?.message).toContain('H EU 220) [Constant] (unresolved interchain Cys)');
   expect(finding?.message).toContain('7 (X)');
@@ -187,9 +182,10 @@ test('reports unresolved interchain and unnumbered cysteines from supplied resid
 test('checks IgG4 hinge, CH1 and Kabat CL interchain cysteines and honors reference bond endpoints', async () => {
   const { H, CH1 } = HEAVY_REFERENCES.IgG4;
   const cl = LIGHT_REFERENCES.lambda.sequence;
-  const source = `CH1(1:3){1}${igg4}-H(2)${igg4}|CL(3:1){1}[NOTE:@MultiAb:lightType=lambda]\nASEQ(1)=${CH1.sequence};ASEQ(2)=${H.sequence};ASEQ(3)=${cl};`;
-  const model = parseAbml(source).molecule;
-  const chains = assembleChains(model, await bindDomainAnnotations(model, euFixture(source)));
+  const source = `CH1(1:3){1}-H(2)|CL(3:1){1}\nASEQ(1)=${CH1.sequence};ASEQ(2)=${H.sequence};ASEQ(3)=${cl};`;
+  const fixtureMetadata = refs([1, 2], 'IgG4');
+  const model = projectFixture(source, fixtureMetadata);
+  const chains = assembleChains(model, await bindDomainAnnotations(model, euFixture(source, fixtureMetadata)));
   const cys = (annotations?: StructureAnnotations) => reviewAntibodyEngineering(model, annotations, chains)
     .filter(note => note.code === 'EXTRA-CYS').map(note => note.message).join('\n');
   const left = { domainId: 1, chain: 'chain1', position: 14, chainPosition: 14, sequence: CH1.sequence };
@@ -217,7 +213,7 @@ test('reports moderate CDR motifs and new constant-region hotspots while suppres
   const variable = 'NHDD';
   const reference = HEAVY_REFERENCES.IgG1.CH2.sequence;
   const mutant = editEu(reference, 232, { 315: 'D' });
-  const source = `VH(1)|CH2(2)${igg1}|CH2(3)${igg1}\nASEQ(1)=${variable};ASEQ(2)=${reference};ASEQ(3)=${mutant};`;
+  const source = `VH(1)|CH2(2)|CH2(3)\nASEQ(1)=${variable};ASEQ(2)=${reference};ASEQ(3)=${mutant};`;
   const numbering: DomainAnnotation[] = [...euFixture(source), { domain_id: 1, domain_type: 'VH', variable_numbering: [{
     scheme: 'IMGT', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(variable), unnumbered: 0,
     residues: [...variable].map((observed, i) => ({ position: 27 + i, domain_position: i + 1, insertion: '', observed })),
@@ -254,7 +250,7 @@ test('reviews numbered VHH noncanonical cysteines as putative pairs only with ba
 });
 
 test('labels Fc N297 where EU coordinates are resolved and skips inferred sequence chemistry', async () => {
-  const source = `CH2(1)${igg1}\nASEQ(1)=${HEAVY_REFERENCES.IgG1.CH2.sequence};`;
+  const source = `CH2(1)\nASEQ(1)=${HEAVY_REFERENCES.IgG1.CH2.sequence};`;
   expect(await reviews(source, 'N-SEQUON')).toEqual([]);
   expect((await reviews(source, 'FC-N297-GLYCAN'))[0]?.message).toContain('Fc EU N297');
   const nat = source.replace('NST', 'NAT');
@@ -265,16 +261,16 @@ test('labels Fc N297 where EU coordinates are resolved and skips inferred sequen
   expect((await reviews(plusThreeProline, 'FC-N297-GLYCAN'))[0]?.message).toContain('following Pro');
   expect(await reviews(plusThreeProline, 'N-SEQUON')).toEqual([]);
   expect((await reviews(source, 'ASN-MOTIF')).map(note => note.message).join()).not.toContain('NS 66-67');
-  expect((await reviews(`CH2(1)${igg1}`, 'N-SEQUON'))).toEqual([]);
+  expect((await reviews('CH2(1)', 'N-SEQUON', undefined, refs([1], 'IgG1')))).toEqual([]);
   expect((await reviews('X-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))[0]?.message).toContain('X(2) residues 1-3');
   expect((await reviews('X[LENGTH:9007199254740991]-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))[0]?.message).toContain('X(2) residues 1-3');
 });
 
-const dsFvNote = '[NOTE:@MultiAb:dsFv=Kabat-VH44/VL100]';
+const dsFvNote = '[MOD:DISULFIDE,NOTE:DSFV-H44C]';
 function dsFvDocument({ insertion = '', lightScheme = 'Kabat', lightSequence = 'AC', selected = true }:
   { insertion?: string; lightScheme?: 'Kabat' | 'IMGT'; lightSequence?: string; selected?: boolean } = {}):
   { source: string; annotations: readonly DomainAnnotation[] } {
-  const source = `VH(1:2)${selected ? dsFvNote : ''}|VL(2:1)\nASEQ(1)=CG;\nASEQ(2)=${lightSequence};`;
+  const source = `${selected ? `VH*(1:2)${dsFvNote}` : 'VH(1:2)'}|VL(2:1)\nASEQ(1)=CG;\nASEQ(2)=${lightSequence};`;
   const annotations: readonly DomainAnnotation[] = [
     { domain_id: 1, domain_type: 'VH', variable_numbering: [{ scheme: 'Kabat', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash('CG'), unnumbered: 0,
       residues: [{ domain_position: 1, position: 44, insertion: '', observed: 'C' }, { domain_position: 2, position: 44, insertion: 'A', observed: 'G' }] }] },
@@ -289,7 +285,7 @@ test('reviews only the selected verified Kabat pair without modifying sequence o
   const { molecule } = parseAbml(source);
   const [review] = await reviews(source, 'DSFV-SITES', annotations);
   expect(review?.chains).toEqual([1, 2]);
-  expect(review?.message).toContain('Chain 1 VH Kabat 44: C (domain residue 1, chain residue 1; original residue not declared; source: ANARCI fixture)');
+  expect(review?.message).toContain('Chain 1 VH Kabat 44: C (domain residue 1, chain residue 1; observed cysteine)');
   expect(review?.message).toContain('Chain 2 VL Kabat 100: C (domain residue 2, chain residue 2; original residue not declared; source: ANARCI fixture)');
   expect(review?.message).toContain('Both specified cysteines are present.');
   expect(review?.message).toContain('Connectivity is unconfirmed.');
@@ -334,9 +330,9 @@ const editEu = (seq: string, first: number, edits: Readonly<Record<number, strin
   [...seq].map((residue, index) => edits[first + index] ?? residue).join('');
 
 test('qualifies proline at +3 and scans motifs across supplied/reference junctions', () => {
-  const model = parseAbml(`X(1)|X(2)-X(3)|X(4)-CH2(5)${igg1}|X(6)\nASEQ(1)=NGTP;ASEQ(2)=NGT;ASEQ(3)=P;ASEQ(4)=NG;ASEQ(6)=NGT;`).molecule;
+  const model = projectFixture('X(1)|X(2)-X(3)|X(4)-CH2(5)|X(6)\nASEQ(1)=NGTP;ASEQ(2)=NGT;ASEQ(3)=P;ASEQ(4)=NG;ASEQ(6)=NGT;', refs([5], 'IgG1'));
   expect(reviewAntibodyEngineering(model).filter(note => note.code === 'N-SEQUON').map(note => note.chains)).toEqual([[1], [2], [4]]);
-  const template = parseAbml('X(1)-VL[NOTE:@MultiAb:lightType=lambda]\nASEQ(1)=NA;').molecule;
+  const template = projectFixture('X(1)-VL(2)\nASEQ(1)=NA;', { 2: { lightType: 'lambda' } });
   expect(reviewAntibodyEngineering(template).find(note => note.code === 'N-SEQUON')?.message).toContain('NAS 1-3 (junction)');
 });
 
@@ -355,9 +351,9 @@ test('reports numbered CDR chemistry, noncanonical Cys and an isolated canonical
   expect(reviewAntibodyEngineering(model, undefined, bound).find(note => note.code === 'OXIDATION')?.message)
     .toContain('M3 (VH IMGT 28) [CDR], W4 (VH IMGT 29) [CDR]');
   expect((await reviews(source, 'N-SEQUON', numbering))[0]?.message).toContain('[CDR]');
-  const isolated = `CH2(1)${igg1}\nASEQ(1)=${editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 261: 'A' })};`;
+  const isolated = `CH2(1)\nASEQ(1)=${editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 261: 'A' })};`;
   expect((await reviews(isolated, 'EXTRA-CYS'))[0]?.message).toContain('CH2 EU 321) [Constant] (isolated canonical Cys)');
-  const lambda = `CL(1)[NOTE:@MultiAb:lightType=lambda]\nASEQ(1)=${editEu(LIGHT_REFERENCES.lambda.sequence, 107, { 135: 'C' })};`;
+  const lambda = `CL(1)\nASEQ(1)=${editEu(LIGHT_REFERENCES.lambda.sequence, 107, { 135: 'C' })};`;
   expect((await reviews(lambda, 'EXTRA-CYS'))[0]?.message).toContain('CL Kabat 135');
 });
 
@@ -367,7 +363,7 @@ test.each([
   ['ART-Ig', { 356: 'K', 349: 'C' }, { 439: 'E', 354: 'C' }, 349, 354],
 ] as const)('reviews %s disulfides and whitelists validated bond endpoints', async (design, left, right, leftEu, rightEu) => {
   const [a, b] = [editEu(humanCh3, 342, left), editEu(humanCh3, 342, right)];
-  const source = `CH3(1:2){1}${igg1}|CH3(2:1){1}${igg1}\nASEQ(1)=${a};ASEQ(2)=${b};`;
+  const source = `CH3(1:2){1}|CH3(2:1){1}\nASEQ(1)=${a};ASEQ(2)=${b};`;
   const model = parseAbml(source).molecule;
   const chains = assembleChains(model, await bindDomainAnnotations(model, euFixture(source)));
   const endpoint = (id: number, eu: number, sequence: string) => ({ domainId: id, chain: `chain${id}`, position: eu - 341, chainPosition: eu - 341, sequence });
@@ -382,21 +378,21 @@ test.each([
 test('reviews IHH-AAA, VHH, template IgG4, and ADCC conflicts', async () => {
   const h2 = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 234: 'A', 235: 'A', 253: 'A', 310: 'A' });
   const h3 = editEu(humanCh3, 342, { 435: 'A' });
-  const source = `VHH-CH2(1)${igg1}[MOD:ENHANCEADCC]-CH3(2)${igg1}\nASEQ(1)=${h2};ASEQ(2)=${h3};`;
+  const source = `VHH-CH2(1)[MOD:ENHANCEADCC]-CH3(2)\nASEQ(1)=${h2};ASEQ(2)=${h3};`;
   expect((await reviews(source, 'PROTEIN-A'))[0]?.message).toMatch(/IHH-AAA.*VHH/);
   expect((await reviews(source, 'FCRN-DESIGN'))[0]?.message).toContain('shorten half-life');
   expect((await reviews(source, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('LALA');
-  const template = `H${igg4}-CH2${igg4}[MOD:ENHANCEADCC]-CH3${igg4}`;
-  expect((await reviews(template, 'IGG4-HINGE'))[0]?.message).toContain('EU S228');
-  expect((await reviews(template, 'IGG4-CH3'))[0]?.message).toContain('R409');
-  expect((await reviews(template, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('IgG4 Fc');
+  const template = 'H(1)-CH2(2)[MOD:ENHANCEADCC]-CH3(3)';
+  expect((await reviews(template, 'IGG4-HINGE', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('EU S228');
+  expect((await reviews(template, 'IGG4-CH3', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('R409');
+  expect((await reviews(template, 'EFFECTOR-CONFLICT', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('IgG4 Fc');
   const unnamed = `H(1)\nASEQ(1)=${HEAVY_REFERENCES.IgG4.H.sequence};`;
   expect((await reviews(unnamed, 'IGG4-HINGE', []))[0]?.message).toContain('EU S228');
 });
 
 test('checks the enhanced ADCC goal against bound, unambiguous IgG2 evidence', async () => {
   const sequence = HEAVY_REFERENCES.IgG1.CH2.sequence;
-  const source = `CH2(1)[NOTE:@MultiAb:subclass=IgG2][MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
+  const source = `CH2(1)[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
   const [record] = euFixture(source);
   const mapped: DomainAnnotation = { ...record!, eu: { ...record!.eu!, reference: 'P01859' } };
   expect(await reviews(source, 'EFFECTOR-CONFLICT', [mapped])).toEqual([
@@ -419,7 +415,7 @@ test.each([
   ['T299A', { 299: 'A' }],
 ] satisfies [string, Readonly<Record<number, string>>][])('reports %s in conflict with enhanced ADCC', async (signature, edits) => {
   const sequence = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, edits);
-  const source = `X(1)|CH2(2)${igg1}[MOD:ENHANCEADCC]\nASEQ(1)=AS;ASEQ(2)=${sequence};`;
+  const source = `X(1)|CH2(2)[MOD:ENHANCEADCC]\nASEQ(1)=AS;ASEQ(2)=${sequence};`;
   expect(await reviews(source, 'EFFECTOR-CONFLICT')).toEqual([
     expect.objectContaining({ chains: [2], message: expect.stringContaining(`chain 2 ${signature}.`) }),
   ]);
@@ -431,7 +427,7 @@ test('reports isolated L235E without inferring TM or G236R/L328R from partial si
   const tmPartial = editEu(reference, 232, { 234: 'F', 235: 'E' });
   const g236r = editEu(reference, 232, { 236: 'R' });
   const l328r = editEu(reference, 232, { 328: 'R' });
-  const source = `CH2(1)${igg1}[MOD:ENHANCEADCC]|CH2(2)${igg1}|CH2(3)${igg1}\nASEQ(1)=${tmPartial};ASEQ(2)=${g236r};ASEQ(3)=${l328r};`;
+  const source = `CH2(1)[MOD:ENHANCEADCC]|CH2(2)|CH2(3)\nASEQ(1)=${tmPartial};ASEQ(2)=${g236r};ASEQ(3)=${l328r};`;
   const [review] = await reviews(source, 'EFFECTOR-CONFLICT');
   expect(review?.message).toContain('L235E');
   expect(review?.message).not.toMatch(/TM|G236R\/L328R/);
@@ -439,7 +435,7 @@ test('reports isolated L235E without inferring TM or G236R/L328R from partial si
 
 test('requires explicit EU G236 deletion evidence for PVA-ΔG236', async () => {
   const sequence = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 233: 'P', 234: 'V', 235: 'A' });
-  const source = `CH2(1)${igg1}[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
+  const source = `CH2(1)[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
   const [record] = euFixture(source);
   const eu = record!.eu!;
   const deleted = sequence.slice(0, 4) + sequence.slice(5);
@@ -458,21 +454,22 @@ test('requires explicit EU G236 deletion evidence for PVA-ΔG236', async () => {
 
 test('names PE only with P228 and E235 on the same IgG4 chain', async () => {
   const ch2 = editEu(HEAVY_REFERENCES.IgG4.CH2.sequence, 232, { 235: 'E' });
-  const source = `H(1)${igg4}-CH2(2)${igg4}[MOD:ENHANCEADCC]\nASEQ(1)=ESKYGPPCPPCPA;ASEQ(2)=${ch2};`;
-  expect((await reviews(source, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('IgG4-PE');
+  const source = `H(1)-CH2(2)[MOD:ENHANCEADCC]\nASEQ(1)=ESKYGPPCPPCPA;ASEQ(2)=${ch2};`;
+  const fixtureMetadata = refs([1, 2], 'IgG4');
+  expect((await reviews(source, 'EFFECTOR-CONFLICT', undefined, fixtureMetadata))[0]?.message).toContain('IgG4-PE');
   for (const other of [source.replace('PPCPA;', 'PSCPA;'), source.replace('-CH2', '|CH2')]) {
     expect((await reviews(other, 'EFFECTOR-CONFLICT'))[0]?.message).not.toContain('IgG4-PE');
   }
 });
 
 test.each([
-  ['IgG4', igg4, { 234: 'A', 235: 'A', 329: 'G' }, 'FALA/P329G'],
-  ['IgG4', igg4, { 235: 'E' }, 'L235E'],
-  ['IgG1', igg1, { 234: 'A', 235: 'A', 329: 'G' }, 'LALAPG'],
-] as const)('names the %s effector signature without hiding independent edits', async (subclass, note, mutations, signature) => {
+  ['IgG4', { 234: 'A', 235: 'A', 329: 'G' }, 'FALA/P329G'],
+  ['IgG4', { 235: 'E' }, 'L235E'],
+  ['IgG1', { 234: 'A', 235: 'A', 329: 'G' }, 'LALAPG'],
+] as const)('names the %s effector signature without hiding independent edits', async (subclass, mutations, signature) => {
   const sequence = editEu(HEAVY_REFERENCES[subclass].CH2.sequence, 232, mutations);
-  const source = `CH2(1)${note}[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
-  const findings = await reviews(source, 'EFFECTOR-CONFLICT');
+  const source = `CH2(1)[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
+  const findings = await reviews(source, 'EFFECTOR-CONFLICT', undefined, refs([1], subclass));
   expect(findings).toHaveLength(1);
   expect(findings[0]).toMatchObject({ chains: [1] });
   expect(findings[0]?.message).toContain(`chain 1 ${signature}${subclass === 'IgG4' ? ',' : '.'}`);
@@ -480,29 +477,29 @@ test.each([
 });
 
 test.each([
-  ['IgG1', igg1, 342, 'R', 'cFAE-K409R', 0],
-  ['IgG4', igg4, 341, 'K', 'cFAE-R409K', 1],
-] as const)('reviews historical cFAE roles for %s CrossMab', async (subclass, note, start, residue409, label, warnings) => {
-  const arms = `VH-CL(2:8)-H(3:10)-CH2-CH3*(5:12)${note}[NOTE:cFAE-F405L]|VL-CH1(8:2)|VH-CL(9:15)-H(10:3)-CH2-CH3*(12:5)${note}[NOTE:${label}]|VL-CH1(15:9)`;
+  ['IgG1', 342, 'R', 'cFAE-K409R', 0],
+  ['IgG4', 341, 'K', 'cFAE-R409K', 1],
+] as const)('reviews historical cFAE roles for %s CrossMab', async (subclass, start, residue409, label, warnings) => {
+  const arms = `VH-CL(2:8)-H(3:10)-CH2-CH3*(5:12)[MOD:OTHER,NOTE:cFAE-F405L]|VL-CH1(8:2)|VH-CL(9:15)-H(10:3)-CH2-CH3*(12:5)[MOD:OTHER,NOTE:${label}]|VL-CH1(15:9)`;
   const ch3 = HEAVY_REFERENCES[subclass].CH3.sequence;
   const first = editEu(ch3, start, { 405: 'L' });
   const second = editEu(ch3, start, { 409: residue409 });
   const source = `${arms}\nASEQ(5)=${first};ASEQ(12)=${second};`;
-  expect(await reviews(source, 'CROSSMAB-FC-PAIRING')).toHaveLength(warnings);
-  expect(serializeAbml(parseAbml(source).molecule)).toContain(`[NOTE:${label}]`);
+  expect(await reviews(source, 'CROSSMAB-FC-PAIRING', undefined, refs([5, 12], subclass))).toHaveLength(warnings);
+  expect(serializeAbml(parseAbml(source).molecule)).toContain(`NOTE:${label}]`);
 });
 
 test('accepts IgG4 WT sites opposite the IgG4 double signature, not WT on both sides or an IgG1 cFAE role', async () => {
   const note = '[NOTE:cFAE-F405L-R409K]';
-  const arms = (partner: string) => `VH-CL(2:8)-H(3:10)-CH2-CH3*(5:12)${igg4}${note}|VL-CH1(8:2)|VH-CL(9:15)-H(10:3)-CH2-CH3(12:5)${partner}|VL-CH1(15:9)`;
+  const arms = `VH-CL(2:8)-H(3:10)-CH2-CH3*(5:12)${note}|VL-CH1(8:2)|VH-CL(9:15)-H(10:3)-CH2-CH3(12:5)|VL-CH1(15:9)`;
   const wt = HEAVY_REFERENCES.IgG4.CH3.sequence;
   const double = editEu(wt, 341, { 405: 'L', 409: 'K' });
   const igg1Role = editEu(HEAVY_REFERENCES.IgG1.CH3.sequence, 342, { 409: 'R' });
   for (const [partner, left, right, warnings] of [
-    [igg4, double, wt, 0], [igg4, wt, double, 0], [igg4, wt, wt, 1],
-    [igg4, double, editEu(wt, 341, { 405: 'V' }), 1], [igg1, double, igg1Role, 1],
+    ['IgG4', double, wt, 0], ['IgG4', wt, double, 0], ['IgG4', wt, wt, 1],
+    ['IgG4', double, editEu(wt, 341, { 405: 'V' }), 1], ['IgG1', double, igg1Role, 1],
   ] as const) {
-    expect(await reviews(`${arms(partner)}\nASEQ(5)=${left};ASEQ(12)=${right};`, 'CROSSMAB-FC-PAIRING')).toHaveLength(warnings);
+    expect(await reviews(`${arms}\nASEQ(5)=${left};ASEQ(12)=${right};`, 'CROSSMAB-FC-PAIRING', undefined, { 5: { subclass: 'IgG4' }, 12: { subclass: partner } })).toHaveLength(warnings);
   }
 });
 
@@ -516,8 +513,8 @@ test('warns about all-crossed Fab arms and missing complementary Fc designs inde
 
 
 test('grades direct and intermediate scFv linkers and reports known Fc oxidation sites', () => {
-  const source = `VH-VL|VL-L[LENGTH:9]-VH|VH-L[LENGTH:13]-VL|CH2${igg1}-CH3${igg1}`;
-  const notes = reviewAntibodyEngineering(parseAbml(source).molecule);
+  const source = 'VH-VL|VL-L[LENGTH:9]-VH|VH-L[LENGTH:13]-VL|CH2(1)-CH3(2)';
+  const notes = reviewAntibodyEngineering(projectFixture(source, refs([1, 2], 'IgG1')));
   expect(notes.filter(note => note.code === 'SCFV-LINKER').map(note => note.message)).toEqual([
     expect.stringMatching(/VH-VL.*0 aa.*diabody/), expect.stringMatching(/VL-VH.*9 aa.*transition/),
     expect.stringMatching(/VH-VL.*13 aa.*intermediate/),
@@ -529,10 +526,11 @@ test('reports IgG4 hinge asymmetry, R409K, and an IgG1/IgG4 reference boundary',
   const { H, CH3 } = HEAVY_REFERENCES.IgG4;
   const p228 = editEu(H.sequence, 219, { 228: 'P' });
   const k409 = editEu(CH3.sequence, 341, { 409: 'K' });
-  const source = `H(1:2)${igg4}-CH3(3)${igg4}|H(2:1)${igg4}-CH3(4)${igg4}\nASEQ(1)=${H.sequence};ASEQ(2)=${p228};ASEQ(3)=${k409};`;
-  expect((await reviews(source, 'IGG4-HINGE')).some(note => /asymmetric S228P/.test(note.message))).toBe(true);
-  expect((await reviews(source, 'IGG4-CH3'))[0]?.message).toContain('R409K');
-  expect((await reviews(`CH2${igg1}-CH3${igg4}`, 'HYBRID-FC-BOUNDARY'))[0]?.message).toContain('EU G341 once');
+  const source = `H(1:2)-CH3(3)|H(2:1)-CH3(4)\nASEQ(1)=${H.sequence};ASEQ(2)=${p228};ASEQ(3)=${k409};`;
+  const fixtureMetadata = refs([1, 3, 2, 4], 'IgG4');
+  expect((await reviews(source, 'IGG4-HINGE', undefined, fixtureMetadata)).some(note => /asymmetric S228P/.test(note.message))).toBe(true);
+  expect((await reviews(source, 'IGG4-CH3', undefined, fixtureMetadata))[0]?.message).toContain('R409K');
+  expect((await reviews('CH2(1)-CH3(2)', 'HYBRID-FC-BOUNDARY', undefined, { 1: { subclass: 'IgG1' }, 2: { subclass: 'IgG4' } }))[0]?.message).toContain('EU G341 once');
 });
 
 

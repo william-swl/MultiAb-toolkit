@@ -1,11 +1,11 @@
+import { setDomainMetadata } from './project-domain-metadata.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { getJunctionEdit, resetJunctionEdit } from './junction-annotations.js';
-import { adjustAbmlLength, newAbmlComment } from './abml-edit.js';
+import { adjustAbmlLength } from './abml-edit.js';
 import { ABML_PRESETS, areExclusiveAbmlPresets, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
-import { updateReferenceFabBond } from './reference-disulfides.js';
-import { getDomainSubclass, hasMetadata, setDomainSubclass, subclassKey } from './sequence-metadata.js';
+import { getDomainSubclass, setDomainSubclass } from './sequence-metadata.js';
 import { HEAVY_REFERENCES, HUMAN_SUBCLASSES, referenceEuPosition } from './sequence-references.js';
 import type { HumanSubclass } from './sequence-references.js';
 
@@ -72,7 +72,7 @@ function euReferenceSubclass(reference: string | undefined): HumanSubclass | und
 }
 
 function subclassForDomain(d: AbmlDomain, eu: BackendEuNumbering | undefined): HumanSubclass | null {
-  if (hasMetadata(d, subclassKey)) return getDomainSubclass(d);
+  if (d.metadata?.subclass !== undefined) return getDomainSubclass(d);
   return eu && !eu.alternate_reference ? euReferenceSubclass(eu.reference) ?? null : null;
 }
 
@@ -88,26 +88,22 @@ function verifyEuReference(sc: HumanSubclass, eu: BackendEuNumbering | undefined
   }
 }
 
-const prefix = '@MultiAb:fcEdit:';
-interface Mark { rule:Rule; sc:HumanSubclass; mode:'aseq'|'ref'; owned:number[]; fromChars:string; annotation:boolean; raw:string }
-function marks(d:AbmlDomain) {
-  const list:Mark[] = []; let invalid=false;
-  for (const c of d.commentGroups.flat()) {
-    if (c.key !== 'NOTE' || !c.value.trim().startsWith(prefix)) continue;
-    const raw = c.value.trim();
-    const [version, subclass, id, mode, bits, ann, ...extra] = raw.slice(prefix.length).split(':');
-    const sc = HUMAN_SUBCLASSES.find(value => value === subclass);
-    const r = rules.find(rule => rule.id === id && rule.kind === d.type);
-    const coords = sc && r && coordinates(r, sc);
-    if (!sc || !r || !coords || (version !== 'v1' && version !== 'v2') || extra.length !== (version === 'v2' ? 1 : 0)
-      || (mode !== 'aseq' && mode !== 'ref') || (ann !== '0' && ann !== '1') || !bits || !/^[01]+$/.test(bits) || bits.length !== r.sites.length
-      || ((mode === 'ref' || r.id === 'K447del') && bits.includes('0')) || list.some(m => m.rule.id === id)) { invalid = true; continue; }
-    const reference = referenceChars(r, sc, coords);
-    const fromChars = version === 'v1' ? reference : extra[0]!;
-    if (!/^[A-Z]+$/.test(fromChars) || fromChars.length !== r.sites.length
-      || ((mode === 'ref' || r.id === 'K447del') && fromChars !== reference)
-      || (version === 'v2' && r.sites.some(({ to }, i) => (fromChars[i] !== to) !== (bits[i] === '1')))) { invalid = true; continue; }
-    list.push({ rule: r, sc, mode, owned: Array.from(bits).flatMap((b, i) => b === '1' ? [i] : []), fromChars, annotation: ann === '1', raw });
+interface Mark { rule: Rule; sc: HumanSubclass; mode: 'aseq' | 'ref'; owned: readonly number[]; fromChars: string; annotation: boolean }
+function marks(d: AbmlDomain) {
+  const list: Mark[] = [];
+  let invalid = false;
+  for (const { preset, subclass: sc, mode, owned, fromChars, annotation } of d.metadata?.fcEdits ?? []) {
+    const rule = rules.find(candidate => candidate.id === preset && candidate.kind === d.type);
+    const coords = rule && coordinates(rule, sc);
+    if (!rule || !coords || list.some(mark => mark.rule.id === preset)
+      || new Set(owned).size !== owned.length || owned.some(index => index < 0 || index >= rule.sites.length)
+      || !/^[A-Z]+$/.test(fromChars) || fromChars.length !== rule.sites.length
+      || ((mode === 'ref' || rule.id === 'K447del') && (owned.length !== rule.sites.length || fromChars !== referenceChars(rule, sc, coords)))
+      || rule.sites.some(({ to }, i) => (fromChars[i] !== to) !== owned.includes(i))) {
+      invalid = true;
+      continue;
+    }
+    list.push({ rule, sc, mode, owned, fromChars, annotation });
   }
   return { list, invalid };
 }
@@ -162,7 +158,8 @@ function replace(m:AbmlMolecule,chain:number,index:number,d:AbmlDomain,aseq?:str
 function withoutMark(d:AbmlDomain,m:Mark) {
   const preset=ABML_PRESETS.find(p=>p.id===m.rule.id)!;
   const domain=m.annotation?setAbmlPreset(d,preset,false):d;
-  return {...domain,commentGroups:domain.commentGroups.map(g=>g.filter(c=>c.key!=='NOTE'||c.value.trim()!==m.raw)).filter(g=>g.length)};
+  const fcEdits = domain.metadata?.fcEdits?.filter(edit => edit.preset !== m.rule.id);
+  return setDomainMetadata(domain, { fcEdits: fcEdits?.length ? fcEdits : undefined });
 }
 function suppliedCoordinates(sequence: string, eu: BackendEuNumbering | undefined, sc: HumanSubclass): ResolveCoordinates {
   if (!eu) throw Error('Verified backend EU numbering is required to edit a supplied ASEQ.');
@@ -408,9 +405,10 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   if (supplied && !bits.includes('1')) throw Error(`The supplied ASEQ already has ${r.id} but its imported state cannot be verified unambiguously.`);
   const preset = ABML_PRESETS.find(p => p.id === presetId)!, annotation = !hasAbmlPreset(domain, preset);
   const next = annotation ? setAbmlPreset(domain, preset, true, retainedImports) : domain;
-  const raw = `${prefix}v2:${sc}:${r.id}:${supplied ? 'aseq' : 'ref'}:${bits.join('')}:${annotation ? '1' : '0'}:${fromChars}`;
   if (overrides.length) onOverride?.(overrides);
-  return replaceEdit(m, chainIndex, domainIndex, { ...next, commentGroups: [...next.commentGroups, [newAbmlComment('NOTE', raw)]] }, sequence, chars, supplied);
+  return replaceEdit(m, chainIndex, domainIndex, setDomainMetadata(next, { fcEdits: [...next.metadata?.fcEdits ?? [], {
+    preset: r.id, subclass: sc, mode: supplied ? 'aseq' : 'ref', owned: bits.flatMap((bit, index) => bit === '1' ? [index] : []), fromChars, annotation,
+  }] }), sequence, chars, supplied);
 }
 
 /** Stage a chain-wide subclass change. Compatible frozen edits are rescoped, and supplied
@@ -452,5 +450,5 @@ export function reviewFcSubclass(molecule: AbmlMolecule, chainIndex: number, sub
     m = replace(m, chainIndex, i, setDomainSubclass(m.chains[chainIndex]!.domains[i]!, subclass));
     for (const rule of keep) m = applyFcPreset(m, chainIndex, i, rule.id, true);
   }
-  return { molecule: updateReferenceFabBond(m, chainIndex), conflicts };
+  return { molecule: m, conflicts };
 }

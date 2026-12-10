@@ -209,7 +209,7 @@ export function SequenceImport({ theme, initialEndpoint, onClose, onLoad, onEndp
               {t('assemble', { input: chains.length, output: 2 * chains.length })}
             </button>
           </>}
-          <StructurePreview abml={result.molecule.abml} sequences={result.molecule.sequences} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} theme={theme} label={t('inferredFormat')}/>
+          <StructurePreview abml={result.molecule.abml} sequences={result.molecule.sequences} annotations={result.molecule.annotations} domainAnnotations={result.molecule.domainAnnotations} domainMetadata={result.molecule.domainMetadata} theme={theme} label={t('inferredFormat')}/>
           {notes.length > 0 && <ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
         </section>}
       </div>

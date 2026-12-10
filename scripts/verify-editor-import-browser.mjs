@@ -673,8 +673,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.equal(wt.length, 110);
     const savedSequences = await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []");
     const editedStructure = annotated
-      .replace(/\[MOD:NOFCGR, NOTE:LALAPG; @MultiAb:[^\]]+\]/, '')
-      .replace(/\[MOD:OTHER, NOTE:IHH-AAA-CH2; @MultiAb:[^\]]+\]/, '');
+      .replace(/\[MOD:NOFCGR,NOTE:LALAPG\]/, '')
+      .replace(/\[MOD:OTHER,NOTE:IHH-AAA-CH2\]/, '');
     const edited = `${editedStructure}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${id === first.domain_id ? wt : value};`).join('\n')}`;
     const editedSequence = () => evaluate(`JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences?.find(({ id }) => id === ${first.domain_id})?.value`);
     await setField('[aria-label="AbML source"]', edited);

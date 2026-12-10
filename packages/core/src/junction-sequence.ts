@@ -1,7 +1,8 @@
+import { setDomainMetadata } from './project-domain-metadata.js';
 import type { AbmlMolecule } from './abml-model.js';
-import { newAbmlComment, adjustAbmlLength } from './abml-edit.js';
+import { adjustAbmlLength } from './abml-edit.js';
 import { assembleChains } from './chain-sequences.js';
-import { editPrefix, getJunctionEdit, notes, replaceJunctionDomain, resetJunctionEdit, junctionResidues, junctionSpan, source, validSeam } from './junction-annotations.js';
+import { getJunctionEdit, replaceJunctionDomain, resetJunctionEdit, junctionResidues, junctionSpan, source, validSeam } from './junction-annotations.js';
 import { crossMabDetails, residueDisulfideDetails } from './crossmab.js';
 import type { CrossMabArm, DisulfideEndpoint, StructureAnnotations } from './crossmab.js';
 import type { JunctionEdit } from './junction-annotations.js';
@@ -14,7 +15,7 @@ function editable(m:AbmlMolecule,ci:number,i:number) {
   const segment=assembleChains(m)[ci]!.segments[i]!;
   if (!segment.sequence || (segment.origin !== 'aseq' && segment.origin !== 'reference') || segment.mutationWarnings.length) return null;
   // Observed junctions are evidence already in the sequence, not a blank site for another insertion.
-  if (notes(d).some(n=>!n.startsWith(editPrefix))) return null;
+  if (d.metadata?.observedJunction) return null;
   return segment;
 }
 export function canEditJunction(molecule:AbmlMolecule,chainIndex:number,constantDomainIndex:number):boolean {
@@ -36,10 +37,14 @@ export function applyJunctionEdit(molecule:AbmlMolecule,chainIndex:number,consta
   const seqEdit = added + seq.slice(removed);
   if (removed > seq.length || !seqEdit) throw Error('The edit would remove the entire constant domain.');
   if (seqEdit === seq) return base;
-  const payload = edit.kind === 'delete' ? edit.count : edit.residue;
-  const value = `${editPrefix}${edit.kind}:${payload}:${chain.domains[constantDomainIndex-1]!.type}:${d.type}:${source(s)}:${seq.length}:${seq.slice(0,8)}`;
-  const target=s.origin==='aseq'?adjustAbmlLength(cleaned,seq.length,seqEdit.length):cleaned;
-  return replaceJunctionDomain(base,chainIndex,constantDomainIndex,{...target,commentGroups:[...target.commentGroups,[newAbmlComment('NOTE',value)]]},s.origin==='aseq'?seqEdit:undefined);
+  const target = s.origin === 'aseq' ? adjustAbmlLength(cleaned, seq.length, seqEdit.length) : cleaned;
+  const v = chain.domains[constantDomainIndex - 1]?.type;
+  const c = d.type;
+  const baseline = source(s);
+  if ((v !== 'VH' && v !== 'VL') || (c !== 'CH1' && c !== 'CL') || !baseline) throw Error('Junction baseline is unresolved');
+  return replaceJunctionDomain(base, chainIndex, constantDomainIndex,
+    setDomainMetadata(target, { junctionEdit: { edit, v, c, source: baseline, size: seq.length, prefix: seq.slice(0, 8) } }),
+    s.origin === 'aseq' ? seqEdit : undefined);
 }
 
 export function junctionPosition(before: JunctionEdit | null, after: JunctionEdit | null, position: number): number | undefined {

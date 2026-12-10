@@ -132,10 +132,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await evaluate("document.querySelector('.application').dataset.theme"), 'dark');
   await click('Light theme');
 
-  const referenceFab = subclass => `VH(1)-CH1(2:5)[NOTE:@MultiAb:referenceFab][NOTE:@MultiAb:subclass=${subclass}]-H(3)[NOTE:@MultiAb:subclass=${subclass}]|VL(4)-CL(5:2)`;
+  const referenceFab = 'VH(1)-CH1(2:5)-H(3)|VL(4)-CL(5:2)';
   const englishRows = [
     'English one,"VH.a(1:2){1}-CH1(3:4){1}|VL.a(2:1){1}-CL(4:3){1}"',
-    ...['IgG1', 'IgG4'].map(subclass => `${subclass},"${referenceFab(subclass)}"`),
+    ...['IgG1', 'IgG4'].map(subclass => `${subclass},"${referenceFab}"`),
   ];
   await upload(`ID,AbML\r\n${englishRows.join('\r\n')}\r\n`, 'english.csv');
   await until(() => evaluate("document.querySelectorAll('.batch-main .mapping select:not(:disabled)').length === 2"), 'English mapping');
@@ -221,12 +221,12 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   }
   assert.doesNotMatch(streams.join('\n'), /Payload sites|Nonspecific ADC|\bADC\b/);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));
-  await upload('ID,AbML\nSubclass source,H(1)-CH2(2)[NOTE:@MultiAb:subclass=IgG1]-CH3(3)\n', 'subclass-source.csv');
+  await upload('ID,AbML\nSubclass source,H(1)-CH2(2)-CH3(3)\n', 'subclass-source.csv');
   await click('Render rows');
   await click('Subclass source');
   await click('Modification');
   assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
-  assert.equal(await evaluate(`${subclassSelect}.value`), 'IgG1');
+  assert.equal(await evaluate(`${subclassSelect}.value`), '');
   await evaluate(`(() => {
     const field = document.querySelector('.workspace-view[data-active=true] > .editor-app textarea[aria-label="AbML source"]');
     field.select();
@@ -727,7 +727,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     server.close();
   }
 
-  const dense = 'CH3*(1)[MOD:ENHANCEFCRN,NOTE:LS; @MultiAb:flag][MOD:OTHER,NOTE:cFAE-F405L; @MultiAb:preset][MOD:NOPROTEINA,NOTE:RF; @MultiAb:preset]';
+  const dense = 'CH3*(1)[MOD:ENHANCEFCRN,NOTE:LS][MOD:OTHER,NOTE:cFAE-F405L][MOD:NOPROTEINA,NOTE:RF]';
   await upload(`ID,AbML\nDense,"${dense}"\n`, 'dense.csv');
   await click('Render rows');
   await until(async () => (await status())?.includes('Rendered 1 / 1 rows'), 'dense mutation structure rendered');

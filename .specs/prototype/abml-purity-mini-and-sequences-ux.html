@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiAb · AbML &amp; Sequences</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<link rel="stylesheet" href="../../apps/web/src/chain-sequence-panel.css">
+<style>
+  [hidden] { display: none !important; }
+  .preview {
+    --preview-gap: 12px;
+    --preview-pad: 14px;
+    --preview-radius: 10px;
+    --segmented-duration: 220ms;
+    --segmented-active: var(--surface-elevated);
+    --disulfide-stroke: #af760a;
+    --primary-fill: var(--accent);
+    --primary-ink: white;
+    min-height: 100dvh;
+  }
+  .preview[data-theme='dark'] {
+    --segmented-active: var(--selected);
+    --disulfide-stroke: #edba53;
+    --primary-ink: #06131f;
+    --primary-hover: #7dd3fc;
+  }
+  .preview-toolbar, .preview-titlebar, .card-head, .actions, .preview-toolbar label {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  }
+  .preview-toolbar { padding: 8px var(--preview-pad); background: var(--field); border-bottom: 1px solid var(--line); }
+  .preview-toolbar label { color: var(--muted); }
+  .preview-toolbar select { max-width: 100%; }
+  .preview-titlebar { padding: 10px var(--preview-pad); justify-content: space-between; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .preview-titlebar strong { font-size: 16px; }
+  .preview-frame { margin: 0 auto; max-width: 1440px; }
+  .preview-frame[data-size='narrow'] { max-width: 390px; }
+  .preview-workspace { container-type: inline-size; padding: var(--preview-pad); }
+  .preview-grid { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.72fr) minmax(0, .9fr); align-items: start; gap: var(--preview-gap); }
+  .review-card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--preview-radius); overflow: hidden; }
+  .card-head { padding: 9px 12px; justify-content: space-between; border-bottom: 1px solid var(--line); }
+  .card-head h2, .section-title { margin: 0; font-size: 13px; font-weight: 700; }
+  .preview-body { padding: 12px; }
+  .preview-body p { margin: 0 0 8px; }
+  .preview-body .source { display: block; width: 100%; min-height: 132px; margin: 8px 0 6px; padding: 9px; resize: vertical; line-height: 1.6; }
+  .source[readonly] { color: var(--muted); }
+  .source-head { gap: 6px 8px; }
+  .source-head .actions { gap: 4px; }
+  .source-head button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+  .source-state { color: var(--ok); }
+  .source-state[data-invalid='true'] { color: var(--error); }
+  .preview-note { color: var(--muted); font-size: 12px; }
+  .preview-canvas { display: grid; place-items: center; min-height: 184px; padding: 12px; color: var(--ink); background: var(--canvas); background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px); background-size: 16px 16px; }
+  .preview-canvas svg { width: min(100%, 260px); max-height: 175px; }
+  .preview-bond { fill: none; stroke: var(--disulfide-stroke); stroke-width: 3; stroke-linecap: round; }
+  .preview-domain { fill: var(--surface); stroke-width: 2; }
+  .preview-domain-heavy { stroke: var(--heavy); }
+  .preview-domain-light { stroke: var(--light); }
+  .preview .chain-sequence-panel { --sequence-pad: 16px; padding-inline: var(--sequence-pad); }
+  .preview .cs-toolbar { position: static; margin-inline: calc(-1 * var(--sequence-pad)); padding-inline: var(--sequence-pad); }
+  .cs-sequence code { color: var(--ink); }
+  .preview-numbering span { margin-inline-end: 1ch; }
+  .review-card dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0 0 12px; }
+  .review-card dt { color: var(--muted); }
+  .review-card dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .bond-status { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+  .bond-status .section-title { margin-bottom: 5px; }
+  .bond-status .actions { margin-top: 8px; }
+  .preview .segmented button, .preview .sliding-segmented button { font-weight: 650; }
+  .preview .segmented button:active:not(:disabled), .preview .sliding-segmented button:active:not(:disabled) { transform: none; }
+  .preview .segmented button:not([aria-pressed='true']):hover:not(:disabled) { background: transparent; color: var(--ink); border-color: transparent; }
+  .preview .segmented button[aria-pressed='true'],
+  .preview[data-theme='dark'] .segmented button[aria-pressed='true'] { background: var(--segmented-active); }
+  .preview .sliding-segmented { --switch-transition: var(--segmented-duration) var(--ease); width: max-content; max-width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .preview .sliding-thumb { background: var(--segmented-active); transform: translateX(calc(100% * var(--active-index, 0))); }
+  .preview .sliding-segmented button { min-width: 0; font-size: 12px; }
+  .preview .sliding-segmented button[aria-pressed='true']:hover:not(:disabled) { color: var(--ink); }
+  .app.preview button.primary { background: var(--primary-fill); color: var(--primary-ink); transition: background-color .15s var(--ease), border-color .15s var(--ease), box-shadow .15s var(--ease); }
+  .app.preview button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .preview-toast { position: fixed; z-index: 15; inset: auto var(--preview-pad) var(--preview-pad) auto; width: min(360px, calc(100vw - 28px)); background: var(--surface-elevated); border: 1px solid var(--line-strong); border-radius: var(--preview-radius); box-shadow: var(--shadow); padding: 12px; }
+  .preview-toast p { margin: 4px 0 8px; }
+  .preview-toast .actions { justify-content: space-between; }
+  .preview-dialog { width: min(440px, calc(100vw - 28px)); border: 1px solid var(--line-strong); border-radius: var(--preview-radius); background: var(--surface); color: var(--ink); padding: 16px; box-shadow: var(--shadow); }
+  .preview-dialog::backdrop { background: rgb(6 13 24 / .56); }
+  .preview-dialog h2 { margin: 0; font-size: 16px; }
+  .preview-dialog .actions { justify-content: flex-end; }
+  .preview-dialog label { display: grid; gap: 4px; margin-bottom: 10px; }
+  @container (max-width: 970px) {
+    .preview-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr); }
+    .preview-inspector { grid-column: 1 / -1; }
+  }
+  @container (max-width: 620px) {
+    .preview-grid { grid-template-columns: minmax(0, 1fr); }
+    .preview-inspector { grid-column: auto; }
+    .preview .chain-sequence-panel { --sequence-pad: 10px; }
+    .cs-domain { grid-template-columns: minmax(0, 1fr) auto; }
+    .cs-row-actions { grid-column: 2; grid-row: 1; }
+    .cs-domain .cs-detail, .cs-domain .cs-inline-edit { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .preview .sliding-thumb, .preview .sliding-segmented button, .preview .segmented button, .app.preview button.primary { transition: none; }
+  }
+</style>
+</head>
+<body class="app preview" data-theme="light">
+<div class="preview-toolbar">
+  <strong data-l10n="prototype"></strong>
+  <label><span data-l10n="scenario"></span><select id="scenario">
+    <option value="project" data-l10n="project"></option>
+    <option value="topology" data-l10n="topology"></option>
+    <option value="unlinked" data-l10n="unlinked"></option>
+    <option value="invalid" data-l10n="invalidScenario"></option>
+  </select></label>
+  <label><span data-l10n="viewport"></span><select id="viewport">
+    <option value="wide" data-l10n="wide"></option><option value="narrow" data-l10n="narrow"></option>
+  </select></label>
+</div>
+<main class="preview-frame" id="frame">
+  <header class="preview-titlebar">
+    <strong>MultiAb</strong>
+    <div class="sliding-segmented" role="group" data-label="workspace" data-switch="workspace">
+      <span class="sliding-thumb" aria-hidden="true"></span>
+      <button type="button" data-value="editor" data-l10n="editor"></button>
+      <button type="button" data-value="batch" data-l10n="batch"></button>
+    </div>
+    <div class="actions">
+      <button type="button" id="theme" data-l10n="darkTheme"></button>
+      <button type="button" id="language">中文</button>
+    </div>
+  </header>
+  <div class="preview-workspace" id="editor">
+    <div class="preview-grid">
+      <section class="review-card" aria-labelledby="source-title">
+        <header class="card-head"><h2 id="source-title">AbML</h2></header>
+        <div class="preview-body">
+          <div class="source-head">
+            <span class="source-state" id="source-status" role="status"></span>
+            <div class="actions">
+              <button type="button" id="tidy" data-l10n="tidy" data-label="tidyLabel"></button>
+              <button type="button" id="mini" data-l10n="mini" aria-controls="source-controls"></button>
+              <button type="button" id="export" data-l10n="export"></button>
+              <button type="button" id="collapse" aria-controls="source-controls"></button>
+            </div>
+          </div>
+          <div id="source-controls">
+            <textarea id="source" class="source" spellcheck="false" data-label="abmlSource" aria-describedby="source-hint"></textarea>
+            <p class="preview-note" id="source-hint"></p>
+            <button type="button" id="copy-abml"></button>
+          </div>
+        </div>
+      </section>
+      <div class="review-card">
+        <section aria-labelledby="canvas-title">
+          <header class="card-head">
+            <h2 id="canvas-title" data-l10n="canvas"></h2>
+            <div class="actions">
+              <button type="button" id="sequences" data-l10n="sequences" aria-controls="sequence-drawer" aria-expanded="true"></button>
+              <button type="button" class="primary" data-action="import" data-l10n="import"></button>
+            </div>
+          </header>
+          <div class="preview-canvas">
+            <svg viewBox="0 0 208 146" role="img" data-label="canvasLabel">
+              <g stroke="currentColor" fill="none" stroke-width="2">
+                <path d="M106 41V108M154 41V108M54 41V108M124 104H136"/>
+                <path d="M72 42H88" opacity=".5"/>
+              </g>
+              <path d="M72 104H88" class="preview-bond" id="bond"/>
+              <g class="preview-domain preview-domain-heavy">
+                <rect x="88" y="22" width="36" height="37" rx="12"/><rect x="88" y="85" width="36" height="37" rx="8"/>
+              </g>
+              <g class="preview-domain preview-domain-light"><rect x="36" y="22" width="36" height="37" rx="12"/><rect x="36" y="85" width="36" height="37" rx="8"/></g>
+              <g class="preview-domain preview-domain-heavy"><rect x="136" y="85" width="36" height="37" rx="8"/><rect x="136" y="22" width="36" height="37" rx="8"/></g>
+              <g fill="currentColor" text-anchor="middle" font-family="var(--mono)" font-size="12">
+                <text x="54" y="45">VL</text><text x="54" y="108">CL</text><text x="106" y="45">VH</text><text x="106" y="108">CH1</text><text x="154" y="108">CH2!</text><text x="154" y="45">CH3</text>
+              </g>
+            </svg>
+          </div>
+        </section>
+        <section class="chain-sequence-panel" id="sequence-drawer" data-label="sequences">
+          <div class="cs-toolbar"><div>
+            <div class="sliding-segmented" role="group" data-label="sequenceView" data-switch="view">
+              <span class="sliding-thumb" aria-hidden="true"></span>
+              <button type="button" data-value="all" data-l10n="all"></button><button type="button" data-value="unique" data-l10n="unique"></button>
+            </div>
+            <div class="sliding-segmented" role="group" data-label="numbering" data-switch="scheme">
+              <span class="sliding-thumb" aria-hidden="true"></span>
+              <button type="button" data-value="imgt">IMGT</button><button type="button" data-value="kabat">Kabat</button>
+            </div>
+          </div><div>
+            <button type="button" data-action="fasta">FASTA</button><button type="button" data-action="pdf">PDF</button>
+          </div></div>
+          <p class="cs-warning" id="sequence-warning" data-l10n="sequenceMissing" hidden></p>
+          <details class="cs-legend" id="review"><summary data-l10n="review"></summary><p data-l10n="reviewBody"></p></details>
+          <article class="cs-chain" id="chain">
+            <header><div><h3 id="chain-title"></h3><span id="chain-stats"></span></div><button type="button" id="copy-sequence" data-l10n="copySequence"></button></header>
+            <div class="cs-domain" id="domain-row" data-selected="true">
+              <button type="button" id="select-domain" class="cs-domain-select" aria-pressed="true">VH.a</button>
+              <div class="cs-detail"><div class="cs-sequence"><code id="residues"></code></div><code class="preview-numbering preview-note" id="positions"></code></div>
+              <div class="cs-row-actions cs-domain-actions"><button type="button" id="edit-domain" data-l10n="edit" aria-controls="inline-edit" aria-expanded="false"></button></div>
+              <form class="cs-inline-edit" id="inline-edit" hidden>
+                <label for="residue-input" data-l10n="amino"></label>
+                <textarea id="residue-input" spellcheck="false" rows="2" required></textarea>
+                <div class="cs-edit-footer"><button type="button" id="cancel-edit" data-l10n="cancel"></button><button type="submit" class="primary" data-l10n="save"></button></div>
+              </form>
+            </div>
+            <div class="cs-domain">
+              <button type="button" class="cs-domain-select" id="select-ch1" aria-pressed="false">CH1</button>
+              <div class="cs-detail cs-sequence"><code>ASTKGPSVFPLAPSSK</code></div>
+              <div class="cs-row-actions cs-domain-actions"><button type="button" id="edit-ch1" data-l10n="edit" aria-controls="inline-edit" aria-expanded="false"></button></div>
+            </div>
+          </article>
+          <details class="cs-legend cs-sequence-legend"><summary data-l10n="sequenceEvidence"></summary><p data-l10n="sequenceEvidenceBody"></p></details>
+        </section>
+      </div>
+      <aside class="review-card preview-inspector" aria-labelledby="inspector-title">
+        <header class="card-head"><h2 id="inspector-title" data-l10n="inspector"></h2></header>
+        <div class="preview-body">
+          <h3 class="section-title" data-l10n="summary"></h3>
+          <dl><dt data-l10n="chains"></dt><dd>2</dd><dt data-l10n="domains"></dt><dd>6</dd><dt data-l10n="bonds"></dt><dd id="bond-count">1</dd></dl>
+          <div class="bond-status" id="bond-status">
+            <h3 class="section-title" id="bond-title"></h3>
+            <p class="preview-note" id="bond-detail"></p>
+            <div class="actions" id="bond-actions">
+              <button type="button" data-action="import" data-l10n="import"></button>
+              <button type="button" data-action="reference" data-l10n="reference"></button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <div class="preview-workspace" id="batch" hidden>
+    <section class="review-card" aria-labelledby="batch-title">
+      <header class="card-head"><h2 id="batch-title" data-l10n="batchImport"></h2></header>
+      <div class="preview-body">
+        <div class="actions">
+          <div class="sliding-segmented" role="group" data-label="importMode" data-switch="importMode">
+            <span class="sliding-thumb" aria-hidden="true"></span>
+            <button type="button" data-value="replace" data-l10n="replace"></button><button type="button" data-value="append" data-l10n="append"></button>
+          </div>
+          <button type="button" class="primary" data-action="import" data-l10n="chooseFiles"></button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<div class="preview-toast" id="toast" hidden>
+  <div role="status"><strong id="toast-title"></strong><p id="toast-message"></p></div>
+  <div class="actions">
+    <button type="button" id="toast-export" data-l10n="export"></button>
+    <button type="button" id="toast-dismiss" data-l10n="dismiss"></button>
+  </div>
+</div>
+<dialog class="preview-dialog" id="action-dialog" aria-labelledby="dialog-title">
+  <form method="dialog">
+    <h2 id="dialog-title"></h2><p class="preview-note" id="dialog-body"></p>
+    <label id="reference-field" hidden><span data-l10n="subclass"></span><select><option>IgG1</option><option>IgG2</option><option>IgG4</option></select></label>
+    <div class="actions"><button type="submit" data-l10n="dismiss"></button></div>
+  </form>
+</dialog>
+<script>
+const copy = {
+  en: {
+    prototype: 'MultiAb prototype', scenario: 'Scenario', project: 'Project with sequence evidence', topology: 'Text with domain-level bonds',
+    unlinked: 'Text without declared bonds', invalidScenario: 'Invalid AbML draft', viewport: 'Preview width', wide: 'Full width', narrow: 'Narrow · 390 px',
+    workspace: 'Workspace', editor: 'Editor', batch: 'Batch', lightTheme: 'Light theme', darkTheme: 'Dark theme',
+    valid: 'Valid AbML', invalid: 'Invalid AbML', tidy: 'Tidy', tidyLabel: 'Tidy domain numbers', mini: 'Mini',
+    expand: 'Expand', collapse: 'Collapse', abmlSource: 'AbML source', miniSource: 'Mini AbML',
+    sourceHint: 'Separate chains with |.', miniHint: 'Read-only view of domains, partners and domain-level bonds.',
+    invalidHint: 'Fix AbML errors to use Tidy or Mini.', copyAbml: 'Copy AbML', copyMini: 'Copy Mini', export: 'Export project SVG',
+    canvas: 'Canvas', canvasLabel: 'Example domain topology', sequences: 'Sequences', sequenceView: 'Chain sequence view', all: 'All chains', unique: 'Unique', numbering: 'Variable-domain numbering',
+    import: 'Import sequences', reference: 'Choose reference subclass', inspector: 'Inspector', summary: 'Summary', chains: 'Chains', domains: 'Domains', bonds: 'Disulfide bonds',
+    residueBond: 'Residue-level bond evidence', residueDetail: 'CH1 ↔ CL · sequence-supported cysteine positions.',
+    topologyBond: 'Domain-level bond declared', topologyDetail: 'Cysteine positions are unverified. Import sequences or choose a reference subclass for review.',
+    noBond: 'No interdomain disulfide bonds declared', noBondDetail: 'Import sequences or choose a reference subclass for review.',
+    review: 'Engineering review', reviewBody: 'The display uses sequence evidence associated with the project.', sequenceMissing: 'Import sequences to review residues and export FASTA or PDF.',
+    sequenceEvidence: 'Sequence evidence', sequenceEvidenceBody: 'CDR highlighting follows the selected numbering scheme.',
+    chain: 'Chain 1', uniqueChain: 'Unique chain 1', domainCount: '4 domains · preview excerpt', copySequence: 'Copy sequence', edit: 'Edit', amino: 'Amino acid sequence', aminoError: 'Enter amino acid letters.', cancel: 'Cancel', save: 'Save',
+    batchImport: 'Batch FASTA import', importMode: 'Import mode', replace: 'Replace', append: 'Append', chooseFiles: 'Choose FASTA files',
+    copied: 'Copied', copiedMini: 'Mini AbML copied', copiedDetail: 'Domain-level bonds {n} are preserved. Export the project SVG to retain sequences, residue positions and annotations.',
+    copyFailure: 'Clipboard unavailable', dismiss: 'Close', subclass: 'Reference subclass',
+    demoDetail: 'This prototype previews the entry point. File processing is available in the workbench.', referenceDetail: 'Choose a subclass to review the reference evidence. This example adds no bonds.',
+  },
+  zh: {
+    prototype: 'MultiAb 原型', scenario: '验收场景', project: '含序列证据的项目', topology: '声明了域级二硫键的文本',
+    unlinked: '未声明二硫键的文本', invalidScenario: '存在语法错误的草稿', viewport: '预览宽度', wide: '全宽', narrow: '窄屏 · 390 px',
+    workspace: '工作区', editor: '编辑器', batch: '批量', lightTheme: '浅色主题', darkTheme: '深色主题',
+    valid: 'AbML 有效', invalid: 'AbML 有错误', tidy: '整理', tidyLabel: '整理域编号', mini: '最简',
+    expand: '展开', collapse: '折叠', abmlSource: 'AbML 源码', miniSource: '最简 AbML',
+    sourceHint: '用 | 分隔各链。', miniHint: '只读视图，显示结构域、配对和域级二硫键。',
+    invalidHint: '修复 AbML 错误后可使用整理与最简视图。', copyAbml: '复制 AbML', copyMini: '复制最简 AbML', export: '导出项目 SVG',
+    canvas: '画布', canvasLabel: '示例结构域拓扑', sequences: '序列', sequenceView: '链序列视图', all: '全部链', unique: '去重', numbering: '可变域编号',
+    import: '导入序列', reference: '选择参考亚类', inspector: '检查器', summary: '摘要', chains: '链', domains: '结构域', bonds: '二硫键',
+    residueBond: '残基级二硫键证据', residueDetail: 'CH1 ↔ CL · Cys 位点有序列支持。',
+    topologyBond: '已声明域级二硫键', topologyDetail: 'Cys 位点尚未验证。可导入序列或选择参考亚类进行复核。',
+    noBond: '未声明域间二硫键', noBondDetail: '可导入序列或选择参考亚类进行复核。',
+    review: '工程审查', reviewBody: '序列显示使用项目中关联的序列证据。', sequenceMissing: '导入序列后可检视残基并导出 FASTA 或 PDF。',
+    sequenceEvidence: '序列证据', sequenceEvidenceBody: 'CDR 高亮跟随所选编号体系。',
+    chain: '链 1', uniqueChain: '去重链 1', domainCount: '4 个结构域 · 节选', copySequence: '复制序列', edit: '编辑', amino: '氨基酸序列', aminoError: '请输入氨基酸字母。', cancel: '取消', save: '保存',
+    batchImport: '批量导入 FASTA', importMode: '导入模式', replace: '替换', append: '追加', chooseFiles: '选择 FASTA 文件',
+    copied: '已复制', copiedMini: '已复制最简 AbML', copiedDetail: '已保留域级二硫键 {n}。导出项目 SVG 可保存序列、残基位点与注释。',
+    copyFailure: '无法访问剪贴板', dismiss: '关闭', subclass: '参考亚类',
+    demoDetail: '这里预览功能入口。文件处理可在正式工作台中使用。', referenceDetail: '选择亚类以复核参考证据。此示例中不会自动补键。',
+  },
+};
+const fixture = [
+  { id: 11, type: 'VH.a', pair: 41 }, { id: 18, type: 'CH1', pair: 42, bonded: true, note: '[NOTE:Fab junction]' },
+  { id: 21, type: 'CH2!' }, { id: 23, type: 'CH3' }, { id: 41, type: 'VL.a', pair: 11 },
+  { id: 42, type: 'CL', pair: 18, bonded: true },
+];
+const $ = id => document.getElementById(id);
+const switches = { workspace: 'editor', view: 'all', scheme: 'imgt', importMode: 'replace' };
+const state = { mini: false, tidy: false, collapsed: false, selected: 'vh', editing: null, residues: 'EVQLVESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAP', constant: 'ASTKGPSVFPLAPSSK', toast: null };
+let language = 'en';
+try { if (localStorage.getItem('multiab.prototype.purity.language') === 'zh') language = 'zh'; } catch { /* local preview */ }
+const t = key => copy[language][key];
+const scenario = () => $('scenario').value;
+const withEvidence = () => ['project', 'invalid'].includes(scenario());
+const hasBond = () => scenario() !== 'unlinked';
+
+function fixtureSource({ tidy = false, mini = false } = {}) {
+  const ids = new Map(fixture.map(({ id }, index) => [id, tidy || mini ? index + 1 : id]));
+  const domains = fixture.map(({ id, type, pair, bonded, note }) =>
+    `${type}(${ids.get(id)}${pair ? `:${ids.get(pair)}` : ''})${bonded && hasBond() ? '{1}' : ''}${!mini && withEvidence() ? note ?? '' : ''}`);
+  return `${domains.slice(0, 4).join('-')}|\n${domains.slice(4).join('-')}${scenario() === 'invalid' && !mini ? '-BROKEN' : ''}`;
+}
+let draft = fixtureSource();
+
+function render() {
+  document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-l10n]').forEach(element => { element.textContent = t(element.dataset.l10n); });
+  document.querySelectorAll('[data-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.label)));
+  document.querySelectorAll('[data-switch]').forEach(group => {
+    [...group.querySelectorAll('button')].forEach((button, index) => {
+      const pressed = switches[group.dataset.switch] === button.dataset.value;
+      button.setAttribute('aria-pressed', pressed);
+      if (pressed) group.style.setProperty('--active-index', index);
+    });
+  });
+  $('frame').dataset.size = $('viewport').value;
+  $('theme').textContent = t(document.body.dataset.theme === 'dark' ? 'lightTheme' : 'darkTheme');
+  $('language').textContent = language === 'en' ? '中文' : 'English';
+  $('editor').hidden = switches.workspace !== 'editor';
+  $('batch').hidden = switches.workspace !== 'batch';
+  const invalid = scenario() === 'invalid';
+  $('source-status').dataset.invalid = invalid;
+  $('source-status').textContent = t(invalid ? 'invalid' : 'valid');
+  $('mini').setAttribute('aria-pressed', state.mini);
+  $('mini').disabled = invalid;
+  $('tidy').disabled = invalid || state.mini || draft !== fixtureSource({ tidy: state.tidy });
+  $('collapse').disabled = invalid;
+  $('collapse').textContent = t(state.collapsed ? 'expand' : 'collapse');
+  $('collapse').setAttribute('aria-expanded', !state.collapsed);
+  $('source-controls').hidden = state.collapsed;
+  $('source').readOnly = state.mini;
+  $('source').value = state.mini ? fixtureSource({ mini: true }) : draft;
+  $('source').setAttribute('aria-label', t(state.mini ? 'miniSource' : 'abmlSource'));
+  $('source').setAttribute('aria-invalid', invalid);
+  $('source-hint').textContent = t(invalid ? 'invalidHint' : state.mini ? 'miniHint' : 'sourceHint');
+  $('copy-abml').textContent = t(state.mini ? 'copyMini' : 'copyAbml');
+  $('copy-abml').disabled = invalid;
+  $('bond').style.display = hasBond() ? '' : 'none';
+  $('bond-count').textContent = hasBond() ? '1' : '0';
+  $('bond-title').textContent = t(withEvidence() ? 'residueBond' : hasBond() ? 'topologyBond' : 'noBond');
+  $('bond-detail').textContent = t(withEvidence() ? 'residueDetail' : hasBond() ? 'topologyDetail' : 'noBondDetail');
+  $('bond-actions').hidden = withEvidence();
+  $('sequence-warning').hidden = withEvidence();
+  $('chain').hidden = !withEvidence();
+  $('review').hidden = !withEvidence();
+  document.querySelectorAll('[data-action="fasta"], [data-action="pdf"]').forEach(button => { button.disabled = invalid || !withEvidence(); });
+  const unique = switches.view === 'unique';
+  $('chain-title').textContent = t(unique ? 'uniqueChain' : 'chain');
+  $('chain-stats').textContent = t('domainCount');
+  $('copy-sequence').hidden = !unique;
+  $('edit-domain').disabled = invalid;
+  $('edit-ch1').disabled = invalid;
+  $('select-domain').setAttribute('aria-pressed', state.selected === 'vh');
+  $('select-ch1').setAttribute('aria-pressed', state.selected === 'ch1');
+  $('domain-row').dataset.selected = state.selected === 'vh';
+  $('select-ch1').closest('.cs-domain').dataset.selected = state.selected === 'ch1';
+  const imgt = switches.scheme === 'imgt';
+  const start = imgt ? 26 : 30;
+  const mark = document.createElement('span');
+  mark.className = 'cs-residue';
+  mark.dataset.region = 'CDR1';
+  mark.textContent = state.residues.slice(start, start + 6);
+  $('residues').replaceChildren(state.residues.slice(0, start), mark, state.residues.slice(start + 6));
+  $('positions').textContent = imgt ? 'IMGT · 27–38' : 'Kabat · 31–35';
+  $('select-ch1').closest('.cs-domain').querySelector('code').textContent = state.constant;
+  $('toast').hidden = !state.toast;
+  if (state.toast) {
+    $('toast-title').textContent = t(state.toast.title);
+    $('toast-message').textContent = state.toast.detail ? t('copiedDetail') : '';
+    $('toast-message').hidden = !state.toast.detail;
+    $('toast-export').hidden = !state.toast.detail;
+  }
+}
+
+function setEdit(domain) {
+  state.editing = domain;
+  $('inline-edit').hidden = !domain;
+  $('edit-domain').setAttribute('aria-expanded', domain === 'vh');
+  $('edit-ch1').setAttribute('aria-expanded', domain === 'ch1');
+  if (!domain) return;
+  state.selected = domain;
+  const row = domain === 'vh' ? $('domain-row') : $('select-ch1').closest('.cs-domain');
+  row.append($('inline-edit'));
+  $('residue-input').value = domain === 'vh' ? state.residues : state.constant;
+  $('residue-input').setCustomValidity('');
+  $('residue-input').focus();
+}
+
+function openAction(action) {
+  $('dialog-title').textContent = ['fasta', 'pdf'].includes(action) ? action.toUpperCase() : t(action);
+  $('dialog-body').textContent = t(action === 'reference' ? 'referenceDetail' : 'demoDetail');
+  $('reference-field').hidden = action !== 'reference';
+  $('action-dialog').showModal();
+}
+
+async function copyText(value, isMini = false) {
+  try {
+    await navigator.clipboard.writeText(value);
+    state.toast = { title: isMini ? 'copiedMini' : 'copied', detail: isMini && withEvidence() };
+  } catch {
+    state.toast = { title: 'copyFailure' };
+  }
+  render();
+}
+
+document.querySelectorAll('[data-switch] button').forEach(button => {
+  button.onclick = () => { switches[button.closest('[data-switch]').dataset.switch] = button.dataset.value; render(); };
+});
+document.querySelectorAll('[data-action]').forEach(button => { button.onclick = () => openAction(button.dataset.action); });
+$('scenario').onchange = () => {
+  Object.assign(state, { mini: false, tidy: false, collapsed: false, toast: null });
+  draft = fixtureSource();
+  setEdit(null);
+  render();
+};
+$('viewport').onchange = render;
+$('theme').onclick = () => {
+  document.body.dataset.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+  render();
+};
+$('language').onclick = () => {
+  language = language === 'en' ? 'zh' : 'en';
+  try { localStorage.setItem('multiab.prototype.purity.language', language); } catch { /* local preview */ }
+  render();
+};
+$('source').oninput = event => {
+  draft = event.target.value;
+  $('tidy').disabled = scenario() === 'invalid' || draft !== fixtureSource({ tidy: state.tidy });
+};
+$('tidy').onclick = () => { state.tidy = true; draft = fixtureSource({ tidy: state.tidy }); render(); };
+$('mini').onclick = () => { state.mini = !state.mini; state.collapsed = false; render(); };
+$('collapse').onclick = () => { state.collapsed = !state.collapsed; render(); };
+$('copy-abml').onclick = () => copyText($('source').value, state.mini);
+$('copy-sequence').onclick = () => copyText(state.residues + state.constant);
+$('export').onclick = $('toast-export').onclick = () => openAction('export');
+$('toast-dismiss').onclick = () => { state.toast = null; render(); };
+$('sequences').onclick = () => {
+  const drawer = $('sequence-drawer');
+  drawer.hidden = !drawer.hidden;
+  $('sequences').setAttribute('aria-expanded', !drawer.hidden);
+};
+$('select-domain').onclick = () => { state.selected = 'vh'; render(); };
+$('select-ch1').onclick = () => { state.selected = 'ch1'; render(); };
+$('edit-domain').onclick = () => { setEdit('vh'); render(); };
+$('edit-ch1').onclick = () => { setEdit('ch1'); render(); };
+$('cancel-edit').onclick = () => {
+  const button = state.editing === 'vh' ? 'edit-domain' : 'edit-ch1';
+  setEdit(null);
+  $(button).focus();
+};
+$('residue-input').oninput = event => event.target.setCustomValidity('');
+$('inline-edit').onsubmit = event => {
+  event.preventDefault();
+  const field = $('residue-input');
+  const value = field.value.trim().toUpperCase();
+  if (!/^[A-Z]+$/.test(value)) {
+    field.setCustomValidity(t('aminoError'));
+    field.reportValidity();
+    return;
+  }
+  const variable = state.editing === 'vh';
+  if (variable) state.residues = value;
+  else state.constant = value;
+  setEdit(null);
+  render();
+  $(variable ? 'edit-domain' : 'edit-ch1').focus();
+};
+render();
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { setDomainMetadata } from './project-domain-metadata.js';
 import { adjustAbmlLength, newAbmlComment, setAbmlPair } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
@@ -6,10 +7,10 @@ import type { StructureAnnotations } from './crossmab.js';
 import { boundResidueDisulfides } from './residue-disulfide-evidence.js';
 import { normalizeAseq } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
-import { aminoAcid, markPrefix, readMark, role, roles, suppliedIndex } from './fr-edit-evidence.js';
+import { aminoAcid, readMark, role, roles, suppliedIndex } from './fr-edit-evidence.js';
 import type { FrMark, Role } from './fr-edit-evidence.js';
 import type { MutationCategory } from './mutation-categories.js';
-import { getDomainLightType, hasMetadata, lightTypeKey, setDomainLightType } from './sequence-metadata.js';
+import { getDomainLightType, setDomainLightType } from './sequence-metadata.js';
 import type { HumanLightType } from './sequence-references.js';
 import { canonicalFrameworkAccession, FRAMEWORK_REFERENCES, LEGACY_LAMBDA_FRAMEWORK } from './sequence-references.js';
 import type { SequenceReference } from './sequence-references.js';
@@ -61,12 +62,8 @@ export function fvUnitUnavailableReason({ chains }: FvStructure, domainId?: numb
 
 const category = 'fr' satisfies MutationCategory;
 
-function setMark(domain: AbmlDomain, old: FrMark | undefined, edit?: Omit<FrMark, 'raw'>): AbmlDomain {
-  const commentGroups = old ? domain.commentGroups.map(group => group.filter(note => note.key !== 'NOTE' || note.value.trim() !== old.raw))
-    .filter(group => group.length) : [...domain.commentGroups];
-  if (edit) commentGroups.push([newAbmlComment('NOTE',
-    `${markPrefix}v1:${domain.type}:${edit.mode}:${edit.from}:${Number(edit.annotation)}:${Number(edit.bond)}:${edit.index + 1}:${edit.signature}`)]);
-  return { ...domain, commentGroups };
+function setMark(domain: AbmlDomain, edit?: FrMark): AbmlDomain {
+  return setDomainMetadata(domain, { frEdit: edit });
 }
 
 export function lambdaFrameworkFor(domain: AbmlDomain): SequenceReference {
@@ -86,7 +83,7 @@ function frameworkFor(domain: AbmlDomain): SequenceReference | undefined {
   if (domain.type === 'VH') return FRAMEWORK_REFERENCES.VH;
   if (domain.type !== 'VL') return undefined;
   const light = getDomainLightType(domain);
-  return light === 'lambda' ? lambdaFrameworkFor(domain) : light ? FRAMEWORK_REFERENCES[light] : !hasMetadata(domain, lightTypeKey) ? FRAMEWORK_REFERENCES.kappa : undefined;
+  return light === 'lambda' ? lambdaFrameworkFor(domain) : light ? FRAMEWORK_REFERENCES[light] : domain.metadata?.lightType === undefined ? FRAMEWORK_REFERENCES.kappa : undefined;
 }
 
 function frameworkIndex(reference: SequenceReference, kind: Role): number {
@@ -115,7 +112,7 @@ export function changeFrLightType(domain: AbmlDomain, light: HumanLightType | nu
   checkMark(mark, previous.sequence, 'VL', previous);
   const index = frameworkIndex(next, 'VL');
   const resized = adjustAbmlLength(updated, previous.sequence.length, next.sequence.length);
-  return setMark(resized, mark, { ...mark, index, from: next.sequence[index]!, signature: next.accession });
+  return setMark(resized, { ...mark, index, from: next.sequence[index]!, signature: next.accession });
 }
 
 function substitution(sequence: string, index: number, residue: string): string {
@@ -318,7 +315,7 @@ export function applyFrPreset(molecule: AbmlMolecule, annotations: StructureAnno
       const annotation = mark?.annotation ?? !hasAbmlPreset(domain, preset);
       const newSequence = framework || sequence[index] === 'C' ? undefined : substitution(sequence, index, 'C');
       const base = annotation ? setAbmlPreset(domain, preset, true) : domain;
-      edits.set(address.id, { domain: setMark(base, mark, { mode: framework ? 'ref' : 'aseq',
+      edits.set(address.id, { domain: setMark(base, { mode: framework ? 'ref' : 'aseq',
         from: mark?.from ?? sequence[index]!, annotation, bond: addsBond, index,
         signature: framework?.accession ?? newSequence ?? sequence }),
         ...(newSequence ? { oldSequence: sequence, newSequence } : {}) });
@@ -349,7 +346,7 @@ export function removeFrPreset(molecule: AbmlMolecule, annotations: StructureAnn
       const base = mark?.annotation || status === 'imported' ? setAbmlPreset(domain, preset, false) : domain;
       const newSequence = framework || sequence[index] === from ? undefined : substitution(sequence, index, from);
       if (from !== 'C') reverted.set(address.id, endpoint);
-      const cleared = setMark(base, mark);
+      const cleared = setMark(base);
       const preserveLegacy = framework === LEGACY_LAMBDA_FRAMEWORK && getDomainLightType(cleared) === 'lambda' && lambdaFrameworkFor(cleared) !== framework;
       const restored = preserveLegacy ? { ...cleared, commentGroups: [...cleared.commentGroups, [newAbmlComment('LENGTH', String(sequence.length))]] } : cleared;
       edits.set(address.id, { domain: restored, ...(newSequence ? { oldSequence: sequence, newSequence } : {}) });
@@ -373,7 +370,7 @@ export function removeFrPreset(molecule: AbmlMolecule, annotations: StructureAnn
       : imported && pairRecords.every(matchesReverted));
     if (removesBond) endpoints.forEach(({ address, domain }, index) => {
       const mark = marks[index];
-      if (mark?.bond && !edits.has(address.id)) edits.set(address.id, { domain: setMark(domain, mark, { ...mark, bond: false }) });
+      if (mark?.bond && !edits.has(address.id)) edits.set(address.id, { domain: setMark(domain, { ...mark, bond: false }) });
     });
     const staged = stageEdits(molecule, annotations, edits);
     return { ok: true, ...(removesBond ? clearBond(staged.molecule, staged.annotations, unit, ({ left, right }) => samePair(left.domainId, right.domainId, unit)) : staged) };

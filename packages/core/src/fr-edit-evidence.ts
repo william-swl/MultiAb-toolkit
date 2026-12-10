@@ -1,35 +1,17 @@
+import type { FrEditMetadata } from './project-domain-metadata.js';
 import type { AbmlDomain } from './abml-model.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 
 export const roles = { VH: { presetId: 'DSFV-H44C', position: 44 }, VL: { presetId: 'DSFV-L100C', position: 100 } } as const;
 export type Role = keyof typeof roles;
 export const role = (domain: AbmlDomain): Role | undefined => domain.type === 'VH' || domain.type === 'VL' ? domain.type : undefined;
-export const markPrefix = '@MultiAb:frEdit:';
 export const aminoAcid = /^[ACDEFGHIKLMNPQRSTVWY]$/;
-
-export interface FrMark {
-  readonly mode: 'ref' | 'aseq';
-  readonly from: string;
-  readonly annotation: boolean;
-  readonly bond: boolean;
-  readonly index: number;
-  /** Reference accession or exact post-edit ASEQ, not an inferred mapping. */
-  readonly signature: string;
-  readonly raw: string;
-}
+export type FrMark = FrEditMetadata;
 
 export function readMark(domain: AbmlDomain): FrMark | undefined {
-  const notes = domain.commentGroups.flat().filter(c => c.key === 'NOTE' && c.value.trim().startsWith(markPrefix));
-  if (!notes.length) return undefined;
-  const raw = notes[0]!.value.trim();
-  const [version, kind, mode, from, ann, bond, position, signature, ...extra] = raw.slice(markPrefix.length).split(':');
-  if (notes.length !== 1 || version !== 'v1' || kind !== role(domain) || !kind || domain.split !== undefined || extra.length
-    || (mode !== 'ref' && mode !== 'aseq') || !from || !aminoAcid.test(from) || (ann !== '0' && ann !== '1')
-    || (bond !== '0' && bond !== '1') || !position || !/^[1-9]\d*$/.test(position) || !Number.isSafeInteger(Number(position))
-    || !signature || (mode === 'aseq' ? !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/.test(signature) : !/^[A-Z0-9]+_\d+$/.test(signature))) {
-    throw Error('Unrecognized, conflicting or duplicate FR edit metadata.');
-  }
-  return { mode, from, annotation: ann === '1', bond: bond === '1', index: Number(position) - 1, signature, raw };
+  const mark = domain.metadata?.frEdit;
+  if (mark && (!role(domain) || domain.split !== undefined)) throw Error('FR edit metadata is incompatible with this domain.');
+  return mark;
 }
 
 export function suppliedIndex(domain: AbmlDomain, kind: Role, sequence: string, binding?: DomainAnnotationBinding): number | undefined {
@@ -51,7 +33,7 @@ export function suppliedIndex(domain: AbmlDomain, kind: Role, sequence: string, 
 }
 
 export function retainedFrSequenceEdit(domain: AbmlDomain, before: string, after: string,
-  binding?: DomainAnnotationBinding): { readonly note?: string } | undefined {
+  binding?: DomainAnnotationBinding): { readonly mark?: FrMark } | undefined {
   const kind = role(domain);
   if (!kind || before.length !== after.length) return undefined;
   let mark: FrMark | undefined;
@@ -61,7 +43,7 @@ export function retainedFrSequenceEdit(domain: AbmlDomain, before: string, after
     mark = undefined;
   }
   if (mark?.mode === 'aseq' && mark.signature === before && before[mark.index] === 'C' && after[mark.index] === 'C') {
-    return { note: `${mark.raw.slice(0, -mark.signature.length)}${after}` };
+    return { mark: { ...mark, signature: after } };
   }
   try {
     const index = suppliedIndex(domain, kind, before, binding);

@@ -103,13 +103,8 @@ function dimensions(domain: DiagramNode['domain']): readonly [number, number] {
 }
 
 export function diagramComments(domain: AbmlDomain): AbmlComment[] {
-  return visibleAbmlComments(domain, { hideManagedPresets: true }).flatMap(({ key, value: text, span }) => {
-    const comment = { key, value: text, span };
-    if (comment.key === 'LENGTH') return [];
-    if (comment.key !== 'NOTE') return [comment];
-    const value = comment.value.split(';').filter(part => !/^\s*@MultiAb:/i.test(part)).join(';').trim();
-    return value ? [{ ...comment, value }] : [];
-  });
+  return visibleAbmlComments(domain, { hideManagedPresets: true }).flatMap(({ key, value, span }) =>
+    key === 'LENGTH' ? [] : [{ key, value, span }]);
 }
 
 function wrap(value: string): string[] {

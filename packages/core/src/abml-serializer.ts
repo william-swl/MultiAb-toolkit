@@ -1,43 +1,49 @@
 import { ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { validateAbml, validateAbmlSyntax } from './abml-validation.js';
-import { remapBondNote } from './sequence-metadata.js';
+import { remapDomainMetadata } from './project-domain-metadata.js';
 
-export function serializeAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential'; includeSequences?: boolean } = {}): string {
-  const sequential = options.numbering === 'sequential';
-  const includeSequences = options.includeSequences ?? true;
-  const ids = new Map<number, number>();
-  const domainIds = new Map<AbmlDomain, number>();
-  const error = (sequential ? validateAbml(molecule) : validateAbmlSyntax(molecule)).find(({ severity }) => severity === 'error');
-  if (error) throw new Error(`Cannot ${sequential ? 'renumber' : 'serialize'} invalid AbML: ${error.message}`);
-  if (sequential) {
-    let next = 1;
-    for (const { domains } of molecule.chains) {
-      for (const domain of domains) {
-        const id = domain.id === undefined ? next++ : (ids.get(domain.id) ?? next++);
-        if (domain.id !== undefined) ids.set(domain.id, id);
-        domainIds.set(domain, id);
-      }
-    }
+export function renumberAbml(molecule: AbmlMolecule) {
+  const error = validateAbml(molecule).find(({ severity }) => severity === 'error');
+  if (error) throw new Error(`Cannot renumber invalid AbML: ${error.message}`);
+  const idMap = new Map<number, number>();
+  let next = 1;
+  for (const { domains } of molecule.chains) for (const { id } of domains) {
+    if (id === undefined) next++;
+    else if (!idMap.has(id)) idMap.set(id, next++);
   }
+  const remap = (id: number) => idMap.get(id) ?? id;
+  let last = 0;
+  const chains = molecule.chains.map(chain => ({ ...chain, domains: chain.domains.map(domain => {
+    const id = domain.id === undefined ? last + 1 : remap(domain.id);
+    last = Math.max(last, id);
+    return { ...remapDomainMetadata(domain, remap), id, partners: domain.partners.map(remap) };
+  }) }));
+  return { molecule: { chains, sequences: molecule.sequences.map(record => ({ ...record, id: remap(record.id) })) }, idMap };
+}
 
-  const remap = (id: number) => ids.get(id) ?? id;
+export function serializeAbml(molecule: AbmlMolecule, options: {
+  numbering?: 'preserve' | 'sequential'; includeSequences?: boolean; includeComments?: boolean;
+} = {}): string {
+  if (options.numbering === 'sequential') molecule = renumberAbml(molecule).molecule;
+  const error = validateAbmlSyntax(molecule).find(({ severity }) => severity === 'error');
+  if (error) throw new Error(`Cannot serialize invalid AbML: ${error.message}`);
   const chains = molecule.chains.map(({ domains }) => domains.map((domain) => {
-    const id = domainIds.get(domain) ?? domain.id;
+    const id = domain.id;
     const modifiers = ABML_MODIFIERS.filter((modifier) => domain.modifiers.includes(modifier)).join('');
     const split = domain.split === undefined ? '' : `'${domain.split}`;
     const specificity = domain.specificity === undefined ? '' : `.${domain.specificity}`;
-    const partners = domain.partners.length === 0 ? '' : `:${domain.partners.map(remap).join(',')}`;
+    const partners = domain.partners.length === 0 ? '' : `:${domain.partners.join(',')}`;
     const reference = id === undefined ? '' : `(${id}${partners})`;
     const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
     // NOTE consumes everything up to ], so it must be the last entry of its group.
-    const comments = domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => {
-      return `${key}:${sequential && key === 'NOTE' ? remapBondNote(value, remap) : value}`;
+    const comments = options.includeComments === false ? '' : domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => {
+      return `${key}:${value}`;
     }).join(',')}]`).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
-  if (!includeSequences) return chains.join('|');
-  const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${remap(id)})=${value};`);
+  if (options.includeSequences === false) return chains.join('|');
+  const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${id})=${value};`);
   return [chains.join('|'), ...sequences].join('\n');
 }
 
@@ -45,11 +51,16 @@ export function serializeStructureAbml(molecule: AbmlMolecule, options: { number
   return serializeAbml(molecule, { ...options, includeSequences: false });
 }
 
-/** Interchange copy, without private project notes or inline domain sequences. */
+/** Compact topology with sequential IDs, without comments or sequence records. */
+export function serializeMinimalAbml(molecule: AbmlMolecule): string {
+  return serializeAbml(molecule, { numbering: 'sequential', includeSequences: false, includeComments: false });
+}
+
+/** Interchange copy, without inline domain sequences. */
 export function serializePortableAbml(molecule: AbmlMolecule): string {
   return serializeStructureAbml({ ...molecule, chains: molecule.chains.map(chain => ({ ...chain, domains: chain.domains.map(domain => ({
     ...domain, commentGroups: domain.commentGroups.map(group => group.flatMap(comment => {
-      if (comment.key !== 'NOTE') return [comment];
+      if (comment.key !== 'NOTE' || !/(^|;)\s*@MultiAb:/i.test(comment.value)) return [comment];
       const value = comment.value.split(';').filter(part => !/^\s*@MultiAb:/i.test(part)).join(';').trim();
       return value ? [{ ...comment, value }] : [];
     })).filter(group => group.length),

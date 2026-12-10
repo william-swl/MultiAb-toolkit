@@ -1405,8 +1405,15 @@ def _recognized_light_type(hit: Hit | ReferenceSplitPart, raw_hits: list[Hit]) -
     return light_type
 
 
-def _reference_metadata(molecule: dict, light_types: dict[int, str]) -> dict[int, str]:
-    notes = {domain_id: f'[NOTE:@MultiAb:lightType={value}]' for domain_id, value in light_types.items()}
+def _reference_metadata(molecule: dict, light_types: dict[int, str], observations: dict[int, dict]) -> dict[int, dict]:
+    metadata: dict[int, dict] = {domain_id: {'lightType': value} for domain_id, value in light_types.items()}
+    for domain_id, observation in observations.items():
+        metadata.setdefault(domain_id, {})['observedJunction'] = observation
+    for chain in molecule['chains']:
+        for domain in chain['domains']:
+            presets = (domain.get('eu') or {}).pop('_preset_ownership', None)
+            if presets:
+                metadata.setdefault(domain['id'], {})['presets'] = presets
     for record in molecule['domain_annotations']:
         eu = record.get('eu')
         if not eu or eu.get('alternate_reference'):
@@ -1415,12 +1422,12 @@ def _reference_metadata(molecule: dict, light_types: dict[int, str]) -> dict[int
         if record['domain_type'] == 'CL':
             light_type = LIGHT_PROFILES.get(eu['profile'])
             if light_type:
-                notes[domain_id] = f'[NOTE:@MultiAb:lightType={light_type}]'
+                metadata.setdefault(domain_id, {})['lightType'] = light_type
         else:
             subclass = HEAVY_SUBCLASSES.get(eu['reference'])
             if subclass:
-                notes[domain_id] = f'[NOTE:@MultiAb:subclass={subclass}]'
-    return notes
+                metadata.setdefault(domain_id, {})['subclass'] = subclass
+    return metadata
 
 
 def _usable_hinge_reference(accession: str, left: Hit | ReferenceSplitPart | None,
@@ -1550,6 +1557,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         next_id = 1
         variable_sequences = {}
         light_types: dict[int, str] = {}
+        junction_metadata: dict[int, dict] = {}
         constructs, annotated = [], []
         records: dict[int, str] = {}
         eu_evidence = EuProvenance()
@@ -1765,9 +1773,12 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                     if index in fab_junctions:
                         note = fab_junctions[index]
                         domain['junction_observation'] = note
-                        ref = note['reference_residue'] or '-'
-                        version = 2 if index == crossed_seam else 1
-                        comments += f"[NOTE:@MultiAb:junction=observed:v{version}:{note['operation']}:{ref}:{note['observed_residue']}]"
+                        junction_metadata[domain_id] = {
+                            'placement': 'linker' if index == crossed_seam else 'constant',
+                            'operation': note['operation'],
+                            'reference': note['reference_residue'] or '',
+                            'observed': note['observed_residue'],
+                        }
                     split_suffix = ''
                     if split_index:
                         domain['split'] = split_index
@@ -1845,24 +1856,24 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             if disulfides:
                 annotated_molecule['structure_annotations']['disulfides'] = disulfides
         _publish_domain_annotations(annotated_molecule, sequences, records, eu_evidence, eu_references, trace)
-        notes = _reference_metadata(annotated_molecule, light_types)
-        annotated_molecule['abml'] = _serialize_recognition(constructs, labels, notes, references)
+        annotated_molecule['domain_metadata'] = _reference_metadata(annotated_molecule, light_types, junction_metadata)
+        annotated_molecule['abml'] = _serialize_recognition(constructs, labels, references)
         annotated_molecule['domain_sequences'] = {str(domain_id): sequence for domain_id, sequence in records.items()}
         if trace is not None:
-            trace[molecule]['structure_input'] = (constructs, labels, notes, records, sequences)
+            trace[molecule]['structure_input'] = (constructs, labels, records, sequences)
         response.append(annotated_molecule)
     return response
 
 
-def _serialize_recognition(constructs: list[list[tuple[str, int, str]]], labels: dict[int, str], notes: dict[int, str],
+def _serialize_recognition(constructs: list[list[tuple[str, int, str]]], labels: dict[int, str],
                            references: dict[int, str]) -> str:
     return '|'.join('-'.join(f'{prefix}{labels.get(domain_id, "")}{references.get(domain_id, f"({domain_id})")}'
-                             f'{comments}{notes.get(domain_id, "")}'
+                             f'{comments}'
                              for prefix, domain_id, comments in tokens) for tokens in constructs)
 
 
 def _add_numbered_fv_bonds(molecule: dict, trace: dict) -> None:
-    constructs, labels, notes, final, sequences = trace['structure_input']
+    constructs, labels, final, sequences = trace['structure_input']
     partners = trace['partners']
     structure = molecule.get('structure_annotations', {'version': 1, 'arms': []})
     existing = structure.get('disulfides', [])
@@ -1870,7 +1881,7 @@ def _add_numbered_fv_bonds(molecule: dict, trace: dict) -> None:
     if added:
         bonds = existing + added
         molecule['structure_annotations'] = {**structure, 'disulfides': bonds}
-        molecule['abml'] = _serialize_recognition(constructs, labels, notes, _bond_references(partners, bonds))
+        molecule['abml'] = _serialize_recognition(constructs, labels, _bond_references(partners, bonds))
 
 
 def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:

@@ -1,3 +1,4 @@
+import type { DomainMetadataMap } from '@multiab/core';
 import type { SequenceChain } from './sequence-request';
 import { FARICIMAB } from './gallery-faricimab';
 import { GLOFITAMAB, IVONESCIMAB } from './gallery-glofitamab-ivonescimab';
@@ -13,8 +14,8 @@ interface GalleryMetadata {
 }
 
 export type GalleryEntry = GalleryMetadata & (
-  { readonly chains: readonly SequenceChain[]; readonly topology?: never }
-  | { readonly topology: string; readonly chains?: never }
+  { readonly chains: readonly SequenceChain[]; readonly topology?: never; readonly domainMetadata?: never }
+  | { readonly topology: string; readonly domainMetadata?: DomainMetadataMap; readonly chains?: never }
 );
 
 function iggChains(heavy: string, light: string): SequenceChain[] {

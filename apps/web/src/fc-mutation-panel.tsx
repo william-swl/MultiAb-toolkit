@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { FC_MUTATION_GROUPS, FR_PRESET_NAME, HUMAN_SUBCLASSES, MUTATION_CATEGORIES, applyFrPreset, describeDomainMutations,
   describeFcMutationEntry, describePreset, findFvUnits, frPresetStatus, fvUnitUnavailableReason, importedFrRestoreOptions, removeFrPreset,
-  fcPresetCategory, fcReferenceSubclass, findFcUnits, listDomainFcMutations, planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation } from '@multiab/core';
+  fcPresetCategory, fcReferenceSubclass, referenceSubclassChains, findFcUnits, listDomainFcMutations, planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation } from '@multiab/core';
 import type { AbmlMolecule, AppliedDomainMutation, BackendEuNumbering, DomainAddress, DomainAnnotationBinding,
   FvUnit, HumanSubclass, MutationCategory, StructureAnnotations } from '@multiab/core';
 import { HintButton, Panel } from './ui';
@@ -214,8 +214,11 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const scope = selectedChain === undefined ? t('allFcLower') : t('selectedFcUnit');
   const selectedUnits = units.filter(unit => unit.chains.includes(selectedChain));
   const otherChain = selectedUnits.length === 1 ? selectedUnits[0]?.chains.find(chain => chain !== selectedChain) : undefined;
-  const referenceChains = selectedChain === undefined ? chains : otherChain === undefined ? [selectedChain]
-    : [Math.min(selectedChain, otherChain), Math.max(selectedChain, otherChain)];
+  const eligibleReferenceChains = referenceSubclassChains(molecule);
+  const individuallySelected = selection && eligibleReferenceChains.includes(selection.chain) ? selection.chain : undefined;
+  const referenceChains = selectedChain === undefined
+    ? individuallySelected !== undefined ? [individuallySelected] : chains.length ? chains : eligibleReferenceChains
+    : otherChain === undefined ? [selectedChain] : [Math.min(selectedChain, otherChain), Math.max(selectedChain, otherChain)];
   const subclass = fcReferenceSubclass(molecule, referenceChains, euByDomain);
   const selectedDomain = selection && molecule.chains[selection.chain]?.domains[selection.index];
   const selectedVariable = selectedDomain?.type === 'VH' || selectedDomain?.type === 'VL';
@@ -254,9 +257,10 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   }
 
   return <>
-    <Panel title={selectedChain === undefined ? t('allFc') : otherChain === undefined ? t('chainNumber', { number: selectedChain + 1 })
+    <Panel title={selectedChain === undefined ? individuallySelected !== undefined ? t('chainNumber', { number: individuallySelected + 1 })
+      : t(chains.length ? 'allFc' : 'referenceSettings') : otherChain === undefined ? t('chainNumber', { number: selectedChain + 1 })
       : t('fcPair', { a: Math.min(selectedChain, otherChain) + 1, b: Math.max(selectedChain, otherChain) + 1 })}>
-      <label className="field">{t('referenceSubclass')}<select aria-label={t('fcPresetSubclass')} value={subclass ?? ''}
+      <label className="field">{t('referenceSubclass')}<select data-reference-subclass aria-label={t('fcPresetSubclass')} value={subclass ?? ''}
         disabled={!canEdit || !canEditSubclass || !referenceChains.length}
         aria-describedby={!canEditSubclass ? subclassHint : undefined}
         onChange={event => onSubclass(referenceChains, HUMAN_SUBCLASSES.find(value => value === event.target.value) ?? null)}>

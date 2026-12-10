@@ -1,5 +1,5 @@
-import { declaredDisulfidesForDomain, insertAbmlDomains } from './abml-edit.js';
-import type { DomainAddress, DomainInsertionResult } from './abml-edit.js';
+import { declaredDisulfidesForDomain } from './abml-edit.js';
+import type { DomainAddress } from './abml-edit.js';
 import type { ResidueDisulfide } from './crossmab.js';
 import { observedLinkerChange, projectJunction } from './junction-annotations.js';
 import { fcPresetCategory, inspectFcSequence, inspectSuppliedFcOwnership, type FcResidueChange } from './fc-sequence.js';
@@ -7,7 +7,7 @@ import { constantImgtPosition, constantReferenceCoordinateSystem, referenceConst
 import { lambdaFrameworkFor, projectFrSequence } from './fr-sequence.js';
 import { numberableDomain } from './domain-annotations.js';
 import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
-import { getDomainLightType, getDomainSubclass, hasMetadata, lightTypeKey, subclassKey } from './sequence-metadata.js';
+import { getDomainLightType, getDomainSubclass } from './sequence-metadata.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { FRAMEWORK_REFERENCES, HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
 import type { SequenceReference, SequenceRegion } from './sequence-references.js';
@@ -71,12 +71,12 @@ function reference(d: AbmlDomain, allowExample = false): SequenceReference | und
   switch (d.type) {
     case 'VH': case 'VHH': return FRAMEWORK_REFERENCES[d.type];
     case 'VL': case 'CL': {
-      const type = getDomainLightType(d) ?? (allowExample && !hasMetadata(d, lightTypeKey) ? 'kappa' : null);
+      const type = getDomainLightType(d) ?? (allowExample && d.metadata?.lightType === undefined ? 'kappa' : null);
       if (d.type === 'VL' && type === 'lambda') return lambdaFrameworkFor(d);
       return type ? (d.type === 'VL' ? FRAMEWORK_REFERENCES : LIGHT_REFERENCES)[type] : undefined;
     }
     case 'CH1': case 'H': case 'CH2': case 'CH3': {
-      const subclass = getDomainSubclass(d) ?? (allowExample && !hasMetadata(d, subclassKey) ? 'IgG1' : null);
+      const subclass = getDomainSubclass(d) ?? (allowExample && d.metadata?.subclass === undefined ? 'IgG1' : null);
       return subclass ? HEAVY_REFERENCES[subclass][d.type] : undefined;
     }
     default: return undefined;
@@ -163,9 +163,6 @@ function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotati
   precedingLength: number | null, partStart: number, terminal: boolean): ChainSequenceSegment {
   if (!numberableDomain(segment.domain.type)) return segment;
   const warnings = binding ? [...binding.stale.map(scheme => `${scheme} numbering is stale.`), ...binding.unavailable] : [];
-  if (segment.domain.commentGroups.flat().some(note => note.key === 'NOTE' && note.value.trim().startsWith('@MultiAb:variableNumbering='))) {
-    warnings.push('This domain contains a legacy manual numbering note. It is not active backend evidence.');
-  }
   const displayable = segment.origin === 'aseq' && segment.sequence !== null;
   const withEu = displayable && binding?.eu && segment.domain.split === undefined ? displayEu(segment, binding.eu, precedingLength, terminal) : segment;
   const maps: VariableNumbering[] = displayable ? (binding?.variable_numbering ?? []).map(map => ({
@@ -176,11 +173,6 @@ function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotati
   })) : [];
   return { ...withEu, numbering: { status: binding?.status ?? 'not-annotated', warnings },
     ...(maps.length ? { variableNumbering: { maps, warnings: [] } } : {}) };
-}
-
-function splitVhhTemplate(domain: AbmlDomain): boolean {
-  return domain.type === 'VHH' && domain.split === 1 && domain.commentGroups.flat().some(c =>
-    c.key === 'NOTE' && c.value === '@MultiAb:splitVhhTemplate');
 }
 
 interface Site { chain: number; index: number; domain: AbmlDomain }
@@ -198,10 +190,8 @@ function suppliedSequences(m: AbmlMolecule) {
     records.set(r.id, records.has(r.id) || !/^[A-Z]+$/i.test(r.value) ? null : r.value.toUpperCase());
   }
   const assigned = new Map<string, string | null>();
-  const templates = new Set<number>();
   for (const [id, parts] of sites) {
-    const template = !records.has(id) && !m.sequences.some(record => record.id === id) && parts.some(p => splitVhhTemplate(p.domain));
-    const seq = template ? FRAMEWORK_REFERENCES.VHH.sequence : records.get(id);
+    const seq = records.get(id);
     if (seq === undefined && parts.length === 1 && parts[0]!.domain.split === undefined) continue;
     for (const p of parts) assigned.set(`${p.chain}:${p.index}`, null);
     if (!seq) continue;
@@ -211,17 +201,16 @@ function suppliedSequences(m: AbmlMolecule) {
     const lengths = ordered.map(p => declaredLength(p.domain));
     if (parts.length < 2 || ordered.some((p, i) => p.chain !== first.chain || p.domain.type !== first.domain.type || p.domain.split !== i + 1)
       || lengths.some(n => n === null || n <= 0) || lengths.reduce<number>((s,n) => s + (n ?? 0), 0) !== seq.length) continue;
-    if (template) templates.add(id);
     let start = 0;
     ordered.forEach((p, i) => { const end = start + lengths[i]!; assigned.set(`${p.chain}:${p.index}`, seq.slice(start, end)); start = end; });
   }
-  return { assigned, templates };
+  return assigned;
 }
 
 /** N→C order is exactly that of each physical AbML chain (including crossed constants,
  * tandem/scFv modules and fusions). Pairing/disulfide links do not move or duplicate residues. */
 export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<number, DomainAnnotationBinding>): ChainSequence[] {
-  const { assigned, templates } = suppliedSequences(molecule);
+  const assigned = suppliedSequences(molecule);
   // Cap aggregate placeholder allocation for untrusted LENGTH values; real ASEQs need no expansion.
   let placeholderBudget = 1_000_000;
   return molecule.chains.map((chain, chainIndex) => {
@@ -229,9 +218,6 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
       const base = { domain, domainIndex, regions: [], changes: [], mutationWarnings: [] };
       const provided = assigned.get(`${chainIndex}:${domainIndex}`);
       const terminal = domainIndex === chain.domains.length - 1;
-      if (provided && domain.id !== undefined && templates.has(domain.id)) {
-        return { ...base, origin: 'framework' as const, length: provided.length, source: FRAMEWORK_REFERENCES.VHH.source, sequence: provided };
-      }
       if (provided) {
         const inspected = projectFrSequence(domain, provided, undefined, domain.id === undefined ? undefined : numbering?.get(domain.id));
         return { ...base, ...inspected, origin: 'aseq', length: provided.length, source: `AbML ASEQ(${domain.id})` };
@@ -371,19 +357,6 @@ export function haveMatchingChainDomainStructure(chains: readonly ChainSequence[
     const expected = reference[index]!;
     return type === expected.type && split === expected.split && splitStart === expected.splitStart && length === expected.length;
   }));
-}
-
-/** Reject accidental full-sequence matches with incompatible domain boundaries. */
-export function insertDomainAcrossChains(molecule: AbmlMolecule, targets: readonly DomainAddress[], mode: 'before' | 'after', type: AbmlDomain['type']): DomainInsertionResult {
-  if (targets.length > 1) {
-    const chains = new Set(targets.map(({ chain }) => chain));
-    const sameIndex = targets.every(({ index }) => index === targets[0]!.index);
-    if (chains.size !== targets.length || !sameIndex
-      || !haveMatchingChainDomainStructure(assembleChains(molecule).filter(({ chainIndex }) => chains.has(chainIndex)))) {
-      throw new Error('These chains have different domain boundaries or positions. Insert domains individually in All chains.');
-    }
-  }
-  return insertAbmlDomains(molecule, targets, type, mode);
 }
 
 /** Group resolved chains by their complete sequence, in first-occurrence order. */

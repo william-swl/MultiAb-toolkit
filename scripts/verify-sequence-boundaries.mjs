@@ -50,7 +50,9 @@ function shortBoundary(result, name, vlEnd, hinge) {
   assert.deepEqual(chain.domains.map(({ type, start, end }) => [type, start, end]),
     [['VL', 1, vlEnd], ['L', vlEnd + 1, vlEnd + 2], ['CH1', vlEnd + 3, hinge - 1]]);
   assert.equal(result.domain_sequences[String(chain.domains[1].id)], 'SS');
-  assert.ok(result.abml.includes('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]'));
+  assert.doesNotMatch(result.abml, /@MultiAb:/);
+  assert.deepEqual(result.domain_metadata[chain.domains[2].id].observedJunction,
+    { placement: 'linker', operation: 'insert', reference: '', observed: 'SS' });
   assert.deepEqual(chain.fragments?.map(({ type, start, end }) => [type, start, end]), [['upper_hinge', hinge, hinge + 4]]);
   assert.ok(result.structure_annotations.arms.some(arm => arm.shortName === name && arm.upper === 'EPKSC'));
 }

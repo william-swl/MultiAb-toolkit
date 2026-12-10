@@ -1,6 +1,6 @@
 import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
   describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
-  haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainSequences } from '@multiab/core';
+  haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { SpecificityDisplay, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DiagramLayout, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { BatchDisplayRow } from './batch-worker';
@@ -25,20 +25,14 @@ export function changeSignature(change: Change, segment: Segment): string | null
 }
 type Regions = ReturnType<typeof variableRegionsForScheme>;
 
-export function projectResidues(chain: Chain, scheme: VariableNumberingScheme) {
+export function projectResidues(chain: Chain, scheme?: VariableNumberingScheme) {
   let chainOffset: number | null = 0;
   return chain.segments.map(segment => {
     const { id, split } = segment.domain;
     const partOffset = split === undefined ? 0 : chain.segments.reduce((offset, part) =>
       part.domain.id === id && part.domain.split !== undefined && part.domain.split < split ? offset + (part.length ?? 0) : offset, 0);
     const maps = new Map(segment.variableNumbering?.maps.map(map => [map.scheme, map]));
-    const selectedMap = maps.get(scheme);
-    // Numbering describes the full domain even when AbML splits it into physical parts.
-    const localMap: VariableNumbering | undefined = selectedMap && (partOffset ? { ...selectedMap,
-      residues: selectedMap.residues.map(site => ({ ...site, domainPosition: site.domainPosition - partOffset })),
-    } : selectedMap);
     const length = segment.sequence?.length ?? 0;
-    const regions: Regions = localMap ? variableRegionsForScheme(segment.domain.type, length, localMap) : [];
     const changes = new Map<number, Change[]>();
     for (const change of segment.changes) {
       // A deletion has no glyph. Inspect it on the next surviving residue, or the last one for K447del.
@@ -47,12 +41,27 @@ export function projectResidues(chain: Chain, scheme: VariableNumberingScheme) {
       if (entries) entries.push(change);
       else changes.set(index, [change]);
     }
-    const projection = { chainOffset, partOffset, maps, regions, changes };
+    const projection = { chainOffset, partOffset, maps, regions: [] as Regions, changes };
     chainOffset = chainOffset === null || segment.length === null ? null : chainOffset + segment.length;
-    return projection;
+    return scheme ? projectNumbering(segment, projection, scheme) : projection;
   });
 }
-export type Projection = ReturnType<typeof projectResidues>[number];
+export interface Projection {
+  readonly chainOffset: number | null;
+  readonly partOffset: number;
+  readonly maps: ReadonlyMap<VariableNumberingScheme, VariableNumbering>;
+  readonly regions: Regions;
+  readonly changes: ReadonlyMap<number, Change[]>;
+}
+
+export function projectNumbering(segment: Segment, projection: Projection, scheme: VariableNumberingScheme): Projection {
+  const map = projection.maps.get(scheme);
+  if (!map) return projection;
+  const { partOffset } = projection;
+  // Numbering describes the full domain even when AbML splits it into physical parts.
+  const localMap = partOffset ? { ...map, residues: map.residues.map(site => ({ ...site, domainPosition: site.domainPosition - partOffset })) } : map;
+  return { ...projection, regions: variableRegionsForScheme(segment.domain.type, segment.sequence?.length ?? 0, localMap) };
+}
 
 export function pdfRuns(segment: Segment, projection: Projection): SequenceTextRun[] {
   if (segment.sequence === null) return [];
@@ -265,7 +274,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
 
 export function batchRowPdfStructure(row: BatchDisplayRow) {
   if (!row.svg) return {};
-  const molecule = withDomainSequences(parseAbml(row.source).molecule, row.sequences);
+  const molecule = withDomainMetadata(withDomainSequences(parseAbml(row.source).molecule, row.sequences), row.domainMetadata);
   const bindings = bindDomainAnnotationsSync(molecule, row.domainAnnotations);
   const automatic = layoutAbml(molecule, false, bindings);
   const layout = row.pins && Object.keys(row.pins).length ? pinLayout(automatic, row.pins) : automatic;

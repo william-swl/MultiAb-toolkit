@@ -881,7 +881,8 @@ class DefaultLibraryTests(EvidenceAssertions):
                                      [('VL', 1, vl_end), ('L', vl_end + 1, vl_end + 2),
                                       ('CH1', vl_end + 3, vl_end + 100)])
                     self.assertEqual(asequences[short['domains'][1]['id']], 'SS')
-                    self.assertIn('[NOTE:@MultiAb:junction=observed:v2:insert:-:SS]', molecule['abml'])
+                    self.assertIn({'placement': 'linker', 'operation': 'insert', 'reference': '', 'observed': 'SS'},
+                                  [record.get('observedJunction') for record in molecule['domain_metadata'].values()])
                     fragment, = short['fragments']
                     self.assertEqual(fragment['start'], 209 if name == 'faricimab' else 210)
                     self.assertEqual(fragment['sequence'], 'EPKSC')
@@ -916,7 +917,9 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual([sequences[d['id']] for d in chain['domains']], [vl, spacer, constant])
                 self.assertIn(f"L({linker_domain['id']})[LENGTH:{len(spacer)}]", molecule['abml'])
                 ref = 'A' if offset else '-'
-                self.assertIn(f'[NOTE:@MultiAb:junction=observed:v2:{operation}:{ref}:{spacer}]', molecule['abml'])
+                self.assertIn({'placement': 'linker', 'operation': operation,
+                                          'reference': '' if ref == '-' else ref, 'observed': spacer},
+                                          [record.get('observedJunction') for record in molecule['domain_metadata'].values()])
                 evidence = {record['domain_id']: record for record in molecule['domain_annotations']}
                 kabat, imgt = evidence[vl_domain['id']]['variable_numbering']
                 self.assertEqual((kabat['scheme'], imgt['scheme']), ('Kabat', 'IMGT'))
@@ -1068,7 +1071,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                                  [('VL', 1, junction, variable), ('CL', junction + 1, length, constant)])
                 vl, cl = item['domain_annotations']
                 light_type = 'kappa' if variable == 'human_K' else 'lambda'
-                self.assertEqual(item['abml'].count(f'[NOTE:@MultiAb:lightType={light_type}]'), 2)
+                self.assertEqual(sum(record.get('lightType') == f'{light_type}' for record in item['domain_metadata'].values()), 2)
                 self.assertEqual([evidence['scheme'] for evidence in vl['variable_numbering']], ['Kabat', 'IMGT'])
                 for evidence in vl['variable_numbering']:
                     self.assert_bound_sites(evidence, sequence[:junction])
@@ -1102,7 +1105,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             status, response = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{sequence}'}))
             self.assertEqual(status, 200)
             molecule, = response['molecules']
-            self.assertEqual(molecule['abml'].count('[NOTE:@MultiAb:subclass=IgG4]'), 4)
+            self.assertEqual(sum(record.get('subclass') == 'IgG4' for record in molecule['domain_metadata'].values()), 4)
             hinge_record = next(record for record in molecule['domain_annotations'] if record['domain_type'] == 'H')
             imported = hinge_record['eu']
             domains = molecule['chains'][0]['domains']

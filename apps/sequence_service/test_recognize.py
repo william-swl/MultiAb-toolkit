@@ -397,7 +397,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         _, hinge_record, ch2_record = result['domain_annotations']
         self.assertEqual((hinge_record['eu']['residues'][-1]['eu'], hinge_record['eu']['residues'][-1]['observed']), (231, 'A'))
         self.assertEqual(ch2_record['eu']['residues'][0]['eu'], 232)
-        self.assertIn('[NOTE:@MultiAb:subclass=IgG2]', result['abml'])
+        self.assertIn('IgG2', [record.get('subclass') for record in result['domain_metadata'].values()])
         self.assertTrue(any('IgG2 Fc hinge disulfides require review' in note for note in result['pending']))
 
     def test_igg3_nonreference_hinge_marks_repeated_segment_for_review(self) -> None:
@@ -682,7 +682,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                         obs = const['junction_observation']
                         self.assertEqual((obs['operation'], obs['position'], obs['constant_reference'], obs['variable_flank']),
                                          (op, n + 1, cp, left))
-                        self.assertIn(f"[NOTE:@MultiAb:junction=observed:v1:{op}:{prefix[0] if skip else '-'}:S]", result['abml'])
+                        self.assertIn({'placement': 'constant', 'operation': op, 'reference': prefix[0] if skip else '', 'observed': 'S'},
+                                      [record.get('observedJunction') for record in result['domain_metadata'].values()])
                         self.assertEqual(result['domain_sequences'], {'1': left, '2': right})
 
     def test_crossed_seam_emits_one_linker_for_scan_gaps_or_absorbed_residues(self) -> None:
@@ -711,7 +712,9 @@ class SequenceAnnotationTests(unittest.TestCase):
                             self.assertEqual(obs['reference_position'], 118 if replaced else None)
                             self.assertEqual(obs['observed_residue'], spacer)
                             ref = 'A' if replaced else '-'
-                            self.assertIn(f'[NOTE:@MultiAb:junction=observed:v2:{operation}:{ref}:{spacer}]', result['abml'])
+                            self.assertIn({'placement': 'linker', 'operation': operation,
+                                          'reference': '' if ref == '-' else ref, 'observed': spacer},
+                                          [record.get('observedJunction') for record in result['domain_metadata'].values()])
                             self.assertIn(f"L({linker['id']})[LENGTH:{len(spacer)}]", result['abml'])
                             self.assertEqual(result['domain_sequences'][str(linker['id'])], spacer)
                             self.assertEqual(result['domain_sequences'][str(ch1['id'])], constant[replaced:])
@@ -782,7 +785,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 hits = [Hit('VH', 0, len(tail), 100, evalue, 'human_H', .95),
                         Hit('CH1', len(tail + gap), len(seq), 100, 1e-20, profile, .95, model_span=(model_start, 98))]
                 result, = annotate(read_chains(f'>sample\n{seq}', 'fasta'), [hits])
-                self.assertNotIn('@MultiAb:junction', result['abml'])
+                self.assertFalse(any('observedJunction' in record for record in result['domain_metadata'].values()))
                 self.assertEqual(result['domain_sequences']['2'], gap)
                 self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'X', 'CH1'])
 
@@ -857,7 +860,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertEqual((domains[0]['end'], domains[1]['start']), (n, n + 1))
                     self.assertEqual(domains[1]['junction_adjustment']['alignment_start'], n + 2)
                     self.assertEqual(result['domain_sequences'], {'1': tail, '2': prefix})
-                    self.assertNotIn('@MultiAb:junction', result['abml'])
+                    self.assertFalse(any('observedJunction' in record for record in result['domain_metadata'].values()))
                 elif competing:
                     self.assertEqual([d['type'] for d in domains], ['VL', 'X', 'CL'])
                 else:
@@ -1661,7 +1664,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual([change['name'] for change in eu['deletions'] + eu['substitutions']], changes)
                 deleted = changes == ['K447del']
                 self.assertEqual('K447del' in eu['presets'], deleted)
-                self.assertEqual('CH3*(1)[MOD:OTHER, NOTE:K447del; @MultiAb:flag]' in result['abml'], deleted)
+                self.assertEqual('CH3*(1)[MOD:OTHER,NOTE:K447del]' in result['abml'], deleted)
 
     def test_ch3_tail_does_not_take_a_g_from_a_linker_before_an_unprofiled_payload(self) -> None:
         profile = 'P01857_CH3'

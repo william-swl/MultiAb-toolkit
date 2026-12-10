@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { applyFcPreset, assembleChains, parseAbml } from '@multiab/core';
+import { applyFcPreset, assembleChains, parseAbml, withDomainMetadata } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
 import { batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
 import type { BatchDisplayRow } from './batch-worker';
@@ -33,7 +33,7 @@ test('partitions full and domain runs by CDR and mutation independently, preserv
 });
 
 test('formats single-site and multi-site presets and keeps an observed terminal deletion once', () => {
-  let molecule = abml('H(1)[NOTE:@MultiAb:subclass=IgG4]-CH2(2)[NOTE:@MultiAb:subclass=IgG4]-CH3(3)[NOTE:@MultiAb:subclass=IgG4]');
+  let molecule = withDomainMetadata(abml('H(1)-CH2(2)-CH3(3)'), { 1: { subclass: 'IgG4' }, 2: { subclass: 'IgG4' }, 3: { subclass: 'IgG4' } });
   for (const [domain, preset] of [[0, 'S228P'], [1, 'YTE'], [1, 'N297A'], [2, 'KIH-knob'], [2, 'K447del']] as const) {
     molecule = applyFcPreset(molecule, 0, domain, preset, true);
   }
@@ -100,7 +100,7 @@ test('includes an observed dsFv preset and distinguishes annotation-only differe
   const [chain] = assembleChains(vh);
   expect(pdfDomainMutations(vh, chain!, { ...chain!.segments[0]!, changes: [change('', 'C', 0, { presetId: 'DSFV-H44C', category: 'fr' })] }))
     .toEqual([{ label: 'VH H44C (Kabat)', category: 'fr' }]);
-  const tagged = (id: number) => `CH3(${id})[NOTE:charge-positive; @MultiAb:preset]`;
+  const tagged = (id: number) => `CH3+(${id})[NOTE:charge-positive]`;
   const compare = (second: string) => {
     const molecule = abml(`${tagged(1)}|${second}\nASEQ(1)=AC;\nASEQ(2)=AC;`);
     return pdfGroupMutations(molecule, assembleChains(molecule), 0);

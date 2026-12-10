@@ -32,6 +32,7 @@
 - [x] 精简序列导入与 PDF 复核项，支持 Batch 逐行下载与 ZIP 同格式的 PDF。汇总报告使用当前异常原因，并在详情大图列出密集突变。[原型](prototype/batch-row-pdf-and-clean-review.html) · [导出验收](../docs/feature-map.md#批量预览及导出)
 - [x] Library 使用六组及五链 2+1 CrossMab 快照。常用元件一键追加，保留原 Fc 支架和配对证据。[界面与验收](../docs/feature-map.md#library-固定参考序列)
 - [x] Editor 与 Batch 精简工作台。顶栏语言按钮统一切换，i18next 资源校验中英文键及插值变量一致。AbML ANTI 注释支持按特异性批量编辑，画布、复制图像、项目 SVG 与链序列 PDF 共用显示模式。[原型](prototype/workbench-streamline-and-antigen.html) · [功能和验收](../docs/feature-map.md#特异性抗原标注和导出)
+- [x] Mini 只读查看和复制，Tidy 顺序重编项目 ID。Sequences 专注序列检视、编辑和导出，四处二元切换共享滑块。纯拓扑导入提示域级二硫键精度。标准 AbML 与项目域元数据分别通过结构文本和 SVG v2 保存，24 条 Library 快照经真实模型复核。[原型](prototype/abml-purity-mini-and-sequences-ux.html) · [规则与验收](../docs/abml-grammar.md#tidy-与-mini)
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
 
@@ -117,8 +118,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 | 载体 | 定位 | 承载内容 | 不承载内容 |
 |---|---|---|---|
-| **AbML** | 可编辑、可复制、可跨工具交换的纯结构分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、轻量域级声明（如 `IgG1(REM)`、交界观察） | 逐域 `ASEQ` 序列文本、逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
-| **JSON** | 机器消费的权威计算结果与证据账本 | `domain_sequences`（域 ID 到最终 `ASEQ` 的映射）、`domain_annotations`（每域的 EU / Kabat / IMGT 逐残基映射、指纹、依赖与不可用原因）、`chains`（域扫描坐标、置信度、profile、边界调整）、`pending`（待复核项）、`*_pair_candidates`、`structure_annotations`（参考二硫键） | — |
+| **AbML** | 可编辑、可复制、可跨工具交换的纯结构分子蓝图 | 链拓扑（`-` / `|`）、域类型与 ID、拆分域（`'1`/`'2`）、`[LENGTH:...]`、配对引用（`1:6`）、分组（`.a`/`.b`）、预设与修饰符（如 `LALA`/`KIH-knob`/`S228P`）、标准注释 | 逐域 `ASEQ` 序列文本、逐残基编号大表、HMM 分数/E-value、竞争参考、待复核列表 |
+| **JSON** | 机器消费的权威计算结果与证据账本 | `domain_sequences`（域 ID 到最终 `ASEQ` 的映射）、`domain_metadata`（按域索引的参考亚类、轻链类型、交界观察及预设所有权）、`domain_annotations`（每域的 EU / Kabat / IMGT 逐残基映射、指纹、依赖与不可用原因）、`chains`（域扫描坐标、置信度、profile、边界调整）、`pending`（待复核项）、`*_pair_candidates`、`structure_annotations`（参考二硫键） | — |
 
 ### 2.2 全链导入（`format: "fasta" | "csv"`）
 
@@ -128,6 +129,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - `id`、`abml`（纯结构拓扑）、`domain_sequences`（逐域 `ASEQ` 映射）、`pending`（待人工复核的识别说明）、`warnings`（含代码、说明和可选域 ID）、`specificity_note`
   - `chains`（逐链域坐标、置信度、HMM 命中信息）
   - `fab_pair_candidates`、`fc_pair_candidates`、`common_light_pair_candidates`
+  - `domain_metadata`（按域 ID 索引的参考亚类、轻链类型、交界观察和预设标记归属）
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable` 和可选的 `classification_review`）
   - `structure_annotations`（可选）包含局部证据支持的 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。已解析、符合经典位点表且两端均为半胱氨酸的键可标记为 `canonical`，符合局部工程位点或 CrossMab 拓扑的候选键标记为 `predicted`。存在配对或位点歧义时写入 `pending`；纯序列输入不会被标记为有来源确认的 `annotated`。CH3 配对本身不产生二硫键。
 - **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。CVL006 仅提供公开拓扑，因缺少可核实的完整链序列而直接显示拓扑。

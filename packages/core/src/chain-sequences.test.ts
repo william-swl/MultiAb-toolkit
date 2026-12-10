@@ -1,8 +1,9 @@
+import { projectFixture as molecule, reopenProject } from './project-fixture.js';
+import type { DomainMetadataMap, HumanSubclass } from './index.js';
 import { ABML_LIBRARY } from './abml-library.js';
 import { withDomainSequences } from './abml-model.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { parseAbml } from './abml-parser.js';
 import { serializeAbml } from './abml-serializer.js';
 import { bindDomainAnnotations, readDomainAnnotations } from './domain-annotations.js';
 import { applyFrPreset, findFvUnits, removeFrPreset } from './fr-sequence.js';
@@ -10,8 +11,7 @@ import { applyJunctionEdit } from './junction-sequence.js';
 import { clearNonIggSubclasses, findNonIggConstantDomains } from './sequence-metadata.js';
 import { applyFcPreset } from './fc-sequence.js';
 import { assembleChains, disulfideEditWarnings, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
-const molecule = (s: string) => parseAbml(s).molecule;
-const chains = (s: string) => assembleChains(molecule(s));
+const chains = (s: string, metadata?: DomainMetadataMap) => assembleChains(molecule(s, metadata));
 
 // docs/feature-map.md#分子名称与单分子导出
 test('appends a single-line molecule name after existing FASTA fields in both chain views', () => {
@@ -34,14 +34,14 @@ test.each([
   ['IgG1(REM)', 'Y14737', [98,16,110,106], '4886f3fd325830ff577a78267cbf7a7044a6ba3d4858c55a59ffdd6d84dc43a9'],
   ['IgG4', 'P01861-1', [98,13,109,107], '4248d24fb1aa7ea1636840c0c99676b4cdee7057cefc6bd72bc3bbb5eb5be06c'],
 ] as const)('tiles the exact secreted %s isoform FASTA (including hinge junctions and terminal GK)', (subclass, accession, lengths, digest) => {
-  const [chain] = chains(['CH1','H','CH2','CH3'].map(d => `${d}[NOTE:@MultiAb:subclass=${subclass}]`).join('-'));
+  const [chain] = chains('CH1(1)-H(2)-CH2(3)-CH3(4)', Object.fromEntries([1, 2, 3, 4].map(id => [id, { subclass }])));
   expect(chain!.segments.map(s => s.length)).toEqual(lengths);
   expect(chain!.segments.every(s => s.accession === accession && s.origin === 'reference')).toBe(true);
   expect(createHash('sha256').update(chain!.sequence!).digest('hex')).toBe(digest);
 });
 
-test.each([['VH', '3WD5_3', [8,8,14]], ['VL[NOTE:@MultiAb:lightType=kappa]', '3WD5_2', [6,3,9]], ['VL[NOTE:@MultiAb:lightType=lambda]', 'WO2025128706A1_3', [6,3,11]]] as const)('masks exactly the three IMGT CDRs of %s', (input, accession, cdrLengths) => {
-  const s = chains(input)[0]!.segments[0]!;
+test.each([['VH', '3WD5_3', [8,8,14]], ['kappa', '3WD5_2', [6,3,9]], ['lambda', 'WO2025128706A1_3', [6,3,11]]] as const)('masks exactly the three IMGT CDRs of %s', (input, accession, cdrLengths) => {
+  const s = (input === 'VH' ? chains('VH') : chains('VL(1)', { 1: { lightType: input } }))[0]!.segments[0]!;
   expect(s.accession).toBe(accession);
   expect(s.regions.map(r => r.name)).toEqual(['FR1','CDR1','FR2','CDR2','FR3','CDR3','FR4']);
   let next = 0;
@@ -66,7 +66,7 @@ test('reserves two cysteines per unnumbered Ig domain and makes extra cysteines 
 });
 
 test('allows S354C and Y349C after reserving the conserved CH3 cysteines', () => {
-  const base = molecule('CH3(1)[NOTE:@MultiAb:subclass=IgG1]|CH3(2)[NOTE:@MultiAb:subclass=IgG1]');
+  const base = molecule('CH3(1)|CH3(2)', { 1: { subclass: 'IgG1' }, 2: { subclass: 'IgG1' } });
   const model = applyFcPreset(applyFcPreset(base, 0, 0, 'KIH-S354C', true), 1, 0, 'KIH-Y349C', true);
   expect(disulfideEditWarnings(model, assembleChains(model), { chain: 0, index: 0 }, { chain: 1, index: 0 }, 1)).toEqual([]);
 });
@@ -102,7 +102,7 @@ test.each(['L', 'C'])('warns when a %s domain is involved in a disulfide', type 
 });
 
 test('template numbering projects across junction insertions without assigning the new residue a reference position', () => {
-  const model = molecule('VH(1)-CH1(2)[NOTE:@MultiAb:subclass=IgG1]');
+  const model = molecule('VH(1)-CH1(2)', { 2: { subclass: 'IgG1' } });
   const original = assembleChains(model)[0]!;
   const edited = assembleChains(applyJunctionEdit(model, 0, 1, { kind: 'insert', residue: 'S' }))[0]!;
   const [variable, constant] = edited.segments;
@@ -140,29 +140,30 @@ test.each([
   expect(readDomainAnnotations([{ ...lambda, domain_type: 'CH2' }])).toEqual([]);
 });
 
-test.each(['IgA', 'IgM', 'IgE'])('keeps manual %s constants unknown through a project round trip', subclass => {
-  const source = `VH(1)-CH1(2)[NOTE:@MultiAb:subclass=${subclass}]-CH2(3)[NOTE:@MultiAb:subclass=${subclass}]`;
-  const reopened = molecule(serializeAbml(molecule(source)));
+test.each(['IgA', 'IgM', 'IgE'] as const)('keeps manual %s constants unknown through a project round trip', subclass => {
+  const source = 'VH(1)-CH1(2)-CH2(3)';
+  const metadata = { 2: { subclass }, 3: { subclass } };
+  const reopened = reopenProject(molecule(source, metadata));
   for (const chain of assembleChains(reopened).filter(({ segments }) => segments[0]?.domain.type === 'VH')) {
     expect(chain.segments.slice(1).every(segment => segment.origin === 'unknown' && !segment.eu && !segment.accession)).toBe(true);
   }
-  const supplied = chains(`${source}\nASEQ(2)=ACDE;`);
+  const supplied = chains(`${source}\nASEQ(2)=ACDE;`, metadata);
   expect(supplied[0]?.segments[1]).toMatchObject({ sequence: 'ACDE', origin: 'aseq', source: 'AbML ASEQ(2)' });
   expect(() => exportChainsFasta(supplied)).toThrow('Chain 1 contains unresolved segments');
-  expect(exportChainsFasta(chains('CH1(2)[NOTE:@MultiAb:subclass=IgA]\nASEQ(2)=ACDE;'))).toContain('\nACDE\n');
+  expect(exportChainsFasta(chains('CH1(2)\nASEQ(2)=ACDE;', { 2: { subclass: 'IgA' } }))).toContain('\nACDE\n');
 });
 
 test('metadata is immutable, domain-scoped, serializable, and separate from manual notes', () => {
-  const m = molecule('CL[NOTE:manual,keep]-VL');
+  const m = molecule('CL(1)[NOTE:manual,keep]-VL');
   const original = m.chains[0]!.domains[0]!;
   const typed = setDomainLightType(original, 'lambda');
   const changed = { ...m, chains: [{ ...m.chains[0]!, domains: [typed, m.chains[0]!.domains[1]!] }] };
-  const [a,b] = chains(serializeAbml(changed))[0]!.segments;
+  const [a,b] = assembleChains(reopenProject(changed))[0]!.segments;
   expect(a!.accession).toBe('P0CG04'); expect(a!.length).toBe(106); expect(b!.accession).toBe('3WD5_2'); expect(b!.source).toMatch(/^Default example/);
   expect(getDomainLightType(original)).toBeNull(); expect(setDomainLightType(typed, null)).toEqual(original);
-  const d = molecule('CH2[NOTE:@MultiAb:subclass=IgG1][NOTE:@MultiAb:subclass=IgG4]').chains[0]!.domains[0]!;
+  const d = molecule('CH2').chains[0]!.domains[0]!;
   expect(getDomainSubclass(d)).toBeNull(); expect(getDomainSubclass(setDomainSubclass(d, 'IgG4'))).toBe('IgG4');
-  expect(chains('H[NOTE:@MultiAb:subclass=IgG2]-VL[NOTE:@MultiAb:lightType=unsupported]-CL[LENGTH:2]').flatMap(c => c.segments).every(s => s.sequence === null)).toBe(true);
+  expect(chains('H(1)-CL[LENGTH:2]', { 1: { subclass: 'IgG2' } }).flatMap(c => c.segments).every(s => s.sequence === null)).toBe(true);
 });
 
 test('ASEQs override templates; crossed constants, scFv and fusions remain in physical chain order', () => {
@@ -228,16 +229,16 @@ test.each(ABML_LIBRARY)('$id exports the original full chains and binds every ap
   }
 });
 
-test('clears only unsupported subclass notes even when a domain has multiple declarations', () => {
-  const input = molecule('CH1(1)[NOTE:@MultiAb:subclass=IgA][NOTE:@MultiAb:subclass=IgM][NOTE:keep]-CH2(2)[NOTE:@MultiAb:subclass=IgG4]|CH1(3)[NOTE:@MultiAb:subclass=IgE][NOTE:@MultiAb:subclass=IgG1]\nASEQ(1)=ACDE;');
+test('clears only unsupported subclasses and preserves manual notes and supplied residues', () => {
+  const input = molecule('CH1(1)[NOTE:keep]-CH2(2)|CH1(3)\nASEQ(1)=ACDE;', { 1: { subclass: 'IgA' }, 2: { subclass: 'IgG4' }, 3: { subclass: 'IgE' } });
   expect(findNonIggConstantDomains(input)).toEqual([
-    { chain: 0, index: 0, subclasses: ['IgA', 'IgM'] }, { chain: 1, index: 0, subclasses: ['IgE'] },
+    { chain: 0, index: 0, subclasses: ['IgA'] }, { chain: 1, index: 0, subclasses: ['IgE'] },
   ]);
   expect(assembleChains(input)[1]!.segments[0]!.origin).toBe('unknown');
   const cleaned = clearNonIggSubclasses(input);
   expect(findNonIggConstantDomains(cleaned)).toEqual([]);
   expect(cleaned.sequences).toEqual(input.sequences);
-  expect(serializeAbml(cleaned)).toBe('CH1(1)[NOTE:keep]-CH2(2)[NOTE:@MultiAb:subclass=IgG4]|CH1(3)[NOTE:@MultiAb:subclass=IgG1]\nASEQ(1)=ACDE;');
+  expect(serializeAbml(cleaned)).toBe('CH1(1)[NOTE:keep]-CH2(2)|CH1(3)\nASEQ(1)=ACDE;');
   expect(findNonIggConstantDomains(input)).toHaveLength(2);
 });
 
@@ -252,7 +253,7 @@ test('groups complete sequences in occurrence order, keeping unresolved chains s
 
 
 test('the default lambda template has only its canonical cysteines and an exact Kabat 100', () => {
-  const segment = chains('VL[NOTE:@MultiAb:lightType=lambda]')[0]!.segments[0]!;
+  const segment = chains('VL(1)', { 1: { lightType: 'lambda' } })[0]!.segments[0]!;
   const maps = segment.variableNumbering?.maps;
   expect(maps?.find(map => map.scheme === 'IMGT')?.residues.filter(site => site.observed === 'C').map(site => site.position)).toEqual([23, 104]);
   expect(maps?.find(map => map.scheme === 'Kabat')?.residues.find(site => site.position === 100 && !site.insertion)?.observed).toBe('G');
@@ -260,7 +261,7 @@ test('the default lambda template has only its canonical cysteines and an exact 
 
 test.each([['IgG1', 'IgG4', 109, 1], ['IgG4', 'IgG1', 110, 0], ['IgG1(REM)', 'IgG4', 109, 1]])(
   'tiles EU G341 once in a %s CH2 and %s CH3 template', (ch2, ch3, leftLength, rightGlycines) => {
-    const chain = chains(`CH2[NOTE:@MultiAb:subclass=${ch2}]-CH3[NOTE:@MultiAb:subclass=${ch3}]`)[0]!;
+    const chain = chains('CH2(1)-CH3(2)', { 1: { subclass: ch2 as HumanSubclass }, 2: { subclass: ch3 as HumanSubclass } })[0]!;
     const [left, right] = chain.segments;
     expect(chain.sequence).toContain('ISKAKGQPRE');
     expect(left?.length).toBe(leftLength);
@@ -272,7 +273,7 @@ test.each([['IgG1', 'IgG4', 109, 1], ['IgG4', 'IgG1', 110, 0], ['IgG1(REM)', 'Ig
 
 
 test('preserves the sequence and coordinates of a saved 1LIL lambda FR edit', () => {
-  const model = molecule('VH(1:2)|VL(2:1)[NOTE:@MultiAb:lightType=lambda][NOTE:@MultiAb:frEdit:v1:VL:ref:G:0:0:99:1LIL_1]');
+  const model = molecule('VH(1:2)|VL(2:1)', { 2: { lightType: 'lambda', frEdit: { mode: 'ref', from: 'G', annotation: false, bond: false, index: 98, signature: '1LIL_1' } } });
   const original = assembleChains(model)[1]?.segments[0];
   expect(original).toMatchObject({ accession: '1LIL_1', length: 106, mutationWarnings: [] });
   expect(original?.sequence?.[98]).toBe('C');

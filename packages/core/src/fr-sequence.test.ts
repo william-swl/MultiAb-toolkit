@@ -1,3 +1,5 @@
+import { extractDomainMetadata } from './project-domain-metadata.js';
+import { projectFixture, reopenProject } from './project-fixture.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseAbml } from './abml-parser.js';
@@ -16,7 +18,7 @@ import { applyFrPreset, changeFrLightType, findFvUnits, frPresetStatus, projectF
 import type { FrEditResult } from './fr-sequence.js';
 import { FRAMEWORK_REFERENCES } from './sequence-references.js';
 
-const molecule = (text: string) => parseAbml(text).molecule;
+const molecule = projectFixture;
 const single = 'VH(1:2)|VL(2:1)';
 const good = (result: FrEditResult) => {
   if (!result.ok) throw Error(result.reason);
@@ -25,12 +27,12 @@ const good = (result: FrEditResult) => {
 
 const fixtures = [
   { source: 'VH(1:2)-CH1-H-CH2-CH3|VL(2:1)-CL', count: 1, light: 'Q' },
-  { source: 'VL(2:1)[NOTE:@MultiAb:lightType=lambda]-L[LENGTH:15]-VH(1:2)', count: 1, light: 'G' },
+  { source: 'VL(2:1)-L[LENGTH:15]-VH(1:2)', count: 1, light: 'G' },
   { source: 'VH(1:2)-CH1-H-CH2-CH3|VL(2:1)-CL|VH(3:4)-CH1-H-CH2-CH3|VL(4:3)-CL', count: 2, light: 'Q' },
 ];
 
 test.each(fixtures)('projects only the selected framework Fv and commits one declared bond: $source', ({ source, count, light }) => {
-  const base = molecule(source);
+  const base = molecule(source, light === 'G' ? { 2: { lightType: 'lambda' } } : undefined);
   const units = findFvUnits(base);
   expect(units).toHaveLength(count);
   const unit = units[0]!;
@@ -54,7 +56,7 @@ test.each(fixtures)('projects only the selected framework Fv and commits one dec
   expect(projected).toHaveLength(1);
   expect(projected[0]?.message).toContain('Both specified cysteines are present. A VH–VL disulfide is declared in AbML.');
   expect(serializeAbml(base)).not.toContain('@MultiAb:frEdit:');
-  const opened = molecule(serializeAbml(applied.molecule));
+  const opened = reopenProject(applied.molecule);
   const removed = good(removeFrPreset(opened, applied.annotations, unit));
   expect(serializeAbml(removed.molecule)).toBe(serializeAbml(base));
   expect(removed.annotations).toBeUndefined();
@@ -107,7 +109,7 @@ function domainEvidence(id: 1 | 2, sequence: string, scheme: BackendVariableNumb
 }
 
 function supplied(heavy: string, light: string, extra = '') {
-  return molecule(`${single}[NOTE:@MultiAb:lightType=lambda]\nASEQ(1)=${heavy};\nASEQ(2)=${light};${extra}`);
+  return molecule(`${single}\nASEQ(1)=${heavy};\nASEQ(2)=${light};${extra}`, { 2: { lightType: 'lambda' } });
 }
 
 test.each([[1, 2, 3, 1], [2, 2, 3, 1], [1, 2, 2, 3], [1, 3, 2, 2]] as const)(
@@ -176,10 +178,13 @@ test('does not hide a competing endpoint behind an earlier exact dsFv annotation
 });
 
 test('reopens and reverses saved lambda FR edits using the former accession', () => {
-  const base = molecule(`${single}[NOTE:@MultiAb:lightType=lambda]`);
+  const base = molecule(single, { 2: { lightType: 'lambda' } });
   const unit = findFvUnits(base)[0]!;
   const applied = good(applyFrPreset(base, undefined, unit));
-  const saved = molecule(serializeAbml(applied.molecule).replaceAll('WO2025128706A1_3', 'WO2025128706A1_4'));
+  const encoded = applied.molecule.chains[1]!.domains[0]!.metadata!;
+  const saved = molecule(serializeAbml(applied.molecule), {
+    ...extractDomainMetadata(applied.molecule), 2: { ...encoded, frEdit: { ...encoded.frEdit!, signature: 'WO2025128706A1_4' } },
+  });
   const segment = assembleChains(saved)[1]!.segments[0]!;
   expect(segment.source).toContain('SEQ ID NO 3');
   expect(segment.mutationWarnings).toEqual([]);
@@ -197,7 +202,7 @@ test('edits only verified Kabat positions and can immediately remove managed edi
   const [unit] = findFvUnits(base);
   const applied = good(applyFrPreset(base, undefined, unit!, bindings));
   expect(applied.molecule.sequences.map(record => record.value)).toEqual(['AC', 'AC']);
-  const reopened = molecule(serializeAbml(applied.molecule));
+  const reopened = reopenProject(applied.molecule);
   const stale = await bindDomainAnnotations(reopened, evidence);
   expect(stale.get(1)?.status).toBe('stale');
   expect(frPresetStatus(reopened, unit!, stale).status).toBe('applied');
@@ -207,7 +212,7 @@ test('edits only verified Kabat positions and can immediately remove managed edi
   const restored = good(removeFrPreset(reopened, applied.annotations, unit!, stale));
   expect(serializeAbml(restored.molecule)).toBe(serializeAbml(base));
   expect(restored.annotations).toBeUndefined();
-  const manuallyEdited = molecule(serializeAbml(reopened).replace('ASEQ(1)=AC', 'ASEQ(1)=GC'));
+  const manuallyEdited = reopenProject(reopened, false, source => source.replace('ASEQ(1)=AC', 'ASEQ(1)=GC'));
   expect(removeFrPreset(manuallyEdited, applied.annotations, unit!, stale)).toMatchObject({
     ok: false, reason: expect.stringContaining('Stale or conflicting FR ownership'),
   });
@@ -295,7 +300,7 @@ test('drops the legacy FR proposed sidecar on removal', () => {
 });
 
 test.each([undefined, 2])('reverting imported FR cysteines clears their declared bond (selected %s)', async target => {
-  const base = molecule('VH*(1:2){1}[NOTE:DSFV-H44C; @MultiAb:flag]|VL*(2:1){1}[NOTE:@MultiAb:lightType=lambda][NOTE:DSFV-L100C; @MultiAb:flag]\nASEQ(1)=AC;ASEQ(2)=AC;');
+  const base = molecule('VH*(1:2){1}[MOD:DISULFIDE,NOTE:DSFV-H44C]|VL*(2:1){1}[MOD:DISULFIDE,NOTE:DSFV-L100C]\nASEQ(1)=AC;ASEQ(2)=AC;', { 1: { presets: { 'DSFV-H44C': true } }, 2: { lightType: 'lambda', presets: { 'DSFV-L100C': true } } });
   const [unit] = findFvUnits(base);
   const bindings = await bindDomainAnnotations(base, [domainEvidence(1, 'AC'), domainEvidence(2, 'AC')]);
   const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
@@ -362,10 +367,11 @@ test('removes a stale framework edit without changing the newer light reference'
   const base = molecule(single);
   const [unit] = findFvUnits(base);
   const applied = good(applyFrPreset(base, undefined, unit!));
-  const switched = molecule(`${serializeAbml(applied.molecule)}[NOTE:@MultiAb:lightType=lambda]`);
+  const metadata = extractDomainMetadata(applied.molecule)!;
+  const switched = molecule(serializeAbml(applied.molecule), { ...metadata, 2: { ...metadata[2], lightType: 'lambda' } });
   expect(frPresetStatus(switched, unit!)).toMatchObject({ status: 'applied', reason: expect.stringContaining('previous framework') });
   const removed = good(removeFrPreset(switched, applied.annotations, unit!));
-  expect(serializeAbml(removed.molecule)).toBe(`${single}[NOTE:@MultiAb:lightType=lambda]`);
+  expect(serializeAbml(removed.molecule)).toBe(single);
   expect(removed.annotations).toBeUndefined();
 });
 

@@ -1,6 +1,6 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, appendAbmlMolecule, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainSequences, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializeStructureAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
-import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
+import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, boxesOverlap, classificationReviewGroups, diagramNodeBoxes, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, renumberAbml, serializePortableAbml, serializeStructureAbml, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -16,6 +16,7 @@ export interface EditorProject {
   readonly specificityDisplay?: SpecificityDisplay | undefined;
   readonly pins?: Pins;
   readonly sequences?: readonly DomainSequence[] | undefined;
+  readonly domainMetadata?: DomainMetadataMap | undefined;
   readonly annotations?: StructureAnnotations | undefined;
   readonly domainAnnotations?: readonly DomainAnnotation[] | undefined;
   readonly domainNumberingIssues?: readonly SequenceNumberingIssue[] | undefined;
@@ -38,29 +39,30 @@ export function splitAbmlSequences(input: string, sequences?: readonly DomainSeq
 } {
   if (!input.trim()) return { abml: input, ...(sequences?.length ? { sequences } : {}) };
   const parsed = parseAbml(input);
-  if (parsed.molecule.sequences.length && !parsed.diagnostics.some(({ severity }) => severity === 'error')) {
-    return { abml: serializeStructureAbml(parsed.molecule), sequences: extractDomainSequences(parsed.molecule) };
+  if ((parsed.molecule.sequences.length || /@MultiAb:/i.test(input)) && !parsed.diagnostics.some(({ severity }) => severity === 'error')) {
+    const records = parsed.molecule.sequences.length ? extractDomainSequences(parsed.molecule) : sequences;
+    return { abml: serializePortableAbml(parsed.molecule), ...(records?.length ? { sequences: records } : {}) };
   }
   return { abml: input, ...(sequences?.length ? { sequences } : {}) };
 }
 
 export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'gallery' | 'library', abml: string,
-  { sequences, annotations, domainAnnotations }: EditorProject): EditorProvenance {
-  const molecule = withDomainSequences(parseAbml(abml).molecule, sequences);
+  { sequences, annotations, domainAnnotations, domainMetadata }: EditorProject): EditorProvenance {
+  const molecule = withDomainMetadata(withDomainSequences(parseAbml(abml).molecule, sequences), domainMetadata);
   const hasEvidence = validatedStructureAnnotations(molecule, annotations)
     || [...bindDomainAnnotationsSync(molecule, domainAnnotations).values()].some(binding => binding.eu || binding.variable_numbering.length);
   return { source, ...(hasEvidence ? { backendAnnotation: 'whole-chain' } : {}) };
 }
 
-export function libraryProject({ abml, sequences, annotations, domainAnnotations }: AbmlLibraryEntry): EditorProject {
-  return { ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations,
-    provenance: sequenceProvenance('library', abml, { sequences, annotations, domainAnnotations }) };
+export function libraryProject({ abml, sequences, annotations, domainAnnotations, domainMetadata }: AbmlLibraryEntry): EditorProject {
+  return { ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata,
+    provenance: sequenceProvenance('library', abml, { sequences, annotations, domainAnnotations, domainMetadata }) };
 }
 
 export function appendLibraryProject(current: EditorSnapshot, entry: AbmlLibraryEntry) {
-  const base = assess(current.text, current.sequences);
+  const base = assess(current.text, current.sequences, current.domainMetadata);
   if (base.diagnostics.some(({ severity }) => severity === 'error')) return undefined;
-  const addition = assess(entry.abml, entry.sequences).molecule;
+  const addition = assess(entry.abml, entry.sequences, entry.domainMetadata).molecule;
   const { molecule, idMap, firstAdded } = appendAbmlMolecule(base.molecule, addition);
   if (!firstAdded) return undefined;
   if (!base.molecule.chains.length) return {
@@ -79,9 +81,44 @@ export function appendLibraryProject(current: EditorSnapshot, entry: AbmlLibrary
   });
   const addedNumbering = remapDomainAnnotations(entry.domainAnnotations, idMap);
   const text = serializeStructureAbml(molecule);
-  const snapshot = withNumbering({ ...current, text, validText: text, annotations, sequences: extractDomainSequences(molecule) },
+  const snapshot = withNumbering({ ...current, text, validText: text, annotations, sequences: extractDomainSequences(molecule), domainMetadata: extractDomainMetadata(molecule) },
     molecule, [...current.domainAnnotations ?? [], ...addedNumbering], addedNumbering);
   return { snapshot, firstAdded, wasEmpty: false };
+}
+
+export function tidyProject(snapshot: EditorSnapshot): EditorSnapshot {
+  const { molecule, idMap } = renumberAbml(assess(snapshot.text, snapshot.sequences, snapshot.domainMetadata).molecule);
+  const remap = (id: number) => idMap.get(id) ?? id;
+  const annotations = snapshot.annotations && {
+    ...snapshot.annotations,
+    arms: snapshot.annotations.arms.map(arm => ({ ...arm, ch1: remap(arm.ch1), cl: remap(arm.cl), hinge: remap(arm.hinge) })),
+    disulfides: snapshot.annotations.disulfides?.map(bond => ({
+      ...bond, left: { ...bond.left, domainId: remap(bond.left.domainId) }, right: { ...bond.right, domainId: remap(bond.right.domainId) },
+    })) ?? [],
+  };
+  const text = serializeStructureAbml(molecule);
+  const sequences = extractDomainSequences(molecule);
+  const domainAnnotations = snapshot.domainAnnotations && remapDomainAnnotations(snapshot.domainAnnotations, idMap);
+  return { ...snapshot, text, validText: text, sequences, annotations, domainAnnotations, domainMetadata: extractDomainMetadata(molecule) };
+}
+
+export function retainSourceMetadata(molecule: AbmlMolecule, previous: AbmlMolecule, metadata?: DomainMetadataMap): AbmlMolecule {
+  const hydrated = withDomainMetadata(molecule, metadata, previous);
+  if (!metadata) return hydrated;
+  const priorDomains = new Map(previous.chains.flatMap(({ domains }) => domains.map(domain => [domain.id, domain])));
+  return updateAbmlDomains(hydrated, domain => {
+    const record = domain.metadata;
+    const prior = priorDomains.get(domain.id);
+    if (!record || !prior) return domain;
+    const removed = new Set(ABML_PRESETS.filter(preset => hasAbmlPreset(prior, preset) && !hasAbmlPreset(domain, preset)).map(preset => preset.id));
+    if (!removed.size) return domain;
+    const presets = Object.entries(record.presets ?? {}).filter(([id]) => !removed.has(id));
+    const fcEdits = record.fcEdits?.filter(edit => !removed.has(edit.preset));
+    const frPreset = domain.type === 'VH' ? 'DSFV-H44C' : 'DSFV-L100C';
+    return setDomainMetadata(domain, { presets: presets.length ? Object.fromEntries(presets) : undefined,
+      fcEdits: fcEdits?.length ? fcEdits : undefined, frEdit: removed.has(frPreset) ? undefined : record.frEdit,
+      kihDisulfideOwned: removed.has('KIH-S354C') || removed.has('KIH-Y349C') ? undefined : record.kihDisulfideOwned });
+  });
 }
 
 export function keepsImportedSequence(previous: AbmlMolecule, next: AbmlMolecule): boolean {
@@ -136,10 +173,10 @@ function initialHistory(text?: string): History {
   return { past: [], present: { text: text ?? entry.abml, validText: entry.abml, pins: {}, ...libraryProject(entry) }, future: [] };
 }
 
-export function assess(input: string, sequences?: readonly DomainSequence[]) {
+export function assess(input: string, sequences?: readonly DomainSequence[], domainMetadata?: DomainMetadataMap) {
   if (!input.trim()) return { molecule: { chains: [], sequences: [] }, diagnostics: [] };
   const result = parseAbml(input);
-  const molecule = withDomainSequences(result.molecule, sequences);
+  const molecule = withDomainMetadata(withDomainSequences(result.molecule, sequences), domainMetadata);
   return { molecule, diagnostics: [...result.diagnostics, ...validateAbml(molecule)] };
 }
 
@@ -153,11 +190,13 @@ export function loadHistory(): History {
     const rawSequences = 'sequences' in data ? readDomainSequences(data.sequences) : undefined;
     const splitValid = validText === undefined ? undefined : splitAbmlSequences(validText, rawSequences);
     const sequences = splitValid?.sequences;
-    const valid = splitValid === undefined ? undefined : assess(splitValid.abml, sequences);
+    const metadata = 'domainMetadata' in data ? readDomainMetadata(data.domainMetadata) : undefined;
+    const valid = splitValid === undefined ? undefined : assess(splitValid.abml, sequences, metadata);
     if (!valid || splitValid === undefined || valid.diagnostics.some(({ severity }) => severity === 'error')) {
       return initialHistory(data.text);
     }
-    const text = data.text === validText ? splitValid.abml : data.text;
+    const text = data.text === validText ? splitValid.abml : splitAbmlSequences(data.text, sequences).abml;
+    const domainMetadata = extractDomainMetadata(valid.molecule);
     const positions = readPins('pins' in data ? data.pins : undefined, valid.molecule);
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
     const numbering = inspectDomainAnnotations('domainAnnotations' in data ? data.domainAnnotations : undefined);
@@ -166,7 +205,7 @@ export function loadHistory(): History {
     const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
     const specificityDisplay = readSpecificityDisplay(data);
     return { past: [], present: { text, validText: splitValid.abml, pins: positions,
-      ...(sequences?.length ? { sequences } : {}),
+      ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}),
       ...(moleculeName ? { moleculeName } : {}),
       ...(specificityDisplay ? { specificityDisplay } : {}),
       ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
@@ -192,17 +231,17 @@ function readPins(value: unknown, model: AbmlMolecule): Pins {
   return pins;
 }
 
-export function svgMetadata(text: string, { sequences: rawSequences, annotations, domainAnnotations, provenance, pins, moleculeName: rawName, specificityDisplay }: EditorProject = {}): string {
+export function svgMetadata(text: string, { sequences: rawSequences, annotations, domainAnnotations, domainMetadata, provenance, pins, moleculeName: rawName, specificityDisplay }: EditorProject = {}): string {
   const split = splitAbmlSequences(text, rawSequences);
   const sequences = split.sequences?.length ? split.sequences : undefined;
   const structure = annotations?.arms.length || annotations?.disulfides?.length ? annotations : undefined;
   const domains = domainAnnotations?.length ? domainAnnotations : undefined;
   const positions = pins && Object.keys(pins).length ? readPins(pins, assess(split.abml, sequences).molecule) : {};
   const moleculeName = normalizeMoleculeName(rawName);
-  return sequences || structure || domains || provenance || Object.keys(positions).length || moleculeName || specificityDisplay
+  return sequences || structure || domains || domainMetadata || provenance || Object.keys(positions).length || moleculeName || specificityDisplay
     ? JSON.stringify({ format: 'MultiAb project', version: 2, abml: split.abml,
       ...(sequences ? { sequences } : {}),
-      annotations: { structure, domains }, provenance,
+      annotations: { structure, domains }, domainMetadata, provenance,
       ...(moleculeName ? { moleculeName } : {}),
       ...(specificityDisplay ? { specificityDisplay } : {}),
       ...(Object.keys(positions).length ? { pins: positions } : {}) }) : split.abml;
@@ -221,6 +260,10 @@ export function readSvgMetadata(metadata: string): { abml: string } & EditorProj
   const parsedSequences = readDomainSequences(rawSequences);
   if (rawSequences !== undefined && !parsedSequences) throw new Error('This SVG has invalid domain sequences.');
   const { abml, sequences } = splitAbmlSequences(rawAbml, parsedSequences);
+  const rawMetadata = data.version === 2 && 'domainMetadata' in data ? data.domainMetadata : undefined;
+  const metadataMap = readDomainMetadata(rawMetadata);
+  if (rawMetadata !== undefined && !metadataMap) throw new Error('This SVG has invalid domain metadata.');
+  const domainMetadata = extractDomainMetadata(assess(abml, sequences, metadataMap).molecule);
   const structure = data.version === 1 ? payload : 'structure' in payload ? payload.structure : undefined;
   const domains = data.version === 2 && 'domains' in payload ? payload.domains : undefined;
   const annotations = readStructureAnnotations(structure);
@@ -232,7 +275,7 @@ export function readSvgMetadata(metadata: string): { abml: string } & EditorProj
   const pins = 'pins' in data ? readPins(data.pins, assess(abml, sequences).molecule) : {};
   const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
   const specificityDisplay = data.version === 2 ? readSpecificityDisplay(data) : undefined;
-  return { abml, ...(sequences?.length ? { sequences } : {}), ...(Object.keys(pins).length ? { pins } : {}),
+  return { abml, ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}), ...(Object.keys(pins).length ? { pins } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(moleculeName ? { moleculeName } : {}),
     ...(specificityDisplay ? { specificityDisplay } : {}),
@@ -247,6 +290,7 @@ export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boole
   if (left.provenance?.source !== right.provenance?.source || left.provenance?.backendAnnotation !== right.provenance?.backendAnnotation) return false;
   if (left.sequences !== right.sequences && JSON.stringify(left.sequences) !== JSON.stringify(right.sequences)) return false;
   if (left.annotations !== right.annotations && JSON.stringify(left.annotations) !== JSON.stringify(right.annotations)) return false;
+  if (left.domainMetadata !== right.domainMetadata && JSON.stringify(left.domainMetadata) !== JSON.stringify(right.domainMetadata)) return false;
   if (left.domainAnnotations !== right.domainAnnotations && JSON.stringify(left.domainAnnotations) !== JSON.stringify(right.domainAnnotations)) return false;
   if (left.pins === right.pins) return true;
   const entries = Object.entries(left.pins);
@@ -294,7 +338,7 @@ function retainClassificationReview(molecule: AbmlMolecule, annotation: DomainAn
 export function recordNumberingResult(history: History, target: NumberingTarget, annotation: DomainAnnotation): History {
   const snapshot = history.present;
   if (snapshot.text !== snapshot.validText || annotation.domain_id !== target.input.domain_id || annotation.domain_type !== target.input.domain_type) return history;
-  const molecule = withDomainSequences(parseAbml(snapshot.validText).molecule, snapshot.sequences);
+  const molecule = assess(snapshot.validText, snapshot.sequences, snapshot.domainMetadata).molecule;
   if (!matchesNumberingTarget(molecule, target)) return history;
   const previous = snapshot.domainAnnotations ?? [];
   const domainAnnotations = previous.some(item => item.domain_id === annotation.domain_id)
@@ -311,7 +355,7 @@ interface NumberingResult {
 export function attachAutomaticNumbering(history: History, results: readonly NumberingResult[]): History {
   function attach(snapshot: EditorSnapshot, entries: readonly NumberingResult[]): { snapshot: EditorSnapshot; matched: NumberingResult[] } {
     if (snapshot.text !== snapshot.validText) return { snapshot, matched: [] };
-    const molecule = withDomainSequences(parseAbml(snapshot.validText).molecule, snapshot.sequences);
+    const molecule = assess(snapshot.validText, snapshot.sequences, snapshot.domainMetadata).molecule;
     const matched = entries.filter(({ target, annotation }) => annotation.domain_id === target.input.domain_id
       && annotation.domain_type === target.input.domain_type && matchesNumberingTarget(molecule, target));
     const previous = snapshot.domainAnnotations ?? [];

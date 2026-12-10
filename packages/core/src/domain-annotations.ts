@@ -461,8 +461,7 @@ export function carryForwardDomainAnnotations(prevMolecule: AbmlMolecule, nextMo
     const kabat = prior.domain_type === 'VH' ? 44 : prior.domain_type === 'VL' ? 100 : undefined;
     const site = binding.variable_numbering.find(map => map.scheme === 'Kabat')?.residues.find(residue =>
       residue.position === kabat && !residue.insertion && residue.domain_position === (changed[0] ?? -1) + 1);
-    const owned = [prior, next].some(candidate => candidate.sites[0]!.domain.commentGroups.flat().some(comment =>
-      comment.key === 'NOTE' && comment.value.startsWith('@MultiAb:frEdit:v1:')));
+    const owned = [prior, next].some(candidate => candidate.sites[0]!.domain.metadata?.frEdit);
     const controlledFr = prior.aseq.length === next.aseq.length && changed.length === 1 && !!site && owned
       && (site.observed === 'C' || next.aseq[changed[0]!] === 'C');
     if (binding.variable_numbering.length && (prior.aseq === next.aseq || controlledFr)) {
