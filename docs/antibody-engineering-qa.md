@@ -69,11 +69,17 @@ Editor 的 Library 按常规构型、1+1 双抗、2+1 双抗、1+1+1 三抗、2+
 
 ## 如何使用工程提示
 
-在 **Editor → Sequences → Engineering review** 展开提示，也可查看 Batch 报告中的工程提示。物理链位置按 N→C 计算。供给序列的恒定区坐标来自已绑定的后端映射；参考模板使用独立的静态编号。Cλ 对照表覆盖 IGLC1/2/3，使用 Kabat，常规 Fab 键的轻链端点为 Cys214。完整成熟 Cλ 通常保留其后的 S215，若 S215 被截去或接上融合片段，则仅用已验证的 Kabat Cys214 映射判定位点。启用默认 EU 参考包时，满足多位点证据的 IgG1 片段可自动选用 REM（Y14737），表示序列与该参考相符。IgG1(REM) 的原生 K214R、D356E 和 L358M 属于参考背景。IgG2 铰链坐标跳过 EU G236，评审与测试区分参考缺口和记录的 ΔG236 工程删除。可变区编号由后端 ANARCI 生成。Protein L 的家族声明独立于编号。
+在 **Editor → Sequences → Engineering review** 展开提示，也可查看 Batch 报告中的工程提示。物理链位置按 N→C 计算。供给序列的恒定区坐标来自已绑定的后端映射；参考模板使用独立的静态编号。Cλ 对照表覆盖 IGLC1/2/3/7，使用 Kabat，常规 Fab 键的轻链端点为 Cys214。完整成熟 Cλ 通常保留其后的 S215，若 S215 被截去或接上融合片段，则仅用已验证的 Kabat Cys214 映射判定位点。启用默认 EU 参考包时，满足多位点证据的 IgG1 片段可自动选用 REM（Y14737），表示序列与该参考相符。IgG1(REM) 的原生 K214R、D356E 和 L358M 属于参考背景。IgG2 铰链坐标跳过 EU G236，评审与测试区分参考缺口和记录的 ΔG236 工程删除。可变区编号由后端 ANARCI 生成。Protein L 的家族声明独立于编号。
 
 逐链序列 PDF 将链级和域级警告放在对应位置，并在有编辑记录的域后列出 **Mutations**。预设合并显示名称、涉及位点和编号体系，例如 `YTE (M252Y/S254T/T256E, EU)`。观测替换优先使用当前位置的 EU 或 Kabat 坐标，无编号时显示域内位置。内部删除来自后端删除记录，排除参考固有缺口并合并重复的预设删除。交界插入、删除、替换直接显示残基变化。全长及逐域序列使用浅琥珀背景标出当前编号体系的 CDR，并使用分类色粗体标出突变，重叠时保留两种样式。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs)
 
 导入时，具备相应 CH1 和 CH3 证据的 IgG1 可区分 REM 与 `G1m17,nG1m1`。例如在有其余参考证据时，CH1 K214 加 CH3 E356K/M358 保持 `G1m17,nG1m1`，只报告 E356K。缺少 CH1 EU 214 证据时，CH3 使用两个同种异型共有的参考背景，版本记录在 `reference_version`。核心层校验供给序列时，按这两种已绑定的 CH3 参考版本核对 EU 356；撤销现有预设时会恢复该版本的参考残基，撤销编辑器记录的修改则恢复编辑前的实际残基。IgG3 Fab 在局部证据支持时可输出 CH1 Cys131–CL Cys214。IgG2 Fab 与 IgG2、IgG3 及混合亚型的 Fc 铰链键会按证据提示复核。IgG2 的提示注明可能存在不同二硫键异构体。杂合 Fc 两侧若保留同一已支持铰链参考的 EU Cys226 与 Cys229，仍可给出预测键，不等于实测成键。
+
+### Cλ 参考与回归
+
+默认模型给 IGLC1/2/3/7 分别构建一个 HMM profile。四个成熟参考各有 106 个残基，共用 Kabat 坐标表。IGLC7 来自经审阅的 UniProtKB `A0M8Q6`（序列版本 3）。它与 IGLC2/3 共用前缀 `GQPKAAPSVTLF`，用于校核域边界。参考归属由 profile 比对决定，替换以匹配的参考残基为基准。IGLC7 的成熟 C 端为 `VAPAECS`，倒数第二个残基是 Kabat Cys214。常规 Fab 键结合局部序列或已验证的 Kabat 映射定位该端点。[UniProt IGLC7](https://www.uniprot.org/uniprotkb/A0M8Q6/entry) · [IMGT λ 同种型编号](https://www.imgt.org/textes/IMGTrepertoire/Proteins/isotypes/human/IGL/IGLC/Hu_IGLCisotypes.html) · [恒定域编号测试](../packages/core/src/constant-numbering.test.ts) · [Fab 端点测试](../apps/sequence_service/test_recognize.py)
+
+冻结语料中未收录 IGLC7 全链样本。IGLC7 验收使用公开成熟参考，四条 λ 参考各自回归到自身且报告零替换。浏览器验收用该参考检查 Kabat Cys214 的显示与会话保存恢复。现有 9 条 λ 和 99 条 κ 含 CL 的真实链逐条核对参考归属，teclistamab 的两条不同轻链分别计数。加入 IGLC7 后，比较前后的注释只发现 HMMER E 值随模型库扩大而变化。[真实模型 API 和语料回归](../apps/sequence_service/test_api.py) · [浏览器验收](../scripts/verify-editor-import-browser.mjs)
 
 ### VH/VHH 分类与复核
 
@@ -156,7 +162,7 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 
 - **格式识别。** 当 `VH–CH1` 与 `VL–CL` 互配且 CL 下游有 Fc 时，拓扑标为 CrossMab Fab。CH3 位于 CL 上游时不作为交叉依据。手工 IgE 示意中的两个 Cε2 键对应相反链的 Cys241 和 Cys328。手工 VHH 拆分可在 FR1 设边界，拼接后恢复所用参考序列。[CrossMab 测试](../packages/core/src/crossmab.test.ts) · [模板测试](../packages/core/src/abml-render.test.ts) · [人 IgE Fc 链间键研究](https://pubmed.ncbi.nlm.nih.gov/1828428/)
 - **Protein A 与 FcRn。** 双侧 RF 提示 Fc 介导的 Protein A 结合预计丧失，已声明的 IGHV3 或 VHH 可贡献可变域结合。一侧 RF 搭配天然 IgG3 时保留另一侧的已知弱结合信息。审查同时识别独立 H435A/Q/E、残留 I253A/H310A、H435Q，以及 YTE/LS 与 IHH 同时存在的风险。`IHH-AAA` 要求同一链上 CH2 紧接 CH3，且分别通过当前序列的指纹与替换证据核验。插入 X 或接头会解除组合判断，仍可显示独立编号和替换。IgG4-PE 要求同一链的 IgG4 H 紧接 IgG4 CH2，分别支持 S228P 和 L235E。[工程审查回归](../packages/core/src/engineering-review.test.ts) · [Medesan 等，1997](https://doi.org/10.4049/jimmunol.158.5.2211) · [Kim 等，1999](https://doi.org/10.1002/%28SICI%291521-4141%28199909%2929%3A09%3C2819%3A%3AAID-IMMU2819%3E3.0.CO%3B2-6)
-- **公共参考。** IGLC3 (`P0DOY3`) 使用 UniProt 的成熟 Cλ 序列与 λ1/λ2 共用的 Kabat 坐标表。IgG1σ 的命名要求七个已发表的替换均满足。工程提示描述序列风险和建议复核的测定读数。[NCBI 收录的 IgG1σ 变体比较](https://pmc.ncbi.nlm.nih.gov/articles/PMC6698826/) · [UniProt IGLC3](https://www.uniprot.org/uniprotkb/P0DOY3/entry) · [恒定域编号测试](../packages/core/src/constant-numbering.test.ts)
+- **公共参考。** IgG1σ 的命名要求七个已发表的替换均满足。工程提示描述序列风险和建议复核的测定读数。[NCBI 收录的 IgG1σ 变体比较](https://pmc.ncbi.nlm.nih.gov/articles/PMC6698826/) · [Cλ 参考与回归](#cλ-参考与回归)
 
 - **N297 图元。** 可靠 EU 297 映射定位 CH2 上的实际连续三个残基。IgG1 WT、N297A、N297D 与 T299A 的图元计数为 1、0、0、0。NPT 排除，NGTP 保留候选并提示第四位 Pro。编号证据不足时沿用构型示意，显式 `!` 和糖链显示开关优先决定隐藏。N297 候选丢失后，仍按序列扫描其他位置的候选。人 IgE 的已报道位点 Cε3 N394 与 IgG Cγ2 EU N297 各用本身坐标。[IgG1 实测](https://pmc.ncbi.nlm.nih.gov/articles/PMC2629253/) · [基序侧翼](https://pubmed.ncbi.nlm.nih.gov/14514714/) · [人 IgE 位点](https://pubmed.ncbi.nlm.nih.gov/25824821/) · [图元回归](../packages/core/src/abml-render.test.ts)
 - **同种型与 CDC。** IgA、IgM、IgE 手工或旧项目允许查看真实 ASEQ，缺少序列的重链恒定域保持未知。有未解析片段时，整分子 FASTA 和序列 PDF 保持禁用。浏览器验收使用对应 UniProt 条目的 Ig-like 1 片段。CDC 提示使用无歧义参考，要求参考端与观测端同时匹配 K322A、P329G 或 P331S 的定义。IgG4 参考自身为 Ser331，IgG1 参考为 Pro331。在 IgG1 上证实 P331S 才提示该替换的 C1q/CDC 关联。[IgA1 P01876](https://www.uniprot.org/uniprotkb/P01876/entry) · [IgM P01871](https://www.uniprot.org/uniprotkb/P01871/entry) · [IgE P01854](https://www.uniprot.org/uniprotkb/P01854/entry) · [第 331 位实验](https://pubmed.ncbi.nlm.nih.gov/8106388/) · [工程审查测试](../packages/core/src/engineering-review.test.ts) · [序列导出测试](../scripts/verify-chain-downloads.mjs)
@@ -179,5 +185,5 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 
 - ANARCI 2026.2.13.2 复用编号的 HMMER 命中和对齐状态。指派把 128 个匹配态投影回当前域序列，按 germline 参考的非缺口位置计算一致度（相同残基数 ÷ 参考非缺口位置数）。先在命中链型的所有可用物种中选一致度最高的 V 等位，再在该 V 物种的 J 库中选一致度最高的 J 等位。指派失败或任一片段缺少正一致度命中时显示不可用，已得到的 Kabat 和 IMGT 编号仍可使用。
 - 一致度是与 ANARCI 随包参考的序列相似性。它用于复核指派，无法确证抗体的基因来源。Faricimab 的 λ 臂 HMM 命中 rhesus，V 指派为 human IGLV3-21*02，V 和 J 一致度均为 100%。Sonelokimab 的 N 端 VHH 开放物种后匹配 alpaca IGHV3-3*01（约 84.7%），仅限 human 时会指派给 human IGHV3-23*04（约 81.6%）。因此开放物种并同时保留 HMM 与 germline 的结果。V 一致度低于 0.80 时优先提示复核，其余情况下检查两项物种是否一致。
-- 服务在全链导入和单域刷新中，以最终规范化 ASEQ 的 SHA-256 和域类型绑定 IgV 证据。它只依赖该域序列。序列或链型改变后需重新指派。VH/VHH 分类复核复用同一重链比对。会话 JSON 保存只读证据，AbML 导出只携带结构。CL 使用已绑定的恒定域比对参考（P01834 对应 IGKC，P0CG04/P0DOY2/P0DOY3 分别对应 IGLC1/2/3）。
+- 服务在全链导入和单域刷新中，以最终规范化 ASEQ 的 SHA-256 和域类型绑定 IgV 证据。它只依赖该域序列。序列或链型改变后需重新指派。VH/VHH 分类复核复用同一重链比对。会话 JSON 保存只读证据，AbML 导出只携带结构。CL 使用已绑定的恒定域比对参考（P01834 对应 IGKC，P0CG04/P0DOY2/P0DOY3/A0M8Q6 分别对应 IGLC1/2/3/7）。
 - [服务已知答案与容差](../apps/sequence_service/test_api.py) · [ASEQ 绑定回归](../packages/core/src/variable-numbering.test.ts) · [复核提示测试](../apps/web/src/inspector-reference.test.ts)

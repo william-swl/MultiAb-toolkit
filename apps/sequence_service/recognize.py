@@ -36,6 +36,7 @@ from .eu_numbering import (
     CH3_TAIL_ANCHORS,
     IGG1_CANONICAL_GAP,
     IGG1_LOWER_HINGE_REFERENCE,
+    LAMBDA_PROFILES,
     alignment_positions,
     annotate_eu,
     annotate_hinge_eu,
@@ -435,6 +436,7 @@ _FAB_PREFIX = {
     **{f'{acc}_CH1': 'ASTKGPSVFPLA' for acc in ('P01857', 'P01859', 'P01860', 'P01861')},
     'P01871_CH1': 'GSASAPTLFPLV', 'P01834_CL': 'RTVAAPSVFIFP',
     'P0CG04_CL': 'GQPKANPTVTLF', 'P0DOY2_CL': 'GQPKAAPSVTLF', 'P0DOY3_CL': 'GQPKAAPSVTLF',
+    'A0M8Q6_CL': 'GQPKAAPSVTLF',
 }
 
 
@@ -1448,8 +1450,7 @@ def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tu
 
 
 HEAVY_SUBCLASSES = {'P01857': 'IgG1', 'Y14737': 'IgG1(REM)', 'P01859': 'IgG2', 'P01860': 'IgG3', 'P01861': 'IgG4'}
-LIGHT_PROFILES = {'human_K': 'kappa', 'human_L': 'lambda', 'P01834_CL': 'kappa',
-                  'P0CG04_CL': 'lambda', 'P0DOY2_CL': 'lambda', 'P0DOY3_CL': 'lambda'}
+LIGHT_PROFILES = {'human_K': 'kappa', 'human_L': 'lambda', 'P01834_CL': 'kappa', **dict.fromkeys(LAMBDA_PROFILES, 'lambda')}
 
 
 def _recognized_light_type(hit: Hit | ReferenceSplitPart, raw_hits: list[Hit]) -> str | None:

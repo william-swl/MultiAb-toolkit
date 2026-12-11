@@ -12,6 +12,7 @@ from .build_reference_profiles import (
     BROAD_REFERENCES,
     CONSTANT_REFERENCES,
     COVERAGES,
+    DEFAULT_CL_HELP,
     DEFAULT_REFERENCES,
     EXTENDED_REFERENCES,
     VHH_REFERENCES,
@@ -69,6 +70,6 @@ def fetch_and_build(output: Path, coverage: str = 'default') -> None:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='New directory under an existing parent.')
-    parser.add_argument('--coverage', choices=COVERAGES, default='default', help='Default: κ, λ1, λ2 and λ3 CL')
+    parser.add_argument('--coverage', choices=COVERAGES, default='default', help=f'Default: {DEFAULT_CL_HELP}')
     args = parser.parse_args()
     fetch_and_build(args.output.resolve(), args.coverage)

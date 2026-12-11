@@ -21,7 +21,8 @@ from pydantic import ValidationError
 from . import api, recognize, variable_numbering
 from .benchmark import scan_in_batches, score
 from .domain_annotations import aseq_sha256, normalize_aseq
-from .recognize import Hit
+from .eu_numbering import CL_REFERENCES
+from .recognize import Chain, Hit
 from .test_crossmab import bond_sites, reference_request
 
 ACCEPTANCE = Path(__file__).parent / 'acceptance'
@@ -1152,7 +1153,8 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual([record['eu']['reference'] for record in molecule['domain_annotations']
                                   if record['domain_type'] in {'CH1', 'H', 'CH2', 'CH3'}], ['Y14737'] * 8)
 
-    def test_default_model_classifies_independent_kappa_and_three_lambda_constants(self) -> None:
+    # docs/antibody-engineering-qa.md#cλ-参考与回归
+    def test_default_model_classifies_kappa_and_four_lambda_constants(self) -> None:
         release = Path(RELEASE_MODELS)
         bundle = json.loads((release / 'eu-references.json').read_text())
         bundle['references'] = {name: seq for name, seq in bundle['references'].items() if not name.endswith('_CL')}
@@ -1165,22 +1167,31 @@ class DefaultLibraryTests(EvidenceAssertions):
         self.assertEqual(manifest['hmm_sha256'], sha256(scanner.database.read_bytes()).hexdigest())
         self.assertEqual(manifest['anarci_hmm_sha256'], variable_numbering.ANARCI_MODEL_SHA256)
         self.assertEqual(set(manifest['profiles']), set(scanner.profiles))
-        profiles = {'P01834_CL', 'P0CG04_CL', 'P0DOY2_CL', 'P0DOY3_CL'}
+        lambda_profiles = ('P0CG04_CL', 'P0DOY2_CL', 'P0DOY3_CL', 'A0M8Q6_CL')
+        profiles = {'P01834_CL', *lambda_profiles}
         self.assertEqual({profile for profile, kind in scanner.profiles.items() if kind == 'CL'}, profiles)
         for suffix in ('h3f', 'h3i', 'h3m', 'h3p'):
             self.assertGreater(scanner.database.with_suffix(f'.hmm.{suffix}').stat().st_size, 0)
-        sequence = 'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSKQSNNKYAASSYLSLTPEQWKSHKSYSCQVTHEGSTVEKTVAPTECS'
-        with mock.patch.object(api, 'local_scanner', return_value=scanner):
-            status, refreshed = asyncio.run(_http_post({'format': 'domain', 'domain_type': 'CL', 'domain_id': 42, 'aseq': sequence}))
-        self.assertEqual(status, 200)
-        eu = refreshed['domain_annotation']['eu']
-        self.assertEqual((eu['reference'], eu['coordinate_system'], eu['residues'][-2]['eu']), ('P0DOY3', 'Kabat', 214))
+        for profile in lambda_profiles:
+            with self.subTest(profile=profile), mock.patch.object(api, 'local_scanner', return_value=scanner):
+                sequence, digest = CL_REFERENCES[profile]
+                status, refreshed = asyncio.run(_http_post({'format': 'domain', 'domain_type': 'CL', 'domain_id': 42, 'aseq': sequence}))
+                self.assertEqual(status, 200)
+                eu = refreshed['domain_annotation']['eu']
+                self.assert_bound_sites(eu, sequence)
+                self.assertEqual((eu['reference'], eu['reference_sha256'], eu['coordinate_system']),
+                                 (profile.partition('_')[0], digest, 'Kabat'))
+                self.assertEqual(eu['substitutions'], [])
+                self.assertEqual(eu['unnumbered'], 0)
+                cysteine = eu['residues'][-2]
+                self.assertEqual((cysteine['domain_position'], cysteine['eu'], cysteine['observed']), (105, 214, 'C'))
         # Independently sourced GSRS full-chain entries (provenance in the v2/v4 manifests).
         samples = (
             ('independent-full-chain-v4', 'ramucirumab', 'LC', 107, 214, 'human_K', 'P01834_CL', (1, 108, 214)),
             ('independent-full-chain-v2', 'dupilumab', 'LC', 112, 219, 'human_K', 'P01834_CL', (1, 108, 214)),
             ('independent-full-chain-v2', 'avelumab', 'LC', 110, 216, 'human_L', 'P0CG04_CL', (1, 107, 215)),
             ('independent-full-chain-v2', 'teclistamab', 'BCMA-LC', 108, 214, 'human_L', 'P0DOY2_CL', (1, 107, 215)),
+            ('independent-full-chain-v4', 'nipocalimab', 'LC', 110, 216, 'human_L', 'P0DOY3_CL', (1, 107, 215)),
         )
         for corpus, molecule, chain, junction, length, variable, constant, positions in samples:
             with self.subTest(molecule=molecule), mock.patch.object(api, 'local_scanner', return_value=scanner):
@@ -1218,6 +1229,40 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(eu['reference_sha256'], imported['reference_sha256'])
                 self.assertEqual(eu['residues'], [{key: val for key, val in site.items() if key != 'chain_position'}
                                                   for site in imported['residues']])
+
+    # docs/antibody-engineering-qa.md#cλ-参考与回归
+    def test_default_model_preserves_frozen_corpus_cl_references(self) -> None:
+        lambda_references = {
+            ('avelumab', 'LC'): 'P0CG04',
+            ('erenumab', 'LC'): 'P0CG04',
+            ('epcoritamab', 'CD3-LC'): 'P0DOY2',
+            ('teclistamab', 'BCMA-LC'): 'P0DOY2',
+            ('teclistamab', 'CD3-LC'): 'P0DOY2',
+            ('guselkumab', 'LC'): 'P0DOY2',
+            ('tezepelumab', 'LC'): 'P0DOY2',
+            ('tralokinumab', 'LC'): 'P0DOY2',
+            ('nipocalimab', 'LC'): 'P0DOY3',
+        }
+        chains = []
+        expected = {}
+        corpora = [*sorted(ACCEPTANCE.glob('independent-full-chain-v?.csv')),
+                   ACCEPTANCE / 'patent-truth.csv', ACCEPTANCE / 'patent-holdout-truth.csv']
+        for corpus in corpora:
+            with corpus.open(encoding='utf8', newline='') as handle:
+                for row in csv.DictReader(handle):
+                    if 'CL' in row['Domains'].split():
+                        pair = (row['ID'], row['Chain'])
+                        sample = '/'.join((corpus.stem, *pair))
+                        chains.append(Chain(sample, row['Chain'], row['Sequence']))
+                        expected[sample] = [lambda_references.get(pair, 'P01834')]
+        self.assertEqual(sum(refs == ['P01834'] for refs in expected.values()), 99)
+        self.assertEqual(sum(refs != ['P01834'] for refs in expected.values()), 9)
+        actual = {molecule['id']: [record.get('eu', {}).get('reference') for record in molecule['domain_annotations']
+                                  if record['domain_type'] == 'CL']
+                  for molecule in scan_in_batches(self.scanner(), chains, 32)}
+        for sample, references in expected.items():
+            with self.subTest(sample=sample):
+                self.assertEqual(actual.get(sample), references)
 
     def test_release_igg4_hinge_import_and_refresh_agree_with_igg4_subclass_metadata(self) -> None:
         scanner = self.scanner()

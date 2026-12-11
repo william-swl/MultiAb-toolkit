@@ -35,8 +35,11 @@ LAMBDA2_REFERENCE = ('P0DOY2', 'c8527780068ed3a3d76646e2b203350b3d44f755e1cc7838
                      (('CL', 1, 106),))
 LAMBDA3_REFERENCE = ('P0DOY3', '0d50632346799b4c292bd08dd280e716cc170ffa9134dfe45804c2bd56fdd822',
                      (('CL', 1, 106),))
+LAMBDA7_REFERENCE = ('A0M8Q6', '6e113c8a829ab540f7135d17c9fdafbd360eee0124daf9fceb3a6e174009452d',
+                     (('CL', 1, 106),))
 COVERAGES = ('default', 'original', 'extended', 'broad')
-DEFAULT_REFERENCES = (*CONSTANT_REFERENCES, LAMBDA1_REFERENCE, LAMBDA2_REFERENCE, LAMBDA3_REFERENCE)
+DEFAULT_REFERENCES = (*CONSTANT_REFERENCES, LAMBDA1_REFERENCE, LAMBDA2_REFERENCE, LAMBDA3_REFERENCE, LAMBDA7_REFERENCE)
+DEFAULT_CL_HELP = 'κ, λ1, λ2, λ3 and λ7 CL'
 EXTENDED_REFERENCES = (
     ('P01859', 'f54c38491497f5445fc6e49cf190017d90473e81e1e6b461a10faddfb06d2c0c',
      (('CH1', 1, 98), ('CH2', 111, 220), ('CH3', 221, 324))),
@@ -150,11 +153,13 @@ def build(anarci_hmm: Path, uniprot_dir: Path, output: Path,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('anarci_hmm', type=Path, help='Pinned ANARCI ALL.hmm')
-    parser.add_argument('uniprot_dir', type=Path, help='Directory with P01857, P01861, P01834 and (by default) P0CG04, P0DOY2 and P0DOY3 JSON')
+    parser.add_argument('uniprot_dir', type=Path,
+                        help='Directory with P01857, P01861 and P01834 JSON, plus P0CG04, P0DOY2, P0DOY3 and A0M8Q6 for default coverage')
     parser.add_argument('output', type=Path, help='New directory for the HMM database and profile map')
-    parser.add_argument('--coverage', choices=COVERAGES, help='Default: default (κ, λ1, λ2 CL); directory flags retain their historical selection')
+    parser.add_argument('--coverage', choices=COVERAGES,
+                        help=f'Default: default ({DEFAULT_CL_HELP}); directory flags retain their historical selection')
     parser.add_argument('--extended-refs', type=Path, help='Directory with P01859, P01860, P0CG04 and P01871 JSON')
-    parser.add_argument('--broad-refs', type=Path, help='Directory with pinned λ2 UniProt JSON and RCSB FASTA files')
+    parser.add_argument('--broad-refs', type=Path, help='Directory with pinned λ2 and λ3 UniProt JSON and RCSB FASTA files')
     args = parser.parse_args()
     try:
         build(args.anarci_hmm, args.uniprot_dir, args.output, args.extended_refs, args.broad_refs, coverage=args.coverage)

@@ -130,7 +130,7 @@
 
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
 - CH3 在验证的 EU 445 锚点之后补编 EU 446/447。在可信尾部锚点下识别 `K447del` 或 `GKdel`，Revert 恢复各自缺失的参考残基。融合链中的编辑保留下游连接肽和结构域的序列。
-- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export session** 保存可离线恢复的项目及编号证据。
+- 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1、Cλ2、Cλ3 和 Cλ7 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export session** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、会话 JSON 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
 ## IgG1(REM) 参考识别

@@ -91,7 +91,7 @@
   - **前端不承担残基重新编号**（移除了浏览器端本地 EU 生成和手工可变域编号写入路径）；
   - 通过 `bindDomainAnnotations()` 校对 `domain_id`、`domain_type`、`aseq_sha256`、逐残基一致性和 EU 上下文依赖，将每个域的状态判定为 `valid`、`stale`、`unavailable` 或 `not-annotated`；
   - 仅在 `ASEQ` 有效且编号通过校验时展示 EU/Kabat/IMGT 坐标及依赖位点的工程审查结论；上游插入残基时，前端仅动态重算当前展示用的物理链位置，不令下游未改域的编号失效。
-- **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
+- **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3/7 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
 - **模板和价态。** 手工或旧 AbML 的 IgA、IgM、IgE 域标签仍阻止 IgG 参考投影，Editor 提供双语提醒和一次可撤销清除。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
 - **Library 离线构型。** 内置 35 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。可用两种亚类的构型提供成对的 IgG1 和 IgG4 条目。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为同属 IgG1 或同属 IgG4 的两条 F(ab′)₂ 重链标注两条 H–H 键，条件是两臂各有独立 Fab 配对，且两链均具备 EU Cys226 和 Cys229。混合亚类或缺关键 Cys 的构型进入复核。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
@@ -177,10 +177,12 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 | 覆盖档（`--coverage`） | 包含的模型 |
 |---|---|
-| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`）、λ3 CL（`P0DOY3`） |
+| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`）、λ3 CL（`P0DOY3`）、λ7 CL（`A0M8Q6`） |
 | **`original`** | 历史基准档：仅含 κ CL，用于复现早期评测 |
 | **`extended`** | 在基础库上增加 IgG2（`P01859`）、IgG3（`P01860`）、λ1（`P0CG04`）、IgM（`P01871` CH1–CH4） |
 | **`broad`** | 在 `extended` 上增加 λ2（`P0DOY2`）、λ3（`P0DOY3`）及基于 3 条 RCSB 骆驼科结构（`1MEL_1`、`3K1K_2`、`4KRL_1`）用 `alpaca_H` 引导比对构建的 `rcsb_camelid_VHH` |
+
+默认库的四条 λ 参考各自命中自身且零替换，真实轻链逐条核对参考归属。[Cλ 参考与回归](../docs/antibody-engineering-qa.md#cλ-参考与回归)
 
 旧模型库按其现有 profiles 工作。包含已知 λ CL profile、但旧 EU 文件缺少相应 CL 参考时，服务核对 HMM 共识与固定参考摘要，验证后恢复编号。
 

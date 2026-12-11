@@ -30,7 +30,7 @@ _CANONICAL_ACCESSION = {'Y14737': 'P01857'}
 _HINGE_EU = {'P01857': (226, 229), 'P01861': (226, 229)}
 _REVIEW_SUBCLASSES = {'P01859': 'IgG2', 'P01860': 'IgG3'}
 _CL_TAIL = {'P01834_CL': ('FNRGEC', 214), 'P0CG04_CL': ('VAPTECS', 214),
-            'P0DOY2_CL': ('VAPTECS', 214), 'P0DOY3_CL': ('VAPTECS', 214)}
+            'P0DOY2_CL': ('VAPTECS', 214), 'P0DOY3_CL': ('VAPTECS', 214), 'A0M8Q6_CL': ('VAPAECS', 214)}
 
 
 def _endpoint(site: Site, chains: dict[str, Region], inputs: dict[str, str], final: dict[int, str]) -> Region | None:

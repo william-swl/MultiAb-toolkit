@@ -452,6 +452,19 @@ class SequenceAnnotationTests(unittest.TestCase):
                                    {1: heavy, 2: light}, {1: [2], 2: [1]}, [], {}, {}, [])
         self.assertEqual([(bond['left']['position'], bond['right']['position']) for bond in bonds], [(2, 6)])
 
+    def test_lambda7_light_type_and_fab_bond_use_the_native_tail(self) -> None:
+        heavy, light = 'ACDEFGHIEPKSCDKTHTCPPCPA', 'FFFFVAPAECS'
+        heavy_hits = [Hit('VH', 0, 4, 100, 1e-20, 'human_H', 1),
+                      Hit('CH1', 4, 8, 100, 1e-20, 'P01857_CH1', 1)]
+        light_hits = [Hit('VL', 0, 4, 100, 1e-20, 'human_L', 1),
+                      Hit('CL', 4, len(light), 100, 1e-20, 'A0M8Q6_CL', 1)]
+        chains = [Chain('fab', 'heavy', heavy), Chain('fab', 'light', light)]
+        result, = annotate(chains, [heavy_hits, light_hits], {'P01857_CH1': 'FGHI'})
+        cl = result['chains'][1]['domains'][1]
+        self.assertEqual(result['domain_metadata'][cl['id']]['lightType'], 'lambda')
+        bond, = result['structure_annotations']['disulfides']
+        self.assertEqual((bond['right']['chain'], bond['right']['position'], bond['right']['chainPosition']), ('light', 6, 10))
+
     def test_fab2_requires_two_paired_terminal_igg1_hinges(self) -> None:
         heavy, light = 'ACDEFGHI', 'WYVTFNRGEC'
         heavy_hits = [Hit('VH', 0, 4, 50, 1e-20, 'human_H', 1),
@@ -673,7 +686,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         for v, profile, left in [('VH', 'human_H', 'WGQGTLVTVSS'), ('VL', 'human_K', 'FGQGTKVEIK'),
                                  ('VL', 'human_L', 'FGGGTKLTVL')]:
             for c, cp, prefix in [('CH1', 'P01857_CH1', 'ASTKGPSVFPLA'), ('CL', 'P01834_CL', 'RTVAAPSVFIFP'),
-                                  ('CL', 'P0CG04_CL', 'GQPKANPTVTLF')]:
+                                  ('CL', 'P0CG04_CL', 'GQPKANPTVTLF'), ('CL', 'A0M8Q6_CL', 'GQPKAAPSVTLF')]:
                 for op, skip in [('insert', 0), ('substitute', 1)]:
                     if (v, c) == ('VL', 'CH1'):
                         continue  # This seam requires a crossed Fab partner.

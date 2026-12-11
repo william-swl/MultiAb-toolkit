@@ -644,6 +644,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     const hc = await publicChain('patent-truth', 'trastuzumab', 'HC');
     const lambda2 = await publicChain('independent-full-chain-v2', 'teclistamab', 'BCMA-LC');
     const lambda3 = lambda2.replace('WKSHRSY', 'WKSHKSY');
+    const constant7 = 'GQPKAAPSVTLFPPSSEELQANKATLVCLVSDFNPGAVTVAWKADGSPVKVGVETTKPSKQSNNKYAASSYLSLTPEQWKSHRSYSCRVTHEGSTVEKTVAPAECS';
+    const lambda7 = lambda2.slice(0, -constant7.length) + constant7;
     assert.notEqual(lambda2, lambda3);
     const annotate = async (text, chainCount) => {
       await button('Start from sequences');
@@ -694,7 +696,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
     await setField('[aria-label="AbML source"]', `${annotated}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${value};`).join('\n')}`);
     await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'old evidence rebinds to the restored sequence');
-    for (const [light, accession] of [[lambda2, 'P0DOY2'], [lambda3, 'P0DOY3']]) {
+    for (const [light, accession] of [[lambda2, 'P0DOY2'], [lambda3, 'P0DOY3'], [lambda7, 'A0M8Q6']]) {
       await annotate(`>HC\n${hc}\n>LC\n${light}`, 2);
       const records = await storedNumbering();
       assert.equal(records.length, 7);
@@ -702,6 +704,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       const cl = records.find(record => record.domain_type === 'CL');
       assert.equal(cl.eu.reference, accession);
       assert.equal(cl.eu.coordinate_system, 'Kabat');
+      if (accession === 'A0M8Q6') assert.deepEqual(cl.eu.substitutions, []);
       const cysteine = cl.eu.residues.find(site => site.eu === 214);
       assert.equal(cysteine.observed, 'C');
       await button('Sequences');
@@ -734,7 +737,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       await reopenProject(project);
       assert.equal(await count(), expected, motif);
     }
-    console.log('Default-model browser acceptance passed: lambda-2 and lambda-3 Kabat Cys214, all seven records, and N297 glycan rendering and session JSON round trips.');
+    console.log('Default-model browser acceptance passed for Cλ2, Cλ3 and Cλ7 Kabat Cys214, N297 rendering and session JSON round trips.');
   }
   console.log('Editor acceptance passed: Gallery entries, chain input and FASTA parity, failed requests preserve the document, and undo restores it.');
 });
