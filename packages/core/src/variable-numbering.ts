@@ -3,6 +3,22 @@ import type { SequenceRegionName } from './sequence-references.js';
 
 export type VariableNumberingScheme = 'Kabat' | 'IMGT';
 
+/** ANARCI's closest V and J assignments for one complete domain ASEQ. */
+export interface GermlineEvidence {
+  readonly aseq_sha256: string;
+  readonly source: 'ANARCI';
+  readonly source_version: string;
+  readonly hmm_species: string;
+  readonly v_gene: string;
+  readonly v_allele: string;
+  readonly v_species: string;
+  readonly v_identity: number;
+  readonly j_gene: string;
+  readonly j_allele: string;
+  readonly j_species: string;
+  readonly j_identity: number;
+}
+
 /** A read-only projection of a verified backend label onto the current physical chain. */
 export interface VariableNumberingResidue {
   readonly domainPosition: number;

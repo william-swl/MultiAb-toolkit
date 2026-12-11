@@ -229,6 +229,19 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .segmented .count { margin-left: 4px; height: 16px; min-width: 16px; padding: 0 5px; font-size: 10.5px; }
 
 .field { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.inspector-reference { align-items: start; }
+.inspector-reference > div { display: grid; gap: 3px; min-inline-size: 0; overflow-wrap: anywhere; }
+.inspector-reference strong { color: var(--ink); font-size: 13px; font-weight: 600; }
+.inspector-reference small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.reference-rows { display: grid; gap: 6px; }
+.reference-rows > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 6px; }
+.reference-rows dt { color: var(--faint); font-size: 11px; font-weight: 700; }
+.reference-rows strong { font-family: var(--mono); }
+.reference-review {
+  justify-self: start; margin-top: 2px; padding: 1px 6px; border-radius: 99px;
+  font-size: 11px; font-weight: 600; background: var(--warning-soft); color: var(--warning);
+}
+
 .field > :not(span) { color: var(--ink); font-size: 13px; }
 .field.stacked { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .field textarea { min-height: 48px; font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }

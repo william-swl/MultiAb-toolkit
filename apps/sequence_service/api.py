@@ -17,6 +17,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from .domain_annotations import (
     EU_TYPES,
     DomainSpan,
+    bind_variable_annotation,
     eu_unavailable,
     identity,
     normalize_aseq,
@@ -209,6 +210,21 @@ class VariableAnnotation(BaseModel):
     unnumbered: int
 
 
+class GermlineAnnotation(BaseModel):
+    aseq_sha256: str
+    source: Literal['ANARCI']
+    source_version: str
+    hmm_species: str
+    v_gene: str
+    v_allele: str
+    v_species: str
+    v_identity: float
+    j_gene: str
+    j_allele: str
+    j_species: str
+    j_identity: float
+
+
 class ClassificationReview(BaseModel):
     current: Literal['VH', 'VHH']
     alternate: Literal['VH', 'VHH']
@@ -226,6 +242,7 @@ class DomainAnnotation(BaseModel):
     domain_type: DomainType
     eu: Union[EuAnnotation, None] = None
     variable_numbering: Union[list[VariableAnnotation], None] = None
+    germline: Union[GermlineAnnotation, None] = None
     unavailable: Union[list[str], None] = None
     classification_review: Union[ClassificationReview, None] = None
 
@@ -294,7 +311,7 @@ def _annotate_domain(request: DomainAnnotationRequest) -> dict:
     record = identity(request.domain_id, request.domain_type)
     if request.domain_type in VARIABLE_TYPES:
         result, = number_variable_domains([(request.domain_type, request.aseq)])
-        return {**record, **result}
+        return bind_variable_annotation(record, request.aseq, result)
     if request.domain_type not in EU_TYPES:
         return {**record, 'unavailable': ['Numbering does not apply to this domain type.']}
     if request.domain_type == 'H' and request.context is None:

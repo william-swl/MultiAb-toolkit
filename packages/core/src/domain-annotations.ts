@@ -6,7 +6,7 @@ import { chargeRole, fcRuleContains, fcRules } from './fc-preset-rules.js';
 import { getJunctionEdit, junctionSpan } from './junction-annotations.js';
 import { isNonIggConstant } from './sequence-metadata.js';
 import { sha256Ascii } from './sha256-ascii.js';
-import type { VariableNumberingScheme } from './variable-numbering.js';
+import type { GermlineEvidence, VariableNumberingScheme } from './variable-numbering.js';
 
 export interface DomainFingerprint {
   readonly domain_id: number;
@@ -68,6 +68,7 @@ export interface DomainAnnotation {
   readonly domain_type: string;
   readonly eu?: BackendEuNumbering;
   readonly variable_numbering?: readonly BackendVariableNumbering[];
+  readonly germline?: GermlineEvidence;
   readonly unavailable?: readonly string[];
   readonly classification_review?: ClassificationReview;
   /** At least one context domain was deleted in this project's history. */
@@ -89,6 +90,7 @@ export interface DomainAnnotationBinding {
   readonly status: 'valid' | 'stale' | 'unavailable';
   readonly eu?: BackendEuNumbering;
   readonly variable_numbering: readonly BackendVariableNumbering[];
+  readonly germline?: GermlineEvidence;
   readonly stale: readonly string[];
   readonly unavailable: readonly string[];
   readonly evidence: DomainAnnotation;
@@ -138,12 +140,23 @@ function isClassificationReview(value: unknown, type: unknown): value is Classif
     && (type === 'VH' ? value.rule === 'constant_junction' : value.rule === 'contextual' || value.rule === 'topology');
 }
 
+function isGermline(value: unknown): value is GermlineEvidence {
+  return record(value) && sha(value.aseq_sha256) && value.source === 'ANARCI' && text(value.source_version)
+    && text(value.hmm_species) && text(value.v_species) && value.j_species === value.v_species
+    && (['v', 'j'] as const).every(segment => {
+      const gene = value[`${segment}_gene`], allele = value[`${segment}_allele`], identity = value[`${segment}_identity`];
+      return text(gene) && text(allele) && typeof allele === 'string' && allele.split('*')[0] === gene
+        && typeof identity === 'number' && identity > 0 && identity <= 1;
+    });
+}
+
 function isAnnotation(value: unknown): value is DomainAnnotation {
   return record(value) && positive(value.domain_id) && numberableDomain(value.domain_type)
     && (value.eu === undefined || (isEu(value.eu) && (value.eu.coordinate_system !== 'Kabat' || value.domain_type === 'CL')))
     && (value.unavailable === undefined || strings(value.unavailable))
     && (value.classification_review === undefined || isClassificationReview(value.classification_review, value.domain_type))
     && (value.missing_dependency === undefined || value.missing_dependency === true)
+    && (value.germline === undefined || ((value.domain_type === 'VH' || value.domain_type === 'VL' || value.domain_type === 'VHH') && isGermline(value.germline)))
     && (value.variable_numbering === undefined || (Array.isArray(value.variable_numbering)
       && value.variable_numbering.every(isVariable) && unique(value.variable_numbering.map(map => map.scheme))));
 }
@@ -344,8 +357,10 @@ function bindEvidence(domains: ReadonlyMap<number, AseqDomain>, digests: Readonl
       && source.dependencies?.every(dependency => digests.get(dependency.domain_id) === dependency.aseq_sha256
         && domains.get(dependency.domain_id)?.sites[0]?.chain === current?.sites[0]?.chain) !== false ? source : undefined;
     if (source && !eu) stale.push('EU');
-    result.set(domain_id, { status: stale.length ? 'stale' : eu || maps.length ? 'valid' : 'unavailable',
-      ...(eu ? { eu } : {}), stale, variable_numbering: maps, unavailable: evidence.unavailable ?? [], evidence });
+    const germline = current?.sites.length === 1 && evidence.germline?.aseq_sha256 === digest ? evidence.germline : undefined;
+    if (evidence.germline && !germline) stale.push('Germline');
+    result.set(domain_id, { status: stale.length ? 'stale' : eu || maps.length || germline ? 'valid' : 'unavailable',
+      ...(eu ? { eu } : {}), ...(germline ? { germline } : {}), stale, variable_numbering: maps, unavailable: evidence.unavailable ?? [], evidence });
   }
   return result;
 }
@@ -526,12 +541,13 @@ export function carryForwardDomainAnnotations(prevMolecule: AbmlMolecule, nextMo
     const id = evidence.domain_id;
     const binding = rebound.get(id);
     const prior = verified.get(id);
-    const { eu, variable_numbering, ...rest } = evidence;
+    const { eu, variable_numbering, germline, ...rest } = evidence;
     // A controlled edit that happens to match an older fingerprint must not revive an invalid map.
     const keepEu = eu && (!binding?.eu || prior?.eu);
     const variable = variable_numbering?.filter(map => !binding?.variable_numbering.includes(map)
       || prior?.variable_numbering.some(old => old.scheme === map.scheme));
-    return { ...rest, ...(keepEu ? { eu } : {}), ...(variable ? { variable_numbering: variable } : {}) };
+    return { ...rest, ...(keepEu ? { eu } : {}), ...(variable ? { variable_numbering: variable } : {}),
+      ...(germline && binding?.germline && prior?.germline ? { germline } : {}) };
   }));
 }
 

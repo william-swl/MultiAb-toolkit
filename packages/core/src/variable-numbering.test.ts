@@ -199,3 +199,22 @@ test('retains manual NOTE in project AbML without using it and exports only port
   expect(assembleChains(model)[0]?.segments[0]?.numbering?.warnings).toEqual([]);
   expect(serializePortableAbml(model)).toBe('VH(2:3)[NOTE:Keep this]|VL(3:2)');
 });
+
+test('germline evidence binds only to its original whole-domain ASEQ and type', async () => {
+  const germline = {
+    aseq_sha256: sha('GCXT'), source: 'ANARCI', source_version: 'fixture', hmm_species: 'alpaca',
+    v_gene: 'IGHV3-23', v_allele: 'IGHV3-23*04', v_identity: 0.755, v_species: 'human',
+    j_gene: 'IGHJ5', j_allele: 'IGHJ5*01', j_identity: 0.929, j_species: 'human',
+  } as const;
+  const records = [{ ...vh, germline }];
+  const original = mol('VH(2)\nASEQ(2)=GCXT;');
+  const changed = mol('VH(2)\nASEQ(2)=ACXT;');
+  expect(readDomainAnnotations(records)).toEqual(records);
+  expect(readDomainAnnotations([{ ...records[0], germline: { ...germline, v_identity: 1.01 } }])).toEqual([]);
+  expect(readDomainAnnotations([{ ...records[0], domain_type: 'CL' }])).toEqual([]);
+  expect((await bindDomainAnnotations(original, records)).get(2)?.germline).toEqual(germline);
+  expect(bindDomainAnnotationsSync(changed, records).get(2)?.germline).toBeUndefined();
+  expect(bindDomainAnnotationsSync(mol("VH'1(2)[LENGTH:2]-L(3)[LENGTH:3]-VH'2(2)[LENGTH:2]\nASEQ(2)=GCXT;"), records).get(2)?.germline).toBeUndefined();
+  expect(carryForwardDomainAnnotations(original, changed, records)[0]?.germline).toBeUndefined();
+  expect(serializePortableAbml(original)).not.toContain(germline.v_gene);
+});

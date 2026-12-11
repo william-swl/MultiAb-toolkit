@@ -16,6 +16,12 @@
 - 验证命令：`test`、`fc-workflow`。浏览器检查 50%、100%、200% 下四方向拖拽、连续 L 命中、取消拖拽和一次撤销、负坐标会话 JSON 往返，以及桌面和窄屏的画板与底部面板。验收还检查四处分隔条拖动、键盘调整、刷新保留偏好和抽屉互斥。
 - 什么结果算通过：35 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
 
+## Inspector 参考依据
+
+- 在 **Info → Domain** 切换选区时，CH1、H、CH2、CH3 显示该域当前参考 subclass，编辑入口在 **Modification**。CL 显示后端比对匹配的恒定区基因、accession 和编号体系。原位 κ/λ 选择器用于声明轻链类型。
+- VH、VL、VHH 显示 IgV 的 V 基因、最近 V 等位、J 等位、各自的一致度，以及 HMM 和 germline 的物种。V 一致度低于 80% 时提示复核。其余情况在物种不一致时提示复核。拆分域、未注释及指派不可用各有空状态。清除选区回到分子摘要。
+- [双语原型](../.specs/prototype/inspector-reference-and-igv-genotype.html) · [科学规则和验证](antibody-engineering-qa.md#igv-基因型证据) · [Inspector 回归](../apps/web/src/inspector-reference.test.ts) · [浏览器选区回归](../scripts/verify-editor-browser.mjs)
+
 ## Library 固定参考序列
 
 - **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 35 个条目。同时支持 IgG1 与 IgG4 的构型按亚类成对排列。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/library-redesign.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)

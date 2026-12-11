@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_DOMAIN_TYPES, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getJunctionEdit, referenceSubclassChains, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
+  ABML_DOMAIN_TYPES, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getDomainSubclass, getJunctionEdit, referenceSubclassChains, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setAbmlDomainType, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, fabSubclassBondWarnings, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
@@ -15,6 +15,7 @@ import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-s
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
 import { FcMutationPanel, type MutationDisclosureOverrides } from './fc-mutation-panel';
+import { InspectorReference } from './inspector-reference';
 import { JunctionControls } from './junction-controls';
 import type { EditorProject, EditorProvenance, EditorSnapshot, History, NumberingTarget, Offset } from './editor-state';
 import { diagramPng, downloadBlob, moleculeFilename } from './export';
@@ -1264,7 +1265,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     return item.changes.filter(change => change.junction && change.origin === 'engineered');
   });
   const changes: { id: string; name: string; sites?: string | undefined; summary?: string }[] = [
-    ...(chosen?.metadata?.subclass ? [{ id: 'subclass', name: t('referenceSubclass'), sites: chosen.metadata.subclass }] : []),
+    ...(chosen?.metadata?.subclass && (chosen.split !== undefined || !getDomainSubclass(chosen) || !['CH1', 'H', 'CH2', 'CH3'].includes(chosen.type)) ? [{ id: 'subclass', name: t('referenceSubclass'), sites: chosen.metadata.subclass }] : []),
     ...(selectedFab && selectedFab.kind !== 'Conventional Fab' ? [{ id: 'crossover', name: evidenceText(t, selectedFab.kind) }] : []),
     ...(armNote ? [{ id: 'hinge-transfer', name: t('fabHingeTransfer'),
       sites: describeCrossMabBond(armNote, engineeringReviewText(t)) }] : []),
@@ -1588,6 +1589,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                       const value = event.target.value;
                       void setLightType(active.chain, active.index, value === 'kappa' || value === 'lambda' ? value : null);
                     }}><option value="">{t('unspecified')}</option><option value="kappa">Kappa</option><option value="lambda">Lambda</option></select></label>}
+                  <InspectorReference domain={chosen} binding={numberingBinding} euByDomain={euByDomain} t={t}/>
                   {numberingTarget && <button type="button" disabled={refreshingDomain === numberingTarget.domain_id}
                     onClick={() => void refreshNumbering(active.chain, active.index)}>
                     {refreshingDomain === numberingTarget.domain_id ? t('annotating') : numberingBinding ? t('reannotate') : t('annotateDomain')}

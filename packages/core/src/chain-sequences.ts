@@ -162,7 +162,8 @@ function displayReferenceNumbering(segment: ChainSequenceSegment, ref: SequenceR
 function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotationBinding | undefined,
   precedingLength: number | null, partStart: number, terminal: boolean): ChainSequenceSegment {
   if (!numberableDomain(segment.domain.type)) return segment;
-  const warnings = binding ? [...binding.stale.map(scheme => `${scheme} numbering is stale.`), ...binding.unavailable] : [];
+  const warnings = binding ? [...binding.stale.filter(scheme => scheme !== 'Germline').map(scheme => `${scheme} numbering is stale.`),
+    ...binding.unavailable.filter(reason => !reason.startsWith('Germline unavailable:'))] : [];
   const displayable = segment.origin === 'aseq' && segment.sequence !== null;
   const withEu = displayable && binding?.eu && segment.domain.split === undefined ? displayEu(segment, binding.eu, precedingLength, terminal) : segment;
   const maps: VariableNumbering[] = displayable ? (binding?.variable_numbering ?? []).map(map => ({

@@ -39,6 +39,7 @@
 - [x] AbML 校验、摘要和编辑统一按伙伴位置读取二硫键计数。序列识别和 Library 为兼容 Fc 输出双向 `CH3:CH3`，铰链键单独按证据判定。Fc 工程采用互指配对，排除含 `CH4` 或 `CHS` 的链，并阻止跨多条独立 Fc 链批量套用成对突变。[AbML 规则与验收](../docs/abml-grammar.md#二硫键校验和编辑) · [Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑)
 - [x] CH3 电荷对按参考背景残基拆成明确角色（EU356 的 G1m1 D356 与 nG1m1／IgG4 E356，EU409 的 IgG1 K409 与 IgG4 R409），`ART-Ig` 更名 `ART-S3`，配对按角色家族与正负号。上铰链 EU Cys220 提供 `C220S` 与 `H-upper-del` 两种处理，对已声明 Fab 键的链阻断确认；Library 中无轻链伙伴的 IgG1 链默认 `C220S`，CrossMab 统一 Cκ。`S228P` 归入 Others。非野生型起点的预设套用改为阻断式确认，并由 `PRESET-NON-WT` 长期保留记录。[Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑) · [Library 规则](../docs/antibody-engineering-qa.md#library-固定参考序列) · [预设标识符](../docs/abml-grammar.md#预设标识符)
 - [x] Fc 突变目录覆盖 21 项审校和 23 项增补，保留双语技术资料与工作簿出处。交叉验证编辑器、FASTA 导入和 Batch 工程复核的亚类、组合、互补角色、EU435 互斥、IgG4 稳定性提示和 CH3 双删尾端证据。[双语原型](prototype/fc-preset-catalog.html) · [规则和验收](../docs/antibody-engineering-qa.md#fc-突变目录与编号证据)
+- [x] Inspector 按选区显示重链参考亚类、匹配的 CL 基因或 IgV V/J 指派。IgV 随 ASEQ 指纹校验，展示一致度与物种复核提示。[双语原型](prototype/inspector-reference-and-igv-genotype.html) · [行为和验收](../docs/feature-map.md#inspector-参考依据)
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
 
@@ -57,7 +58,7 @@
 │  1. HMMER hmmscan 全链扫描 → 域切分、边界/铰链/接头/拆分域/未知区   │
 │  2. eu_numbering.py        → 恒定域 & 铰链 EU 编号、REM 切换、预设  │
 │  3. recognize.py           → Fab / CrossMab / scFv / Fc 配对推理   │
-│  4. variable_numbering.py  → ANARCI 子进程生成 Kabat & IMGT 编号    │
+│  4. variable_numbering.py  → ANARCI 子进程生成 Kabat、IMGT 编号与 IgV V/J 指派    │
 │  5. domain_annotations.py  → 绑定 domain_id + aseq_sha256 与依赖    │
 └───────────────────────────────────────────────────────────────────┘
         │

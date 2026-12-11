@@ -240,7 +240,7 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertEqual({shape['$ref'].split('/')[-1] for shape in response['anyOf']},
                          {'ChainAnnotationResponse', 'DomainAnnotationResponse'})
         evidence = schema['components']['schemas']['DomainAnnotation']['properties']
-        self.assertEqual(set(evidence), {'domain_id', 'domain_type', 'eu', 'variable_numbering', 'unavailable', 'classification_review'})
+        self.assertEqual(set(evidence), {'domain_id', 'domain_type', 'eu', 'variable_numbering', 'germline', 'unavailable', 'classification_review'})
 
     def test_refresh_validates_schema_and_canonicalizes_ascii_aseq(self) -> None:
         target = {'domain_id': 123, 'domain_type': 'VH', 'aseq': ' aC\tbX\nzj\vu\fo\r'}
@@ -471,6 +471,52 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertIn('RuntimeError', logs.output[0])
         self.assertNotIn(private_detail, logs.output[0])
 
+    # docs/antibody-engineering-qa.md#igv-基因型证据
+    def test_igv_germline_assignments_and_unrestricted_species(self) -> None:
+        # Sonelokimab N-terminal VHH, WHO Recommended INN List 83, pp. 94–95.
+        vhh = ('DVQLVESGGGLVQPGGSLRLSCAASGRTFSSYVVGWFRQAPGKEREFIGAISGSGESIYYAVSEKGRFTISRDNSKNTLYLQMNSL'
+               'RPEDTAVYYCTADQEFGYLRFGRSEYWGQGTLVTVSS')
+        cases = (
+            ('VH', public_sequence('patent-holdout-truth', 'faricimab', 'VEGF-HC')[:123],
+             'human', 'human', 'IGHV3-23*04', 0.755, 'IGHJ5*01', 0.929),
+            ('VL', public_sequence('patent-holdout-truth', 'faricimab', 'VEGF-LC')[:107],
+             'human', 'human', 'IGKV1-16*01', 0.891, 'IGKJ1*01', 1.0),
+            ('VL', public_sequence('patent-holdout-truth', 'faricimab', 'ANG2-LC')[:108],
+             'rhesus', 'human', 'IGLV3-21*02', 1.0, 'IGLJ3*02', 1.0),
+            ('VHH', vhh, 'alpaca', 'alpaca', 'IGHV3-3*01', 0.847, 'IGHJ5*01', 0.923),
+        )
+        for kind, sequence, hmm_species, species, v, v_identity, j, j_identity in cases:
+            with self.subTest(allele=v):
+                status, body = asyncio.run(_http_post({'format': 'domain', 'domain_id': 1, 'domain_type': kind, 'aseq': sequence}))
+                self.assertEqual(status, 200)
+                evidence = body['domain_annotation']['germline']
+                self.assertEqual(evidence['aseq_sha256'], aseq_sha256(sequence))
+                self.assertEqual((evidence['hmm_species'], evidence['v_species'], evidence['j_species']),
+                                 (hmm_species, species, species))
+                for segment, allele, identity in (('v', v, v_identity), ('j', j, j_identity)):
+                    self.assertEqual(evidence[f'{segment}_allele'], allele)
+                    self.assertEqual(evidence[f'{segment}_gene'], allele.split('*')[0])
+                    self.assertAlmostEqual(evidence[f'{segment}_identity'], identity, delta=0.0005)
+
+        engine = variable_numbering.check_numbering_runtime()
+        _, vectors, hits = engine.run_hmmer([('vhh', vhh)], ncpu=1)[0]
+        restricted = engine.run_germline_assignment(vectors[0], vhh, hits[0]['chain_type'], allowed_species=['human'])
+        self.assertEqual(restricted['v_gene'][0], ('human', 'IGHV3-23*04'))
+        self.assertAlmostEqual(restricted['v_gene'][1], 0.816, delta=0.0005)
+
+    def test_germline_failure_preserves_numbering_and_redacts_input(self) -> None:
+        engine = variable_numbering.check_numbering_runtime()
+        sequence = public_sequence('patent-holdout-truth', 'faricimab', 'VEGF-HC')[:123]
+        item = ('domain0', sequence)
+        alignment, = engine.run_hmmer([item], ncpu=1)
+        with (mock.patch.object(engine, 'run_germline_assignment', side_effect=RuntimeError(sequence)),
+              self.assertLogs('uvicorn.error', level=logging.WARNING) as logs):
+            result = variable_numbering._number_one(engine, item, 'VH', alignment)
+        self.assertNotIn('germline', result)
+        self.assertEqual(len(result['variable_numbering']), 2)
+        self.assertEqual(result['unavailable'], [f'Germline unavailable: {variable_numbering.RUNTIME_ERROR}'])
+        self.assertNotIn(sequence, '\n'.join(logs.output))
+
     def test_real_anarci_insertions_partial_coverage_and_no_hit(self) -> None:
         variable_numbering.check_numbering_runtime()
         # Faricimab VH from the public patent fixture, with a Kabat insertion
@@ -483,7 +529,11 @@ class EvidenceContractTests(EvidenceAssertions):
                 self.assertEqual(status, 200)
                 annotation = payload['domain_annotation']
                 self.assertEqual(annotation['domain_id'], 20)
-                self.assertNotIn('unavailable', annotation)
+                if first == 1:
+                    self.assertNotIn('germline', annotation)
+                    self.assertEqual(annotation['unavailable'], ['Germline unavailable: no positive-identity V and J assignment.'])
+                else:
+                    self.assertNotIn('unavailable', annotation)
                 kabat, imgt = annotation['variable_numbering']
                 self.assertEqual([kabat['scheme'], imgt['scheme']], ['Kabat', 'IMGT'])
                 self.assertTrue(any(site['insertion'] for site in kabat['residues']))

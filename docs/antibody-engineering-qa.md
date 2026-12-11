@@ -174,3 +174,10 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 | KiH 方向与新角色 | 导入接受 knob S354C/hole Y349C 及互换方向。两条链各有唯一可用端点才给出预测二硫键。ZW1、EW-RVT 只有完整互补角色才用于配对，单侧命中提示补链。新建 KiH 二硫键仍使用经典方向。[导入测试](../apps/sequence_service/test_api.py) · [ZW1](https://pmc.ncbi.nlm.nih.gov/articles/PMC4866497/) · [EW-RVT](https://aacrjournals.org/mct/article/12/12/2748/91565/A-Heterodimeric-Fc-Based-Bispecific-Antibody) |
 | 组合及尾端证据 | 导入优先完整超集，如 GASDALIE 优先于 DE/DLE/GAALIE。QL、IHH-AAA、LPLIL 分别需要 N→C 紧邻的 CH2/CH3。LPLIL 仅在导入序列命中时识别。已验证的 CH3 尾端或融合边界若同时删除 G446/K447，显示 GKdel；单删 K447 显示 K447del。共享位点（如 LS 和 QL 的 M428L）仍被保留设计使用时随其保留。[EU 测试](../apps/sequence_service/test_eu_numbering.py) · [编辑测试](../packages/core/src/fc-engineering.test.ts) |
 | MOD 术语 | `REDUCEFCRN` 表示 FcRn 结合减弱，`ENHANCEFCGR` 与 `ENHANCEFCGR2B` 分别表示一般 FcγR 和 FcγRIIb 结合增强，`ENHANCECDC` 表示补体活性增强设计。术语描述预设用途，强度和适用性取决于分子和测定。[语法](abml-grammar.md#预设标识符) · [服务端和编辑器一致性](../apps/sequence_service/test_eu_numbering.py) |
+
+## IgV 基因型证据
+
+- ANARCI 2026.2.13.2 复用编号的 HMMER 命中和对齐状态。指派把 128 个匹配态投影回当前域序列，按 germline 参考的非缺口位置计算一致度（相同残基数 ÷ 参考非缺口位置数）。先在命中链型的所有可用物种中选一致度最高的 V 等位，再在该 V 物种的 J 库中选一致度最高的 J 等位。指派失败或任一片段缺少正一致度命中时显示不可用，已得到的 Kabat 和 IMGT 编号仍可使用。
+- 一致度是与 ANARCI 随包参考的序列相似性。它用于复核指派，无法确证抗体的基因来源。Faricimab 的 λ 臂 HMM 命中 rhesus，V 指派为 human IGLV3-21*02，V 和 J 一致度均为 100%。Sonelokimab 的 N 端 VHH 开放物种后匹配 alpaca IGHV3-3*01（约 84.7%），仅限 human 时会指派给 human IGHV3-23*04（约 81.6%）。因此开放物种并同时保留 HMM 与 germline 的结果。V 一致度低于 0.80 时优先提示复核，其余情况下检查两项物种是否一致。
+- 服务在全链导入和单域刷新中，以最终规范化 ASEQ 的 SHA-256 和域类型绑定 IgV 证据。它只依赖该域序列。序列或链型改变后需重新指派。VH/VHH 分类复核复用同一重链比对。会话 JSON 保存只读证据，AbML 导出只携带结构。CL 使用已绑定的恒定域比对参考（P01834 对应 IGKC，P0CG04/P0DOY2/P0DOY3 分别对应 IGLC1/2/3）。
+- [服务已知答案与容差](../apps/sequence_service/test_api.py) · [ASEQ 绑定回归](../packages/core/src/variable-numbering.test.ts) · [复核提示测试](../apps/web/src/inspector-reference.test.ts)

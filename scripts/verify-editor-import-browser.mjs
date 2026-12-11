@@ -360,20 +360,14 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await button('Undo');
         assert.equal(await source(), annotated);
 
-        await clickPreset('RF', 'Apply all');
-        const confirmation = 'dialog[open]:has(h2)';
-        assert.match(await evaluate(`document.querySelector(${quote(confirmation)})?.textContent ?? ''`),
-          /RF replaces IHH-AAA H435A with H435R/);
-        assert.deepEqual(await aseq(), baseline, 'RF leaves the imported sequence intact pending confirmation');
-        await button('Continue');
-        assert.notDeepEqual(await aseq(), baseline);
-        await clickPreset('RF', 'Remove');
-        assert.deepEqual(await aseq(), baseline, 'Removing RF restores the imported H435A');
-        await button('Undo');
-        await button('Undo');
-        assert.equal(await source(), annotated);
+        const rfControl = action('RF');
+        assert.equal(await evaluate(`${rfControl}.disabled`), true);
+        assert.match(await evaluate(`${rfControl}.closest('li').querySelector('[data-blocked]').textContent`),
+          /EU 435.*IHH-AAA.*RF.*Remove the existing modification first/);
+        assert.deepEqual(await aseq(), baseline);
         await clickPreset('IHH-AAA', 'Revert');
         assert.notDeepEqual(await aseq(), baseline);
+        assert.equal(await evaluate(`${rfControl}.disabled`), false);
         await button('Undo');
         assert.equal(await source(), annotated);
         await clickPreset('K447del', 'Apply all');
@@ -401,7 +395,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await button('Undo');
         await button('Undo');
         assert.equal(await source(), annotated);
-        console.log('Faricimab Fc acceptance passed: imported KiH bond, IHH-AAA, RF overwrite/restoration and K447del apply/reimport/revert.');
+        console.log('Faricimab Fc acceptance passed: imported KiH bond, IHH-AAA, RF mutual exclusion and K447del apply/reimport/revert.');
       }
       if (name === 'Pumitamig' || name === 'Ivonescimab') {
         const restoring = name === 'Pumitamig';

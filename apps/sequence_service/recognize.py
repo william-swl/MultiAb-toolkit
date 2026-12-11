@@ -30,7 +30,7 @@ from .disulfides import (
     resolve_disulfides,
     scfab_domain_pairs,
 )
-from .domain_annotations import EuProvenance, import_domain_annotations
+from .domain_annotations import EuProvenance, bind_variable_annotation, import_domain_annotations
 from .eu_numbering import (
     AMINO_ACIDS,
     CH3_TAIL_ANCHORS,
@@ -2171,7 +2171,7 @@ def finalize_annotations(chains: list[Chain], scans: list[list[Hit]], eu_referen
         if missing:
             numbering.update(zip(missing, number_variable_domains(missing)))
     for record, sequence in queries:
-        record.update(numbering[_numbering_key(record, sequence)])
+        record.update(bind_variable_annotation(record, sequence, numbering[_numbering_key(record, sequence)]))
     for molecule in molecules:
         _add_numbered_fv_bonds(molecule, trace[molecule['id']])
         _publish_vhh_classifications(molecule, classifications)

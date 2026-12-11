@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspector reference source and IgV genotype</title>
+<link rel="stylesheet" href="../../apps/web/src/styles.css">
+<style>
+  main { min-height: 100vh; padding: 16px; background: var(--bg); }
+  .harness { display: grid; gap: 14px; justify-items: center; }
+  .harness .row { justify-content: center; }
+  .inspector-preview {
+    inline-size: min(100%, 320px); border: 1px solid var(--line); border-radius: 12px;
+    background: var(--surface); overflow: hidden;
+  }
+  .inspector-preview fieldset { border: 0; margin: 0; padding: 0; }
+  .reference-field { align-items: start; }
+  [hidden] { display: none !important; }
+  .reference-field > div { display: grid; gap: 3px; min-inline-size: 0; }
+  .reference-value { color: var(--ink); font-size: 13px; font-weight: 600; }
+  .reference-value .gene { font-family: var(--mono); }
+  .reference-meta { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .reference-meta .allele { font-family: var(--mono); }
+  .reference-rows { display: grid; gap: 6px; }
+  .reference-rows > div { display: grid; gap: 2px; }
+  .reference-rows .reference-line { display: flex; align-items: baseline; gap: 6px; }
+  .reference-rows dt { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+  .reference-rows dd { margin: 0; }
+  .reference-empty { color: var(--muted); font-size: 12px; }
+  .flag {
+    display: inline-flex; margin-top: 2px; padding: 1px 6px; border-radius: 99px;
+    font-size: 11px; font-weight: 600; background: var(--warning-soft); color: var(--warning);
+  }
+  .notes-block { padding: 14px 16px; border-top: 1px solid var(--line); }
+  .notes-block h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 700; }
+  .notes-block ul { margin: 0; padding-left: 18px; }
+  .notes-block li { color: var(--muted); font-size: 12px; line-height: 1.6; }
+</style>
+<main class="app">
+  <div class="harness">
+    <div class="row wrap">
+      <label>Language / 语言 <select id="language"><option value="en">English</option><option value="zh">简体中文</option></select></label>
+      <label>Selection / 选区 <select id="state">
+        <option value="ch3">CH3 — heavy constant / 重链恒定域</option>
+        <option value="hinge">H — hinge, edited / 铰链（已改造）</option>
+        <option value="clKappa">CL — kappa / 轻链恒定域（κ）</option>
+        <option value="clLambda">CL — lambda / 轻链恒定域（λ）</option>
+        <option value="vh">VH — humanized, low identity / 人源化（低一致度）</option>
+        <option value="vlKappa">VL — kappa / κ 可变域</option>
+        <option value="vlLambda">VL — lambda, known answer / λ 可变域（已知答案）</option>
+        <option value="vhh">VHH — species mismatch / 物种不一致</option>
+        <option value="pending">Not annotated / 未注释</option>
+        <option value="failed">Assignment unavailable / 指派不可用</option>
+        <option value="split">Split domain / 拆分域</option>
+      </select></label>
+    </div>
+
+    <section class="inspector-preview" aria-label="Inspector">
+      <div class="selection">
+        <header class="selection-head">
+          <span class="domain-chip static" id="chip" aria-hidden="true"></span>
+          <div><h2 id="domainName"></h2><p id="domainWhere"></p></div>
+        </header>
+      </div>
+      <fieldset>
+        <section class="panel-section">
+          <div class="panel-section-head"><h3 id="panelTitle"></h3></div>
+          <label class="field"><span id="typeLabel"></span><select id="typeSelect" disabled></select></label>
+          <label class="field"><span id="specificityLabel"></span><input id="specificityValue" readonly></label>
+          <label class="field" id="lightTypeRow"><span id="lightTypeLabel"></span><select id="lightTypeSelect">
+            <option value="">—</option><option value="kappa">Kappa</option><option value="lambda">Lambda</option>
+          </select></label>
+
+          <div class="field reference-field" id="referenceRow">
+            <span id="referenceLabel"></span>
+            <div>
+              <p class="reference-value" id="referenceValue"></p>
+              <dl class="reference-rows" id="referenceRows"></dl>
+              <p class="reference-meta" id="referenceMeta"></p>
+              <p class="reference-empty" id="referenceEmpty"></p>
+              <span class="flag" id="referenceFlag" hidden></span>
+            </div>
+          </div>
+
+          <button type="button" id="annotate"></button>
+        </section>
+        <div class="notes-block">
+          <h3 id="notesTitle"></h3>
+          <ul id="notesList"></ul>
+        </div>
+      </fieldset>
+    </section>
+  </div>
+</main>
+<script>
+  const LOW_IDENTITY = 0.80;
+  const pct = (value) => `${Math.round(value * 1000) / 10}%`;
+
+  const copy = {
+    en: {
+      panelTitle: 'Domain', type: 'Type', specificity: 'Specificity', lightChainType: 'Light chain',
+      annotate: 'Re-annotate domain', annotatePending: 'Annotate domain',
+      subclass: 'Subclass', constantRegion: 'Constant region', genotype: 'IgV genotype',
+      editInModification: 'Read-only. Change the reference subclass in the Modification panel.',
+      kabat: 'Kabat numbering', eu: 'EU numbering',
+      v: 'V', j: 'J',
+      identity: (value) => `identity ${pct(value)}`,
+      allele: (allele) => `closest allele ${allele}`,
+      species: (name) => `germline species ${name}`,
+      hmmSpecies: (name) => `HMM species ${name}`,
+      lowIdentity: 'Low identity — review',
+      speciesMismatch: 'Species disagreement — review',
+      pending: 'Not annotated yet.', pendingHint: 'Annotate this domain to read its reference.',
+      failed: 'Germline assignment unavailable.', failedHint: 'The sequence service could not assign a germline for this domain.',
+      split: 'Unavailable for a split domain.', splitHint: 'Reference evidence binds to a whole domain sequence.',
+      notesTitle: 'How to read this',
+      notes: {
+        heavy: ['The subclass is the reference background the Modification panel applies mutations against.',
+          'Edits stay in Modification so one panel owns chain and Fc-pair scope.'],
+        constant: ['The gene is what the sequence service actually matched, not what the kappa/lambda control declares.',
+          'A mismatch between the two is worth a look: the control drives numbering, the match reports the sequence.'],
+        variable: ['A genotype is an inference, not a fact. The gene is shown first, the closest allele second, and identity always.',
+          `Identity below ${pct(LOW_IDENTITY)} is flagged for review — humanized and engineered frameworks land here.`,
+          'Germline species is assigned without restriction, so it can disagree with the HMM species. Both are shown.'],
+        none: ['Reference evidence is bound to the domain sequence fingerprint, so it appears only after annotation.'],
+      },
+    },
+    zh: {
+      panelTitle: '域', type: '类型', specificity: '特异性', lightChainType: '轻链类型',
+      annotate: '重新注释域', annotatePending: '注释域',
+      subclass: 'Subclass', constantRegion: '恒定区', genotype: 'IgV 基因型',
+      editInModification: '只读。参考 subclass 在 Modification 面板修改。',
+      kabat: 'Kabat 编号', eu: 'EU 编号',
+      v: 'V', j: 'J',
+      identity: (value) => `一致度 ${pct(value)}`,
+      allele: (allele) => `最近等位 ${allele}`,
+      species: (name) => `germline 物种 ${name}`,
+      hmmSpecies: (name) => `HMM 物种 ${name}`,
+      lowIdentity: '一致度偏低，待复核',
+      speciesMismatch: '物种判定不一致，待复核',
+      pending: '尚未注释。', pendingHint: '注释该域后才能读出参考依据。',
+      failed: 'Germline 指派不可用。', failedHint: '序列服务无法为该域指派 germline。',
+      split: '拆分域不提供。', splitHint: '参考证据绑定在完整域序列上。',
+      notesTitle: '怎么读',
+      notes: {
+        heavy: ['Subclass 是 Modification 面板施加突变时所依据的参考背景。',
+          '修改仍只在 Modification，范围（整链／整 Fc 对）由单一面板掌管。'],
+        constant: ['这里是序列服务实际匹配到的基因，不是 kappa/lambda 控件声明的类型。',
+          '两者不一致值得看一眼：控件决定编号，匹配结果反映序列本身。'],
+        variable: ['基因型是推断，不是事实。先给基因，再给最近等位，一致度始终显示。',
+          `一致度低于 ${pct(LOW_IDENTITY)} 标为待复核——人源化与改造过的框架就落在这一档。`,
+          'germline 指派不限物种，因此可能与 HMM 物种判定不一致，两者都显示。'],
+        none: ['参考证据绑定在域序列指纹上，注释之后才会出现。'],
+      },
+    },
+  };
+
+  const states = {
+    ch3: { chip: 'CH3', name: { en: 'Heavy chain constant 3', zh: '重链恒定区 3' }, chain: 1, position: 4, id: 4,
+      kind: 'heavy', subclass: 'IgG1', background: 'IgG1 G1m1', specificity: '' },
+    hinge: { chip: 'H', name: { en: 'Hinge', zh: '铰链' }, chain: 1, position: 2, id: 2,
+      kind: 'heavy', subclass: 'IgG1', background: 'IgG1 G1m1', edits: 'C220S', specificity: '' },
+    clKappa: { chip: 'CL', name: { en: 'Light chain constant', zh: '轻链恒定区' }, chain: 2, position: 2, id: 6,
+      kind: 'constant', gene: 'IGKC', accession: 'P01834', lightType: 'kappa', specificity: '' },
+    clLambda: { chip: 'CL', name: { en: 'Light chain constant', zh: '轻链恒定区' }, chain: 4, position: 2, id: 8,
+      kind: 'constant', gene: 'IGLC2', accession: 'P0DOY2', lightType: 'lambda', specificity: '' },
+    vh: { chip: 'VH', name: { en: 'Heavy chain variable', zh: '重链可变区' }, chain: 1, position: 1, id: 1,
+      kind: 'variable', specificity: 'a', hmmSpecies: 'human',
+      v: { gene: 'IGHV3-23', allele: 'IGHV3-23*04', species: 'human', identity: 0.755 },
+      j: { allele: 'IGHJ5*01', identity: 0.929 } },
+    vlKappa: { chip: 'VL', name: { en: 'Light chain variable', zh: '轻链可变区' }, chain: 2, position: 1, id: 5,
+      kind: 'variable', specificity: 'a', lightType: 'kappa', hmmSpecies: 'human',
+      v: { gene: 'IGKV1-16', allele: 'IGKV1-16*01', species: 'human', identity: 0.891 },
+      j: { allele: 'IGKJ1*01', identity: 1 } },
+    vlLambda: { chip: 'VL', name: { en: 'Light chain variable', zh: '轻链可变区' }, chain: 4, position: 1, id: 7,
+      kind: 'variable', specificity: 'b', lightType: 'lambda', hmmSpecies: 'rhesus',
+      v: { gene: 'IGLV3-21', allele: 'IGLV3-21*02', species: 'human', identity: 1 },
+      j: { allele: 'IGLJ3*02', identity: 1 } },
+    vhh: { chip: 'VHH', name: { en: 'Nanobody variable', zh: '纳米抗体可变区' }, chain: 1, position: 1, id: 1,
+      kind: 'variable', specificity: 'b', hmmSpecies: 'alpaca',
+      v: { gene: 'IGHV3-23', allele: 'IGHV3-23*04', species: 'human', identity: 0.878 },
+      j: { allele: 'IGHJ5*01', identity: 0.643 } },
+    pending: { chip: 'VH', name: { en: 'Heavy chain variable', zh: '重链可变区' }, chain: 1, position: 1, id: 1,
+      kind: 'variable', specificity: 'a', empty: 'pending', annotated: false },
+    failed: { chip: 'VH', name: { en: 'Heavy chain variable', zh: '重链可变区' }, chain: 1, position: 1, id: 1,
+      kind: 'variable', specificity: 'a', empty: 'failed' },
+    split: { chip: 'CL', name: { en: 'Light chain constant', zh: '轻链恒定区' }, chain: 2, position: 2, id: 6, part: 1,
+      kind: 'constant', empty: 'split', specificity: '' },
+  };
+
+  const DOMAIN_TYPES = ['VH', 'VL', 'VHH', 'CH1', 'H', 'CH2', 'CH3', 'CL'];
+  const get = (id) => document.getElementById(id);
+
+  function row(term, value, meta) {
+    const wrap = document.createElement('div');
+    const line = document.createElement('div');
+    line.className = 'reference-line';
+    const dt = document.createElement('dt');
+    dt.textContent = term;
+    const dd = document.createElement('dd');
+    dd.className = 'reference-value';
+    const gene = document.createElement('span');
+    gene.className = 'gene';
+    gene.textContent = value;
+    dd.append(gene);
+    line.append(dt, dd);
+    wrap.append(line);
+    if (meta) {
+      const note = document.createElement('p');
+      note.className = 'reference-meta';
+      note.innerHTML = meta;
+      wrap.append(note);
+    }
+    return wrap;
+  }
+
+  function render() {
+    const language = get('language').value;
+    const t = copy[language];
+    const state = states[get('state').value];
+    document.documentElement.lang = language;
+
+    get('chip').textContent = state.chip;
+    get('chip').dataset.family = state.kind === 'variable' ? 'variable' : 'constant';
+    get('domainName').textContent = state.name[language];
+    const where = language === 'en'
+      ? `Chain ${state.chain} · position ${state.position} · ID ${state.id}${state.part ? ` · part ${state.part}` : ''}`
+      : `链 ${state.chain} · 第 ${state.position} 位 · ID ${state.id}${state.part ? ` · 第 ${state.part} 段` : ''}`;
+    get('domainWhere').textContent = where;
+
+    get('panelTitle').textContent = t.panelTitle;
+    get('typeLabel').textContent = t.type;
+    get('specificityLabel').textContent = t.specificity;
+    get('lightTypeLabel').textContent = t.lightChainType;
+    get('notesTitle').textContent = t.notesTitle;
+    get('annotate').textContent = state.annotated === false ? t.annotatePending : t.annotate;
+
+    const select = get('typeSelect');
+    select.replaceChildren(...DOMAIN_TYPES.map((item) => {
+      const option = document.createElement('option');
+      option.value = item;
+      option.textContent = item;
+      option.selected = item === state.chip;
+      return option;
+    }));
+    get('specificityValue').value = state.specificity ?? '';
+    get('lightTypeRow').hidden = state.lightType === undefined;
+    get('lightTypeSelect').value = state.lightType ?? '';
+
+    const value = get('referenceValue');
+    const meta = get('referenceMeta');
+    const rows = get('referenceRows');
+    const empty = get('referenceEmpty');
+    const flag = get('referenceFlag');
+    value.hidden = true; meta.hidden = true; rows.hidden = true; empty.hidden = true; flag.hidden = true;
+    rows.replaceChildren();
+
+    const labels = { heavy: t.subclass, constant: t.constantRegion, variable: t.genotype };
+    get('referenceLabel').textContent = labels[state.kind];
+
+    if (state.empty) {
+      empty.hidden = false;
+      empty.textContent = `${t[state.empty]} ${t[`${state.empty}Hint`]}`;
+      renderNotes(t, state.empty === 'pending' || state.empty === 'split' ? 'none' : state.kind);
+      return;
+    }
+
+    if (state.kind === 'heavy') {
+      value.hidden = false;
+      value.textContent = state.subclass;
+      meta.hidden = false;
+      meta.textContent = [`${t.eu} · ${state.background}`, state.edits, t.editInModification].filter(Boolean).join(' · ');
+    } else if (state.kind === 'constant') {
+      value.hidden = false;
+      value.replaceChildren(Object.assign(document.createElement('span'), { className: 'gene', textContent: state.gene }));
+      meta.hidden = false;
+      meta.textContent = `${state.accession} · ${state.lightType === 'kappa' ? t.eu : t.kabat}`;
+    } else {
+      rows.hidden = false;
+      rows.append(row(t.v, state.v.gene,
+        `${t.identity(state.v.identity)} · ${t.allele(`<span class="allele">${state.v.allele}</span>`)} · ${t.species(state.v.species)}`));
+      rows.append(row(t.j, state.j.allele, t.identity(state.j.identity)));
+      meta.hidden = false;
+      meta.textContent = t.hmmSpecies(state.hmmSpecies);
+      if (state.v.identity < LOW_IDENTITY) { flag.hidden = false; flag.textContent = t.lowIdentity; }
+      else if (state.hmmSpecies !== state.v.species) { flag.hidden = false; flag.textContent = t.speciesMismatch; }
+    }
+    renderNotes(t, state.kind);
+  }
+
+  function renderNotes(t, kind) {
+    get('notesList').replaceChildren(...t.notes[kind].map((text) => {
+      const item = document.createElement('li');
+      item.textContent = text;
+      return item;
+    }));
+  }
+
+  document.addEventListener('change', render);
+  render();
+</script>
+</html>

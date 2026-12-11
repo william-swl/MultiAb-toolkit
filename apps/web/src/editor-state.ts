@@ -75,7 +75,7 @@ export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'ga
   { sequences, annotations, domainAnnotations, domainMetadata }: EditorProject): EditorProvenance {
   const molecule = withDomainMetadata(withDomainSequences(parseAbml(abml).molecule, sequences), domainMetadata);
   const hasEvidence = validatedStructureAnnotations(molecule, annotations)
-    || [...bindDomainAnnotationsSync(molecule, domainAnnotations).values()].some(binding => binding.eu || binding.variable_numbering.length);
+    || [...bindDomainAnnotationsSync(molecule, domainAnnotations).values()].some(binding => binding.eu || binding.variable_numbering.length || binding.germline);
   return { source, ...(hasEvidence ? { backendAnnotation: 'whole-chain' } : {}) };
 }
 
@@ -172,7 +172,7 @@ function parseProvenance(value: unknown): EditorProvenance | undefined {
 
 function readProvenance(value: unknown, annotations?: StructureAnnotations, domains?: readonly DomainAnnotation[]): EditorProvenance | undefined {
   const hasEvidence = Boolean(annotations?.arms.length || annotations?.disulfides?.length
-    || domains?.some(record => record.eu || record.variable_numbering?.length));
+    || domains?.some(record => record.eu || record.variable_numbering?.length || record.germline));
   const provenance = parseProvenance(value);
   if (provenance?.backendAnnotation === 'whole-chain' && !hasEvidence) return { source: provenance.source };
   return provenance ?? (hasEvidence ? { source: 'unknown', backendAnnotation: 'legacy' } : undefined);
@@ -390,11 +390,13 @@ export function attachAutomaticNumbering(history: History, results: readonly Num
       const current = bindings.get(annotation.domain_id);
       const previousMaps = current?.variable_numbering ?? [];
       const freshMaps = annotation.variable_numbering ?? [];
-      const improved = annotation.eu && !current?.eu || freshMaps.some(map => !previousMaps.some(item => item.scheme === map.scheme));
+      const improved = annotation.eu && !current?.eu || annotation.germline && !current?.germline
+        || freshMaps.some(map => !previousMaps.some(item => item.scheme === map.scheme));
       if (current?.status === 'valid' && !improved) return [];
       const retainedMaps = previousMaps.filter(map => !freshMaps.some(item => item.scheme === map.scheme));
       return [{ ...retainClassificationReview(molecule, annotation, current?.evidence),
         ...(current?.eu && !annotation.eu ? { eu: current.eu } : {}),
+        ...(current?.germline && !annotation.germline ? { germline: current.germline } : {}),
         ...(retainedMaps.length ? { variable_numbering: [...freshMaps, ...retainedMaps] } : {}) }];
     });
     const replaced = new Set(applied.map(record => record.domain_id));

@@ -83,6 +83,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(defaultProject.provenance, { source: 'library', backendAnnotation: 'whole-chain' });
   assert.equal(defaultProject.annotations.disulfides.length, 4);
   assert.ok(defaultProject.domainAnnotations.some(record => record.variable_numbering?.length === 2));
+  assert.equal(await evaluate("document.querySelector('.inspector-reference')"), null);
+  const selectedReference = () => evaluate("document.querySelector('.inspector-reference')?.textContent ?? ''");
+  await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(1)');
+  assert.match(await selectedReference(), /IgV genotype.*IGHV3-23.*75\.5%.*IGHJ5\*01.*92\.9%.*Low identity/);
+  await click('.chain-list > li:nth-child(2) .domain-chip:nth-child(2)');
+  assert.match(await selectedReference(), /Constant region.*IGKC.*P01834/);
+  assert.equal(await evaluate("document.querySelector('[aria-label=\"Light chain type\"]').value"), 'kappa');
+  await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(5)');
+  assert.match(await selectedReference(), /Subclass.*IgG1.*Modification/);
+  assert.equal(await evaluate("Boolean(document.querySelector('.inspector-reference select'))"), false);
+  await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(1)');
+  assert.match(await selectedReference(), /IgV genotype.*IGHV3-23/);
+  assert.doesNotMatch(await text(), /IGHV3-23/);
   const original = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
   assert.equal(await paste(original), true);
   const outwardGlycans = (scope) => evaluate(`(() => {
@@ -291,7 +304,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), original);
   assert.equal((await snapshot()).domainMetadata[4].subclass, 'IgG1');
   await button('CH24');
-  assert.match(await notesText(), /Reference subclass.*IgG1/);
+  assert.match(await selectedReference(), /Subclass.*IgG1/);
   await key('Escape');
   await button('Modification');
 

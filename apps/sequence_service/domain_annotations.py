@@ -55,6 +55,14 @@ def identity(domain_id: int, kind: str) -> dict:
     return {'domain_id': domain_id, 'domain_type': kind}
 
 
+def bind_variable_annotation(record: dict, sequence: str, result: dict) -> dict:
+    germline = result.get('germline')
+    bound = {**record, **result}
+    if germline:
+        bound['germline'] = {**germline, 'aseq_sha256': aseq_sha256(sequence)}
+    return bound
+
+
 def eu_unavailable(record: dict, reason: str) -> dict:
     return {**record, 'unavailable': [f'EU unavailable: {reason}']}
 

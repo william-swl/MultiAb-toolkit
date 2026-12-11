@@ -32,7 +32,7 @@ logger = logging.getLogger('uvicorn.error')
 
 
 def unavailable_maps(reason: str) -> dict:
-    return {'unavailable': [f'{scheme} unavailable: {reason}' for scheme in SCHEMES]}
+    return {'unavailable': [f'{scheme} unavailable: {reason}' for scheme in (*SCHEMES, 'Germline')]}
 
 
 def _redacted_traceback(error: Exception) -> tuple[type[RuntimeError], RuntimeError, TracebackType | None]:
@@ -152,6 +152,19 @@ def _numbering_map(sequence: str, scheme: str, numbered: tuple[Any, int, int]) -
     }
 
 
+def _germline(engine: ModuleType, sequence: str, vector: list, hit: dict) -> dict:
+    assignment = engine.run_germline_assignment(vector, sequence, hit['chain_type'], allowed_species=None)
+    evidence = {'hmm_species': hit['species'], 'source': 'ANARCI', 'source_version': ANARCI_VERSION}
+    for segment in ('v', 'j'):
+        allele_hit, identity = assignment.get(f'{segment}_gene', (None, None))
+        if not allele_hit or identity is None or not 0 < identity <= 1:
+            return {}
+        species, allele = allele_hit
+        evidence.update({f'{segment}_gene': allele.split('*', 1)[0], f'{segment}_allele': allele,
+                         f'{segment}_species': species, f'{segment}_identity': identity})
+    return evidence
+
+
 def _number_one(engine: ModuleType, item: tuple[str, str], kind: str, alignment: tuple) -> dict:
     _, vectors, details = alignment
     if not vectors:
@@ -174,7 +187,17 @@ def _number_one(engine: ModuleType, item: tuple[str, str], kind: str, alignment:
             logger.warning('ANARCI %s numbering failed (%s)', scheme, type(error).__name__,
                            exc_info=_redacted_traceback(error))
             unavailable.append(f'{scheme} unavailable: {RUNTIME_ERROR}')
-    return {**({'variable_numbering': maps} if maps else {}), **({'unavailable': unavailable} if unavailable else {})}
+    germline = {}
+    try:
+        _, final_vectors, final_details = alignments[0]
+        germline = _germline(engine, item[1], final_vectors[0], final_details[0])
+        if not germline:
+            unavailable.append('Germline unavailable: no positive-identity V and J assignment.')
+    except Exception as error:
+        logger.warning('ANARCI germline assignment failed (%s)', type(error).__name__, exc_info=_redacted_traceback(error))
+        unavailable.append(f'Germline unavailable: {RUNTIME_ERROR}')
+    return {**({'variable_numbering': maps} if maps else {}), **({'germline': germline} if germline else {}),
+            **({'unavailable': unavailable} if unavailable else {})}
 
 
 def _try_number(engine: ModuleType, item: tuple[str, str], kind: str, alignment: tuple) -> dict:
