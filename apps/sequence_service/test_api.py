@@ -515,6 +515,40 @@ class DefaultLibraryTests(EvidenceAssertions):
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
 
+    # docs/antibody-engineering-qa.md#library-固定参考序列
+    def test_fab2_requires_two_matched_subclass_hinges_with_both_cysteines(self) -> None:
+        scanner = self.scanner()
+        vh = public_sequence('patent-truth', 'trastuzumab', 'HC').split('ASTKGPS')[0]
+        light = public_sequence('patent-truth', 'trastuzumab', 'LC')
+        igg4_fd = vh + scanner.eu_references['P01861_CH1']
+        igg4 = igg4_fd + 'ESKYGPPCPSC'
+        igg1 = vh + scanner.eu_references['P01857_CH1'] + 'EPKSCDKTHTCPPC'
+        cases = (
+            ('IgG4', igg4, 2, ''),
+            ('missing Cys229', igg4[:-1] + 'S', 0, 'require both EU Cys226 and Cys229'),
+            ('mixed subclass', igg1, 0, "mixed-subclass F(ab')₂ requires review (P01861 / P01857)"),
+        )
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            for case, second, bond_count, review in cases:
+                with self.subTest(case=case):
+                    fasta = f'>H1\n{igg4}\n>L1\n{light}\n>H2\n{second}\n>L2\n{light}'
+                    status, body = asyncio.run(_http_post({'format': 'fasta', 'text': fasta}))
+                    self.assertEqual(status, 200)
+                    molecule, = body['molecules']
+                    bonds = molecule.get('structure_annotations', {}).get('disulfides', [])
+                    hh = [bond for bond in bonds if {bond[side]['chain'] for side in ('left', 'right')} == {'H1', 'H2'}]
+                    self.assertEqual(len(hh), bond_count)
+                    if review:
+                        self.assertTrue(any(review in note for note in molecule['pending']), molecule['pending'])
+                    if bond_count:
+                        self.assertEqual([tuple(bond[side]['chainPosition'] for side in ('left', 'right')) for bond in hh],
+                                         [(len(igg4_fd) + 8,) * 2, (len(igg4),) * 2])
+                        self.assertEqual([bond['source'] for bond in hh], [
+                            "Paired F(ab')₂ hinges · P01861 EU Cys226", "Paired F(ab')₂ hinges · P01861 EU Cys229",
+                        ])
+                    if case != 'mixed subclass':
+                        self.assertEqual(len(bonds) - len(hh), 2, 'Retain both Fab H–L bonds')
+
     def test_benchmark_scores_the_same_final_domains_and_pairs_as_api(self) -> None:
         nbalfa = ''.join((ACCEPTANCE / '6i2g-nbalfa-chain-a.fasta').read_text().splitlines()[1:])[2:]
         tandem = public_sequence('independent-full-chain-v2', 'ozoralizumab', 'tandem-VHH')

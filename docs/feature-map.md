@@ -14,14 +14,14 @@
 
 - **Editor** 左侧的 **Chains** 列出链及结构域，可从每条链的标题复制整链。**Info** 提供域属性、抗原标注和 **Notes**。备注在悬停结构域时显示。**Modification** 管理 Fab、CrossMab、二硫键与 Fc 预设。**Help & Legend** 在居中弹窗内展示快捷键、结构域和连接图例及残基配色。画布工具栏包含分子名、适应画布、重置布局、特异性显示、复制图像和清空。底栏提供 **Sequences**、**Add domains**、状态和帮助入口，两个抽屉互斥。左右侧栏、AbML 输入区和序列抽屉可用鼠标或键盘调整。双击结构域可解除固定。会话 JSON 可保存并恢复手动布局。
 - 验证命令：`test`、`fc-workflow`。浏览器检查 50%、100%、200% 下四方向拖拽、连续 L 命中、取消拖拽和一次撤销、负坐标会话 JSON 往返，以及桌面和窄屏的画板与底部面板。验收还检查四处分隔条拖动、键盘调整、刷新保留偏好和抽屉互斥。
-- 什么结果算通过：24 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
+- 什么结果算通过：35 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
 
 ## Library 固定参考序列
 
-- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 24 个条目。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/library-redesign.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 35 个条目。同时支持 IgG1 与 IgG4 的构型按亚类成对排列。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/library-redesign.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
 - **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
 - 打开带 IgA、IgM、IgE 域级元数据的会话 JSON 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
-- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 24 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定和清除标签后恢复。 [界面原型](../.specs/prototype/library-redesign.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
+- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 35 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/library-redesign.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 
 ## 工作区切换、通知与历史
 
@@ -76,6 +76,7 @@
 - FASTA 卡片在 **Advanced settings** 下提供序列服务地址，离开字段时保存有效地址。**Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
 - 点击分子名或构型缩略图可编辑任意行。**Rename** 支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
 - 每行的 **PDF** 及 **Download all PDFs (ZIP)** 中的逐分子报告均使用 `<分子名>.pdf`。若表格或后续改名使安全文件名冲突，ZIP 将这些 PDF 放入各自的 `row-行号/` 目录。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，警告行和渲染失败行包含复核原因。列表筛选只影响当前查看范围。[导出文件名原型](../.specs/prototype/ui-polish-and-help-legend.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
+- **AbML ZIP / AbML 压缩包** 下载 `multiab-abml.zip`。每个有有效结果的分子导出一份标准构型 AbML，内容与 **Results CSV** 的 **Normalized AbML** 列相同。文件按原始行号和当前分子名命名，例如 `3-样本甲.abml`。保留字母、数字、下划线、点和连字符。连续的其他字符替换为一个连字符，名称部分截到 80 个字符。筛选仅影响查看，导出包含通过行和有有效构型的警告行。失败行跳过，原始行号保留。没有结果行时禁用 AbML ZIP 和 Results CSV。[文件名与内容回归](../packages/core/src/abml-batch.test.ts) · [浏览器下载验收](../scripts/verify-batch-browser.mjs)
 - **Batch summary PDF** 和 CLI 批量 PDF 提供结构总览、每行详情及 **Errors and warnings**。大图用编号关联密集突变；缩略图、SVG ZIP 和 PNG ZIP 使用干净的构型图。汇总末页引用触发该行异常的首条原因。[批量核心测试](../packages/core/src/abml-batch.test.ts) · [PDF 与 ZIP 浏览器验收](../scripts/verify-batch-browser.mjs) · [状态与诊断规则](stage-5-status.md#batch-状态与导出)
 
 ## Editor 的抗体 Gallery 和序列导入

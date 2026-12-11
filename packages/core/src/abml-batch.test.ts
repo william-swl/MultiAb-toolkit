@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BATCH_ROWS, batchInputs, batchTableFromSheet, batchReportHtml, batchResultsCsv, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
+import { MAX_BATCH_ROWS, batchAbmlFiles, batchInputs, batchTableFromSheet, batchReportHtml, batchResultsCsv, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
 
 const rows = (source: string) => {
   const table = readBatchTable(source, ',');
@@ -7,6 +7,18 @@ const rows = (source: string) => {
 };
 
 describe('batch import and reports', () => {
+  // docs/feature-map.md#批量预览及导出
+  it('exports normalized AbML with safe filenames and stable row numbers across duplicate IDs and errors', () => {
+    const longId = 'x'.repeat(90);
+    const results = rows(`ID,AbML\n中文/alpha:1,VHH.a(1)\nfailed,VG\n中文/alpha:1,CH5[MOD:test]\n${longId},VH\nempty,\n`);
+    expect(results.map(({ status }) => status)).toEqual(['pass', 'error', 'warning', 'pass', 'error']);
+    expect(batchAbmlFiles(results)).toEqual([
+      { name: '1-中文-alpha-1.abml', text: 'VHH.a(1)' },
+      { name: '3-中文-alpha-1.abml', text: 'CH5[MOD:test]' },
+      { name: `4-${longId.slice(0, 80)}.abml`, text: 'VH' },
+    ]);
+  });
+
   it('preserves UTF-8 IDs, quoted delimiters, escaped quotes and multiline structures', () => {
     const table = readBatchTable('﻿编号\tStructure\tNotes\r\n"中文\t甲"\t"VHH.a(1)\n[NOTE:two, words]"\t"a""b"\r\n', '\t');
     expect(batchInputs(table, inferBatchMapping(table))).toEqual([{ index: 0, id: '中文\t甲', source: 'VHH.a(1)\n[NOTE:two, words]', original: 'VHH.a(1)\n[NOTE:two, words]' }]);

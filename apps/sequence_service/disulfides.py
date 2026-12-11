@@ -146,6 +146,17 @@ def _fc_modules(chain: Region) -> tuple[Region, Region, Region] | None:
     return modules[0] if len(modules) == 1 else None
 
 
+def _fab2_arm_accession(vh: Region, ch1: Region, hinge: Region, eu: Region, length: int) -> str | None:
+    profile = ch1.get('profile', '').partition('_')[0]
+    reference = eu.get('reference', '')
+    accession = _CANONICAL_ACCESSION.get(reference, reference)
+    if (accession in _HINGE_EU and _CANONICAL_ACCESSION.get(profile, profile) == accession
+            and vh['confidence'] == ch1['confidence'] == 'high'
+            and ch1['end'] + 1 == hinge['start'] and hinge['end'] == length):
+        return accession
+    return None
+
+
 def _fab2_hinge_candidates(chains: dict[str, Region], sequences: dict[str, str], partners: dict[int, list[int]],
                            hinges: dict[int, Region], pending: list[str]) -> list[Candidate]:
     arms = []
@@ -159,23 +170,25 @@ def _fab2_hinge_candidates(chains: dict[str, Region], sequences: dict[str, str],
             continue
         vh, ch1, hinge = domains
         eu = hinges.get(hinge['id'], {})
-        if (vh['confidence'] == ch1['confidence'] == 'high' and ch1.get('profile') == 'P01857_CH1'
-                and ch1['end'] + 1 == hinge['start'] and hinge['end'] == len(sequences[name])
-                and eu.get('reference') == 'P01857'):
-            arms.append((name, ch1['id'], hinge, eu))
+        if accession := _fab2_arm_accession(vh, ch1, hinge, eu, len(sequences[name])):
+            arms.append((name, ch1['id'], hinge, eu, accession))
     if len(chains) != 4 or len(arms) != 2 or len(light_ids) != 2:
         return []
-    assigned = [light for _, ch1, _, _ in arms for light in partners.get(ch1, ())]
+    (first, ch1a, left, left_eu, accession), (second, ch1b, right, right_eu, other) = arms
+    # Mixed subclasses may already prevent unambiguous Fab pairing.
+    if accession != other:
+        pending.append(f"{first} / {second}: mixed-subclass F(ab')₂ requires review ({accession} / {other}).")
+        return []
+    assigned = [*partners.get(ch1a, ()), *partners.get(ch1b, ())]
     if len(assigned) != 2 or set(assigned) != light_ids or any(len(partners[light]) != 1 for light in light_ids):
         return []
-    (first, _, left, left_eu), (second, _, right, right_eu) = arms
     sites = [(_eu_site(first, left, left_eu, position), _eu_site(second, right, right_eu, position), position)
-             for position in _HINGE_EU['P01857']]
+             for position in _HINGE_EU[accession]]
     if any(a is None or b is None for a, b, _ in sites):
         if any(a and b for a, b, _ in sites):
             pending.append(f"{first} / {second}: F(ab')₂ hinge disulfides require both EU Cys226 and Cys229.")
         return []
-    return [Candidate(a, b, 'canonical', f"Paired F(ab')₂ hinges · P01857 EU Cys{position}")
+    return [Candidate(a, b, 'canonical', f"Paired F(ab')₂ hinges · {accession} EU Cys{position}")
             for a, b, position in sites if a and b]
 
 

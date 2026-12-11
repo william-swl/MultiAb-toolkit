@@ -988,19 +988,37 @@ FabPreview = tuple[Chain, list[Hit | ReferenceSplitPart], list[tuple[int, int]]]
 CrossedModule = tuple[str, int, UpperHinge | None, str | None]
 
 
-def _crossed_upper_hinge(long: FabPreview, cl_index: int, short: FabPreview, ch1_index: int,
-                         references: dict[str, str]) -> UpperHinge | None:
+def _crossed_hinge_witness(long: FabPreview, cl_index: int) -> HingeMatch | None:
     chain, hits, bounds = long
-    short_chain, short_hits, short_bounds = short
-    if cl_index + 1 >= len(hits) or ch1_index != len(short_hits) - 1:
+    if cl_index + 1 >= len(hits):
         return None
     cl, ch2 = hits[cl_index:cl_index + 2]
     gap = chain.sequence[bounds[cl_index][1]:bounds[cl_index + 1][0]]
     kind, witness = gap_kind(gap, cl, ch2)
     if kind == 'H' and witness and ch2.profile == f'{witness[0]}_CH2':
-        return terminal_upper_hinge(short_chain.sequence, short_hits[ch1_index], short_bounds[ch1_index][1],
-                                   witness, references)
+        return witness
     return None
+
+
+def _crossed_upper_hinge(witness: HingeMatch | None, short: FabPreview, ch1_index: int,
+                         references: dict[str, str]) -> UpperHinge | None:
+    chain, hits, bounds = short
+    if ch1_index != len(hits) - 1:
+        return None
+    return terminal_upper_hinge(chain.sequence, hits[ch1_index], bounds[ch1_index][1], witness, references)
+
+
+def _igg4_whole_fab_swap(witness: HingeMatch | None, short: FabPreview, ch1_index: int,
+                         references: dict[str, str]) -> bool:
+    if not witness or witness[0] != 'P01861' or witness[2:] != (0, 0):
+        return False
+    chain, hits, bounds = short
+    ch1 = hits[ch1_index]
+    reference = references.get('P01861_CH1')
+    end = bounds[ch1_index][1]
+    return bool(reference and ch1.profile == 'P01861_CH1' and end == ch1.end == len(chain.sequence)
+                and ch1.model_span and ch1.model_span[1] == len(reference)
+                and chain.sequence[end - 11:end] == reference[-11:])
 
 
 def _crossed_module_pair(prepared: list[PreparedChain], pending: list[str],
@@ -1018,7 +1036,8 @@ def _crossed_module_pair(prepared: list[PreparedChain], pending: list[str],
         cl_name, ((_, cl_index), cl_confident) = vh[0]
         ch1_name, ((_, ch1_index), ch1_confident) = vl[0]
         if cl_name != ch1_name and cl_confident and ch1_confident:
-            upper = _crossed_upper_hinge(by_name[cl_name], cl_index, by_name[ch1_name], ch1_index, references)
+            witness = _crossed_hinge_witness(by_name[cl_name], cl_index)
+            upper = _crossed_upper_hinge(witness, by_name[ch1_name], ch1_index, references)
             return ch1_name, ch1_index, upper, None
         return None
 
@@ -1032,9 +1051,12 @@ def _crossed_module_pair(prepared: list[PreparedChain], pending: list[str],
         _, hits, bounds = by_name[cl_name]
         if (tuple(hit.kind for hit in hits) == ('VL', 'CL', 'CH2', 'CH3') and hits[-1].high_confidence
                 and bounds[-2][1] == bounds[-1][0]):
-            swaps.extend((ch1_name, ch1_index, upper, cl_name) for ch1_name, ch1_index in short_arms
-                         if (upper := _crossed_upper_hinge(by_name[cl_name], cl_index, by_name[ch1_name],
-                                                          ch1_index, references)))
+            witness = _crossed_hinge_witness(by_name[cl_name], cl_index)
+            for ch1_name, ch1_index in short_arms:
+                short = by_name[ch1_name]
+                upper = _crossed_upper_hinge(witness, short, ch1_index, references)
+                if upper or _igg4_whole_fab_swap(witness, short, ch1_index, references):
+                    swaps.append((ch1_name, ch1_index, upper, cl_name))
     if len(swaps) > 1:
         pending.append('Crossed Fab pairing requires review: multiple complementary module assignments remain possible.')
     return swaps[0] if len(swaps) == 1 else None

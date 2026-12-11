@@ -176,3 +176,14 @@ export function batchResultsCsv(rows: readonly BatchResult[]): string {
       summary?.disulfideCount, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
   })].join('\r\n') + '\r\n';
 }
+
+export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'index'>, format: 'abml' | 'svg' | 'png'): string {
+  const safeId = id.replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80);
+  return `${index + 1}-${safeId}.${format}`;
+}
+
+export function batchAbmlFiles(rows: readonly Pick<BatchResult, 'id' | 'index' | 'normalized' | 'status'>[]): readonly { name: string; text: string }[] {
+  return rows.flatMap(row => row.status !== 'error' && row.normalized?.trim()
+    ? [{ name: batchArchiveFilename(row, 'abml'), text: row.normalized }]
+    : []);
+}

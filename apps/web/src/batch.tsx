@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { MAX_BATCH_BYTES, MAX_MOLECULE_NAME_LENGTH, inferBatchMapping, normalizeMoleculeName } from '@multiab/core';
+import { MAX_BATCH_BYTES, MAX_MOLECULE_NAME_LENGTH, batchAbmlFiles, batchArchiveFilename, inferBatchMapping, normalizeMoleculeName } from '@multiab/core';
 import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
 import { Editor } from './editor';
 import { VhhReview } from './vhh-review';
@@ -286,19 +286,22 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     finally { setBusy(undefined); setProgress(undefined); setPdfRowName(undefined); }
   }
 
-  async function archive(format: 'svg' | 'png') {
+  async function archive(format: 'abml' | 'svg' | 'png') {
     setBusy('batchPreparingZip');
     setError('');
     try {
-      const files = [];
-      const diagrams = rows.flatMap(({ id, index, svg }) => svg ? [{ id, index, svg }] : []);
-      for (const [index, row] of diagrams.entries()) {
-        const id = row.id.replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80);
-        files.push({
-          name: `${row.index + 1}-${id}.${format}`,
-          data: format === 'png' ? await diagramPng(row.svg) : new Blob([row.svg], { type: 'image/svg+xml' }),
-        });
-        setProgress({ done: index + 1, total: diagrams.length });
+      const files: { name: string; data: Blob }[] = [];
+      if (format === 'abml') {
+        files.push(...batchAbmlFiles(rows).map(({ name, text }) => ({ name, data: new Blob([text], { type: 'text/plain' }) })));
+      } else {
+        const diagrams = rows.flatMap(({ id, index, svg }) => svg ? [{ id, index, svg }] : []);
+        for (const [index, row] of diagrams.entries()) {
+          files.push({
+            name: batchArchiveFilename(row, format),
+            data: format === 'png' ? await diagramPng(row.svg) : new Blob([row.svg], { type: 'image/svg+xml' }),
+          });
+          setProgress({ done: index + 1, total: diagrams.length });
+        }
       }
       downloadBlob(await storeZip(files), `multiab-${format}.zip`);
     } catch (reason) { showError(reason instanceof Error ? reason.message : t('batchExportError')); }
@@ -416,7 +419,8 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
               {complete && <div className="row wrap" role="group" aria-label={t('batchExports')}>
                 <button type="button" className="primary" disabled={!!busy || !rows.length} onClick={() => void downloadPdf('individual')}>{t('batchAllPdfs')}</button>
                 <button type="button" disabled={!!busy || !rows.length} onClick={() => void downloadPdf('summary')}>{t('batchSummaryPdf')}</button>
-                <button type="button" disabled={unavailable} onClick={() => run('batchPreparingCsv', { kind: 'export', format: 'csv' })}>{t('batchResultsCsv')}</button>
+                <button type="button" disabled={unavailable || !rows.length} onClick={() => run('batchPreparingCsv', { kind: 'export', format: 'csv' })}>{t('batchResultsCsv')}</button>
+                <button type="button" disabled={!!busy || !rows.length} onClick={() => void archive('abml')}>{t('batchAbmlZip')}</button>
                 {(['svg', 'png'] as const).map(format => <button type="button" key={format} disabled={!!busy || !rows.some(({ svg }) => svg)}
                   onClick={() => void archive(format)}>{t('batchArchiveFormat', { format: format.toUpperCase() })}</button>)}
               </div>}

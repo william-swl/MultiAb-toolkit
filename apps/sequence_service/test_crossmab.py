@@ -216,6 +216,40 @@ class CrossMabReferenceTests(unittest.TestCase):
                     self.assertEqual(result['fab_pair_candidates'], [])
                 self.assert_residue_coverage(chains, result)
 
+    def test_igg4_whole_fab_swap_requires_an_intact_hinge_and_terminal_ch1(self) -> None:
+        chains, scans = reference_request()
+        short, long = chains[1], chains[3]
+        vl, vh = short.sequence[:109], long.sequence[:129]
+        ch1 = ('ASTKGPSVFPLAPCSRSTSESTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLG'
+               'TKTYTCNVDHKPSNTKVDKRV')
+        cl = long.sequence[129:236]
+        hinge = 'ESKYGPPCPSCPA'
+        ch2 = long.sequence[247:357]
+        ch3 = long.sequence[357:]
+        scans[1] = [Hit('VH', 0, len(vh), 50, 1e-20, 'human_H', .95),
+                    Hit('CH1', len(vh), len(vh + ch1), 50, 1e-20, 'P01861_CH1', .95, model_span=(0, len(ch1)))]
+        for long_hinge, short_tail, expected in ((hinge, '', True), (hinge[5:], '', False), (hinge, 'AAAA', False)):
+            with self.subTest(hinge=long_hinge, terminal_tail=short_tail):
+                chains[1] = replace(short, sequence=vh + ch1 + short_tail)
+                chains[3] = replace(long, sequence=vl + cl + long_hinge + ch2 + ch3)
+                ch2_start = len(vl + cl + long_hinge)
+                ch3_start = ch2_start + len(ch2)
+                scans[3] = [
+                    Hit('VL', 0, len(vl), 50, 1e-20, 'human_L', .95),
+                    Hit('CL', len(vl), len(vl + cl), 50, 1e-20, 'P01834_CL', .95),
+                    Hit('CH2', ch2_start, ch3_start, 50, 1e-20, 'P01861_CH2', .95),
+                    Hit('CH3', ch3_start, len(chains[3].sequence), 50, 1e-20, 'P01861_CH3', .95),
+                ]
+                result, = annotate(chains, scans, {'P01861_CH1': ch1})
+                swaps = [pair for pair in result['fab_pair_candidates'] if pair['evidence'] == 'crossed_fab_swap_modules']
+                self.assertEqual(len(swaps), int(expected))
+                self.assertEqual(result.get('structure_annotations', {}).get('arms', []), [])
+                if expected:
+                    self.assertEqual((swaps[0]['heavy'], swaps[0]['light']), (long.name, short.name))
+                    endpoint = frozenset(((short.name, len(vh) + 14), (long.name, len(vl + cl))))
+                    self.assertIn(endpoint, bond_sites(result))
+                self.assert_residue_coverage(chains, result)
+
     def test_unrecognized_tail_stays_unassigned(self) -> None:
         chains, scans = reference_request()
         chains[1] = replace(chains[1], sequence=chains[1].sequence[:-5] + 'AAAAA')

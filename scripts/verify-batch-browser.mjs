@@ -127,6 +127,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.deepEqual(await geometry(), viewport);
   await click('Batch');
   assert.equal(await unloadPrevented(), false, 'Opening an empty Batch does not add an unload guard');
+  await evaluate("window.testBatchWorker.dispatchEvent(new MessageEvent('message', { data: { kind: 'fastaRows', mode: 'replace', rows: [] } }))");
+  await until(() => evaluate(`(() => {
+    const exports = [...document.querySelectorAll('[aria-label="Batch exports"] button')];
+    return ['Results CSV', 'AbML ZIP'].every(label => exports.find(button => button.textContent === label)?.disabled);
+  })()`), 'CSV and AbML exports are disabled with no result rows');
 
   const referenceFab = 'VH(1)-CH1(2:5)-H(3)|VL(4)-CL(5:2)';
   const englishRows = [
@@ -286,6 +291,18 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(results, /错误样本","error","",/);
   assert.match(results, /Unsupported domain type: VG/);
   assert.match(results, /\[N-SEQUON\].*NGT 2-4/);
+  await click('AbML ZIP');
+  await download('multiab-abml.zip');
+  const abmlArchive = join(directory, 'multiab-abml.zip');
+  const abmlEntries = JSON.parse(execFileSync('python3', ['-c', `
+import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    print(json.dumps([(name, archive.read(name).decode('utf-8')) for name in archive.namelist()]))
+`, abmlArchive], { encoding: 'utf8' }));
+  assert.deepEqual(abmlEntries, [
+    ['1-中文样本甲.abml', 'VHH.c(1)'],
+    ['3-中文样本丙.abml', 'VHH.b(1)[NOTE:demo, label]'],
+  ]);
   await click('SVG ZIP');
   await download('multiab-svg.zip');
   const svgListing = execFileSync('unzip', ['-t', join(directory, 'multiab-svg.zip')], { encoding: 'utf8' });
@@ -697,6 +714,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
+    assert.equal(await evaluate("[...document.querySelectorAll('.batch-results button')].some(button => button.textContent === 'AbML 压缩包' && !button.disabled)"), true);
     assert.equal(await evaluate(`(() => {
       const header = document.querySelector('.topbar');
       const section = document.querySelector('.batch-main .batch-setup');
@@ -756,7 +774,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
       [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
-        .filter((button) => !['Batch summary PDF', 'Download all PDFs (ZIP)', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
+        .filter((button) => !['Batch summary PDF', 'Download all PDFs (ZIP)', 'AbML ZIP', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);

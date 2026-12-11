@@ -945,21 +945,21 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   })()`);
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
-  await until(() => evaluate("document.querySelectorAll('.library-card').length === 24"), '24 Library thumbnails');
+  await until(() => evaluate("document.querySelectorAll('.library-card').length === 35"), '35 Library thumbnails');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-head h3')].map(node => node.textContent)"),
     ['Core Formats', '1+1 Formats', '2+1 Formats', '1+1+1 Formats', '2+2 Formats', 'Building Blocks']);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-count')].map(node => Number(node.textContent))"), [5, 7, 2, 1, 3, 6]);
-  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 24);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-count')].map(node => Number(node.textContent))"), [5, 12, 4, 1, 6, 7]);
+  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 35);
   assert.equal(await evaluate("document.querySelector('.library-group-hint').textContent"), 'Click to add to diagram');
-  assert.equal(await evaluate("document.querySelectorAll('.library-add-mark').length"), 6);
+  assert.equal(await evaluate("document.querySelectorAll('.library-add-mark').length"), 7);
   assert.equal(await evaluate("document.querySelector('.chain-outline')"), null);
   const search = '[aria-label="Search library"]';
   await insert(search, '常用元件 fab');
-  assert.equal(await evaluate("document.querySelectorAll('.library-card').length"), 3);
+  assert.equal(await evaluate("document.querySelectorAll('.library-card').length"), 4);
   await insert(search, 'VHH-Fc IgG4');
   assert.equal(await evaluate("document.querySelector('.library-card')?.dataset.libraryId"), 'vhh-fc-igg4');
   await insert(search, 'F(ab′)₂');
-  assert.equal(await evaluate("document.querySelector('.library-card')?.dataset.libraryId"), 'fab2-igg1');
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-card')].map(card => card.dataset.libraryId)"), ['fab2-igg1', 'fab2-igg4']);
   await insert(search, 'no such format');
   assert.match(await evaluate("document.querySelector('.library-panel [role=status]')?.textContent"), /No format matches/);
   await insert(search, '');
@@ -976,6 +976,22 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(loadedCross.text.split('|').length, 5);
   await click('.toast-action');
   assert.equal(await text(), beforeLibrary);
+
+  await insert(search, 'IgG4 CrossMab CH1–CL');
+  const igg4Card = '[data-library-id="igg4-kih-crossmab-ch1-cl"]';
+  assert.equal(await evaluate(`document.querySelector('${igg4Card} .subclass-badge')?.textContent`), 'IgG4');
+  await click(igg4Card);
+  await button('Modification');
+  assert.equal(await subclassLocked(), true);
+  assert.equal(await evaluate(`${subclassField}.value`), 'IgG4');
+  for (const [name, expected] of [['S228P', { S228P: [1, 3] }], ['IgG4-PE', { S228P: [1, 3], L235E: [1, 3] }]]) {
+    assert.equal(await disabled(name), false);
+    await click(preset(name));
+    await assertPresetChains(expected, 'IgG4');
+    await button('Undo');
+  }
+  await button('Library');
+  await insert(search, '');
 
   const blockCard = id => `[data-library-id="${id}"]`;
   await click(blockCard('igg1'));

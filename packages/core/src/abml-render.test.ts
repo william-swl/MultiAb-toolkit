@@ -2,7 +2,7 @@ import { projectFixture } from './project-fixture.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, listDomainFcMutations, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewAntibodyEngineering, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 
 const defaultIgG = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
 const digest = (sequence: string) => createHash('sha256').update(sequence, 'ascii').digest('hex');
@@ -160,20 +160,35 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv as 
 
 // docs/antibody-engineering-qa.md#library-固定参考序列
 const expectedLibrary = {
-  core: { igg1: [2, 4, 0], 'igg1-rem': [2, 4, 0], igg4: [2, 4, 0], 'vhh-fc-igg1': [2, 2, 0], 'vhh-fc-igg4': [2, 2, 0] },
-  '1+1': { 'igg1-kih-crossmab-ch1-cl': [2, 5, 1], 'igg1-kih-crossmab-fab': [2, 5, 1], 'igg1-kih-crossmab-vh-vl': [2, 5, 0],
-    'common-light-igg1-kih': [2, 5, 0], 'fab-scfv-fc-igg1-kih': [2, 4, 0], bite: [2, 0, 0], 'tandem-vhh-1-1': [2, 0, 0] },
-  '2+1': { 'igg1-kih-crossmab-2-1': [3, 6, 1], 'igg1-scfv-kih-2-1': [3, 5, 0] },
-  '1+1+1': { 'tandem-vhh-1-1-1': [3, 0, 0] },
-  '2+2': { 'igg1-scfv-2-2': [4, 4, 0], 'igg1-vhh-2-2': [4, 4, 0], 'dvd-ig-igg1': [4, 4, 0] },
-  blocks: { 'fab-igg1': [1, 1, 0], 'fab-igg4': [1, 1, 0], 'fab2-igg1': [2, 4, 0], 'fc-igg1': [0, 2, 0], 'fc-igg4': [0, 2, 0], scfv: [1, 0, 0] },
+  // Valency, residue-level disulfides, transferred upper hinges, domain count.
+  core: { igg1: [2, 4, 0, 14], 'igg1-rem': [2, 4, 0, 14], igg4: [2, 4, 0, 14], 'vhh-fc-igg1': [2, 2, 0, 8], 'vhh-fc-igg4': [2, 2, 0, 8] },
+  '1+1': {
+    'igg1-kih-crossmab-ch1-cl': [2, 5, 1, 15], 'igg4-kih-crossmab-ch1-cl': [2, 5, 0, 15],
+    'igg1-kih-crossmab-fab': [2, 5, 1, 14], 'igg4-kih-crossmab-fab': [2, 5, 0, 14],
+    'igg1-kih-crossmab-vh-vl': [2, 5, 0, 15], 'igg4-kih-crossmab-vh-vl': [2, 5, 0, 15],
+    'common-light-igg1-kih': [2, 5, 0, 14], 'common-light-igg4-kih': [2, 5, 0, 14],
+    'fab-scfv-fc-igg1-kih': [2, 4, 0, 13], 'fab-scfv-fc-igg4-kih': [2, 4, 0, 13], bite: [2, 0, 0, 7], 'tandem-vhh-1-1': [2, 0, 0, 3],
+  },
+  '2+1': {
+    'igg1-kih-crossmab-2-1': [3, 6, 1, 21], 'igg4-kih-crossmab-2-1': [3, 6, 0, 20],
+    'igg1-scfv-kih-2-1': [3, 5, 0, 18], 'igg4-scfv-kih-2-1': [3, 5, 0, 18],
+  },
+  '1+1+1': { 'tandem-vhh-1-1-1': [3, 0, 0, 5] },
+  '2+2': {
+    'igg1-scfv-2-2': [4, 4, 0, 22], 'igg4-scfv-2-2': [4, 4, 0, 22],
+    'igg1-vhh-2-2': [4, 4, 0, 18], 'igg4-vhh-2-2': [4, 4, 0, 18], 'dvd-ig-igg1': [4, 4, 0, 22], 'dvd-ig-igg4': [4, 4, 0, 22],
+  },
+  blocks: {
+    'fab-igg1': [1, 1, 0, 5], 'fab-igg4': [1, 1, 0, 4], 'fab2-igg1': [2, 4, 0, 10], 'fab2-igg4': [2, 4, 0, 10],
+    'fc-igg1': [0, 2, 0, 6], 'fc-igg4': [0, 2, 0, 6], scfv: [1, 0, 0, 3],
+  },
 } as const;
 const expectedLibraryCounts = new Map(Object.values(expectedLibrary).flatMap(group => Object.entries(group)));
 
-test('ships 24 distinct formats in the approved catalog order', () => {
+test('ships 35 distinct formats in the approved catalog order', () => {
   expect(ABML_LIBRARY.map(({ group, id }) => [group, id])).toEqual(
     Object.entries(expectedLibrary).flatMap(([group, ids]) => Object.keys(ids).map(id => [group, id])));
-  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(24);
+  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(35);
 });
 
 const libraryMolecule = (id: string) => {
@@ -181,10 +196,58 @@ const libraryMolecule = (id: string) => {
   return withDomainSequences(parseAbml(entry.abml).molecule, entry.sequences);
 };
 
-test('places both F(ab′)₂ heavy chains between their respective light chains', () => {
-  const layout = layoutAbml(libraryMolecule('fab2-igg1'), false);
+test.each(['fab2-igg1', 'fab2-igg4'])('%s places both heavy chains between their respective light chains', id => {
+  const layout = layoutAbml(libraryMolecule(id), false);
   expect(layout.nodes.filter(node => node.index === 0).toSorted((a, b) => a.x - b.x).map(node => node.chain)).toEqual([1, 0, 2, 3]);
   expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+const igg4Library = ABML_LIBRARY.filter(({ subclass }) => subclass === 'IgG4');
+
+test.each(igg4Library)('$id retains native S228 and connects every Fab at CH1 EU Cys131', entry => {
+  const molecule = withDomainMetadata(libraryMolecule(entry.id), entry.domainMetadata);
+  const domains = molecule.chains.flatMap(chain => chain.domains);
+  const bindings = bindDomainAnnotationsSync(molecule, entry.domainAnnotations);
+  const euById = new Map([...bindings.values()].map(({ evidence, eu }) => [evidence.domain_id, eu]));
+  const bonds = validatedStructureAnnotations(molecule, entry.annotations)?.disulfides ?? [];
+  const ch1Ids = domains.filter(({ type }) => type === 'CH1').map(({ id }) => id);
+  const clIds = new Set(domains.filter(({ type }) => type === 'CL').map(({ id }) => id));
+  const fabEnds = bonds.flatMap(({ left, right }) => {
+    if (clIds.has(left.domainId)) return [right];
+    if (clIds.has(right.domainId)) return [left];
+    return [];
+  });
+  expect(fabEnds.map(({ domainId }) => domainId).sort()).toEqual(ch1Ids.sort());
+  for (const site of fabEnds) {
+    expect(euById.get(site.domainId)?.residues.find(({ domain_position }) => domain_position === site.position))
+      .toMatchObject({ eu: 131, observed: 'C' });
+  }
+  for (const { type, id, modifiers } of domains) {
+    if (type === 'H') expect(euById.get(id!)?.residues.find(({ eu }) => eu === 228)?.observed).toBe('S');
+    if (type === 'CH3' && modifiers.includes('>')) {
+      expect(euById.get(id!)?.substitutions.map(({ name }) => name)).toEqual(['S354C', 'T366W']);
+    }
+    if (type === 'CH3' && modifiers.includes('@')) {
+      expect(euById.get(id!)?.substitutions.map(({ name }) => name)).toEqual(['Y349C', 'T366S', 'L368A', 'Y407V']);
+    }
+  }
+  expect(molecule.chains.flatMap((_, chain) => fabSubclassBondWarnings(molecule, chain))).toEqual([]);
+});
+
+function libraryTopology(id: string) {
+  const { chains, sequences } = libraryMolecule(id);
+  // Subclass-specific hinge parts can change domain numbering and Fab bond endpoints.
+  const withoutHinge = chains.map(chain => chain.domains.filter(({ type }) => type !== 'H'));
+  const indexes = new Map(withoutHinge.flat().map(({ id }, index) => [id, index]));
+  const byDomain = new Map(sequences.map(({ id, value }) => [id, value]));
+  return withoutHinge.map(chain => chain.map(({ type, specificity, id, partners }) => ({
+    type, specificity, partners: partners.map(partner => indexes.get(partner)).filter(index => index !== undefined).sort(),
+    sharedSequence: ['CH1', 'CH2', 'CH3'].includes(type) ? undefined : byDomain.get(id!),
+  })));
+}
+
+test.each(igg4Library)('$id preserves the non-hinge topology and shared sequences of its IgG1 counterpart', ({ id }) => {
+  expect(libraryTopology(id)).toEqual(libraryTopology(id.replace('igg4', 'igg1')));
 });
 
 test('aligns Fc-arm domain rows across the short VH–VL CrossMab elbow', () => {
@@ -255,11 +318,11 @@ test.each(ABML_LIBRARY)('$id renders all annotated bonds without overlap and pre
   expect(validateAbml(molecule)).toEqual([]);
   const bindings = bindDomainAnnotationsSync(molecule, domainAnnotations);
   expect(checkDiagramGeometry(layoutAbml(molecule, true, bindings))).toEqual([]);
-  const [valency, bonds, transferredArms] = expectedLibraryCounts.get(id)!;
+  const [valency, bonds, transferredArms, domainCount] = expectedLibraryCounts.get(id)!;
   const details = residueDisulfideDetails(molecule, validatedStructureAnnotations(molecule, annotations));
   expect(details).toHaveLength(bonds);
   expect(annotations?.arms.length ?? 0).toBe(transferredArms);
-  expect(summarizeAbml(molecule, annotations)).toMatchObject({ valency, disulfideCount: bonds });
+  expect(summarizeAbml(molecule, annotations)).toMatchObject({ valency, domainCount, disulfideCount: bonds, unresolvedVariableDomains: [] });
   const options = { title, ...(annotations ? { annotations } : {}), domainAnnotations };
   const svg = renderAbmlSvg(molecule, options);
   expect([...svg.matchAll(/data-bond-count="(\d+)"/g)].reduce((sum, match) => sum + Number(match[1]), 0)).toBe(bonds);
@@ -711,4 +774,23 @@ test('renders optional antigen labels with code fallback, width limits and XML e
   expect(named).toMatch(/font-size="7" data-specificity-antigen="[^"]+"[^>]*>受体[^<]*…<\/text>/);
   expect(named.match(/>A&amp;B<\/text>/g)).toHaveLength(2);
   expect(named).toMatch(/>\.c<\/text>/);
+});
+
+// IgG1 pairs its light chain at hinge Cys220, so a chain with no light chain there would carry a
+// free cysteine. IgG4 needs no equivalent: it has G220 and pairs at CH1 Cys131.
+test.each([
+  ['vhh-fc-igg1', ['1:C220S', '2:C220S']],
+  ['fc-igg1', ['1:C220S', '2:C220S']],
+  ['fab-scfv-fc-igg1-kih', ['3:C220S']],
+] as const)('%s carries C220S and no free upper-hinge cysteine', (id, expected) => {
+  const entry = ABML_LIBRARY.find(item => item.id === id)!;
+  const molecule = withDomainSequences(parseAbml(entry.abml).molecule, entry.sequences);
+  const bindings = bindDomainAnnotationsSync(molecule, entry.domainAnnotations);
+  const maps = new Map([...bindings].flatMap(([key, binding]) => binding.eu ? [[key, binding.eu] as const] : []));
+  const notes = reviewAntibodyEngineering(molecule, validatedStructureAnnotations(molecule, entry.annotations),
+    assembleChains(molecule, bindings));
+  expect(notes.filter(note => note.code === 'EXTRA-CYS' && note.message.includes('EU 220'))).toEqual([]);
+  expect(molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain, index) =>
+    domain.type === 'H' ? listDomainFcMutations(molecule, { chain, index }, maps)
+      .filter(item => item.localState === 'imported').map(item => `${chain + 1}:${item.local}`) : []))).toEqual(expected);
 });

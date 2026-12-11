@@ -28,7 +28,7 @@ python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 
 通用拆分域候选要求同一可变域模型的两段命中覆盖互补位置，中间有高置信度的其他域。部分命中跨入插入域时，服务可对相邻区间重新扫描。若链首 250 个残基与 5NST 的 MGD21 模块完全一致、有高置信度的前段 VH 命中，且无其他已选域与该模块重叠，服务按公开结构标注输出拆分，并在 `split_reference` 给出来源。前段保留原始 HMM 坐标。两部分以 `'1` 和 `'2` 共用显式 ID，并用各自的 `LENGTH` 和原链坐标记录物理长度。该 ID 的唯一 `ASEQ` 按片段顺序拼接，用各段 `LENGTH` 切分即可按链顺序还原完整序列。当前每条链最多输出一组拆分候选。
 
-在 **Batch** 上传列名为 `ID,Chain,Sequence` 的表格，输入 **Sequence service URL**，点击 **Annotate and render**。浏览器按 ID 合并链，保留分子首次出现的顺序和分子内链顺序。每次服务请求最多 128 条链，同一分子的链随同一请求发送。请求全部成功后显示每分子一行，可打开编辑器，并用原有 CSV、PDF、SVG ZIP 和 PNG ZIP 导出。待复核项随诊断导出。识别到 AbML 列时使用原有的 AbML 列映射。序列表只有点击注释后才发送到选定服务。
+在 **Batch** 上传列名为 `ID,Chain,Sequence` 的表格，输入 **Sequence service URL**，点击 **Annotate and render**。浏览器按 ID 合并链，保留分子首次出现的顺序和分子内链顺序。每次服务请求最多 128 条链，同一分子的链随同一请求发送。请求全部成功后显示每分子一行，可打开编辑器，并用CSV、PDF、AbML ZIP、SVG ZIP 和 PNG ZIP 导出。待复核项随诊断导出。识别到 AbML 列时使用原有的 AbML 列映射。序列表只有点击注释后才发送到选定服务。
 
 ### Batch 状态与导出
 

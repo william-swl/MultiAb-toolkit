@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-打开 Vite 输出的本地地址。左栏的 **Library** 有 48 种抗体构型，点击缩略图即可载入。也可把 AbML 粘贴到编辑框，或把导出的会话 JSON、AbML 文本文件拖到画布上打开。画布下方按重链、轻链、单域和其他四组列出结构域。选中一个域后点击类型可在其后插入，按住 Shift 可在其前插入，未选中时新建一条链。右栏随选中对象切换，显示链列表、域属性、配对、序列、注释与适用的 Fc 预设。
+打开 Vite 输出的本地地址。左栏的 **Library** 有 35 个抗体构型，点击缩略图即可载入。也可把 AbML 粘贴到编辑框，或把导出的会话 JSON、AbML 文本文件拖到画布上打开。画布下方按重链、轻链、单域和其他四组列出结构域。选中一个域后点击类型可在其后插入，按住 Shift 可在其前插入，未选中时新建一条链。右栏随选中对象切换，显示链列表、域属性、配对、序列、注释与适用的 Fc 预设。
 
 含退役 TCR 域的旧 AbML 会报告具体域名，编辑器保留已打开的项目。Batch 和 CLI 会在报告中保留失败行的原始 AbML 与诊断，仅为有效行生成构型图和规范化 AbML。[支持的 AbML 域](docs/abml-grammar.md)
 
@@ -36,7 +36,7 @@ npm run multiab -- render input.csv -o out.pdf
 
 ## 序列导入与开发
 
-**Editor → Library** 提供 24 个可离线载入的序列构型，分为常规构型、1+1、1+2、2+2 和常用元件。默认打开带完整注释的 IgG1。构型卡片和编辑器共用固定序列及服务端生成的二硫键、交叉臂和编号证据。重链参考名统一为 IgG1、IgG1(REM) 和 IgG4。 [固定序列与成键规则](docs/antibody-engineering-qa.md#library-固定参考序列)
+**Editor → Library** 提供 35 个可离线载入的序列构型，分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件。支持两种亚类的构型提供 IgG1 和 IgG4 成对条目。默认打开带完整注释的 IgG1。构型卡片和编辑器共用固定序列及服务端生成的二硫键、交叉臂和编号证据。重链参考名统一为 IgG1、IgG1(REM) 和 IgG4。 [固定序列与成键规则](docs/antibody-engineering-qa.md#library-固定参考序列)
 
 在 **Editor → Gallery** 查看已知抗体的构型、修饰及来源，可将参考构型加载到画布。在 **Editor → Start from sequences** 逐链粘贴序列或上传多链 FASTA，经 FastAPI/HMMER 服务解析后复核，并载入一个 AbML 分子。服务配置、测试和批量序列 API 见[序列服务](docs/stage-5-status.md)。
 
