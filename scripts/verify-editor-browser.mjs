@@ -424,18 +424,39 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(preset('LS'));
   await mutationWarning(/YTE and LS.*half-life/, 'Cancel');
   assert.equal(await text(), beforeWarnings);
+  assert.equal(await disabled('IHH-AAA'), true);
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(preset('IHH-AAA'))}).dataset.hint`), /EU 435/);
+  await click(preset('RF'));
+  const beforeIhh = await text();
   await click(preset('IHH-AAA'));
   await mutationWarning(/opposing effects.*half-life/, 'Cancel');
-  assert.equal(await text(), beforeWarnings);
-  await click(preset('RF'));
+  assert.equal(await text(), beforeIhh);
   await click(preset('IHH-AAA'));
   await mutationWarning(/opposing effects.*half-life/);
-  await click(preset('RF'));
-  await mutationWarning(/I253A\/H310A will remain/, 'Continue and remove CH2 I253A/H310A');
-  await assertPresetChains({ RF: [3], 'IHH-AAA-CH2': [1], 'IHH-AAA-CH3': [1] });
-  for (let i = 0; i < 3; i++) await button('Undo');
+  assert.equal(await disabled('RF'), true);
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(preset('RF'))}).dataset.hint`), /EU 435/);
+  for (let i = 0; i < 2; i++) await button('Undo');
   assert.equal(await text(), beforeWarnings);
-  console.log('E01 passed. All-Fc preset placement, warning cancellation, and RF CH2 cleanup.');
+  await click(selector('Details · LS'));
+  await until(() => evaluate("document.querySelector('.fc-detail-dialog')?.open"), 'Fc details dialog');
+  assert.match(await evaluate("document.querySelector('.fc-detail-dialog').textContent"), /M428L.*N434S.*US8367805B2.*unverified/s);
+  await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(() => evaluate("!document.querySelector('.fc-detail-dialog')"), 'Fc details dialog closes');
+  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), 'Details · LS');
+  await button('Switch to Chinese');
+  await click(selector('详情 · LS'));
+  await until(() => evaluate("document.querySelector('.fc-detail-dialog')?.open"), 'Chinese Fc details');
+  await request('Emulation.setDeviceMetricsOverride', { width: 360, height: 760, deviceScaleFactor: 1, mobile: true });
+  assert.match(await evaluate("document.querySelector('.fc-detail-dialog').textContent"), /EU 位点.*工作簿状态.*待核验/s);
+  assert.equal(await evaluate(`(() => {
+    const dialog = document.querySelector('.fc-detail-dialog');
+    return dialog.scrollWidth <= dialog.clientWidth && dialog.getBoundingClientRect().width <= innerWidth;
+  })()`), true);
+  await request('Emulation.clearDeviceMetricsOverride');
+  await button('关闭');
+  await button('切换至 English');
+  console.log('E01 passed. Fc placement, RF/IHH-AAA blocking, and source-linked preset details.');
 
   // E02: drive the selected CH3's applied controls and check each history step.
   await button('Sequences');
@@ -905,7 +926,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.querySelectorAll('[data-glyph=tcr]').length"), 0);
   await button('Info');
   if (await evaluate("document.querySelector('.dock').hidden")) await button('Add domains');
-  await evaluate("document.querySelector('.dock-head button:last-child').focus({ preventScroll: true })");
+  await request('Page.bringToFront');
+  await request('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await leavePointer();
+  await until(() => evaluate(`(() => {
+    const last = document.querySelector('.dock-head button:last-child');
+    if (!last?.getClientRects().length) return false;
+    last.focus({ preventScroll: true });
+    return document.activeElement === last;
+  })()`), 'dock controls can receive keyboard focus');
   await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
   await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
   await until(() => evaluate("document.querySelector('[role=tooltip]:popover-open')?.textContent === 'Add Heavy-chain variable'"), 'keyboard tooltip');

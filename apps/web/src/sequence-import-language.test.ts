@@ -1,4 +1,5 @@
-import { ABML_LIBRARY, describePreset, parseAbml, renderAbmlSvg, reviewAntibodyEngineering, withDomainMetadata } from '@multiab/core';
+import catalog from './fc-preset-catalog.json';
+import { ABML_LIBRARY, FC_MUTATION_GROUPS, describePreset, parseAbml, renderAbmlSvg, reviewAntibodyEngineering, withDomainMetadata } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { engineeringReviewText, evidenceText, presetText, sequenceImportResources, sequenceImportText } from './sequence-import-language';
 
@@ -59,4 +60,19 @@ test('keeps engineering evidence and source links stable when switching review l
     })).toEqual(original.map(({ message: _message, ...entry }) => entry));
   }
   expect([...codes]).toEqual(expect.arrayContaining(['PROTEIN-A', 'PROTEIN-L', 'SCFV-LINKER', 'N-TERMINUS', 'ASP-PRO']));
+});
+
+test('connects all workbook rows to a supported Fc catalog entry with bilingual evidence notes', () => {
+  const ids = FC_MUTATION_GROUPS.flatMap(group => group.entries.map(({ id }) => id));
+  for (const [id, record] of Object.entries(catalog.entries)) {
+    expect(ids, id).toContain(id.startsWith('cFAE-') ? 'cFAE' : id);
+    expect(record.notes, id).toMatch(/[a-z]/i);
+    expect(record.notesZh, id).toMatch(/\p{Script=Han}/u);
+    expect(record.estimate, id).toMatch(/\d/);
+    expect(record.patentSource, id).toBeTruthy();
+  }
+  for (const [sheet, count] of [['audit', 21], ['proposed', 23]] as const) {
+    expect(Object.values(catalog.entries).filter(record => record.sheet === sheet).map(record => record.row))
+      .toEqual(Array.from({ length: count }, (_, index) => index + 5));
+  }
 });

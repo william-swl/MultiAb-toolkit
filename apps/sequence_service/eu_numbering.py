@@ -55,6 +55,45 @@ CL_REFERENCES = {
 AMINO_ACIDS = frozenset('ACDEFGHIKLMNPQRSTVWY')
 
 # IDs and display metadata correspond to the editor's ABML_PRESETS.
+IGG1_FC = frozenset({'P01857', 'Y14737'})
+IGG4_FC = frozenset({'P01861'})
+NEW_FC_PAIR_ROLES = frozenset({'ZW1-A', 'ZW1-B', 'EW-RVT-A', 'EW-RVT-B'})
+COMPOSITE_FC_PRESETS = ('IHH-AAA', 'QL', 'LPLIL')
+NEW_CH2_RULES = (
+    ('FES', '*', 'NOFCGR', ('L234F', 'L235E', 'P331S')),
+    ('FEA', '*', 'NOFCGR', ('L234F', 'L235E', 'D265A')),
+    ('DAPA', '*', 'NOFCGR', ('D265A', 'P329A')),
+    ('LALAPA', '*', 'NOFCGR', ('L234A', 'L235A', 'P329A')),
+    ('L235E-P329G', '*', 'NOFCGR', ('L235E', 'P329G')),
+    ('FALA-P329G', '*', 'NOFCGR', ('F234A', 'L235A', 'P329G')),
+    ('LALAGA', '*', 'NOFCGR', ('L234A', 'L235A', 'G237A')),
+    ('AEASS', '*', 'NOFCGR', ('L234A', 'L235E', 'G237A', 'A330S', 'P331S')),
+    ('D265A', '*', 'NOFCGR', ('D265A',)),
+    ('DE', '*', 'ENHANCEFCGR', ('S239D', 'I332E')),
+    ('DLE', '*', 'ENHANCEFCGR', ('S239D', 'A330L', 'I332E')),
+    ('GAALIE', '*', 'ENHANCEFCGR', ('G236A', 'A330L', 'I332E')),
+    ('GASDALIE', '*', 'ENHANCEFCGR', ('G236A', 'S239D', 'A330L', 'I332E')),
+    ('SELF', '*', 'ENHANCEFCGR2B', ('S267E', 'L328F')),
+    ('LPLIL-CH2', '*', 'ENHANCEFCGR', ('F243L', 'R292P', 'Y300L', 'V305I')),
+    ('QL-CH2', '*', 'ENHANCEFCRN', ('T250Q',)),
+)
+NEW_CH3_RULES = (
+    ('HEXABODY-E430G', '*', 'ENHANCECDC', ('E430G',)),
+    ('HEXABODY-E345R', '*', 'ENHANCECDC', ('E345R',)),
+    ('LPLIL-CH3', '*', 'ENHANCEFCGR', ('P396L',)),
+    ('IgG4-R409K', '*', 'STABILIZATION', ('R409K',)),
+    ('GKdel', '*', 'OTHER', ('G446del', 'K447del')),
+    ('QL-CH3', '*', 'ENHANCEFCRN', ('M428L',)),
+    ('N434A', '*', 'ENHANCEFCRN', ('N434A',)),
+    ('ZW1-A', '*', 'OTHER', ('T350V', 'L351Y', 'F405A', 'Y407V')),
+    ('ZW1-B', '*', 'OTHER', ('T350V', 'T366L', 'K392L', 'T394W')),
+    ('EW-RVT-A', '*', 'OTHER', ('K360E', 'K409W')),
+    ('EW-RVT-B', '*', 'OTHER', ('Q347R', 'D399V', 'F405T')),
+)
+IGG4_ONLY_PRESETS = frozenset({'L235E', 'L235E-P329G', 'FALA-P329G', 'IgG4-R409K'})
+IGG1_ONLY_PRESETS = frozenset(identifier for identifier, *_ in (*NEW_CH2_RULES, *NEW_CH3_RULES)
+                             if identifier not in IGG4_ONLY_PRESETS | {'D265A', 'GKdel', 'QL-CH2', 'QL-CH3', 'N434A'})
+
 PRESET_RULES = {
     'CH2': (
         ('YTE', '*', 'ENHANCEFCRN', ('M252Y', 'S254T', 'T256E')),
@@ -66,7 +105,8 @@ PRESET_RULES = {
         ('N297A', '!', None, ('N297A',)),
         ('N297G', '!', None, ('N297G',)),
         ('N297Q', '!', None, ('N297Q',)),
-        ('IHH-AAA-CH2', '*', 'OTHER', ('I253A', 'H310A')),
+        ('IHH-AAA-CH2', '*', 'REDUCEFCRN', ('I253A', 'H310A')),
+        *NEW_CH2_RULES,
     ),
     'CH3': (
         ('LS', '*', 'ENHANCEFCRN', ('M428L', 'N434S')),
@@ -78,14 +118,26 @@ PRESET_RULES = {
         ('cFAE-F405L', '*', 'OTHER', ('F405L',)),
         ('cFAE-K409R', '*', 'OTHER', ('K409R',)),
         ('cFAE-F405L-R409K', '*', 'OTHER', ('F405L', 'R409K')),
-        ('IHH-AAA-CH3', '*', 'OTHER', ('H435A',)),
+        ('IHH-AAA-CH3', '*', 'REDUCEFCRN', ('H435A',)),
         ('K447del', '*', 'OTHER', ('K447del',)),
-        ('DDKK-pos', '+', None, ('D356K/E356K', 'D399K')),
-        ('DDKK-neg', '_', None, ('K392D', 'K409D/R409D')),
-        ('ARTIG-pos', '+', None, ('D356K/E356K',)),
-        ('ARTIG-neg', '_', None, ('K439E',)),
+        # One rule per background residue: EU356 is D in the IgG1 G1m1 allotype and E in
+        # nG1m1 / IgG4; EU409 is K in IgG1 and R in IgG4. DD-KK precedes the ART-S3 subset.
+        ('DDKK-pos-D', '+', None, ('D356K', 'D399K')),
+        ('DDKK-pos-E', '+', None, ('E356K', 'D399K')),
+        ('DDKK-neg-K', '_', None, ('K392D', 'K409D')),
+        ('DDKK-neg-R', '_', None, ('K392D', 'R409D')),
+        ('ARTS3-pos-D', '+', None, ('D356K',)),
+        ('ARTS3-pos-E', '+', None, ('E356K',)),
+        ('ARTS3-neg', '_', None, ('K439E',)),
+        *NEW_CH3_RULES,
     ),
 }
+# Hinge presets are listed per reference; see _domain_preset_rules.
+IGG1_HINGE_PRESET_RULES = (
+    ('C220S', '*', 'OTHER', ('C220S',)),
+    ('H-upper-del', '*', 'OTHER', ('E216del', 'P217del', 'K218del', 'S219del', 'C220del')),
+)
+IGG4_HINGE_PRESET_RULES = (('S228P', '*', 'STABILIZATION', ('S228P',)),)
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 IGG1_LOWER_HINGE_REFERENCE = 'PELLGGPS'
 IGG1_CANONICAL_GAP = re.compile(r'P[EP][ACDEFGHIKLMNPQRSTVWY]{2}[GA](?:PS|[ACDEFGHIKLMNPQRSTVWY]{2}(?=VFLF))')
@@ -290,17 +342,24 @@ def igg4_cfae_sites(annotation: dict[str, Any]) -> tuple[str, ...]:
     return tuple(sites)
 
 
-def fc_role(annotation: dict[str, Any] | None) -> str | None:
+def fc_roles(annotation: dict[str, Any] | None) -> list[str]:
     if not annotation:
-        return None
-    changes = {substitution['name'] for substitution in annotation['substitutions']}
+        return []
+    changes = {substitution['name'] for substitution in annotation.get('substitutions', ())}
     roles = [name for name, _, _, signature in PRESET_RULES['CH3']
              if name in KIH_ROLE_PRESETS and changes.issuperset(signature)]
-    accession = annotation['reference']
-    if accession in {'P01857', 'Y14737'}:
+    accession = annotation.get('reference')
+    if accession in IGG1_FC:
+        roles.extend(name for name, _, _, signature in NEW_CH3_RULES
+                     if name in NEW_FC_PAIR_ROLES and changes.issuperset(signature))
         roles.extend(f'cFAE-{change}' for change in ('F405L', 'K409R') if change in changes)
-    elif igg4_cfae_sites(annotation) == ('L', 'K'):
+    elif accession == 'P01861' and igg4_cfae_sites(annotation) == ('L', 'K'):
         roles.append('cFAE-F405L-R409K')
+    return roles
+
+
+def fc_role(annotation: dict[str, Any] | None) -> str | None:
+    roles = fc_roles(annotation)
     return roles[0] if len(roles) == 1 else None
 
 
@@ -404,7 +463,10 @@ def annotate_hinge_eu(query: str, start: int, accession: str, reference: str,
         'residues': residues,
         'unnumbered': len(query) - len(residues),
         'substitutions': substitutions,
-        'deletions': [],
+        # A reference-side trim means those EU positions are absent from this hinge, which is how
+        # an upper-hinge deletion is recognized. A query-side offset leaves residues unnumbered.
+        'deletions': [{'eu': position, 'reference': expected, 'name': f'{expected}{position}del'}
+                      for position, expected in zip(positions[:reference_offset], reference[:reference_offset])],
         'presets': [],
     }
 
@@ -586,41 +648,69 @@ def _matches_signature(eu: dict, signature: tuple[str, ...]) -> bool:
     return all(any(option in observed for option in site.split('/')) for site in signature)
 
 
-def ihh_aaa_domains(domains: list[dict]) -> set[int]:
-    """Find complete IHH-AAA signatures in adjacent Fc domains of one physical chain."""
-    selected = set()
+def composite_fc_domains(domains: list[dict]) -> dict[int, set[str]]:
+    """Complete cross-domain signatures require adjacent CH2 and CH3 on one numbered chain."""
+    selected: dict[int, set[str]] = {}
     for ch2, ch3 in zip(domains, domains[1:]):
         if ((ch2['type'], ch3['type']) != ('CH2', 'CH3') or ch2['end'] + 1 != ch3['start']
                 or ch2.get('split') or ch3.get('split')):
             continue
-        if all((eu := domain.get('eu')) and eu['reference'] in EU_MODULES
-               and not eu.get('alternate_reference') and _matches_signature(eu, signature)
-               for domain, signature in ((ch2, ('I253A', 'H310A')), (ch3, ('H435A',)))):
-            selected.update((ch2['id'], ch3['id']))
+        for name in COMPOSITE_FC_PRESETS:
+            if all(_composite_half(domain, name) for domain in (ch2, ch3)):
+                for domain in (ch2, ch3):
+                    selected.setdefault(domain['id'], set()).add(name)
     return selected
 
 
-def preset_comments(kind: str, eu: dict[str, Any], *, ihh_aaa: bool = False) -> tuple[str, str]:
-    # Ambiguous subclass references permit only consensus structural pairing roles.
+def _composite_half(domain: dict, name: str) -> bool:
+    eu = domain.get('eu')
+    if not eu or eu['reference'] not in (IGG1_FC if name == 'LPLIL' else EU_MODULES) or eu.get('alternate_reference'):
+        return False
+    kind = domain['type']
+    signature = next(sites for identifier, _, _, sites in PRESET_RULES[kind] if identifier == f'{name}-{kind}')
+    return _matches_signature(eu, signature)
+
+
+def _domain_preset_rules(kind: str, eu: dict[str, Any]) -> tuple[tuple[str, str, str | None, tuple[str, ...]], ...]:
+    """The hinge is numbered outside the HMM modules, so its rules are chosen by reference."""
+    if kind != 'H':
+        return PRESET_RULES.get(kind, ())
+    if eu['reference'] == 'P01861':
+        return IGG4_HINGE_PRESET_RULES
+    return IGG1_HINGE_PRESET_RULES if eu['reference'] in {'P01857', 'Y14737'} else ()
+
+
+def _eligible_preset(identifier: str, eu: dict[str, Any], composites: frozenset[str] | set[str],
+                     upper_hinge_on_partner: bool) -> bool:
+    # Ambiguous references permit only structural roles independently assigned during alignment.
+    if identifier in KIH_ROLE_PRESETS or identifier in NEW_FC_PAIR_ROLES or identifier.startswith(('cFAE-', 'ARTS3-')):
+        return eu.get('pairing_role') == identifier
+    if eu.get('alternate_reference'):
+        return False
+    if identifier in IGG4_ONLY_PRESETS and eu['reference'] not in IGG4_FC:
+        return False
+    if identifier in IGG1_ONLY_PRESETS and eu['reference'] not in IGG1_FC:
+        return False
+    if identifier == 'K447del' and _matches_signature(eu, ('G446del',)):
+        return False
+    if identifier[:-4] in COMPOSITE_FC_PRESETS and identifier[:-4] not in composites:
+        return False
+    return identifier != 'H-upper-del' or not upper_hinge_on_partner
+
+
+def preset_comments(kind: str, eu: dict[str, Any], *, composites: frozenset[str] | set[str] = frozenset(),
+                    upper_hinge_on_partner: bool = False) -> tuple[str, str]:
     flags = ''
     groups = []
     presets: dict[str, bool] = {}
-    rules = (('S228P', '*', 'STABILIZATION', ('S228P',)),) if kind == 'H' and eu['reference'] == 'P01861' else PRESET_RULES.get(kind, ())
-    for identifier, flag, term, signature in rules:
-        if identifier in KIH_ROLE_PRESETS or identifier.startswith(('cFAE-', 'ARTIG-')):
-            if eu.get('pairing_role') != identifier:
-                continue
-        elif eu.get('alternate_reference'):
+    matched = [(identifier, flag, term, frozenset(signature))
+               for identifier, flag, term, signature in _domain_preset_rules(kind, eu)
+               if _eligible_preset(identifier, eu, composites, upper_hinge_on_partner) and _matches_signature(eu, signature)]
+    for identifier, flag, term, signature in matched:
+        if identifier != 'QL-CH3' and any(signature < other for _, _, _, other in matched):
             continue
-        if (identifier == 'L235E' and eu['reference'] != 'P01861'
-                or identifier == 'K447del' and _matches_signature(eu, ('G446del',))):
-            continue
-        if identifier.startswith('IHH-AAA-') and not ihh_aaa:
-            continue
-        # Prefer complete DD–KK signatures over overlapping ART-Ig signatures.
+        # Prefer a complete, consistently oriented CH3 charge role.
         if flag in '+_' and (eu['reference'] not in EU_MODULES or '+' in flags or '_' in flags):
-            continue
-        if not _matches_signature(eu, signature) or (identifier in {'LALA', 'P329G'} and 'LALAPG' in presets):
             continue
         owns_flag = flag not in flags
         if owns_flag:

@@ -197,7 +197,15 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await evaluate('document.documentElement.scrollWidth === window.innerWidth'), true);
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   await request('Page.reload', { ignoreCache: true });
-  await until(() => evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length === 1`), 'browser storage restored');
+  await until(async () => {
+    try {
+      return await evaluate(`performance.getEntriesByType('navigation')[0]?.type === 'reload'
+        && document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length === 1`);
+    } catch (error) {
+      if (error instanceof Error && /Inspected target navigated or closed|Cannot find context with specified id/.test(error.message)) return false;
+      throw error;
+    }
+  }, 'browser storage restored after reload');
   await click('Export session');
   const saved = (await download('multiab.multiab.json')).toString('utf8');
   const session = JSON.parse(saved);

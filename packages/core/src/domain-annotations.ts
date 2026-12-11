@@ -2,7 +2,7 @@ import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
 import { isCompleteAbmlSplit } from './abml-validation.js';
 import { constantReferenceCoordinateSystem } from './constant-numbering.js';
-import { fcRules } from './fc-preset-rules.js';
+import { chargeRole, fcRuleContains, fcRules } from './fc-preset-rules.js';
 import { getJunctionEdit, junctionSpan } from './junction-annotations.js';
 import { isNonIggConstant } from './sequence-metadata.js';
 import { sha256Ascii } from './sha256-ascii.js';
@@ -363,6 +363,30 @@ function managedPreset(domain: AbmlDomain, id: string): boolean {
   return !!preset && hasAbmlPreset(domain, preset);
 }
 
+function carryCh3Tail(previous: string, sequence: string, residues: BackendEuNumbering['residues'],
+  deletions: BackendEuNumbering['deletions']): Pick<BackendEuNumbering, 'residues' | 'deletions'> | undefined {
+  const cutting = sequence.length < previous.length;
+  const shorter = cutting ? sequence : previous;
+  const longer = cutting ? previous : sequence;
+  const tail = longer.slice(shorter.length);
+  if (!longer.startsWith(shorter) || tail !== 'K' && tail !== 'GK') return undefined;
+  const changes = Array.from(tail, (reference, i) => {
+    const eu = 448 - tail.length + i;
+    return { eu, reference, name: `${reference}${eu}del`, domain_position: shorter.length + i + 1 };
+  });
+  const anchor = residues.find(site => site.domain_position === shorter.length);
+  if (anchor?.eu !== changes[0]!.eu - 1 || anchor.observed !== anchor.reference) return undefined;
+  if (cutting) {
+    if (!changes.every(({ eu, reference, domain_position }) => residues.some(site =>
+      site.eu === eu && site.reference === reference && site.observed === reference && site.domain_position === domain_position))) return undefined;
+    return { residues: residues.filter(site => site.domain_position <= shorter.length),
+      deletions: [...deletions, ...changes.map(({ eu, reference, name }) => ({ eu, reference, name }))] };
+  }
+  if (!changes.every(({ eu, reference, name }) => deletions.some(site => site.eu === eu && site.reference === reference && site.name === name))) return undefined;
+  return { residues: [...residues, ...changes.map(({ eu, reference, domain_position }) => ({ eu, reference, domain_position, observed: reference }))],
+    deletions: deletions.filter(site => !changes.some(change => change.eu === site.eu)) };
+}
+
 function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDomain, digest: string,
   clearChainPositions: boolean): BackendEuNumbering | undefined {
   const { aseq: previous } = before;
@@ -386,23 +410,10 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
     if (residues.some(site => site.domain_position <= (oldEdit?.kind === 'insert' ? oldSpan.added.length : 0)
       || site.domain_position + shift <= 0)) return undefined;
   } else if (previous.length !== sequence.length) {
-    if (before.sites.length !== 1 || Math.abs(sequence.length - previous.length) !== 1) return undefined;
-    if (type === 'CH3' && !source.coordinate_system) {
-      const terminal = residues.find(site => site.eu === 447);
-      if (previous.length > sequence.length && terminal?.domain_position === previous.length
-        && terminal.reference === 'K' && terminal.observed === 'K'
-        && !deletions.some(site => site.eu === 447)
-        && previous.slice(0, -1) === sequence) {
-        residues = residues.filter(site => site !== terminal);
-        deletions = [...deletions, { eu: 447, reference: 'K', name: 'K447del' }];
-      } else if (!terminal && sequence.length > previous.length && sequence.endsWith('K')
-        && residues.some(site => site.eu === 446 && site.domain_position === previous.length && site.reference === 'G')
-        && deletions.some(site => site.eu === 447 && site.reference === 'K' && site.name === 'K447del')
-        && sequence.slice(0, -1) === previous) {
-        residues = [...residues, { domain_position: sequence.length, eu: 447, reference: 'K', observed: 'K' }];
-        deletions = deletions.filter(site => site.eu !== 447);
-      } else return undefined;
-    } else return undefined;
+    if (before.sites.length !== 1 || type !== 'CH3' || source.coordinate_system) return undefined;
+    const edit = carryCh3Tail(previous, sequence, residues, deletions);
+    if (!edit) return undefined;
+    ({ residues, deletions } = edit);
   } else if (sequence !== previous) {
     // Keep coordinates only for known Fc substitutions, not arbitrary equal-length ASEQ edits.
     const supported = new Set(residues.filter(site => fcRules.some(rule => rule.kind === type && rule.sites.some(ruleSite =>
@@ -422,15 +433,21 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
   const signature = new Set([...substitutions, ...deletions].map(site => site.name));
   const matched = fcRules.filter(rule => rule.kind === type
     && (managedPreset(newDomain, rule.id) || source.presets?.includes(rule.id))
-    && rule.sites.every(({ from, eu, to }) => from.split('/').some(residue => signature.has(`${residue}${eu}${to || 'del'}`)))).map(rule => rule.id);
-  const presets = matched.filter(id => {
-    if (id === 'LALA' || id === 'P329G') return !matched.includes('LALAPG');
-    if (id.startsWith('ARTIG-')) return !matched.includes(id.replace('ARTIG-', 'DDKK-'));
-    if (id === 'cFAE-F405L' || id === 'cFAE-R409K') return !matched.includes('cFAE-F405L-R409K');
+    && rule.sites.every(({ from, eu, to }) => signature.has(`${from}${eu}${to || 'del'}`)));
+  const presets = matched.filter(rule => {
+    const { id } = rule;
+    if (id !== 'QL-CH3' && matched.some(other => fcRuleContains(other, rule))) return false;
+    // A complete DD–KK signature subsumes the overlapping ART-S3 role of the same sign,
+    // whose background suffix need not match (an nG1m1 IgG1 pairs E356K with K409D).
+    const role = chargeRole(id);
+    if (role?.family === 'ARTS3') {
+      return !matched.some(other => { const peer = chargeRole(other.id); return peer?.family === 'DDKK' && peer.sign === role.sign; });
+    }
+    if (id === 'cFAE-F405L' || id === 'cFAE-R409K') return !matched.some(other => other.id === 'cFAE-F405L-R409K');
     if (id === 'K447del') return !signature.has('G446del');
     if (id === 'L235E') return /^P01861(?:-1)?$/.test(source.reference);
     return true;
-  });
+  }).map(rule => rule.id);
   return { ...source, aseq_sha256: digest, residues, unnumbered: sequence.length - residues.length, substitutions, deletions,
     ...(source.presets !== undefined || presets.length ? { presets } : {}) };
 }

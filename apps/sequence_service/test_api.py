@@ -340,7 +340,7 @@ class EvidenceContractTests(EvidenceAssertions):
                 if deleted:
                     expected.append({'eu': 447, 'reference': 'K', 'name': 'K447del'})
                 self.assertEqual(eu['deletions'], expected)
-                self.assertEqual(eu['presets'], ['K447del'] if deleted and suffix else [])
+                self.assertEqual(eu['presets'], ['K447del' if suffix else 'GKdel'] if deleted else [])
                 self.assertEqual(eu['unnumbered'], 0)
 
     def test_domain_refresh_preserves_ch3_fusion_tail_deletions_and_dependency(self) -> None:
@@ -618,8 +618,14 @@ class DefaultLibraryTests(EvidenceAssertions):
                     self.assertEqual([d['start'] for d in domains], [1, *(end + 1 for _, end in expected[:-1])])
                     self.assertEqual(molecule['fab_pair_candidates'], [])
                     abml_chain = molecule['abml'].splitlines()[0]
-                    self.assertEqual(re.findall(r'\b(VHH|VH|L|H|CH2|CH3)(?:\.[a-z]+)?\(', abml_chain),
+                    self.assertEqual(re.findall(r'\b(VHH|VH|L|H|CH2|CH3)(?:\.[a-z]+)?[>@+_!*]*\(', abml_chain),
                                      [kind for kind, _ in expected])
+                    if name == 'envafolimab':
+                        # The published VHH-Fc hinge is EPKSSDKTHTCPPCPA: C220S, because the chain
+                        # has no light chain to pair with EU Cys220.
+                        hinge, = (r for r in molecule['domain_annotations'] if r['domain_type'] == 'H')
+                        self.assertEqual(hinge['eu']['presets'], ['C220S'])
+                        self.assertIn('[MOD:OTHER,NOTE:C220S]', abml_chain)
                     asequences = final_sequences(molecule)
                     ids = [int(index) for index in re.findall(r'\((\d+)', abml_chain)]
                     self.assertEqual(ids, [d['id'] for d in domains])
@@ -795,6 +801,37 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual('K447del' in eu['presets'], not lysine)
                 self.assertEqual(eu['residues'][-1]['eu'], 447 if lysine else 446)
                 self.assert_bound_sites(eu, sequences[ch3['domain_id']])
+
+    def test_fc_catalog_import_prioritizes_combinations_and_resolves_reverse_kih(self) -> None:
+        original = public_sequence('patent-truth', 'trastuzumab', 'HC')
+        scanner = self.scanner()
+        with mock.patch.object(api, 'local_scanner', return_value=scanner):
+            status, baseline = asyncio.run(_http_post({'format': 'fasta', 'text': f'>native\n{original}'}))
+            self.assertEqual(status, 200)
+            sites = {site['eu']: site for record in baseline['molecules'][0]['domain_annotations']
+                     if record['domain_type'] in {'CH2', 'CH3'} for site in record['eu']['residues']}
+
+            def edits(changes: dict[int, str]) -> str:
+                residues = list(original)
+                for position, residue in changes.items():
+                    residues[sites[position]['chain_position'] - 1] = residue
+                return ''.join(residues)
+
+            knob = edits({239: 'D', 330: 'L', 332: 'E', 236: 'A', 349: 'C', 366: 'W', 434: 'A', 435: 'R', 436: 'F'})
+            hole = edits({250: 'Q', 354: 'C', 366: 'S', 368: 'A', 407: 'V', 428: 'L', 435: 'R', 436: 'F'})
+            status, body = asyncio.run(_http_post({'format': 'fasta', 'text': f'>knob\n{knob}\n>hole\n{hole[:-2]}'}))
+        self.assertEqual(status, 200)
+        molecule, = body['molecules']
+        expected = [
+            ['GASDALIE'], ['RF', 'KIH-knob', 'KIH-Y349C', 'N434A'],
+            ['QL-CH2'], ['RF', 'KIH-hole', 'KIH-S354C', 'GKdel', 'QL-CH3'],
+        ]
+        self.assertEqual([record['eu']['presets'] for record in molecule['domain_annotations']
+                          if record['domain_type'] in {'CH2', 'CH3'}], expected)
+        self.assertIn('[MOD:ENHANCEFCGR,NOTE:GASDALIE]', molecule['abml'])
+        self.assertTrue({'fc_rf_fcrn', 'fc_rf_pair'} <= {warning['code'] for warning in molecule['warnings']})
+        self.assertTrue(any(bond['evidence'] == 'predicted' and 'Cys349 / Cys354' in bond['source']
+                            for bond in molecule['structure_annotations']['disulfides']))
 
     def test_faricimab_refresh_treats_fc_presets_as_contextual_but_preserves_local_numbering(self) -> None:
         sequence = public_sequence('patent-holdout-truth', 'faricimab', 'VEGF-HC')

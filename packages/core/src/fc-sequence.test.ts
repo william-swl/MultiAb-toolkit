@@ -50,7 +50,7 @@ test.each<FrozenCase>([
   ['IgG1', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
   ['IgG1(REM)', 'CH3', 'KIH-S354C', '12:SC', 'disulfide'], ['IgG1(REM)', 'CH3', 'KIH-Y349C', '7:YC', 'disulfide'],
   ['IgG4', 'CH3', 'KIH-S354C', '13:SC', 'disulfide'], ['IgG4', 'CH3', 'KIH-Y349C', '8:YC', 'disulfide'],
-  ['IgG4', 'H', 'S228P', '9:SP', 'disulfide'],
+  ['IgG4', 'H', 'S228P', '9:SP', 'other'],
 ])('%s %s %s edits exactly the specified template offsets (%s)', (sc, kind, id, signature, category) => {
   const original = templateDomain(kind, sc);
   const edited = reopenProject(applyFcPreset(original, 0, 0, id, true));
@@ -185,9 +185,9 @@ test('refuses absent, incomplete, incompatible, or stale site evidence and DSEQ 
 });
 
 test.each([
-  ['G1m17,nG1m1', 'DDKK-pos'],
-  ['G1m17,nG1m1', 'ARTIG-pos'],
-  ['G1m17,nG1m1 / IGHG1*03', 'DDKK-pos'],
+  ['G1m17,nG1m1', 'DDKK-pos-E'],
+  ['G1m17,nG1m1', 'ARTS3-pos-E'],
+  ['G1m17,nG1m1 / IGHG1*03', 'DDKK-pos-E'],
 ])('validates %s EU numbering and restores its reference on %s removal', async (referenceVersion, preset) => {
   const frozen = HEAVY_REFERENCES.IgG1.CH3;
   const reference = { ...frozen, sequence: set(set(frozen.sequence, 14, 'E'), 16, 'M'), referenceVersion };
@@ -224,8 +224,13 @@ test('requires the named CH3 reference and matching EU 356 residue for the IgG1 
   const { eu: unversioned } = await fixture(original, 1, { ...frozen, sequence }, contiguousSites(sequence, 342));
   const { eu: inconsistent } = await fixture(original, 1, { ...frozen, referenceVersion: 'G1m17,nG1m1' },
     contiguousSites(frozen.sequence, 342));
-  for (const evidence of [unversioned, inconsistent]) {
-    expect(() => applyFcPreset(original, 0, 0, 'DDKK-pos', true, evidence)).toThrow(/does not verify all reference residues/);
+  // Each background variant is rejected for its own background, and the other variant is not
+  // offered at all: the frozen G1m1 reference carries D356 and only a named nG1m1 map proves E356.
+  for (const [evidence, preset] of [[unversioned, 'DDKK-pos-D'], [inconsistent, 'DDKK-pos-E']] as const) {
+    expect(() => applyFcPreset(original, 0, 0, preset, true, evidence)).toThrow(/does not verify all reference residues/);
+  }
+  for (const [evidence, preset] of [[unversioned, 'DDKK-pos-E'], [inconsistent, 'DDKK-pos-D']] as const) {
+    expect(() => applyFcPreset(original, 0, 0, preset, true, evidence)).toThrow(/incompatible reference residues/);
   }
 });
 
@@ -400,4 +405,69 @@ test('stacks and reverses Fc edits with mutually dependent EU evidence', async (
     }
   }
   expect(serializeAbml(molecule)).toBe(serializeAbml(original));
+});
+
+test.each(['IgG1', 'IgG1(REM)'] as const)('%s upper-hinge edits remove the free EU Cys220 on frozen templates', subclass => {
+  const original = templateDomain('H', subclass);
+  const hinge = HEAVY_REFERENCES[subclass].H.sequence;
+  const substituted = reopenProject(applyFcPreset(original, 0, 0, 'C220S', true));
+  expect(segment(substituted).sequence).toBe(set(hinge, 4, 'S'));
+  expect(serializeAbml(applyFcPreset(substituted, 0, 0, 'C220S', false))).toBe(serializeAbml(original));
+  const truncated = reopenProject(applyFcPreset(original, 0, 0, 'H-upper-del', true));
+  expect(segment(truncated).sequence).toBe(hinge.slice(5));
+  expect(segment(truncated).changes.map(change => `${change.index}:${change.from}${change.to}`).join(' '))
+    .toBe('0:E 1:P 2:K 3:S 4:C');
+  expect(serializeAbml(applyFcPreset(truncated, 0, 0, 'H-upper-del', false))).toBe(serializeAbml(original));
+});
+
+test.each(['C220S', 'H-upper-del'])('does not offer %s on the IgG4 hinge, which carries G220', id => {
+  expect(() => applyFcPreset(templateDomain('H', 'IgG4'), 0, 0, id, true)).toThrow(/incompatible reference residues/);
+});
+
+test.each(['IgG1', 'IgG1(REM)'] as const)(
+  '%s supplied upper-hinge deletion requires explicit deletions and a verified EU 221 anchor', async subclass => {
+    const reference = HEAVY_REFERENCES[subclass].H;
+    const hinge = reference.sequence;
+    const withAseq = (residues: string) => mol(`H(1)[LENGTH:${residues.length}]\nASEQ(1)=${residues};`, { 1: { subclass } });
+    const original = withAseq(hinge);
+    const before = await fixture(original, 1, reference, contiguousSites(hinge, 216));
+    const edited = reopenProject(applyFcPreset(original, 0, 0, 'H-upper-del', true, before.eu));
+    expect(assembleChains(edited)[0]?.sequence).toBe(hinge.slice(5));
+    expect(serializedLength(edited)).toBe(String(hinge.length - 5));
+    const deletions = Array.from(hinge.slice(0, 5), (aa, i) => ({ eu: 216 + i, reference: aa, name: `${aa}${216 + i}del` }));
+    const trimmed: Site[] = Array.from(hinge.slice(5), (aa, i) => [i + 1, 221 + i, aa]);
+    const after = await fixture(edited, 1, reference, trimmed, deletions);
+    expect(applyFcPreset(edited, 0, 0, 'H-upper-del', true, after.eu)).toBe(edited);
+    expect(serializeAbml(applyFcPreset(edited, 0, 0, 'H-upper-del', false, after.eu))).toBe(serializeAbml(original));
+    const noDeletions = await fixture(edited, 1, reference, trimmed);
+    expect(() => applyFcPreset(edited, 0, 0, 'H-upper-del', false, noDeletions.eu)).toThrow(/Stale.*ownership/);
+    const noAnchor = await fixture(edited, 1, reference, trimmed.slice(1), deletions);
+    expect(() => applyFcPreset(edited, 0, 0, 'H-upper-del', false, noAnchor.eu)).toThrow(/Stale.*ownership/);
+    // A crossed heavy chain lacks the same residues, so an import counts only once the service
+    // has named the preset. Deletion records alone stay unattributed.
+    const clipped = withAseq(hinge.slice(5));
+    const unnamed = await fixture(clipped, 1, reference, trimmed, deletions);
+    const clippedEvidence = { ...unnamed.eu, presets: ['H-upper-del'] };
+    expect(applyFcPreset(clipped, 0, 0, 'H-upper-del', true, clippedEvidence)).toBe(clipped);
+    expect(serializeAbml(applyFcPreset(clipped, 0, 0, 'H-upper-del', false, clippedEvidence))).toBe(serializeAbml(original));
+    expect(applyFcPreset(clipped, 0, 0, 'H-upper-del', false, unnamed.eu)).toBe(clipped);
+    for (const evidence of [unnamed.eu, noDeletions.eu]) {
+      expect(() => applyFcPreset(clipped, 0, 0, 'H-upper-del', true, evidence))
+        .toThrow(/does not verify all reference residues/);
+    }
+  });
+
+test('carries verified GKdel coordinates through controlled supplied edits and restores both tail sites', async () => {
+  const reference = HEAVY_REFERENCES.IgG1.CH3;
+  const original = mol(`CH3(1)-L(2)-VHH(3)\nASEQ(1)=${reference.sequence}; ASEQ(2)=GGGGS; ASEQ(3)=QVQL;`);
+  const start = reference.sequence.length - 2;
+  const { eu, records } = await fixture(original, 1, reference, contiguousSites(reference.sequence, 342).slice(-3));
+  const edited = applyFcPreset(original, 0, 0, 'GKdel', true, eu);
+  const carried = carryForwardDomainAnnotations(original, edited, records);
+  const binding = (await bindDomainAnnotations(edited, carried)).get(1)!;
+  expect(binding.status).toBe('valid');
+  expect(binding.eu?.presets).toEqual(['GKdel']);
+  expect(binding.eu?.deletions.map(({ name }) => name)).toEqual(['G446del', 'K447del']);
+  expect(edited.sequences.map(({ value }) => value)).toEqual([reference.sequence.slice(0, start), 'GGGGS', 'QVQL']);
+  expect(serializeAbml(applyFcPreset(edited, 0, 0, 'GKdel', false, binding.eu))).toBe(serializeAbml(original));
 });

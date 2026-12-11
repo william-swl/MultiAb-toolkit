@@ -77,7 +77,7 @@ test('distinguishes single-site H435R from native IgG3 during Protein A review',
 });
 
 test('checks both Fc chains while leaving VH family contribution unresolved', async () => {
-  const source = `VH-CH3(1)|CH3(2)\nASEQ(1)=${rf};ASEQ(2)=${humanCh3};`;
+  const source = `VH-CH3(1:2)|CH3(2:1)\nASEQ(1)=${rf};ASEQ(2)=${humanCh3};`;
   const [single] = await reviews(source, 'RF-PROTEIN-A');
   expect(single?.message).toContain('H435/Y436 on chain 2 (AbML ASEQ(2) against P01857-1) may retain Fc binding');
   expect(single?.message).toContain('Whole-molecule Protein A binding depends on the construct and ligand');
@@ -86,6 +86,9 @@ test('checks both Fc chains while leaving VH family contribution unresolved', as
   expect(both?.chains).toEqual([1, 2]);
   expect(both?.message).not.toContain('may retain Fc binding');
   expect(both?.message).toContain('Neither Fc chain retains the native Protein A binding sites');
+  const independent = `CH3(1)|CH3(2)\nASEQ(1)=${rf};ASEQ(2)=${rf};`;
+  expect((await reviews(independent, 'RF-PROTEIN-A'))[0]?.message)
+    .not.toContain('Neither Fc chain retains the native Protein A binding sites');
 });
 
 test('reviews isolated H435 substitutions and a disrupted glycosylation sequon', async () => {
@@ -360,7 +363,7 @@ test('reports numbered CDR chemistry, noncanonical Cys and an isolated canonical
 test.each([
   ['reverse KiH', { 366: 'W', 349: 'C' }, { 366: 'S', 368: 'A', 407: 'V', 354: 'C' }, 349, 354],
   ['DD–KK', { 356: 'K', 399: 'K', 354: 'C' }, { 392: 'D', 409: 'D', 349: 'C' }, 354, 349],
-  ['ART-Ig', { 356: 'K', 349: 'C' }, { 439: 'E', 354: 'C' }, 349, 354],
+  ['ART-S3', { 356: 'K', 349: 'C' }, { 439: 'E', 354: 'C' }, 349, 354],
 ] as const)('reviews %s disulfides and whitelists validated bond endpoints', async (design, left, right, leftEu, rightEu) => {
   const [a, b] = [editEu(humanCh3, 342, left), editEu(humanCh3, 342, right)];
   const source = `CH3(1:2){1}|CH3(2:1){1}\nASEQ(1)=${a};ASEQ(2)=${b};`;

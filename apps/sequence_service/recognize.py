@@ -24,6 +24,7 @@ from .crossmab import (
 )
 from .disulfides import (
     COMPATIBLE_FC_PAIR,
+    charge_role_family,
     fc_pairing_role,
     fv_engineered_disulfides,
     resolve_disulfides,
@@ -38,9 +39,10 @@ from .eu_numbering import (
     alignment_positions,
     annotate_eu,
     annotate_hinge_eu,
+    composite_fc_domains,
     extend_ch3_tail_eu,
+    fc_roles,
     igg4_cfae_sites,
-    ihh_aaa_domains,
     preset_comments,
     read_eu_references,
     select_rem_references,
@@ -1137,6 +1139,10 @@ def _fc_pairing_module(chain: dict, notes: list[str]) -> tuple[str | None, str] 
         return None
     ch2, ch3 = fc
     eu = ch3.get('eu', {})
+    roles = fc_roles(eu)
+    if len(roles) > 1:
+        notes.append(f'{name}: Multiple CH3 pairing signatures ({", ".join(roles)}) require review.')
+        return None
     role = _fc_pair_signature(eu)
     if domains.index(ch3) != domains.index(ch2) + 1 or ch2.get('end', 0) + 1 != ch3.get('start', 1):
         if role:
@@ -1146,18 +1152,25 @@ def _fc_pairing_module(chain: dict, notes: list[str]) -> tuple[str | None, str] 
     return role, eu.get('reference') or ch3.get('profile', '').partition('_')[0]
 
 
-def _compatible_fc_pair(modules: list[tuple[str, str | None, str]], notes: list[str]) -> dict | None:
+def _compatible_fc_pair(modules: list[tuple[str, str | None, str]]) -> dict | None:
     engineered = [(name, role) for name, role, _ in modules if role and role != 'IgG4-WT-405-409']
-    if len(engineered) == 1:
-        name, role = engineered[0]
-        notes.append(f'{name}: Fc pairing role {role} requires a complementary Fc chain.')
-    # REM E356K alone also matches a provisional ART-Ig role.
-    rem_copies = all(role == 'ARTIG-pos' and reference == 'Y14737' for _, role, reference in modules)
+    # REM E356K alone also matches a provisional ART-S3 role.
+    rem_copies = all(charge_role_family(role) == ('ARTS3', 'pos') and reference == 'Y14737'
+                     for _, role, reference in modules)
     subclasses = {'IgG1' if ref == 'Y14737' else HEAVY_SUBCLASSES[ref]
                   for _, _, ref in modules if ref in HEAVY_SUBCLASSES}
     if (not engineered or rem_copies) and len(subclasses) <= 1:
         return dict(chains=[name for name, _, _ in modules], confidence='tentative', evidence=COMPATIBLE_FC_PAIR)
     return None
+
+
+def _role_chains(signatures: dict[str, list[str]], key: str) -> list[str]:
+    """Charge roles are keyed by family and sign so each chain can use its own background."""
+    family_sign = charge_role_family(key)
+    if family_sign is None:
+        return signatures.get(key, [])
+    return [name for role, names in signatures.items()
+            if charge_role_family(role) == family_sign for name in names]
 
 
 def infer_fc_pairs(chains: list[dict], pending: list[str] | None = None) -> list[dict]:
@@ -1175,17 +1188,22 @@ def infer_fc_pairs(chains: list[dict], pending: list[str] | None = None) -> list
     for first, second, design in (
         ('KIH-knob', 'KIH-hole', 'kih'), ('cFAE-F405L', 'cFAE-K409R', 'cfae'),
         ('cFAE-F405L-R409K', 'IgG4-WT-405-409', 'cfae'),
-        ('DDKK-pos', 'DDKK-neg', 'ddkk'), ('ARTIG-pos', 'ARTIG-neg', 'artig'),
+        ('ZW1-A', 'ZW1-B', 'zw1'), ('EW-RVT-A', 'EW-RVT-B', 'ew_rvt'),
+        ('DDKK-pos', 'DDKK-neg', 'ddkk'), ('ARTS3-pos', 'ARTS3-neg', 'arts3'),
     ):
-        left, right = signatures.get(first, []), signatures.get(second, [])
+        left, right = _role_chains(signatures, first), _role_chains(signatures, second)
         if len(left) == len(right) == 1:
             partners = {'knob': left[0], 'hole': right[0]} if design == 'kih' else {'chains': [left[0], right[0]]}
             pairs.append(dict(**partners, confidence='tentative', evidence=f'complementary_{design}_eu_signatures'))
         elif left and right:
             notes.append(f'Competing {design} Fc partners ({", ".join(left)} / {", ".join(right)}) require review.')
     ch3_count = sum(domain['type'] == 'CH3' for chain in eligible for domain in chain['domains'])
-    if not pairs and len(modules) == ch3_count == 2 and (pair := _compatible_fc_pair(modules, notes)):
+    if not pairs and len(modules) == ch3_count == 2 and (pair := _compatible_fc_pair(modules)):
         pairs.append(pair)
+    paired = {name for pair in pairs for name in fc_chain_names(pair)}
+    for name, role, _ in modules:
+        if name not in paired and role and role != 'IgG4-WT-405-409':
+            notes.append(f'{name}: Fc pairing role {role} requires a complementary Fc chain.')
     return pairs
 
 
@@ -1384,7 +1402,7 @@ def _bond_references(partners: dict[int, list[int]], bonds: list[dict[str, Any]]
 
 def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tuple[str, int, str]],
                              evidence: EuProvenance) -> None:
-    ihh_ids = ihh_aaa_domains(domains)
+    composites = composite_fc_domains(domains)
     for index, domain in enumerate(domains):
         kind, domain_id = domain['type'], domain['id']
         eu = domain.get('eu')
@@ -1402,7 +1420,7 @@ def _finalize_fc_annotations(sequence: str, domains: list[dict], tokens: list[tu
             mapped_start, mapped_end = evidence.spans[domain_id]
             if eu['residues']:
                 evidence.spans[domain_id] = (mapped_start, max(mapped_end, eu['residues'][-1]['chain_position']))
-        flags, comments = preset_comments(kind, eu, ihh_aaa=domain_id in ihh_ids)
+        flags, comments = preset_comments(kind, eu, composites=composites.get(domain_id, frozenset()))
         prefix, _, existing = tokens[index]
         tokens[index] = (kind + flags + prefix[len(kind):], domain_id, existing + comments)
 
@@ -1505,10 +1523,11 @@ def _publish_domain_annotations(molecule: dict, physical_sequences: dict[str, st
 
 def _record_fc_pairs(fc_pairs: list[dict], regions: dict[str, dict]) -> None:
     for pair in fc_pairs:
-        if pair['evidence'] == 'complementary_artig_eu_signatures':
-            for name, role in zip(pair['chains'], ('ARTIG-pos', 'ARTIG-neg')):
-                chain = regions[name]
-                ch3 = next(d for d in chain['domains'] if d['type'] == 'CH3')
+        if pair['evidence'] != 'complementary_arts3_eu_signatures':
+            continue
+        for name in pair['chains']:
+            ch3 = next(d for d in regions[name]['domains'] if d['type'] == 'CH3')
+            if role := fc_pairing_role(ch3['eu'], allow_unpaired_artig=True):
                 ch3['eu']['pairing_role'] = role
 
 
@@ -1548,6 +1567,66 @@ def _finalize_molecule_fc(annotated: list[dict], constructs: list[list[tuple[str
                 message = f'{name}: {domain["type"]} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).'
                 pending.append(message)
                 warnings.append({'code': 'eu_reference', 'message': message, 'domain_ids': [domain['id']]})
+
+
+def _review_fc_signatures(regions: dict[str, dict], fc_pairs: list[dict], pending: list[str],
+                          warnings: list[dict]) -> None:
+    rf_chains = set()
+    cfae_chains = {name for pair in fc_pairs if pair['evidence'] == 'complementary_cfae_eu_signatures'
+                   for name in fc_chain_names(pair)}
+    for name, chain in regions.items():
+        domains = chain['domains']
+        for index, ch3 in enumerate(domains):
+            if ch3['type'] != 'CH3' or ch3.get('split'):
+                continue
+            eu = ch3.get('eu') or {}
+            presets = set(eu.get('presets', ()))
+            ch2 = domains[index - 1] if index and domains[index - 1]['type'] == 'CH2' else {}
+            if 'RF' in presets:
+                rf_chains.add(name)
+                changes = {site['name'] for site in eu['substitutions']}
+                for site in sorted(changes & {'N434S', 'N434A'}):
+                    _warn(pending, warnings, 'fc_rf_fcrn',
+                          f'{name}: {site} and RF are on the same chain. Verify their combined effect on FcRn binding.', ch3['id'])
+                ch2_eu = ch2.get('eu') or {}
+                if not ch2_eu.get('alternate_reference') and {'I253A', 'H310A'} <= {
+                    site['name'] for site in ch2_eu.get('substitutions', ())
+                } and ch2['end'] + 1 == ch3['start']:
+                    _warn(pending, warnings, 'fc_ihh_partial',
+                          f'{name}: RF is present with CH2 I253A/H310A. The complete IHH-AAA signature requires H435A.', ch3['id'])
+            if eu.get('reference') == 'P01861' and not eu.get('alternate_reference'):
+                _review_igg4_fc(name, domains, index, presets, pending, warnings, cfae_pair=name in cfae_chains)
+    for pair in fc_pairs:
+        first, second = fc_chain_names(pair)
+        if {first, second} <= rf_chains:
+            _warn(pending, warnings, 'fc_rf_pair',
+                  f'{first} / {second}: Both paired Fc chains have RF. Assess Fc-mediated Protein A binding and FcRn binding.')
+
+
+def _review_igg4_fc(name: str, domains: list[dict], index: int, presets: set[str], pending: list[str],
+                   warnings: list[dict], *, cfae_pair: bool) -> None:
+    ch3 = domains[index]
+    ch2 = domains[index - 1] if index and domains[index - 1]['type'] == 'CH2' else {}
+    ch2_eu = ch2.get('eu') or {}
+    silencing = set(ch2_eu.get('presets', ())) & {
+        'FALA', 'FALA-P329G', 'L235E', 'L235E-P329G', 'P329G', 'D265A', 'N297G', 'N297A', 'N297Q',
+    }
+    role = ch3['eu'].get('pairing_role', '')
+    if role.startswith(('KIH-', 'ARTS3-')) and any(site['eu'] == 409 and site['observed'] == 'R'
+                                                          for site in ch3['eu']['residues']):
+        _warn(pending, warnings, 'fc_igg4_ch3',
+              f'{name}: IgG4 CH3 retains EU Arg409. Review CH3 stability and the IgG4-R409K option.', ch3['id'])
+    if not (cfae_pair or silencing or role.startswith(('KIH-', 'ARTS3-', 'cFAE-')) or presets & {'DDKK-pos-E', 'DDKK-neg-R'}):
+        return
+    hinge = domains[index - 2] if ch2 and index >= 2 and domains[index - 2]['type'] == 'H' else {}
+    hinge_eu = hinge.get('eu') or {}
+    site = next((site['observed'] for site in hinge_eu.get('residues', ()) if site['eu'] == 228), None)
+    if hinge_eu.get('reference') != 'P01861' or hinge_eu.get('alternate_reference') or not site:
+        _warn(pending, warnings, 'fc_igg4_hinge',
+              f'{name}: IgG4 hinge EU 228 requires verified numbering before applying S228P.', ch3['id'])
+    elif site == 'S':
+        _warn(pending, warnings, 'fc_igg4_hinge',
+              f'{name}: IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.', hinge['id'])
 
 
 def _warn(pending: list[str], warnings: list[dict], code: str, message: str, domain_id: int | None = None) -> None:
@@ -1750,7 +1829,8 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                             region['eu'] = eu
                             hinge_contexts.append(_hinge_context(next_id, previous, hit, hits))
                             eu_evidence.depend(next_id, range(gap_start_id, next_id) if index else ())
-                            flags, comments = preset_comments(kind, eu)
+                            flags, comments = preset_comments(
+                                kind, eu, upper_hinge_on_partner=previous is not None and previous.kind == 'CL')
                     tokens.append((kind + flags, next_id, f'[LENGTH:{len(seq)}]' + comments))
                     domains.append(region)
                     records[next_id] = seq
@@ -1847,6 +1927,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         if trace is not None:
             trace[molecule] = {'partners': partners}
         _finalize_molecule_fc(annotated, constructs, sequences, eu_evidence, pending, warnings)
+        _review_fc_signatures(regions, fc_pairs, pending, warnings)
         start = len(pending)
         structural_arms = _crossed_annotations(annotated, partners, upper_hinges, records, pending)
         if not upper_hinges and crossed_modules:

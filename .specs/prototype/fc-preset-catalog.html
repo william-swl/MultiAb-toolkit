@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fc mutation presets</title>
+<style>
+  :root {
+    color-scheme: light;
+    font: 13px/1.48 Inter, system-ui, sans-serif;
+    --bg: #e9eef5;
+    --surface: #f8fafd;
+    --surface-elevated: #fff;
+    --line: #d6dfeb;
+    --line-strong: #b6c4d6;
+    --ink: #0f172a;
+    --muted: #4b5a6e;
+    --accent: #2563eb;
+    --accent-strong: #1d4ed8;
+    --warning: #9a5b00;
+    --warning-soft: #fef2d6;
+    --error: #c22828;
+    --error-soft: #fde8e8;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1, h2 { font-size: 15px; font-weight: 650; }
+  h3, summary { font-size: 13px; font-weight: 650; }
+  a { color: var(--accent-strong); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { inline-size: min(100%, 520px); margin-inline: auto; padding: var(--space-3); }
+  header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  header { justify-content: space-between; margin-block-end: var(--space-3); }
+  .actions { justify-content: flex-end; }
+  button { font: inherit; min-block-size: 30px; padding: var(--space-1) var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-elevated); color: inherit; cursor: pointer; }
+  .primary { border-color: var(--accent); background: var(--accent-strong); color: white; }
+  button:disabled { color: var(--muted); background: var(--surface); cursor: default; }
+  .panel { background: var(--surface-elevated); border: 1px solid var(--line); border-radius: var(--radius); margin-block-end: var(--space-2); }
+  summary, .context, .group-title { padding: var(--space-2) var(--space-3); }
+  .group-title { color: var(--muted); background: var(--surface); }
+  summary { cursor: pointer; }
+  .context { display: flex; gap: var(--space-1) var(--space-3); align-items: baseline; flex-wrap: wrap; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-start: 1px solid var(--line); }
+  .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); }
+  [hidden] { display: none; }
+  .label { display: flex; align-items: baseline; gap: var(--space-1) var(--space-2); flex-wrap: wrap; }
+  .meta, .muted { color: var(--muted); }
+  .notice { color: var(--warning); background: var(--warning-soft); border-radius: var(--radius); padding: var(--space-2); }
+  .blocked { color: var(--error); background: var(--error-soft); }
+  dialog { width: min(480px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: var(--space-4); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  dialog::backdrop { background: rgb(8 12 20 / .45); }
+  dl { display: grid; grid-template-columns: minmax(100px, .4fr) minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: baseline; overflow-wrap: anywhere; }
+  dt { color: var(--muted); }
+  @media (max-width: 420px) { dl { grid-template-columns: 1fr; gap: var(--space-1); } dd + dt { margin-block-start: var(--space-2); } }
+</style>
+<main>
+  <header>
+    <h1 data-copy="modification"></h1>
+    <button id="language" type="button">中文</button>
+  </header>
+  <div class="panel context"><strong data-copy="pair"></strong><span class="meta">IgG4</span></div>
+  <details class="panel" open>
+    <summary data-copy="effector"></summary>
+    <h3 class="group-title" data-copy="attenuation"></h3>
+    <ul>
+      <li>
+        <div class="row">
+          <div class="label"><h3>IgG4-PAA</h3><span class="meta">H + CH2</span><span id="paa-state" class="meta" data-copy="partial" aria-live="polite"></span></div>
+          <div class="actions"><button type="button" data-preset="paa" data-copy="details"></button><button id="apply-paa" class="primary" type="button" data-copy="applyRemaining"></button></div>
+        </div>
+        <div id="missing-hinge" class="notice row"><span data-copy="hinge"></span><button id="add-hinge" type="button" data-copy="addS228P"></button></div>
+      </li>
+    </ul>
+    <h3 class="group-title" data-copy="enhancement"></h3>
+    <ul>
+      <li>
+        <div class="row">
+          <div class="label"><h3>DE</h3><span class="meta">CH2</span></div>
+          <div class="actions"><button type="button" data-preset="de" data-copy="details"></button><button type="button" disabled data-copy="apply"></button></div>
+        </div>
+        <p class="muted" data-copy="subclass"></p>
+      </li>
+      <li>
+        <div class="row">
+          <div class="label"><h3>LPLIL</h3><span class="meta">CH2 + CH3</span></div>
+          <button type="button" data-preset="lplil" data-copy="details"></button>
+        </div>
+        <p class="muted" data-copy="recognition"></p>
+      </li>
+    </ul>
+  </details>
+  <details class="panel" open>
+    <summary>FcRn</summary>
+    <ul>
+      <li>
+        <div class="row">
+          <div class="label"><h3>LS</h3><span class="meta">CH3</span><span class="meta" data-copy="imported"></span></div>
+          <div class="actions"><button type="button" data-preset="ls" data-copy="details"></button><button class="primary" type="button" data-copy="revert"></button></div>
+        </div>
+        <p class="notice" data-copy="rfLs"></p>
+      </li>
+      <li>
+        <div class="row">
+          <div class="label"><h3>IHH-AAA</h3><span class="meta">CH2 + CH3</span></div>
+          <div class="actions"><button type="button" data-preset="ihh" data-copy="details"></button><button type="button" disabled data-copy="apply"></button></div>
+        </div>
+        <p class="notice blocked" data-copy="conflict"></p>
+      </li>
+      <li>
+        <div class="row">
+          <div class="label"><h3>N434A</h3><span class="meta">CH3</span></div>
+          <div class="actions"><button type="button" data-preset="n434a" data-copy="details"></button><button type="button" disabled data-copy="apply"></button></div>
+        </div>
+        <p class="muted" data-copy="numbering"></p>
+      </li>
+    </ul>
+  </details>
+  <details class="panel">
+    <summary data-copy="heterodimerization"></summary>
+    <ul>
+      <li>
+        <div class="row">
+          <div class="label"><h3>KiH disulfide</h3><span class="meta">CH3</span><span class="meta" data-copy="imported"></span></div>
+          <button type="button" data-preset="kih" data-copy="details"></button>
+        </div>
+        <p class="muted" data-copy="reverseBond"></p>
+        <p class="notice" data-copy="arg409"></p>
+      </li>
+    </ul>
+  </details>
+</main>
+<dialog id="detail" aria-labelledby="preset-title">
+  <header><h2 id="preset-title"></h2><button id="close" type="button" data-copy="close" autofocus></button></header>
+  <dl id="facts"></dl>
+</dialog>
+<script>
+  const copy = {
+    en: {
+      modification: 'Modification', pair: 'Fc pair · chains 1 and 2', effector: 'Effector function',
+      attenuation: 'Attenuation', enhancement: 'Enhancement', partial: 'Partial', applied: 'Applied',
+      details: 'Details', applyRemaining: 'Apply remaining', apply: 'Apply', remove: 'Remove',
+      hinge: 'Chain 2 still has Ser228.', addS228P: 'Add S228P', subclass: 'IgG1 / IgG1(REM) only.',
+      recognition: 'Recognized on import when both domains match.', imported: 'Imported', revert: 'Revert',
+      rfLs: 'Chain 1 also has RF. Verify the combined effect on FcRn binding.',
+      conflict: 'Chain 1 has RF at EU 435. Remove RF before applying IHH-AAA.',
+      numbering: 'Chain 2 needs verified EU numbering at position 434.', close: 'Close',
+      heterodimerization: 'KiH / Heterodimerization', reverseBond: 'Knob Y349C · hole S354C · predicted disulfide',
+      arg409: 'Both chains retain IgG4 Arg409. Review CH3 stability and the IgG4-R409K option.',
+      labels: ['EU sites', 'Structure and reference', 'Function and engineering notes', 'Literature', 'Clinical examples', 'Patent references', 'Workbook record'],
+    },
+    zh: {
+      modification: '修饰', pair: 'Fc 对 · 链 1 和 2', effector: '效应功能',
+      attenuation: '减弱', enhancement: '增强', partial: '部分应用', applied: '已应用',
+      details: '详情', applyRemaining: '应用其余位点', apply: '应用', remove: '移除',
+      hinge: '链 2 的 EU 228 位仍为丝氨酸。', addS228P: '补齐 S228P', subclass: '仅适用于 IgG1 / IgG1(REM)。',
+      recognition: '导入序列的两个结构域均匹配时识别。', imported: '导入识别', revert: '恢复参考残基',
+      rfLs: '链 1 同时存在 RF。请验证两者对 FcRn 结合的综合影响。',
+      conflict: '链 1 的 EU 435 位已被 RF 占用。移除 RF 后可应用 IHH-AAA。',
+      numbering: '链 2 的 EU 434 位需要经验证的编号。', close: '关闭',
+      heterodimerization: 'KiH / 异源二聚化', reverseBond: 'Knob Y349C · Hole S354C · 预测二硫键',
+      arg409: '两条链均保留 IgG4 Arg409。请评估 CH3 稳定性与 IgG4-R409K 选项。',
+      labels: ['EU 位点', '结构域与参考亚类', '功能与工程注意事项', '参考文献', '临床代表与数量', '专利资料', '工作簿记录'],
+    },
+  };
+  const examples = {
+    paa: { name: 'IgG4-PAA', sites: 'H S228P · CH2 F234A / L235A', reference: 'H + CH2 · IgG4',
+      notes: ['Combines IgG4 hinge stabilization with CH2 effector attenuation.', '结合 IgG4 铰链稳定与 CH2 效应功能减弱。'],
+      record: ['Proposed presets · row 9 · P0', '建议增补 Fc 突变 · 第 9 行 · P0'] },
+    de: { name: 'DE', sites: 'S239D / I332E', reference: 'CH2 · IgG1 / IgG1(REM)',
+      notes: ['Used to enhance FcγRIIIa engagement. Assess ADCC with the intended construct.', '用于增强 FcγRIIIa 结合。ADCC 需在目标构型中测定。'],
+      record: ['Proposed presets · row 11 · P0', '建议增补 Fc 突变 · 第 11 行 · P0'] },
+    lplil: { name: 'LPLIL', sites: 'CH2 F243L / R292P / Y300L / V305I · CH3 P396L', reference: 'CH2 + CH3 · IgG1 / IgG1(REM)',
+      notes: ['Recognized on import when the adjacent CH2 and CH3 signatures match.', '紧邻的 CH2 和 CH3 签名均匹配时识别。'],
+      record: ['Proposed presets · row 25 · P2', '建议增补 Fc 突变 · 第 25 行 · P2'] },
+    ls: { name: 'LS', sites: 'M428L / N434S', reference: 'CH3 · IgG1 / IgG1(REM) / IgG4',
+      notes: ['Used to increase FcRn binding. Assess the effect of concurrent RF on the same chain.', '用于增强 FcRn 结合。同链有 RF 时评估组合影响。'],
+      literature: ['Zalevsky et al., Nat Biotechnol (2010)', 'https://doi.org/10.1038/nbt.1601'],
+      clinical: ['Ravulizumab, sotrovimab, vilobelimab · about 35–50 (workbook estimate)', 'Ravulizumab、Sotrovimab、Vilobelimab · 约 35–50（工作簿估算）'],
+      patents: ['WO2009086320 / EP2235059 (approx. 2028) · US8367805B2 (2029-07-09) · dates and active status from the Dec 2026 workbook snapshot', 'WO2009086320 / EP2235059（约 2028 年）· US8367805B2（2029-07-09）· 日期及在权状态来自 2026 年 12 月工作簿快照'],
+      record: ['Current preset audit · row 8 · rule reinforcement requested', '现有 Fc 突变审校 · 第 8 行 · 需加固规则'] },
+    ihh: { name: 'IHH-AAA', sites: 'CH2 I253A / H310A · CH3 H435A', reference: 'CH2 + CH3 · IgG1 / IgG1(REM) / IgG4',
+      notes: ['Reduces FcRn binding. RF and IHH-AAA require different residues at EU 435.', '减少 FcRn 结合。RF 和 IHH-AAA 在 EU 435 位需要不同残基。'],
+      record: ['Current preset audit · row 9 · rule reinforcement requested', '现有 Fc 突变审校 · 第 9 行 · 需加固规则'] },
+    n434a: { name: 'N434A', sites: 'N434A', reference: 'CH3 · IgG1 / IgG1(REM) / IgG4',
+      notes: ['Used to alter FcRn binding. Check for concurrent RF on the same chain.', '用于调节 FcRn 结合。检查同链是否存在 RF。'],
+      record: ['Proposed presets · row 24 · P1', '建议增补 Fc 突变 · 第 24 行 · P1'] },
+    kih: { name: 'KiH disulfide', sites: 'Knob Y349C · hole S354C', reference: 'CH3 · IgG4',
+      notes: ['The imported chains have complementary cysteines in the reverse orientation. Connectivity is predicted from the sequence.', '导入的两条链含反向互补半胱氨酸，连接依据序列预测。'],
+      record: ['Current preset audit · row 6', '现有 Fc 突变审校 · 第 6 行'] },
+  };
+  const detail = document.querySelector('#detail');
+  const language = document.querySelector('#language');
+  const facts = document.querySelector('#facts');
+  let lang = new URLSearchParams(location.search).get('lang') === 'zh' ? 'zh' : 'en';
+  const renderLanguage = () => {
+    document.documentElement.lang = lang;
+    language.textContent = lang === 'en' ? '中文' : 'English';
+    document.querySelectorAll('[data-copy]').forEach(element => { element.textContent = copy[lang][element.dataset.copy]; });
+    document.querySelectorAll('[data-preset]').forEach(button => {
+      button.setAttribute('aria-label', `${copy[lang].details} · ${examples[button.dataset.preset].name}`);
+    });
+  };
+  language.addEventListener('click', () => { lang = lang === 'en' ? 'zh' : 'en'; renderLanguage(); });
+  const applyPaa = document.querySelector('#apply-paa');
+  const missingHinge = document.querySelector('#missing-hinge');
+  const togglePaa = () => {
+    const applied = missingHinge.hidden;
+    missingHinge.hidden = !applied;
+    document.querySelector('#paa-state').dataset.copy = applied ? 'partial' : 'applied';
+    applyPaa.dataset.copy = applied ? 'applyRemaining' : 'remove';
+    renderLanguage();
+    applyPaa.focus();
+  };
+  applyPaa.addEventListener('click', togglePaa);
+  document.querySelector('#add-hinge').addEventListener('click', togglePaa);
+  document.querySelector('#close').addEventListener('click', () => detail.close());
+  document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
+    const preset = examples[button.dataset.preset];
+    const index = lang === 'zh' ? 1 : 0;
+    const data = [preset.sites, preset.reference, preset.notes[index], preset.literature, preset.clinical?.[index], preset.patents?.[index], preset.record[index]];
+    document.querySelector('#preset-title').textContent = preset.name;
+    facts.replaceChildren();
+    data.forEach((value, field) => {
+      if (!value) return;
+      const term = document.createElement('dt');
+      const description = document.createElement('dd');
+      term.textContent = copy[lang].labels[field];
+      if (Array.isArray(value)) {
+        const link = document.createElement('a');
+        [link.textContent, link.href] = value;
+        description.append(link);
+      } else description.textContent = value;
+      facts.append(term, description);
+    });
+    detail.showModal();
+  }));
+  renderLanguage();
+</script>
+</html>

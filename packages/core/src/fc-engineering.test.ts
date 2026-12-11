@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { applyFcPreset, applyFrPreset, assembleChains, describeDomainMutations, describeFcMutationEntry, describePreset,
   fcReferenceSubclass, findFcUnits, findFvUnits, formatFcRuleSites, listDomainFcMutations, referenceSubclassChains,
   planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation, reviewAntibodyEngineering, reviewFcSubclassBatch,
-  renderAbmlSvg, serializeAbml, summarizeAbml, swapDomainFcMutation, validatedStructureAnnotations } from './index.js';
+  fcHingeGuardrails, renderAbmlSvg, serializeAbml, validateAbml, summarizeAbml, swapDomainFcMutation, validatedStructureAnnotations } from './index.js';
 import { aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations } from './domain-annotations.js';
 import type { BackendEuNumbering } from './domain-annotations.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
@@ -31,12 +31,42 @@ function toggle(m: AbmlMolecule, id: string, expected?: 'none' | 'partial' | 'al
 
 test('describes every named preset with the registered reference sites and a functional summary', () => {
   const euSites: Record<string, string> = {
+    'FES': 'L234F / L235E / P331S',
+    'FEA': 'L234F / L235E / D265A',
+    'DAPA': 'D265A / P329A',
+    'LALAPA': 'L234A / L235A / P329A',
+    'L235E-P329G': 'L235E / P329G',
+    'FALA-P329G': 'F234A / L235A / P329G',
+    'LALAGA': 'L234A / L235A / G237A',
+    'AEASS': 'L234A / L235E / G237A / A330S / P331S',
+    'D265A': 'D265A',
+    'DE': 'S239D / I332E',
+    'DLE': 'S239D / A330L / I332E',
+    'GAALIE': 'G236A / A330L / I332E',
+    'GASDALIE': 'G236A / S239D / A330L / I332E',
+    'SELF': 'S267E / L328F',
+    'LPLIL-CH2': 'F243L / R292P / Y300L / V305I',
+    'QL-CH2': 'T250Q',
+    'HEXABODY-E430G': 'E430G',
+    'HEXABODY-E345R': 'E345R',
+    'LPLIL-CH3': 'P396L',
+    'IgG4-R409K': 'R409K',
+    'GKdel': 'Δ446–447 GK',
+    'QL-CH3': 'M428L',
+    'N434A': 'N434A',
+    'ZW1-A': 'T350V / L351Y / F405A / Y407V',
+    'ZW1-B': 'T350V / T366L / K392L / T394W',
+    'EW-RVT-A': 'K360E / K409W',
+    'EW-RVT-B': 'Q347R / D399V / F405T',
     YTE: 'M252Y / S254T / T256E', LS: 'M428L / N434S', LALA: 'L234A / L235A', LALAPG: 'L234A / L235A / P329G',
     FALA: 'F234A / L235A', L235E: 'L235E', P329G: 'P329G', N297A: 'N297A', N297Q: 'N297Q', N297G: 'N297G',
     S228P: 'S228P', K447del: 'K447del', RF: 'H435R / Y436F', 'IHH-AAA-CH2': 'I253A / H310A', 'IHH-AAA-CH3': 'H435A',
+    C220S: 'C220S', 'H-upper-del': 'Δ216–220 EPKSC',
     'KIH-knob': 'T366W', 'KIH-hole': 'T366S / L368A / Y407V', 'KIH-S354C': 'S354C', 'KIH-Y349C': 'Y349C',
     'cFAE-F405L': 'F405L', 'cFAE-K409R': 'K409R', 'cFAE-R409K': 'R409K', 'cFAE-F405L-R409K': 'F405L / R409K',
-    'DDKK-pos': 'D/E356K / D399K', 'DDKK-neg': 'K392D / K/R409D', 'ARTIG-pos': 'D/E356K', 'ARTIG-neg': 'K439E',
+    'DDKK-pos-D': 'D356K / D399K', 'DDKK-pos-E': 'E356K / D399K',
+    'DDKK-neg-K': 'K392D / K409D', 'DDKK-neg-R': 'K392D / R409D',
+    'ARTS3-pos-D': 'D356K', 'ARTS3-pos-E': 'E356K', 'ARTS3-neg': 'K439E',
   };
   const otherSites: Record<string, string> = {
     'DSFV-H44C': 'VH H44C (Kabat)', 'DSFV-L100C': 'VL L100C (Kabat)', 'charge-positive': '', 'charge-negative': '',
@@ -101,7 +131,7 @@ test.each(['CH4', 'CHS'])('excludes chains with raw %s topology from IgG Fc engi
   expect(planFcMutationAction(source, 'KiH', { chain: 0, index: 2 }).molecule).toBeUndefined();
 });
 
-test.each(['KiH', 'Charge pair (DD–KK)', 'Charge pair (ART-Ig)', 'cFAE', 'KiH disulfide'])(
+test.each(['KiH', 'Charge pair (DD–KK)', 'Charge pair (ART-S3)', 'cFAE', 'KiH disulfide'])(
   'requires pairing before applying %s to multiple independent Fc chains', id => {
     const source = typed('CH2(1)-CH3(2)|CH2(3)-CH3(4)');
     expect(planFcMutationAction(source, id)).toMatchObject({
@@ -177,7 +207,7 @@ test('aligns asymmetric roles to existing KiH and preserves partial placements',
     .toEqual([[1, 2], [3, 4]].map(chains => expect.objectContaining({ chains, message: expect.stringMatching(/Connectivity is unconfirmed/) })));
   expect(active(toggle(original, 'RF'), 0, 2, 'RF')?.local).toBe('RF');
   const standalone = typed('CH3(1)', 'IgG1', [0]);
-  for (const [id, role] of [['KiH', 'KIH-knob'], ['KiH disulfide', 'KIH-S354C'], ['Charge pair (DD–KK)', 'DDKK-pos'], ['Charge pair (ART-Ig)', 'ARTIG-pos'], ['RF', 'RF']] as const) {
+  for (const [id, role] of [['KiH', 'KIH-knob'], ['KiH disulfide', 'KIH-S354C'], ['Charge pair (DD–KK)', 'DDKK-pos-D'], ['Charge pair (ART-S3)', 'ARTS3-pos-D'], ['RF', 'RF']] as const) {
     const result = planFcMutationAction(standalone, id);
     expect(result.standaloneChains).toEqual([0]);
     expect(active(result.molecule!, 0, 0, id)?.local).toBe(role);
@@ -197,7 +227,7 @@ test('KiH preserves an explicitly reversed disulfide orientation and does not mo
   expect(summarizeAbml(swapped).disulfideCount).toBe(1);
 });
 
-test.each(['KiH', 'KiH disulfide', 'Charge pair (DD–KK)', 'Charge pair (ART-Ig)', 'RF'])('swaps, removes one, and removes both roles for %s', id => {
+test.each(['KiH', 'KiH disulfide', 'Charge pair (DD–KK)', 'Charge pair (ART-S3)', 'RF'])('swaps, removes one, and removes both roles for %s', id => {
   const original = typed(pair);
   const address = { chain: 0, index: 2 };
   const both = toggle(original, id);
@@ -228,7 +258,7 @@ test('keeps Fc groups, site coloring, and subclass restrictions in sync', () => 
   expect(MUTATION_CATEGORIES.map(({ id }) => id)).toEqual(['fr', 'disulfide', 'fcrn', 'effector', 'kih', 'other']);
   expect(groups.map(({ id, name }) => [id, name])).toEqual(MUTATION_CATEGORIES.slice(1).map(({ id, label }) => [id, label]));
   expect(FC_MUTATION_GROUPS.find(group => group.id === 'crossmab')?.entries).toEqual([]);
-  expect(fcPresetCategory('S228P', 'S228P')).toBe('disulfide');
+  expect(fcPresetCategory('S228P', 'S228P')).toBe('other');
   expect(fcPresetCategory('KIH-S354C', 'S354C')).toBe('disulfide');
   expect(fcPresetCategory('KIH-knob', 'T366W')).toBe('kih');
   expect(fcPresetCategory('KIH-knob', 'T366S')).toBeUndefined();
@@ -237,10 +267,11 @@ test('keeps Fc groups, site coloring, and subclass restrictions in sync', () => 
     for (const preset of entry.presets) if (preset) expect(fcPresetCategory(preset)).toBe(group.id);
     for (const subclass of HUMAN_SUBCLASSES) {
       const m = typed(`${entry.domain}(1)-${entry.domain === 'CH3' ? 'CH2' : 'CH3'}(2)`, subclass, [0]);
-      const terminal = entry.id === 'IgG4-PE' ? typed(pair, subclass) : entry.domain === 'CH3' ? typed('CH3(1)', subclass, [0]) : m;
+      const terminal = entry.parts || entry.id === 'ZW1' || entry.id === 'EW-RVT' ? typed(pair, subclass) : entry.domain === 'CH3' ? typed('CH3(1)', subclass, [0]) : m;
       const result = planFcMutationAction(terminal, entry.id);
       const supported = entry.supportedSubclasses?.includes(subclass) ?? true;
-      if (entry.id === 'cFAE' && subclass === 'IgG4') expect(result.reason).toMatch(/unique IgG4 Fc partner/);
+      if (entry.recognitionOnly) expect(result.reason).toMatch(/recognized on import/);
+      else if (entry.id === 'cFAE' && subclass === 'IgG4') expect(result.reason).toMatch(/unique IgG4 Fc partner/);
       else if (supported) expect(result.molecule, `${entry.id} on ${subclass}`).toBeDefined();
       else expect(result.reason).toContain(`${entry.supportedSubclasses?.join(' / ')} only (current: ${subclass})`);
     }
@@ -374,7 +405,7 @@ test('applies and swaps IgG4 cFAE on only one side of a template Fc', () => {
   const original = typed(pair, 'IgG4');
   const address = { chain: 1, index: 2 };
   const plan = planFcMutationAction(original, 'cFAE', address);
-  expect(plan).toMatchObject({ state: 'none', warnings: [expect.stringMatching(/Chain 1.*F405\/R409/)] });
+  expect(plan).toMatchObject({ state: 'none', warnings: expect.arrayContaining([expect.stringMatching(/Chain 1.*F405\/R409/)]) });
   expect(plan.molecule!.chains[0]).toBe(original.chains[0]);
   const reopened = reopenProject(plan.molecule!);
   const mutation = active(reopened, 1, 2, 'cFAE')!;
@@ -515,21 +546,28 @@ async function carryMaps(before: AbmlMolecule, after: AbmlMolecule, records: Awa
   return { carried, maps: new Map([...bindings].map(([id, binding]) => [id, binding.eu!])) };
 }
 
+// Each chain resolves to the role variant its own reference background supports: EU356 is D in
+// the IgG1 G1m1 allotype and E in nG1m1 / IgG4, while EU409 is K in IgG1 and R in IgG4.
 const chargeDesigns = [
-  { name: 'Charge pair (DD–KK)', roles: ['DDKK-pos', 'DDKK-neg'], positive: { 356: 'K', 399: 'K' }, negative: { 392: 'D', 409: 'D' } },
-  { name: 'Charge pair (ART-Ig)', roles: ['ARTIG-pos', 'ARTIG-neg'], positive: { 356: 'K' }, negative: { 439: 'E' } },
+  { name: 'Charge pair (DD–KK)', family: 'DDKK',
+    roles: (sc: HumanSubclass): readonly [string, string] => [`DDKK-pos-${sc === 'IgG1' ? 'D' : 'E'}`, `DDKK-neg-${sc === 'IgG4' ? 'R' : 'K'}`],
+    positive: { 356: 'K', 399: 'K' }, negative: { 392: 'D', 409: 'D' } },
+  { name: 'Charge pair (ART-S3)', family: 'ARTS3',
+    roles: (sc: HumanSubclass): readonly [string, string] => [`ARTS3-pos-${sc === 'IgG1' ? 'D' : 'E'}`, 'ARTS3-neg'],
+    positive: { 356: 'K' }, negative: { 439: 'E' } },
 ] as const;
 
-test('does not treat symmetric K439E as an imported ART-Ig design', async () => {
+test('does not treat symmetric K439E as an imported ART-S3 design', async () => {
   const { original, maps } = await importedFixture(pair, [
     [3, 'CH3', 'IgG1', { 439: 'E' }], [6, 'CH3', 'IgG1', { 439: 'E' }],
   ]);
   expect(listDomainFcMutations(original, { chain: 0, index: 2 }, maps)
-    .some(({ entry }) => entry.id === 'Charge pair (ART-Ig)')).toBe(false);
+    .some(({ entry }) => entry.id === 'Charge pair (ART-S3)')).toBe(false);
 });
 
-for (const { name, roles, positive, negative } of chargeDesigns) {
+for (const { name, family, roles: rolesFor, positive, negative } of chargeDesigns) {
   test.each(HUMAN_SUBCLASSES)(`${name} edits, imports, swaps and reverts on %s`, async subclass => {
+    const roles = rolesFor(subclass);
     const original = typed(pair, subclass);
     const applied = toggle(original, name, 'none');
     expect(renderAbmlSvg(applied)).toMatch(/Positive charge pair/);
@@ -547,8 +585,8 @@ for (const { name, roles, positive, negative } of chargeDesigns) {
     const fixture = await importedFixture(notes, [[3, 'CH3', subclass, positive, [roles[0]]], [6, 'CH3', subclass, negative, [roles[1]]]]);
     const { original: imported, maps, records } = fixture;
     expect(planFcMutationAction(imported, name, undefined, maps)).toMatchObject({ state: 'all', imported: true });
-    if (roles[0] === 'DDKK-pos') {
-      expect(planFcMutationAction(imported, 'Charge pair (ART-Ig)', undefined, maps).state).toBe('none');
+    if (family === 'DDKK') {
+      expect(planFcMutationAction(imported, 'Charge pair (ART-S3)', undefined, maps).state).toBe('none');
     }
     const address = { chain: 0, index: 2 };
     const mutation = listDomainFcMutations(imported, address, maps).find(item => item.entry.id === name)!;
@@ -605,11 +643,11 @@ test.each([
   expect(active(changed, 0, 0, presetId)).toBeUndefined();
 });
 
-test('reverts imported IHH-AAA on all domains and precisely restores its H435A after removing RF', async () => {
+test('reverts imported IHH-AAA on all domains and blocks an RF overwrite', async () => {
   const specs = [2, 3, 5, 6].map((id): ImportedDomain => id === 2 || id === 5
     ? [id, 'CH2', 'IgG1', { 253: 'A', 310: 'A' }, ['IHH-AAA-CH2']] : [id, 'CH3', 'IgG1', { 435: 'A' }, ['IHH-AAA-CH3']]);
-  const notes = pair.replace(/(CH[23])(\([^)]+\))/g, (_, kind, address) => `${kind}*${address}[MOD:OTHER,NOTE:IHH-AAA-${kind}]`);
-  const { original, maps, records } = await importedFixture(notes, specs);
+  const notes = pair.replace(/(CH[23])(\([^)]+\))/g, (_, kind, address) => `${kind}*${address}[MOD:REDUCEFCRN,NOTE:IHH-AAA-${kind}]`);
+  const { original, maps } = await importedFixture(notes, specs);
   const plan = planFcMutationAction(original, 'IHH-AAA', undefined, maps);
   expect(plan).toMatchObject({ state: 'all', imported: true });
   expect(plan.molecule?.sequences.map(seq => seq.value)).toEqual(specs.map(([, kind]) => HEAVY_REFERENCES.IgG1[kind].sequence));
@@ -621,11 +659,8 @@ test('reverts imported IHH-AAA on all domains and precisely restores its H435A a
   expect(() => removeDomainFcMutation(original, local, active, 'chain', stale)).toThrow(/Verified backend EU numbering/);
   const selection = { chain: 0, index: 2 };
   const rf = planFcMutationAction(original, 'RF', selection, maps);
-  expect(rf.overrideNote).toContain('A435 → R435');
-  expect(rf.molecule!.chains[0]?.domains[2]?.metadata?.fcEdits).toContainEqual(expect.objectContaining({ preset: 'RF', fromChars: 'AY' }));
-  const carried = await carryMaps(original, rf.molecule!, records);
-  const restored = planFcMutationAction(rf.molecule!, 'RF', selection, carried.maps).molecule!;
-  expect(serializeAbml(restored)).toBe(serializeAbml(original));
+  expect(rf.molecule).toBeUndefined();
+  expect(rf.reason).toMatch(/EU 435.*IHH-AAA.*RF/);
 });
 
 test('switches LALAPG to LALA for imported and managed sequences and reports the restored P329', async () => {
@@ -693,7 +728,7 @@ test('preserves a residue-resolved imported CH3 bond assigned to other cysteines
   expect(summarizeAbml(removed).disulfideCount).toBe(1);
 });
 
-test('warns about FcRn combinations and offers RF with residual CH2 edits removed', () => {
+test('warns about FcRn combinations and blocks an incompatible EU 435 edit', () => {
   const original = typed(pair);
   const yte = toggle(original, 'YTE');
   const ls = toggle(original, 'LS');
@@ -704,11 +739,10 @@ test('warns about FcRn combinations and offers RF with residual CH2 edits remove
     expect(planFcMutationAction(m, id).warnings).toEqual([1, 2].map(chain => expect.stringMatching(new RegExp(`Chain ${chain}:.*opposing effects`))));
   }
   const rf = planFcMutationAction(ihh, 'RF');
-  expect(rf.warnings?.[0]).toMatch(/I253A\/H310A will remain/);
-  expect(active(rf.molecule!, 0, 1, 'IHH-AAA')?.local).toBe('IHH-AAA-CH2');
-  expect(active(rf.withoutIhhCh2!, 0, 1, 'IHH-AAA')?.local).toBeUndefined();
-  expect(active(rf.withoutIhhCh2!, 1, 1, 'IHH-AAA')?.local).toBe('IHH-AAA-CH2');
-  expect(active(rf.withoutIhhCh2!, 0, 2, 'RF')?.local).toBe('RF');
+  expect(rf.molecule).toBeUndefined();
+  expect(rf.reason).toMatch(/EU 435/);
+  expect(planFcMutationAction(toggle(original, 'RF'), 'IHH-AAA').reason).toMatch(/EU 435/);
+  expect(planFcMutationAction(ls, 'RF').warnings).toContainEqual(expect.stringMatching(/N434S.*RF/));
   const s228p = toggle(typed(pair, 'IgG4'), 'S228P');
   expect(active(s228p, 0, 0, 'S228P')?.removeWarning).toMatch(/Fab-arm exchange/);
 });
@@ -731,4 +765,115 @@ test.each([1, 2])('KiH imported single- or both-side Revert decrements %s declar
     expect(result.chains[0]?.domains[0]?.partners).toEqual([2]);
   }
   expect(summarizeAbml(swapDomainFcMutation(original, address, mutation, maps)).disulfideCount).toBe(count);
+});
+
+test('warns before an upper-hinge edit removes a declared Fab disulfide', () => {
+  const igg = typed('VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2,3){0,1}'
+    + '|VH.a(8:13)-CH1(9:14)-H(10:14,3){1,2}-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9,10){0,1}', 'IgG1', [0, 2]);
+  const selection = { chain: 0, index: 2 };
+  for (const id of ['C220S', 'H-upper-del']) {
+    const plan = planFcMutationAction(igg, id, selection);
+    expect(plan.molecule).toBeDefined();
+    expect(plan.warnings).toEqual([1, 3].map(chain =>
+      expect.stringContaining(`Chain ${chain}: EU Cys220 forms the declared Fab disulfide`)));
+  }
+  // A homodimeric Fc has no light-chain partner at EU 220, which is why the edit exists.
+  const fc = typed('H(1:4){2}-CH2(2)-CH3(3:6)|H(4:1){2}-CH2(5)-CH3(6:3)');
+  for (const id of ['C220S', 'H-upper-del']) {
+    const plan = planFcMutationAction(fc, id);
+    expect(plan.molecule).toBeDefined();
+    expect(plan.warnings).toBeUndefined();
+    expect(active(plan.molecule!, 0, 0, id)?.local).toBe(id);
+    expect(active(plan.molecule!, 1, 0, id)?.local).toBe(id);
+  }
+});
+
+test('Fc enhancements use the complete signature and can be edited and removed', () => {
+  const original = typed(pair);
+  const edited = toggle(original, 'DLE');
+  expect(serializeAbml(edited)).toContain('[MOD:ENHANCEFCGR,NOTE:DLE]');
+  expect(describeDomainMutations(edited, 0, 1).map(({ id }) => id)).toEqual(['DLE']);
+  expect(toggle(edited, 'DLE')).toEqual(original);
+});
+
+test('GKdel is one reversible edit to the last two CH3 residues', () => {
+  const original = typed(pair, 'IgG4');
+  const edited = toggle(original, 'GKdel');
+  const ch3 = assembleChains(edited)[0]?.segments[2];
+  expect(ch3?.sequence).toBe(HEAVY_REFERENCES.IgG4.CH3.sequence.slice(0, -2));
+  expect(describeDomainMutations(edited, 0, 2).map(({ id }) => id)).toEqual(['GKdel']);
+  expect(toggle(edited, 'GKdel')).toEqual(original);
+});
+
+test('recognizes the full IgG4-PAA, SPLE-PG and PAA-PG combinations and reports missing S228P', () => {
+  const original = typed(pair, 'IgG4');
+  const incomplete = toggle(original, 'FALA');
+  expect(fcHingeGuardrails(incomplete)).toEqual([0, 1].map(chain => expect.objectContaining({
+    chain, hinge: expect.objectContaining({ index: 0 }),
+  })));
+  expect(fcHingeGuardrails(toggle(original, 'cFAE')).map(({ chain }) => chain)).toEqual([0, 1]);
+  for (const name of ['IgG4-PAA', 'SPLE-PG', 'PAA-PG']) {
+    const edited = toggle(original, name);
+    expect(fcHingeGuardrails(edited)).toEqual([]);
+    expect(active(edited, 0, 1, name)).toMatchObject({ localState: 'sequence' });
+    expect(toggle(edited, name)).toEqual(original);
+  }
+});
+
+test('keeps the M428L shared by LS and QL when disabling either complete design', () => {
+  const original = typed(pair);
+  const both = toggle(toggle(original, 'QL'), 'LS');
+  for (const [removed, retained] of [['QL', 'LS'], ['LS', 'QL']] as const) {
+    const projected = toggle(both, removed);
+    expect(assembleChains(projected).map(({ sequence }) => sequence))
+      .toEqual(assembleChains(toggle(original, retained)).map(({ sequence }) => sequence));
+    expect(describeDomainMutations(projected, 0, 2).map(({ id }) => id)).toContain(retained === 'QL' ? 'QL-CH3' : retained);
+  }
+});
+
+test.each(['ZW1', 'EW-RVT'])('applies distinct %s roles, requires a partner, and supports swaps', name => {
+  expect(planFcMutationAction(typed('CH3(1)', 'IgG1', [0]), name).reason).toMatch(/complementary chain/);
+  const original = typed(pair);
+  const edited = toggle(original, name);
+  const addr = { chain: 0, index: 2 };
+  const design = active(edited, 0, 2, name)!;
+  expect(design).toMatchObject({ local: `${name}-A`, partner: `${name}-B`, canSwap: true });
+  const swapped = swapDomainFcMutation(edited, addr, design);
+  expect(active(swapped, 0, 2, name)).toMatchObject({ local: `${name}-B`, partner: `${name}-A` });
+  expect(toggle(swapped, name)).toEqual(original);
+});
+
+test('recognizes LPLIL on import only when both adjacent domains have matching evidence', async () => {
+  const fixture = await importedFixture('CH2(2)-CH3(3)', [
+    [2, 'CH2', 'IgG1', { 243: 'L', 292: 'P', 300: 'L', 305: 'I' }, ['LPLIL-CH2']],
+    [3, 'CH3', 'IgG1', { 396: 'L' }, ['LPLIL-CH3']],
+  ]);
+  expect(listDomainFcMutations(fixture.original, { chain: 0, index: 0 }, fixture.maps).find(item => item.entry.id === 'LPLIL')?.entry.recognitionOnly).toBe(true);
+  expect(listDomainFcMutations(fixture.original, { chain: 0, index: 0 }, new Map([[2, fixture.maps.get(2)!]])).find(item => item.entry.id === 'LPLIL')).toBeUndefined();
+  expect(planFcMutationAction(fixture.original, 'LPLIL', undefined, fixture.maps).molecule).toBeUndefined();
+});
+
+test('reverting imported LS retains its shared site until the applied QL is removed', async () => {
+  const { original, maps, records } = await importedFixture('CH2(2)-CH3*(3)[MOD:ENHANCEFCRN,NOTE:LS]', [
+    [2, 'CH2', 'IgG1', {}],
+    [3, 'CH3', 'IgG1', { 428: 'L', 434: 'S' }, ['LS']],
+  ]);
+  const ql = planFcMutationAction(original, 'QL', undefined, maps);
+  expect(ql.reason).toBeUndefined();
+  const qlMap = await carryMaps(original, ql.molecule!, records);
+  const reverted = planFcMutationAction(ql.molecule!, 'LS', undefined, qlMap.maps);
+  expect(reverted.reason).toBeUndefined();
+  expect(reverted.molecule?.sequences[1]?.value).toBe(HEAVY_REFERENCES.IgG1.CH3.sequence.replace('MHEAL', 'LHEAL'));
+  const revertedMap = await carryMaps(ql.molecule!, reverted.molecule!, qlMap.carried);
+  const restored = planFcMutationAction(reverted.molecule!, 'QL', undefined, revertedMap.maps);
+  expect(restored.reason).toBeUndefined();
+  expect(restored.molecule?.sequences.map(seq => seq.value)).toEqual((['CH2', 'CH3'] as const).map(kind =>
+    HEAVY_REFERENCES.IgG1[kind].sequence));
+});
+
+test('rejects incompatible EU 435 declarations and accepts all four Fc AbML terms', () => {
+  const conflicting = molecule('CH3*(1)[MOD:REDUCEFCRN,NOTE:IHH-AAA-CH3][MOD:NOPROTEINA,NOTE:RF]');
+  expect(validateAbml(conflicting)).toEqual([expect.objectContaining({ code: 'fc-eu435-conflict', severity: 'error' })]);
+  const valid = molecule('CH2*(1)[MOD:ENHANCEFCGR][MOD:ENHANCEFCGR2B]-CH3*(2)[MOD:ENHANCECDC][MOD:REDUCEFCRN]');
+  expect(validateAbml(valid)).toEqual([]);
 });

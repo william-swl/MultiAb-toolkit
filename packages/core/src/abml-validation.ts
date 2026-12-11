@@ -9,6 +9,7 @@ const integer = (value: number, min: number) => Number.isSafeInteger(value) && v
 
 const modTerms = new Set([
   'ENHANCEFCRN', 'ENHANCEADCC', 'STRANDEXCHANGE', 'DISULPHIDE', 'DISULFIDE',
+  'REDUCEFCRN', 'ENHANCEFCGR', 'ENHANCEFCGR2B', 'ENHANCECDC',
   'REMDISULPHIDE', 'REMDISULFIDE', 'PI', 'HEXAMER', 'NOFCGR',
   'NOPROTEINA', 'NOOX', 'NOADCC', 'NOCDC', 'NOADCP', 'NOADCCCDC', 'NOGLYCOS',
   'NOADE', 'NOAGG', 'NOPROT', 'REMCYS', 'STABILIZATION', 'AFFINITY', 'OTHER',
@@ -207,7 +208,12 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
           report('incompatible-interface', `Paired domains share incompatible interface modifiers (${sameInterface.join(', ')}).`, span, 'warning');
         }
       }
-      for (const comment of domain.commentGroups.flat()) {
+      const comments = domain.commentGroups.flat();
+      if (type === 'CH3' && ['RF', 'IHH-AAA-CH3'].every(preset =>
+        comments.some(({ key, value }) => key === 'NOTE' && value.trim() === preset))) {
+        report('fc-eu435-conflict', 'EU 435 is incompatible with both IHH-AAA and RF. Remove the existing modification first.', span);
+      }
+      for (const comment of comments) {
         const value = comment.value.trim().toUpperCase();
         if (comment.key === 'MOD' && !modTerms.has(value)) report('unknown-mod-term', `Unknown MOD value: ${value}`, comment.span, 'warning');
         if (comment.key === 'TYPE' && !(type === 'X' ? extraTypes.has(value) : type === 'C' && chemicalTypes.has(value))) {

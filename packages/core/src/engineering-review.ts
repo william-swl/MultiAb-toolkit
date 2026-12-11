@@ -9,9 +9,9 @@ import { crossMabDetails, diagramCrossMabArms, residueDisulfideDetails } from '.
 import type { StructureAnnotations } from './crossmab.js';
 import { fcN297Site, reviewChainLiabilities } from './sequence-liabilities.js';
 import { reviewDsFv } from './dsfv-review.js';
-import { findFcUnits } from './fc-engineering.js';
+import { fcHingeGuardrails, findFcUnits } from './fc-engineering.js';
 import { hasFcPresetEdit } from './fc-sequence.js';
-import { adjacentFcSite } from './fc-preset-rules.js';
+import { adjacentFcSite, fcRules, newFcPairs } from './fc-preset-rules.js';
 import { HEAVY_REFERENCES } from './sequence-references.js';
 import { isNonIggConstant } from './sequence-metadata.js';
 import type { EngineeringReview } from './sequence-liabilities.js';
@@ -44,7 +44,7 @@ function euResidue(segment: ChainSequenceSegment, position: number): string | un
 
 type LocatedSegment = { segment: ChainSequenceSegment; chain: number };
 
-function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSegment[],
+function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly LocatedSegment[][], vhs: readonly LocatedSegment[],
   vhhs: readonly LocatedSegment[], ihh: readonly LocatedSegment[], text: EngineeringReviewText): EngineeringReview[] {
   const nativeIgg3 = ch3.filter(({ segment }) => segment.eu?.reference.accession === 'P01860'
     && euResidue(segment, 435) === 'R' && euResidue(segment, 436) === 'F');
@@ -80,7 +80,7 @@ function proteinAReview(ch3: readonly LocatedSegment[], vhs: readonly LocatedSeg
   const describe = ({ chain, segment }: LocatedSegment): string => text('reviewChainEvidence', "chain {{0}} ({{1}})", chain, evidence(segment, text));
   const components = [
     text('reviewRfSites', "RF at Fc EU 435/436 on {{0}}.", rf.map(describe).join(', ')),
-    chainNumbers(rf).length === 2 && ch3.every(site => rf.includes(site))
+    scopes.some(scope => scope.length === 2 && scope[0]?.chain !== scope[1]?.chain && scope.every(site => rf.includes(site)))
       ? text('reviewRfBoth', 'Neither Fc chain retains the native Protein A binding sites. Fc-mediated binding is expected to be lost.') : '',
     native.length ? text('reviewRfNative', "H435/Y436 on {{0}} may retain Fc binding.", native.map(describe).join(', ')) : '',
     knownWeak.length ? text('reviewRfWeak', "Fc Protein A binding is expected to be weak or lost on {{0}}.", knownWeak.map(describe).join(', ')) : '',
@@ -127,7 +127,7 @@ function fcPairDesign(a: ChainSequenceSegment, b: ChainSequenceSegment): string 
   if (matches(a, knob) && matches(b, hole) || matches(b, knob) && matches(a, hole)) return 'KiH';
   const charge = chargePairs.findIndex(([positive, negative]) =>
     matches(a, positive) && matches(b, negative) || matches(b, positive) && matches(a, negative));
-  return ['DD–KK', 'ART-Ig'][charge];
+  return ['DD–KK', 'ART-S3'][charge];
 }
 
 function cfaeRole(segment: ChainSequenceSegment): 'IgG1-405' | 'IgG1-409' | 'IgG4-WT' | 'IgG4-double' | undefined {
@@ -183,6 +183,23 @@ function kiHReview(scopes: readonly LocatedSegment[][], ch3: readonly LocatedSeg
       message = text('reviewKihSites', "Both cysteine sites of the {{0}}{{1}} design are present on distinct chains (EU S354C/Y349C). {{2}}", pair.reverse ? text('reviewKihReverse', 'reverse ') : '', pair.design, supported ? text('reviewKihAnnotated', 'Residue-level connectivity is annotated.') : text('reviewKihUnconfirmed', 'Connectivity is unconfirmed.'));
     }
     return [{ code: 'KIH-DISULFIDE', chains: chainNumbers(pair ? [pair.left, pair.right] : marked), message, sourceUrl: referenceUrls.enhancedKiH }];
+  });
+}
+
+/** A managed or imported preset whose recorded start residue is not the reference residue the
+ * preset is named for: the site was already substituted, so the saved record reads differently. */
+function presetStartResidueReview(sites: readonly LocatedSegment[], text: EngineeringReviewText): EngineeringReview[] {
+  return sites.flatMap(({ chain, segment }) => {
+    const unexpected = segment.changes.flatMap(change => {
+      if (change.origin !== 'engineered' || change.presetId === null || change.eu === null) return [];
+      const site = fcRules.find(({ id }) => id === change.presetId)?.sites.find(({ eu }) => eu === change.eu);
+      return site && site.from !== change.from
+        ? [`${change.presetId}: ${change.from}${change.eu}${change.to || 'del'} (${site.from}${change.eu}${change.to || 'del'} expected)`]
+        : [];
+    });
+    return unexpected.length ? [{ code: 'PRESET-NON-WT', chains: [chain], message: text('reviewPresetStartResidue',
+      "Chain {{0}} {{1}}. The start residue was not the reference residue of the preset: {{2}}. Confirm the earlier substitution is intended.",
+      chain, segment.domain.type, unexpected.join(', ')) }] : [];
   });
 }
 
@@ -259,6 +276,49 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
     }
   }
   return reviews;
+}
+
+function fcDesignReview(junctions: readonly { left: LocatedSegment; right: LocatedSegment }[], ch3: readonly LocatedSegment[],
+  text: EngineeringReviewText): EngineeringReview[] {
+  const notes: EngineeringReview[] = [];
+  for (const { segment, chain } of ch3) {
+    const tag = euResidue(segment, 434);
+    if (segment.eu?.evidence?.alternate_reference) continue;
+    if (matches(segment, { 435: 'R', 436: 'F' }) && /^[AS]$/.test(tag ?? '')
+      && !/^P01860(?:-1)?$/.test(segment.eu?.reference.accession ?? '')) {
+      notes.push({ code: 'RF-FCRN-NEIGHBOR', chains: [chain], sourceUrl: referenceUrls.proteinA,
+        message: text('reviewRfNeighbor', 'Chain {{0}}: N434{{1}} and RF are on the same chain. Verify their combined effect on FcRn binding.', chain, tag!) });
+    }
+    if (isIgG4(segment) && matches(segment, { 409: 'R' }) && (
+      matches(segment, knob) || matches(segment, hole) || segment.eu?.evidence?.presets?.some(id => id.startsWith('ARTS3-'))
+      || segment.domain.metadata?.fcEdits?.some(edit => edit.preset.startsWith('ARTS3-')))) {
+      notes.push({ code: 'IGG4-CH3-DESIGN', chains: [chain], sourceUrl: referenceUrls.subclasses,
+        message: text('reviewIgg4NativeR409', 'Chain {{0}}: IgG4 CH3 retains EU Arg409. Review CH3 stability and the IgG4-R409K option.', chain) });
+    }
+    if (tag === 'A') notes.push({ code: 'FCRN-DESIGN', chains: [chain],
+      message: text('reviewFcrnN434A', 'Chain {{0}} has EU N434A. Assess FcRn binding and half-life in the assembled molecule.', chain) });
+  }
+  for (const { left, right } of junctions) {
+    if (left.segment.eu?.evidence?.alternate_reference || right.segment.eu?.evidence?.alternate_reference) continue;
+    if (matches(left.segment, { 250: 'Q' }) && matches(right.segment, { 428: 'L' })) {
+      notes.push({ code: 'FCRN-DESIGN', chains: [left.chain], sourceUrl: 'https://pubmed.ncbi.nlm.nih.gov/22584253/',
+        message: text('reviewFcrnQl', 'Chain {{0}} has QL (EU T250Q/M428L). Assess FcRn binding and half-life in the assembled molecule.', left.chain) });
+    }
+    if (matches(left.segment, { 253: 'A', 310: 'A' }) && matches(right.segment, { 435: 'R', 436: 'F' })) {
+      notes.push({ code: 'IHH-AAA-PARTIAL', chains: [left.chain],
+        message: text('reviewIhhPartial', 'Chain {{0}}: RF is present with CH2 I253A/H310A. The complete IHH-AAA signature requires H435A.', left.chain) });
+    }
+  }
+  return notes;
+}
+
+function hasNewFcDesign(a: ChainSequenceSegment, b: ChainSequenceSegment): boolean {
+  const role = (segment: ChainSequenceSegment, id: string) => {
+    const rule = fcRules.find(item => item.id === id)!;
+    if (!/^(P01857(?:-1)?|Y14737)$/.test(segment.eu?.reference.accession ?? '') || segment.eu?.evidence?.alternate_reference) return false;
+    return rule.sites.every(({ from, eu, to }) => segment.eu?.residues.some(site => site.eu === eu && site.reference === from && site.observed === to));
+  };
+  return newFcPairs.some(([first, second]) => role(a, first) && role(b, second) || role(b, first) && role(a, second));
 }
 
 function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[],
@@ -363,6 +423,7 @@ function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotation
     const a = left.segment.domain.modifiers;
     const b = right.segment.domain.modifiers;
     return hasComplementaryCfae(left.segment, right.segment) || fcPairDesign(left.segment, right.segment)
+      || hasNewFcDesign(left.segment, right.segment)
       || a.includes('>') && b.includes('@') || a.includes('@') && b.includes('>')
       || a.includes('+') && b.includes('_') || a.includes('_') && b.includes('+');
   }));
@@ -422,8 +483,16 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
     addBondEndpoint(leftChain, leftPosition);
     addBondEndpoint(rightChain, rightPosition);
   }
-  return [...proteinAReview(ch3, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
-    ...kiHReview(scopes, ch3, bonds, text), ...hingeReview(byKind('H'), ch3, units, text), ...fcRnReview(fc, ihh, enhancedAdcc, text),
+  const maps = new Map(sites.flatMap(({ segment }) => segment.domain.id !== undefined && segment.eu?.evidence
+    ? [[segment.domain.id, segment.eu.evidence] as const] : []));
+  const hingeGuardrails = fcHingeGuardrails(molecule, maps).map(({ chain, hinge }) => ({
+    code: 'IGG4-HINGE-DESIGN', chains: [chain], sourceUrl: referenceUrls.subclasses,
+    message: hinge ? text('reviewIgg4Hinge228', 'Chain {{0}}: IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.', chain)
+      : text('reviewIgg4HingeUnverified228', 'Chain {{0}}: IgG4 hinge EU 228 requires verified numbering before applying S228P.', chain),
+  }));
+  return [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
+    ...kiHReview(scopes, ch3, bonds, text), ...fcDesignReview(fcJunctions, ch3, text), ...hingeGuardrails, ...hingeReview(byKind('H'), ch3, units, text), ...fcRnReview(fc, ihh, enhancedAdcc, text),
     ...effectorReview(molecule, ch2, fc, byKind('H'), enhancedAdcc, text), ...hybrids, ...crossMabReview(molecule, annotations, scopes, text),
-    ...reviewDsFv(chains, text), ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text))];
+    ...reviewDsFv(chains, text), ...presetStartResidueReview(sites, text),
+    ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text))];
 }

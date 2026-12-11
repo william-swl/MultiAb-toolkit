@@ -37,6 +37,8 @@
 - [x] AbML（含 Mini）、画布和链大纲同步域级悬停与选中，支持跨域选区。模板组装链在 Sequences 和逐分子链序列 PDF 中显示警告。[双语原型](prototype/abml-sync-highlight-and-template-warning.html) · [同步规则与验收](../docs/feature-map.md#abml-域级同步高亮) · [警告规则与验收](../docs/feature-map.md#editor-逐链序列与下载)
 - [x] 工作台采用浅色单主题，Help 弹窗整合快捷键和图例。Reset 清除固定位置并适应画布，等宽选择控件稳定布局。Gallery 默认展示来源支持的抗原名，Gallery 与 Library 构型自动填充分子名。批量 FASTA 拒绝重名，逐分子 PDF 使用分子名。突变、CrossMab、序列警告及工程复核支持中英文。[原型](prototype/ui-polish-and-help-legend.html) · [工作台与验收](../docs/feature-map.md#确定性渲染与工作台)
 - [x] AbML 校验、摘要和编辑统一按伙伴位置读取二硫键计数。序列识别和 Library 为兼容 Fc 输出双向 `CH3:CH3`，铰链键单独按证据判定。Fc 工程采用互指配对，排除含 `CH4` 或 `CHS` 的链，并阻止跨多条独立 Fc 链批量套用成对突变。[AbML 规则与验收](../docs/abml-grammar.md#二硫键校验和编辑) · [Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑)
+- [x] CH3 电荷对按参考背景残基拆成明确角色（EU356 的 G1m1 D356 与 nG1m1／IgG4 E356，EU409 的 IgG1 K409 与 IgG4 R409），`ART-Ig` 更名 `ART-S3`，配对按角色家族与正负号。上铰链 EU Cys220 提供 `C220S` 与 `H-upper-del` 两种处理，对已声明 Fab 键的链阻断确认；`S228P` 归入 Others。非野生型起点的预设套用改为阻断式确认，并由 `PRESET-NON-WT` 长期保留记录。[Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑) · [预设标识符](../docs/abml-grammar.md#预设标识符)
+- [x] Fc 突变目录覆盖 21 项审校和 23 项增补，保留双语技术资料与工作簿出处。交叉验证编辑器、FASTA 导入和 Batch 工程复核的亚类、组合、互补角色、EU435 互斥、IgG4 稳定性提示和 CH3 双删尾端证据。[双语原型](prototype/fc-preset-catalog.html) · [规则和验收](../docs/antibody-engineering-qa.md#fc-突变目录与编号证据)
 
 下文记录现行架构、前后端数据契约，以及结构域检测、切分、装配推理和残基编号的实现。
 
@@ -240,7 +242,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 4. **链级 IgG1 同种异型消歧**：
    - 核对相邻高置信 `P01857` CH2/CH3、至少 80% 的 CH3 覆盖及区分位点。与参考一致的 CH1 R214 支持 `Y14737`。CH1 K214 或缺少 CH1 而仍有充分区分证据时，按已知或共享的 nG1m1 背景编号 CH3，保留 E356K 等实际改变。编号依赖以域指纹记录。
 5. **工程预设签名匹配（`preset_comments`）**：
-   - IHH-AAA 要求同链 CH2 紧接 CH3，两域据各自的有效编号验证替换。IgG4-PE 要求同链 IgG4 铰链紧接 IgG4 CH2。依据 EU 替换自动识别 `YTE`、`LALAPG`、`LALA`（命中 LALAPG 时省略重复 LALA）、`N297A`、`N297G`、`LS`、`RF`、`KIH-knob`、`KIH-hole` 以及 IgG4 铰链 `S228P`；若存在 `alternate_reference` 歧义，仅允许所有候选一致支持的 KIH 预设通过。
+   - IHH-AAA、QL 和 LPLIL 要求同链上 CH2 紧接 CH3，且两域各自的有效编号符合完整签名。IgG4-PE、IgG4-PAA 和 SPLE-PG 依赖同链 IgG4 铰链及紧邻 CH2。优先标注完整超集签名，兼顾其它独立预设；对 CH3 尾部需要已定位的锚点来识别 K447del 或 GKdel。对歧义参考，只保留在候选参考间一致的结构角色证据。[规则与验收](../docs/antibody-engineering-qa.md#fc-突变目录与编号证据)
 6. **绑定到最终 `ASEQ`（[`domain_annotations.py`](../apps/sequence_service/domain_annotations.py#L70-L106)）**：
    - `bind_eu()` 将原始 `chain_position` 投影为 1-based `domain_position`，逐残基校验与最终 `ASEQ` 完全匹配，附上 `aseq_sha256`、`source: "MultiAb HMMER"`、`source_version: "1"` 与 `dependencies`。
 

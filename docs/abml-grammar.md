@@ -72,6 +72,14 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - 同一方括号中相配的 `MOD` 与 `NOTE` 显示为一组，独立注释可单独删除。受 Modification 管理的组列出已知位点，并显示一个锁定提示。帮助列出 NOTE、MOD、ANTI、TYPE、LENGTH 的含义和例子。
 - Notes 读取当前结构域及相关的项目字段，展示 Fc/FR 预设、参考亚类、交叉臂与边界来源、Junction 编辑及二硫键。域级声明与残基级证据使用各自的标签，残基级条目保留证据类别和来源。应用、移除和撤销使用相同的项目状态。[浏览器验收](../scripts/verify-editor-browser.mjs) · [二硫键证据验收](../scripts/verify-crossmab-browser.mjs)
 
+## 预设标识符
+
+- CH3 电荷对预设按参考背景残基拆分，`NOTE` 值即标识符：`DDKK-pos-D`／`DDKK-pos-E`（EU356 在 IgG1 G1m1 异型为 D356，在 nG1m1 及 IgG4 为 E356）、`DDKK-neg-K`／`DDKK-neg-R`（EU409 在 IgG1 为 K409，在 IgG4 为 R409）、`ARTS3-pos-D`／`ARTS3-pos-E`／`ARTS3-neg`。配对只看角色家族与正负号，两条链的背景后缀可以不同。
+- 这些标识符替代了旧的 `DDKK-pos`、`DDKK-neg`、`ARTIG-pos`、`ARTIG-neg`。按不留旧物原则不提供兼容垫片：含旧 `NOTE` 值的 AbML 与会话 JSON 不再解析为受管预设，相应注释会作为普通 NOTE 保留，需重新套用预设。
+
+- Fc 修饰导出使用 `REDUCEFCRN`（IHH-AAA）、`ENHANCEFCGR`（如 DE/DLE）、`ENHANCEFCGR2B`（SELF）和 `ENHANCECDC`（如 E430G）。跨域组合按域存为 `QL-CH2` / `QL-CH3` 或 `LPLIL-CH2` / `LPLIL-CH3`。一对异源 CH3 的角色分别用 `ZW1-A` / `ZW1-B` 或 `EW-RVT-A` / `EW-RVT-B`。同一 CH3 的 `RF` 和 `IHH-AAA-CH3` 声明违反 EU 435 互斥规则。[规则及验收](antibody-engineering-qa.md#fc-突变目录与编号证据)
+
+
 ## 规范示例的勘误
 
 V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测试夹具应使用 `VL'1(1)-L(2)-X(3)-L(4)-VL'2(1)-CL(5)`。同页的 `[ADC]` 示例将配对 `CL` 的第二个重链恒定域写成 `CH(11:9)`；按 V1.3 域表使用 `CH1(11:9)`。该示例的 `[ADC]` 在解析时返回 `retired-adc`。

@@ -45,7 +45,7 @@ test('formats single-site and multi-site presets and keeps an observed terminal 
     deletions: [{ eu: 447, reference: 'K', name: 'K447del' }],
   };
   expect(chain!.segments.map(segment => pdfDomainMutations(molecule, chain!, segment))).toEqual([
-    [{ label: 'S228P (EU)', category: 'disulfide' }],
+    [{ label: 'S228P (EU)', category: 'other' }],
     [{ label: 'YTE (M252Y/S254T/T256E, EU)', category: 'fcrn' }, { label: 'N297A (EU)', category: 'effector' }],
     [{ label: 'K447del (EU)', category: 'other' }, { label: 'KIH knob (T366W, EU)', category: 'kih' }],
   ]);

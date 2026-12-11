@@ -1,0 +1,919 @@
+{
+  "snapshot": "2026-12",
+  "entries": {
+    "S228P": {
+      "sheet": "audit",
+      "row": 5,
+      "review": "reviewed",
+      "templates": "IgG4",
+      "notes": "Stabilizes the IgG4 hinge and reduces Fab-arm exchange. Review hinge connectivity independently.",
+      "literature": "Angal et al., Mol Immunol 1993;\nLabrijn et al., Nat Biotechnol 2009",
+      "clinical": "Nivolumab, pembrolizumab, dupilumab",
+      "clinicalSource": "Nivolumab, Pembrolizumab, Dupilumab 等绝大多数上市 IgG4",
+      "estimate": ">150",
+      "patentStatus": "expired",
+      "patentIds": [
+        "EP0689549",
+        "WO1994029351"
+      ],
+      "patentDates": [
+        "2013",
+        "2014"
+      ],
+      "patentSource": "Celltech 早期专利 (EP0689549 / WO1994029351)，约 2013–2014 年已过期。",
+      "notesZh": "可稳定 IgG4 铰链并减少 Fab 臂交换。铰链二硫键连接需独立确认。"
+    },
+    "KiH disulfide": {
+      "sheet": "audit",
+      "row": 6,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "A complementary Cys349/Cys354 pair can stabilize the CH3 interface. Sequence import reports a predicted disulfide.",
+      "literature": "Merchant et al., Nat Biotechnol 1998",
+      "link": "https://doi.org/10.1038/nbt0798-677",
+      "clinical": "Faricimab, glofitamab, mosunetuzumab, emactuzumab",
+      "clinicalSource": "Faricimab, Glofitamab, Mosunetuzumab, Emactuzumab 等",
+      "estimate": ">70",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US8216805"
+      ],
+      "patentDates": [
+        "2015",
+        "2017"
+      ],
+      "patentSource": "Genentech KiH 专利家族 (US8216805 等)，已于 2015–2017 年期满。",
+      "notesZh": "互补 Cys349/Cys354 可稳定 CH3 界面。序列导入给出预测二硫键。"
+    },
+    "YTE": {
+      "sheet": "audit",
+      "row": 7,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Increases acidic-pH FcRn binding. Assess stability, Fc effector activity and half-life in the assembled construct.",
+      "literature": "Dall'Acqua et al., J Immunol 2002;\nDall'Acqua et al., JBC 2006",
+      "clinical": "Nirsevimab, tixagevimab, cilgavimab, sipavibart",
+      "clinicalSource": "Nirsevimab, Tixagevimab, Cilgavimab, Sipavibart",
+      "estimate": "~40–60",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US7083784",
+        "US7658921"
+      ],
+      "patentDates": [
+        "2022-01-17"
+      ],
+      "patentSource": "MedImmune/AZ 核心基础专利 US7083784 / US7658921 已于 2022-01-17 到期（特定产品/制剂专利另计）。",
+      "notesZh": "可增强酸性 pH 下 FcRn 结合。需在实际构型中评估稳定性、效应活性和半衰期。"
+    },
+    "LS": {
+      "sheet": "audit",
+      "row": 8,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Increases acidic-pH FcRn binding. If RF is present on the same chain, assess the effect of the combined variants.",
+      "literature": "Zalevsky et al., Nat Biotechnol 2010",
+      "link": "https://doi.org/10.1038/nbt.1601",
+      "clinical": "Ravulizumab, sotrovimab, vilobelimab",
+      "clinicalSource": "Ravulizumab, Sotrovimab, Vilobelimab",
+      "estimate": "~35–50",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2009086320",
+        "EP2235059",
+        "US8367805B2"
+      ],
+      "patentDates": [
+        "2028",
+        "2029-07-09"
+      ],
+      "patentSource": "Xencor 核心家族 WO2009086320 / EP2235059 (~2028到期) 与 US8367805B2 (PTA 延至 2029-07-09)。",
+      "notesZh": "可增强酸性 pH 下 FcRn 结合。同链存在 RF 时评估组合影响。"
+    },
+    "IHH-AAA": {
+      "sheet": "audit",
+      "row": 9,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Reduces FcRn binding and can also reduce Fc-mediated Protein A binding. The adjacent CH2 and CH3 signatures are both required.",
+      "literature": "Medesan et al., J Immunol 1997;\nKim et al., Eur J Immunol 1999;\nRegula et al., EMBO Mol Med 2016",
+      "link": "https://doi.org/10.15252/emmm.201505889",
+      "clinical": "Faricimab",
+      "clinicalSource": "Faricimab (法瑞西单抗，眼科双抗)",
+      "estimate": "~5–10",
+      "patentStatus": "mixed",
+      "patentIds": [],
+      "patentDates": [
+        "2005",
+        "2006",
+        "2025",
+        "2026",
+        "2031",
+        "2035"
+      ],
+      "patentSource": "基础位点 1990s 公开，早期通用专利 (2005–2006申请) 于 2025–2026 到期；Roche 特定眼科双抗组合专利延至 2031–2035。",
+      "notesZh": "降低 FcRn 结合，也可能降低 Fc 介导的 Protein A 结合。需要紧邻 CH2 和 CH3 的完整签名。"
+    },
+    "LALA": {
+      "sheet": "audit",
+      "row": 10,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Attenuates IgG1 effector activity. Residual FcγRI binding can matter in sensitive constructs.",
+      "literature": "Lund et al., J Immunol 1991;\nAlegre et al., J Immunol 1992;\nXu et al., Cell Immunol 2000",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Risankizumab, spesolimab, etesevimab",
+      "clinicalSource": "Risankizumab, Spesolimab, Etesevimab 等",
+      "estimate": ">100",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US5624821",
+        "US5648260"
+      ],
+      "patentDates": [
+        "2014"
+      ],
+      "patentSource": "Protein Design Labs / Winter 早期专利 US5624821 / US5648260 早已于 ~2014 年前到期。",
+      "notesZh": "降低 IgG1 效应功能。在高敏感构型中评估残余 FcγRI 结合。"
+    },
+    "LALAPG": {
+      "sheet": "audit",
+      "row": 11,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Attenuates FcγR and C1q activity while retaining the glycosylation sequon. Confirm residual activity and stability in the construct.",
+      "literature": "Schlothauer et al., PEDS 2016",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/28077575/",
+      "clinical": "Glofitamab, faricimab, cibisatamab, runimotamab",
+      "clinicalSource": "Glofitamab, Faricimab, Cibisatamab, Runimotamab 等",
+      "estimate": ">60",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2012130831",
+        "EP2691417B2",
+        "US8969526B2"
+      ],
+      "patentDates": [
+        "2032-03-27",
+        "2032-04-24"
+      ],
+      "patentSource": "Roche 核心强壁垒家族 WO2012130831 / EP2691417B2 (2032-03-27到期) / US8969526B2 (PTA 至 2032-04-24)。",
+      "notesZh": "保留糖基化基序并降低 FcγR 和 C1q 活性。实际构型需评估残余活性和稳定性。"
+    },
+    "P329G": {
+      "sheet": "audit",
+      "row": 12,
+      "review": "limited",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Can attenuate Fc activity. A single substitution may leave residual FcγRI binding. Also occurs in LALAPG and SPLE-PG.",
+      "literature": "Schlothauer et al., PEDS 2016",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/28077575/",
+      "clinical": "Mostly as a component of LALAPG or SPLE-PG",
+      "clinicalSource": "主要作为 LALAPG 或 SPLE-PG 成员进入临床",
+      "estimate": "单用 <5",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2012130831",
+        "US8969526B2"
+      ],
+      "patentDates": [
+        "2032-03",
+        "2032-04"
+      ],
+      "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
+      "notesZh": "可降低部分 Fc 效应活性，单点可能保留 FcγRI 结合。也出现在 LALAPG 和 SPLE-PG 中。"
+    },
+    "FALA": {
+      "sheet": "audit",
+      "row": 13,
+      "review": "reinforce",
+      "templates": "IgG4",
+      "notes": "Attenuates IgG4 FcγR engagement. IgG4-PAA also stabilizes the hinge via S228P.",
+      "literature": "Alegre et al., Transplantation 1994;\nParekh et al., mAbs 2012",
+      "clinical": "Sintilimab, ixekizumab",
+      "clinicalSource": "Sintilimab, Ixekizumab 等（基本均含 S228P）",
+      "estimate": "~20–30",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US5624821",
+        "US5834597"
+      ],
+      "patentDates": [
+        "2014"
+      ],
+      "patentSource": "早期基础专利 (US5624821 / US5834597 等) 已于 ~2014 年前到期。",
+      "notesZh": "降低 IgG4 FcγR 结合。IgG4-PAA 另含稳定铰链的 S228P。"
+    },
+    "N297A": {
+      "sheet": "audit",
+      "row": 14,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Disrupts the Fc N-glycosylation sequon. Verify residual effector function and CH2 stability.",
+      "literature": "Tao & Morrison, J Immunol 1989;\nShields et al., JBC 2001",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Atezolizumab, clazakizumab",
+      "clinicalSource": "Atezolizumab (阿替利珠单抗), Clazakizumab",
+      "estimate": "~20–25",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US5624821",
+        "US6737056"
+      ],
+      "patentDates": [],
+      "patentSource": "早期基础位点专利 (US5624821 / US6737056 等) 均已过期。",
+      "notesZh": "破坏 Fc N-糖基化基序。需验证残余效应活性与 CH2 稳定性。"
+    },
+    "N297Q": {
+      "sheet": "audit",
+      "row": 15,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Disrupts the Fc N-glycosylation sequon. Also cited in the workbook for enzymatic conjugation. Assess stability and site occupancy.",
+      "literature": "Tao & Morrison, J Immunol 1989;\nStrop et al., Chem Biol 2013",
+      "clinical": "Site-specific antibody–drug conjugates and aglycosylated antibodies",
+      "clinicalSource": "多款定点偶联 ADC 及去糖基化单抗管线",
+      "estimate": "~10–15",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [],
+      "patentSource": "基础位点已过期 (FTO)；若联合特定 mTGase 酶法 ADC 偶联工艺需单独核查下游工艺专利。",
+      "notesZh": "破坏 Fc N-糖基化基序。工作簿也列为酶法偶联改造。需评估稳定性与位点占有率。"
+    },
+    "N297G": {
+      "sheet": "audit",
+      "row": 16,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Disrupts the Fc N-glycosylation sequon. Residual activity can depend on species and assay.",
+      "literature": "Bolt et al., Eur J Immunol 1993;\nSun et al., Sci Transl Med 2015",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/28077575/",
+      "clinical": "Mosunetuzumab, cevostamab",
+      "clinicalSource": "Mosunetuzumab (莫妥珠单抗), Cevostamab",
+      "estimate": "~15–20",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [],
+      "patentSource": "基础位点已过期 (FTO)。",
+      "notesZh": "破坏 Fc N-糖基化基序。残余活性可能随物种和测定体系而变。"
+    },
+    "L235E": {
+      "sheet": "audit",
+      "row": 17,
+      "review": "limited",
+      "templates": "IgG4",
+      "notes": "Attenuates IgG4 FcγRI engagement. Check the hinge at EU 228 when stable arm pairing is needed.",
+      "literature": "Alegre et al., J Immunol 1992;\nNewman et al., Clin Immunol 2001",
+      "clinical": "Commonly used in the IgG4-PE combination",
+      "clinicalSource": "主要归入 IgG4-PE 组合进入临床",
+      "estimate": "单用 <5",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US5624821",
+        "WO1994029351"
+      ],
+      "patentDates": [
+        "2014"
+      ],
+      "patentSource": "同 US5624821 / WO1994029351，已于 ~2014 年前到期。",
+      "notesZh": "降低 IgG4 FcγRI 结合。需要稳定 Fab 臂配对时复核铰链 EU 228。"
+    },
+    "IgG4-PE": {
+      "sheet": "audit",
+      "row": 18,
+      "review": "reviewed",
+      "templates": "IgG4",
+      "notes": "Combines hinge stabilization and Fc attenuation. Residual effector activity depends on the construct and assay.",
+      "literature": "Reddy et al., J Immunol 2000",
+      "clinical": "Tralokinumab, teprotumumab derivatives and other IgG4 programs",
+      "clinicalSource": "Tralokinumab, Teprotumumab 衍生及多款临床 IgG4",
+      "estimate": ">50",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [
+        "2014",
+        "2015"
+      ],
+      "patentSource": "早期 S228P/L235E 基础专利均已于 ~2014–2015 年到期。",
+      "notesZh": "结合铰链稳定与效应降低。残余效应活性取决于构型和测定。"
+    },
+    "KiH": {
+      "sheet": "audit",
+      "row": 19,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Complementary CH3 knob and hole signatures favor heterodimer formation. Review hinge and CH3 stability on IgG4 backgrounds.",
+      "literature": "Ridgway et al., Protein Eng 1996;\nAtwell et al., JMB 1997",
+      "clinical": "Faricimab, glofitamab, mosunetuzumab, emactuzumab",
+      "clinicalSource": "Faricimab, Glofitamab, Mosunetuzumab, Emactuzumab 等",
+      "estimate": ">80",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US5731168",
+        "US7695936",
+        "US8216805"
+      ],
+      "patentDates": [
+        "2016-12",
+        "2015-03"
+      ],
+      "patentSource": "Genentech 核心专利 US5731168、US7695936 (2016-12到期)、US8216805 (2015-03到期) 均已失效。",
+      "notesZh": "互补 CH3 凸起与凹槽促进异二聚。IgG4 背景需评估铰链和 CH3 界面稳定性。"
+    },
+    "cFAE-IgG1": {
+      "sheet": "audit",
+      "row": 20,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "The IgG1/REM F405L and K409R roles support controlled Fab-arm exchange.",
+      "literature": "Labrijn et al., PNAS 2013;\nLabrijn et al., Nat Protoc 2014",
+      "clinical": "Amivantamab, teclistamab, talquetamab, epcoritamab",
+      "clinicalSource": "Amivantamab, Teclistamab, Talquetamab, Epcoritamab",
+      "estimate": ">30",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2011131746",
+        "US9212230B2"
+      ],
+      "patentDates": [
+        "2031-04",
+        "2032-02-23"
+      ],
+      "patentSource": "Genmab 核心强壁垒家族 WO2011131746 (基础期满 2031-04) 及 US9212230B2 (PTA 至 2032-02-23)。",
+      "notesZh": "IgG1/REM 的 F405L 和 K409R 互补角色用于受控 Fab 臂交换。"
+    },
+    "cFAE-IgG4": {
+      "sheet": "audit",
+      "row": 21,
+      "review": "reinforce",
+      "templates": "IgG4",
+      "notes": "Recognizes the F405L/R409K side and a partner retaining F405/R409. Review both IgG4 hinges for Fab-arm exchange.",
+      "literature": "Labrijn et al., PNAS 2013;\nGramer et al., mAbs 2013",
+      "clinical": "Limited IgG4 usage reported by the workbook",
+      "clinicalSource": "极少（绝大多数临床 DuoBody 选用沉默型 IgG1）",
+      "estimate": "<5",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2011131746",
+        "US9212230B2"
+      ],
+      "patentDates": [
+        "2031-04",
+        "2032-02-23"
+      ],
+      "patentSource": "同 Genmab WO2011131746 (2031-04) / US9212230B2 (2032-02-23)。",
+      "notesZh": "识别 F405L/R409K 侧及保留 F405/R409 的互补侧。需复核两条 IgG4 链的铰链。"
+    },
+    "Charge pair (DD–KK)": {
+      "sheet": "audit",
+      "row": 22,
+      "review": "reviewed",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Complementary charges at CH3 use background-specific EU 356 and 409 residues.",
+      "literature": "Gunasekaran et al., JBC 2010",
+      "clinical": "Amgen bispecific programs, including BiTE–Fc/IgG examples",
+      "clinicalSource": "Amgen 多款临床双抗管线 (如 AMG 系列 BiTE-Fc/IgG)",
+      "estimate": "~10–15",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2009089004",
+        "US8592562B2"
+      ],
+      "patentDates": [
+        "2029-01",
+        "2029-12-04"
+      ],
+      "patentSource": "Amgen 核心家族 WO2009089004 (欧/中约 2029-01 到期) 与 US8592562B2 (PTA 至 2029-12-04)。",
+      "notesZh": "用 CH3 互补电荷促进异二聚。EU 356 和 409 按参考背景区分。"
+    },
+    "Charge pair (ART-S3)": {
+      "sheet": "audit",
+      "row": 23,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Complementary peripheral CH3 charge edits. Review IgG4 hinge and interface stability when applicable.",
+      "literature": "Igawa et al., PEDS 2010;\nKitazawa et al., Nat Med 2012;\nSampei et al., PLoS One 2013",
+      "clinical": "Emicizumab, ERY974, NXT007",
+      "clinicalSource": "Emicizumab (艾美赛珠单抗), ERY974, NXT007",
+      "estimate": "~10–15",
+      "patentStatus": "mixed",
+      "patentIds": [
+        "WO2006106905"
+      ],
+      "patentDates": [
+        "2026-03-31",
+        "2028",
+        "2036"
+      ],
+      "patentSource": "Chugai 核心基础专利 WO2006106905 已于 2026-03-31 期满；但联用 pI 工程/共同轻链/FAST-Ig 衍生专利延至 2028–2036。",
+      "notesZh": "使用外围 CH3 互补电荷。IgG4 适用时需复核铰链和界面稳定性。"
+    },
+    "RF": {
+      "sheet": "audit",
+      "row": 24,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "An asymmetric CH3 purification design. Check the paired Fc and any variable-domain contribution to Protein A binding. EU 435 conflicts with IHH-AAA.",
+      "literature": "Jendeberg et al., J Immunol Methods 1997;\nTustian et al., mAbs 2016",
+      "clinical": "Odronextamab, linvoseltamab",
+      "clinicalSource": "Odronextamab, Linvoseltamab (Regeneron VelociBi 及多家 KiH 双抗)",
+      "estimate": ">25",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2010151792",
+        "US8586713B2"
+      ],
+      "patentDates": [
+        "2030-06",
+        "2031-07-22"
+      ],
+      "patentSource": "Regeneron 核心家族 WO2010151792 (欧/中约 2030-06 到期) 与 US8586713B2 (PTA 至 2031-07-22)。",
+      "notesZh": "用于非对称 CH3 纯化。评估 Fc 两侧和可变域对 Protein A 结合的贡献。与 IHH-AAA 的 EU 435 位点互斥。"
+    },
+    "K447del": {
+      "sheet": "audit",
+      "row": 25,
+      "review": "reinforce",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Removes the last reference CH3 lysine and can reduce C-terminal lysine heterogeneity.",
+      "literature": "Liu et al., J Pharm Sci 2008;\nCai et al., Biotechnol Bioeng 2011",
+      "clinical": "Common C-terminal design in modern antibody programs",
+      "clinicalSource": "现代绝大多数新立项单抗与双抗的常规操作",
+      "estimate": ">200",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [],
+      "patentSource": "无垄断专利 (FTO)，行业公知工艺优化。",
+      "notesZh": "移除参考 CH3 末端 Lys447，减少 C 端赖氨酸异质性。"
+    },
+    "FES": {
+      "sheet": "proposed",
+      "row": 5,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Glycan-retaining Fc attenuation based on L234F/L235E/P331S. Assess residual receptor activity and stability.",
+      "literature": "Oganesyan et al., Acta Crystallogr D 2008",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Durvalumab, anifrolumab, tixagevimab",
+      "clinicalSource": "Durvalumab (度伐利尤单抗), Anifrolumab, Tixagevimab",
+      "estimate": ">40",
+      "patentStatus": "mixed",
+      "patentIds": [
+        "WO2006019447",
+        "US7704497"
+      ],
+      "patentDates": [
+        "2005",
+        "2025",
+        "2026"
+      ],
+      "patentSource": "MedImmune WO2006019447 / US7704497 (2005 申请)，基础 20 年保护已于 2025–2026 年到期。",
+      "notesZh": "由 L234F/L235E/P331S 降低效应活性并保留糖基化基序。需评估残余受体活性与稳定性。"
+    },
+    "FEA": {
+      "sheet": "proposed",
+      "row": 6,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Glycan-retaining Fc attenuation based on L234F/L235E/D265A. Residual FcγRI activity is assay-dependent.",
+      "literature": "Engelberts et al., EBioMedicine 2020",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Epcoritamab and other DuoBody programs",
+      "clinicalSource": "Epcoritamab (艾可瑞妥单抗) 及多款 DuoBody 临床双抗",
+      "estimate": "~20–30",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2015001085"
+      ],
+      "patentDates": [
+        "2014",
+        "2034"
+      ],
+      "patentSource": "Genmab WO2015001085 (申请日 2014)，预计 2034 年到期。",
+      "notesZh": "由 L234F/L235E/D265A 降低效应活性并保留糖基化基序。FcγRI 残余活性随测定体系而变。"
+    },
+    "DAPA": {
+      "sheet": "proposed",
+      "row": 7,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Glycan-retaining Fc attenuation based on D265A/P329A.",
+      "literature": "Shields et al., JBC 2001;\nLo et al., JBC 2017",
+      "clinical": "Autoimmune and oncology programs, including Novartis examples",
+      "clinicalSource": "Novartis 等多家药企自免与肿瘤管线",
+      "estimate": "~10–15",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US6737056"
+      ],
+      "patentDates": [
+        "2000"
+      ],
+      "patentSource": "Genentech 早期基础专利 US6737056 (2000 申请) 早已期满。",
+      "notesZh": "D265A/P329A 组合用于降低效应活性，保留糖基化基序。"
+    },
+    "LALAPA": {
+      "sheet": "proposed",
+      "row": 8,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Glycan-retaining Fc attenuation based on L234A/L235A/P329A.",
+      "literature": "Lo et al., JBC 2017;\nWilkinson et al., PLoS One 2021",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Investigational bispecific and autoimmune antibodies",
+      "clinicalSource": "多款在研双抗及自免抗体（FTO 替代 LALAPG）",
+      "estimate": "~10–15",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US5624821",
+        "US6737056"
+      ],
+      "patentDates": [],
+      "patentSource": "基础位点 US5624821 / US6737056 均已过期，无核心平台壁垒。",
+      "notesZh": "L234A/L235A/P329A 组合用于降低效应活性，保留糖基化基序。"
+    },
+    "IgG4-PAA": {
+      "sheet": "proposed",
+      "row": 9,
+      "review": "P0",
+      "templates": "IgG4",
+      "notes": "Combines S228P hinge stabilization with F234A/L235A effector attenuation.",
+      "literature": "Parekh et al., mAbs 2012",
+      "clinical": "Sintilimab, ixekizumab",
+      "clinicalSource": "Sintilimab (信迪利单抗), Ixekizumab 等",
+      "estimate": "~20–30",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [
+        "2014"
+      ],
+      "patentSource": "早期 S228P / F234A / L235A 基础专利均已于 ~2014 年前到期。",
+      "notesZh": "IgG4 的 S228P 铰链稳定化与 F234A/L235A 效应功能减弱组合。"
+    },
+    "SPLE-PG": {
+      "sheet": "proposed",
+      "row": 10,
+      "review": "P0",
+      "templates": "IgG4",
+      "notes": "Combines S228P and L235E/P329G on adjacent IgG4 domains. Evaluate residual FcγR and C1q activity.",
+      "literature": "Schlothauer et al., PEDS 2016",
+      "clinical": "Roche IgG4 programs",
+      "clinicalSource": "Roche 系多款临床 IgG4 沉默型抗体",
+      "estimate": "~10–15",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2012130831",
+        "US8969526B2"
+      ],
+      "patentDates": [
+        "2032-03",
+        "2032-04"
+      ],
+      "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
+      "notesZh": "IgG4 紧邻结构域的 S228P 和 L235E/P329G 组合。评估残余 FcγR 和 C1q 活性。"
+    },
+    "DE": {
+      "sheet": "proposed",
+      "row": 11,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Used to increase FcγRIIIa engagement. Verify ADCC with the intended antibody and assay.",
+      "literature": "Lazar et al., PNAS 2006",
+      "clinical": "Tafasitamab, talacotuzumab",
+      "clinicalSource": "Tafasitamab (坦昔妥单抗), Talacotuzumab 等",
+      "estimate": ">25",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US7317091B2"
+      ],
+      "patentDates": [
+        "2002",
+        "2023-09-21"
+      ],
+      "patentSource": "Xencor 核心基础专利 US7317091B2 (2002 优先权) 已于 2023-09-21 期满。",
+      "notesZh": "用于提高 FcγRIIIa 结合。ADCC 需在目标抗体和测定体系中验证。"
+    },
+    "DLE": {
+      "sheet": "proposed",
+      "row": 12,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Adds A330L to DE. The full combination supersedes the DE label when both signatures match.",
+      "literature": "Lazar et al., PNAS 2006",
+      "clinical": "Xencor and partner oncology programs",
+      "clinicalSource": "Xencor 及合作药企多款肿瘤杀伤抗体",
+      "estimate": "~10–15",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US7317091B2"
+      ],
+      "patentDates": [
+        "2023-09-21"
+      ],
+      "patentSource": "同 Xencor US7317091B2，已于 2023-09-21 期满。",
+      "notesZh": "在 DE 上加入 A330L。完整签名命中时使用 DLE 标签。"
+    },
+    "ZW1": {
+      "sheet": "proposed",
+      "row": 13,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Complementary CH3 signatures promote heterodimerization. Assembly purity and thermal stability depend on the construct.",
+      "literature": "Von Kreudenstein et al., mAbs 2013",
+      "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4866497/",
+      "clinical": "Zanidatamab",
+      "clinicalSource": "Zanidatamab (泽尼达妥单抗，HER2×HER2 双抗)",
+      "estimate": "~15–20",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2012058768",
+        "WO2013063702",
+        "US9574010B2"
+      ],
+      "patentDates": [
+        "2033-11-09"
+      ],
+      "patentSource": "Zymeworks WO2012058768 / WO2013063702 / US9574010B2 (PTA 延至 2033-11-09)。",
+      "notesZh": "互补 CH3 签名促进异二聚。组装纯度和热稳定性取决于构型。"
+    },
+    "IgG4-R409K": {
+      "sheet": "proposed",
+      "row": 14,
+      "review": "P0",
+      "templates": "IgG4",
+      "notes": "Can stabilize the IgG4 CH3 interface and reduce Fab-arm exchange. This single site does not identify a cFAE pairing role.",
+      "literature": "Labrijn et al., J Immunol 2011;\nSampei et al., PLoS One 2013",
+      "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7077836/",
+      "clinical": "Emicizumab and other engineered IgG4 programs",
+      "clinicalSource": "Emicizumab (艾美赛珠单抗) 及多款工程化 IgG4 双抗",
+      "estimate": "~10–15",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [],
+      "patentSource": "无核心垄断壁垒 (FTO)。",
+      "notesZh": "可稳定 IgG4 CH3 并降低 Fab 臂交换。仅凭该位点无法确认 cFAE 配对。"
+    },
+    "GKdel": {
+      "sheet": "proposed",
+      "row": 15,
+      "review": "P0",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "Deletes Gly446 and Lys447 together. The import requires an anchored CH3 terminal or verified fusion boundary.",
+      "literature": "Kaschak et al., mAbs 2011;\nLiu et al., J Pharm Sci 2008",
+      "clinical": "Common C-terminal engineering design",
+      "clinicalSource": "大量现代单抗与双抗的常规 C 端均一化设计",
+      "estimate": ">50",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [],
+      "patentSource": "无垄断专利 (FTO)，行业公知工艺优化。",
+      "notesZh": "同时删除 Gly446 和 Lys447。导入需验证 CH3 尾部锚点和链末端或融合边界。"
+    },
+    "LALAGA": {
+      "sheet": "proposed",
+      "row": 16,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Adds G237A to LALA. Residual effector activity and stability depend on the construct and assay.",
+      "literature": "Hale et al., mAbs 2024;\nWilkinson & Hale, mAbs 2022",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Investigational autoimmune and oncology antibodies",
+      "clinicalSource": "多款临床自免及肿瘤免疫调节抗体",
+      "estimate": "~10",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [],
+      "patentSource": "基础下铰链沉默位点早期公开，无核心平台壁垒。",
+      "notesZh": "在 LALA 上加入 G237A。残余效应活性和稳定性需结合构型和测定评估。"
+    },
+    "AEASS": {
+      "sheet": "proposed",
+      "row": 17,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Five IgG1 substitutions associated with Fc effector attenuation while retaining the glycosylation sequon.",
+      "literature": "Gross et al., Immunity 2001;\nHale et al., mAbs 2024",
+      "clinical": "BMS oncology and autoimmune antibody programs",
+      "clinicalSource": "BMS 多款临床肿瘤/自免抗体管线",
+      "estimate": "~10",
+      "patentStatus": "expired",
+      "patentIds": [],
+      "patentDates": [
+        "2000",
+        "2005"
+      ],
+      "patentSource": "早期 2000–2005 年披露与基础专利多已过期 (FTO)。",
+      "notesZh": "IgG1 五点改造用于降低效应活性，保留糖基化基序。"
+    },
+    "D265A": {
+      "sheet": "proposed",
+      "row": 18,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "An FcγR attenuation substitution that also appears in FEA and DAPA. Verify stability and residual activity.",
+      "literature": "Clynes et al., Nat Med 2000;\nBaudino et al., J Immunol 2008",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "clinical": "Research and clinical controls and combination designs",
+      "clinicalSource": "多作为 FEA/DAPA 构件或临床对照/自免抗体使用",
+      "estimate": "~10–15",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US6737056"
+      ],
+      "patentDates": [],
+      "patentSource": "早期基础文献与 Genentech US6737056 均已过期。",
+      "notesZh": "用于降低 FcγR 活性的位点，也是 FEA 和 DAPA 的组成。需验证稳定性和残余活性。"
+    },
+    "GAALIE": {
+      "sheet": "proposed",
+      "row": 19,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Modulates activating FcγRIIa/FcγRIIIa and inhibitory FcγRIIb engagement. Assess the activity in the intended system.",
+      "literature": "Richards et al., Mol Cancer Ther 2008;\nBournazos et al., Nature 2020",
+      "clinical": "VIR-7832 and other Vir antibody programs",
+      "clinicalSource": "Vir Biotechnology 抗感染抗体 (如 VIR-7832) 等",
+      "estimate": "~5–10",
+      "patentStatus": "mixed",
+      "patentIds": [],
+      "patentDates": [
+        "2007",
+        "2008",
+        "2027",
+        "2028"
+      ],
+      "patentSource": "Xencor 早期 G236A 家族 (2007–2008 申请) 约 2027–2028 到期；特定抗感染应用专利另计。",
+      "notesZh": "调节激活型 FcγRIIa/FcγRIIIa 和抑制型 FcγRIIb 结合。需在目标体系中验证活性。"
+    },
+    "GASDALIE": {
+      "sheet": "proposed",
+      "row": 20,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Combines changes that increase engagement of activating Fcγ receptors. Verify ADCC and ADCP in the target construct.",
+      "literature": "Richards et al., Mol Cancer Ther 2008;\nSmith et al., PNAS 2012",
+      "clinical": "Investigational oncology and antiviral antibodies",
+      "clinicalSource": "多款临床前/临床肿瘤与抗病毒增强型抗体",
+      "estimate": "~5–10",
+      "patentStatus": "mixed",
+      "patentIds": [],
+      "patentDates": [
+        "2027",
+        "2028"
+      ],
+      "patentSource": "同 Xencor 早期家族，预计 2027–2028 年基础期满。",
+      "notesZh": "组合增强激活型 FcγR 的结合。需在目标构型验证 ADCC 与 ADCP。"
+    },
+    "SELF": {
+      "sheet": "proposed",
+      "row": 21,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Designed to increase engagement of inhibitory FcγRIIb. Activity depends on the intended receptor and assay.",
+      "literature": "Chu et al., Mol Immunol 2008",
+      "clinical": "Obexelimab and CD40 agonist antibody examples",
+      "clinicalSource": "Obexelimab (XmAb5871), 多款 CD40 激动剂抗体",
+      "estimate": "~10–15",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2008150494"
+      ],
+      "patentDates": [
+        "2008",
+        "2028",
+        "2029"
+      ],
+      "patentSource": "Xencor WO2008150494 (2008 申请)，预计 2028–2029 年到期。",
+      "notesZh": "用于增强抑制型 FcγRIIb 的结合。活性取决于受体和测定体系。"
+    },
+    "HEXABODY-E430G": {
+      "sheet": "proposed",
+      "row": 22,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Promotes Fc assembly on an antigen-bearing surface and can enhance C1q recruitment and CDC.",
+      "literature": "Diebolder et al., Science 2014;\nde Jong et al., PLoS Biol 2016",
+      "clinical": "GEN1029, GEN3009, GEN1055",
+      "clinicalSource": "Genmab GEN1029 (DR5), GEN3009 (CD37), GEN1055",
+      "estimate": "~5–10",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2013004842",
+        "WO2014108198"
+      ],
+      "patentDates": [
+        "2032",
+        "2034"
+      ],
+      "patentSource": "Genmab WO2013004842 / WO2014108198，预计 2032–2034 年到期。",
+      "notesZh": "促进抗原结合表面的 Fc 组装，可增加 C1q 招募与 CDC。"
+    },
+    "QL": {
+      "sheet": "proposed",
+      "row": 23,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "T250Q and M428L span adjacent CH2 and CH3 domains. FcRn binding and half-life depend on the antibody background.",
+      "literature": "Hinton et al., JBC 2004;\nHinton et al., J Immunol 2006",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/22584253/",
+      "clinical": "Investigational long-acting antibodies",
+      "clinicalSource": "多款长效抗感染及自免单抗",
+      "estimate": "~10",
+      "patentStatus": "expired",
+      "patentIds": [
+        "WO2004092219"
+      ],
+      "patentDates": [
+        "2004",
+        "2024"
+      ],
+      "patentSource": "PDL 核心专利 WO2004092219 (2004 申请) 已于 2024 年期满。",
+      "notesZh": "T250Q 和 M428L 跨紧邻 CH2 和 CH3。FcRn 结合与半衰期随抗体背景而变化。"
+    },
+    "N434A": {
+      "sheet": "proposed",
+      "row": 24,
+      "review": "P1",
+      "templates": "IgG1 / IgG1(REM) / IgG4",
+      "notes": "A CH3 substitution used to alter FcRn binding. Check for RF on the same chain.",
+      "literature": "Shields et al., JBC 2001;\nYeung et al., J Immunol 2009",
+      "clinical": "Investigational half-life-extended antibodies",
+      "clinicalSource": "多款长效优化单抗/双抗",
+      "estimate": "~10",
+      "patentStatus": "expired",
+      "patentIds": [
+        "US6737056",
+        "WO2006053301"
+      ],
+      "patentDates": [
+        "2025",
+        "2026"
+      ],
+      "patentSource": "Genentech 早期专利 US6737056 / WO2006053301 均已于 2025–2026 年前到期。",
+      "notesZh": "用于调节 FcRn 结合的 CH3 位点。检查同链是否有 RF。"
+    },
+    "LPLIL": {
+      "sheet": "proposed",
+      "row": 25,
+      "review": "P2",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Complete recognition requires both adjacent CH2 and CH3 signatures. The design is associated with increased FcγRIIIa engagement.",
+      "literature": "Stavenhagen et al., Cancer Res 2007",
+      "clinical": "Margetuximab",
+      "clinicalSource": "Margetuximab (玛格妥昔单抗，已上市)",
+      "estimate": "~5–10",
+      "patentStatus": "expired",
+      "patentIds": [
+        "WO2006088494"
+      ],
+      "patentDates": [
+        "2006",
+        "2026"
+      ],
+      "patentSource": "MacroGenics WO2006088494 (2006 申请) 已于 2026 年期满。",
+      "notesZh": "需导入的相邻 CH2、CH3 位点全部匹配。用于增强 FcγRIIIa 结合。"
+    },
+    "HEXABODY-E345R": {
+      "sheet": "proposed",
+      "row": 26,
+      "review": "P2",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Can favor Fc assembly on antigen-bearing surfaces. Assess complement activity and solution behavior.",
+      "literature": "Diebolder et al., Science 2014",
+      "clinical": "Research and early translational programs",
+      "clinicalSource": "学术与早期转化管线为主（临床多优先选 E430G）",
+      "estimate": "<5",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2013004842"
+      ],
+      "patentDates": [
+        "2032",
+        "2033"
+      ],
+      "patentSource": "同 Genmab WO2013004842 (预计 2032–2033 年到期)。",
+      "notesZh": "可促进抗原结合表面的 Fc 组装。需评估补体活性和溶液行为。"
+    },
+    "EW-RVT": {
+      "sheet": "proposed",
+      "row": 27,
+      "review": "P2",
+      "templates": "IgG1 / IgG1(REM)",
+      "notes": "Complementary CH3 roles use interface substitutions to favor heterodimerization.",
+      "literature": "Choi et al., Mol Cancer Ther 2013",
+      "link": "https://aacrjournals.org/mct/article/12/12/2748/91565/A-Heterodimeric-Fc-Based-Bispecific-Antibody",
+      "clinical": "Preclinical and early research programs",
+      "clinicalSource": "多款亚太 Biotech 临床前/早期临床双抗",
+      "estimate": "~5–10",
+      "patentStatus": "active",
+      "patentIds": [
+        "WO2014084607"
+      ],
+      "patentDates": [
+        "2033"
+      ],
+      "patentSource": "Ajou Univ. WO2014084607 (预计 2033 年到期，部分司法辖区未全覆盖)。",
+      "notesZh": "互补 CH3 界面位点用于促进异二聚。"
+    }
+  }
+}

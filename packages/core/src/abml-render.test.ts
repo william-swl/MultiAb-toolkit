@@ -378,10 +378,10 @@ test('keeps mutation descriptions independent of comments and preserves full dom
 });
 
 test('describes named junction and charge glyphs without attributing edits to bare symbols', () => {
-  const { molecule } = parseAbml('CH3>(1)[NOTE:KIH-knob]|CH3+(2)[NOTE:DDKK-pos]|CH3@(3)|CH3_(4)|CH2*(5)[MOD:NOFCGR,NOTE:FALA]');
+  const { molecule } = parseAbml('CH3>(1)[NOTE:KIH-knob]|CH3+(2)[NOTE:DDKK-pos-D]|CH3@(3)|CH3_(4)|CH2*(5)[MOD:NOFCGR,NOTE:FALA]');
   const interactive = renderAbmlSvg(molecule, { interactive: true, comments: false });
   expect(interactive).toContain('data-domain-mutations="KIH knob — T366W (EU)&#10;');
-  expect(interactive).toContain('data-domain-mutations="DD–KK (+) — D/E356K / D399K (EU)&#10;');
+  expect(interactive).toContain('data-domain-mutations="DD–KK (+) D356K — D356K / D399K (EU)&#10;');
   expect(interactive).toContain('data-domain-mutations="Hole symbol (@) · no sequence edit"');
   expect(interactive).toContain('data-domain-mutations="Negative charge symbol (_) · no sequence edit"');
   expect(interactive).toContain('data-mutation-label="FALA">FALA</text>');

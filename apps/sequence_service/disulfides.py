@@ -1,6 +1,7 @@
 """Infer residue-level bonds from local sites; retain noncovalent pairs independently."""
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any, NamedTuple
 
@@ -220,19 +221,47 @@ def _fc_hinge_candidates(first: str, second: str, left: tuple[Region, Region, Re
     return result
 
 
+CHARGE_ROLE = re.compile(r'^(DDKK|ARTS3)-(pos|neg)(?:-[DEKR])?$')
+CHARGE_DESIGN_NAMES = {'DDKK': 'DD-KK', 'ARTS3': 'ART-S3'}
+
+
+def charge_role_family(role: str | None) -> tuple[str, str] | None:
+    """Split a CH3 charge role into family and sign, dropping its background suffix."""
+    match = CHARGE_ROLE.match(role or '')
+    return (match[1], match[2]) if match else None
+
+
 def fc_pairing_role(eu: Region, *, allow_unpaired_artig: bool = False) -> str | None:
     role = eu.get('pairing_role')
     if role or eu.get('alternate_reference'):
         return role
     changes = {sub['name'] for sub in eu.get('substitutions', ())}
-    positive = bool(changes & {'D356K', 'E356K'})
-    roles = [name for name, matched in (
-        ('DDKK-pos', positive and 'D399K' in changes),
-        ('DDKK-neg', 'K392D' in changes and bool(changes & {'K409D', 'R409D'})),
-        ('ARTIG-pos', allow_unpaired_artig and positive and 'D399K' not in changes),
-        ('ARTIG-neg', allow_unpaired_artig and 'K439E' in changes),
-    ) if matched]
+    # EU356 is D in the IgG1 G1m1 allotype and E in nG1m1 / IgG4; EU409 is K in IgG1 and R in IgG4.
+    positive = next((residue for residue in 'DE' if f'{residue}356K' in changes), None)
+    negative = next((residue for residue in 'KR' if f'{residue}409D' in changes), None)
+    roles = []
+    if positive and 'D399K' in changes:
+        roles.append(f'DDKK-pos-{positive}')
+    if negative and 'K392D' in changes:
+        roles.append(f'DDKK-neg-{negative}')
+    if allow_unpaired_artig and positive and 'D399K' not in changes:
+        roles.append(f'ARTS3-pos-{positive}')
+    if allow_unpaired_artig and 'K439E' in changes:
+        roles.append('ARTS3-neg')
     return roles[0] if len(roles) == 1 else None
+
+
+def fc_pair_design(roles: list[str | None]) -> str | None:
+    """Name the heterodimer design of two CH3 roles. Charge designs pair by family and sign,
+    never by background suffix: an nG1m1 IgG1 pairs DDKK-pos-E with DDKK-neg-K."""
+    if frozenset(roles) == frozenset(('KIH-knob', 'KIH-hole')):
+        return 'KiH'
+    families = [charge_role_family(role) for role in roles]
+    if len(families) != 2 or any(family is None for family in families):
+        return None
+    names = {family[0] for family in families if family}
+    signs = {family[1] for family in families if family}
+    return CHARGE_DESIGN_NAMES[names.pop()] if len(names) == 1 and signs == {'pos', 'neg'} else None
 
 
 def _resolved_non_cysteine(eu: Region, position: int) -> bool:
@@ -255,12 +284,7 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
             continue
         left, right = ch3.get(first, {}), ch3.get(second, {})
         a, b = left.get('eu', {}), right.get('eu', {})
-        roles = frozenset(fc_pairing_role(eu, allow_unpaired_artig=True) for eu in (a, b))
-        design = {
-            frozenset(('KIH-knob', 'KIH-hole')): 'KiH',
-            frozenset(('DDKK-pos', 'DDKK-neg')): 'DD-KK',
-            frozenset(('ARTIG-pos', 'ARTIG-neg')): 'ART-Ig',
-        }.get(roles)
+        design = fc_pair_design([fc_pairing_role(eu, allow_unpaired_artig=True) for eu in (a, b)])
         sites = [(_eu_site(first, left, a, p), _eu_site(second, right, b, q), p, q)
                  for p, q in ((354, 349), (349, 354))]
         resolved = [(x, y, p, q) for x, y, p, q in sites if x and y]

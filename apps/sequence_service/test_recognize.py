@@ -17,7 +17,7 @@ from unittest.mock import patch
 from .benchmark import read_truth, scan_in_batches, score, score_annotations
 from .disulfides import resolve_disulfides
 from .domain_annotations import aseq_sha256
-from .eu_numbering import CL_REFERENCES, eu_positions
+from .eu_numbering import CL_REFERENCES, eu_positions, fc_role
 from .recognize import (
     Chain,
     Hit,
@@ -225,7 +225,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         for first, second, roles, label in (
             ([], [], ('KIH-knob', 'KIH-hole'), 'KiH'),
             (['E356K', 'D399K'], ['K392D', 'K409D'], ('', ''), 'DD-KK'),
-            (['D356K'], ['K439E'], ('', ''), 'ART-Ig'),
+            (['D356K'], ['K439E'], ('', ''), 'ART-S3'),
         ):
             with self.subTest(design=label):
                 chains = []
@@ -542,10 +542,10 @@ class SequenceAnnotationTests(unittest.TestCase):
                     bond, = light_bonds
                     self.assertEqual(bond['right']['chainPosition'], len(cl) + 3)
 
-    def test_cfae_and_art_ig_require_their_complementary_roles(self) -> None:
+    def test_cfae_and_art_s3_require_their_complementary_roles(self) -> None:
         for accession, signatures, design in (
             ('P01857', ('F405L', 'K409R'), 'cfae'), ('Y14737', ('F405L', 'K409R'), 'cfae'),
-            ('P01861', ('F405L', 'R409K'), 'cfae'), ('P01857', ('D356K', 'K439E'), 'artig'),
+            ('P01861', ('F405L', 'R409K'), 'cfae'), ('P01857', ('D356K', 'K439E'), 'arts3'),
         ):
             with self.subTest(accession=accession, design=design):
                 ch2 = 'ACDE' * 25
@@ -577,17 +577,17 @@ class SequenceAnnotationTests(unittest.TestCase):
                     eus = [chain['domains'][-1]['eu'] for chain in result['chains']]
                     if accession == 'P01861':
                         self.assertEqual(result['fc_pair_candidates'], [])
-                        self.assertEqual([eu['presets'] for eu in eus], [[], []])
+                        self.assertEqual([eu['presets'] for eu in eus], [['IgG4-R409K']] * 2 if symmetric else [[], ['IgG4-R409K']])
                         self.assertEqual([eu['substitutions'][0]['name'] for eu in eus], [signatures[int(symmetric)], signatures[1]])
                     elif symmetric:
                         self.assertEqual(result['fc_pair_candidates'], [])
-                        if design == 'artig':
+                        if design == 'arts3':
                             self.assertEqual([eu['presets'] for eu in eus], [[], []])
                             self.assertTrue(all(eu['substitutions'][0]['name'] == 'K439E' for eu in eus))
                     else:
                         pair, = result['fc_pair_candidates']
                         self.assertEqual(pair['evidence'], f'complementary_{design}_eu_signatures')
-                        roles = [f'cFAE-{site}' for site in signatures] if design == 'cfae' else ['ARTIG-pos', 'ARTIG-neg']
+                        roles = [f'cFAE-{site}' for site in signatures] if design == 'cfae' else ['ARTS3-pos-D', 'ARTS3-neg']
                         self.assertEqual([eu['presets'] for eu in eus], [[role] for role in roles])
 
     def test_igg4_cfae_pairs_double_mutant_with_verified_f405_r409(self) -> None:
@@ -610,7 +610,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             'evidence': 'complementary_cfae_eu_signatures',
         }])
         self.assertEqual([chain['domains'][-1]['eu']['presets'] for chain in result['chains']],
-                         [[], ['cFAE-F405L-R409K']])
+                         [['GKdel'], ['cFAE-F405L-R409K', 'GKdel']])
         self.assertEqual(infer_fc_pairs([*result['chains'], {**result['chains'][0], 'name': 'competitor'}]), [])
         wt_eu = result['chains'][0]['domains'][-1]['eu']
         wt_eu['alternate_reference'] = 'P01857_CH3'
@@ -974,6 +974,32 @@ class SequenceAnnotationTests(unittest.TestCase):
                 extra, = annotate([*chains, Chain('Fc', 'c', sequence)], [hits, hits, hits])
                 self.assertEqual(extra['fc_pair_candidates'], [])
 
+    def test_new_fc_pairs_require_complementary_and_unambiguous_ch3_signatures(self) -> None:
+        def module(name: str, changes: tuple[str, ...]) -> dict:
+            eu = dict(reference='P01857', substitutions=[{'name': change} for change in changes])
+            eu['pairing_role'] = fc_role(eu)
+            ch2 = dict(type='CH2', start=1, end=110, confidence='high')
+            ch3 = dict(type='CH3', start=111, end=216, confidence='high', eu=eu)
+            return dict(name=name, domains=[ch2, ch3])
+
+        for design, first, second in (
+            ('zw1', ('T350V', 'L351Y', 'F405A', 'Y407V'), ('T350V', 'T366L', 'K392L', 'T394W')),
+            ('ew_rvt', ('K360E', 'K409W'), ('Q347R', 'D399V', 'F405T')),
+        ):
+            with self.subTest(design=design):
+                left, right = module('left', first), module('right', second)
+                pair, = infer_fc_pairs([left, right])
+                self.assertEqual(pair['evidence'], f'complementary_{design}_eu_signatures')
+                pending: list[str] = []
+                self.assertEqual(infer_fc_pairs([left], pending), [])
+                self.assertTrue(any('requires a complementary Fc chain' in note for note in pending))
+                pending.clear()
+                self.assertEqual(infer_fc_pairs([module('mixed', (*first, 'T366W')), right], pending), [])
+                self.assertTrue(any('Multiple CH3 pairing signatures' in note for note in pending))
+                pending.clear()
+                self.assertEqual(infer_fc_pairs([left, right, module('competitor', second)], pending), [])
+                self.assertTrue(any('Competing' in note for note in pending))
+
     def test_fc_uses_unique_complementary_unambiguous_presets(self) -> None:
         def fc(name: str, role: str | None, alternate: str | None = None, reference: str = 'P01857') -> dict:
             ch2 = {'type': 'CH2', 'confidence': 'high'}
@@ -1006,7 +1032,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertIn('Competing kih', pending[0])
         knob['domains'].insert(1, {'type': 'X', 'start': 101, 'end': 300})
         self.assertEqual(infer_fc_pairs(combined, pending), expected[1:])
-        self.assertIn('CH3 signature KIH-knob', pending[-1])
+        self.assertTrue(any('CH3 signature KIH-knob' in note for note in pending))
         legacy_left = fc('left', 'cFAE-F405L', reference='P01861')
         legacy_right = fc('right', 'cFAE-R409K', reference='P01861')
         self.assertEqual(infer_fc_pairs([legacy_left, legacy_right]), [])

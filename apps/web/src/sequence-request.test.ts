@@ -245,8 +245,8 @@ test.each([
 test.each([
   ['KiH knob', 'CH3>(3)'],
   ['KiH hole', 'CH3@(3)'],
-  ['DD–KK', 'CH3+(3)[NOTE:DDKK-pos]'],
-  ['ART-Ig', 'CH3_(3)[NOTE:ARTIG-neg]'],
+  ['DD–KK', 'CH3+(3)[NOTE:DDKK-pos-D]'],
+  ['ART-S3', 'CH3_(3)[NOTE:ARTS3-neg]'],
   ['cFAE', 'CH3*(3)[MOD:OTHER, NOTE:cFAE-F405L]'],
   ['legacy cFAE', 'CH3*(3)[MOD:OTHER,NOTE:cFAE-R409K]'],
   ['KiH S354C', 'CH3*(3)[MOD:DISULFIDE, NOTE:KIH-S354C]'],
@@ -283,13 +283,16 @@ test.each([
   ['ART-Ig', 'P01857', ['K439E'], 'heterodimer'],
   ['KiH S354C', 'P01857', ['S354C'], 'heterodimer'],
   ['KiH Y349C', 'P01857', ['Y349C'], 'heterodimer'],
+  ['ZW1-A', 'P01857', ['T350V', 'L351Y', 'F405A', 'Y407V'], 'heterodimer'],
+  ['partial ZW1-A', 'P01857', ['T350V', 'L351Y', 'F405A'], 'symmetric'],
+  ['EW-RVT-B', 'Y14737', ['Q347R', 'D399V', 'F405T'], 'heterodimer'],
   ['LS', 'P01857', ['M428L', 'N434S'], 'symmetric'],
 ] as const)('classifies %s from numbered substitutions before pairing', async (_signature, reference, changes, expected) => {
   const { parsed, annotation } = await numberedFc(reference, changes, []);
   expect(inspectSymmetricFcCandidate(parsed, [annotation])).toBe(expected);
 });
 
-test.each(['KIH-knob', 'cFAE-F405L', 'DDKK-neg', 'ARTIG-neg', 'KIH-S354C', 'KIH-Y349C'])(
+test.each(['KIH-knob', 'cFAE-F405L', 'DDKK-neg-K', 'ARTS3-neg', 'KIH-S354C', 'KIH-Y349C'])(
   'uses bound EU preset %s and ignores stale or unrelated records', async (preset) => {
     const { parsed, annotation } = await numberedFc('P01857', [], [preset]);
     expect(inspectSymmetricFcCandidate(parsed, [annotation])).toBe('heterodimer');

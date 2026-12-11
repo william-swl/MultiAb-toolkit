@@ -10,6 +10,9 @@ from pathlib import Path
 
 from .eu_numbering import (
     CL_REFERENCES,
+    COMPOSITE_FC_PRESETS,
+    IGG4_ONLY_PRESETS,
+    NEW_FC_PAIR_ROLES,
     PRESET_RULES,
     alignment_evidence,
     alignment_positions,
@@ -214,11 +217,10 @@ class EuNumberingTests(unittest.TestCase):
     def test_all_supported_presets_require_complete_reference_relative_signatures(self):
         for kind, rules in PRESET_RULES.items():
             for identifier, flag, term, signature in rules:
-                if identifier in {'K447del', 'IHH-AAA-CH2', 'IHH-AAA-CH3', 'ARTIG-pos', 'ARTIG-neg'}:
+                if identifier in {'K447del', 'GKdel', 'ARTS3-pos-D', 'ARTS3-pos-E', 'ARTS3-neg'} or identifier[:-4] in COMPOSITE_FC_PRESETS:
                     continue  # Tail, cross-domain, and paired evidence are covered separately.
-                accession = 'P01861' if identifier in {'L235E', 'cFAE-F405L-R409K'} else 'P01857'
+                accession = 'P01861' if identifier in IGG4_ONLY_PRESETS | {'cFAE-F405L-R409K'} else 'P01857'
                 positions = eu_positions(accession, kind, 110 if kind == 'CH2' else 104)
-                signature = tuple(site.split('/')[0] for site in signature)
                 with self.subTest(preset=identifier):
                     reference = list(('ACDEFGHIKLMNPQRSTVWY' * 6)[:len(positions)])
                     for name in signature:
@@ -232,13 +234,13 @@ class EuNumberingTests(unittest.TestCase):
                     result, = annotate([Chain('m', 'test', ''.join(query))], [[hit]], refs)
                     eu = result['chains'][0]['domains'][0]['eu']
                     self.assertEqual({item['name'] for item in eu['substitutions']}, set(signature))
-                    self.assertEqual(eu['presets'], [identifier])
+                    self.assertEqual([name for name in eu['presets'] if name != 'GKdel'], [identifier])
                     self.assertTrue(result['abml'].startswith(f'{kind}{flag}(1)['))
                     mod = f'MOD:{term},' if term else ''
                     self.assertIn(f'[{mod}NOTE:{identifier}]', result['abml'])
                     self.assertEqual(result['domain_metadata'][1]['presets'], {identifier: True})
                     self.assertNotIn('@MultiAb:', result['abml'])
-                    is_role = identifier.startswith(('KIH-', 'cFAE-')) and identifier not in {'KIH-Y349C', 'KIH-S354C'}
+                    is_role = identifier in NEW_FC_PAIR_ROLES | {'KIH-knob', 'KIH-hole', 'cFAE-F405L', 'cFAE-K409R', 'cFAE-F405L-R409K'}
                     expected_role = identifier if is_role else None
                     self.assertEqual(eu.get('pairing_role'), expected_role)
                     weak, = annotate([Chain('m', 'test', ''.join(query))], [[replace(hit, evalue=1e-5)]], refs)
@@ -254,19 +256,19 @@ class EuNumberingTests(unittest.TestCase):
         hit = Hit('CH3', 0, len(reference), 100, 1e-30, profile, 1, model_span=(0, len(reference)))
         positions = eu_positions('P01861', 'CH3', len(reference))
         for changes, identifier, flag, substitutions in (
-            ({356: 'K', 399: 'K'}, 'DDKK-pos', '+', {'E356K', 'D399K'}),
-            ({392: 'D', 409: 'D'}, 'DDKK-neg', '_', {'K392D', 'R409D'}),
-            ({356: 'K'}, 'ARTIG-pos', '+', {'E356K'}),
-            ({439: 'E'}, 'ARTIG-neg', '_', {'K439E'}),
+            ({356: 'K', 399: 'K'}, 'DDKK-pos-E', '+', {'E356K', 'D399K'}),
+            ({392: 'D', 409: 'D'}, 'DDKK-neg-R', '_', {'K392D', 'R409D'}),
+            ({356: 'K'}, 'ARTS3-pos-E', '+', {'E356K'}),
+            ({439: 'E'}, 'ARTS3-neg', '_', {'K439E'}),
         ):
             with self.subTest(preset=identifier):
                 sequence = ''.join(changes.get(position, aa) for position, aa in zip(positions, reference))
                 result, = annotate([Chain('m', 'test', sequence)], [[hit]], {profile: reference})
                 eu = result['domain_annotations'][0]['eu']
-                paired_only = identifier.startswith('ARTIG-')
-                self.assertEqual(eu['presets'], [] if paired_only else [identifier])
+                paired_only = identifier.startswith('ARTS3-')
+                self.assertEqual(eu['presets'], ['GKdel'] if paired_only else [identifier, 'GKdel'])
                 self.assertEqual({change['name'] for change in eu['substitutions']}, substitutions)
-                self.assertEqual(f'CH3{flag}(1)[NOTE:{identifier}]' in result['abml'], not paired_only)
+                self.assertEqual(f'CH3{flag}*(1)[NOTE:{identifier}]' in result['abml'], not paired_only)
 
     def test_ihh_aaa_requires_both_domains_on_one_chain(self) -> None:
         ch2 = list(('ACDEFGHIKLMNPQRSTVWY' * 6)[:110])
@@ -282,7 +284,7 @@ class EuNumberingTests(unittest.TestCase):
         self.assertEqual([domain['eu']['presets'] for domain in complete['domain_annotations']],
                          [['IHH-AAA-CH2'], ['IHH-AAA-CH3']])
         for kind in ('CH2', 'CH3'):
-            self.assertIn(f'[MOD:OTHER,NOTE:IHH-AAA-{kind}]', complete['abml'])
+            self.assertIn(f'[MOD:REDUCEFCRN,NOTE:IHH-AAA-{kind}]', complete['abml'])
         split, = annotate([Chain('m', 'ch2', seq2), Chain('m', 'ch3', seq3)], [[hit2], [hit3]], references)
         self.assertNotIn('IHH-AAA', split['abml'])
         partial, = annotate([Chain('m', 'fc', seq2 + references[hit3.profile])], [[hit2, joined]], references)
@@ -305,12 +307,12 @@ class EuNumberingTests(unittest.TestCase):
                 eu = result['chains'][0]['domains'][0]['eu']
                 preset = f'KIH-{disulfide}'
                 self.assertEqual(eu['pairing_role'], role)
-                self.assertEqual(eu['presets'], ['RF', role, preset])
+                self.assertEqual(eu['presets'], ['RF', role, preset, 'GKdel'])
                 self.assertIn(disulfide, {item['name'] for item in eu['substitutions']})
                 self.assertTrue(result['abml'].startswith(f'CH3{role_flag}*(1)['))
                 self.assertIn('[MOD:NOPROTEINA,NOTE:RF]', result['abml'])
                 self.assertIn(f'[MOD:DISULFIDE,NOTE:{preset}]', result['abml'])
-                self.assertEqual(result['domain_metadata'][1]['presets'], {'RF': True, role: True, preset: False})
+                self.assertEqual(result['domain_metadata'][1]['presets'], {'RF': True, role: True, preset: False, 'GKdel': False})
 
     def test_ambiguous_subclass_allows_only_consensus_kih_preset(self):
         positions = eu_positions('P01857', 'CH3', 104)
@@ -359,6 +361,37 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual([item['name'] for item in eu['substitutions']], expected)
                 self.assertEqual(eu['presets'], expected)
                 self.assertEqual('[MOD:STABILIZATION,NOTE:S228P]' in result['abml'], bool(expected))
+
+    def test_igg1_upper_hinge_presets_use_eu_numbering(self) -> None:
+        """C220S and the upper-hinge deletion both remove the free EU Cys220 of an IgG1 chain."""
+        constant = ('ACDEFGHIKLMNPQRSTVWY' * 6)[:109]
+        model = 'P01857_CH2'
+        for hinge, expected in (
+            ('EPKSCDKTHTCPPCPA', []),
+            ('EPKSSDKTHTCPPCPA', ['C220S']),
+            ('DKTHTCPPCPA', ['H-upper-del']),
+        ):
+            with self.subTest(hinge=hinge):
+                sequence = 'ACDE' + hinge + constant
+                hits = [Hit('CH1', 0, 4, 50, 1e-20, 'P01857_CH1', 1, model_span=(0, 4)),
+                        Hit('CH2', 4 + len(hinge), len(sequence), 50, 1e-20, model, 1, model_span=(0, 109))]
+                result, = annotate([Chain('m', 'test', sequence)], [hits],
+                                   {'P01857_CH1': 'ACDE', model: constant})
+                record = next(item for item in result['domain_annotations'] if item['domain_type'] == 'H')
+                eu = record['eu']
+                self.assertEqual(eu['presets'], expected)
+                self.assertEqual(f'[MOD:OTHER,NOTE:{expected[0]}]' in result['abml'] if expected
+                                 else 'NOTE:' not in result['abml'], True)
+                if expected == ['C220S']:
+                    self.assertEqual([item['name'] for item in eu['substitutions']], ['C220S'])
+                    self.assertEqual(eu['deletions'], [])
+                elif expected == ['H-upper-del']:
+                    self.assertEqual([item['name'] for item in eu['deletions']],
+                                     ['E216del', 'P217del', 'K218del', 'S219del', 'C220del'])
+                    self.assertEqual(eu['residues'][0]['eu'], 221)
+                    self.assertEqual(eu['substitutions'], [])
+                else:
+                    self.assertEqual((eu['substitutions'], eu['deletions']), ([], []))
 
     def test_igg4_hinge_keeps_eu_when_a_different_ch2_profile_supplies_the_start(self) -> None:
         sequence = 'ACDEESKYGPPCPPCPAPEFLGGPS'
@@ -467,7 +500,7 @@ class EuNumberingTests(unittest.TestCase):
                     self.assertEqual(eu['reference_version'], 'IGHG1*03')
                     self.assertEqual(eu['residues'][14], {'chain_position': end + 15, 'eu': 356, 'reference': 'E', 'observed': 'K' if 'E356K' in substitutions else 'E'})
                     deleted = tail.endswith('PG')
-                    self.assertEqual(eu['presets'], ['RF'] if 'H435R' in substitutions else ['K447del'] if deleted else [])
+                    self.assertEqual(eu['presets'], ['RF'] if 'H435R' in substitutions else ['K447del'] if deleted else [] if tail.endswith('GK') else ['GKdel'])
                     if len(tail) > aligned_length:
                         self.assertEqual(eu['residues'][-1]['eu'], 446 if deleted else 447)
                         self.assertEqual(eu['unnumbered'], 0)

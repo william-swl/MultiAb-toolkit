@@ -338,11 +338,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const selector = preset(name);
     await wait(`document.querySelector('${selector}')?.disabled === false`);
     await evaluate(`document.querySelector('${selector}').click()`);
+    if (name === 'KiH') {
+      await wait("document.querySelector('dialog[open]')?.textContent.includes('IgG4 CH3 retains EU Arg409')");
+      await click('Continue');
+      await wait("!document.querySelector('dialog[open]')");
+    }
   }
   const highlights = await evaluate(`[...document.querySelectorAll('.cs-residue-change')].map(n => [n.dataset.category, n.textContent])`);
-  assert.deepEqual(highlights, [['disulfide', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['kih', 'W']]);
-  const mutatedHinge = await hover(`document.querySelector('.cs-residue-change[data-category="disulfide"]')`);
-  assert.match(mutatedHinge, /IMGT H\d+EU 228.*Disulfide.*S228P.*S → P · engineered/);
+  assert.deepEqual(highlights, [['other', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['kih', 'W']]);
+  const mutatedHinge = await hover(`document.querySelector('.cs-residue-change[data-category="other"]')`);
+  assert.match(mutatedHinge, /IMGT H\d+EU 228.*Others.*S228P.*S → P · engineered/);
   await click('Help & Legend');
   await wait("document.querySelector('.help-dialog')?.matches(':modal')");
   const categories = await evaluate(`[...document.querySelectorAll('.help-dialog .cs-color-help li')].map(li => li.textContent)`);
@@ -387,7 +392,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   });
   for (const section of chainSections(contents)) {
     const coloredResidues = [...section.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[^\n]+ Td\n\(([A-Z])\) Tj\nET$/gm)];
-    for (const [label, residue] of [['Disulfide', 'P'], ['FcRn', 'Y'], ['FcRn', 'T'], ['FcRn', 'E'], ['Effector function', 'A'], ['KiH / Heterodimerization', 'W']]) {
+    for (const [label, residue] of [['Others', 'P'], ['FcRn', 'Y'], ['FcRn', 'T'], ['FcRn', 'E'], ['Effector function', 'A'], ['KiH / Heterodimerization', 'W']]) {
       const { channels } = browserSwatches[categories.indexOf(label)];
       assert.ok(coloredResidues.some(([, color, text]) => text === residue && matchesRgb(color, channels)), `PDF residue ${residue} uses the ${label} legend color`);
     }

@@ -9,7 +9,7 @@ from hashlib import sha256
 from typing import Any
 
 from .crossmab import extend_ch1_upper_hinge_eu, matches_upper_hinge
-from .eu_numbering import LAMBDA_CL_ACCESSIONS, extend_ch3_tail_eu, preset_comments
+from .eu_numbering import COMPOSITE_FC_PRESETS, LAMBDA_CL_ACCESSIONS, extend_ch3_tail_eu, preset_comments
 from .variable_numbering import VARIABLE_TYPES
 
 EU_TYPES = frozenset(('CH1', 'H', 'CH2', 'CH3', 'CL'))
@@ -187,7 +187,7 @@ def _refresh_ch3_tail(eu: dict, target: DomainSpan, *, is_chain_terminal: bool, 
         effective['deletions'] = [site for site in effective['deletions'] if site['eu'] not in {446, 447}]
     extend_ch3_tail_eu(effective, target.aseq, target.start, is_chain_terminal=is_chain_terminal,
                        has_fusion_boundary=has_fusion_boundary)
-    preset_comments('CH3', effective, ihh_aaa='IHH-AAA-CH3' in eu['presets'])
+    preset_comments('CH3', effective, composites={name for name in COMPOSITE_FC_PRESETS if f'{name}-CH3' in eu['presets']})
     return effective
 
 

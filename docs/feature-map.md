@@ -92,7 +92,7 @@
 ## 对称 Fc 序列导入
 
 - 从 **Editor → Start from sequences** 注释输入链。预览只有一个未配对的 Fc 单元、该链只含一个未拆分的 CH3、链数与输入一致、且复制后至多 128 条链时，可为对称半分子提供 **Assemble symmetric Fc**。按钮标明总链数，如 scFv-Fc 的 **1 → 2**、IgG 或 IgG-scFv 的 **2 → 4**、三链 IgG-Fab 的 **3 → 6**。已配对 Fc、两条未配对 Fc 链、单链双 Fc 和仅含 CH2 的片段均跳过复制提示。
-- 单条 Fc 如有 KiH、cFAE、DD–KK、ART-Ig 或 KiH 二硫键特征，预览提示补充互补 Fc 链。依据来自 AbML 修饰符、预设备注，或与该 CH3 的 ASEQ 指纹和编号坐标相符的 EU 预设及完整替换组合。单臂特征仅用于提示复核。LS、S228P 等对称修饰仍允许复制。[分类、证据绑定及链数边界测试](../apps/web/src/sequence-request.test.ts)
+- 单条 Fc 如有 KiH、cFAE、DD–KK、ART-S3 或 KiH 二硫键特征，预览提示补充互补 Fc 链。依据来自 AbML 修饰符、预设备注，或与该 CH3 的 ASEQ 指纹和编号坐标相符的 EU 预设及完整替换组合。单臂特征仅用于提示复核。LS、S228P 等对称修饰仍允许复制。[分类、证据绑定及链数边界测试](../apps/web/src/sequence-request.test.ts)
 - 用户点击后，客户端为所有输入链保留原名记录并各增一条独立命名的副本，按普通 FASTA 流程重注。服务返回预期链数后才更新链列表与预览。链数不符时显示实际和预期链数，可从原输入重试。点击 **Load into Editor** 后才更新画布，可用一次 Undo 恢复。弹窗默认英文，可切换并保存简体中文偏好。[界面及两种语言的原型](../.specs/prototype/symmetric-fc-import.html)
 - 验证命令：`symmetric-igg-import`（`node scripts/verify-fc-workflow.mjs --symmetric-igg-only`）。Chromium 使用固定响应检查 IgG、scFv-Fc、IgG-scFv、单臂 KiH、链数校验失败后重试、末尾 `*` 处理、载入和撤销，并检查窄屏下的中文文案和语言偏好持久化。[浏览器验收](../scripts/verify-editor-import-browser.mjs)
 
@@ -109,7 +109,8 @@
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。未绑定后端注释的项目可手动切换。选中唯一配对的 Fc 时，两条链同步切换。载入全链注释或应用 `H`、`CH2`、`CH3` 单域比对结果后锁定下拉；现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-Ig 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-Ig 导入。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。未绑定后端注释的项目可手动切换。选中唯一配对的 Fc 时，两条链同步切换。载入全链注释或应用 `H`、`CH2`、`CH3` 单域比对结果后锁定下拉；现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- **预设详情**提供中英文 EU 位点、用途、亚类、文献、临床数量估算和带基准日期的专利资料。效应功能按减弱和增强显示。保留预设的禁用原因、部分命中和导入证据。IgG4 铰链可在已验证 S228 时补齐 S228P；同链 RF/IHH-AAA 互斥会阻断编辑。跨域组合和 CH3 互补角色也用于 Batch 导入复核。[双语原型](../.specs/prototype/fc-preset-catalog.html) · [规则及验收](antibody-engineering-qa.md#fc-突变目录与编号证据)
 - 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、会话 JSON 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。画布、链芯片、Modification、Applied mutations 和序列使用同一套突变位点与功能说明。Comments 开关只影响备注；Info 隐藏内部元数据，同时保留手写备注及其删除操作。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
 
@@ -121,7 +122,7 @@
 ## 后端 EU、Kabat 和 IMGT 编号
 
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
-- CH3 在验证的 EU 445 锚点之后补编 EU 446/447。定位到 CH3 域末端后即可识别 `K447del`，并通过 Revert 补回赖氨酸。融合链中的编辑保留下游连接肽和结构域的序列。
+- CH3 在验证的 EU 445 锚点之后补编 EU 446/447。在可信尾部锚点下识别 `K447del` 或 `GKdel`，Revert 恢复各自缺失的参考残基。融合链中的编辑保留下游连接肽和结构域的序列。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1 和 Cλ2 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export session** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、会话 JSON 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
 
