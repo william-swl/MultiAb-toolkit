@@ -22,6 +22,23 @@ npm run dev
 
 在 **Batch** 选择或直接拖入表格，选择 ID 和 AbML 列并点击 **Render rows**。XLSX 使用首个工作表，首行作为列名。结果可按通过、警告、错误筛选，点击 ID 打开该行编辑。可逐行修改构型并下载结果 CSV、图片 ZIP 或 PDF。
 
+## 完整本地开发（含序列服务）
+
+纯前端编辑只需 `npm run dev`。需要序列识别、域注释或编号时，先安装 Python 3.12 和 HMMER 3.4（macOS 可用 `brew install hmmer`），然后：
+
+```bash
+just setup
+```
+
+`just setup` 会执行 `npm ci`、创建 `.venv` 并安装序列服务依赖，并在 `reference/sequence-models/` 构建 HMM 模型。该目录已被 `.gitignore` 忽略，不会进入仓库；模型已存在时会跳过。构建过程需要联网下载固定版本的 ANARCI wheel 和 UniProt 参考序列。随后用 `just dev` 同时启动 Web 与序列 API；也可用 `MULTIAB_MODEL_DIR` 指定其他模型目录。
+
+手动执行同样步骤：
+
+```bash
+sh scripts/setup-sequence-service.sh
+.venv/bin/python -m apps.sequence_service.acceptance.fetch_reference_profiles reference/sequence-models
+```
+
 ## 命令行批量 PDF
 
 ```bash
