@@ -201,3 +201,29 @@ test('keeps the edited specificity display through Batch rendering, rename and t
   expect(renamed.svg).not.toContain('<metadata>');
   expect(batchRowPdfStructure(renamed).formatSvg).toContain('data-specificity-antigen="抗原A"');
 });
+
+// docs/antibody-engineering-qa.md#导入突变的证据与移除范围
+test('Batch edit and rename keep the independently applied hinge separate from combination additions', async () => {
+  vi.resetModules();
+  const worker = new EventTarget();
+  const replies: BatchReply[] = [];
+  vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(structuredClone(reply)) }));
+  await import('./batch-worker');
+  const { parseAbml, serializeAbml, reviewFcSubclassBatch, planFcMutationAction, extractDomainMetadata, withDomainMetadata } = await import('@multiab/core');
+  const text = 'H(1)-CH2(2)-CH3(3)';
+  const start = reviewFcSubclassBatch(parseAbml(text).molecule, [0], 'IgG4').molecule;
+  const hinge = planFcMutationAction(start, 'S228P').molecule!;
+  const edited = planFcMutationAction(hinge, 'IgG4-PE').molecule!;
+  async function send(data: BatchRequest) {
+    replies.length = 0;
+    worker.dispatchEvent(new MessageEvent('message', { data: structuredClone(data) }));
+    await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
+  }
+  await send({ kind: 'render', table: { headers: ['ID', 'AbML'], rows: [['A', text]] }, mapping: { id: 0, abml: 1 } });
+  const first = replies.find(r => r.kind === 'rows')!.rows[0]!;
+  await send({ kind: 'edit', row: { ...first, source: serializeAbml(edited) }, pins: {}, domainMetadata: extractDomainMetadata(edited) });
+  await send({ kind: 'rename', index: first.index, name: 'B' });
+  const row = replies.find(r => r.kind === 'edited')!.row;
+  const reopened = withDomainMetadata(parseAbml(row.source).molecule, row.domainMetadata);
+  expect(serializeAbml(planFcMutationAction(reopened, 'IgG4-PE').molecule!)).toBe(serializeAbml(hinge));
+});

@@ -94,7 +94,10 @@ export function placeAntigenLabel(text: string, owners: readonly DiagramBox[], o
     spots.push({ x: group.x - GAP - reach * 24 - width, y: middleY - height / 2, width, height });
     spots.push({ x: centreX - width / 2, y: group.y - GAP - reach * LINE_HEIGHT - height, width, height });
   }
-  const box = spots.find(free) ?? spots[0]!;
+  const box = spots.find(free) ?? {
+    x: Math.max(group.x + group.width, ...obstacles.map(other => other.x + other.width)) + GAP,
+    y: middleY - height / 2, width, height,
+  };
   const owner = owners.reduce((best, candidate) => Math.hypot(candidate.x + candidate.width / 2 - (box.x + box.width / 2),
     candidate.y + candidate.height / 2 - (box.y + box.height / 2)) < Math.hypot(best.x + best.width / 2 - (box.x + box.width / 2),
     best.y + best.height / 2 - (box.y + box.height / 2)) ? candidate : best);

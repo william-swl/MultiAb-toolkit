@@ -2,7 +2,10 @@ import { englishReviewText } from './engineering-review-text.js';
 import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { adjustAbmlLength, numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
-import type { BackendEuNumbering } from './domain-annotations.js';
+import { extractDomainSequences, withDomainSequences } from './abml-model.js';
+import { parseAbml } from './abml-parser.js';
+import { serializeStructureAbml } from './abml-serializer.js';
+import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
 import { sha256Ascii } from './sha256-ascii.js';
 import type { DomainAddress } from './abml-edit.js';
 import { assembleChains } from './chain-sequences.js';
@@ -455,4 +458,40 @@ export function describeCrossMabBond({ arm, crossed, bondPositions, residueBond 
     unknown: () => text('crossMabBondUnknownEvidence', 'bond evidence unknown'),
   }[evidence]();
   return `${ch1Chain} Cys${bondPositions.ch1} ↔ ${clChain} Cys${bondPositions.cl} · ${status} · ${residueBond?.source ?? arm.source}${arm.eu === undefined ? '' : text('crossMabBondSource', ' (source notation: EU Cys{{0}})', arm.eu)}`;
+}
+
+/** Prepare each arm independently. No boundary changes are committed until exchange. */
+export function automaticFabExchanges(molecule: AbmlMolecule, existing: StructureAnnotations | undefined,
+  bindings: ReadonlyMap<number, DomainAnnotationBinding> | undefined) {
+  const aseq = (id?: number) => molecule.sequences.find(s => s.kind === 'ASEQ' && s.id === id)?.value;
+  return fabCrossoverTopology(molecule).flatMap(({ ch1, cl, kind, fcChain }) => {
+    const id = ch1.domain.id!;
+    if (existing?.arms.some(a => a.ch1 === id || a.cl === cl.domain.id)
+      || (kind !== 'Conventional Fab' && kind !== 'CrossMab CH1–CL')) return [];
+    const ch1Eu = bindings?.get(id)?.eu;
+    if (!ch1Eu || ch1Eu.alternate_reference) return [];
+    const constant = fcChain === ch1.chain ? ch1 : cl;
+    const hinge = molecule.chains[fcChain]?.domains[constant.index + 1];
+    if (hinge?.type !== 'H') return [];
+    const h = aseq(hinge.id);
+    const upper = ch1Eu.reference === 'P01861' && h?.startsWith('ESKYG') ? ''
+      : ['P01857', 'Y14737'].includes(ch1Eu.reference)
+        && (kind === 'Conventional Fab' ? h?.startsWith('EPKSC') : aseq(id)?.endsWith('EPKSC')) ? 'EPKSC' : undefined;
+    if (upper === undefined) return [];
+    try {
+      const prepared = annotateCrossMabArm(molecule, id, upper, ch1Eu.reference, {
+        boundaryOnly: true, ch1Eu, ...(existing ? { annotations: existing } : {}),
+      });
+      const annotations: StructureAnnotations = { version: 1, arms: [...(existing?.arms ?? []), prepared.arm],
+        ...(prepared.disulfides ? { disulfides: prepared.disulfides } : {}) };
+      const source = serializeStructureAbml(prepared.molecule);
+      const sequences = extractDomainSequences(prepared.molecule);
+      const model = withDomainSequences(parseAbml(source).molecule, sequences);
+      const details = crossMabDetails(model, annotations).find(a => a.arm.ch1 === id);
+      return details?.canExchange ? [{ details, source, sequences, annotations }] : [];
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return [];
+    }
+  });
 }

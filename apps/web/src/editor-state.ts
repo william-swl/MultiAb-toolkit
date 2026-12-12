@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, reclassifyHeavyVariableDomains, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, ResidueDisulfide, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -217,13 +217,13 @@ export function loadHistory(): History {
     const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
     const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
     const specificityDisplay = readSpecificityDisplay(data);
-    return { past: [], present: { text, validText: splitValid.abml, pins: positions,
+    return { past: [], present: restoreClassification(valid.molecule, { text, validText: splitValid.abml, pins: positions,
       ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}),
       ...(moleculeName ? { moleculeName } : {}),
       ...(specificityDisplay ? { specificityDisplay } : {}),
       ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
       ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
-      ...(provenance ? { provenance } : {}) }, future: [] };
+      ...(provenance ? { provenance } : {}) }), future: [] };
   } catch {
     return initialHistory();
   }
@@ -302,11 +302,11 @@ export function readEditorSession(content: string): EditorSnapshot {
   if (data.moleculeName !== undefined && typeof data.moleculeName !== 'string') throw new EditorSessionError('field', 'moleculeName');
   const specificityDisplay = readSpecificityDisplay(data);
   if (data.specificityDisplay !== undefined && !specificityDisplay) throw new EditorSessionError('field', 'specificityDisplay');
-  return { text: draft ?? abml, validText: abml, pins,
+  return restoreClassification(parsed.molecule, { text: draft ?? abml, validText: abml, pins,
     ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}),
-    ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}), ...(provenance ? { provenance } : {}) };
+    ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}), ...(provenance ? { provenance } : {}) });
 }
 
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
@@ -347,8 +347,34 @@ export function matchesNumberingTarget(molecule: AbmlMolecule, { chain, index, i
   return latest !== undefined && JSON.stringify(latest) === JSON.stringify(input);
 }
 
+function restoreClassification(molecule: AbmlMolecule, snapshot: EditorSnapshot): EditorSnapshot {
+  const records = snapshot.domainAnnotations;
+  if (!records || snapshot.text !== snapshot.validText) return snapshot;
+  const heavy = records.filter(r => r.germline && (r.domain_type === 'VH' || r.classification_review));
+  return heavy.length ? withNumbering(snapshot, molecule, records, heavy) : snapshot;
+}
+
 function withNumbering(snapshot: EditorSnapshot, molecule: AbmlMolecule, domainAnnotations: readonly DomainAnnotation[],
   applied: readonly DomainAnnotation[]): EditorSnapshot {
+  const bindings = bindDomainAnnotationsSync(molecule, applied);
+  const alpaca = new Set(applied.flatMap(({ domain_id, domain_type }) => {
+    const g = bindings.get(domain_id)?.germline;
+    return (domain_type === 'VH' || domain_type === 'VHH') && g && g.hmm_species === 'alpaca'
+      && g.v_species === 'alpaca' && g.j_species === 'alpaca' ? [domain_id] : [];
+  }));
+  if (alpaca.size) {
+    const ids = applied.filter(r => alpaca.has(r.domain_id) && r.domain_type === 'VH').map(r => r.domain_id);
+    if (ids.length) {
+      molecule = reclassifyHeavyVariableDomains(molecule, ids, 'VHH');
+      const text = serializeStructureAbml(molecule);
+      snapshot = { ...snapshot, text, validText: text, annotations: validatedStructureAnnotations(molecule, snapshot.annotations) };
+    }
+    domainAnnotations = domainAnnotations.map(item => {
+      if (!alpaca.has(item.domain_id)) return item;
+      const { classification_review: _, ...record } = item;
+      return { ...record, domain_type: 'VHH' };
+    });
+  }
   const hasFcEvidence = !snapshot.provenance?.backendAnnotation && applied.some(annotation =>
     ['H', 'CH2', 'CH3'].includes(annotation.domain_type)
     && bindDomainAnnotationsSync(molecule, [annotation]).get(annotation.domain_id)?.status === 'valid');

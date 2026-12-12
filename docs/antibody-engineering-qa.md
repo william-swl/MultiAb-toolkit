@@ -85,6 +85,8 @@ Editor 的 Library 按常规构型、1+1 双抗、2+1 双抗、1+1+1 三抗、2+
 
 当另一物理链具有高置信度互补 Fab 模块时，优先保留邻接的 VH–CH1 与 VL–CL 锚点，再解析链内 scFv。单臂构型的通用布局与对称 Fc 布局均沿 Fab 配对对齐，融合前缀保留在相应链上。对称 2H+2L 需比较 Fab 前缀的全部域类型和序列，再按等价拷贝显示配对。以 `VHH–L–VL–CL + VH–CH1–H–CH2–CH3` 为例，VL 与 VH 共享标签 `a`，融合域标 `b`。CH1 和 CL 保留互配引用，IgG1 残基级 Fab 键落在重链铰链 EU Cys220 与成熟轻链 Cys214。[识别测试](../apps/sequence_service/test_recognize.py) · [真实序列 API 回归](../apps/sequence_service/test_api.py)
 
+**先看同一 ASEQ 的有效 ANARCI 证据。** 对 VH 或 VHH，仅当 HMM、V 和 J 三个物种字段全为 alpaca 时，优先采用 VHH，免除该域的类型确认。三项全中是本工具的分类约定，不能据此推断天然物种来源。保留其他警告。原为 VH 时重新推断受影响的配对。例子包括 NbALFA 与 Pumitamig。ozoralizumab 仅 HMM 命中，仍走后续规则。证据缺失、过期或物种不一致同样沿用后续规则。[组合测试](../apps/sequence_service/test_recognize.py) · [会话与刷新](../apps/web/src/editor-state.test.ts) · [真实导入](../scripts/verify-editor-import-browser.mjs)
+
 以下规则适用于高置信、完整且没有已解析 VL 伙伴的 VH。现有 VH–VL 配对保留。存在未配对 VL 时，保留 DVD-Ig 或 Fv 的可能性。包含未知间隔或过长接头的链缺少单域融合拓扑证据。
 
 | 规则 | 条件及结果 |
@@ -96,7 +98,7 @@ Editor 的 Library 按常规构型、1+1 双抗、2+1 双抗、1+1+1 三抗、2+
 
 域级 `classification` 保存规则、可用位点和证据来源。严格规则保留检测置信度，`contextual` 与 `topology` 的分类标为暂定。分类表达序列及拓扑推断。来源归属与自主抗原结合仍需独立证据。[VHH 与其他单域的区别，Evers 等](https://pmc.ncbi.nlm.nih.gov/articles/PMC12591594/)
 
-Batch 和 Editor 仅为需要复核的域显示控件。同序列、同当前类型且同规则的拷贝可一起确认或切换。切换保留 ASEQ、特异性标签及 Kabat／IMGT 映射，清除不再适用的配对与二硫键，并更新构型。确认和切换可在 Editor 历史中撤销与重做。对同一 ASEQ 刷新编号时，待复核标记仍保留。回归覆盖严格、宽松与零 hallmark 的融合域、常规 trastuzumab VH、Fc 末端融合、DVD-Ig、Fab 邻接冲突、编号保留和状态刷新。[服务回归](../apps/sequence_service/test_recognize.py) · [核心编辑测试](../packages/core/src/abml-edit.test.ts) · [编号刷新测试](../apps/web/src/editor-state.test.ts) · [Batch／Editor 浏览器验收](../scripts/verify-batch-browser.mjs)
+Batch 和 Editor 仅为需要复核的域显示控件。同序列、同当前类型且同规则的拷贝可一起确认或切换。切换保留 ASEQ、特异性标签及 Kabat／IMGT 映射，清除不再适用的配对与二硫键，并更新构型。确认和切换可在 Editor 历史中撤销与重做。对同一 ASEQ 刷新编号时，除三项 alpaca 一致的情况外，待复核标记仍保留。回归覆盖严格、宽松与零 hallmark 的融合域、常规 trastuzumab VH、Fc 末端融合、DVD-Ig、Fab 邻接冲突、编号保留和状态刷新。[服务回归](../apps/sequence_service/test_recognize.py) · [核心编辑测试](../packages/core/src/abml-edit.test.ts) · [编号刷新测试](../apps/web/src/editor-state.test.ts) · [Batch／Editor 浏览器验收](../scripts/verify-batch-browser.mjs)
 
 串联 scFv 导入按不重叠的相邻模块记录暂定配对。有竞争配对或反向短接头时会提示复核。单链 Fab 保留的 IgG1 上铰链可参与候选键定位。两条重链各有唯一 Fab 臂、且两条常规轻链序列完全相同时，导入为每个轻链副本保留独立记录，并标注其显示配对可互换。识别到的末端融合域不妨碍共同轻链判定，但未知内部片段不会被当作常规间隔。
 
@@ -111,7 +113,7 @@ CrossMab Fab（Fc 长链为 `VL–CL–H–CH2–CH3`，短链为 `VH–CH1`）�
 | Protein A 与 Protein L | RF 需要可定位的 EU R435/F436，并显示另一物理链的 H435/Y436。单个位点 H435R 和天然 IgG3 R435/F436 分别标注。IHH-AAA（I253A/H310A/H435A）降低 Fc 的 Protein A 结合，VHH 可能贡献独立的可变区结合。Protein L 提示已知轻链类型。仅凭 κ 注释无法确定 Vκ 家族或配体结合。[Protein A 配体比较](https://doi.org/10.1002/btpr.2622) · [Protein L 与人 Vκ](https://doi.org/10.1016/S0021-9258%2818%2945867-X) |
 | KiH 与 IgG4 铰链 | 选定带额外二硫键的 KiH 设计时，可通过 KiH 二硫键预设检查两条不同链的位点。有 Fc 配对时也能评审反向 KiH（Y349C knob／S354C hole），以及 DD–KK／ART-S3 伴随的 S354C/Y349C。已有明确 Fc 配对的其他构型，若两侧分别只在 354 和 349 形成唯一互补 Cys 证据，导入也可给出 CH3 预测键；仅看到两条 Fc 链不够。模板和已识别的 IgG4 供给序列显示 EU S228 或 P228，成对铰链还检查 S228P 单侧状态。CH3 检查 R409 与 R409K/D。[普通 KiH](https://doi.org/10.1093/protein/9.7.617) · [增强 KiH](https://doi.org/10.1038/nbt0798-677) · [IgG4 铰链](https://doi.org/10.3389/fimmu.2014.00520) |
 | YTE、LS 与效应目标 | 只有 EU 序列签名可确认时才说明 FcRn 设计用途。模板和已编号供给序列均可复核。IHH-AAA 可缩短半衰期。`MOD:ENHANCEADCC` 与已确认的低效应特征共存时显示目标冲突，包括 TM、PVA-ΔG236、LALAGA、D265A、G236R/L328R、IgG1σ、L235E、P329A/S/R、N297 非 Asn、S298P、T299 非 Ser/Thr 及明确的 IgG2/IgG4 Fc 参考。SDIE、DLE 和 GASDALIE 的 EU 签名也可触发冲突检查。含 K322A、P329G 或 P331S 的构型另显示 C1q/CDC 复核项。PVA-ΔG236 需有 EU G236 删除证据，不能只按邻近 substitutions 推定。ADCC、热稳定性和半衰期仍以具体构建体的测定为准。[YTE 研究](https://doi.org/10.1074/jbc.M604292200) · [LS 研究](https://doi.org/10.1038/nbt.1601) |
-| dsFv 位点 | 可在 **Modification → FR** 应用并管理预设。需要唯一且双向引用的 VH/VL 对及两处精确 Kabat 标签。`44A` 或 IMGT `44` 不能替代 Kabat `44`。报告由后端定位的实际残基，标明原始残基是否有声明。同链 VH–L–VL 的 ds-scFv 也以物理链位置显示候选位点与声明的链内键。预设添加的是提议键，实测连接需独立验证。[编号来源](https://patents.justia.com/patent/6558672) |
+| dsFv 位点 | 可在 **Modification → Disulfide** 应用并管理预设。需要唯一且双向引用的 VH/VL 对及两处精确 Kabat 标签。`44A` 或 IMGT `44` 不能替代 Kabat `44`。报告由后端定位的实际残基，标明原始残基是否有声明。同链 VH–L–VL 的 ds-scFv 也以物理链位置显示候选位点与声明的链内键。预设添加的是提议键，实测连接需独立验证。[编号来源](https://patents.justia.com/patent/6558672) |
 | 末端、接头和候选位点 | 区分 K447 在链末端、位于融合链内部、在供给序列中缺失或已记录删除。非末端 CH3 的 K447del 可单独追踪。已验证的 CH3 尾部与融合域或接头直接相邻时，也可记录 G446del/K447del；标准 G4S 重复接头保留首个 G。供给序列的 N 端 Q/E 会提示焦谷氨酸候选。若首个可变域前有未知前导区，则按可能的信号肽给出条件性提示。VH–VL 或 VL–VH 按实际长度分级，包含 0 aa 直连。候选基序可跨供给序列与参考模板边界。经典 `N-X-S/T` 基序排除 X 位的 Pro。第四位为 Pro 时保留候选并提示可能性降低。符合规则的 Fc EU N297 单列为 `FC-N297-GLYCAN`。CDR 和接头新增中风险脱酰胺、异构化基序提示，符合参考的恒定区基序会从这两类提示中过滤。`EXTRA-CYS` 也覆盖未编号的供给残基和连接未解析的链间位点。IgG2 铰链 Cys219 和转移至 CrossMab CH1 的 Cys220 也纳入连接复核。VHH 中 IMGT 27–65 与 105–117 区间成组出现非经典 Cys 时，单列为域内键候选。提示仍按所在区域标注，并单列 CDR M/W、Fc M252/M428 氧化位点。序列与拓扑仍匹配的非预测 S–S 端点不报游离 Cys。位置示例每种规则每条链列 20 处，多余的报告数量。软件保留输入序列。[短 linker 研究](https://doi.org/10.1073/pnas.90.14.6444) · [Asn/Asp 风险](https://doi.org/10.1371/journal.pone.0100736) |
 
 T05、T06 的负对照包括单／双侧 RF、普通 KiH、同链 CH3、未经证实的家族、`NPT`、掩码、跨链伪基序、`NGTP` 和内置末端候选。M5 验收还核对 Cλ 的 Kabat 标签、IgG1/IgG4 两方向模板边界只保留一个 G341、IgG4 模板提示及 IHH-AAA/VHH 的 Protein A 提示。M1/M3 的 Cλ Cys214、REM Fab/铰链键、非末端 K447del、IgG2 ΔG236 和 ds-scFv 分别在服务端定位、核心装配或往返用例中核对。逐链导出核对 FASTA、域后突变与两套配色。Batch PDF 核对工程提示和 Fab 键线的矢量坐标。[核心回归](../packages/core/src/engineering-review.test.ts) · [逐链下载](../scripts/verify-chain-downloads.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
@@ -148,11 +150,20 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 | 检查序列导入 | 区分经典和工程接点；共享轻链若无法唯一指派，显示待复核而非确认两条键。常见 IgG1 等位背景不作为工程替换；末端缺失与下游还有域的 CH3 分别处理。 |
 | 检查结构图 | 典型 IgG Fc 的糖链向两侧 CH2 外侧绘制；含 CH4 的 IgM/IgE 类 Fc 图按 CH3 示意。图元表示候选位点，糖型与占有率需实验测定。铰链上的 S228P 是突变标签，不表示新增 S–S。 |
 
+### 突变操作范围
+
+- 普通 Apply 只写选中的物理域。Apply combination 只处理同一链上属于组合的相邻域。无选择时 Apply all 遍历所有目标。无效选择不得回退到全局。
+- Apply pair 只处理当前配对。无选择且有多对时 Apply all pairs 为每对分别预览角色。新配对可独立换向，部分完成时沿用已有角色，已应用时在 Applied mutations 中交换。多链存在未配对或歧义时阻止整笔配对编辑。未配对时禁用成对应用，旧记录仍可单侧移除或还原。
+- RF 每对默认新增一侧。已有角色优先，否则沿用已有 KiH 分配或当前选择。应用前可单独反转任一对。双侧记录保留并如实展示。部分完成时只补缺少的目标，面板列出链和域。以两对为例，单独反转第二对后，目标可从链 1、3 变为链 1、4。
+- Remove、Revert 与应用共用目标。组合用 combination，单对用 pair，全局用 all，多对用 all pairs。当前域的普通编辑不会把对侧误报成未配对。重复组合从选中域按相邻关系定位，不能跨链或跳过中间域。[原型](../.specs/prototype/fc-targets-and-diagram-parity.html)
+- 单一参考亚型隐藏不兼容项。混合参考中，部分兼容时显示适用亚型并禁用，全部兼容仍要通过各目标的编号与冲突检查。全局操作不会略过失败的目标。移除与还原复用相同范围。已应用列表保留单侧操作。
+- [单域、同链组合、配对方向与原子提交](../packages/core/src/fc-engineering.test.ts) · [混合亚型、换向与撤销验收](../scripts/verify-editor-browser.mjs)
+
 ### Fc 配对和工程编辑
 
 - 序列识别优先采用唯一的互补 Fc 工程角色。两条兼容 Fc 链各有一套相邻、高置信度的 `CH2–CH3`，且没有竞争的 CH3 或冲突角色时，输出双向非共价 `CH3:CH3`。这适用于 IgG1、IgG2、IgG3、IgG4 以及铰链 C226S/C229S 的 IgG1。只识别到一侧异源角色时发出 `fc_pairing` 复核提示。两条 IgG1(REM) 都只满足暂定的 E356K 角色时仍可作为兼容 Fc 配对。[序列回归](../apps/sequence_service/test_recognize.py) · [真实模型与 Library 回归](../apps/sequence_service/test_api.py)
 - 铰链键依据局部 EU 位点证据独立判断。兼容 Fc 的非共价配对不产生 CH3 二硫键，IgG2/IgG3 铰链连接仍需复核。`CH2:CH2` 继续接受手工输入。CrossMab 的 Fab 和铰链键保留各自的域与残基证据。[二硫键语法](abml-grammar.md#二硫键校验和编辑) · [序列回归](../apps/sequence_service/test_recognize.py) · [CrossMab 残基回归](../apps/sequence_service/test_crossmab.py)
-- Fc 工程单元识别需要 `H:H`、`CH2:CH2` 或 `CH3:CH3` 双向互指。Fab 才能在 CH1/CL 互指时进入交叉拓扑判断，Fv 也要求 VH/VL 互指。含 `CH4` 或 `CHS` 的链排除在 IgG Fc 工程及参考亚型选择之外。跨多条独立 Fc 链应用成对非对称突变时显示提示，单选独立链仍可编辑适用的单侧角色。[Fc 工程回归](../packages/core/src/fc-engineering.test.ts) · [CrossMab 拓扑回归](../packages/core/src/crossmab.test.ts) · [双语提示回归](../apps/web/src/sequence-import-language.test.ts)
+- Fc 工程单元识别需要 `H:H`、`CH2:CH2` 或 `CH3:CH3` 双向互指。Fab 才能在 CH1/CL 互指时进入交叉拓扑判断，Fv 也要求 VH/VL 互指。含 `CH4` 或 `CHS` 的链排除在 IgG Fc 工程及参考亚型选择之外。只有域双方均唯一时才从链级配对推断伙伴。重复域必须明确互指，已有伙伴不可借用。[Fc 工程回归](../packages/core/src/fc-engineering.test.ts) · [CrossMab 拓扑回归](../packages/core/src/crossmab.test.ts) · [双语提示回归](../apps/web/src/sequence-import-language.test.ts)
 - 已有跨链 Fc 关联时，复制链会保留原链的配对，副本不会再连回原链的其他 Fc 域。两条已编号 Fc 链之间没有连接时分列绘制。两条 Fc 的接口域均未编号时可预览二聚体轮廓。[复制回归](../packages/core/src/abml-edit.test.ts) · [布局回归](../packages/core/src/abml-render.test.ts)
 - CH3 电荷对按参考背景残基拆成明确的角色变体，不再出现 `D/E356K`、`K/R409D` 这类含糊记录。EU356 在 IgG1 的 G1m1 异型为 D356、在 nG1m1 异型及 IgG4 为 E356；EU409 在 IgG1 为 K409、在 IgG4 为 R409。因此 `DD–KK` 有 `DDKK-pos-D`／`DDKK-pos-E` 与 `DDKK-neg-K`／`DDKK-neg-R`，`ART-S3`（ART-Ig 平台中 Chugai 后续文献所称的经典单对版本）有 `ARTS3-pos-D`／`ARTS3-pos-E` 与 `ARTS3-neg`。可用性读取绑定证据而非仅冻结参考，证据判定为 `G1m17,nG1m1` 的 IgG1 命中 `-E` 变体。配对只看角色家族与正负号，两条链的背景后缀可以不同。完整的 DD–KK 签名优先于同号的 ART-S3 子集签名。[预设标识符](abml-grammar.md#预设标识符) · [Fc 工程回归](../packages/core/src/fc-engineering.test.ts) · [残基与背景回归](../packages/core/src/fc-sequence.test.ts) · [识别回归](../apps/sequence_service/test_eu_numbering.py)
 - 上铰链 EU Cys220 有两种处理方式，都在 **Modification** 中提供：`C220S` 取代该位点，`H-upper-del` 删除 EU 216–220 的 `EPKSC`。两者只对 IgG1 与 IgG1(REM) 开放，因为 IgG4 为 G220、其轻重链键在 CH1 Cys131。目标链的 EU220 若与某个 `CL` 域有已声明的 Fab 二硫键，套用前给出阻断式确认，因为该编辑会移除真实的链间成键。CrossMab 的交叉重链同样缺少 EU 216–220，但那是上铰链转移到伙伴 CH1，不作为上铰链删除：该角色只在序列服务已命名时才按导入识别。[Fc 工程回归](../packages/core/src/fc-engineering.test.ts) · [删除与锚点回归](../packages/core/src/fc-sequence.test.ts) · [识别回归](../apps/sequence_service/test_eu_numbering.py)
@@ -204,3 +215,32 @@ CH3 凹凸取自构型符号，额外二硫键另读连接证据。糖链图标�
 ## Library 轻链恒定区替换
 
 只有保留 Library 域来源、未拆分且序列仍匹配参考的 CL 提供替换。追加按域重映射来源，手动改序列后取消资格。切换 IGKC 和 IGLC1 使用[恒定区参考](../packages/core/src/sequence-references.ts)，仅替换选中域，VL 保持不变。重新比对并校验序列指纹和参考后一起提交，配对 Cys 在两条参考中的域内位置分别为 107 和 105，下游链坐标按长度差调整。失败保留原记录，成功可一次撤销。[浏览器验收](../scripts/verify-editor-import-browser.mjs)
+
+### scFv 末端与自动 Fab 交换
+
+Ivonescimab 重链的 VL 在 718 结束，719 位 R 独立保存为长度 1 的 L。布局判定允许唯一配对的末端 scFv 后保留一个无伙伴、长度 1 的接头。VH 和 VL 横向间隔 104 个图形单位，接头随末域定位。独立及串联 scFv 在计算模块数时同样排除该末端接头。后续功能域或参与配对的接头不享受此规则。[布局回归](../packages/core/src/abml-render.test.ts) · [边界与拼链](../scripts/verify-sequence-boundaries.mjs)
+
+CrossMab 优先使用已有有效臂记录。常规 Fab 或 CH1–CL 交叉臂无记录时，先确认双向唯一配对、无歧义的 CH1 EU 参考、相邻铰链和各自 ASEQ。IgG1 或 REM 要求常规铰链以 EPKSC 开始或交换后 CH1 以该片段结束。IgG4 要求铰链以 ESKYG 开始，无需转移。边界调整仅在点击交换时与域交换一起提交。保留未受影响的键，随域一起移动的键降为预测，单端移动的旧键失效。反向交换还原构型，原始证据可用撤销恢复。拓扑不支持、序列冲突或缺边界时不开放交换。[核心测试](../packages/core/src/crossmab.test.ts) · [浏览器验收](../scripts/verify-crossmab-browser.mjs)
+
+### 突变资料的口径
+
+临床数量保留原表估算及单用限制。专利日期只摘取期限信息，例如 DE 取 2023-09-21，排除 2002 优先权年。DAPA 只给申请年份，不填到期日。原文可展开查看。IHH-AAA 两个范围依次为基础和特定组合，ART-S3 分基础和衍生专利。专利数据库日期需按司法辖区复核，不用于直接作出 FTO 结论。[逐行与日期测试](../apps/web/src/sequence-import-language.test.ts)
+
+下列信息来自公开来源，和工作簿的 44 条记录分别标注。临床计数只给出本轮可追溯的下限，按分子去重，不将链数、试验数或专利实施例当成分子数。暂时无法确认的字段不填 0。
+
+| 项目 | 核心资料及临床证据 | 专利证据与限制 |
+| --- | --- | --- |
+| C220S | 至少 2 个可核对实例。[FDA 对 zanidatamab 的质量审评，第 33 页](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/761416Orig1s000ChemR.pdf#page=33) 明确标注 B 链 C220S，见 [HERIZON-BTC-01](https://pubmed.ncbi.nlm.nih.gov/37276871/)。[Envafolimab 公开序列](https://www.kegg.jp/entry/D13233) 与 IgG1 参考比对支持该位点，见[临床研究](https://pubmed.ncbi.nlm.nih.gov/41351845/)。两者均有其他结构特征，临床研究不单独评估 C220S | [US20240132562A1](https://patents.google.com/patent/US20240132562A1/en) 列举含 C220S 的多位点组合。仅作披露线索，单点适用期限未确认 |
+| H-upper-del | 本项目指 IgG1 EU 216–220 缺失。[Eftrenonacog alfa](https://www.kegg.jp/entry/D10522) 的 Fc 从 EU 221 起，见 [Powell 等，Ⅲ期研究](https://pubmed.ncbi.nlm.nih.gov/24304002/)。仅为同边界的凝血因子融合蛋白，不能据此推断删除工艺。临床抗体代表与数量待核实 | [IL284368B2 表 3](https://patents.google.com/patent/IL284368B2/en) 描述 EU 221–447 的 Fc。该边界不能代表通用删除预设的专利范围，期限未确认 |
+| PAA-PG | 本项目指 IgG4 S228P/F234A/L235A/P329G。[IMGT 变体表](https://www.imgt.org/IMGTbiotechnology/IGHG_variant/Tableau1.html) 和 [Fc 工程综述](https://doi.org/10.1080/19420862.2025.2505092) 仅用作相关变体背景。尚未核实完整四位点组合的直接研究、临床代表或数量，不借用 IgG4-PAA、SPLE-PG 或 IgG1 LALA-PG 的资料 | [US8969526B2](https://patents.google.com/patent/US8969526B2/en) 中的相关 IgG4 组合含 L235E，不能直接套用其到期日。此预设适用期限待核实 |
+| VH–VL 二硫键 | [PMID 8066084](https://pubmed.ncbi.nlm.nih.gov/8066084/) 明确对应 Kabat VH44–VL100。[WHO INN 资料，第 53 页](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/biorev2010.pdf#page=53) 与[临床研究](https://pubmed.ncbi.nlm.nih.gov/30030507/) 支持 moxetumomab pasudotox 为临床 dsFv 融合物。其原文为链位置 45–101′，需核对编号映射后再计入精确位点实例。临床数量待核实 | [EP2480577B1](https://patents.google.com/patent/EP2480577B1/en) 涉及特定 Fab 融合构型，数据库预计 2030-09-24 到期。仅在该专利记录旁展示，并注明需核验各国状态。不能据此给所有 VH–VL 键指定统一到期日 |
+
+### 导入突变的证据与移除范围
+
+- 先按选中的实际域、相邻关系和配对选择目标，再逐个核实序列和编号。只有本次范围内全部组成项都能从导入证据确认，目录才显示 Imported。两个单独编辑恰好补全组合时，不推断共同来源。部分命中列出已存在项及待补齐的目标，不能在该行还原整组。
+- 例如 Dupilumab 的 S228P 同时参与四个 IgG4 组合。补齐 IgG4-PE 只在缺少 L235E 的目标 CH2 添加该项。新增记录的 `fcEdits[].combination` 标明所属组合，`owned` 和 `fromChars` 记录位点归属与编辑前残基。移除新增项只处理该组合拥有的编辑。已有的导入项、单独编辑的 S228P 和无关的 K447del 保留。记录通过项目元数据进入历史、会话和批量编辑。旧记录缺少组合归属时按单项处理，不推测归属。
+- 改回参考序列会改变导入内容。确认框按链、域和 ASEQ 局部位置列出实际差异，长度改变时显示前后长度。单侧移除 S228P 或断开工程 KiH 键要提示风险。取消和选择变动不提交。Undo 按历史撤销整次操作。编号与当前 ASEQ 不一致时不可用旧证据写回。
+- H 的局部缺口与已校验的 CrossMab 上铰链记录、CH1 末端序列、EU 坐标和对应参考残基一致时，序列面板和 PDF 按转移说明一次。Faricimab 的 EPKSC 从 H(10) 对应到 CH1(15)，EU 216–220 不重复列成五项独立删除。缺少证据或额外缺口仍列局部参考差异。末端差异本身不能确定加工原因。
+- 无 Fc 单元时不列 Fc 预设。铰链标签沿用分类色，在左右外侧尝试避开域、连线及文字，确无空间时回退到编号清单。标签不画引线。
+
+回归入口见 [Fc 归属与图示](../packages/core/src/fc-engineering.test.ts)、[报告转移与失效对照](../apps/web/src/chain-sequence-pdf.test.ts)、[Gallery 和序列导入](../scripts/verify-editor-import-browser.mjs)、[编辑器确认与历史](../scripts/verify-editor-browser.mjs)。

@@ -48,8 +48,8 @@ test.each(fixtures)('projects only the selected framework Fv and commits one dec
   const chains = assembleChains(applied.molecule);
   const changes = [unit.vh, unit.vl].flatMap(({ chain, index }) => chains[chain]!.segments[index]!.changes);
   expect(changes).toEqual([
-    expect.objectContaining({ kabat: 44, from: 'G', to: 'C', category: 'fr', origin: 'engineered' }),
-    expect.objectContaining({ kabat: 100, from: light, to: 'C', category: 'fr', origin: 'engineered' }),
+    expect.objectContaining({ kabat: 44, from: 'G', to: 'C', category: 'disulfide', origin: 'engineered' }),
+    expect.objectContaining({ kabat: 100, from: light, to: 'C', category: 'disulfide', origin: 'engineered' }),
   ]);
   expect(chains.flatMap(chain => chain.segments.flatMap(segment => segment.changes))).toHaveLength(2);
   const projected = reviewDsFv(chains);

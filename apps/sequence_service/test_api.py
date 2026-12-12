@@ -728,7 +728,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                         sites = {site['position']: site['observed'] for site in imgt['residues'] if not site['insertion']}
                         self.assertEqual(''.join(sites[pos] for pos in (42, 49, 50, 52, 118)), signature)
 
-    def test_public_nbalfa_exercises_only_the_contextual_42_50_rule(self) -> None:
+    def test_public_nbalfa_alpaca_overrides_contextual_review(self) -> None:
         fasta = (ACCEPTANCE / '6i2g-nbalfa-chain-a.fasta').read_text(encoding='ascii')
         deposited, = recognize.read_chains(fasta, 'fasta')
         self.assertEqual(sha256(deposited.sequence.encode('ascii')).hexdigest(),
@@ -738,7 +738,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         scanner = self.scanner()
         for name, sequence, expected in (
             ('domain', domain_sequence, [('VHH', 1, 122)]),
-            ('deposited', deposited.sequence, [('X', 1, 2), ('VH', 3, 124)]),
+            ('deposited', deposited.sequence, [('X', 1, 2), ('VHH', 3, 124)]),
         ):
             with self.subTest(name=name):
                 text = f'>{name}\n{sequence}'
@@ -755,6 +755,8 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(''.join(asequences[d['id']] for d in chain['domains']), sequence)
                 record, = [r for r in molecule['domain_annotations'] if 'variable_numbering' in r]
                 self.assertEqual(record['domain_type'], expected[-1][0])
+                self.assertNotIn('classification_review', record)
+                self.assertTrue(recognize.alpaca_evidence(record))
                 self.assertEqual(asequences[record['domain_id']], domain_sequence)
                 self.assertRegex(molecule['abml'].splitlines()[0], rf'\b{expected[-1][0]}\.[a-z]+\({record["domain_id"]}\)')
                 kabat, imgt = record['variable_numbering']

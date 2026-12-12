@@ -176,18 +176,21 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const svgWidth = Number(element.getAttribute('width')), svgHeight = Number(element.getAttribute('height'));
     if (element.localName !== 'svg' || !svgWidth || !svgHeight) throw new Error('Could not render the Format diagram.');
     await preparePdfSvg(doc, element);
-    const scale = Math.min(width / svgWidth, (bottom - y) / svgHeight, 2.25);
+    const scale = Math.min(width / svgWidth, (bottom - margin) * 0.30 / svgHeight, 1);
+    space(svgHeight * scale + 16);
     const diagramWidth = svgWidth * scale;
     await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
-    page(true);
+    y += svgHeight * scale + 20;
   }
   if (report.diagnostics?.length) {
+    space(44);
     bookmark('Diagnostics');
     paragraph('Diagnostics', 12, true);
     for (const note of report.diagnostics) paragraph(note);
-    if (report.chains.length) page(true);
+    y += 12;
   }
   for (const [index, chain] of report.chains.entries()) {
+    if (!index) space(111);
     if (index) {
       context = '';
       space(111);

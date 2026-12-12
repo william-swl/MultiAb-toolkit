@@ -16,12 +16,9 @@
         "EP0689549",
         "WO1994029351"
       ],
-      "patentDates": [
-        "2013",
-        "2014"
-      ],
       "patentSource": "Celltech 早期专利 (EP0689549 / WO1994029351)，约 2013–2014 年已过期。",
-      "notesZh": "可稳定 IgG4 铰链并减少 Fab 臂交换。铰链二硫键连接需独立确认。"
+      "notesZh": "可稳定 IgG4 铰链并减少 Fab 臂交换。铰链二硫键连接需独立确认。",
+      "expiry": "2013–2014"
     },
     "KiH disulfide": {
       "sheet": "audit",
@@ -38,12 +35,9 @@
       "patentIds": [
         "US8216805"
       ],
-      "patentDates": [
-        "2015",
-        "2017"
-      ],
       "patentSource": "Genentech KiH 专利家族 (US8216805 等)，已于 2015–2017 年期满。",
-      "notesZh": "互补 Cys349/Cys354 可稳定 CH3 界面。序列导入给出预测二硫键。"
+      "notesZh": "互补 Cys349/Cys354 可稳定 CH3 界面。序列导入给出预测二硫键。",
+      "expiry": "2015–2017"
     },
     "YTE": {
       "sheet": "audit",
@@ -60,11 +54,9 @@
         "US7083784",
         "US7658921"
       ],
-      "patentDates": [
-        "2022-01-17"
-      ],
       "patentSource": "MedImmune/AZ 核心基础专利 US7083784 / US7658921 已于 2022-01-17 到期（特定产品/制剂专利另计）。",
-      "notesZh": "可增强酸性 pH 下 FcRn 结合。需在实际构型中评估稳定性、效应活性和半衰期。"
+      "notesZh": "可增强酸性 pH 下 FcRn 结合。需在实际构型中评估稳定性、效应活性和半衰期。",
+      "expiry": "2022-01-17"
     },
     "LS": {
       "sheet": "audit",
@@ -83,12 +75,9 @@
         "EP2235059",
         "US8367805B2"
       ],
-      "patentDates": [
-        "2028",
-        "2029-07-09"
-      ],
       "patentSource": "Xencor 核心家族 WO2009086320 / EP2235059 (~2028到期) 与 US8367805B2 (PTA 延至 2029-07-09)。",
-      "notesZh": "可增强酸性 pH 下 FcRn 结合。同链存在 RF 时评估组合影响。"
+      "notesZh": "可增强酸性 pH 下 FcRn 结合。同链存在 RF 时评估组合影响。",
+      "expiry": "WO2009086320 / EP2235059 ≈2028 · US8367805B2 2029-07-09"
     },
     "IHH-AAA": {
       "sheet": "audit",
@@ -103,16 +92,9 @@
       "estimate": "~5–10",
       "patentStatus": "mixed",
       "patentIds": [],
-      "patentDates": [
-        "2005",
-        "2006",
-        "2025",
-        "2026",
-        "2031",
-        "2035"
-      ],
       "patentSource": "基础位点 1990s 公开，早期通用专利 (2005–2006申请) 于 2025–2026 到期；Roche 特定眼科双抗组合专利延至 2031–2035。",
-      "notesZh": "降低 FcRn 结合，也可能降低 Fc 介导的 Protein A 结合。需要紧邻 CH2 和 CH3 的完整签名。"
+      "notesZh": "降低 FcRn 结合，也可能降低 Fc 介导的 Protein A 结合。需要紧邻 CH2 和 CH3 的完整签名。",
+      "expiry": "2025–2026 / 2031–2035"
     },
     "LALA": {
       "sheet": "audit",
@@ -130,11 +112,9 @@
         "US5624821",
         "US5648260"
       ],
-      "patentDates": [
-        "2014"
-      ],
       "patentSource": "Protein Design Labs / Winter 早期专利 US5624821 / US5648260 早已于 ~2014 年前到期。",
-      "notesZh": "降低 IgG1 效应功能。在高敏感构型中评估残余 FcγRI 结合。"
+      "notesZh": "降低 IgG1 效应功能。在高敏感构型中评估残余 FcγRI 结合。",
+      "expiry": "≤2014"
     },
     "LALAPG": {
       "sheet": "audit",
@@ -153,12 +133,9 @@
         "EP2691417B2",
         "US8969526B2"
       ],
-      "patentDates": [
-        "2032-03-27",
-        "2032-04-24"
-      ],
       "patentSource": "Roche 核心强壁垒家族 WO2012130831 / EP2691417B2 (2032-03-27到期) / US8969526B2 (PTA 至 2032-04-24)。",
-      "notesZh": "保留糖基化基序并降低 FcγR 和 C1q 活性。实际构型需评估残余活性和稳定性。"
+      "notesZh": "保留糖基化基序并降低 FcγR 和 C1q 活性。实际构型需评估残余活性和稳定性。",
+      "expiry": "EP2691417B2 2032-03-27 · US8969526B2 2032-04-24"
     },
     "P329G": {
       "sheet": "audit",
@@ -176,12 +153,9 @@
         "WO2012130831",
         "US8969526B2"
       ],
-      "patentDates": [
-        "2032-03",
-        "2032-04"
-      ],
       "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
-      "notesZh": "可降低部分 Fc 效应活性，单点可能保留 FcγRI 结合。也出现在 LALAPG 和 SPLE-PG 中。"
+      "notesZh": "可降低部分 Fc 效应活性，单点可能保留 FcγRI 结合。也出现在 LALAPG 和 SPLE-PG 中。",
+      "expiry": "2032-03–2032-04"
     },
     "FALA": {
       "sheet": "audit",
@@ -198,11 +172,9 @@
         "US5624821",
         "US5834597"
       ],
-      "patentDates": [
-        "2014"
-      ],
       "patentSource": "早期基础专利 (US5624821 / US5834597 等) 已于 ~2014 年前到期。",
-      "notesZh": "降低 IgG4 FcγR 结合。IgG4-PAA 另含稳定铰链的 S228P。"
+      "notesZh": "降低 IgG4 FcγR 结合。IgG4-PAA 另含稳定铰链的 S228P。",
+      "expiry": "≤2014"
     },
     "N297A": {
       "sheet": "audit",
@@ -220,9 +192,9 @@
         "US5624821",
         "US6737056"
       ],
-      "patentDates": [],
       "patentSource": "早期基础位点专利 (US5624821 / US6737056 等) 均已过期。",
-      "notesZh": "破坏 Fc N-糖基化基序。需验证残余效应活性与 CH2 稳定性。"
+      "notesZh": "破坏 Fc N-糖基化基序。需验证残余效应活性与 CH2 稳定性。",
+      "expiry": ""
     },
     "N297Q": {
       "sheet": "audit",
@@ -236,9 +208,9 @@
       "estimate": "~10–15",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [],
       "patentSource": "基础位点已过期 (FTO)；若联合特定 mTGase 酶法 ADC 偶联工艺需单独核查下游工艺专利。",
-      "notesZh": "破坏 Fc N-糖基化基序。工作簿也列为酶法偶联改造。需评估稳定性与位点占有率。"
+      "notesZh": "破坏 Fc N-糖基化基序。工作簿也列为酶法偶联改造。需评估稳定性与位点占有率。",
+      "expiry": ""
     },
     "N297G": {
       "sheet": "audit",
@@ -253,9 +225,9 @@
       "estimate": "~15–20",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [],
       "patentSource": "基础位点已过期 (FTO)。",
-      "notesZh": "破坏 Fc N-糖基化基序。残余活性可能随物种和测定体系而变。"
+      "notesZh": "破坏 Fc N-糖基化基序。残余活性可能随物种和测定体系而变。",
+      "expiry": ""
     },
     "L235E": {
       "sheet": "audit",
@@ -272,11 +244,9 @@
         "US5624821",
         "WO1994029351"
       ],
-      "patentDates": [
-        "2014"
-      ],
       "patentSource": "同 US5624821 / WO1994029351，已于 ~2014 年前到期。",
-      "notesZh": "降低 IgG4 FcγRI 结合。需要稳定 Fab 臂配对时复核铰链 EU 228。"
+      "notesZh": "降低 IgG4 FcγRI 结合。需要稳定 Fab 臂配对时复核铰链 EU 228。",
+      "expiry": "≤2014"
     },
     "IgG4-PE": {
       "sheet": "audit",
@@ -290,12 +260,9 @@
       "estimate": ">50",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [
-        "2014",
-        "2015"
-      ],
       "patentSource": "早期 S228P/L235E 基础专利均已于 ~2014–2015 年到期。",
-      "notesZh": "结合铰链稳定与效应降低。残余效应活性取决于构型和测定。"
+      "notesZh": "结合铰链稳定与效应降低。残余效应活性取决于构型和测定。",
+      "expiry": "≈2014–2015"
     },
     "KiH": {
       "sheet": "audit",
@@ -313,12 +280,9 @@
         "US7695936",
         "US8216805"
       ],
-      "patentDates": [
-        "2016-12",
-        "2015-03"
-      ],
       "patentSource": "Genentech 核心专利 US5731168、US7695936 (2016-12到期)、US8216805 (2015-03到期) 均已失效。",
-      "notesZh": "互补 CH3 凸起与凹槽促进异二聚。IgG4 背景需评估铰链和 CH3 界面稳定性。"
+      "notesZh": "互补 CH3 凸起与凹槽促进异二聚。IgG4 背景需评估铰链和 CH3 界面稳定性。",
+      "expiry": "US7695936 2016-12 · US8216805 2015-03"
     },
     "cFAE-IgG1": {
       "sheet": "audit",
@@ -335,12 +299,9 @@
         "WO2011131746",
         "US9212230B2"
       ],
-      "patentDates": [
-        "2031-04",
-        "2032-02-23"
-      ],
       "patentSource": "Genmab 核心强壁垒家族 WO2011131746 (基础期满 2031-04) 及 US9212230B2 (PTA 至 2032-02-23)。",
-      "notesZh": "IgG1/REM 的 F405L 和 K409R 互补角色用于受控 Fab 臂交换。"
+      "notesZh": "IgG1/REM 的 F405L 和 K409R 互补角色用于受控 Fab 臂交换。",
+      "expiry": "WO2011131746 2031-04 · US9212230B2 2032-02-23"
     },
     "cFAE-IgG4": {
       "sheet": "audit",
@@ -357,12 +318,9 @@
         "WO2011131746",
         "US9212230B2"
       ],
-      "patentDates": [
-        "2031-04",
-        "2032-02-23"
-      ],
       "patentSource": "同 Genmab WO2011131746 (2031-04) / US9212230B2 (2032-02-23)。",
-      "notesZh": "识别 F405L/R409K 侧及保留 F405/R409 的互补侧。需复核两条 IgG4 链的铰链。"
+      "notesZh": "识别 F405L/R409K 侧及保留 F405/R409 的互补侧。需复核两条 IgG4 链的铰链。",
+      "expiry": "WO2011131746 2031-04 · US9212230B2 2032-02-23"
     },
     "Charge pair (DD–KK)": {
       "sheet": "audit",
@@ -379,12 +337,9 @@
         "WO2009089004",
         "US8592562B2"
       ],
-      "patentDates": [
-        "2029-01",
-        "2029-12-04"
-      ],
       "patentSource": "Amgen 核心家族 WO2009089004 (欧/中约 2029-01 到期) 与 US8592562B2 (PTA 至 2029-12-04)。",
-      "notesZh": "用 CH3 互补电荷促进异二聚。EU 356 和 409 按参考背景区分。"
+      "notesZh": "用 CH3 互补电荷促进异二聚。EU 356 和 409 按参考背景区分。",
+      "expiry": "EP/CN ≈2029-01 · US8592562B2 2029-12-04"
     },
     "Charge pair (ART-S3)": {
       "sheet": "audit",
@@ -400,13 +355,9 @@
       "patentIds": [
         "WO2006106905"
       ],
-      "patentDates": [
-        "2026-03-31",
-        "2028",
-        "2036"
-      ],
       "patentSource": "Chugai 核心基础专利 WO2006106905 已于 2026-03-31 期满；但联用 pI 工程/共同轻链/FAST-Ig 衍生专利延至 2028–2036。",
-      "notesZh": "使用外围 CH3 互补电荷。IgG4 适用时需复核铰链和界面稳定性。"
+      "notesZh": "使用外围 CH3 互补电荷。IgG4 适用时需复核铰链和界面稳定性。",
+      "expiry": "WO2006106905 2026-03-31 / 2028–2036"
     },
     "RF": {
       "sheet": "audit",
@@ -423,12 +374,9 @@
         "WO2010151792",
         "US8586713B2"
       ],
-      "patentDates": [
-        "2030-06",
-        "2031-07-22"
-      ],
       "patentSource": "Regeneron 核心家族 WO2010151792 (欧/中约 2030-06 到期) 与 US8586713B2 (PTA 至 2031-07-22)。",
-      "notesZh": "用于非对称 CH3 纯化。评估 Fc 两侧和可变域对 Protein A 结合的贡献。与 IHH-AAA 的 EU 435 位点互斥。"
+      "notesZh": "用于非对称 CH3 纯化。评估 Fc 两侧和可变域对 Protein A 结合的贡献。与 IHH-AAA 的 EU 435 位点互斥。",
+      "expiry": "EP/CN ≈2030-06 · US8586713B2 2031-07-22"
     },
     "K447del": {
       "sheet": "audit",
@@ -442,9 +390,9 @@
       "estimate": ">200",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [],
       "patentSource": "无垄断专利 (FTO)，行业公知工艺优化。",
-      "notesZh": "移除参考 CH3 末端 Lys447，减少 C 端赖氨酸异质性。"
+      "notesZh": "移除参考 CH3 末端 Lys447，减少 C 端赖氨酸异质性。",
+      "expiry": ""
     },
     "FES": {
       "sheet": "proposed",
@@ -462,13 +410,9 @@
         "WO2006019447",
         "US7704497"
       ],
-      "patentDates": [
-        "2005",
-        "2025",
-        "2026"
-      ],
       "patentSource": "MedImmune WO2006019447 / US7704497 (2005 申请)，基础 20 年保护已于 2025–2026 年到期。",
-      "notesZh": "由 L234F/L235E/P331S 降低效应活性并保留糖基化基序。需评估残余受体活性与稳定性。"
+      "notesZh": "由 L234F/L235E/P331S 降低效应活性并保留糖基化基序。需评估残余受体活性与稳定性。",
+      "expiry": "2025–2026"
     },
     "FEA": {
       "sheet": "proposed",
@@ -485,12 +429,9 @@
       "patentIds": [
         "WO2015001085"
       ],
-      "patentDates": [
-        "2014",
-        "2034"
-      ],
       "patentSource": "Genmab WO2015001085 (申请日 2014)，预计 2034 年到期。",
-      "notesZh": "由 L234F/L235E/D265A 降低效应活性并保留糖基化基序。FcγRI 残余活性随测定体系而变。"
+      "notesZh": "由 L234F/L235E/D265A 降低效应活性并保留糖基化基序。FcγRI 残余活性随测定体系而变。",
+      "expiry": "2034"
     },
     "DAPA": {
       "sheet": "proposed",
@@ -506,11 +447,9 @@
       "patentIds": [
         "US6737056"
       ],
-      "patentDates": [
-        "2000"
-      ],
       "patentSource": "Genentech 早期基础专利 US6737056 (2000 申请) 早已期满。",
-      "notesZh": "D265A/P329A 组合用于降低效应活性，保留糖基化基序。"
+      "notesZh": "D265A/P329A 组合用于降低效应活性，保留糖基化基序。",
+      "expiry": ""
     },
     "LALAPA": {
       "sheet": "proposed",
@@ -528,9 +467,9 @@
         "US5624821",
         "US6737056"
       ],
-      "patentDates": [],
       "patentSource": "基础位点 US5624821 / US6737056 均已过期，无核心平台壁垒。",
-      "notesZh": "L234A/L235A/P329A 组合用于降低效应活性，保留糖基化基序。"
+      "notesZh": "L234A/L235A/P329A 组合用于降低效应活性，保留糖基化基序。",
+      "expiry": ""
     },
     "IgG4-PAA": {
       "sheet": "proposed",
@@ -544,11 +483,9 @@
       "estimate": "~20–30",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [
-        "2014"
-      ],
       "patentSource": "早期 S228P / F234A / L235A 基础专利均已于 ~2014 年前到期。",
-      "notesZh": "IgG4 的 S228P 铰链稳定化与 F234A/L235A 效应功能减弱组合。"
+      "notesZh": "IgG4 的 S228P 铰链稳定化与 F234A/L235A 效应功能减弱组合。",
+      "expiry": "≤2014"
     },
     "SPLE-PG": {
       "sheet": "proposed",
@@ -565,12 +502,9 @@
         "WO2012130831",
         "US8969526B2"
       ],
-      "patentDates": [
-        "2032-03",
-        "2032-04"
-      ],
       "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
-      "notesZh": "IgG4 紧邻结构域的 S228P 和 L235E/P329G 组合。评估残余 FcγR 和 C1q 活性。"
+      "notesZh": "IgG4 紧邻结构域的 S228P 和 L235E/P329G 组合。评估残余 FcγR 和 C1q 活性。",
+      "expiry": "2032-03–2032-04"
     },
     "DE": {
       "sheet": "proposed",
@@ -586,12 +520,9 @@
       "patentIds": [
         "US7317091B2"
       ],
-      "patentDates": [
-        "2002",
-        "2023-09-21"
-      ],
       "patentSource": "Xencor 核心基础专利 US7317091B2 (2002 优先权) 已于 2023-09-21 期满。",
-      "notesZh": "用于提高 FcγRIIIa 结合。ADCC 需在目标抗体和测定体系中验证。"
+      "notesZh": "用于提高 FcγRIIIa 结合。ADCC 需在目标抗体和测定体系中验证。",
+      "expiry": "2023-09-21"
     },
     "DLE": {
       "sheet": "proposed",
@@ -607,11 +538,9 @@
       "patentIds": [
         "US7317091B2"
       ],
-      "patentDates": [
-        "2023-09-21"
-      ],
       "patentSource": "同 Xencor US7317091B2，已于 2023-09-21 期满。",
-      "notesZh": "在 DE 上加入 A330L。完整签名命中时使用 DLE 标签。"
+      "notesZh": "在 DE 上加入 A330L。完整签名命中时使用 DLE 标签。",
+      "expiry": "2023-09-21"
     },
     "ZW1": {
       "sheet": "proposed",
@@ -630,11 +559,9 @@
         "WO2013063702",
         "US9574010B2"
       ],
-      "patentDates": [
-        "2033-11-09"
-      ],
       "patentSource": "Zymeworks WO2012058768 / WO2013063702 / US9574010B2 (PTA 延至 2033-11-09)。",
-      "notesZh": "互补 CH3 签名促进异二聚。组装纯度和热稳定性取决于构型。"
+      "notesZh": "互补 CH3 签名促进异二聚。组装纯度和热稳定性取决于构型。",
+      "expiry": "2033-11-09"
     },
     "IgG4-R409K": {
       "sheet": "proposed",
@@ -649,9 +576,9 @@
       "estimate": "~10–15",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [],
       "patentSource": "无核心垄断壁垒 (FTO)。",
-      "notesZh": "可稳定 IgG4 CH3 并降低 Fab 臂交换。仅凭该位点无法确认 cFAE 配对。"
+      "notesZh": "可稳定 IgG4 CH3 并降低 Fab 臂交换。仅凭该位点无法确认 cFAE 配对。",
+      "expiry": ""
     },
     "GKdel": {
       "sheet": "proposed",
@@ -665,9 +592,9 @@
       "estimate": ">50",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [],
       "patentSource": "无垄断专利 (FTO)，行业公知工艺优化。",
-      "notesZh": "同时删除 Gly446 和 Lys447。导入需验证 CH3 尾部锚点和链末端或融合边界。"
+      "notesZh": "同时删除 Gly446 和 Lys447。导入需验证 CH3 尾部锚点和链末端或融合边界。",
+      "expiry": ""
     },
     "LALAGA": {
       "sheet": "proposed",
@@ -682,9 +609,9 @@
       "estimate": "~10",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [],
       "patentSource": "基础下铰链沉默位点早期公开，无核心平台壁垒。",
-      "notesZh": "在 LALA 上加入 G237A。残余效应活性和稳定性需结合构型和测定评估。"
+      "notesZh": "在 LALA 上加入 G237A。残余效应活性和稳定性需结合构型和测定评估。",
+      "expiry": ""
     },
     "AEASS": {
       "sheet": "proposed",
@@ -698,12 +625,9 @@
       "estimate": "~10",
       "patentStatus": "expired",
       "patentIds": [],
-      "patentDates": [
-        "2000",
-        "2005"
-      ],
       "patentSource": "早期 2000–2005 年披露与基础专利多已过期 (FTO)。",
-      "notesZh": "IgG1 五点改造用于降低效应活性，保留糖基化基序。"
+      "notesZh": "IgG1 五点改造用于降低效应活性，保留糖基化基序。",
+      "expiry": ""
     },
     "D265A": {
       "sheet": "proposed",
@@ -720,9 +644,9 @@
       "patentIds": [
         "US6737056"
       ],
-      "patentDates": [],
       "patentSource": "早期基础文献与 Genentech US6737056 均已过期。",
-      "notesZh": "用于降低 FcγR 活性的位点，也是 FEA 和 DAPA 的组成。需验证稳定性和残余活性。"
+      "notesZh": "用于降低 FcγR 活性的位点，也是 FEA 和 DAPA 的组成。需验证稳定性和残余活性。",
+      "expiry": ""
     },
     "GAALIE": {
       "sheet": "proposed",
@@ -736,14 +660,9 @@
       "estimate": "~5–10",
       "patentStatus": "mixed",
       "patentIds": [],
-      "patentDates": [
-        "2007",
-        "2008",
-        "2027",
-        "2028"
-      ],
       "patentSource": "Xencor 早期 G236A 家族 (2007–2008 申请) 约 2027–2028 到期；特定抗感染应用专利另计。",
-      "notesZh": "调节激活型 FcγRIIa/FcγRIIIa 和抑制型 FcγRIIb 结合。需在目标体系中验证活性。"
+      "notesZh": "调节激活型 FcγRIIa/FcγRIIIa 和抑制型 FcγRIIb 结合。需在目标体系中验证活性。",
+      "expiry": "2027–2028"
     },
     "GASDALIE": {
       "sheet": "proposed",
@@ -757,12 +676,9 @@
       "estimate": "~5–10",
       "patentStatus": "mixed",
       "patentIds": [],
-      "patentDates": [
-        "2027",
-        "2028"
-      ],
       "patentSource": "同 Xencor 早期家族，预计 2027–2028 年基础期满。",
-      "notesZh": "组合增强激活型 FcγR 的结合。需在目标构型验证 ADCC 与 ADCP。"
+      "notesZh": "组合增强激活型 FcγR 的结合。需在目标构型验证 ADCC 与 ADCP。",
+      "expiry": "2027–2028"
     },
     "SELF": {
       "sheet": "proposed",
@@ -778,13 +694,9 @@
       "patentIds": [
         "WO2008150494"
       ],
-      "patentDates": [
-        "2008",
-        "2028",
-        "2029"
-      ],
       "patentSource": "Xencor WO2008150494 (2008 申请)，预计 2028–2029 年到期。",
-      "notesZh": "用于增强抑制型 FcγRIIb 的结合。活性取决于受体和测定体系。"
+      "notesZh": "用于增强抑制型 FcγRIIb 的结合。活性取决于受体和测定体系。",
+      "expiry": "2028–2029"
     },
     "HEXABODY-E430G": {
       "sheet": "proposed",
@@ -801,12 +713,9 @@
         "WO2013004842",
         "WO2014108198"
       ],
-      "patentDates": [
-        "2032",
-        "2034"
-      ],
       "patentSource": "Genmab WO2013004842 / WO2014108198，预计 2032–2034 年到期。",
-      "notesZh": "促进抗原结合表面的 Fc 组装，可增加 C1q 招募与 CDC。"
+      "notesZh": "促进抗原结合表面的 Fc 组装，可增加 C1q 招募与 CDC。",
+      "expiry": "2032–2034"
     },
     "QL": {
       "sheet": "proposed",
@@ -823,12 +732,9 @@
       "patentIds": [
         "WO2004092219"
       ],
-      "patentDates": [
-        "2004",
-        "2024"
-      ],
       "patentSource": "PDL 核心专利 WO2004092219 (2004 申请) 已于 2024 年期满。",
-      "notesZh": "T250Q 和 M428L 跨紧邻 CH2 和 CH3。FcRn 结合与半衰期随抗体背景而变化。"
+      "notesZh": "T250Q 和 M428L 跨紧邻 CH2 和 CH3。FcRn 结合与半衰期随抗体背景而变化。",
+      "expiry": "2024"
     },
     "N434A": {
       "sheet": "proposed",
@@ -845,12 +751,9 @@
         "US6737056",
         "WO2006053301"
       ],
-      "patentDates": [
-        "2025",
-        "2026"
-      ],
       "patentSource": "Genentech 早期专利 US6737056 / WO2006053301 均已于 2025–2026 年前到期。",
-      "notesZh": "用于调节 FcRn 结合的 CH3 位点。检查同链是否有 RF。"
+      "notesZh": "用于调节 FcRn 结合的 CH3 位点。检查同链是否有 RF。",
+      "expiry": "2025–2026"
     },
     "LPLIL": {
       "sheet": "proposed",
@@ -866,12 +769,9 @@
       "patentIds": [
         "WO2006088494"
       ],
-      "patentDates": [
-        "2006",
-        "2026"
-      ],
       "patentSource": "MacroGenics WO2006088494 (2006 申请) 已于 2026 年期满。",
-      "notesZh": "需导入的相邻 CH2、CH3 位点全部匹配。用于增强 FcγRIIIa 结合。"
+      "notesZh": "需导入的相邻 CH2、CH3 位点全部匹配。用于增强 FcγRIIIa 结合。",
+      "expiry": "2026"
     },
     "HEXABODY-E345R": {
       "sheet": "proposed",
@@ -887,12 +787,9 @@
       "patentIds": [
         "WO2013004842"
       ],
-      "patentDates": [
-        "2032",
-        "2033"
-      ],
       "patentSource": "同 Genmab WO2013004842 (预计 2032–2033 年到期)。",
-      "notesZh": "可促进抗原结合表面的 Fc 组装。需评估补体活性和溶液行为。"
+      "notesZh": "可促进抗原结合表面的 Fc 组装。需评估补体活性和溶液行为。",
+      "expiry": "2032–2033"
     },
     "EW-RVT": {
       "sheet": "proposed",
@@ -909,11 +806,51 @@
       "patentIds": [
         "WO2014084607"
       ],
-      "patentDates": [
-        "2033"
-      ],
       "patentSource": "Ajou Univ. WO2014084607 (预计 2033 年到期，部分司法辖区未全覆盖)。",
-      "notesZh": "互补 CH3 界面位点用于促进异二聚。"
+      "notesZh": "互补 CH3 界面位点用于促进异二聚。",
+      "expiry": "2033"
+    }
+  },
+  "supplement": {
+    "C220S": {
+      "ref": "FDA · Zanidatamab · p. 33",
+      "link": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/761416Orig1s000ChemR.pdf#page=33",
+      "en": "Chain B only for zanidatamab. Envafolimab assignment by sequence (KEGG D13233). Count is a lower bound.",
+      "zh": "Zanidatamab 仅 B 链。Envafolimab 依据 KEGG D13233 序列比对。数量为已查实例下限。",
+      "pat": "US20240132562A1",
+      "estimate": "≥2",
+      "examples": "Zanidatamab · B / Envafolimab",
+      "expiry": ""
+    },
+    "H-upper-del": {
+      "ref": "KEGG D10522 · Eftrenonacog alfa",
+      "link": "https://www.kegg.jp/entry/D10522",
+      "en": "EU 221 start in a factor IX fusion. Boundary example only, excluded from antibody counts.",
+      "zh": "凝血因子 IX 融合蛋白的 Fc 从 EU 221 开始，仅供边界对照，不计入抗体数量。",
+      "pat": "IL284368B2",
+      "estimate": "",
+      "examples": "",
+      "expiry": ""
+    },
+    "PAA-PG": {
+      "ref": "IMGT · IGHG variants",
+      "link": "https://www.imgt.org/IMGTbiotechnology/IGHG_variant/Tableau1.html",
+      "en": "Related variants only. No confirmed clinical example for the exact IgG4 quartet.",
+      "zh": "仅供相关变体对照。未核实该 IgG4 四位点组合的临床实例。",
+      "pat": "",
+      "estimate": "",
+      "examples": "",
+      "expiry": ""
+    },
+    "dsfv": {
+      "ref": "Kabat VH44–VL100 · PMID 8066084",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/8066084/",
+      "en": "The patent date applies only to the specified Fab fusion.",
+      "zh": "专利日期仅对应特定 Fab 融合构型。",
+      "pat": "EP2480577B1",
+      "estimate": "",
+      "examples": "",
+      "expiry": "2030-09-24"
     }
   }
 }

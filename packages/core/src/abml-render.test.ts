@@ -22,7 +22,7 @@ test('renders a wrapped, escaped molecule name above the structure with Labels d
 
 test('prints manual comment text without repeating managed mutation annotations', () => {
   const { molecule } = parseAbml('CH2*(1)[MOD:NOFCGR,NOTE:LALAPG][NOTE:Keep this][NOTE:Manual remark]');
-  const svg = renderAbmlSvg(molecule, { comments: true, pdfMutationKey: true });
+  const svg = renderAbmlSvg(molecule, { comments: true, chainLabels: true });
   expect(svg).toContain('>LALAPG</text>');
   expect(svg).toContain('>NOTE: Keep this</text>');
   expect(svg).toContain('>NOTE: Manual remark</text>');
@@ -50,7 +50,7 @@ test('both diagram and export discard annotation presets when ASEQ changes', () 
 });
 
 // docs/feature-map.md#构型导出的备注与突变标签
-test('keys dense CH mutation labels by physical chain and domain in PDFs', () => {
+test('keeps dense CH labels colored, separate and leader-free across outputs', () => {
   const residues = [
     { domain_position: 1, eu: 354, observed: 'C', reference: 'S', name: 'S354C' },
     { domain_position: 2, eu: 405, observed: 'L', reference: 'F', name: 'F405L' },
@@ -60,27 +60,27 @@ test('keys dense CH mutation labels by physical chain and domain in PDFs', () =>
     { domain_position: 6, eu: 436, observed: 'F', reference: 'Y', name: 'Y436F' },
   ];
   const single = 'CH3(1)[NOTE:Fixture note]';
-  const source = `${single}|CH3(2)|CH3(3)\nASEQ(1)=CLLSRF; ASEQ(2)=CLLSRF; ASEQ(3)=CLLSRF;`;
+  const source = `${single}|CH3(2)|CH3(3)\nASEQ(1)=CLLSRF; ASEQ(2)=SFLSHY; ASEQ(3)=CLLSRF;`;
   const { molecule } = parseAbml(source);
   const domainAnnotations: readonly DomainAnnotation[] = [1, 2, 3].map(domain_id => ({ domain_id, domain_type: 'CH3', eu: {
-    scheme: 'EU', reference: 'P01857', aseq_sha256: digest('CLLSRF'), reference_sha256: digest('SFMNHY'),
-    residues, substitutions: residues, deletions: [], unnumbered: 0,
+    scheme: 'EU', reference: 'P01857', aseq_sha256: digest(domain_id === 2 ? 'SFLSHY' : 'CLLSRF'), reference_sha256: digest('SFMNHY'),
+    residues: domain_id === 2 ? residues.map(r => [428, 434].includes(r.eu) ? r : { ...r, observed: r.reference }) : residues,
+    substitutions: domain_id === 2 ? residues.slice(2, 4) : residues, deletions: [], unnumbered: 0,
     presets: domain_id === 2 ? ['LS'] : ['LS', 'cFAE-F405L', 'RF', 'KIH-S354C'],
   } }));
   const options = { domainAnnotations, comments: false };
   const image = renderAbmlSvg(molecule, options);
-  const pdf = renderAbmlSvg(molecule, { ...options, pdfMutationKey: true });
-  expect(image).toMatch(/textLength="[^"]+"[^>]*>LS \/ cFAE F405L \/ RF \/ S354C<\/text>/);
-  expect(pdf).not.toContain('textLength=');
-  expect(pdf.match(/data-node="c0d0"[\s\S]*?<\/g>/)?.[0]).toContain('>[1]</text>');
-  expect(pdf.match(/data-node="c1d0"[\s\S]*?<\/g>/)?.[0]).toContain('>LS</text>');
-  expect(pdf.match(/data-node="c2d0"[\s\S]*?<\/g>/)?.[0]).toContain('>[2]</text>');
-  expect(pdf).toContain('[1] Chain 1, CH3 (ID 1)');
-  expect(pdf).toContain('[2] Chain 3, CH3 (ID 3)');
-  expect(pdf.match(/>LS \/ cFAE F405L \/ RF \/ S354C<\/text>/g)).toHaveLength(2);
-  expect(renderAbmlSvg(molecule, { ...options, pdfMutationKey: true, labels: false })).not.toMatch(/\[1\]|cFAE F405L/);
-  const narrow = renderAbmlSvg(parseAbml(`${single}\nASEQ(1)=CLLSRF;`).molecule, { ...options, pdfMutationKey: true });
-  expect(narrow).toMatch(/>LS \/ cFAE F405L \/ RF<\/text>\n<text [^>]*>S354C<\/text>/);
+  const pdf = renderAbmlSvg(molecule, { ...options, chainLabels: true });
+  for (const diagram of [image, pdf]) {
+    expect(diagram).not.toContain('textLength=');
+    expect(diagram.match(/data-mutation-label="LS"/g)).toHaveLength(3);
+    for (const name of ['cFAE F405L', 'RF', 'S354C']) {
+      expect(diagram.split(`data-mutation-label="${name}"`)).toHaveLength(3);
+    }
+    expect(diagram).not.toContain('<line ');
+    expect(diagram).toMatch(/fill="#184F95"[^>]+>S354C</);
+  }
+  expect(renderAbmlSvg(molecule, { ...options, labels: false })).not.toContain('data-mutation-label');
 });
 
 test.each([['NST', 1], ['AST', 0], ['DST', 0], ['NSA', 0], ['NPT', 0], ['NGTP', 1]] as const)(
@@ -951,4 +951,15 @@ test('matches approved domain, bridge and linker proportions', () => {
   expect(svg).toMatch(/data-linker="[^"]+"[^>]*stroke-width="6"/);
   expect(springPath(svg).match(/Q/g)).toHaveLength(2);
   expect(springPath(renderAbmlSvg(libraryMolecule('tandem-vhh-1-1'))).match(/Q/g)).toHaveLength(4);
+});
+
+test('terminal linker preserves folded scFv pairs without losing the terminal node', () => {
+  for (const [id, loops] of [['scfv', 1], ['bite', 2], ['igg1-scfv-kih-2-1', 1], ['igg1-scfv-2-2', 2]] as const) {
+    const entry = ABML_LIBRARY.find(item => item.id === id)!;
+    const source = entry.abml.replace(/VL\.[ab]\(\d+:\d+\)(?=\||$)/, '$&-L(99)[LENGTH:1]');
+    const layout = layoutAbml(parseAbml(source).molecule, false);
+    expect(layout.nodes.filter(node => node.loop), id).toHaveLength(loops);
+    expect(layout.nodes.some(node => node.domain.id === 99)).toBe(true);
+    expect(checkDiagramGeometry(layout)).toEqual([]);
+  }
 });

@@ -99,7 +99,7 @@ test('describes applied Fc and dsFv annotations only on their addressed domain',
   };
   expect(describeDomainMutations(edited, 0, 0, new Map([[1, eu]]))).toEqual(
     ['YTE', 'LALAPG'].map(id => ({ id, ...describePreset(id) })));
-  expect(describeDomainMutations(edited, 0, 1)).toEqual([{ id: 'cFAE-R409K', ...describePreset('cFAE-R409K') }]);
+  expect(describeDomainMutations(edited, 0, 1)).toEqual([{ id: 'cFAE-R409K', declaredOnly: true, ...describePreset('cFAE-R409K') }]);
   expect(describeDomainMutations(edited, 1, 0)).toEqual([]); // A plain NOTE is not an applied mutation.
   expect(describeDomainMutations(edited, 5, 0)).toEqual([]);
 
@@ -138,9 +138,7 @@ test.each(['KiH', 'Charge pair (DD–KK)', 'Charge pair (ART-S3)', 'cFAE', 'KiH 
       reason: 'Pair the Fc chains before applying this mutation to multiple chains.',
       standaloneChains: [0, 1],
     });
-    const single = planFcMutationAction(source, id, { chain: 1, index: 1 }).molecule!;
-    expect(single.chains[0]).toEqual(source.chains[0]);
-    expect(active(single, 1, 1, id)?.local).toBeDefined();
+    expect(planFcMutationAction(source, id, { chain: 1, index: 1 }).reason).toMatch(/unique complementary/);
   },
 );
 
@@ -190,7 +188,8 @@ test('stages all targets atomically when a later target is incompatible or lacks
   const dseq = typed(`${pair}\nDSEQ(5)=ACGT;`);
   expect(planFcMutationAction(dseq, 'YTE').reason).toMatch(/Chain 2.*DSEQ/);
   const mixed = reviewFcSubclassBatch(typed(pair), [1], 'IgG4').molecule;
-  expect(planFcMutationAction(mixed, 'LALA', { chain: 0, index: 1 }).reason).toMatch(/Chain 2.*incompatible/);
+  expect(planFcMutationAction(mixed, 'LALA', { chain: 0, index: 1 }).molecule?.chains[1]).toEqual(mixed.chains[1]);
+  expect(planFcMutationAction(mixed, 'LALA').reason).toMatch(/Chain 2.*incompatible/);
 });
 
 test('aligns asymmetric roles to existing KiH and preserves partial placements', () => {
@@ -207,10 +206,8 @@ test('aligns asymmetric roles to existing KiH and preserves partial placements',
     .toEqual([[1, 2], [3, 4]].map(chains => expect.objectContaining({ chains, message: expect.stringMatching(/Connectivity is unconfirmed/) })));
   expect(active(toggle(original, 'RF'), 0, 2, 'RF')?.local).toBe('RF');
   const standalone = typed('CH3(1)', 'IgG1', [0]);
-  for (const [id, role] of [['KiH', 'KIH-knob'], ['KiH disulfide', 'KIH-S354C'], ['Charge pair (DD–KK)', 'DDKK-pos-D'], ['Charge pair (ART-S3)', 'ARTS3-pos-D'], ['RF', 'RF']] as const) {
-    const result = planFcMutationAction(standalone, id);
-    expect(result.standaloneChains).toEqual([0]);
-    expect(active(result.molecule!, 0, 0, id)?.local).toBe(role);
+  for (const id of ['KiH', 'KiH disulfide', 'Charge pair (DD–KK)', 'Charge pair (ART-S3)', 'RF']) {
+    expect(planFcMutationAction(standalone, id)).toMatchObject({ standaloneChains: [0], reason: expect.stringMatching(/unique complementary/) });
   }
 });
 
@@ -255,8 +252,9 @@ test('uses the exact selected domain and its explicit partner when a chain repea
 
 test('keeps Fc groups, site coloring, and subclass restrictions in sync', () => {
   const groups = FC_MUTATION_GROUPS.filter(group => group.id !== 'crossmab');
-  expect(MUTATION_CATEGORIES.map(({ id }) => id)).toEqual(['fr', 'disulfide', 'fcrn', 'effector', 'kih', 'other']);
-  expect(groups.map(({ id, name }) => [id, name])).toEqual(MUTATION_CATEGORIES.slice(1).map(({ id, label }) => [id, label]));
+  expect(MUTATION_CATEGORIES.map(({ id }) => id)).toEqual(['disulfide', 'fcrn', 'effector', 'kih', 'other']);
+  expect(MUTATION_CATEGORIES.map(c => c.color)).toEqual(['#184F95', '#B54A20', '#6250D6', '#A6347A', '#1B7F3A']);
+  expect(groups.map(({ id, name }) => [id, name])).toEqual(MUTATION_CATEGORIES.map(({ id, label }) => [id, label]));
   expect(FC_MUTATION_GROUPS.find(group => group.id === 'crossmab')?.entries).toEqual([]);
   expect(fcPresetCategory('S228P', 'S228P')).toBe('other');
   expect(fcPresetCategory('KIH-S354C', 'S354C')).toBe('disulfide');
@@ -267,11 +265,10 @@ test('keeps Fc groups, site coloring, and subclass restrictions in sync', () => 
     for (const preset of entry.presets) if (preset) expect(fcPresetCategory(preset)).toBe(group.id);
     for (const subclass of HUMAN_SUBCLASSES) {
       const m = typed(`${entry.domain}(1)-${entry.domain === 'CH3' ? 'CH2' : 'CH3'}(2)`, subclass, [0]);
-      const terminal = entry.parts || entry.id === 'ZW1' || entry.id === 'EW-RVT' ? typed(pair, subclass) : entry.domain === 'CH3' ? typed('CH3(1)', subclass, [0]) : m;
+      const terminal = entry.parts || entry.presets[1] || entry.id === 'RF' ? typed(pair, subclass) : entry.domain === 'CH3' ? typed('CH3(1)', subclass, [0]) : m;
       const result = planFcMutationAction(terminal, entry.id);
       const supported = entry.supportedSubclasses?.includes(subclass) ?? true;
       if (entry.recognitionOnly) expect(result.reason).toMatch(/recognized on import/);
-      else if (entry.id === 'cFAE' && subclass === 'IgG4') expect(result.reason).toMatch(/unique IgG4 Fc partner/);
       else if (supported) expect(result.molecule, `${entry.id} on ${subclass}`).toBeDefined();
       else expect(result.reason).toContain(`${entry.supportedSubclasses?.join(' / ')} only (current: ${subclass})`);
     }
@@ -476,17 +473,17 @@ test('reverts imported S228P, clears preset metadata, and rejects stale maps and
   expect(listDomainFcMutations(withDseq, address, maps)[0]?.removeReason).toMatch(/DSEQ/);
 });
 
-test('offers both completion and reversion for a partially imported Fc pair', async () => {
+test('offers completion only for a partially imported Fc pair', async () => {
   const { original, maps } = await importedFixture(pair, [
     [2, 'CH2', 'IgG1(REM)', { 234: 'A', 235: 'A' }], [5, 'CH2', 'IgG1(REM)', {}],
   ]);
   const plan = planFcMutationAction(original, 'LALA', undefined, maps);
-  expect(plan).toMatchObject({ state: 'partial', imported: true });
+  expect(plan).toMatchObject({ state: 'partial', imported: false });
   expect(plan.molecule?.sequences.map(seq => seq.value.slice(2, 4))).toEqual(['AA', 'AA']);
-  expect(plan.revertMolecule?.sequences.map(seq => seq.value.slice(2, 4))).toEqual(['LL', 'LL']);
+  expect(plan).not.toHaveProperty('revertMolecule');
   const address = { chain: 0, index: 1 };
   const list = listDomainFcMutations(original, address, maps);
-  expect(removeDomainFcMutation(original, address, list[0]!, 'pair', maps)).toEqual(plan.revertMolecule);
+  expect(removeDomainFcMutation(original, address, list[0]!, 'pair', maps).sequences.map(seq => seq.value.slice(2, 4))).toEqual(['LL', 'LL']);
 });
 
 test('preserves imported subsets during LALAPG completion and requires review when switching to P329G alone', async () => {
@@ -654,6 +651,11 @@ test('reverts imported IHH-AAA on all domains and blocks an RF overwrite', async
   expect(serializeAbml(plan.molecule!)).not.toContain('IHH-AAA');
   const local = { chain: 0, index: 1 };
   const active = listDomainFcMutations(original, local, maps).find(item => item.entry.id === 'IHH-AAA')!;
+  const partial = removeDomainFcMutation(original, local, active, 'single', maps);
+  const current = new Map(maps);
+  current.delete(2);
+  const remaining = listDomainFcMutations(partial, { chain: 0, index: 2 }, current).find(item => item.entry.id === 'IHH-AAA');
+  expect(remaining).toMatchObject({ localState: 'imported', canRemoveChain: false, mixedParts: false, hasPartner: false });
   const stale = new Map(maps);
   stale.delete(3);
   expect(() => removeDomainFcMutation(original, local, active, 'chain', stale)).toThrow(/Verified backend EU numbering/);
@@ -774,7 +776,8 @@ test('warns before an upper-hinge edit removes a declared Fab disulfide', () => 
   for (const id of ['C220S', 'H-upper-del']) {
     const plan = planFcMutationAction(igg, id, selection);
     expect(plan.molecule).toBeDefined();
-    expect(plan.warnings).toEqual([1, 3].map(chain =>
+    expect(plan.warnings).toEqual([expect.stringContaining('Chain 1: EU Cys220')]);
+    expect(planFcMutationAction(igg, id).warnings).toEqual([1, 3].map(chain =>
       expect.stringContaining(`Chain ${chain}: EU Cys220 forms the declared Fab disulfide`)));
   }
   // A homodimeric Fc has no light-chain partner at EU 220, which is why the edit exists.
@@ -876,4 +879,112 @@ test('rejects incompatible EU 435 declarations and accepts all four Fc AbML term
   expect(validateAbml(conflicting)).toEqual([expect.objectContaining({ code: 'fc-eu435-conflict', severity: 'error' })]);
   const valid = molecule('CH2*(1)[MOD:ENHANCEFCGR][MOD:ENHANCEFCGR2B]-CH3*(2)[MOD:ENHANCECDC][MOD:REDUCEFCRN]');
   expect(validateAbml(valid)).toEqual([]);
+});
+
+test('selected CH2 edits only that domain and never falls back to every Fc', () => {
+  const start = typed(double, 'IgG1', [0, 1, 2, 3]);
+  const address = { chain: 1, index: 1 };
+  const next = planFcMutationAction(start, 'YTE', address).molecule!;
+  expect(active(next, 1, 1, 'YTE')).toBeDefined();
+  for (const chain of [0, 2, 3]) expect(next.chains[chain]).toEqual(start.chains[chain]);
+  expect(planFcMutationAction(start, 'YTE', { chain: 4, index: 1 }).molecule).toBeUndefined();
+  expect(planFcMutationAction(start, 'YTE', { chain: 1, index: 2 }).molecule).toBeUndefined();
+  expect(active(planFcMutationAction(next, 'YTE', address).molecule!, 1, 1, 'YTE')).toBeUndefined();
+});
+
+test('previews and reverses the second pair independently', () => {
+  const start = typed(double, 'IgG1', [0, 1, 2, 3]);
+  const next = planFcMutationAction(start, 'KiH', undefined, undefined, undefined, [2]);
+  expect(next.directions?.map(d => d.roles.map(r => r.preset))).toEqual([['KIH-knob', 'KIH-hole'], ['KIH-hole', 'KIH-knob']]);
+  expect(active(next.molecule!, 2, 2, 'KiH')?.local).toBe('KIH-hole');
+});
+
+test('selected combination changes only the adjacent domains on that chain', () => {
+  const start = typed(pair, 'IgG4');
+  const address = { chain: 1, index: 1 };
+  const next = planFcMutationAction(start, 'IgG4-PE', address).molecule!;
+  expect(next.chains[0]).toEqual(start.chains[0]);
+  expect(active(next, 1, 0, 'S228P')?.local).toBe('S228P');
+  expect(active(next, 1, 1, 'L235E')?.local).toBe('L235E');
+  expect(next.chains[1]?.domains[2]).toEqual(start.chains[1]?.domains[2]);
+  expect(serializeAbml(planFcMutationAction(next, 'IgG4-PE', address).molecule!)).toBe(serializeAbml(start));
+});
+
+test('an unlinked repeat cannot borrow an occupied CH3 or expose its partner controls', () => {
+  const repeated = typed('CH3(1:3)-CH3(2)|CH3(3:1)');
+  const free = { chain: 0, index: 1 };
+  expect(planFcMutationAction(repeated, 'KiH', free).molecule).toBeUndefined();
+  const applied = planFcMutationAction(repeated, 'KiH', { chain: 0, index: 0 }).molecule!;
+  expect(active(applied, 0, 1, 'KiH')).toBeUndefined();
+  expect(planFcMutationAction(applied, 'KiH', free).molecule).toBeUndefined();
+  expect(planFcMutationAction(typed(pair), 'YTE', free).standaloneChains).toEqual([]);
+});
+
+test('RF reverses independently per pair, while repeated combinations use the adjacent site', () => {
+  const both = typed(double, 'IgG1', [0, 1, 2, 3]);
+  const next = planFcMutationAction(both, 'RF', undefined, undefined, undefined, [2]).molecule!;
+  expect(next.chains.map((_, chain) => active(next, chain, 2, 'RF')?.local)).toEqual(['RF', undefined, undefined, 'RF']);
+  const repeated = typed('CH2(1)-CH3(2)-CH2(3)-CH3(4)', 'IgG1', [0]);
+  const edit = planFcMutationAction(repeated, 'QL', { chain: 0, index: 1 }).molecule!;
+  expect(edit.chains[0]!.domains.slice(2)).toEqual(repeated.chains[0]!.domains.slice(2));
+  expect(active(edit, 0, 0, 'QL')?.local).toBeDefined();
+});
+
+test('hinge and CH labels are identical in interactive, raster source and PDF diagrams', () => {
+  const model = toggle(toggle(typed(pair, 'IgG4'), 'S228P'), 'YTE');
+  for (const options of [{interactive:true}, {comments:false}, {chainLabels:true}]) {
+    const svg = renderAbmlSvg(model, options);
+    for (const name of ['S228P', 'YTE']) expect(svg.split('data-mutation-label="' + name + '"')).toHaveLength(3);
+  }
+});
+
+test('a shared chain can resolve an explicit pair but a contested domain cannot be used', () => {
+  const separate = typed('CH3(1:3)-CH3(2:4)|CH3(3:1)|CH3(4:2)', 'IgG1', [0, 1, 2]);
+  const applied = planFcMutationAction(separate, 'KiH', {chain: 0, index: 1}).molecule!;
+  expect(applied.chains[1]).toEqual(separate.chains[1]);
+  expect(active(applied, 2, 0, 'KiH')?.partner).toBe('KIH-knob');
+  const contested = typed('CH3(1:2,3)|CH3(2:1)|CH3(3:1)', 'IgG1', [0, 1, 2]);
+  expect(planFcMutationAction(contested, 'KiH', {chain: 1, index: 0}).molecule).toBeUndefined();
+  const partial = planFcMutationAction(typed(pair), 'YTE', {chain: 1, index: 1}).molecule!;
+  expect(planFcMutationAction(partial, 'YTE').remaining).toEqual([{ chain: 0, index: 1 }]);
+});
+
+test('completion preserves imported hinge on both catalog and applied paths after reopening', async () => {
+  const { original, maps } = await importedFixture(pair, [
+    [1, 'H', 'IgG4', { 228: 'P' }], [2, 'CH2', 'IgG4', {}],
+    [4, 'H', 'IgG4', { 228: 'P' }], [5, 'CH2', 'IgG4', {}],
+  ]);
+  const address = { chain: 0, index: 0 };
+  for (const name of ['IgG4-PE', 'IgG4-PAA', 'SPLE-PG', 'PAA-PG']) {
+    const partial = planFcMutationAction(original, name, address, maps);
+    expect(partial).toMatchObject({ state: 'partial', imported: false });
+    expect(partial).not.toHaveProperty('revertMolecule');
+    const edited = reopenProject(partial.molecule!);
+    expect(planFcMutationAction(edited, name, address, maps).reason).toMatch(/Stale/);
+    const verified = await importedFixture(pair, [[2, 'CH2', 'IgG4', {
+      ...(name.includes('PAA') ? { 234: 'A', 235: 'A' } : { 235: 'E' }), ...(name.endsWith('PG') ? { 329: 'G' } : {}),
+    }]]);
+    const current = new Map([...maps, ...verified.maps]);
+    const full = planFcMutationAction(edited, name, address, current);
+    const values = (m: AbmlMolecule) => m.sequences.map(({ id, value }) => [id, value]);
+    expect(values(full.molecule!)).toEqual(values(original));
+    const applied = listDomainFcMutations(edited, address, current).find(m => m.entry.id === name)!;
+    expect(values(removeDomainFcMutation(edited, address, applied, 'chain', current))).toEqual(values(original));
+  }
+  expect(planFcMutationAction(original, 'S228P', address, maps).warnings?.join()).toMatch(/Fab-arm/);
+});
+
+test('completing an independently edited hinge leaves the earlier edit intact', () => {
+  const start = toggle(typed(pair, 'IgG4'), 'S228P');
+  const edited = toggle(start, 'IgG4-PE');
+  expect(toggle(edited, 'IgG4-PE')).toEqual(start);
+});
+
+test('standard IgG4 keeps both hinge labels beside the domains without a key', () => {
+  const model = toggle(typed('VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)', 'IgG4', [0, 2]), 'S228P');
+  for (const options of [{interactive:true}, {comments:false}, {chainLabels:true}]) {
+    const svg = renderAbmlSvg(model, options);
+    expect(svg.includes('data-mutation-key')).toBe(false);
+    expect(svg.split('data-mutation-label="S228P"')).toHaveLength(3);
+  }
 });

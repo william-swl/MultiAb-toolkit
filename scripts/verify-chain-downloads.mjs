@@ -172,8 +172,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('Sequences');
     await click('Download PDF');
     const exportSequencePdf = await until(() => readFile(pdfPath), 'sequence PDF with dense CH labels');
-    assert.match(pdfStructure(exportSequencePdf).format, /\[1\] Chain 1, CH3/);
-    assert.match(pdfStructure(exportSequencePdf).format, /LS \/ cFAE F405L \/ RF/);
+    for (const name of ['LS', 'cFAE F405L', 'RF']) {
+      assert.ok(pdfStructure(exportSequencePdf).format.includes(`(${name}) Tj`));
+      assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-mutation-label="${name}"]').length`), 1);
+    }
     await unlink(pdfPath);
     if (process.env.MULTIAB_TEST_DIAGRAM_SEQUENCE_PDF) await writeFile(process.env.MULTIAB_TEST_DIAGRAM_SEQUENCE_PDF, exportSequencePdf);
     const antigenPdf = join(directory, 'antigen-chains.pdf');
@@ -313,8 +315,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(firstDomains.slice(1).map(sequence => sequence.replace(/\s/g, '')), [chains[0].slice(0, 9), chains[0].slice(9)]);
   assert.match(text, /Chain 2\s+4 aa \/ Supplied sequence/);
   const { contents: allContent } = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
-  const [templateChain, suppliedChain] = allContent.slice(1).join('\n').split('(Chain 2) Tj');
-  const [beforeChainTitle, afterChainTitle] = templateChain.split('(Chain 1) Tj');
+  const content = allContent.join('\n');
+  const secondTitle = content.lastIndexOf('(Chain 2) Tj');
+  const templateChain = content.slice(0, secondTitle), suppliedChain = content.slice(secondTitle);
+  const firstTitle = templateChain.lastIndexOf('(Chain 1) Tj');
+  const beforeChainTitle = templateChain.slice(0, firstTitle), afterChainTitle = templateChain.slice(firstTitle);
   const [beforeFullLength, templateResidues] = afterChainTitle.split('(Full-length sequence) Tj');
   assert.equal(countTemplateWarnings(beforeChainTitle), 1);
   assert.equal(countTemplateWarnings(beforeFullLength), 1);
@@ -332,20 +337,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   await click('Modification');
   await click('Select CH3(3) in chain 1');
-  await loadProject('H(1)-CH2(2)-CH3(3)', {1:{subclass:'IgG4'},2:{subclass:'IgG4'},3:{subclass:'IgG4'}},'fc4.json');
+  await loadProject('H(1)-CH2(2)-CH3>(3)[NOTE:KIH-knob]', {1:{subclass:'IgG4'},2:{subclass:'IgG4'},
+    3:{subclass:'IgG4',fcEdits:[{preset:'KIH-knob',subclass:'IgG4',mode:'ref',fromChars:'T',owned:[0],annotation:true}]}},'fc4.json');
   await click('Select CH3(3) in chain 1');
   await click('Modification');
-  const preset = name => `[aria-label="${name} on selected Fc unit"]`;
-  for (const name of ['S228P', 'YTE', 'N297A', 'KiH']) {
+  const preset = name => `[data-fc-action="${name}"]`;
+  for (const name of ['S228P', 'YTE', 'N297A']) {
+    if (name !== 'N297A') await click(`Select ${name === 'S228P' ? 'H(1)' : name === 'YTE' ? 'CH2(2)' : 'CH3(3)'} in chain 1`);
     const selector = preset(name);
     await wait(`document.querySelector('${selector}')?.disabled === false`);
     await evaluate(`document.querySelector('${selector}').click()`);
-    if (name === 'KiH') {
-      await wait("document.querySelector('dialog[open]')?.textContent.includes('IgG4 CH3 retains EU Arg409')");
-      await click('Continue');
-      await wait("!document.querySelector('dialog[open]')");
-    }
   }
+  await click('Select CH3(3) in chain 1');
   const highlights = await evaluate(`[...document.querySelectorAll('.cs-residue-change')].map(n => [n.dataset.category, n.textContent])`);
   assert.deepEqual(highlights, [['other', 'P'], ['fcrn', 'Y'], ['fcrn', 'T'], ['fcrn', 'E'], ['effector', 'A'], ['kih', 'W']]);
   const mutatedHinge = await hover(`document.querySelector('.cs-residue-change[data-category="other"]')`);
@@ -353,13 +356,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Help & Legend');
   await wait("document.querySelector('.help-dialog')?.matches(':modal')");
   const categories = await evaluate(`[...document.querySelectorAll('.help-dialog .cs-color-help li')].map(li => li.textContent)`);
-  assert.deepEqual(categories, ['FR', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'Others']);
+  assert.deepEqual(categories, ['Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'Others']);
   const browserSwatches = await evaluate(`[...document.querySelectorAll('.help-dialog .cs-color-help li')].map(li => ({
     label: li.textContent, channels: getComputedStyle(li.querySelector('i')).backgroundColor.match(/\\d+/g).map(Number),
   }))`);
   await click('Close help');
   await wait("!document.querySelector('.help-dialog')");
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories.filter(name => name !== 'Effector function'));
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
   const review = 'details:has(summary)';
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
@@ -382,12 +385,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
   const editedPath = join(directory, 'multiab-chains.pdf');
   const edited = pdfText(editedPath).replace(/\s+/g, ' ');
-  assert.match(edited, /Bold colored text marks mutated residues: FR Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
+  assert.match(edited, /Bold colored text marks mutated residues: Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
   const { contents, outline: editedOutline } = pdfStructure(await readFile(editedPath));
   assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
-  assert.equal(swatchFills.length, 7);
+  assert.equal(swatchFills.length, 6);
   assert.ok(matchesRgb(swatchFills[0], lightCdrChannels), 'CDR guide swatch matches the light warning token');
   browserSwatches.forEach(({ label, channels }, i) => {
     assert.ok(matchesRgb(swatchFills[i + 1], channels), `PDF color for ${label} matches browser legend`);
@@ -441,7 +444,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(uniquePdf.replace(/\s+/g, ' '), /Unique 1: These chains have different domain boundaries or types\..*? Full-length sequence/);
   assert.doesNotMatch(uniquePdf, /Chain 3\s+4 aa/);
   const { contents: uniqueContent } = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
-  const [uniqueOverview, uniqueTemplate] = uniqueContent.slice(1).join('\n').split('(Unique 3) Tj');
+  const [uniqueOverview, uniqueTemplate] = uniqueContent.join('\n').split('(Unique 3) Tj');
   assert.equal(countTemplateWarnings(uniqueOverview), 0);
   assert.equal(countTemplateWarnings(uniqueTemplate), 2);
   verifyCompactPdf(uniquePdf);
@@ -687,7 +690,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
   const [overview, chain1, chain2] = outline;
   assert.equal(overview.page, 1);
-  assert.equal(chain1.page, 2);
+  assert.equal(chain1.page, 1);
   const [full, details] = chain1.children;
   assert.deepEqual([full.title, details.title], ['Full-length sequence', 'Domain details']);
   assert.equal(full.page, chain1.page);

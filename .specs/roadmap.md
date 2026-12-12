@@ -18,6 +18,15 @@
 
 ## 里程碑
 
+- [x] 2026-12-12 按[导入突变原型](prototype/imported-mutation-evidence.html)区分完整导入、部分命中和组合新增项。按实际目标确认还原，保留独立编辑，隐藏无 Fc 预设，优化铰链贴边标注。序列视图与 PDF 依据校验过的 CrossMab 记录解释边界转移。[规则与回归](../docs/antibody-engineering-qa.md#导入突变的证据与移除范围)覆盖 9 个 Gallery 样例、会话重开和 Batch 编辑，五组浏览器验收、PDF 校验及 CI 10 项检查通过。
+
+- [x] 2026-12-12 执行[已确认的无引线原型](prototype/fc-targets-and-diagram-parity.html)。[Fc 编辑](../docs/antibody-engineering-qa.md#突变操作范围)按唯一伙伴和相邻域定位，RF 逐对指定一侧，移除和还原区分单对与全部配对。[画布、PNG、PDF 与缩略图](../docs/feature-map.md#构型导出的备注与突变标签)复用逐域标注。五组浏览器验收与 CI 10/10 通过。
+
+- [x] 2026-12-12 按[已确认原型](prototype/modification-scope-and-labels.html)区分单域、同链组合、单对及多对操作，支持逐对换向和混合亚型筛选。[操作范围与回归](../docs/antibody-engineering-qa.md#突变操作范围) · [示例命名、外置标注及导出](../docs/feature-map.md#示例命名与可读标注)。Gallery 图标独立留位，Editor 与 Batch 的 Format 图高均限制在可用页高的 30%。CI 10/10 及五组浏览器验收通过。
+
+- [x] 2026-12-12 按[双语原型](prototype/modification-and-recognition.html)更新 Modification。保留五组原色，VH–VL 并入 [Disulfide](../docs/feature-map.md#editor-二硫键预设)，跨域连接置底。补充[突变资料与证据范围](../docs/antibody-engineering-qa.md#突变资料的口径)。
+- [x] HMM、V、J 均为 alpaca 时[自动判为 VHH](../docs/antibody-engineering-qa.md#vhvhh-分类与复核)。保留末尾单残基并统一 Ivonescimab 与 Library 的折叠布局。CrossMab 仅保留[自动识别、交换与还原](../docs/antibody-engineering-qa.md#scfv-末端与自动-fab-交换)。
+
 - [x] Editor 抗体图采用白底、倾斜 Fab、独立 H 和等宽 CH2/CH3。KiH 轮廓与二硫键证据分开显示，CrossMab 及融合接头按物理链定位。域轮廓、字号、二硫键转角与接头波形按已确认原型做比例回归。[基础原型](prototype/editor-antibody.svg) · [扩展构型](prototype/editor-antibody-variants.html) · [渲染验收](../docs/stage-2-acceptance.md#editor-抗体图)
 
 - [x] AbML 解析和核心校验。[阶段 1](../docs/stage-1-acceptance.md)
@@ -27,7 +36,7 @@
 - [x] 序列导入、域注释和编号服务接入。[阶段 5 现状和覆盖范围](../docs/stage-5-status.md)
 - [x] 35 个固定序列构型离线载入，支持 19 张卡片选择完整模板、真实模型快照校验、F(ab′)₂ 铰链注释和可撤销的非 IgG 标签清理。[Library 规则和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 - [x] 分子命名随项目恢复，单分子图片、FASTA 与 PDF 显示名称。[界面及验收](../docs/feature-map.md#分子名称与单分子导出)
-- [x] 单分子图片省去备注栏，PDF 用编号关联密集的 CH 突变标签。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
+- [x] 单分子图片省去备注栏，Fc 突变按分类色分行贴边，空间不足才编号。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
 - [x] 工作区共用顶栏，支持 FASTA 拖放、撤销重做和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
 - [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态随当前异常原因更新。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
 - [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按画面左右向外错开约 0.8 个 CH3 宽度（scFv 整组外移），不再回到 CH3 中轴；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)

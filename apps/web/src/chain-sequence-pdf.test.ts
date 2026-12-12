@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { applyFcPreset, assembleChains, parseAbml, withDomainMetadata } from '@multiab/core';
+import { annotateCrossMabArm, crossMabDetails, exchangeCrossMabArm, applyFcPreset, assembleChains, parseAbml, serializeAbml, withDomainMetadata } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
-import { batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
+import { batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, hingeDifference, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
 import type { BatchDisplayRow } from './batch-worker';
 import { chainSequencePdf } from './chain-sequence-pdf';
 import { moleculeFilename } from './export';
@@ -22,13 +22,13 @@ const change = (from: string, to: string, index: number, details: Partial<ChainS
 test('partitions full and domain runs by CDR and mutation independently, preserving unknown placeholders', () => {
   const [chain] = assembleChains(abml('VH(1)-X(2)[LENGTH:251]-X(3)[LENGTH:2]\nASEQ(1)=ACDEF;'));
   const [vh, long, short] = chain!.segments;
-  const segment = { ...vh!, changes: [change('S', 'C', 1, { category: 'fr' }), change('W', 'EF', 3, { junction: true }), change('G', '', 2)] };
+  const segment = { ...vh!, changes: [change('S', 'C', 1, { category: 'disulfide' }), change('W', 'EF', 3, { junction: true }), change('G', '', 2)] };
   const input = { ...chain!, segments: [segment, long!, short!] };
   const projections = projectResidues(input, 'IMGT');
   const domains = input.segments.map((part, index) => pdfRuns(part, index ? projections[index]!
     : { ...projections[0]!, regions: ['FR1', 'CDR1', 'CDR2', 'FR2', 'FR2'] }));
   expect(domains[0]).toEqual([
-    { text: 'A' }, { text: 'C', cdr: true, category: 'fr' }, { text: 'D', cdr: true }, { text: 'EF', category: 'other' },
+    { text: 'A' }, { text: 'C', cdr: true, category: 'disulfide' }, { text: 'D', cdr: true }, { text: 'EF', category: 'other' },
   ]);
   expect(domains.flat()).toEqual([...domains[0]!, { text: '', placeholderLength: 251 }, { text: 'XX' }]);
 });
@@ -99,8 +99,8 @@ test('avoids repeating component presets when backend evidence confirms the comb
 test('includes an observed dsFv preset and distinguishes annotation-only differences within aligned groups', () => {
   const vh = abml('VH(1)\nASEQ(1)=C;');
   const [chain] = assembleChains(vh);
-  expect(pdfDomainMutations(vh, chain!, { ...chain!.segments[0]!, changes: [change('', 'C', 0, { presetId: 'DSFV-H44C', category: 'fr' })] }))
-    .toEqual([{ label: 'VH H44C (Kabat)', category: 'fr' }]);
+  expect(pdfDomainMutations(vh, chain!, { ...chain!.segments[0]!, changes: [change('', 'C', 0, { presetId: 'DSFV-H44C', category: 'disulfide' })] }))
+    .toEqual([{ label: 'VH H44C (Kabat)', category: 'disulfide' }]);
   const tagged = (id: number) => `CH3+(${id})[NOTE:charge-positive]`;
   const compare = (second: string) => {
     const molecule = abml(`${tagged(1)}|${second}\nASEQ(1)=AC;\nASEQ(2)=AC;`);
@@ -163,8 +163,8 @@ test('writes CDR fills before selectable text in both sequence sections and pagi
       return { documentElement: { localName: 'svg', getAttribute: () => '100', setAttribute: () => {}, querySelectorAll: () => [] } };
     }
   });
-  const runs = [{ text: 'AC', cdr: true }, { text: 'D', cdr: true, category: 'fr' as const }, { text: 'E' }];
-  const mutations = [{ label: 'VH H44C (Kabat)', category: 'fr' as const }, { label: 'Unclassified edit' },
+  const runs = [{ text: 'AC', cdr: true }, { text: 'D', cdr: true, category: 'disulfide' as const }, { text: 'E' }];
+  const mutations = [{ label: 'VH H44C (Kabat)', category: 'disulfide' as const }, { label: 'Unclassified edit' },
     ...Array.from({ length: 170 }, (_, index) => ({ label: `Junction insertion +${String(index).padStart(3, '0')}ABCDEFGHIJKLMNOPQRSTVWY`, category: 'other' as const }))];
   const blob = await chainSequencePdf({ formatSvg: '<svg/>', formatCaption: '1 physical chain', cdrScheme: 'Kabat', legend: [], chains: [{
     name: 'Chain 1', source: 'Supplied sequence', sequenceLength: 4, notes: ['Chain warning'], fullRuns: runs,
@@ -178,10 +178,10 @@ test('writes CDR fills before selectable text in both sequence sections and pagi
   // 6 pt per cell, 12 pt high, with normal Courier F5 and bold Courier F6 over their respective fills.
   for (const section of [full!, details!]) {
     expect(section).toMatch(/0\.996 0\.949 0\.839 rg\n38\. [\d.]+ 12\. -12\. re\nf\nBT\n\/F5 10 Tf\n[^\n]+\n0\.118 0\.161 0\.2 rg\n38\. [\d.]+ Td\n\(AC\) Tj/);
-    expect(section).toMatch(/0\.996 0\.949 0\.839 rg\n50\. [\d.]+ 6\. -12\. re\nf\nBT\n\/F6 10 Tf\n[^\n]+\n0\.055 0\.486 0\.482 rg\n50\. [\d.]+ Td\n\(D\) Tj/);
+    expect(section).toMatch(/0\.996 0\.949 0\.839 rg\n50\. [\d.]+ 6\. -12\. re\nf\nBT\n\/F6 10 Tf\n[^\n]+\n0\.094 0\.31 0\.584 rg\n50\. [\d.]+ Td\n\(D\) Tj/);
   }
   expect(content).toMatch(/\(Chain warning\) Tj[\s\S]+\(Full-length sequence\) Tj/);
-  expect(details).toMatch(/\(E\) Tj[\s\S]+\(Mutations:\) Tj[\s\S]+0\.055 0\.486 0\.482 rg\n[^\n]+\n\(VH H44C \\\(Kabat\\\);\) Tj/);
+  expect(details).toMatch(/\(E\) Tj[\s\S]+\(Mutations:\) Tj[\s\S]+0\.094 0\.31 0\.584 rg\n[^\n]+\n\(VH H44C \\\(Kabat\\\);\) Tj/);
   expect(details).toMatch(/0\.118 0\.161 0\.2 rg\n[^\n]+\n\(Unclassified edit;\) Tj/);
   expect(streams.filter(page => page.includes('Junction insertion'))).toHaveLength(2);
   expect(details).toMatch(/\(Junction insertion \+169[A-Z]+\) Tj[\s\S]+\(Domain warning\) Tj/);
@@ -271,4 +271,26 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   expect(invalid.streams.join('\n')).not.toContain('Informational message');
   expect((await pdfStreams(PDFs[2]!.pdf)).streams.join('\n')).toContain('(Second report) Tj');
   expect(progress.mock.calls).toEqual([[1], [2], [3]]);
+});
+
+test('only a verified CrossMab transfer explains the matching hinge gaps in both views', () => {
+  const source = abml('VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)\nASEQ(1)=AAAA;ASEQ(2)=DKKV;ASEQ(3)=EPKSCDKT;ASEQ(6)=LLLL;ASEQ(7)=GEC;');
+  const prepared = annotateCrossMabArm(source, 2, 'EPKSC', 'Reviewed sample');
+  const annotations = { version: 1 as const, arms: [prepared.arm] };
+  const detail = crossMabDetails(prepared.molecule, annotations)[0]!;
+  const molecule = abml(exchangeCrossMabArm(serializeAbml(prepared.molecule), detail));
+  const chain = assembleChains(molecule)[0]!;
+  const evidence: BackendEuNumbering = {
+    scheme: 'EU', reference: 'P01857', reference_sha256: '', aseq_sha256: '', unnumbered: 0, residues: [], substitutions: [],
+    deletions: Array.from('EPKSCT', (reference, i) => ({ eu: 216 + i, reference, name: reference + (216 + i) + 'del' })),
+  };
+  const hinge = { ...chain.segments[2]!, eu: { scheme: 'EU' as const, reference: { accession: 'P01857', sourceUrl: '' },
+    unnumbered: 0, evidence, residues: [] } };
+  expect(hingeDifference(molecule, hinge, annotations)?.transfer).toBe('H(3) → CH1(2) · EPKSC (EU 216–220)');
+  expect(pdfDomainMutations(molecule, chain, hinge, undefined, annotations).map(item => item.label))
+    .toEqual(['Local reference difference: T221del (EU)']);
+  for (const invalid of [undefined, { version: 1 as const, arms: [{ ...prepared.arm, ch1Sequence: 'INVALID' }] }]) {
+    expect(hingeDifference(molecule, hinge, invalid)?.transfer).toBe('');
+    expect(pdfDomainMutations(molecule, chain, hinge, undefined, invalid)).toHaveLength(6);
+  }
 });

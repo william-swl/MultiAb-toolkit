@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- 已确认 · Modification scope and labels -->
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>MultiAb · Modification · 已确认</title>
+<style>
+
+:root{
+ color-scheme:light;--ink:#1b1c1f;--muted:#5d6068;--line:#e2e3e7;--edge:#d4d4d8;--white:#fff;--panel:#f7f7f8;--hover:#ececee;
+ --accent:#5e6ad2;--active:#4752b8;--tint:#eef0fc;--ok:#17703e;--pale:#e7f5ec;--warn:#855500;--warm:#fdf3dc;--error:#a02631;
+ --heavy:#2466ac;--light:#a34216;--mono:'SFMono-Regular',Consolas,monospace;--xs:4px;--sm:8px;--md:12px;--lg:16px;--xl:24px;
+ --shadow:0 10px 36px #181a2b1a,0 2px 6px #181a2b0d;--radius:8px;
+ font:13px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;color:var(--ink)
+}
+
+*{box-sizing:border-box}body,h2,p,dd{margin:0}body{background:var(--panel)}
+button,select,input{background:white;border:1px solid var(--edge);padding:6px 10px;border-radius:6px;font:inherit;color:inherit;min-width:0;max-width:100%}
+button,summary,select,[data-node]{cursor:pointer}button:hover,summary:hover{background:var(--hover)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:disabled{color:var(--muted);background:var(--panel);cursor:default}
+.row,header,footer,nav,.head{display:flex;gap:var(--sm);align-items:center;flex-wrap:wrap}header,footer,.head{padding:12px 20px;background:white;border-bottom:1px solid var(--line)}
+header strong{font-size:16px;letter-spacing:-.4px}em{font-style:normal;font-weight:650;color:var(--active)}
+small,.hint,dt,footer{font-size:12px;color:var(--muted)}.push{margin-left:auto}
+main{max-width:1130px;margin:20px auto;padding:0 14px}
+.grid{display:grid;grid-template-columns:1fr minmax(345px,38%);gap:16px}
+section,article,dialog{background:white;border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+dialog{max-width:min(400px,92vw);box-shadow:var(--shadow)}dialog::backdrop{background:#19204444}
+nav{margin-bottom:16px}button.active{background:var(--tint);color:var(--active);border-color:var(--accent)}
+h3{color:var(--c);background:color-mix(in srgb,var(--c) 7%,white);padding:7px 10px;border-left:3px solid;border-radius:4px;font-size:13px;margin:15px 0 5px}
+.item{padding:9px 0;border-bottom:1px solid var(--line)}.info{background:transparent;border:0;font-size:17px;padding:0;width:28px;height:28px;color:var(--muted)}
+.info:hover{background:#1515340d}svg{display:block;width:100%;max-height:430px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:14px}
+article:hover,article:focus-within{background:var(--tint);border-color:var(--accent)}
+.paper{max-width:620px;margin:auto;box-shadow:var(--shadow);padding:5%;border-radius:2px}
+.paper svg{height:165px}code{overflow-wrap:anywhere;color:var(--muted)}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{margin:10px auto;padding:0 8px}section{padding:12px}svg{max-height:290px}}
+</style>
+<header><strong>MultiAb</strong><small id="status"></small><button class="push" onclick="zh=!zh;localStorage.mabScope=+zh;render()" id="lang"></button></header>
+<main></main><dialog><form method="dialog"><button class="push" style="float:right">×</button><h2></h2><p></p></form></dialog>
+<script>
+let zh=localStorage.mabScope==='1',tab=0,scope=0,ref=0,mode=0,rev=[false,false],done={},named=false
+const t=(a,b)=>zh?b:a, $=s=>document.querySelector(s)
+function info(n,msg){return `<button class="info" aria-label="${n} · ${t('Details','详情')}" onclick="show('${n}','${msg}')">ⓘ</button>`}
+function show(n,msg){$('dialog h2').textContent=n;$('dialog p').textContent=msg;$('dialog').showModal()}
+function pick(k,items,i){return `<select aria-label="${k}" onchange="${k}=+this.value;done={};render()">${items.map((v,j)=>`<option value="${j}" ${i===j?'selected':''}>${v}</option>`).join('')}</select>`}
+function fig(pair=0,mini=false){
+let a=pair?'C':'A',b=pair?'D':'B'
+return `<svg viewBox="0 0 480 350" role="img" aria-label="Fc · ${a} / ${b}"><path d="M120 70L220 165H260L360 70 M220 165V302M260 165V302" fill="none" stroke="#65748b" stroke-width="4"/>${[-1,1].map((s,i)=>{
+let x=240+s*24,chain=i?b:a,role=i===+rev[pair]?'Knob':'Hole'
+return `<g transform="translate(${x} 155) rotate(${s*43})">${['VH','CH1','VL','CL'].map((n,j)=>box(j<2?0:s*47,j%2?-47:-110,n,j>1?'#ffe0bc':'#cae5ff')).join('')}</g>${box(x,209,'CH2','#dde8f2',!mini&&!pair&&scope===i+1)}${box(x,277,'CH3','#dde8f2',!mini&&!pair&&scope===3&&!i)}<text x="${x}" y="330" text-anchor="middle" fill="#53627a">${chain}</text>${mini?'':[(done.YTE??(mode===2))&&(scope===0||scope===4||scope===i+1)?'YTE': 'Fc preset · '+chain,role+' · KiH'].map((n,j)=>`<path d="M${x+s*20} ${209+68*j}h${s*26}" stroke="${j?'#A6347A':'#B54A20'}"/><text x="${x+s*53}" y="${214+68*j}" text-anchor="${i?'start':'end'}" fill="${j?'#A6347A':'#B54A20'}" font-size="16" font-weight="600">${n}</text>`).join('')}`
+}).join('')}</svg>`}
+function box(x,y,n,c,sel){return `<rect x="${x-20}" y="${y-29}" width="40" height="58" rx="7" fill="${c}" stroke="${sel?'#4752b8':'#64758a'}" stroke-width="${sel?3:1}"/><text x="${x}" y="${y+5}" text-anchor="middle" font-weight="600" fill="#263752">${n}</text>`}
+function group(c,n){return `<h3 style="--c:${c}">${n}</h3>`}
+function item(n,d,action,blocked=false){
+let on=done[n]??(mode===2),label=on?(mode===2?(n==='KiH'?t('Revert pair','还原配对'):t('Revert','还原')):(n==='KiH'?t('Remove pair','移除配对'):t('Remove','移除'))):mode===1?t('Apply remaining','应用剩余项'):action
+return `<div class="item row"><b>${n}</b>${info(n,d+' · '+t('Preset details preview','预设详情预览'))}<small>${d}</small>${blocked?'<small style="color:var(--warn)">'+t('IgG4 only','仅 IgG4')+'</small>':''}<button class="push" ${blocked?'disabled':''} onclick="done['${n}']=${!on};render()">${label}</button></div>`}
+function render(){
+document.documentElement.lang=zh?"zh-CN":"en"
+$('#status').textContent=t('Design review · Sample data','已确认 · 示意数据');$('#lang').textContent=zh?'English':'中文'
+let tabs=[t('Modification','突变'),t('Gallery','图库'),'Editor PDF','Batch PDF',t('Start from sequences','从序列开始')]
+let many=scope===4,mixed=ref===2&&(!scope||many),four=ref===1||ref===2&&scope===2,all=!scope||many,apply=all?t('Apply all','全部应用'):t('Apply','应用')
+let pairs=(many?[0,1]:[0]).map(j=>{let [a,b]=j?['C','D']:['A','B'];return `<div class="row item">${a} · ${rev[j]?'Hole':'Knob'} &nbsp; ${b} · ${rev[j]?'Knob':'Hole'}<button class="push" onclick="rev[${j}]=!rev[${j}];render()">⇄ ${t('Swap','换向')}</button></div>`}).join('')
+let panel=`<div class="row"><b>Reference subclass</b>${pick('ref',['IgG1','IgG4','A · IgG1 / B · IgG4','IgG1 (REM)'],ref)}</div>
+${mode===3?'<p>'+t('No compatible target','无兼容目标')+'</p>':(scope===3?'':group('#B54A20','FcRn')+item('YTE','CH2',apply)+(four||mixed?group('#6250D6',t('Effector function','效应功能'))+item('IgG4-PE','H + CH2',all?apply:t('Apply combination','应用组合'),mixed):''))+(all||scope===3?group('#A6347A',t('KiH / Heterodimerization','KiH / 异源二聚化'))+pairs+item('KiH','CH3',many?t('Apply all pairs','应用所有配对'):t('Apply pair','成对应用')):'')}`
+$('main').innerHTML=`<nav>${tabs.map((v,i)=>`<button class="${tab===i?'active':''}" onclick="tab=${i};render()">${v}</button>`).join('')}</nav>`+(!tab?`<div class="grid"><section><div class="row">${pick('scope',[t('No selection','未选择'),'A · CH2','B · CH2','A · CH3',t('Two pairs','两对 Fc')],scope)}${pick('mode',[t('Default','默认'),t('Partial','部分应用'),t('Imported','已导入'),t('Unavailable','无匹配')],mode)}</div>${fig()}${many?fig(1):''}<small>${t('Label placement preview · A–D identify chains','标注位置示意 · A–D 代表链')}</small></section><section><h2>${tabs[0]}</h2><br>${panel}</section></div>`:tab===1?`<div class="cards">${['Ivonescimab','Pumitamig','Faricimab'].map((n,i)=>`<article><div class="row"><b>${n}</b><span class="push"></span>${info(n,i===2?'VEGF-A × Ang-2':'VEGF-A × PD-1')}</div>${fig(0,true)}<center>${i===2?'VEGF-A × Ang-2':'VEGF-A × PD-1'}</center></article>`).join('')}</div><small>${t('Generic thumbnails for spacing review','通用缩略图，仅示意间距')}</small>`:tab===4?`<section><h2>${tabs[4]}</h2><p>Faricimab</p><br><button onclick="named=true;render()">${t('Import example','导入示例')}</button> ${named?`<label>${t('Option name','方案名称')} <input value="Faricimab"></label>`:''}</section>`:`<section class="paper"><small>MultiAb &nbsp; / &nbsp; ${tabs[tab]}</small><h2>${tab===3?'01 · ':''}Faricimab</h2>${fig(0,true)}${[1,2,3,4].map(i=>`<hr style="border:0;border-top:1px solid var(--line)"><b>${t('Chain','链')} ${i}</b><p><code>${'·········· '.repeat(10)}</code></p>`).join('')}<small>${t('Layout sample · Sequence placeholders','排版示意 · 序列占位')}</small></section>`)
+}
+render()
+</script>

@@ -89,9 +89,10 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
     y = text(`Row ${row.index + 1} - ${row.status}`, margin, y + 2, 10) + 10;
     const { formatSvg } = batchRowPdfStructure(row);
     if (formatSvg) {
-      if (y + 330 > bottom) { doc.addPage(); y = 50; }
-      await diagram(formatSvg, margin, y, width, 315);
-      y += 330;
+      const height = (bottom - 50) * 0.30;
+      if (y + height + 40 > bottom) { doc.addPage(); y = 50; }
+      await diagram(formatSvg, margin, y, width, height);
+      y += height + 15;
     }
     if (row.summary) {
       if (y + 26 > bottom) { doc.addPage(); y = 50; }

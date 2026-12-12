@@ -86,8 +86,22 @@ export function pdfRuns(segment: Segment, projection: Projection): SequenceTextR
   return runs;
 }
 
+export function hingeDifference(molecule: AbmlMolecule, segment: Segment, annotations?: StructureAnnotations) {
+  if (segment.domain.type !== 'H' || segment.eu?.coordinateSystem) return;
+  const gaps = segment.eu?.evidence?.deletions.filter(site => !site.canonical_gap);
+  if (!gaps?.length) return;
+  const matches = crossMabDetails(molecule, annotations).filter(({ arm }) => arm.hinge === segment.domain.id
+    && arm.upper && arm.ch1Sequence.endsWith(arm.upper) && arm.hingeSequence === segment.sequence
+    && Array.from(arm.upper).every((aa, i) => gaps.some(site => !site.insertion && site.eu === 216 + i && site.reference === aa)));
+  const arm = matches.length === 1 ? matches[0]!.arm : undefined;
+  const moved = arm?.upper ? gaps.filter(site => !site.insertion && site.eu >= 216 && site.eu < 216 + arm.upper!.length) : [];
+  const local = gaps.filter(site => !moved.includes(site) && !segment.changes.some(change => change.eu === site.eu && !change.to));
+  const transfer = arm && moved.length ? `H(${arm.hinge}) → CH1(${arm.ch1}) · ${arm.upper} (EU 216–${215 + moved.length})` : '';
+  return { transfer, local: local.map(site => site.name).join(', '), moved };
+}
+
 export function pdfDomainMutations(molecule: AbmlMolecule, chain: Chain, segment: Segment,
-  euByDomain?: ReadonlyMap<number, BackendEuNumbering>): PdfDomainMutation[] {
+  euByDomain?: ReadonlyMap<number, BackendEuNumbering>, annotations?: StructureAnnotations): PdfDomainMutation[] {
   const presets = new Map(describeDomainMutations(molecule, chain.chainIndex, segment.domainIndex, euByDomain).map(preset => [preset.id, preset]));
   const changedPresets = new Map<string, Change['category']>();
   for (const change of segment.changes) {
@@ -129,9 +143,11 @@ export function pdfDomainMutations(molecule: AbmlMolecule, chain: Chain, segment
     const label = signature ? `${signature} (${scheme})` : `${change.from}del (domain pos ${change.index + 1})`;
     if (!coveredSites.has(label)) add(label, change.category);
   }
+  const difference = hingeDifference(molecule, segment, annotations);
   for (const site of segment.eu?.evidence?.deletions ?? []) {
+    if (difference?.moved.includes(site)) continue;
     const label = `${site.name} (${scheme})`;
-    if (!site.canonical_gap && !coveredSites.has(label)) add(label, 'other');
+    if (!site.canonical_gap && !coveredSites.has(label) && !entries.has(label)) add(difference ? 'Local reference difference: ' + label : label, 'other');
   }
   for (const { from, to, category } of segment.changes.filter(change => change.junction)) {
     add(!from ? `Junction insertion +${to}` : !to ? `Junction deletion -${from}` : `Junction substitution ${from}->${to}`, category);
@@ -140,8 +156,8 @@ export function pdfDomainMutations(molecule: AbmlMolecule, chain: Chain, segment
 }
 
 export function pdfGroupMutations(molecule: AbmlMolecule, members: readonly Chain[], domainIndex: number,
-  euByDomain?: ReadonlyMap<number, BackendEuNumbering>): PdfDomainMutation[] {
-  const lists = members.map(chain => pdfDomainMutations(molecule, chain, chain.segments[domainIndex]!, euByDomain));
+  euByDomain?: ReadonlyMap<number, BackendEuNumbering>, annotations?: StructureAnnotations): PdfDomainMutation[] {
+  const lists = members.map(chain => pdfDomainMutations(molecule, chain, chain.segments[domainIndex]!, euByDomain, annotations));
   const [first = []] = lists;
   const signature = (items: PdfDomainMutation[]) => items.map(({ label, category }) => JSON.stringify([label, category])).sort().join('\n');
   const firstSignature = signature(first);
@@ -207,7 +223,7 @@ export function sequenceWarnings(lightWarnings: ReadonlyMap<string, string>, cha
 export function sequenceReportDiagram(molecule: AbmlMolecule, layout: DiagramLayout, automaticLayout: DiagramLayout,
   annotations?: StructureAnnotations, bindings?: ReadonlyMap<number, DomainAnnotationBinding>, specificityDisplay?: SpecificityDisplay): string {
   return renderAbmlSvg(molecule, {
-    layout, automaticLayout, comments: false, chainLabels: true, pdfMutationKey: true, ...(specificityDisplay ? { specificityDisplay } : {}),
+    layout, automaticLayout, comments: false, chainLabels: true, ...(specificityDisplay ? { specificityDisplay } : {}),
     ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
   });
 }
@@ -256,11 +272,15 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
       const selected = aligned ? members : [chain];
       const warnings = selected.flatMap(member => sequenceWarnings(lightWarnings, member, member.segments[segment.domainIndex]!)
         .map(note => members.length === 1 ? note : `Chain ${member.chainIndex + 1}: ${note}`));
+      for (const member of selected) {
+        const transfer = hingeDifference(molecule, member.segments[segment.domainIndex]!, annotations)?.transfer;
+        if (transfer) warnings.push('Upper hinge transfer: ' + transfer.replace('→', '->').replace('–', '-'));
+      }
       const range = length === null ? 'Length unresolved' : !length ? '0 aa'
         : start === null ? `${length} aa / chain position unresolved` : `Residues ${start}-${offset} / ${length} aa`;
       return {
         name: domainName(segment), range, notes: [...new Set(warnings)], runs,
-        mutations: pdfGroupMutations(molecule, selected, segment.domainIndex, euByDomain),
+        mutations: pdfGroupMutations(molecule, selected, segment.domainIndex, euByDomain, annotations),
       };
     });
     return { name, source, isTemplate, sequenceLength: chain.length, notes: [...new Set(chainNotes)], fullRuns: chain.sequence === null ? [] : fullRuns, domains };

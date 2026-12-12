@@ -367,3 +367,21 @@ test('restores specificity display from session JSON and local storage and track
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(history.present) });
   expect(loadHistory().present).toEqual(history.present);
 });
+
+test('three bound alpaca assignments promote VH and clear stale review on refresh', async () => {
+  const text = 'VH(1)';
+  const sequences = [{ kind: 'ASEQ' as const, id: 1, value: 'AC' }];
+  const target = { chain: 0, index: 0, input: domainAnnotationRequest(assess(text, sequences).molecule, 0, 0)! };
+  const history: History = { past: [], future: [], present: { text, validText: text, sequences, pins: {}, domainAnnotations: [
+    { domain_id: 1, domain_type: 'VH', classification_review: { current: 'VH', alternate: 'VHH', rule: 'constant_junction' } }] } };
+  const annotation: DomainAnnotation = { domain_id: 1, domain_type: 'VH', germline: {
+    aseq_sha256: await aseqSha256('AC'), source: 'ANARCI', source_version: 'fixture', hmm_species: 'alpaca',
+    v_gene: 'IGHV3-3', v_allele: 'IGHV3-3*01', v_identity: 0.84, v_species: 'alpaca',
+    j_gene: 'IGHJ5', j_allele: 'IGHJ5*01', j_identity: 0.92, j_species: 'alpaca' } };
+  const reopened = readEditorSession(serializeEditorSession({ ...history.present,
+    domainAnnotations: [{ ...history.present.domainAnnotations![0]!, ...annotation }] }));
+  for (const result of [{ present: reopened }, recordNumberingResult(history, target, annotation), attachAutomaticNumbering(history, [{ target, annotation }])]) {
+    expect(result.present.text).toBe('VHH(1)');
+    expect(result.present.domainAnnotations).toEqual([{ ...annotation, domain_type: 'VHH' }]);
+  }
+});

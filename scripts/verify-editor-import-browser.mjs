@@ -313,16 +313,38 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       await button('Gallery');
     }
     if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
+    if (name === 'Pumitamig') {
+      const copies = (await project()).domainAnnotations.filter(r => r.domain_type === 'VHH');
+      assert.equal(copies.length, 2);
+      for (const copy of copies) {
+        assert.deepEqual(['hmm_species', 'v_species', 'j_species'].map(k => copy.germline[k]), ['alpaca', 'alpaca', 'alpaca']);
+        assert.equal(copy.classification_review, undefined);
+      }
+    }
+    if (name === 'Ivonescimab') {
+      for (const chain of [0, 1]) {
+        const ys = await evaluate(`[6,8].map(j => document.querySelector('.diagram [data-node="c${chain}d'+j+'"] [data-glyph]').getBoundingClientRect().y)`);
+        assert.ok(Math.abs(ys[0] - ys[1]) < 1, 'paired C-terminal scFv folds at equal height');
+      }
+      assert.deepEqual((await project()).sequences.filter(r => [10, 20].includes(r.id)).map(r => r.value), ['R','R']);
+    }
     if (name === 'Ivonescimab') assert.equal((await source()).split('\n')[0].match(/VH/g)?.length, 4);
     const annotated = (await source()).replace(/\[ANTI:[^\]]*\]/g, '');
     assert.equal(await evaluate("document.querySelector('.toolbar-name-input').value"), name);
     assert.equal(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).specificityDisplay"), 'antigen');
     assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('.diagram [data-specificity-antigen]')]
       .map(node => node.dataset.specificityAntigen))].sort()`), galleryAntigens[name].slice().sort(), `${name} antigen names`);
+    if (['Dupilumab', 'Abdakibart'].includes(name)) {
+      assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-mutation-label="S228P"]').length`), 2);
+      assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-mutation-key] [data-mutation-label="S228P"]').length`), 0);
+    }
     const callsBeforeExport = await evaluate('window.galleryCalls.length');
     const galleryRequest = await evaluate('window.galleryCalls.at(-1)');
     await button('Sequences');
     {
+      if (name === 'Faricimab') {
+        await until(() => evaluate(`document.querySelector('.cs-chain') && document.body.textContent.includes('H(10) → CH1(15) · EPKSC')`), 'verified upper hinge transfer');
+      }
       await button('Download FASTA');
       const path = join(directory, `${name}-chains.fasta`);
       const downloaded = await until(() => readFile(path, 'utf8').catch(error => {
@@ -354,6 +376,29 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       await button('Load into Editor');
       assert.equal(await source(), annotated, `${name} sequence import matches Gallery AbML`);
       assert.deepEqual(await editorBonds(), bonds, `${name} sequence import matches Gallery bonds`);
+      if (name === 'Sonelokimab' || name === 'Bimekizumab') {
+        await button('Modification');
+        assert.equal(await evaluate("!!document.querySelector('[data-fc-action]')"), name === 'Bimekizumab');
+      }
+      if (name === 'Dupilumab') {
+        await button('Modification');
+        const pe = `document.querySelector('[data-fc-action="IgG4-PE"]')`;
+        await until(() => evaluate(`${pe}?.closest('li').textContent.includes('S228P')`), 'imported hinge bound');
+        for (const combo of ['IgG4-PE', 'IgG4-PAA', 'SPLE-PG', 'PAA-PG']) {
+          const row = await evaluate(`document.querySelector('[data-fc-action="${combo}"]').closest('li').textContent`);
+          assert.match(row, /Present.*S228P/);
+          assert.doesNotMatch(row, /Imported|Revert/);
+        }
+        const sequences = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences");
+        const prior = await sequences();
+        await evaluate(`${pe}.click()`);
+        await until(() => evaluate(`${pe}?.textContent === 'Remove addition' && !${pe}.disabled`), 'completion preserves both imported hinges');
+        assert.notDeepEqual(await sequences(), prior);
+        await evaluate(`${pe}.click()`);
+        assert.deepEqual(await sequences(), prior);
+        await button('Undo');
+        await button('Undo');
+      }
       if (name === 'Faricimab') {
         await button('Undo');
         await button('Start from sequences');
@@ -371,19 +416,20 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         assert.equal(await source(), annotated, 'Faricimab manual entry matches Gallery and FASTA');
         assert.deepEqual(await editorBonds(), bonds);
         await button('Modification');
-        const action = preset => `document.querySelector('[aria-label="' + ${quote(`${preset} on all Fc`)} + '"]')`;
+        const action = preset => `document.querySelector('[data-fc-action="' + ${quote(preset)} + '"]')`;
         const presetLabel = preset => evaluate(`${action(preset)}?.textContent.trim()`);
         const clickPreset = async (preset, label) => {
           assert.equal(await presetLabel(preset), label);
           await evaluate(`(() => { const group = ${action(preset)}.closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
-          await button(`${preset} on all Fc`);
+          await evaluate(`${action(preset)}.click()`);
+          if (label.startsWith('Revert')) await button('Continue');
         };
         const aseq = async () => evaluate("(JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []).map(({ id, value }) => `ASEQ(${id})=${value};`)");
         assert.doesNotMatch(annotated, /ASEQ\(/);
         const baseline = await aseq();
-        await clickPreset('KiH disulfide', 'Revert');
+        await clickPreset('KiH disulfide', 'Revert pair');
         assert.equal((await editorBonds()).flat().length, bonds.flat().length - 1);
-        await clickPreset('KiH disulfide', 'Apply all');
+        await clickPreset('KiH disulfide', 'Apply pair');
         assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line]:not([stroke-dasharray])').length`), 1);
         assert.deepEqual(await aseq(), baseline);
         await button('Undo');
@@ -395,7 +441,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         assert.match(await evaluate(`${rfControl}.closest('li').querySelector('[data-blocked]').textContent`),
           /EU 435.*IHH-AAA.*RF.*Remove the existing modification first/);
         assert.deepEqual(await aseq(), baseline);
-        await clickPreset('IHH-AAA', 'Revert');
+        await clickPreset('IHH-AAA', 'Revert all');
         assert.notDeepEqual(await aseq(), baseline);
         assert.equal(await evaluate(`${rfControl}.disabled`), false);
         await button('Undo');
@@ -419,7 +465,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         const fastaChains = text => text.split('\n').filter(line => !line.startsWith('>'));
         await button('Sequences');
         assert.deepEqual(await suppliedChains(), fastaChains(clippedFasta));
-        await clickPreset('K447del', 'Revert');
+        await clickPreset('K447del', 'Revert all');
         assert.deepEqual(await suppliedChains(), fastaChains(galleryRequest.text), 'Reverting imported K447del restores both terminal lysines');
         await button('Sequences');
         await button('Undo');
@@ -437,10 +483,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
           ? line.replace(restoring ? /G;$/ : /GK;$/, restoring ? 'GK;' : 'G;') : line);
         assert.equal(expected.filter((line, index) => line !== baseline[index]).length, 2);
         await button('Modification');
-        assert.equal(await evaluate(`document.querySelector('[aria-label="K447del on all Fc"]')?.textContent.trim()`),
-          restoring ? 'Revert' : 'Apply all');
-        await evaluate(`(() => { const group = document.querySelector('[aria-label="K447del on all Fc"]').closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
-        await button('K447del on all Fc');
+        assert.equal(await evaluate(`document.querySelector('[data-fc-action="K447del"]')?.textContent.trim()`),
+          restoring ? 'Revert all' : 'Apply all');
+        await evaluate(`(() => { const group = document.querySelector('[data-fc-action="K447del"]').closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
+        await evaluate(`document.querySelector('[data-fc-action="K447del"]').click()`);
+        if (restoring) await button('Continue');
         assert.deepEqual(await aseq(), expected, `${name}: only the two internal CH3 ASEQs change`);
         await button('Undo');
         assert.equal(await source(), annotated);
@@ -598,8 +645,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await evaluate("Boolean(document.querySelector('.sequence-result ul'))"), false);
   const exampleFasta = exampleChains.map(({ name, sequence }) => `>${name}\n${sequence}`).join('\n');
   assert.deepEqual(await evaluate('window.annotationCalls.at(-1)'), { format: 'fasta', text: exampleFasta });
-  await button('Cancel');
+  await button('Load into Editor');
   await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'example import closed');
+  assert.equal(await evaluate("document.querySelector('.toolbar-name-input').value"), 'Faricimab');
+  await button('Undo');
   console.log('Faricimab example passed: four reference chains and matching annotation FASTA.');
 
   const previewNotes = () => evaluate(`[...document.querySelectorAll('.sequence-result ul li')].map(node => node.textContent)`);
@@ -693,7 +742,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await annotate(exampleFasta, 4);
     const annotated = await source();
     await button('Modification');
-    const action = preset => `document.querySelector('[aria-label="' + ${quote(`${preset} on all Fc`)} + '"]')`;
+    const action = preset => `document.querySelector('[data-fc-action="' + ${quote(preset)} + '"]')`;
     const first = (await storedNumbering()).find(record => record.domain_type === 'CH2');
     const key = 'c0d3';
     assert.match(await canvasMutations(key), /LALAPG.*IHH-AAA/s);

@@ -7,7 +7,7 @@ import { assembleChains, DEFAULT_LINKER_SEQUENCE, describeDomainMutations,
   inferredDomainSubclass, MUTATION_CATEGORIES, normalizeDomainAseq, reviewAntibodyEngineering } from '@multiab/core';
 import type { AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DomainAddress, DomainAnnotationBinding, StructureAnnotations, VariableNumberingScheme } from '@multiab/core';
-import { buildChainSequenceReport, changeSignature, lightTypeWarnings,
+import { buildChainSequenceReport, changeSignature, hingeDifference, lightTypeWarnings,
   projectNumbering, projectResidues, sequenceWarnings } from './chain-sequence-report';
 import type { Projection } from './chain-sequence-report';
 import { downloadBlob, moleculeFilename } from './export';
@@ -370,6 +370,13 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
             {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans chain={chainIndex} segment={segment}
               projection={projections[chainIndex]![index]!} /></code></div>
               : <p className="cs-missing">{t('sequenceUnavailable')}{" "}{evidenceText(t, segment.source)}.</p>}
+            {(aligned ? members : [chain]).map(member => {
+              const diff = hingeDifference(molecule, member.segments[index]!, annotations);
+              return diff && <div key={member.chainIndex} className="hint">
+                {diff.transfer && <p>{t('upperTransferNote')} · {diff.transfer}</p>}
+                {diff.local && <p>{t('localGapNote')} · {diff.local}</p>}
+              </div>;
+            })}
             {notes.map((warning, i) => <p key={i} className={warning.startsWith('Light chain design note:') ? 'hint' : 'cs-warning'}>{evidenceText(t, warning)}</p>)}
           </div>
           {onEditSequence && <div className="cs-domain-actions cs-row-actions">

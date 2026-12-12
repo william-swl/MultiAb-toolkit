@@ -1,0 +1,150 @@
+<!doctype html>
+<!-- 已确认 · Imported mutation evidence -->
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>MultiAb · Modification · 已确认</title>
+<style>
+
+:root{
+ color-scheme:light;--ink:#1b1c1f;--muted:#5d6068;--line:#e2e3e7;--edge:#d4d4d8;--white:#fff;--panel:#f7f7f8;--hover:#ececee;
+ --accent:#5e6ad2;--active:#4752b8;--tint:#eef0fc;--ok:#17703e;--pale:#e7f5ec;--warn:#855500;--warm:#fdf3dc;--error:#a02631;
+ --heavy:#2466ac;--light:#a34216;--mono:'SFMono-Regular',Consolas,monospace;--xs:4px;--sm:8px;--md:12px;--lg:16px;--xl:24px;
+ --shadow:0 10px 36px #181a2b1a,0 2px 6px #181a2b0d;--radius:8px;
+ font:13px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;color:var(--ink)
+}
+
+*{box-sizing:border-box}body,h2,p,dd{margin:0}body{background:var(--panel)}
+button,select,input{background:white;border:1px solid var(--edge);padding:6px 10px;border-radius:6px;font:inherit;color:inherit;min-width:0;max-width:100%}
+button,summary,select,[data-node]{cursor:pointer}button:hover,summary:hover{background:var(--hover)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:disabled{color:var(--muted);background:var(--panel);cursor:default}
+.row,header,footer,nav,.head{display:flex;gap:var(--sm);align-items:center;flex-wrap:wrap}header,footer,.head{padding:12px 20px;background:white;border-bottom:1px solid var(--line)}
+header strong{font-size:16px;letter-spacing:-.4px}em{font-style:normal;font-weight:650;color:var(--active)}
+small,.hint,dt,footer{font-size:12px;color:var(--muted)}.push{margin-left:auto}
+main{max-width:1130px;margin:20px auto;padding:0 14px}
+.grid{display:grid;grid-template-columns:1fr minmax(345px,38%);gap:16px}
+section,article,dialog{background:white;border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+dialog{max-width:min(400px,92vw);box-shadow:var(--shadow)}dialog::backdrop{background:#19204444}
+nav{margin-bottom:16px}button.active{background:var(--tint);color:var(--active);border-color:var(--accent)}
+h3{color:var(--c);background:color-mix(in srgb,var(--c) 7%,white);padding:7px 10px;border-left:3px solid;border-radius:4px;font-size:13px;margin:15px 0 5px}
+.item{padding:9px 0;border-bottom:1px solid var(--line)}.info{background:transparent;border:0;font-size:17px;padding:0;width:28px;height:28px;color:var(--muted)}
+.info:hover{background:#1515340d}svg{display:block;width:100%;max-height:430px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:14px}
+article:hover,article:focus-within{background:var(--tint);border-color:var(--accent)}
+.paper{max-width:620px;margin:auto;box-shadow:var(--shadow);padding:5%;border-radius:2px}
+.paper svg{height:165px}code{overflow-wrap:anywhere;color:var(--muted)}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{margin:10px auto;padding:0 8px}section{padding:12px}svg{max-height:290px}}
+</style>
+<style>
+:root{--ss:#184F95;--rn:#B54A20;--ef:#6250D6;--pair:#A6347A;--other:#1B7F3A}
+body{padding-bottom:30px}header{justify-content:space-between}
+h2{font-size:16px}h4{margin:0;font-size:14px}nav button{border-color:transparent;background:transparent}
+.primary{background:var(--active);color:white;border-color:transparent;font-weight:600}
+.primary:hover{background:#343f98}button:disabled{background:var(--hover);color:#595b63}
+.item{padding-block:14px}.note{padding:10px 12px;border-radius:6px;background:var(--panel);margin-block:12px}
+.warn{color:var(--warn);background:var(--warm)}.ok{background:var(--pale);color:var(--ok)}
+.preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:14px}
+.preview article{padding:10px;border:0}.preview svg{margin-block:8px}
+.key{display:flex;flex-wrap:wrap;gap:8px 16px;font-weight:600;font-size:12px}
+.key span:before{content:'●';margin-right:5px}svg text{font-family:inherit;font-weight:650}
+.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards article:hover{background:white;border-color:var(--line)}
+.cards .thumb{max-width:260px;margin:auto}
+section{align-self:start}section .row{row-gap:10px}
+@media(max-width:760px){.cards{grid-template-columns:1fr}.preview{grid-template-columns:1fr}.preview article{padding:0}.grid{gap:10px}.row{gap:6px}header{padding:10px}nav{gap:4px}nav button{padding:5px 7px}}
+</style>
+<style>
+.note{padding:12px;border-radius:8px;margin:12px 0}
+.item small{display:block;margin-top:4px}
+svg{max-width:510px;margin:24px auto}
+h2+small{display:block;margin-top:4px}
+.row>div:first-child{flex:1;min-width:130px}
+dialog p{margin:14px 0}
+section{overflow-wrap:anywhere}
+@media(max-width:760px){svg{margin:12px auto}}
+</style>
+<header><strong>MultiAb <small> / Editor</small></strong><small id="status"></small><button id="lang"></button></header>
+<main></main><dialog aria-labelledby="title"></dialog>
+<script>
+const $=q=>document.querySelector(q), dialog=$('dialog')
+let zh=localStorage.importPrototype==='zh', tab=0,side=0,historyStack=[],state
+const t=(a,b)=>zh?b:a, chain=i=>i===1?'H(3)':'H(10)',color=v=>v==='S228P'?'#1B7F3A':'#6250D6'
+function label(x,y,text,fill='#24374a',anchor='middle',size=15){return `<text x="${x}" y="${y}" fill="${fill}" text-anchor="${anchor}" font-size="${size}">${text}</text>`}
+function fig(start,marks,selected=[],unpaired=false){
+let body='<path d="M178 48V220 M232 48V220 M178 50H232" fill="none" stroke="#678197" stroke-width="4"/>'
+for(let side=0;side<2;side++){
+ const d=side?1:-1,x=205+d*27,id=start+side
+ body+=label(x,20,chain(id),'#53627a','middle',12)
+ for(let [k,n] of ['H','CH2','CH3'].entries()){
+ const y=[50,115,202][k],h=k?72:36,w=k?46:28,sel=selected.includes(id+'-'+k)
+ const names=marks[id]?.[k]||[]
+ body+=`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="8" fill="${k?'#e1ecf6':'#d4f3ef'}" stroke="${sel?'#4752b8':k?'#4f677c':'#357c74'}" stroke-width="${sel?4:2}"/>`
+ body+=label(x,y+5,n)
+ if(names.length){
+ const edge=x+d*(w/2+8)
+ names.forEach((v,i)=>body+=label(edge,y+5+(i-(names.length-1)/2)*20,v,color(v),side?'start':'end'))
+ }
+ }
+}
+if(unpaired) body+=`<path d="M178 238v15" stroke="#61758a" stroke-width="3"/><rect x="155" y="253" width="46" height="61" rx="7" fill="#eef0fc" stroke="#4752b8" stroke-width="3"/>`+label(178,287,'CH3')+label(210,287,t('ID 2 · Unpaired','ID 2 · 未配对'),'#855500','start',13)+label(150,209,'ID 1','#53627a','end',12)+label(260,209,'ID 3','#53627a','start',12)
+return `<svg viewBox="0 0 410 ${unpaired?326:254}" role="img" aria-label="${chain(start)} / ${chain(start+1)}">${body}</svg>`
+}
+const combos=['IgG4-PE','IgG4-PAA','SPLE-PG','PAA-PG'],parts=['L235E','FALA','L235E-P329G','FALA-P329G']
+const button=(id,name,action,active=false,disabled=false)=>`<button id="${id}" class="${active?'active':''}" onclick="${action}" ${disabled?'disabled':''}>${name}</button>`
+function reset(i){
+ tab=i;side=0;historyStack=[];state=[0,1].map(()=>({hinge:true,edit:-1}));render('tab'+i)
+}
+function render(focus){
+ document.documentElement.lang=zh?'zh-CN':'en'
+ $('#status').textContent=t('Prototype · Approved','交互原型 · 已确认')
+ $('#lang').textContent=zh?'English':'中文'
+ const tabs=[t('Imported mutations','导入突变'),t('Unverified record','证据失效'),t('No Fc','无 Fc'),t('Sequence report','序列报告')]
+ let html='<nav>'+tabs.map((n,i)=>button('tab'+i,n,'reset('+i+')',tab===i)).join('')+'</nav>'
+ if(tab===3){
+ html+=`<section class="paper"><small>MultiAb / ${t('Chain sequences','链序列')}</small><h1>Faricimab</h1>
+ <h2>H(10) · ${t('Local reference differences','局部参考差异')}</h2>
+ <div class="note ok"><b>CrossMab · ${t('Upper hinge transfer','上铰链转移')}</b><p>H(10) → CH1(15) · EPKSC</p></div>
+ ${t('The segment absent from H(10) is recorded on the short chain at CH1(15). It is counted once as a transfer.','H(10) 局部缺少的片段记录在短链 CH1(15) 上，按一次转移统计。')}
+ <details class="item" open><summary>${t('Reference coordinates','参考坐标')}</summary><code>E216 · P217 · K218 · S219 · C220</code></details>
+ <h3 style="--c:var(--rn)">${t('Recognized preset','已识别预设')}</h3>IHH-AAA</section>
+ <article class="paper"><small>${t('Comparison example · No transfer evidence','对照示例 · 无转移证据')}</small><h2>H · EU 216–220</h2><p>${t('EPKSC absent relative to reference. Cause unknown.','相对参考序列缺少 EPKSC，原因未确定。')}</p></article>`
+ }else if(tab===2){
+ html+=`<section class="paper"><small>Sonelokimab</small><h2>${t('Modification','修饰')}</h2><h3 style="--c:var(--ss)">${t('Disulfide','二硫键')}</h3><label>${t('Connect to','连接至')} <select><option>${t('Another domain','另一个结构域')}</option></select></label></section>`
+ }else{
+ const s=state[side],locked=tab===1
+ const marks=Object.fromEntries(state.map((x,i)=>[i+1,[x.hinge?['S228P']:[],x.edit<0?[]:[parts[x.edit]]]]))
+ html+=`<div class="grid"><section><div class="row"><div><h2>Dupilumab</h2><small>IgG4 · ${t('Fc detail','Fc 局部图')}</small></div>${button('undo',t('Undo','撤销'),'state=historyStack.pop();render()',false,!historyStack.length)}</div>
+ ${fig(1,marks,[(side+1)+'-0'])}
+ <div class="row">${t('Selection','当前选择')} ${[0,1].map(i=>button('side'+i,chain(i+1),'side='+i+';render(this.id)',side===i)).join('')}</div>
+ <div class="item"><small>${t('Current sequence by side','各侧当前序列')}</small></div>
+ ${state.map((x,i)=>`<div class="item"><b>${chain(i+1)}</b>　${x.hinge?'S228P':t('Reference S228','参考 S228')} ${x.edit<0?'':' + '+parts[x.edit]} <small>${x.edit<0?'':combos[x.edit]+' · '+t('Complete','完整命中')}</small></div>`).join('')}</section>
+ <section><h2>${t('Modification','修饰')} · ${chain(side+1)}</h2>
+ <h3 style="--c:var(--other)">${t('Applied mutations','已应用突变')}</h3>
+ ${locked?`<p class="note warn">${t('Domain identifiers changed. S228P is present but its origin cannot be verified. Check the imported sequence.','结构域编号已变化。当前存在 S228P，但无法核实来源，请核对导入序列。')}</p>`:''}
+ ${s.hinge?`<div class="row item"><div><b>S228P</b><small>${chain(side+1)} · ${s.added?t('Added','新增'):locked?t('Unverified','待核实'):t('Imported','已导入')}</small></div>${button('restore',t('Restore reference','改回参考序列'),'preview(-2)',false,locked||s.edit>=0)}</div>`:t('S228 restored to reference','S228 已恢复为参考残基')}
+ ${s.edit>=0?`<div class="item"><b>${parts[s.edit]}</b> · ${t('Added','新增')}<small>${t('Remove the addition before restoring S228.','请先移除新增项，再恢复 S228。')}</small></div>`:''}
+ <h3 style="--c:var(--ef)">${t('Effector function','效应功能')}</h3>
+ ${combos.map((n,i)=>{
+ let done=s.edit===i,busy=s.edit>=0&&!done
+ return `<div class="row item"><div><b>${n}</b><small>${busy?t('Overlaps with ','与以下组合重叠 ')+combos[s.edit]:done?s.added?t('Added S228P + ','新增 S228P + ')+parts[i]:t('S228P retained · Added ','保留 S228P · 新增 ')+parts[i]:(s.hinge?t('S228P present','已有 S228P'):'S228P')+' · '+parts[i]}</small></div>${button('combo'+i,done?t('Remove addition','移除新增项'):s.hinge?t('Complete','补齐'):t('Apply','应用'),'preview('+(done?-1:i)+')',false,busy||locked)}</div>`
+ }).join('')}</section></div>`
+ }
+ $('main').innerHTML=html
+ if(focus)document.getElementById(focus)?.focus()
+}
+function preview(k){
+ const s=state[side],restore=k===-2,remove=k===-1
+ const title=restore?t('Restore reference','改回参考序列'):remove?t('Remove addition','移除新增项'):combos[k]
+ const change=restore?'P228 → S228':remove?'− '+(s.added?'S228P + ':'')+parts[s.edit]:'+ '+(s.hinge?'':'S228P + ')+parts[k]
+ dialog.innerHTML=`<h2 id="title">${title}</h2><p><b>${chain(side+1)}${restore?'':' · CH2'}</b>　${change}</p>
+ <p class="note ${restore?'warn':'ok'}">${restore?t('This changes the imported sequence. An asymmetric hinge may increase Fab-arm exchange.','这会修改导入序列。非对称铰链可能增加 Fab 臂交换。'):s.added?t('Restore the pre-apply state','恢复至应用组合之前'):!s.hinge?t('Both components will be added','将新增两个组成项'):t('S228P retained','保留 S228P')}<br>${chain(2-side)} · ${t('Unchanged','保持不变')}</p>
+ <div class="row"><button autofocus onclick="dialog.close()">${t('Cancel','取消')}</button><button class="push primary" id="confirm">${t('Confirm','确认')}</button></div>`
+ $('#confirm').onclick=()=>{
+ historyStack.push(structuredClone(state))
+ if(restore)s.hinge=false
+ else {s.edit=k;if(remove){s.hinge=!s.added;s.added=false}else{s.added=!s.hinge;s.hinge=true}}
+ dialog.close();render('side'+side)
+ }
+ dialog.showModal()
+}
+$('#lang').onclick=()=>{zh=!zh;localStorage.importPrototype=zh?'zh':'en';render()}
+reset(0);$('#tab0').blur()
+</script>

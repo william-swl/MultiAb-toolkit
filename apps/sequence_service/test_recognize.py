@@ -1921,3 +1921,14 @@ class SequenceAnnotationTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AlpacaEvidenceTest(unittest.TestCase):
+    def test_requires_three_species(self) -> None:
+        from .recognize import alpaca_evidence
+        fields = ('hmm_species', 'v_species', 'j_species')
+        for mask in range(8):
+            evidence = {field: 'alpaca' if mask & (1 << i) else 'human' for i, field in enumerate(fields)}
+            self.assertEqual(alpaca_evidence({'germline': evidence}), mask == 7)
+            for field in fields:
+                self.assertFalse(alpaca_evidence({'germline': {k: v for k, v in evidence.items() if k != field}}))

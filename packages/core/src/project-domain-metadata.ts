@@ -8,6 +8,7 @@ export interface FcEditMetadata {
   readonly subclass: HumanSubclass;
   readonly mode: 'aseq' | 'ref';
   readonly owned: readonly number[];
+  readonly combination?: string;
   readonly fromChars: string;
   readonly annotation: boolean;
 }
@@ -93,6 +94,7 @@ const letters = (value: unknown, pattern = /^[A-Z]+$/) => typeof value === 'stri
 const residue = (value: unknown) => letters(value, /^[ACDEFGHIKLMNPQRSTVWY]{1,2}$/);
 const optional = (value: unknown, check: (entry: unknown) => boolean) => value === undefined || check(value);
 const validFcEdit = (value: unknown) => object(value) && typeof value.preset === 'string' && subclass(value.subclass) && mode(value.mode)
+  && optional(value.combination, id => typeof id === 'string')
   && Array.isArray(value.owned) && value.owned.every(index => integer(index)) && letters(value.fromChars) && typeof value.annotation === 'boolean';
 const validFrEdit = (value: unknown) => object(value) && mode(value.mode) && letters(value.from, /^[ACDEFGHIKLMNPQRSTVWY]$/)
   && typeof value.annotation === 'boolean' && typeof value.bond === 'boolean' && integer(value.index)

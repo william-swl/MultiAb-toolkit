@@ -13,7 +13,7 @@ type DraftChain = SequenceChain & { key: number };
 const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
 
 export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointConfirmed, language }: LanguagePreference & {
-  initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule) => void;
+  initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule, name?: string) => void;
   onEndpointConfirmed: (endpoint: string) => void;
 }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,6 +25,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
   const title = useId();
   const nextKey = useRef(2);
   const request = useRef<AbortController | undefined>(undefined);
+  const [example, setExample] = useState(false);
   const [chains, setChains] = useState<DraftChain[]>([FIRST_CHAIN]);
   const [endpoint, setEndpoint] = useState(initialEndpoint);
   const [busy, setBusy] = useState(false);
@@ -64,7 +65,8 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     }
   }
 
-  function updateChains(next: DraftChain[]): void {
+  function updateChains(next: DraftChain[], isExample = false): void {
+    setExample(isExample);
     setChains(next);
     setResult(undefined);
     setMessage('');
@@ -159,7 +161,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
       <div className="sequence-dialog-body" ref={body}>
         <fieldset disabled={busy}>
           <button type="button" data-hint={t('useExampleHint')}
-            onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })))}>{t('useExample')}</button>
+            onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })), true)}>{t('useExample')}</button>
           <label className="compact-dropzone" data-dropping={dropping || undefined} data-disabled={busy || undefined}>
             <input type="file" aria-label={t('upload')} accept={FASTA_FILE_TYPES} onChange={event => {
               if (event.currentTarget.files) void importFiles(event.currentTarget.files);
@@ -218,7 +220,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
         <button type="submit" className={result ? undefined : 'primary'} disabled={busy}
           data-hint={t('annotateHint')}>{t(busy ? 'working' : 'annotate')}</button>
         {result && <button type="button" disabled={busy} className="primary" data-hint={t('loadHint')} onClick={() => {
-          onLoad(result.molecule);
+          onLoad(result.molecule, example ? 'Faricimab' : undefined);
           dialog.current?.close();
         }}>{t('load')}</button>}
       </footer>

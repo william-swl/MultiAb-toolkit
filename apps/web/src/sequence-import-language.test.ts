@@ -76,3 +76,16 @@ test('connects all workbook rows to a supported Fc catalog entry with bilingual 
       .toEqual(Array.from({ length: count }, (_, index) => index + 5));
   }
 });
+
+test('every Fc preset has workbook or supplemental evidence', () => {
+  const ids = FC_MUTATION_GROUPS.flatMap(group => group.entries.map(e => e.id));
+  expect(ids.filter(id => id !== 'cFAE' && !(id in catalog.entries)).sort()).toEqual(['C220S', 'H-upper-del', 'PAA-PG']);
+  expect(Object.keys(catalog.supplement).sort()).toEqual(['C220S', 'H-upper-del', 'PAA-PG', 'dsfv']);
+});
+
+test('patent expiry excludes priority, disclosure and filing years', () => {
+  expect(catalog.entries.DE.expiry).toBe('2023-09-21');
+  expect(catalog.entries.DAPA.expiry).toBe('');
+  expect(catalog.entries.AEASS.expiry).toBe('');
+  expect(catalog.entries.LS.expiry).toContain('US8367805B2 2029-07-09');
+});

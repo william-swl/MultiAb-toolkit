@@ -187,7 +187,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Modification');
   const mutationGroups = '[role=tabpanel]:not([hidden]) .fc-mutation-group';
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(`${mutationGroups} > summary`)}), item => item.textContent.trim())`),
-    ['FR', 'Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'CrossMab', 'Others']);
+    ['Disulfide', 'FcRn', 'Effector function', 'KiH / Heterodimerization', 'CrossMab', 'Others']);
   await button('Hide source panel');
   await button('Hide inspector');
   for (const [label, panel] of [['Show source panel', '.source-panel'], ['Show inspector', '.inspector']]) {
@@ -211,7 +211,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const openMutationGroups = () => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(`${mutationGroups}[open] > summary`)}), item => item.textContent.trim())`);
   assert.deepEqual(await openMutationGroups(), ['KiH / Heterodimerization']);
   for (const [domain, sections] of [
-    ['VH1', ['FR']],
+    ['VH1', ['Disulfide']],
     ['H3', ['Disulfide']],
     ['CH12', ['Disulfide', 'CrossMab', 'Others']],
     ['CH24', ['FcRn', 'Effector function']],
@@ -266,7 +266,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     field.value = ${JSON.stringify(value)};
     field.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  const preset = (name, scope = 'all Fc') => selector(`${name} on ${scope}`);
+  const preset = name => `[data-fc-action="${name}"]`;
   const disabled = (name, scope) => evaluate(`document.querySelector(${JSON.stringify(preset(name, scope))}).disabled`);
   const entryText = (name, scope) => evaluate(`document.querySelector(${JSON.stringify(preset(name, scope))}).closest('.preset').textContent`);
   const assertDisabledPresetHint = async (name, scope, reason) => {
@@ -336,11 +336,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, conflictFixture);
   assert.equal(await disabled('YTE'), true);
   await loadReference('IgG4');
-  await button('CH35');
-  const selectedFcUnit = 'selected Fc unit';
-  assert.doesNotMatch(await entryText('YTE', selectedFcUnit), /Verified backend EU numbering/);
-  await assertDisabledPresetHint('YTE', selectedFcUnit, 'Verified backend EU numbering is required to edit a supplied ASEQ.');
-  await click(preset('S228P', selectedFcUnit));
+  await button('CH24');
+  assert.doesNotMatch(await entryText('YTE'), /Verified backend EU numbering/);
+  await assertDisabledPresetHint('YTE', undefined, 'Verified backend EU numbering is required to edit a supplied ASEQ.');
+  await key('Escape');
+  await click(preset('S228P'));
   await button('H3');
   const beforeHingeRemoval = await text();
   await click('.applied-mutations [data-mutation="S228P"] button');
@@ -378,10 +378,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.equal(await evaluate(`document.querySelectorAll('${popover}').length`), 1);
     await leavePointer();
   };
-  await hoverHint('.preset:has([aria-label="YTE on all Fc"]) .preset-name', 'M252Y / S254T / T256E (EU)');
+  await hoverHint('.preset:has([data-fc-action="YTE"]) .fc-details-button', 'M252Y / S254T / T256E (EU)');
   await button('CH24');
   await hoverHint('.chain-list [data-mutated="true"][aria-pressed="true"]', 'L234A / L235A / P329G (EU)');
-  await hoverHint('.applied-mutations [data-mutation="YTE"] .preset-name', 'M252Y / S254T / T256E (EU)');
+  await hoverHint('.applied-mutations [data-mutation="YTE"] .fc-details-button', 'M252Y / S254T / T256E (EU)');
   await evaluate("document.querySelector('.fc-mutation-group[data-category=other]:not([open]) > summary')?.click()");
   await button('Fit diagram');
   await hoverHint('.diagram [data-node="c0d3"] [data-glyph="constant"]', 'M252Y / S254T / T256E (EU)', false);
@@ -524,7 +524,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (let i = 0; i < 4; i++) await button('Undo');
   assert.deepEqual(await state(), beforeAppliedEdits);
   await button('CH35');
-  await click(preset('cFAE (DuoBody)', 'selected Fc unit'));
+  await click(preset('cFAE (DuoBody)'));
   await assertPresetChains({ 'cFAE-F405L': [1], 'cFAE-K409R': [3] });
   await assertHighlights('cFAE-F405L', 'kih', 'L', '');
   await assertHighlights('cFAE-K409R', 'kih', '', 'R');
@@ -539,7 +539,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await loadReference('IgG4');
   await button('CH35');
   const igg4Before = await state();
-  await click(preset('cFAE (DuoBody)', selectedFcUnit));
+  await click(preset('cFAE (DuoBody)'));
   assert.deepEqual(await state(), igg4Before);
   await mutationWarning(/F405\/R409/);
   const igg4Double = 'cFAE-F405L-R409K';
@@ -765,17 +765,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Info');
   await button('Sequences');
   const noTransfer = curated.replace('ASEQ(2)=AC;', 'ASEQ(2)=APTECS;').replace('ASEQ(3)=CD;', 'ASEQ(3)=ESKYGPPCPSCPA;');
-  await insert(source, noTransfer);
+  const untransferred = { ch1:7, cl:2, hinge:3, longName:'Long arm', shortName:'Short arm', upper:'',
+    ch1Sequence:'ADC', clSequence:'APTECS', hingeSequence:'ESKYGPPCPSCPA', source:'Reviewed junction only', bond:'unknown' };
+  await dropFile(session(noTransfer, { annotations: { version: 1, arms: [untransferred] } }), 'no-transfer.json');
+  await until(async () => (await snapshot()).annotations?.arms[0]?.upper === '', 'read saved boundary evidence');
   await button('CH17');
   await button('Modification');
-  await button('Record boundary and bond');
-  await evaluate(`(() => {
-    const transfer = document.querySelector('.crossmab-details select');
-    transfer.value = 'none';
-    transfer.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
-  await insert('.crossmab-details input[maxlength="500"]', 'Reviewed junction only');
-  await button('Save annotation');
+  assert.equal(await evaluate("document.querySelector('.crossmab-details form, form.crossmab-details')"), null);
+  assert.doesNotMatch(await evaluate("document.querySelector('.inspector').textContent"), /Record boundary and bond|Edit annotation/);
   const boundaryState = await snapshot();
   assert.deepEqual(boundaryState.annotations.arms.map(({ upper, bond }) => [upper, bond]), [['', 'unknown']]);
   assert.equal(await evaluate("document.querySelector('.diagram [data-bond]')"), null);
@@ -811,6 +808,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const otherDomain = `${disulfideGroup} select`;
   assert.deepEqual(await evaluate(`[...document.querySelector(${JSON.stringify(otherDomain)}).options].map(item => item.value)`), ['', 'c0d0', 'c1d0', 'c1d1']);
   assert.equal(await evaluate("document.querySelectorAll('.diagram [stroke-dasharray=\"1 5\"]').length"), 0);
+  assert.deepEqual(await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(otherDomain)});
+    return [el.labels[0].firstChild.textContent, el.options[0].textContent, el.closest('fieldset').nextElementSibling]; })()`),
+    ['Connect to', 'Another domain', null]);
   const chooseCl = () => evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(otherDomain)});
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(field, 'c1d1');
@@ -1308,19 +1308,17 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await dropFile(JSON.stringify(project), `${subclass}.json`);
   await until(() => evaluate(`document.querySelector('.summary')?.textContent.includes('${subclass}')`), 'inferred subclass');
     assert.equal(await subclassLocked(), true);
-    assert.match(await entryText('S228P'), /IgG4 only/);
-    assert.match(await entryText('LALA'), /IgG1 \/ IgG1\(REM\) only/);
-    assert.match(await entryText('LALAPG'), /IgG1 \/ IgG1\(REM\) only/);
-    assert.match(await entryText('FALA'), /IgG4 only/);
-    assert.match(await entryText('L235E'), /IgG4 only/);
-    if (subclass === 'IgG1') {
-      assert.doesNotMatch(await entryText('S228P'), /current subclass is IgG1/);
-      await assertDisabledPresetHint('S228P', undefined, 'IgG4 only · current subclass is IgG1');
-    } else {
+    for (const name of ['S228P', 'FALA', 'L235E', 'LALA', 'LALAPG']) {
+      const visible = ['S228P', 'FALA', 'L235E'].includes(name) === (subclass === 'IgG4');
+      assert.equal(await evaluate(`Boolean(document.querySelector('${preset(name)}'))`), visible, name);
+      if (visible) assert.doesNotMatch(await entryText(name), /only/);
+    }
+    if (subclass === 'IgG4') {
       assert.match(await entryText('S228P'), /Imported.*Revert/);
       await button('H1');
-      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Imported.*Revert/);
+      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Imported.*Restore reference/);
       await click('.applied-mutations [data-mutation="S228P"] button');
+      await mutationWarning(/imported sequence.*H\(1\)/s);
       assert.doesNotMatch(await text(), /ASEQ\(/);
       assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
       await button('Undo');
@@ -1330,14 +1328,66 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
     }
   }
-  assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /KiH disulfide/);
+  assert.doesNotMatch(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /KiH disulfide/);
 
+  const mixedProject = { format: 'MultiAb session', version: 1,
+    abml: 'H(1)-CH2(2)-CH3(3:6)|H(4)-CH2(5)-CH3(6:3)',
+    domainMetadata: Object.fromEntries([1,2,3,4,5,6].map(id => [id, { subclass: id < 4 ? 'IgG1' : 'IgG4' }])) };
+  await dropFile(JSON.stringify(mixedProject), 'mixed.json');
+  await button('Modification');
+  assert.equal(await disabled('LALA'), true);
+  assert.match(await entryText('LALA'), /IgG1 \/ IgG1\(REM\) only/);
+  assert.equal(await disabled('YTE'), false);
+  await button('CH22');
+  assert.equal(await evaluate(`document.querySelector('${preset('LALA')}').textContent`), 'Apply');
+  await click(preset('LALA'));
+  assert.equal((await snapshot()).domainMetadata[5].fcEdits, undefined);
+  await button('CH25');
+  assert.equal(await evaluate(`document.querySelector('${preset('IgG4-PE')}').textContent`), 'Apply combination');
+  await button('CH33');
+  const kih = `document.querySelector('${preset('KiH')}')`;
+  assert.equal(await evaluate(`${kih}.textContent`), 'Apply pair');
+  const preview = await entryText('KiH');
+  await evaluate(`${kih}.closest('.preset').querySelector('.preset-info button').click()`);
+  assert.notEqual(await entryText('KiH'), preview);
+  await key('Escape');
+  const loadFcScope = async (abml, name) => {
+    const domainMetadata = Object.fromEntries([...abml.matchAll(/\((\d+)/g)].map(([, id]) => [id, {subclass: 'IgG1'}]));
+    await dropFile(JSON.stringify({ format: 'MultiAb session', version: 1, abml, domainMetadata }), name);
+    await until(async () => (await text()) === abml, name);
+    await button('Modification');
+  };
+  await loadFcScope('CH3(1:3)-CH3(2)|CH3(3:1)', 'repeat.json');
+  await button('CH32');
+  for (const name of ['KiH', 'RF']) assert.equal(await disabled(name), true);
+  await button('CH31');
+  assert.equal(await disabled('RF'), false);
+  const twoPairs = 'H(1)-CH2(2)-CH3(3:6)|H(4)-CH2(5)-CH3(6:3)|H(7)-CH2(8)-CH3(9:12)|H(10)-CH2(11)-CH3(12:9)';
+  await loadFcScope(twoPairs, 'pairs.json');
+  const rf = `document.querySelector('${preset('RF')}')`;
+  assert.equal(await evaluate(`${rf}.textContent`), 'Apply all pairs');
+  await evaluate(`${rf}.closest('li').querySelectorAll('.preset-info button')[1].click()`);
+  await click(preset('RF'));
+  await assertPresetChains({ RF: [1, 4] });
+  assert.equal(await evaluate(`${rf}.textContent`), 'Remove all pairs');
+  await button('CH33');
+  assert.equal(await evaluate(`${rf}.textContent`), 'Remove pair');
+  await click(preset('RF'));
+  await assertPresetChains({ RF: [4] });
+  await button('Undo');
+  await assertPresetChains({ RF: [1, 4] });
+  await key('Escape');
+  await click(preset('RF'));
+  await assertPresetChains({ RF: [] });
+  await button('CH22');
+  assert.doesNotMatch(await evaluate(`document.querySelector('${preset('YTE')}').dataset.hint`), /unpaired/);
+  await key('Escape');
   const scfv = 'VH(1:2)-L[LENGTH:3]-VL(2:1)';
   await insert(source, scfv);
-  const fr = '.fc-mutation-group[data-category=fr] [data-mutation=dsfv] button';
+  const fr = '.fc-mutation-group[data-category=disulfide] [data-mutation=dsfv] button.toggle';
   const frBonds = () => evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line]:not([stroke-dasharray])').length`);
-  const frResidues = () => evaluate(`Array.from(document.querySelectorAll('.cs-residue-change[data-category="fr"]'), site => site.textContent).join('')`);
-  const frGroup = '.fc-mutation-group[data-category=fr]';
+  const frResidues = () => evaluate(`Array.from(document.querySelectorAll('.cs-residue-change[data-category="disulfide"]'), site => site.textContent).join('')`);
+  const frGroup = '.fc-mutation-group[data-category=disulfide]';
   if (!await evaluate(`document.querySelector(${JSON.stringify(frGroup)}).open`)) await click(`${frGroup} > summary`);
   await click(fr);
   const engineered = await text();
@@ -1355,10 +1405,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), engineered);
   assert.equal(await frBonds(), 1);
   await button('VH1');
-  await click('.applied-mutations [data-mutation=dsfv] button');
+  await click('.applied-mutations [data-mutation=dsfv] button:not(.fc-details-button)');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/, 'Cancel');
   assert.equal(await text(), engineered);
-  await click('.applied-mutations [data-mutation=dsfv] button');
+  await click('.applied-mutations [data-mutation=dsfv] button:not(.fc-details-button)');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/);
   assert.equal(await frResidues(), 'C');
   assert.equal(await frBonds(), 0);
@@ -1367,7 +1417,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(fr);
   assert.equal(await frBonds(), 0);
   assert.equal(await frResidues(), '');
-  console.log('Sequence engineering acceptance passed: subclass fallback and badges, imported S228P reversal, and atomic DSFV sequence/bond Undo/Redo.');
+  console.log('Sequence engineering acceptance passed: subclass filtering, imported S228P reversal, and atomic DSFV sequence/bond Undo/Redo.');
 
   // Portable evidence makes this an offline test of the same editor path used by imported projects.
   const numberedAbml = 'VH(1:2)-H(3)-CH2(4)-CH3(5)|VL(2:1)\nASEQ(1)=GAV;\nASEQ(2)=AS;\nASEQ(4)=LLMSTP;\nASEQ(5)=GK;';
@@ -1504,8 +1554,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     })()`);
     assert.deepEqual(row, annotations.map(annotation => [annotation, true]), `${name} inline annotations`);
   };
-  await assertInline('LALAPG', 'CH2', 'IgG1 / IgG1(REM) only');
-  await assertInline('S228P', 'H', 'IgG4 only');
+  await assertInline('LALAPG', 'CH2');
+  await assertInline('C220S', 'H');
   await assertInline('K447del', 'CH3');
   const assertMutationColors = async (appliedCategories) => {
     const { legend, groups, names, appliedNames } = await evaluate(`(() => {
@@ -1521,8 +1571,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
         .map(item => [item.dataset.mutation, getComputedStyle(item.querySelector('b')).color]));
       return { legend, groups, names, appliedNames };
     })()`);
-    assert.equal(groups.length, 6);
-    assert.equal(Object.keys(legend).length, 6);
+    if (appliedCategories.dsfv) assert.deepEqual(groups.map(([name]) => name), ['Disulfide']);
+    else assert.deepEqual(groups.map(([name]) => name), ['Disulfide', 'FcRn', 'Effector function']);
+    assert.equal(Object.keys(legend).length, 5);
     for (const [category, color] of groups) assert.equal(color, legend[category], `${category} heading color`);
     for (const [category, name, color] of names) assert.equal(color, legend[category], `${name} color`);
     for (const [name, category] of Object.entries(appliedCategories)) assert.equal(appliedNames[name], legend[category], `applied ${name} color`);
@@ -1530,7 +1581,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   await assertRegionStyles();
   await button('VH1');
-  await assertMutationColors({ dsfv: 'FR' });
+  await assertMutationColors({ dsfv: 'Disulfide' });
   await button('CH24');
   await assertMutationColors({ YTE: 'FcRn', LALAPG: 'Effector function' });
 

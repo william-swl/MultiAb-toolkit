@@ -5,7 +5,7 @@ import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactEleme
 import {
   inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
-  annotateCrossMabArm, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
+  automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
@@ -13,7 +13,7 @@ import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMol
 import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
-import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
+import { CrossMabArmList } from './crossmab-panel';
 import { FcMutationPanel, type MutationDisclosureOverrides } from './fc-mutation-panel';
 import { InspectorReference } from './inspector-reference';
 import { JunctionControls } from './junction-controls';
@@ -265,6 +265,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     [automatic, committedLayout, dragging, pins]);
   const active = frame.nodes.find(({ key }) => key === selected);
   const arms = useMemo(() => crossMabDetails(displayModel, annotations), [displayModel, annotations]);
+  const exchanges = useMemo(() => inspectorTab === 'modification' ? automaticFabExchanges(displayModel, annotations, bindings) : [],
+    [inspectorTab, displayModel, annotations, bindings]);
   const activeArm = active && arms.find(({ arm }) => arm.ch1 === active.domain.id || arm.cl === active.domain.id);
   const residueBonds = useMemo(() => residueDisulfideDetails(displayModel, annotations), [displayModel, annotations]);
   const selectedResidueBonds = residueBonds.filter(({ bond, leftPosition, rightPosition }) => {
@@ -687,8 +689,12 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   }
 
   async function exchangeArm(details: CrossMabDetails): Promise<void> {
-    const next = exchangeCrossMabArm(text, details);
-    if (next === text) return;
+    const plan = exchanges.find(item => item.details === details);
+    const input = plan?.source ?? text;
+    const structure = plan?.annotations ?? annotations;
+    const domainSequences = plan?.sequences ?? sequences;
+    const next = exchangeCrossMabArm(input, details);
+    if (next === input) return;
     if (!details.crossed && details.arm.upper === '' && details.arm.hingeSequence.startsWith('EPKSC')
       && !await confirmCurrent({
         title: t('crossMabWithoutHingeTitle'),
@@ -697,51 +703,25 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       })) return;
     const affected = new Set([details.arm.ch1, details.arm.cl, details.arm.hinge]);
     const moved = new Set([details.arm.ch1, details.arm.cl, details.ch1JunctionLinker?.id]);
-    const retainedBonds = (annotations?.disulfides ?? []).flatMap(bond => {
+    const retainedBonds = (structure?.disulfides ?? []).flatMap(bond => {
       const left = moved.has(bond.left.domainId);
       const right = moved.has(bond.right.domainId);
       if (left !== right) return [];
       return left ? [{ ...bond, evidence: 'predicted' as const }] : [bond];
     });
-    const changed: StructureAnnotations = { version: 1, arms: (annotations?.arms ?? []).map((arm) =>
+    const changed: StructureAnnotations = { version: 1, arms: (structure?.arms ?? []).map((arm) =>
       arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm),
       disulfides: retainedBonds };
-    const model = assess(next, sequences, domainMetadata).molecule;
+    const model = assess(next, domainSequences, domainMetadata).molecule;
     const retained = domainAnnotations?.filter(record => !affected.has(record.domain_id)
       && !record.eu?.dependencies?.some(dependency => affected.has(dependency.domain_id)));
-    commitText(next, true, false, changed, retained ?? null, undefined, 'historyCrossMab');
+    commitText(next, true, false, changed, retained ?? null, { sequences: domainSequences, domainMetadata }, 'historyCrossMab');
     const targets = model.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
       id !== undefined && (affected.has(id) || domainAnnotations?.some(record => record.domain_id === id && !retained?.includes(record))) ? [{ chain, index }] : []));
     if (targets.length) void autoNumberDomains(model, targets);
     select(`c${details.cl.chain}d${details.cl.index + Number(!!details.ch1JunctionLinker)}`);
     setNotice(details.crossed ? t('restoredFab')
       : details.arm.upper ? t('crossMabExchangedHinge') : t('crossMabExchanged'));
-  }
-
-  function annotateArm(upper: string | null, source: string, options: Parameters<typeof annotateCrossMabArm>[4]): boolean {
-    if (!canEdit || active?.domain.id === undefined) return false;
-    try {
-      const domains = current.molecule.chains.flatMap(chain => chain.domains);
-      const selected = active.domain;
-      const ch1 = selected.type === 'CH1' ? selected : domains.find(domain => domain.type === 'CH1' && domain.id !== undefined
-        && (selected.partners.includes(domain.id) || domain.partners.includes(selected.id!)));
-      const ch1Eu = ch1?.id === undefined ? undefined : euByDomain?.get(ch1.id);
-      const { molecule, arm, disulfides } = annotateCrossMabArm(current.molecule, active.domain.id, upper, source, {
-        ...options, ...(annotations ? { annotations } : {}), ...(ch1Eu ? { ch1Eu } : {}),
-      });
-      const prior = (annotations?.arms ?? []).find(other => other.ch1 === arm.ch1 && other.cl === arm.cl && other.hinge === arm.hinge);
-      const priorCh1 = prior?.endpoints?.ch1 ?? prior?.ch1Sequence.length;
-      const sameSite = prior?.ch1Sequence === arm.ch1Sequence && (arm.endpoints?.ch1 ?? arm.ch1Sequence.length) === priorCh1;
-      const updated = sameSite && prior?.eu !== undefined ? { ...arm, eu: prior.eu } : arm;
-      const others = (annotations?.arms ?? []).filter((other) => other.ch1 !== arm.ch1 && other.cl !== arm.cl && other.hinge !== arm.hinge);
-      commitText(serializeStructureAbml(molecule), true, false, { version: 1, arms: [...others, updated],
-        ...(disulfides ? { disulfides } : {}) }, undefined, { sequences: extractDomainSequences(molecule), domainMetadata: extractDomainMetadata(molecule) }, 'historyArm');
-      setNotice(t('fabSaved'));
-      return true;
-    } catch (error) {
-      setNotice(error instanceof Error ? evidenceText(t, error.message) : t('fabSaveFailed'));
-      return false;
-    }
   }
 
   function editSelected(update: (domain: AbmlDomain) => AbmlDomain, wholeSplit = false, actionLabel: HistoryAction = 'historyDomain'): boolean {
@@ -1240,13 +1220,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const chosen = active && displayModel.chains[active.chain]?.domains[active.index];
   const fabTopology = fabCrossoverTopology(displayModel);
   const selectedFab = chosen?.id === undefined ? undefined : fabTopology.find(({ ch1, cl }) => chosen.id === ch1.domain.id || chosen.id === cl.domain.id);
-  const selectedHinge = selectedFab && [selectedFab.ch1, selectedFab.cl].map(({ chain, index }) =>
-    displayModel.chains[chain]?.domains[index + 1]).find(domain => domain?.type === 'H');
-  const hingeAseq = selectedHinge?.id === undefined ? undefined : displayModel.sequences.find(record => record.kind === 'ASEQ' && record.id === selectedHinge.id)?.value;
-  const selectedCh1Eu = selectedFab?.ch1.domain.id === undefined ? undefined : euByDomain?.get(selectedFab.ch1.domain.id);
-  const selectedCh1Aseq = displayModel.sequences.find(record => record.kind === 'ASEQ' && record.id === selectedFab?.ch1.domain.id)?.value;
-  const suggestedUpper = hingeAseq?.startsWith('EPKSC') || selectedFab?.kind === 'CrossMab CH1–CL' && selectedCh1Aseq?.endsWith('EPKSC') ? 'EPKSC'
-    : selectedCh1Eu?.reference === 'P01861' || hingeAseq?.startsWith('ESKYG') ? '' : undefined;
   const antigens = collectSpecificityAntigens(displayModel);
   const selectedAntigen = antigens.find(item => item.specificity === chosen?.specificity);
   const numberingTarget = active && domainAnnotationRequest(displayModel, active.chain, active.index);
@@ -1327,9 +1300,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     }}/>
     {sequenceOpen && <SequenceImport language={language} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
       onEndpointConfirmed={changeAnnotationEndpoint}
-      onLoad={({ abml, id, sequences: loadedSequences, annotations, domainAnnotations, domainMetadata }) => {
+      onLoad={({ abml, id, sequences: loadedSequences, annotations, domainAnnotations, domainMetadata }, exampleName) => {
         openTab('source');
-        loadText(abml, id, { sequences: loadedSequences, annotations, domainAnnotations, domainMetadata,
+        loadText(abml, id, { ...(exampleName && !(batch && moleculeName) ? { moleculeName: exampleName } : {}), sequences: loadedSequences, annotations, domainAnnotations, domainMetadata,
           provenance: sequenceProvenance('sequences', abml, { sequences: loadedSequences, annotations, domainAnnotations, domainMetadata }) });
       }}/>}
     {workspaceActive && toolbar && createPortal(<>
@@ -1735,10 +1708,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     ? t('selectUnsplitBondDomain') : t('addUnsplitBondDomain')}</p>}
                 </>}
                 crossMab={<>
-                  <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} arms={arms} disabled={!canEdit} onExchange={details => void exchangeArm(details)}/>
-                  {chosen && (chosen.type === 'CH1' || chosen.type === 'CL') && chosen.id !== undefined &&
-                    <fieldset disabled={!canEdit}><CrossMabPanel key={chosen.id} details={activeArm} suggestedUpper={suggestedUpper} onExchange={details => void exchangeArm(details)}
-                      onAnnotate={annotateArm} showExchange={false}/></fieldset>}
+                  <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} arms={[...arms, ...exchanges.map(plan => plan.details)].sort((a, b) =>
+                    Number(b.arm.ch1 === selectedFab?.ch1.domain.id) - Number(a.arm.ch1 === selectedFab?.ch1.domain.id))} disabled={!canEdit} onExchange={details => void exchangeArm(details)}/>
                 </>}/>}
             </div>
           </div>

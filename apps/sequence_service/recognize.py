@@ -2023,7 +2023,12 @@ def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:
     return None
 
 
-VhhRule = Literal['strict', 'contextual', 'topology', 'constant_junction']
+def alpaca_evidence(numbering: dict) -> bool:
+    evidence = numbering.get('germline') or {}
+    return all(evidence.get(field) == 'alpaca' for field in ('hmm_species', 'v_species', 'j_species'))
+
+
+VhhRule = Literal['alpaca', 'strict', 'contextual', 'topology', 'constant_junction']
 
 
 def _vhh_fusion_context(domains: list[dict], index: int, partners: dict[int, list[int]]) -> bool:
@@ -2054,7 +2059,7 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                    ) -> dict[tuple[str, str, int, int], VhhRule]:
     hits = {}
     for molecule in molecules:
-        supported = {record['domain_id']: _vhh_hallmark(numbering[_numbering_key(record, sequence)])
+        supported = {record['domain_id']: numbering[_numbering_key(record, sequence)]
                      for record, sequence in trace[molecule['id']]['variable_queries'] if record['domain_type'] == 'VH'}
         light = {d['id'] for chain in molecule['chains'] for d in chain['domains'] if d['type'] == 'VL'}
         partners = trace[molecule['id']]['partners']
@@ -2063,21 +2068,26 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
             domains = chain['domains']
             for index, domain in enumerate(domains):
                 domain_id = domain['id']
+                alignment = domain.get('junction_adjustment', {})
+                key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
+                       alignment.get('alignment_end', domain['end']))
+                evidence = supported.get(domain_id, {})
+                support = _vhh_hallmark(evidence)
+                if domain['type'] == 'VH' and alpaca_evidence(evidence):
+                    hits[key] = 'strict' if support == 'strict' else 'alpaca'
+                    continue
                 if (domain['type'] != 'VH' or 'split' in domain or domain['confidence'] != 'high'
                         or light.intersection(partners.get(domain_id, ()))):
                     continue
-                support = supported.get(domain_id)
                 after = next((d for d in domains[index + 1:] if d['type'] not in {'X', 'L'}), {})
                 before = next((d for d in reversed(domains[:index]) if d['type'] not in {'X', 'L'}), {})
                 constant = any(d.get('type') in {'CH1', 'CL'} and gap <= 4 for d, gap in (
                     (after, after.get('start', 0) - domain['end']), (before, domain['start'] - before.get('end', 0))))
                 fusion = _vhh_fusion_context(domains, index, partners)
                 standalone = all(d is domain or d.get('candidate', {}).get('evidence') == 'signal_peptide' for d in domains)
-                if constant:
-                    if not support:
-                        continue
+                if constant and support:
                     rule = 'constant_junction'
-                elif unpaired_light:
+                elif constant or unpaired_light:
                     continue
                 elif support == 'strict' or support == 'contextual' and (standalone or fusion):
                     rule = support
@@ -2085,9 +2095,6 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                     rule = 'topology'
                 else:
                     continue
-                alignment = domain.get('junction_adjustment', {})
-                key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
-                       alignment.get('alignment_end', domain['end']))
                 hits[key] = rule
     return hits
 
@@ -2104,6 +2111,8 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
             if rule is None or domain['type'] != current:
                 continue
             record = records.get(domain['id'])
+            if rule == 'alpaca':
+                continue
             if rule != 'strict' and record is not None:
                 record['classification_review'] = {'current': current, 'alternate': 'VH' if current == 'VHH' else 'VHH',
                                                    'rule': rule}

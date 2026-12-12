@@ -550,7 +550,11 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     });
   }
   // Fold a paired scFv in its own chain frame. Retain the lane layout for branched or bonded pairs.
-  const tandem = chains.length === 1 && nodes.length % 4 === 3 && nodes.every((node, index) =>
+  const terminalLinker = (node: DiagramNode | undefined) => node?.domain.type === 'L'
+    && !node.domain.partners.length && node.index === chains[node.chain]!.domains.length - 1
+    && chains[node.chain]!.domains[node.index]!.commentGroups.flat().some(c => c.key === 'LENGTH' && c.value === '1');
+  const body = terminalLinker(nodes.at(-1)) ? nodes.slice(0, -1) : nodes;
+  const tandem = chains.length === 1 && body.length % 4 === 3 && body.every((node, index) =>
     index % 2 ? node.domain.type === 'L' : ['VH', 'VL'].includes(node.domain.type)
       && partners.get(node.key)?.[0] === nodes[index % 4 ? index - 2 : index + 2]?.key);
   nodes.forEach((a, i) => {
@@ -560,7 +564,10 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       || partners.get(a.key)?.length !== 1 || partners.get(a.key)?.[0] !== b.key
       || partners.get(b.key)?.length !== 1) return;
     const arm = useFc && a.index === 0 && nodes[i + 3]?.domain.type === 'H';
-    const tail = useFc && a.role === 'fc' && nodes[i - 2]?.domain.type === 'CH3' && nodes[i + 3]?.chain !== a.chain;
+    const end = nodes[i + 3];
+    const extra = end?.chain === a.chain && terminalLinker(end);
+    const tail = useFc && a.role === 'fc' && nodes[i - 2]?.chain === a.chain && nodes[i - 2]?.domain.type === 'CH3'
+      && (end?.chain !== a.chain || extra);
     if (tail) {
       const fcNode = nodes[i - 2]!;
       nodes[i] = { ...a, y: fcNode.y + fcNode.height + (fcNode.domain.modifiers.some(m => m === '>' || m === '@') ? 38 : 54) };
@@ -576,6 +583,10 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       nodes[i] = { ...a, x: offset - a.width / 2, y };
       nodes[i + 2] = { ...b, x: -offset - b.width / 2, y };
     } else return;
+    if (extra && end) {
+      const last = nodes[i + 2]!;
+      nodes[i + 3] = { ...end, x: last.x + (last.width - end.width) / 2, y: last.y + last.height + 12 };
+    }
     nodes[i + 1] = { ...linker, loop: true, x: (nodes[i]!.x + nodes[i + 2]!.x + a.width - linker.width) / 2,
       y: (nodes[i]!.y + nodes[i + 2]!.y + a.height - linker.height) / 2 };
   });

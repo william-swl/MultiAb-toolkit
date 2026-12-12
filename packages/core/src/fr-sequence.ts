@@ -60,7 +60,7 @@ export function fvUnitUnavailableReason({ chains }: FvStructure, domainId?: numb
   return 'Requires a unique, reciprocal, unsplit VH–VL pair with unique domain IDs. Isolated domains and competing or common-light assignments cannot be edited.';
 }
 
-const category = 'fr' satisfies MutationCategory;
+const category = 'disulfide' satisfies MutationCategory;
 
 function setMark(domain: AbmlDomain, edit?: FrMark): AbmlDomain {
   return setDomainMetadata(domain, { frEdit: edit });

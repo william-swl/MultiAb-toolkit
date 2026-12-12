@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- 已确认 · Fc targets and diagram parity -->
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>MultiAb · Modification · 已确认</title>
+<style>
+
+:root{
+ color-scheme:light;--ink:#1b1c1f;--muted:#5d6068;--line:#e2e3e7;--edge:#d4d4d8;--white:#fff;--panel:#f7f7f8;--hover:#ececee;
+ --accent:#5e6ad2;--active:#4752b8;--tint:#eef0fc;--ok:#17703e;--pale:#e7f5ec;--warn:#855500;--warm:#fdf3dc;--error:#a02631;
+ --heavy:#2466ac;--light:#a34216;--mono:'SFMono-Regular',Consolas,monospace;--xs:4px;--sm:8px;--md:12px;--lg:16px;--xl:24px;
+ --shadow:0 10px 36px #181a2b1a,0 2px 6px #181a2b0d;--radius:8px;
+ font:13px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;color:var(--ink)
+}
+
+*{box-sizing:border-box}body,h2,p,dd{margin:0}body{background:var(--panel)}
+button,select,input{background:white;border:1px solid var(--edge);padding:6px 10px;border-radius:6px;font:inherit;color:inherit;min-width:0;max-width:100%}
+button,summary,select,[data-node]{cursor:pointer}button:hover,summary:hover{background:var(--hover)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:disabled{color:var(--muted);background:var(--panel);cursor:default}
+.row,header,footer,nav,.head{display:flex;gap:var(--sm);align-items:center;flex-wrap:wrap}header,footer,.head{padding:12px 20px;background:white;border-bottom:1px solid var(--line)}
+header strong{font-size:16px;letter-spacing:-.4px}em{font-style:normal;font-weight:650;color:var(--active)}
+small,.hint,dt,footer{font-size:12px;color:var(--muted)}.push{margin-left:auto}
+main{max-width:1130px;margin:20px auto;padding:0 14px}
+.grid{display:grid;grid-template-columns:1fr minmax(345px,38%);gap:16px}
+section,article,dialog{background:white;border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+dialog{max-width:min(400px,92vw);box-shadow:var(--shadow)}dialog::backdrop{background:#19204444}
+nav{margin-bottom:16px}button.active{background:var(--tint);color:var(--active);border-color:var(--accent)}
+h3{color:var(--c);background:color-mix(in srgb,var(--c) 7%,white);padding:7px 10px;border-left:3px solid;border-radius:4px;font-size:13px;margin:15px 0 5px}
+.item{padding:9px 0;border-bottom:1px solid var(--line)}.info{background:transparent;border:0;font-size:17px;padding:0;width:28px;height:28px;color:var(--muted)}
+.info:hover{background:#1515340d}svg{display:block;width:100%;max-height:430px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:14px}
+article:hover,article:focus-within{background:var(--tint);border-color:var(--accent)}
+.paper{max-width:620px;margin:auto;box-shadow:var(--shadow);padding:5%;border-radius:2px}
+.paper svg{height:165px}code{overflow-wrap:anywhere;color:var(--muted)}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{margin:10px auto;padding:0 8px}section{padding:12px}svg{max-height:290px}}
+</style>
+<style>
+:root{--ss:#184F95;--rn:#B54A20;--ef:#6250D6;--pair:#A6347A;--other:#1B7F3A}
+body{padding-bottom:30px}header{justify-content:space-between}
+h2{font-size:16px}h4{margin:0;font-size:14px}nav button{border-color:transparent;background:transparent}
+.primary{background:var(--active);color:white;border-color:transparent;font-weight:600}
+.primary:hover{background:#343f98}button:disabled{background:var(--hover);color:#595b63}
+.item{padding-block:14px}.note{padding:10px 12px;border-radius:6px;background:var(--panel);margin-block:12px}
+.warn{color:var(--warn);background:var(--warm)}.ok{background:var(--pale);color:var(--ok)}
+.preview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:14px}
+.preview article{padding:10px;border:0}.preview svg{margin-block:8px}
+.key{display:flex;flex-wrap:wrap;gap:8px 16px;font-weight:600;font-size:12px}
+.key span:before{content:'●';margin-right:5px}svg text{font-family:inherit;font-weight:650}
+.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards article:hover{background:white;border-color:var(--line)}
+.cards .thumb{max-width:260px;margin:auto}
+section{align-self:start}section .row{row-gap:10px}
+@media(max-width:760px){.cards{grid-template-columns:1fr}.preview{grid-template-columns:1fr}.preview article{padding:0}.grid{gap:10px}.row{gap:6px}header{padding:10px}nav{gap:4px}nav button{padding:5px 7px}}
+</style>
+<header><strong>MultiAb <small> / Editor</small></strong><small id="status"></small><button id="lang"></button></header>
+<main></main>
+<dialog><form method="dialog"><button style="float:right" aria-label="Close">×</button><h2></h2><p class="note"></p></form></dialog>
+<script>
+const $=q=>document.querySelector(q),t=(a,b)=>zh?b:a
+let zh=localStorage.fcReview==='zh',tab=0,scenario=0,flip=[0,0],saved=[],historyStack=[],scope=0
+const colors={YTE:'rn',LALAPG:'ef',RF:'other',S228P:'other','IgG4-PE':'ef','S354C':'ss','Y349C':'ss',Knob:'pair',Hole:'pair'}
+const color=n=>'var(--'+colors[n]+')'
+function cases(){return [t('RF · Two pairs','RF · 两对'),t('RF · One pair','RF · 单对'),t('Unpaired CH3','未配对 CH3'),t('Single domain','单域'),t('Same-chain combination','同链组合'),t('Mixed subclasses','混合亚型'),t('Partially applied','部分应用'),t('Imported pairs','已导入两对'),t('All domains','全部域')]}
+function reset(i){scenario=i;flip=[0,i===7?1:0];saved=i===6?[1]:i===7?[1,4]:[];historyStack=[];scope=0;render()}
+function chain(id){return t('Chain ','链 ')+id}
+function label(x,y,text,fill='#24374a',anchor='middle',size=15){return `<text x="${x}" y="${y}" fill="${fill}" text-anchor="${anchor}" font-size="${size}">${text}</text>`}
+function fig(start,marks,selected=[],unpaired=false){
+let body='<path d="M178 48V220 M232 48V220 M178 50H232" fill="none" stroke="#678197" stroke-width="4"/>'
+for(let side=0;side<2;side++){
+ const d=side?1:-1,x=205+d*27,id=start+side
+ body+=label(x,20,chain(id),'#53627a','middle',12)
+ for(let [k,n] of ['H','CH2','CH3'].entries()){
+ const y=[50,115,202][k],h=k?72:36,w=k?46:28,sel=selected.includes(id+'-'+k)
+ const names=marks[id]?.[k]||[]
+ body+=`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="8" fill="${k?'#e1ecf6':'#d4f3ef'}" stroke="${sel?'#4752b8':k?'#4f677c':'#357c74'}" stroke-width="${sel?4:2}"/>`
+ body+=label(x,y+5,n)
+ if(names.length){
+ const edge=x+d*(w/2+8)
+ names.forEach((v,i)=>body+=label(edge,y+5+(i-(names.length-1)/2)*20,v,color(v),side?'start':'end'))
+ }
+ }
+}
+if(unpaired) body+=`<path d="M178 238v15" stroke="#61758a" stroke-width="3"/><rect x="155" y="253" width="46" height="61" rx="7" fill="#eef0fc" stroke="#4752b8" stroke-width="3"/>`+label(178,287,'CH3')+label(210,287,t('ID 2 · Unpaired','ID 2 · 未配对'),'#855500','start',13)+label(150,209,'ID 1','#53627a','end',12)+label(260,209,'ID 3','#53627a','start',12)
+return `<svg viewBox="0 0 410 ${unpaired?326:254}" role="img" aria-label="${chain(start)} / ${chain(start+1)}">${body}</svg>`
+}
+const button=(id,txt,fn,cls='',disabled=false)=>`<button id="${id}" class="${cls}" onclick="${fn}" ${disabled?'disabled':''}>${txt}</button>`
+function update(fn){historyStack.push([saved.slice(),flip.slice()]);fn();render()}
+function swap(i){update(()=>{flip[i]=1-flip[i];saved=saved.map(n=>Math.floor((n-1)/2)===i?2*i+1+flip[i]:n)})}
+function undo(){[saved,flip]=historyStack.pop();render()}
+function info(){let m=$('dialog');m.querySelector('h2').textContent=preset();m.querySelector('p').textContent=t('Action preview only. In the editor this opens the preset record, references and evidence.','此处仅预览操作。编辑器中将展示预设详情、文献及证据。');m.querySelector('button').ariaLabel=t('Close','关闭');m.showModal()}
+function preset(){return ({3:'YTE',4:'IgG4-PE',5:'LALAPG',8:'YTE'})[scenario]||'RF'}
+function render(){
+document.documentElement.lang=zh?'zh-CN':'en'
+$('#status').textContent=t('Approved · Interactive prototype','已确认 · 交互原型')
+$('#lang').textContent=zh?'English':'中文'
+let tabs=[t('Modification','突变'),t('Compare outputs','对照图示')]
+let html='<nav>'+tabs.map((n,i)=>button('tab'+i,n,'tab='+i+';render()',tab===i?'active':'')).join('')+'</nav>'
+const key=`<div class="key">${[t('Disulfide','二硫键'),'FcRn',t('Effector function','效应功能'),'KiH',t('Others','其他')].map((n,i)=>`<span style="color:var(--${['ss','rn','ef','pair','other'][i]})">${n}</span>`).join('')}</div>`
+if(tab){
+let marks=scope?{1:[['S228P'],['YTE']],2:[['S228P'],['YTE']]}:{1:[[],['YTE','LALAPG'],['Knob','S354C','RF']],2:[[],['YTE','LALAPG'],['Hole','Y349C']]}
+let graph=fig(1,marks)
+html+=`<section><div class="row"><h2>${tabs[1]}</h2><div class="push"></div>${[t('Dense labels','密集标注'),t('Hinge labels','铰链标注')].map((n,i)=>button('view'+i,n,'scope='+i+';render()',scope===i?'active':'')).join('')}</div><p class="note">${t('Same input across all views. The diagrams illustrate label placement only.','各视图使用同一输入，仅示意标签排版。')}</p>${key}<br><div class="cards">${[t('Editor canvas','编辑器画布'),t('Copied PNG','复制的 PNG'),'Editor / Batch · PDF','Gallery / Batch'].map((n,i)=>`<article><h4>${n}</h4><div class="${i>=2?'thumb':''}">${graph}</div>${i===2?'<hr><b>'+chain(1)+'</b> · '+(scope?'S228P · YTE':'YTE · LALAPG · Knob · S354C · RF'):''}</article>`).join('')}</div></section>`
+}else{
+let n=preset(),pair=n==='RF',many=[0,6,7].includes(scenario),blocked=[2,5].includes(scenario),targets=pair?(many?[1+flip[0],3+flip[1]]:[1+flip[0]]):scenario===8?[1,2]:[1]
+let imported=scenario===7,full=targets.every(x=>saved.includes(x)),partial=saved.length&&!full
+let action=full?(imported?t('Revert all pairs','还原所有配对'):many?t('Remove all pairs','移除所有配对'):pair?t('Remove pair','移除配对'):scenario===4?t('Remove combination','移除组合'):scenario===8?t('Remove all','全部移除'):t('Remove','移除')):partial?t('Apply remaining pair','应用剩余配对'):many?t('Apply all pairs','应用所有配对'):pair?t('Apply pair','成对应用'):scenario===4?t('Apply combination','应用组合'):[5,8].includes(scenario)?t('Apply all','全部应用'):t('Apply','应用')
+let marks=Object.fromEntries(saved.map(id=>[id,pair?[[],[],['RF']]:scenario===4?[['S228P'],['IgG4-PE']]:[[],[n]]]))
+let selected=pair?scenario===1?['1-2']:[]:scenario===3?['1-1']:scenario===4?['1-0','1-1']:[]
+let list=many?[0,1]:[0]
+let rows=pair&&!blocked?list.map(i=>{
+ let a=2*i+1+flip[i],b=2*i+2-flip[i],on=saved.includes(a)
+ return `<div class="item row"><div><b>${chain(a)} · RF</b><br><small>${chain(b)} · ${t('Unchanged','保持不变')}</small></div>${on?'<small class="push">'+(imported?t('Imported','已导入'):t('Applied','已应用'))+'</small>':button('swap'+i,'⇄ '+t('Swap','换向'),'swap('+i+')','push')}</div>`
+}).join(''):''
+let note=scenario===2?t('CH3 (ID 2) is unpaired. ID 3 is already paired with ID 1.','CH3（ID 2）未配对。ID 3 已与 ID 1 配对。'):scenario===5?t('IgG1 / IgG1(REM) only · Chain 2 uses IgG4.','仅 IgG1 / IgG1(REM) · 链 2 为 IgG4。'):targets.filter(id=>full||!saved.includes(id)).map(id=>chain(id)+' · '+(pair?'CH3':scenario===4?'H + CH2':'CH2')).join(' / ')
+html+=`<div class="row"><label for="scenario">${t('Review case','预览场景')}</label><select id="scenario" onchange="reset(+this.value)">${cases().map((n,i)=>`<option value="${i}" ${scenario===i?'selected':''}>${n}</option>`).join('')}</select>${button('reset',t('Reset','重置'),'reset(scenario)','push')}${button('undo',t('Undo','撤销'),'undo()','',!historyStack.length)}</div><br><div class="grid"><section><div class="row"><h2>Format</h2><small class="push">${t('Current state','当前状态')}</small></div><div class="preview">${list.map(i=>'<article>'+fig(1+i*2,marks,selected,scenario===2)+'</article>').join('')}</div>${key}</section><section><h2>${tabs[0]}</h2><h3 style="--c:${color(n)}">${pair?t('Others','其他'):scenario===3||scenario===8?'FcRn':t('Effector function','效应功能')}</h3><div class="row"><h4 style="color:${color(n)}">${n}</h4><button class="info" aria-label="${t('Details','详情')}" onclick="info()">ⓘ</button><small>${pair?'CH3':scenario===4?'H + CH2':'CH2'}</small></div>${rows}<p role="status" class="note ${blocked?'warn':full?'ok':''}">${note}</p><div class="row">${button('action',action,'update(()=>saved='+JSON.stringify(full?[]:targets)+')','primary push',blocked)}</div></section></div>`
+}
+$('main').innerHTML=html
+}
+$('#lang').onclick=()=>{zh=!zh;localStorage.fcReview=zh?'zh':'en';render()}
+render()
+</script>

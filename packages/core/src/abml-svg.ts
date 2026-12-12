@@ -2,7 +2,7 @@ import { collectSpecificityAntigens } from './abml-edit.js';
 import type { AbmlMolecule } from './abml-model.js';
 import { diagramComments, diagramNodeBoxes, domainAnchor, layoutAbml } from './abml-layout.js';
 import type { DiagramEdge, DiagramNode, DiagramLayout } from './abml-layout.js';
-import { attachedGlycan } from './abml-geometry.js';
+import { attachedGlycan, boxesOverlap } from './abml-geometry.js';
 import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
 import { bondLabelBox, offsetRoute, placeBondLabel, routeInteraction } from './abml-routing.js';
 import { ABML_PRESETS, MOD_TERM_LABELS, visibleAbmlComments } from './abml-presets.js';
@@ -14,7 +14,9 @@ import type { DiagramCrossMabArm, ResidueDisulfide, StructureAnnotations } from 
 import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotation, DomainAnnotationBinding } from './domain-annotations.js';
 import { normalizeMoleculeName } from './molecule-name.js';
-import { ANTIGEN_SIZE, fitAntigenInside, placeAntigenLabel } from './abml-antigen-label.js';
+import { fcPresetCategory } from './fc-sequence.js';
+import { MUTATION_CATEGORIES } from './mutation-categories.js';
+import { antigenWidth, ANTIGEN_SIZE, fitAntigenInside, placeAntigenLabel } from './abml-antigen-label.js';
 
 export type SpecificityDisplay = 'code' | 'antigen';
 
@@ -24,7 +26,6 @@ export interface DiagramRenderOptions {
   readonly labels?: boolean;
   readonly chainLabels?: boolean;
   readonly comments?: boolean;
-  readonly pdfMutationKey?: boolean;
   readonly glycans?: boolean;
   readonly title?: string;
   readonly moleculeName?: string;
@@ -171,7 +172,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   for (const node of layout.nodes) {
     if (options.chainLabels && node.index === 0) {
       const width = `Chain ${node.chain + 1}`.length * 6;
-      include({ x: center(node)[0] - width / 2, y: node.y - 20, width, height: 13 }, 4);
+      const heading = { x: center(node)[0] - width / 2, y: node.y - 20, width, height: 13 };
+      labelObstacles.push(heading);
+      include(heading, 4);
     }
     if (node.domain.type === 'CH1' && node.domain.id !== undefined && arms.get(node.domain.id)?.arm.upper) {
       include({ x: node.x, y: node.y + node.height, width: node.width, height: 15 }, 4);
@@ -396,7 +399,41 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const slots = specificitySlots(layout.nodes.flatMap(({ domain }) => domain.specificity ? [domain.specificity] : []));
   const antigens = new Map(options.specificityDisplay === 'antigen' ? collectSpecificityAntigens(molecule)
     .map(({ specificity, antigen, inferred }) => [specificity, antigen ?? inferred]) : []);
-  const mutationKey: { domain: string; names: string[] }[] = [];
+  if (callouts) labelObstacles.push(...layout.labels);
+  const mutationKey: { domain: string; rows: MutationRow[] }[] = [];
+  type MutationRow = { name: string; color: string; declared: boolean };
+  function drawMutation(row: MutationRow, x: number, y: number, anchor: 'start' | 'end'): void {
+    svg.push(`<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="18" font-weight="700" fill="${row.color}" pointer-events="none"${row.declared ? ' data-declared="true" font-style="italic"' : ''} data-mutation-label="${xml(row.name)}">${xml(row.name)}</text>`);
+  }
+  function mutationLabels(node: DiagramNode, rows: MutationRow[]): void {
+    if (!rows.length) return;
+    const [cx, cy] = center(node);
+    const width = Math.ceil(Math.max(...rows.map(row => antigenWidth(row.name, 18))) * 1.12) + 5;
+    const height = rows.length * 22;
+    const leftSide = node.fcInward ? node.fcInward === 1 : cx < initialX + layout.width / 2;
+    const obstacles = [...labelObstacles, ...routeObstacles];
+    for (const onLeft of [leftSide, !leftSide]) {
+      for (const gap of [8, 28, 42]) for (const dy of node.domain.type === 'H' ? [0, 8, 16, 24, -12, 32, -20] : [0, -12, 12]) {
+        const x = onLeft ? node.x - gap - width : node.x + node.width + gap;
+        const box = { x, y: cy - height / 2 + dy, width, height };
+        if (obstacles.some(obstacle => boxesOverlap(box, obstacle, 2))) continue;
+        labelObstacles.push(box);
+        include(box, 5);
+        rows.forEach((row, i) => drawMutation(row, onLeft ? x + width : x, box.y + 17 + i * 22, onLeft ? 'end' : 'start'));
+        return;
+      }
+    }
+    const id = node.domain.id === undefined ? node.index + 1 : node.domain.id;
+    mutationKey.push({ domain: `Chain ${node.chain + 1}, ${node.domain.type} (ID ${id})`, rows });
+  }
+  function externalLabel(text: string, owners: DiagramNode[], groupAttr: string, textAttr: string): void {
+    const label = placeAntigenLabel(text, owners.flatMap(owner => diagramNodeBoxes(owner, false)), [...labelObstacles, ...routeObstacles]);
+    labelObstacles.push(label.box);
+    include(label.box, 4);
+    svg.push(`<g${groupAttr} pointer-events="none"><line x1="${label.leader[0][0]}" y1="${label.leader[0][1]}" x2="${label.leader[1][0]}" y2="${label.leader[1][1]}" stroke="#526c83" stroke-width="1.5"/>`
+      + `<text text-anchor="middle" font-size="${ANTIGEN_SIZE}" font-weight="700" fill="${diagramColors.text}"${textAttr}>`
+      + label.lines.map((line, row) => `<tspan x="${label.x}" y="${label.y + row * 22}">${xml(line)}</tspan>`).join('') + '</text></g>');
+  }
   const externalDone = new Set<string>();
   for (const node of layout.nodes) {
     const { x, y, width: w, height: h, domain, fcInward, glycanDirection } = node;
@@ -407,11 +444,15 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const antigen = specificity === undefined ? undefined : antigens.get(specificity);
     const description = specificity === undefined ? identity : `${identity} · specificity ${specificity}${antigen ? ` · ${antigen}` : ''}`;
     const source = comments ? molecule.chains[node.chain]?.domains[node.index] : undefined;
-    const eu = domain.id === undefined ? undefined : euByDomain.get(domain.id);
-    const templatePdf = options.pdfMutationKey && !eu && /^CH\d$/.test(type)
-      && !molecule.sequences.some(record => record.id === domain.id && record.kind === 'ASEQ');
-    const described = options.interactive || eu || templatePdf
-      ? describeDomainMutations(molecule, node.chain, node.index, euByDomain) : [];
+    const described = describeDomainMutations(molecule, node.chain, node.index, euByDomain);
+    const rows: MutationRow[] = [];
+    if (labels && (domain.id === undefined || firstNode(domain.id) === node)) {
+      for (const { id, name, declaredOnly } of described) {
+        const color = MUTATION_CATEGORIES.find(category => category.id === fcPresetCategory(id))?.color;
+        if (!color) continue;
+        rows.push({ name: id === 'KIH-knob' ? 'Knob' : id === 'KIH-hole' ? 'Hole' : name, color, declared: !!declaredOnly });
+      }
+    }
     const mutations = options.interactive ? described : [];
     const activeIds = new Set(mutations.map(({ id }) => id));
     const activePresets = ABML_PRESETS.filter(({ id }) => activeIds.has(id));
@@ -458,51 +499,41 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       svg.push('</g>');
     }
     if (node.angle && section === undefined) svg.push('</g>');
+    const beforeLabels = mutationKey.length;
+    mutationLabels(node, rows);
+    const indexed = beforeLabels !== mutationKey.length;
     if (labels && type !== 'L' && !(type === 'H' && h === 24)) {
       // Labels turn with a tilted domain so the name keeps reading along its axis.
       if (node.angle) svg.push(`<g transform="rotate(${node.angle} ${cx} ${cy})">`);
       const short = `${type}${split === undefined ? '' : `′${split < 100 ? split : '…'}`}`;
-      const confirmed = domain.id === undefined || firstNode(domain.id) !== node ? undefined : eu?.presets;
-      const presetNames = described.filter(({ id }) => ABML_PRESETS.some(item => item.id === id && item.term)
-        && (options.interactive || templatePdf || confirmed?.includes(id) || id.startsWith('IHH-AAA-'))).map(({ name }) => name);
-      let detail = specificity === undefined ? presetNames.join(' / ') : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
+      let detail = specificity === undefined ? '' : `.${specificity.length > 4 ? `${specificity.slice(0, 4)}…` : specificity}`;
       // Short split domains have no room below the code.
       const fittedAntigen = antigen && h >= 60 ? fitAntigenInside(antigen, w - 10) : undefined;
       if (fittedAntigen) detail = antigen!;
-      if (options.pdfMutationKey && specificity === undefined && /^CH\d$/.test(type) && detail.length > 13) {
-        const address = domain.id === undefined ? `domain ${node.index + 1}` : `ID ${domain.id}`;
-        mutationKey.push({ domain: `Chain ${node.chain + 1}, ${short} (${address})`, names: presetNames });
-        detail = `[${mutationKey.length}]`;
-      }
-      const mutationLabel = options.interactive && specificity === undefined && presetNames.length ? ` data-mutation-label="${xml(detail)}"` : '';
       const hinge = type === 'H';
-      if (hinge) detail = '';
       const tx = cx + (joint === '@' ? (fcInward === -1 ? 7 : -7) : 0);
       const kih = joint && type === 'CH3' && w >= 70 && h >= 100;
-      if (kih) svg.push(`<text x="${cx}" y="${y+h-20}" text-anchor="middle" font-size="19" font-weight="700" fill="#30485e">${joint === '>' ? 'Knob' : 'Hole'}</text>`);
-      if (!detail && node.glycanAtN297) detail = 'N297';
+      if (kih && !rows.some(row => row.name === 'Knob' || row.name === 'Hole')) svg.push(`<text x="${cx}" y="${y+h-20}" text-anchor="middle" font-size="19" font-weight="700" fill="#30485e">${joint === '>' ? 'Knob' : 'Hole'}</text>`);
+      if (!detail && !rows.length && node.glycanAtN297) detail = 'N297';
       const anchor = 'middle';
       const variable = specificity !== undefined;
       const baseline = kih ? y + 77 : cy + (hinge ? 7 : h < 60 ? 4 : detail ? (variable ? 3 : -1) : type === 'CL' ? 6 : 10);
       const size = hinge ? 21 : type === 'VHH' ? 24 : h < 60 ? 12 : short.length > 3 ? 19 : 28;
       const ink = glyphInk(type, slot);
       svg.push(`<text x="${tx}" y="${baseline}" text-anchor="${anchor}" font-size="${size}" font-weight="700" fill="${ink}">${xml(short)}</text>`);
-      if (detail) svg.push(`<text x="${cx}" y="${kih ? y+29 : cy + (h < 60 ? 12 : variable ? 31 : 23)}" text-anchor="${anchor}" font-size="${fittedAntigen?.size ?? (h < 60 || detail.length > 5 ? 9 : variable && detail.length <= 3 ? 25 : 19)}" font-weight="${variable ? 700 : 500}"${fittedAntigen ? ` data-specificity-antigen="${xml(antigen!)}" textLength="${fittedAntigen.width}" lengthAdjust="spacingAndGlyphs"` : ''}${!fittedAntigen && detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}"${mutationLabel}>${xml(detail)}</text>`);
+      if (detail) svg.push(`<text x="${cx}" y="${kih ? y+29 : cy + (h < 60 ? 12 : variable ? 31 : 23)}" text-anchor="${anchor}" font-size="${fittedAntigen?.size ?? (h < 60 || detail.length > 5 ? 9 : variable && detail.length <= 3 ? 25 : 19)}" font-weight="${variable ? 700 : 500}"${fittedAntigen ? ` data-specificity-antigen="${xml(antigen!)}" textLength="${fittedAntigen.width}" lengthAdjust="spacingAndGlyphs"` : ''}${!fittedAntigen && detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
       if (node.angle) svg.push('</g>');
+
       if (antigen && !fittedAntigen && !externalDone.has(node.key)) {
         // The whole name moves beside the domain. A scFv pair (VH–L–VL, same specificity) shares one label.
         const partner = layout.nodes.find(other => other.chain === node.chain && other.index === node.index + 2
           && other.domain.specificity === specificity && other.domain.type !== type && ['VH', 'VL'].includes(other.domain.type) && ['VH', 'VL'].includes(type));
         if (partner) externalDone.add(partner.key);
         const owners = [node, ...(partner ? [partner] : [])];
-        const label = placeAntigenLabel(antigen, owners.flatMap(owner => diagramNodeBoxes(owner, false)), [...labelObstacles, ...routeObstacles]);
-        labelObstacles.push(label.box);
-        include(label.box, 4);
-        svg.push(`<g data-antigen-label="${xml(antigen)}" pointer-events="none"><line x1="${label.leader[0][0]}" y1="${label.leader[0][1]}" x2="${label.leader[1][0]}" y2="${label.leader[1][1]}" stroke="#526c83" stroke-width="1.5"/>`
-          + `<text text-anchor="middle" font-size="${ANTIGEN_SIZE}" font-weight="700" fill="${diagramColors.text}" data-specificity-antigen="${xml(antigen)}">`
-          + label.lines.map((line, row) => `<tspan x="${label.x}" y="${label.y + row * 22}">${xml(line)}</tspan>`).join('') + '</text></g>');
+        externalLabel(antigen, owners, ` data-antigen-label="${xml(antigen)}"`, ` data-specificity-antigen="${xml(antigen)}"`);
       }
     }
+    if (indexed) svg.push(`<text x="${x + w - 3}" y="${y + 13}" text-anchor="end" font-size="13" font-weight="700" fill="${diagramColors.text}">[${mutationKey.length}]</text>`);
     const innerChargeX = fcInward === undefined ? undefined : fcInward === 1 ? x + w - 6 : x + 6;
     if (modifiers.includes('+')) svg.push(glyphCharge(innerChargeX ?? x + 6, y + h - 6, '+', !options.interactive));
     if (modifiers.includes('_')) svg.push(glyphCharge(innerChargeX ?? x + w - 6, y + h - 6, '_', !options.interactive));
@@ -522,29 +553,17 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     lines.forEach((line, index) => svg.push(`<text x="${x + 12}" y="${y + 17 + index * 16}" font-size="12" fill="${index ? diagramColors.muted : diagramColors.text}">${xml(line)}</text>`));
   }
   if (mutationKey.length) {
-    const width = Math.min(340, Math.max(180, right - left - 24));
+    const width = Math.max(240, ...mutationKey.flatMap(item => item.rows.map(row => antigenWidth(row.name, 20) + 12)));
     const x = (left + right - width) / 2, keyTop = bottom;
-    let y = keyTop + 12;
-    svg.push('<g data-pdf-mutation-key="true">');
-    for (const [index, { domain, names }] of mutationKey.entries()) {
-      svg.push(`<text x="${x}" y="${y}" font-size="11" font-weight="700" fill="${diagramColors.text}">${xml(`[${index + 1}] ${domain}`)}</text>`);
-      const lines: string[] = [];
-      let line = '';
-      for (const name of names) {
-        const joined = line ? `${line} / ${name}` : name;
-        // Keep names intact and allow for wide characters in the PDF font.
-        if (line && joined.length * 7 > width) { lines.push(line); line = name; }
-        else line = joined;
-      }
-      lines.push(line);
-      for (const labelLine of lines) {
-        y += 15;
-        svg.push(`<text x="${x}" y="${y}" font-size="11" fill="${diagramColors.text}">${xml(labelLine)}</text>`);
-      }
-      y += 20;
+    let y = keyTop + 20;
+    svg.push('<g data-mutation-key="true">');
+    for (const [index, { domain, rows }] of mutationKey.entries()) {
+      svg.push(`<text x="${x}" y="${y}" font-size="15" font-weight="700" fill="${diagramColors.text}">${xml(`[${index + 1}] ${domain}`)}</text>`);
+      for (const row of rows) drawMutation(row, x, y += 22, 'start');
+      y += 26;
     }
     svg.push('</g>');
-    include({ x, y: keyTop, width, height: y - keyTop - 12 }, 6);
+    include({ x, y: keyTop, width, height: y - keyTop }, 6);
   }
   if (name) {
     const lines = moleculeNameLines(name);

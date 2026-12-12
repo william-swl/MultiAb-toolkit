@@ -262,3 +262,24 @@ test.each(['VL(1:3)-CH1(2:4)|VH(3)-CL(4)', 'VL(1)-CH1(2)|VH(3:1)-CL(4:2)'])(
     expect(reviewAntibodyEngineering(model).map(item => item.code)).not.toContain('CROSSMAB-FC-PAIRING');
   },
 );
+
+test('prepares a single automatic exchange without touching the other arm', async () => {
+  const { ABML_LIBRARY, automaticFabExchanges, bindDomainAnnotationsSync, withDomainSequences } = await import('@multiab/core');
+  for (const id of ['igg1', 'igg1-rem', 'igg4', 'fab-igg4']) {
+    const entry = ABML_LIBRARY.find(e => e.id === id)!;
+    const molecule = withDomainSequences(parseAbml(entry.abml).molecule, entry.sequences);
+    const plans = automaticFabExchanges(molecule, entry.annotations, bindDomainAnnotationsSync(molecule, entry.domainAnnotations));
+    expect(plans, id).toHaveLength(id === 'fab-igg4' ? 0 : 2);
+    for (const { details, source, annotations, sequences } of plans) {
+      expect(details.arm.upper).toBe(id === 'igg4' ? '' : 'EPKSC');
+      const changed = exchangeCrossMabArm(source, details);
+      expect(changed).not.toBe(source);
+      const after = withDomainSequences(parseAbml(changed).molecule, sequences);
+      const [back] = crossMabDetails(after, annotations);
+      expect(back?.canExchange).toBe(true);
+      expect(exchangeCrossMabArm(changed, back!)).toBe(source);
+      expect(assembleChains(withDomainSequences(parseAbml(source).molecule, sequences)).map(c => c.sequence))
+        .toEqual(assembleChains(molecule).map(c => c.sequence));
+    }
+  }
+});

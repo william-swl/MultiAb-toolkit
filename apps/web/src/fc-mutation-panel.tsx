@@ -1,12 +1,12 @@
 import { evidenceText, mutationCategoryText, presetText, useWorkbenchText, WorkbenchLanguage } from './sequence-import-language';
 import { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
-import { ABML_PRESETS, FC_MUTATION_GROUPS, applyFcPreset, fcHingeGuardrails, FR_PRESET_NAME, HUMAN_SUBCLASSES, MUTATION_CATEGORIES, applyFrPreset, describeDomainMutations,
+import { ABML_PRESETS, FC_MUTATION_GROUPS, fcHingeGuardrails, FR_PRESET_NAME, HUMAN_SUBCLASSES, MUTATION_CATEGORIES, applyFrPreset, describeDomainMutations,
   describeFcMutationEntry, describePreset, findFvUnits, frPresetStatus, fvUnitUnavailableReason, importedFrRestoreOptions, removeFrPreset,
-  fcPresetCategory, fcReferenceSubclass, referenceSubclassChains, findFcUnits, listDomainFcMutations, planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation } from '@multiab/core';
+  fcPresetCategory, fcReferenceSubclass, referenceSubclassChains, findFcUnits, isFcPairEntry, listDomainFcMutations, planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation } from '@multiab/core';
 import type { AbmlMolecule, AppliedDomainMutation, BackendEuNumbering, DomainAddress, DomainAnnotationBinding,
   FvUnit, HumanSubclass, MutationCategory, StructureAnnotations } from '@multiab/core';
-import { HintButton, Panel } from './ui';
+import { HintButton, Icon, Panel } from './ui';
 import catalog from './fc-preset-catalog.json';
 
 type MutationDisclosureSection = MutationCategory | 'crossmab';
@@ -36,10 +36,6 @@ function mutationColor(category: MutationCategory | undefined): CSSProperties | 
   return category && mutationColors.get(category);
 }
 
-function MutationName({ name, detail }: { name: string; detail: string }): ReactElement {
-  return <b className="preset-name" tabIndex={0} data-hint={detail} data-hint-multiline data-hint-on-tap>{name}</b>;
-}
-
 function presetDetail(preset: ReturnType<typeof describePreset>, role?: string): string {
   return [[role, preset.name, preset.sites].filter(Boolean).join(' · '), preset.summary].filter(Boolean).join('\n');
 }
@@ -57,19 +53,21 @@ type CatalogEntry = Parameters<typeof describeFcMutationEntry>[0];
 type CatalogRecord = (typeof catalog.entries)[keyof typeof catalog.entries] & { readonly link?: string };
 const catalogRecords: Readonly<Record<string, CatalogRecord>> = catalog.entries;
 
-function PresetDetails({ entry, siteDetail }: { entry: CatalogEntry; siteDetail?: string }): ReactElement {
+function PresetDetails({ entry, siteDetail }: { entry?: CatalogEntry; siteDetail?: string }): ReactElement {
   const t = useWorkbenchText();
   const language = useContext(WorkbenchLanguage);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const title = useId();
   const [open, setOpen] = useState(false);
-  const name = evidenceText(t, entry.name);
-  const summary = entryDetail(t, entry).split('\n');
-  const sites = summary.slice(1, -1).join('\n');
-  const records = (entry.id === 'cFAE' ? ['cFAE-IgG1', 'cFAE-IgG4'] : [entry.id]).flatMap(id => {
-    const record = catalogRecords[id];
-    return record ? [{ id, record }] : [];
+  const name = entry ? evidenceText(t, entry.name) : FR_PRESET_NAME;
+  const id = entry?.id ?? 'dsfv';
+  const extra = Object.entries(catalog.supplement).find(([key]) => key === id)?.[1];
+  const summary = entry ? entryDetail(t, entry).split('\n') : [];
+  const sites = entry ? summary.slice(1, -1).join('\n') || presetText(t, describePreset(entry.presets[0])).sites : 'VH 44C / VL 100C';
+  const records = (id === 'cFAE' ? ['cFAE-IgG1', 'cFAE-IgG4'] : [id]).flatMap(key => {
+    const record = catalogRecords[key];
+    return record ? [{ id: key, record }] : [];
   });
   useLayoutEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
@@ -80,17 +78,24 @@ function PresetDetails({ entry, siteDetail }: { entry: CatalogEntry; siteDetail?
     trigger.current?.focus();
   }
   return <>
-    <button ref={trigger} type="button" className="fc-details-button" aria-label={t('fcOpenDetails', { name })} onClick={() => setOpen(true)}>{t('presetDetail')}</button>
+    <button ref={trigger} type="button" className="fc-details-button" aria-haspopup="dialog" data-hint={siteDetail ?? (entry ? entryDetail(t, entry) : frHint(t))} data-hint-multiline aria-label={t('fcOpenDetails', { name })} onClick={() => setOpen(true)}><Icon name="info"/></button>
     {open && <dialog className="sequence-dialog fc-detail-dialog" ref={dialog} aria-labelledby={title}
       onCancel={event => { event.preventDefault(); close(); }}>
       <header><h2 id={title}>{name}</h2><button type="button" autoFocus onClick={close}>{t('fcCloseDetails')}</button></header>
       <div className="sequence-dialog-body">
         <dl>
-          <dt>{t('fcEuSites')}</dt><dd>{sites || presetText(t, describePreset(entry.presets[0])).sites}</dd>
+          <dt>{entry ? t('fcEuSites') : 'Kabat'}</dt><dd>{sites}</dd>
           {siteDetail && <><dt>{t('appliedMutations')}</dt><dd>{siteDetail}</dd></>}
-          <dt>{t('referenceSubclass')}</dt><dd>{entry.domainLabel ?? entry.domain} · {(entry.supportedSubclasses ?? HUMAN_SUBCLASSES).join(' / ')}</dd>
-          {!records.length && <><dt>{t('fcPresetFunction')}</dt><dd>{summary.at(-1)}</dd></>}
+          {entry && <><dt>{t('referenceSubclass')}</dt><dd>{entry.domainLabel ?? entry.domain} · {(entry.supportedSubclasses ?? HUMAN_SUBCLASSES).join(' / ')}</dd></>}
+          {!records.length && entry && <><dt>{t('fcPresetFunction')}</dt><dd>{summary.at(-1)}</dd></>}
         </dl>
+        {extra && <section className="fc-detail-record"><dl>
+          <dt>{t('fcLiterature')}</dt><dd><a href={extra.link} target="_blank" rel="noreferrer">{extra.ref}</a></dd>
+          <dt>{t('fcQuantity')}</dt><dd>{extra.estimate || t('fcMissing')}</dd>
+          <dt>{t('fcClinical')}</dt><dd>{extra.examples || t('fcMissing')}</dd>
+          <dt>{t('fcPatents')}</dt><dd>{extra.pat ? <a href={'https://patents.google.com/patent/' + extra.pat + '/en'} target="_blank" rel="noreferrer">{extra.pat}</a> : t('fcMissing')}</dd>
+          <dt>{t('fcExpiry')}</dt><dd>{extra.expiry || t('fcMissing')}</dd>
+        </dl><p>{language === 'zh' ? extra.zh : extra.en}</p><small>{t('fcPublic')}</small></section>}
         {records.map(({ id, record }) => {
           const sheet = t(record.sheet === 'audit' ? 'fcReviewSheet' : 'fcProposedSheet');
           const status = t(record.patentStatus === 'expired' ? 'fcPatentExpired' : record.patentStatus === 'active' ? 'fcPatentActive' : 'fcPatentMixed');
@@ -103,11 +108,13 @@ function PresetDetails({ entry, siteDetail }: { entry: CatalogEntry; siteDetail?
               <dt>{t('fcLiterature')}</dt><dd>{record.link ? <a href={record.link} target="_blank" rel="noreferrer">{record.literature}</a> : record.literature}</dd>
               <dt>{t('fcClinical')}</dt><dd>
                 {language === 'zh' ? record.clinicalSource : record.clinical}
-                <div className="hint">{t('fcWorkbookEstimate', { value: language === 'zh' ? record.estimate : record.estimate.replace('单用', 'standalone') })}</div>
+              </dd>
+              <dt>{t('fcQuantity')}</dt><dd><div>{t('fcWorkbookEstimate', { value: language === 'zh' ? record.estimate : record.estimate.replace('单用', 'standalone') })}</div>
               </dd>
               <dt>{t('fcPatents')}</dt><dd>
-                {record.patentIds.length > 0 && <div>{record.patentIds.join(' · ')}</div>}
-                {record.patentDates.length > 0 && <div>{t('fcPatentDates', { dates: record.patentDates.join(' · ') })}</div>}
+                {record.patentIds.join(' · ') || t('fcMissing')}
+              </dd>
+              <dt>{t('fcExpiry')}</dt><dd>{record.expiry || t('fcMissing')}
                 <div className="hint">{t('fcPatentSnapshot', { status, date: catalog.snapshot })}</div>
                 <details><summary>{t('fcSourceText')}</summary>{record.patentSource}</details>
               </dd>
@@ -127,6 +134,19 @@ function ImportedBadge(): ReactElement {
 
 type ConfirmMutation = (warnings: readonly string[], apply: () => void) => void;
 
+function importPreview(before: AbmlMolecule, after: AbmlMolecule, t: ReturnType<typeof useWorkbenchText>) {
+  const changed = before.sequences.filter(record => record.kind === 'ASEQ'
+    && after.sequences.find(next => next.kind === 'ASEQ' && next.id === record.id)?.value !== record.value);
+  return before.chains.flatMap((chain, i) => chain.domains.flatMap(domain => {
+    const prior = changed.find(record => record.id === domain.id);
+    if (!prior) return [];
+    const next = after.sequences.find(record => record.kind === 'ASEQ' && record.id === domain.id)?.value;
+    const sites = next?.length === prior.value.length ? Array.from(prior.value, (aa, j) =>
+      aa === next[j] ? '' : `${aa}${j + 1} → ${next[j]}`).filter(Boolean).join(', ') : `${prior.value.length} → ${next?.length ?? 0} aa`;
+    return [`${t('chainNumber', { number: i + 1 })} · ${domain.type}(${domain.id}) · ASEQ ${sites}`];
+  }));
+}
+
 function AppliedMutation({ mutation, molecule, selection, euByDomain, annotations, canEdit, onEdit, confirmMutation }: {
   mutation: AppliedDomainMutation;
   molecule: AbmlMolecule;
@@ -140,7 +160,7 @@ function AppliedMutation({ mutation, molecule, selection, euByDomain, annotation
   const t = useWorkbenchText();
   function action(label: string, unavailable: string | undefined, change: () => {
     molecule: AbmlMolecule; warnings?: readonly string[];
-  }): ReactElement {
+  }, changesImport = false): ReactElement {
     let next: ReturnType<typeof change> | undefined;
     let reason = canEdit ? unavailable : t('fixAbmlFirst');
     if (!reason) {
@@ -151,46 +171,52 @@ function AppliedMutation({ mutation, molecule, selection, euByDomain, annotation
     return <HintButton disabled={!next} hint={hint} multiline onClick={() => {
       if (!next) return;
       const { molecule: result, warnings } = next;
-      confirmMutation(warnings ?? [], () => onEdit(result));
+      confirmMutation([...(warnings ?? []), ...(changesImport ? [t('importChange'), ...importPreview(molecule, result, t)] : [])], () => onEdit(result));
     }}>{label}</HintButton>;
   }
 
   const { entry, local, partner, hasPartner, canSwap, localState, partnerState } = mutation;
-  const imported = entry.recognitionOnly || (mutation.pairImported ?? (localState === 'imported' || partnerState === 'imported'));
+  const imported = entry.recognitionOnly || Boolean(mutation.chainImported || (!entry.parts && !local && partnerState === 'imported'));
   const localPreset = local ? presetText(t, describePreset(local)) : undefined;
   const partnerPreset = partner ? presetText(t, describePreset(partner)) : undefined;
   const domains = molecule.chains[selection.chain]?.domains ?? [];
   const type = domains[selection.index]?.type ?? entry.domain;
+  const unverified = localState === 'annotation' && !entry.annotationOnly && mutation.removeReason
+    && molecule.sequences.some(record => record.kind === 'ASEQ' && record.id === domains[selection.index]?.id);
   const localRole = (domainType: string) => `${t('chainNumber', { number: selection.chain + 1 })} · ${domainType}`;
   const localParts = entry.parts ? domains.flatMap((domain, index) => {
     const part = entry.parts?.find(part => part.domain === domain.type);
-    if (!part || index === selection.index) return [];
+    if (!part || Math.abs(index - selection.index) !== 1
+      || (index < selection.index) !== (part === entry.parts?.[0])) return [];
     const described = describeDomainMutations(molecule, selection.chain, index, euByDomain).find(({ id }) => id === part.preset);
     return described ? [presetDetail(presetText(t, described), localRole(domain.type))] : [];
   }) : [];
   const localHint = [localPreset && presetDetail(localPreset, localRole(type)), ...localParts].filter(Boolean).join('\n\n');
   const partnerHint = partnerPreset && presetDetail(partnerPreset, `${t('partnerChain')} · ${type}`);
   const name = entry.parts ? evidenceText(t, entry.name) : localPreset ? localPreset.name : t('onPartnerChain', { name: partnerPreset?.name ?? evidenceText(t, entry.name) });
-  const detail = localHint || partnerHint || `${t('presetDetail')}\n${entryDetail(t, entry)}`;
+  const detail = [localHint, partnerHint].filter(Boolean).join('\n\n') || `${t('presetDetail')}\n${entryDetail(t, entry)}`;
   return <li data-mutation={entry.id} style={mutationColor(fcPresetCategory(entry.presets[0]))}>
     <div className="preset-info"><div className="preset-head">
-      <MutationName name={name} detail={detail}/>
+      <b className="preset-name">{name}</b>
       {entry.domainLabel && <small>{entry.domainLabel}</small>}
-      {localHint && partnerPreset && partnerHint && <small className="preset-name" tabIndex={0} data-hint={partnerHint} data-hint-multiline data-hint-on-tap>
+      {localHint && partnerPreset && partnerHint && <small className="preset-name">
         {t('partner')} · {partnerPreset.name}
       </small>}{imported && <ImportedBadge/>}
+      {unverified && <small className="fc-badge" data-warning>{t('unverifiedImport')}</small>}
+      {mutation.mixedParts && <small>{t('retainedParts')} · {localState === 'imported' ? local : entry.parts?.find(part => part.domain !== type)?.preset}</small>}
     </div></div>
     <div className="row wrap">
       {entry.recognitionOnly && <small>{t('fcRecognitionOnly')}</small>}
-      {!entry.recognitionOnly && local && action(localState === 'imported' ? t(entry.parts ? 'revertDomainMutation' : 'revert') : t(entry.parts ? 'removeDomainMutation' : 'remove'), mutation.removeReason,
+      {!entry.recognitionOnly && local && !mutation.mixedParts && action(localState === 'imported' ? t(entry.parts ? 'revertDomainMutation' : 'restoreReference') : t(entry.parts ? 'removeDomainMutation' : 'remove'), mutation.removeReason,
         () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'single', euByDomain, annotations),
-          warnings: mutation.removeWarning ? [mutation.removeWarning] : [] }))}
-      {mutation.canRemoveChain && action(mutation.chainImported ? t('revertChain') : t('removeChainMutation'), mutation.removeChainReason,
+          warnings: mutation.removeWarning ? [mutation.removeWarning] : [] }), localState === 'imported')}
+      {mutation.canRemoveChain && action(mutation.mixedParts ? t('removeAddition') : mutation.chainImported ? t('revertChain') : t('removeChainMutation'), mutation.removeChainReason,
         () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'chain', euByDomain, annotations),
-          warnings: mutation.removeChainWarning ? [mutation.removeChainWarning] : [] }))}
-      {hasPartner && action(imported ? t('revertPair') : t('removePair'), mutation.removePairReason,
-        () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'pair', euByDomain, annotations) }))}
-      {canSwap && action(t('swap'), mutation.swapReason, () => planDomainFcMutationSwap(molecule, selection, mutation, euByDomain, annotations))}
+          warnings: mutation.removeChainWarning ? [mutation.removeChainWarning] : [] }), mutation.chainImported)}
+      {hasPartner && action(mutation.pairImported ? t('revertPair') : t('removePair'), mutation.removePairReason,
+        () => ({ molecule: removeDomainFcMutation(molecule, selection, mutation, 'pair', euByDomain, annotations),
+          warnings: mutation.removePairWarning ? [mutation.removePairWarning] : [] }), mutation.pairImported)}
+      {canSwap && action(t('swap'), mutation.swapReason, () => planDomainFcMutationSwap(molecule, selection, mutation, euByDomain, annotations), localState === 'imported' || partnerState === 'imported')}
       <PresetDetails entry={entry} siteDetail={detail}/>
     </div>
   </li>;
@@ -236,9 +262,9 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
         confirmMutation(warnings, () => onFrEdit(result.molecule, result.annotations));
       }}>{label}</HintButton>;
   }
-  return <li className="preset" data-mutation="dsfv" style={appliedDomain === undefined ? undefined : mutationColor('fr')}>
+  return <li className="preset fc-catalog-preset" data-mutation="dsfv" style={appliedDomain === undefined ? undefined : mutationColor('disulfide')}>
     <div className="preset-info">
-      <div className="preset-head"><MutationName name={FR_PRESET_NAME} detail={detail}/>
+      <div className="preset-head"><b className="preset-name">{FR_PRESET_NAME}</b>
         <small>VH {unit.vh.id} · VL {unit.vl.id}</small>
         {hasImported && <ImportedBadge/>}{partial && <small className="fc-partial">{t('partial')}</small>}
       </div>
@@ -251,8 +277,9 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
         </select>
       </label>)}
     </div><div className="row wrap">
+    <PresetDetails siteDetail={detail}/>
     {appliedDomain === undefined
-      ? button(complete ? (hasImported ? t('revert') : t('remove')) : partial ? t('applyRemaining') : t('apply'), complete ? 'remove' : 'apply', undefined, true)
+      ? button(complete ? (hasImported ? t('revertPair') : t('removePair')) : partial ? t('applyRemaining') : t('applyPair'), complete ? 'remove' : 'apply', undefined, true)
       : (local?.status === 'applied' || local?.status === 'imported') && button(local.status === 'imported' ? t('revert') : t('remove'), 'remove', appliedDomain)}
     {(appliedDomain !== undefined || partial) && button(hasImported ? t('revertPair') : t('removePair'), 'remove')}
   </div></li>;
@@ -266,6 +293,10 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const warningDialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState<{ molecule: AbmlMolecule; warnings: readonly string[];
     apply: () => void }>();
+  useLayoutEffect(() => {
+    warningDialog.current?.close();
+    setPending(undefined);
+  }, [molecule, selection?.chain, selection?.index, canEdit, euByDomain, annotations]);
   useLayoutEffect(() => {
     const dialog = warningDialog.current;
     if (pending && dialog && !dialog.open) dialog.showModal();
@@ -283,7 +314,8 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const fvUnits = useMemo(() => findFvUnits(molecule), [molecule]);
   const chains = [...new Set(units.flatMap(({ chains: [a, b] }) => b === undefined ? [a] : [a, b]))];
   const selectedChain = selection && chains.includes(selection.chain) ? selection.chain : undefined;
-  const scope = selectedChain === undefined ? t('allFcLower') : t('selectedFcUnit');
+  const [flips, setFlips] = useState<Record<string, number[]>>({});
+  useLayoutEffect(() => setFlips(current => Object.keys(current).length ? {} : current), [molecule, selection?.chain, selection?.index]);
   const selectedUnits = units.filter(unit => unit.chains.includes(selectedChain));
   const otherChain = selectedUnits.length === 1 ? selectedUnits[0]?.chains.find(chain => chain !== selectedChain) : undefined;
   const eligibleReferenceChains = referenceSubclassChains(molecule);
@@ -291,11 +323,11 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const referenceChains = selectedChain === undefined
     ? individuallySelected !== undefined ? [individuallySelected] : chains.length ? chains : eligibleReferenceChains
     : otherChain === undefined ? [selectedChain] : [Math.min(selectedChain, otherChain), Math.max(selectedChain, otherChain)];
-  const subclass = fcReferenceSubclass(molecule, referenceChains, euByDomain);
+
   const selectedDomain = selection && molecule.chains[selection.chain]?.domains[selection.index];
   const selectedVariable = selectedDomain?.type === 'VH' || selectedDomain?.type === 'VL';
   const selectedFv = selectedVariable ? fvUnits.find(unit => [unit.vh.id, unit.vl.id].some(id => id === selectedDomain.id)) : undefined;
-  const visibleFv = selectedVariable ? (selectedFv ? [selectedFv] : []) : fvUnits;
+  const visibleFv = selectedVariable ? (selectedFv ? [selectedFv] : []) : selection ? [] : fvUnits;
   const unavailableFv = visibleFv.length ? undefined : fvUnitUnavailableReason(molecule, selectedVariable ? selectedDomain.id : undefined);
   const selectedFrStatus = selectedFv && frPresetStatus(molecule, selectedFv, props.bindings);
   const hasFr = selectedFrStatus?.endpoints.some(site => site.status === 'applied' || site.status === 'imported');
@@ -303,53 +335,80 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const selectedFabConstant = selectedDomain?.type === 'CH1' || selectedDomain?.type === 'CL';
   const hasAppliedFc = selection && selectedFc && selectedDomain.split === undefined;
   const applied = hasAppliedFc ? listDomainFcMutations(molecule, selection, euByDomain, annotations) : [];
-  const plans = useMemo(() => new Map(FC_MUTATION_GROUPS.map(group => [group.id, group.entries.map(entry =>
-    ({ entry, plan: canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain, annotations) : undefined }))])),
-    [molecule, selection, euByDomain, annotations, canEdit]);
+  const plans = useMemo(() => new Map(FC_MUTATION_GROUPS.map(group => [group.id, group.entries.flatMap(entry => {
+    if (!units.length) return [];
+    if (selection && (!hasAppliedFc || !(entry.parts?.some(part => part.domain === selectedDomain.type)
+      ?? (entry.domain === selectedDomain.type)))) return [];
+    const targets = selectedChain !== undefined && !isFcPairEntry(entry) ? [selectedChain] : referenceChains;
+    const restricted = entry.supportedSubclasses;
+    const refs = targets.map(chain => fcReferenceSubclass(molecule, [chain], euByDomain));
+    const compatible = restricted && refs.filter(sc => sc && sc !== 'mixed' && restricted.includes(sc));
+    if (compatible && !compatible.length && refs.some(sc => sc && sc !== 'mixed')) return [];
+    const mismatch = Boolean(compatible?.length && compatible.length < refs.length);
+    const plan = canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain, annotations, flips[entry.id]) : undefined;
+    return [{ entry, mismatch, plan }];
+  })])), [molecule, selection, euByDomain, annotations, canEdit, flips, units]);
   const selectedCh2 = selectedDomain?.type === 'CH2';
   const selectedCh3 = selectedDomain?.type === 'CH3';
-  const hingeGuardrails = fcHingeGuardrails(molecule, euByDomain).filter(({ chain }) => referenceChains.includes(chain));
-  const renderPreset = ({ entry, plan }: { entry: CatalogEntry; plan: ReturnType<typeof planFcMutationAction> | undefined }) => {
+  const hingeGuardrails = fcHingeGuardrails(molecule, euByDomain).filter(({ chain }) => selection ? selection.chain === chain && selectedDomain?.type === 'H' : referenceChains.includes(chain));
+  const renderPreset = ({ entry, plan, mismatch }: { entry: CatalogEntry; mismatch: boolean; plan: ReturnType<typeof planFcMutationAction> | undefined }) => {
     const next = plan?.molecule;
     const restricted = entry.supportedSubclasses;
-    const mismatch = restricted && subclass && subclass !== 'mixed' && !restricted.includes(subclass);
-    const badge = restricted ? t('subclassOnly', { subclasses: restricted.join(' / ') }) : undefined;
-    const restriction = mismatch ? t('subclassMismatch', { restriction: badge ?? '', subclass }) : undefined;
-    const reason = restriction ?? plan?.reason ?? (!canEdit ? t('fixAbmlFirst') : undefined);
+    const badge = mismatch && restricted ? t('subclassOnly', { subclasses: restricted.join(' / ') }) : undefined;
+    const reason = badge ?? plan?.reason ?? (!canEdit ? t('fixAbmlFirst') : undefined);
     const needsEuNumbering = /(?:^| · )Verified backend EU numbering (?:is required|must confirm)/.test(reason ?? '');
     const localizedReason = reason && evidenceText(t, reason);
     const inlineReason = mismatch || needsEuNumbering ? undefined : localizedReason;
     const override = plan?.overrideNote && evidenceText(t, plan.overrideNote);
     const name = evidenceText(t, entry.name);
     const state = plan?.state ?? 'none';
-    const label = state === 'all' ? (plan?.imported ? t('revert') : t('remove')) : state === 'partial' ? t('applyRemaining') : selectedChain === undefined ? t('applyAll') : t('apply');
-    const unpaired = plan?.standaloneChains.map(chain => t('unpairedChain', { number: chain + 1 })).join(' ');
-    const hint = localizedReason || [override, unpaired].filter(Boolean).join(' ') || t('presetAction', { action: label, name, scope });
-    const revert = plan?.revertMolecule;
+    const paired = isFcPairEntry(entry);
+    const many = !selection && units.length > 1;
+    const actions = paired ? many
+      ? ['applyAllPairs', 'removeAllPairs', 'revertAllPairs', 'completePairs'] as const
+      : ['applyPair', 'removePair', 'revertPair', 'completePair'] as const
+      : !selection ? ['applyAll', 'removeAllFc', 'revertAllFc', 'completeDomains'] as const
+      : entry.parts ? ['applyCombination', 'removeChainMutation', 'revertChain', 'completeCombination'] as const
+      : ['apply', 'remove', 'revert', 'applyRemaining'] as const;
+    const label = plan?.retained?.length ? t('removeAddition') : t(actions[state === 'all' ? plan?.imported ? 2 : 1 : state === 'partial' ? 3 : 0]);
+    const unpaired = paired && plan?.standaloneChains.map(chain => t('unpairedChain', { number: chain + 1 })).join(' ');
+    const remaining = plan?.remaining?.map(({ chain, index }) => {
+      const domain = molecule.chains[chain]!.domains[index]!;
+      const part = entry.parts?.find(part => part.domain === domain.type);
+      return `${t('chainNumber', { number: chain + 1 })} · ${domain.type} (${domain.id ?? index + 1})${part ? ' · ' + part.preset : ''}`;
+    }).join(' / ');
+    const hint = localizedReason || [override, unpaired, remaining && `${label} · ${remaining}`].filter(Boolean).join(' ') || `${label} · ${name}`;
+
     return <li className="preset fc-catalog-preset" key={entry.id}>
       <div className="preset-info">
-        <div className="preset-head"><MutationName name={name} detail={entryDetail(t, entry)}/>
+        <div className="preset-head"><b className="preset-name">{name}</b>
           <small>{entry.domainLabel ?? entry.domain}{entry.annotationOnly ? t('annotationOnly') : ''}</small>
-          {restricted && <small className="fc-badge" data-warning={mismatch || undefined}>{badge}</small>}
-          {plan?.imported && <ImportedBadge/>}{state === 'partial' && <small className="fc-partial">{t('partial')}</small>}
+          {badge && <small className="fc-badge" data-warning={mismatch || undefined}>{badge}</small>}
+          {plan?.imported && <ImportedBadge/>}{state === 'partial' && <small className="fc-partial">{t('presentParts')} · {plan?.present?.join(' / ')}</small>}
+          {!!plan?.retained?.length && <small>{t('retainedParts')} · {plan.retained.join(' / ')}</small>}
         </div>
+        {plan?.directions?.map(({ first, roles, editable }) => <div className="row wrap" key={first}>
+          <small>{roles.map(({ chain, preset }) => `${t('chainNumber', { number: chain + 1 })} · ${preset ? presetText(t, describePreset(preset)).name : t('unchangedSide')}`).join(' / ')}</small>
+          {editable && !mismatch && <button type="button" aria-label={`${t('swap')} · ${name} · ${roles.map(r => r.chain + 1).join(' / ')}`} onClick={() => {
+            const current = flips[entry.id] ?? [];
+            setFlips({ ...flips, [entry.id]: current.includes(first) ? current.filter(id => id !== first) : [...current, first] });
+          }}>⇄ {t('swap')}</button>}
+        </div>)}
+        {remaining && <small>{label} · {remaining}</small>}
         {inlineReason && <small data-blocked={reason?.includes('EU 435') || undefined}>{inlineReason}</small>}
         {!reason && plan?.overrideNote && <small>{override}</small>}
-        {!reason && unpaired && (entry.presets[1] || entry.id === 'RF') && <small>{unpaired}</small>}
+        {unpaired && <small>{unpaired}</small>}
       </div>
       <div className="row wrap"><PresetDetails entry={entry}/>{!entry.recognitionOnly && <HintButton className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
-        aria-label={t('presetScope', { name, scope })} disabled={!next || Boolean(mismatch)} hint={hint} multiline onClick={() => {
+        data-fc-action={name} aria-label={`${label} · ${name}`} disabled={!next || Boolean(mismatch)} hint={hint} multiline onClick={() => {
           if (!next) return;
-          confirmMutation(plan?.warnings ?? [], () => onEdit(next));
+          confirmMutation([...(plan?.warnings ?? []), ...(plan?.imported ? [t('importChange'), ...importPreview(molecule, next, t)] : [])], () => onEdit(next));
         }}>{label}</HintButton>}
-        {state === 'partial' && plan?.imported && <HintButton disabled={!revert || Boolean(mismatch)}
-          hint={restriction ?? (plan.revertReason && evidenceText(t, plan.revertReason))} multiline onClick={() => revert && onEdit(revert)}>{t('revert')}</HintButton>}
       </div>
     </li>;
   };
   const disclosureDefaults: Record<MutationDisclosureSection, boolean> = {
-    fr: selectedVariable,
-    disulfide: selectedDomain?.type === 'H' || selectedCh3 || selectedFabConstant,
+    disulfide: selectedVariable || selectedDomain?.type === 'H' || selectedCh3 || selectedFabConstant,
     fcrn: selectedCh2 || selectedCh3,
     effector: selectedCh2,
     kih: selectedCh3 || !selectedDomain,
@@ -372,14 +431,11 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       : t(chains.length ? 'allFc' : 'referenceSettings') : otherChain === undefined ? t('chainNumber', { number: selectedChain + 1 })
       : t('fcPair', { a: Math.min(selectedChain, otherChain) + 1, b: Math.max(selectedChain, otherChain) + 1 })}>
       {hingeGuardrails.map(({ chain, warning, hinge }) => {
-        let next: AbmlMolecule | undefined;
-        let reason: string | undefined;
-        if (canEdit && hinge) {
-          try { next = applyFcPreset(molecule, chain, hinge.index, 'S228P', true, hinge.id === undefined ? undefined : euByDomain?.get(hinge.id)); }
-          catch (error) { reason = evidenceText(t, error instanceof Error ? error.message : String(error)); }
-        }
+        const plan = canEdit && hinge ? planFcMutationAction(molecule, 'S228P', { chain, index: hinge.index }, euByDomain, annotations) : undefined;
+        const next = plan?.state === 'none' ? plan.molecule : undefined;
+        const reason = plan?.reason && evidenceText(t, plan.reason);
         return <div className="fc-guardrail" key={chain}><p>{evidenceText(t, warning)}</p>
-          {hinge && <HintButton disabled={!next} hint={reason} onClick={() => next && onEdit(next)}>{t('fcAddS228P')}</HintButton>}
+          {hinge && <HintButton disabled={!next} hint={reason} onClick={() => next && confirmMutation(plan?.warnings ?? [], () => onEdit(next))}>{t('fcAddS228P')}</HintButton>}
         </div>;
       })}
     </Panel>}
@@ -393,27 +449,27 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     </Panel>}
     {MUTATION_CATEGORIES.map(({ id }) => <div className="fc-group-slot" key={id}>
       {id === 'other' && <details {...disclosure('crossmab')} className="panel-section fc-mutation-group"><summary>CrossMab</summary>{crossMab}</details>}
-      <details {...disclosure(id)} className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
+      {(id === 'disulfide' || (id === 'other' && junctionAvailable) || !!plans.get(id)?.length) && <details {...disclosure(id)} className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
         <summary>{mutationCategoryText(t, id)}</summary>
-        {id === 'fr' && <ul className="preset-list">
+        {id === 'disulfide' && (!selection || selectedVariable) && <ul className="preset-list">
           {visibleFv.length ? visibleFv.map(unit => <FrMutation key={`${unit.vh.id}:${unit.vl.id}`} {...props} unit={unit} confirmMutation={confirmMutation}/>)
-            : <li className="preset"><div className="preset-info">
-              <div className="preset-head"><MutationName name={FR_PRESET_NAME} detail={frHint(t)}/></div>
+            : <li className="preset fc-catalog-preset"><div className="preset-info">
+              <div className="preset-head"><b className="preset-name">{FR_PRESET_NAME}</b></div>
               <small>{unavailableFv && evidenceText(t, unavailableFv)}</small>
-            </div><HintButton className="toggle" disabled hint={canEdit && unavailableFv ? evidenceText(t, unavailableFv) : t('fixAbmlFirst')} multiline>{t('apply')}</HintButton></li>}
+            </div><div className="row wrap"><PresetDetails/><HintButton className="toggle" disabled hint={canEdit && unavailableFv ? evidenceText(t, unavailableFv) : t('fixAbmlFirst')} multiline>{t('applyPair')}</HintButton></div></li>}
         </ul>}
+        {id === 'effector' ? (['fcAttenuation', 'fcEnhancement'] as const).map(section => {
+          const rows = plans.get(id)?.filter(({ entry }) => {
+            const term = ABML_PRESETS.find(preset => preset.id === entry.presets[0])?.term;
+            return (term?.startsWith('ENHANCE') === true) === (section === 'fcEnhancement');
+          });
+          return rows?.length ? <div key={section} className="fc-preset-section">
+            <h3>{t(section)}</h3><ul className="preset-list">{rows.map(renderPreset)}</ul>
+          </div> : null;
+        }) : !!plans.get(id)?.length && <ul className="preset-list">{plans.get(id)?.map(renderPreset)}</ul>}
         {id === 'disulfide' && disulfide}
-        {id === 'effector' ? (['fcAttenuation', 'fcEnhancement'] as const).map(section => (
-          <div key={section} className="fc-preset-section">
-            <h3>{t(section)}</h3>
-            <ul className="preset-list">{plans.get(id)?.filter(({ entry }) => {
-              const term = ABML_PRESETS.find(preset => preset.id === entry.presets[0])?.term;
-              return (term?.startsWith('ENHANCE') === true) === (section === 'fcEnhancement');
-            }).map(renderPreset)}</ul>
-          </div>
-        )) : !!plans.get(id)?.length && <ul className="preset-list">{plans.get(id)?.map(renderPreset)}</ul>}
         {id === 'other' && junction}
-      </details>
+      </details>}
     </div>)}
     {pending && <dialog className="sequence-dialog" ref={warningDialog} aria-labelledby={warningTitle} onCancel={event => {
       event.preventDefault();

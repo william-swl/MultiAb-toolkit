@@ -756,8 +756,10 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'review-summary.pdf'));
   await click('Batch summary PDF');
   const denseReport = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream);
-  assert.match(denseReport.find(page => page.includes('Row 1 -')) ?? '', /LS \/ cFAE F405L \/ RF/);
-  assert.doesNotMatch(denseReport.find(page => page.includes('Structure overview')) ?? '', /LS \/ cFAE F405L \/ RF/);
+  for (const name of ['LS', 'cFAE F405L', 'RF']) {
+    assert.ok(thumb.includes(`data-mutation-label="${name}"`), name);
+    assert.ok(denseReport.find(page => page.includes('Row 1 -'))?.includes(`(${name}) Tj`), name);
+  }
 
   const endpointKey = 'multiab.annotation-endpoint.v1';
   const customEndpoint = 'http://localhost:8274/v1/alternate';

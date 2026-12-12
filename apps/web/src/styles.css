@@ -709,7 +709,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .button-hint[data-hint-multiline], .button-hint[data-domain-comments] { max-width: min(360px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: hidden; white-space: pre-line; }
 .disabled-hint-wrapper { display: inline-flex; border-radius: 8px; cursor: not-allowed; }
 .disabled-hint-wrapper > button:disabled { pointer-events: none; }
-.preset-name[data-hint] { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+
 .domain-chip[data-mutated='true'] { position: relative; }
 .domain-chip[data-mutated='true']::after { content: ''; position: absolute; inset: 2px 2px auto auto; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .annotation-sites { display: block; color: var(--muted); }
@@ -898,9 +898,6 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .selection .panel-section:last-child { border-bottom: 0; }
 .panel-section textarea { width: 100%; font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
 
-.crossmab-details { display: grid; gap: 8px; margin: 8px 0 12px; overflow-wrap: anywhere; }
-.crossmab-details dt { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
-.crossmab-details dd { color: var(--muted); font-size: 12.5px; }
 
 .presets > fieldset { margin-top: 8px; }
 .bond-action { margin-top: 8px; }
@@ -953,10 +950,10 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .preset-info { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .preset-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .preset-name, .fc-mutation-group[data-category] > summary { color: var(--mutation-color, var(--ink)); }
-.preset small { color: var(--faint); font-size: 11px; }
+.preset small { color: var(--muted); font-size: 11.5px; }
 .fc-catalog-preset { grid-template-columns: minmax(0, 1fr); }
 .fc-catalog-preset > .row { justify-content: flex-end; }
-.fc-details-button { height: auto; min-height: 26px; font-size: 11.5px; padding: 2px 7px; }
+.fc-details-button { display: inline-grid; place-items: center; height: 28px; width: 28px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .fc-preset-section + .fc-preset-section { margin-top: 12px; }
 .fc-preset-section > h3 {
   margin: 0 0 8px; padding: 4px 6px; font-size: 12px; font-weight: 650;
@@ -982,12 +979,13 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
   .fc-detail-dialog dl { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .fc-detail-dialog dd + dt { margin-top: 8px; }
 }
-.preset .toggle { inline-size: 9.4em; height: 26px; padding: 0 9px; font-size: 11.5px; }
+.preset .toggle { min-inline-size: 9.4em; height: 26px; padding: 0 9px; font-size: 11.5px; }
 .fc-mutation-group > summary { cursor: pointer; font-size: 12.5px; font-weight: 700; }
 .fc-mutation-group[open] > summary { margin-bottom: 10px; }
 .fc-mutation-group > .preset-list + fieldset, .fc-mutation-group > fieldset + .preset-list,
 .fc-mutation-group > .hint + .preset-list { margin-top: 10px; }
-.fc-group-slot { display: grid; gap: 8px; }
+.fc-group-slot:empty { display: none; }
+.fc-group-slot { display: grid; gap: 8px; margin: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .preset-head .fc-partial, .preset-head .fc-badge {
   padding: 1px 6px; border-radius: 5px; font-weight: 650;
   color: var(--ink); background: color-mix(in srgb, var(--accent) 15%, var(--surface));
@@ -1250,8 +1248,9 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .variant-row button { flex: 1 0 auto; font-size: 10.5px; height: 24px; padding: 0 2px; border: none; background: none; box-shadow: none; }
 .variant-row button[aria-pressed=true] { background: var(--accent-strong); color: white; }
 .gallery-panel { container-type: inline-size; }
-.gallery-panel .gallery-pick { min-height: 146px; padding: 14px 0 6px; }
-.gallery-panel .format-card > .icon-button { position: absolute; top: 2px; right: 2px; background: white; }
+.gallery-panel .gallery-pick { min-height: 146px; padding: 31px 0 6px; }
+.gallery-panel .format-card > .icon-button { position: absolute; top: 2px; right: 2px; background: transparent; border: 0; width: 28px; height: 28px; }
+.gallery-panel .format-card > .icon-button:hover { color: var(--accent); }
 .gallery-panel .gallery-pick img { min-height: 0; height: 92px; }
 .gallery-window { width: min(94vw,570px); max-height: 88dvh; overflow: auto; }
 .gallery-window .gallery-detail { padding: 16px; }
@@ -1259,3 +1258,29 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .gallery-window .primary { position: sticky; bottom: 0; justify-self: end; }
 @container (max-width: 304px) { .format-card:has(.variant-row button:nth-child(3)) { grid-column: 1 / -1; } }
 .gallery-pick { height:auto; display:flex; flex-direction:column; border:0; white-space:normal; background:white; font-size:12px; }
+
+/* Modification groups use the same category ink as sequence and PDF annotations. */
+.inspector .fc-mutation-group {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 12px;
+  overflow-wrap: anywhere;
+}
+.inspector .fc-mutation-group > summary {
+  padding: 10px 12px;
+  margin: 0 -12px;
+  background: var(--field);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.inspector .fc-mutation-group[open] { padding-bottom: 12px; }
+.inspector .fc-mutation-group[open] > summary {
+  margin-bottom: 12px;
+  border-radius: 7px 7px 0 0;
+  background: color-mix(in srgb, var(--mutation-color, var(--accent)) 6%, white);
+  box-shadow: inset 3px 0 var(--mutation-color, var(--accent));
+}
+.fc-mutation-group > .preset-list + .preset-list,
+.fc-mutation-group > .preset-list + fieldset { border-top: 1px solid var(--line); padding-top: 12px; }
+.fc-detail-record dl { margin-bottom: 12px; }
+.fc-detail-record small { color: var(--muted); }
