@@ -347,7 +347,9 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
     editor.addEventListener('focusin', focus, options);
     editor.addEventListener('focusout', dismiss, options);
     editor.addEventListener('keydown', key, options);
-    window.addEventListener('scroll', dismiss, options);
+    window.addEventListener('scroll', event => {
+      if (!(event.target instanceof Element) || (target && event.target.contains(target))) dismiss();
+    }, options);
     window.addEventListener('resize', dismiss, options);
     return () => { dismiss(); listeners.abort(); };
   }, [id, root]);

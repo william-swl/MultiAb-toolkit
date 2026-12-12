@@ -204,8 +204,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
   assert.match(streams.join('\n'), /Row-only title/);
   // PDF operators use intrinsic diagram coordinates. The two Fab notes must not add a bond.
-  const igg1Path = /63(?:\.0*)? 137(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
-  const igg4Path = /63(?:\.0*)? 89(?:\.0*)? m\s+157(?:\.0*)? 89(?:\.0*)? l\s+S/;
+  const igg1Path = /59(?:\.0*)? 301(?:\.0*)? m\s+167(?:\.0*)? 200(?:\.0*)? l\s+S/;
+  const igg4Path = /59(?:\.0*)? 200(?:\.0*)? m\s+167(?:\.0*)? 200(?:\.0*)? l\s+S/;
   const igg1Page = streams.find(stream => stream.includes('(IgG1) Tj') && stream.includes('(Row 2 - pass) Tj'));
   const igg4Page = streams.find(stream => stream.includes('(IgG4) Tj') && stream.includes('(Row 3 - pass) Tj'));
   const declaredPage = streams.find(stream => stream.includes('(Row-only title) Tj') && stream.includes('(Row 1 - pass) Tj'));

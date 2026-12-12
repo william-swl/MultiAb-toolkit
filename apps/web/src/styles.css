@@ -57,7 +57,6 @@ body { background: #e9eef5; }
   --source-selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);
   --source-selected-ring: color-mix(in srgb, var(--accent) 52%, transparent);
   --source-hover-bg: color-mix(in srgb, var(--accent) 28%, transparent);
-  --diagram-dim-opacity: .45;
   --heavy: #2a78d6;
   --light: #eb6834;
   --other: #525866;
@@ -758,11 +757,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   --viewport-min-height: min(280px, 36dvh);
   position: relative; display: grid; place-items: center; flex: 1 1 auto; min-height: 0;
   overflow: hidden; touch-action: none; user-select: none; cursor: grab;
-  background-color: var(--canvas);
-  background-image:
-    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent) 4%, transparent) 0%, transparent 62%),
-    radial-gradient(var(--grid-dot) 1px, transparent 1px);
-  background-size: 100% 100%, 22px 22px;
+  background: #fff;
 }
 .canvas[data-drawers-open] .viewport { min-height: var(--viewport-min-height); }
 .viewport:active { cursor: grabbing; }
@@ -770,7 +765,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .diagram { position: absolute; left: 50%; top: 50%; display: block; max-width: none; }
 .diagram [data-node]:has([data-linker-hit]), .diagram [data-linker-hit] { cursor: pointer; }
 .diagram svg { display: block; width: 100%; height: auto; }
-/* Let the precision drafting dot-grid show cleanly behind the live interactive diagram while preserving solid backgrounds in exported files. */
+
 .diagram svg > rect:first-of-type { fill: transparent; }
 .diagram [data-node] {
   cursor: grab;
@@ -784,11 +779,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .diagram[data-highlighting] [data-chain][data-chain-highlight][data-node] {
   filter: drop-shadow(0 0 5px var(--accent));
 }
-.diagram[data-domain-highlighting] [data-node]:not([data-domain-highlight]):not([data-domain-selected]) { opacity: var(--diagram-dim-opacity); }
-.diagram[data-domain-highlighting] [data-node][data-domain-highlight] {
-  opacity: 1; filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 72%, transparent));
-}
-.diagram [data-node][data-domain-highlight] > :is(path, rect, polygon)[data-glyph] { stroke: var(--accent); stroke-width: 3.2px; }
+.diagram [data-node][data-domain-highlight] { filter: drop-shadow(0 0 5px rgb(0 137 174 / .5)); }
+.diagram [data-bond-ends] { cursor: help; }
+.diagram [data-node][data-domain-highlight] :is(path, rect, polygon)[data-glyph] { stroke: #0089ae; stroke-width: 4px; }
 .diagram [data-node]:is([data-domain-highlight], [data-domain-selected]) [data-linker-hit] {
   stroke: color-mix(in srgb, var(--accent) 48%, transparent);
 }

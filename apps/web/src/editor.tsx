@@ -115,6 +115,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const pendingNumbering = useRef<{ controller: AbortController; target: NumberingTarget } | undefined>(undefined);
   const automaticNumbering = useRef(new Map<AbortController, readonly NumberingTarget[]>());
   const [hoveredChains, setHoveredChains] = useState<readonly number[]>();
+  const [bondEnds, setBondEnds] = useState<string>();
   const [hoveredDomain, setHoveredDomain] = useState<string>();
   const [sourceSelectedDomains, setSourceSelectedDomains] = useState<{ tokens: readonly AbmlDomainToken[]; keys: string[] }>();
   const [selected, setSelected] = useState<string>();
@@ -316,14 +317,14 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const sourceParts = useMemo(() => abmlSourceParts(displayedSource, sourceTokens), [displayedSource, sourceTokens]);
   const rangeKeys = sourceVisible && sourceSelectedDomains?.tokens === sourceTokens ? sourceSelectedDomains.keys : undefined;
   const highlightedDomains = useMemo(() => {
+    if (bondEnds) return new Set(bondEnds.split(' '));
     const keys = new Set(rangeKeys);
     if (canEdit && hoveredDomain) keys.add(hoveredDomain);
     return keys;
-  }, [rangeKeys, canEdit, hoveredDomain]);
+  }, [rangeKeys, canEdit, hoveredDomain, bondEnds]);
   useLayoutEffect(() => {
     const diagram = viewportRef.current?.querySelector('.diagram');
     if (!diagram) return;
-    diagram.toggleAttribute('data-domain-highlighting', highlightedDomains.size > 0);
     for (const node of diagram.querySelectorAll<SVGGElement>('[data-node]')) {
       const key = node.dataset.node!;
       node.toggleAttribute('data-domain-highlight', highlightedDomains.has(key));
@@ -1037,6 +1038,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>): void {
     if (event.button !== 0 || drag.current) return;
+    const bond = event.target instanceof Element ? event.target.closest<SVGGElement>('[data-bond-ends]') : null;
+    setBondEnds(bond?.dataset.bondEnds);
+    if (bond) { bond.focus(); return; }
     pressedModule.current = undefined;
     event.currentTarget.focus({ preventScroll: true });
     const element = event.target instanceof Element ? event.target : null;
@@ -1060,6 +1064,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     const currentDrag = drag.current;
     if (!currentDrag) {
       if (canEdit && event.pointerType !== 'touch') {
+        setBondEnds(event.target instanceof Element ? event.target.closest<SVGGElement>('[data-bond-ends]')?.dataset.bondEnds : undefined);
         setHoveredDomain(event.target instanceof Element ? event.target.closest<SVGGElement>('[data-node]')?.dataset.node : undefined);
       }
       return;
@@ -1483,8 +1488,11 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
         </div>}
         <div className="viewport" ref={viewportRef} tabIndex={0} aria-label={t('diagramCanvas')} data-dropping={dropping || undefined}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd}
-          onPointerLeave={() => setHoveredDomain(undefined)}
+          onPointerLeave={() => { setHoveredDomain(undefined); setBondEnds(undefined); }}
+          onFocus={event => setBondEnds(event.target.closest<SVGGElement>("[data-bond-ends]")?.dataset.bondEnds)}
+          onBlur={() => setBondEnds(undefined)}
           onKeyDown={(event) => {
+            if (event.key === 'Escape') setBondEnds(undefined);
             if ((event.key === 'Enter' || event.key === ' ') && selectAnnotation(event.target)) {
               event.preventDefault();
               event.stopPropagation();

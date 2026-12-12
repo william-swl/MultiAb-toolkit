@@ -1,0 +1,523 @@
+<!-- 原型状态：已确认 / Prototype status: Approved -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-20 0 660 644" id="transparent" role="group" aria-labelledby="name description">
+  <title id="name">IgG1κ · 1+1 · KiH</title>
+  <desc id="description">Human IgG1κ design, intended pairing only. 人 IgG1κ 设计示意，仅示预期配对。VH–CH1–hinge–CH2–CH3 × 2, VL–CL × 2. Heavy chain EU, light chain Kabat. 链内二硫键省略。Intrachain disulfides omitted.</desc>
+  <metadata>
+    IgG1 interchain S–S: https://patents.google.com/patent/WO2018107116A1/en
+    CH3 KiH + engineered S–S: https://pmc.ncbi.nlm.nih.gov/articles/PMC3131342/
+    N297: https://pmc.ncbi.nlm.nih.gov/articles/PMC11107549/
+    HC/LC pairing: https://pmc.ncbi.nlm.nih.gov/articles/PMC11934185/
+  </metadata>
+  <defs>
+    <style>
+      :root {
+        --canvas:#fff; --ink:#112131; --backbone:#526c83; --outline:#455e75;
+        --sulfur:#be7a10; --focus:#0089ae;
+        --font:"Arial Narrow","Helvetica Neue",Arial,sans-serif;
+      }
+      #canvas {fill:var(--canvas)}
+      text {font:700 28px var(--font);text-anchor:middle;fill:var(--ink);pointer-events:none}
+      .white {fill:#fff}
+      .brown {fill:#482619}
+      .a {fill:#122e49}
+      .sub {font-size:25px}
+      .site {font-size:19px;font-weight:500}
+      .ag {font-size:18px;font-weight:700}
+      .ext {font-size:18px;font-weight:700;fill:var(--ink)}
+      .lead {fill:none;stroke:var(--backbone);stroke-width:1.5}
+      .part.is-selected .face {stroke:#1f5fd0;stroke-width:6}
+      .role {font-size:19px;fill:#30485e}
+      .bb {fill:none;stroke:var(--backbone);stroke-width:8;stroke-linecap:round}
+      .face {stroke:var(--outline);stroke-width:4;stroke-linejoin:round;fill:url(#ice)}
+      .blue {fill:url(#blue);stroke:#1d5392}
+      .sky {fill:url(#sky);stroke:#548cb6}
+      .orange {fill:url(#orange);stroke:#b75b2d}
+      .peach {fill:url(#peach);stroke:#c18b70}
+      .green {fill:#a3e1d0;stroke:#347766}
+      .linker {fill:none;stroke:#7d52c6;stroke-width:6;stroke-linecap:round}
+      .part:is(:hover,:focus) .linker {stroke:#5931b2;filter:drop-shadow(0 0 4px #9672dc)}
+      .ss {fill:none;stroke:var(--sulfur);stroke-width:4.5}
+      .node {fill:#ffdf83;stroke:#976a21;stroke-width:1.6}
+      .hinge {fill:url(#aqua);stroke:#387971}
+      .hinge-name {fill:#103f40;font-size:21px}
+      .cys {display:none;font-size:18px;fill:#153b3c}
+      .part:is(:hover,:focus-visible) .cys {display:inline}
+      svg:has(#ss-a:is(:hover,:focus-visible)) #CL-a .cl-site,
+      svg:has(#ss-b:is(:hover,:focus-visible)) #CL-b .cl-site {display:inline}
+      .tip {display:none;pointer-events:none;stroke:none}
+      .tip rect {fill:#17384a;rx:8px}
+      .tip text {fill:#fff;font-size:17px}
+      .part:is(:hover,:focus-visible) .tip {display:inline}
+      .bondtext {fill:#583601;font-size:15px}
+      .hit {fill:none;stroke:transparent;stroke-width:24;pointer-events:stroke}
+      .part:is(:hover,:focus) .node {fill:#fff4ce;stroke:#a05500;stroke-width:3}
+      .part:is(:hover,:focus) .bondtext {fill:#482600}
+      .part {outline:none;cursor:pointer}
+      #transparent:target #canvas {display:none}
+      .part:is(:hover,:focus,.is-hover) .face {stroke:var(--focus);filter:drop-shadow(0 0 7px #00a9c253)}
+      .part:is(:hover,:focus) .ss {stroke:#ad6102;filter:drop-shadow(0 0 5px #efae35)}
+      .part:is(:hover,:focus) .core {filter:drop-shadow(0 0 5px #6effCA)}
+      svg:has(#ss-a:is(:hover,:focus)) :is(#CL-a,#hinge-a) .face,
+      svg:has(#ss-b[data-domains="CL-b hinge-b"]:is(:hover,:focus)) :is(#CL-b,#hinge-b) .face,
+      svg:has(#ss-b[data-domains="CL-b upper-b"]:is(:hover,:focus)) :is(#CL-b,#upper-b) .face,
+      svg:has(#ss-top:is(:hover,:focus)) :is(#CL-top,#upper-top) .face,
+      svg:has(:is(#ss-226,#ss-229):is(:hover,:focus)) :is(#hinge-a,#hinge-b) .face,
+      svg:has(#ss-kih:is(:hover,:focus)) :is(#CH3-a,#CH3-b) .face {stroke:#ae6a00;filter:drop-shadow(0 0 4px #d2953755)}
+    </style>
+    <linearGradient id="aqua" x2=".7" y2="1">
+      <stop stop-color="#e2f6f2"/><stop offset="1" stop-color="#bce1da"/>
+    </linearGradient>
+    <linearGradient id="ice" x2=".85" y2="1">
+      <stop stop-color="#edf5fc"/><stop offset=".54" stop-color="#e0ebf4"/><stop offset="1" stop-color="#ccdcea"/>
+    </linearGradient>
+    <linearGradient id="blue" x2=".85" y2="1">
+      <stop stop-color="#3072cb"/><stop offset=".52" stop-color="#2b6ec9"/><stop offset="1" stop-color="#205bb3"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".85" y2="1">
+      <stop stop-color="#c2e5ff"/><stop offset="1" stop-color="#92c7ec"/>
+    </linearGradient>
+    <linearGradient id="orange" x2=".85" y2="1">
+      <stop stop-color="#ffa55c"/><stop offset=".52" stop-color="#ff8a45"/><stop offset="1" stop-color="#f77835"/>
+    </linearGradient>
+    <linearGradient id="peach" x2=".85" y2="1">
+      <stop stop-color="#ffe4d2"/><stop offset="1" stop-color="#ffc7a4"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".3" y2="1">
+      <stop stop-color="#ffe69b"/><stop offset="1" stop-color="#f6c856"/>
+    </linearGradient>
+    <path id="v" d="M-35 -39 C-35 -53 -21 -61 -12 -51 C-6 -44 6 -44 12 -51 C21 -61 35 -53 35 -39 V40 Q35 54 21 54 H-21 Q-35 54 -35 40Z"/>
+    <rect id="c" x="-35" y="-54" width="70" height="108" rx="13"/>
+    <g id="badge">
+      <rect x="-15" y="-9.5" width="30" height="19" rx="5" fill="url(#gold)" stroke="#b5750c" stroke-width="1.6"/>
+      <text class="bondtext" y="5.2">S–S</text>
+    </g>
+    <g id="engineered"><rect x="-15" y="-9.5" width="30" height="19" rx="5" fill="#fff4d8" stroke="#ab6900" stroke-width="1.6" stroke-dasharray="3 2"/><text class="bondtext" y="5.2">S–S</text></g>
+    <g id="core">
+      <path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"/>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"/>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"/>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
+      </g>
+    </g>
+  </defs>
+  <rect id="canvas" x="-20" width="660" height="644"/>
+  <g id="backbones" class="bb">
+    <path id="HA" data-chain="VH-a CH1-a hinge-a CH2-a CH3-a" d="M150 93 L208 202 L246 273 Q250 280 250 294 V570"/>
+    <path id="HB" data-chain="VH-b CH1-b hinge-b CH2-b CH3-b" d="M470 93 L412 202 L374 273 Q370 280 370 294 V570"/>
+    <path id="LA" data-chain="VL-a CL-a" d="M69 136 L127 245"/>
+    <path id="LB" data-chain="VL-b CL-b" d="M551 136 L493 245"/>
+  </g>
+  <g id="Fab-a">
+    <g class="part" tabindex="0" id="VH-a" transform="translate(150 93)">
+      <title>VH.a · Hᴀ · Heavy variable domain / 重链可变域</title>
+      <use xlink:href="#v" class="face blue" transform="rotate(-28)"/>
+      <text class="white" y="3">VH<tspan x="0" dy="28" class="sub">.a</tspan></text>
+    </g>
+    <g class="part" tabindex="0" id="VL-a" transform="translate(69 136)">
+      <title>VL.a · Lᴀ · Light variable domain / 轻链可变域</title>
+      <use xlink:href="#v" class="face sky" transform="rotate(-28)"/>
+      <text class="a" y="3">VL<tspan x="0" dy="28" class="sub">.a</tspan></text>
+    </g>
+    <g class="part" tabindex="0" id="CH1-a" transform="translate(208 202)">
+      <title>CH1 · Hᴀ → Hinge / 铰链</title>
+      <use xlink:href="#c" class="face" transform="rotate(-28)"/><text y="10">CH1</text>
+    </g>
+    <g class="part" tabindex="0" id="CL-a" transform="translate(127 245)">
+      <title>Cκ · Lᴀ · C214</title>
+      <use xlink:href="#c" class="face" transform="rotate(-28)"/><text y="6">CL</text><text class="cys cl-site" y="29" x="10">C214</text>
+    </g>
+  </g>
+  <g id="Fab-b">
+    <g class="part" tabindex="0" id="VH-b" transform="translate(470 93)">
+      <title>VH.b · Hʙ · Heavy variable domain / 重链可变域</title>
+      <use xlink:href="#v" class="face orange" transform="rotate(28)"/>
+      <text class="brown" y="3">VH<tspan x="0" dy="28" class="sub">.b</tspan></text>
+    </g>
+    <g class="part" tabindex="0" id="VL-b" transform="translate(551 136)">
+      <title>VL.b · Lʙ · Light variable domain / 轻链可变域</title>
+      <use xlink:href="#v" class="face peach" transform="rotate(28)"/>
+      <text class="brown" y="3">VL<tspan x="0" dy="28" class="sub">.b</tspan></text>
+    </g>
+    <g class="part" tabindex="0" id="CH1-b" transform="translate(412 202)">
+      <title>CH1 · Hʙ → Hinge / 铰链</title>
+      <use xlink:href="#c" class="face" transform="rotate(28)"/><text y="10">CH1</text>
+    </g>
+    <g class="part" tabindex="0" id="CL-b" transform="translate(493 245)">
+      <title>Cκ · Lʙ · C214</title>
+      <use xlink:href="#c" class="face" transform="rotate(28)"/><text y="6">CL</text><text class="cys cl-site" y="29" x="-10">C214</text>
+    </g>
+  </g>
+  <g id="hinge">
+    <g class="part" tabindex="0" id="hinge-a" transform="translate(250 274)">
+      <title>Hᴀ · Hinge / 铰链区 · EU C220, C226, C229</title>
+      <rect class="face hinge" x="-14" width="28" height="66" rx="9"/>
+      <text class="hinge-name" y="40">H</text>
+      <g class="tip" transform="translate(60 -164)"><rect x="-79" y="0" width="158" height="30"/><text text-anchor="middle" y="21">C220 · C226 · C229</text></g>
+    </g>
+    <g class="part" tabindex="0" id="hinge-b" transform="translate(370 274)">
+      <title>Hʙ · Hinge / 铰链区 · EU C220, C226, C229</title>
+      <rect class="face hinge" x="-14" width="28" height="66" rx="9"/>
+      <text class="hinge-name" y="40">H</text>
+      <g class="tip" transform="translate(-60 -164)"><rect x="-79" y="0" width="158" height="30"/><text text-anchor="middle" y="21">C220 · C226 · C229</text></g>
+    </g>
+  </g>
+  <g id="Fc">
+    <g class="part" tabindex="0" id="CH2-a" transform="translate(250 410)">
+      <title>CH2 · Hᴀ · N297 (EU)</title>
+      <rect class="face" x="-39" y="-54" width="78" height="108" rx="13"/>
+      <text y="-1">CH2<tspan class="site" x="0" dy="24">N297</tspan></text>
+    </g>
+    <g class="part" tabindex="0" id="CH2-b" transform="translate(370 410)">
+      <title>CH2 · Hʙ · N297 (EU)</title>
+      <rect class="face" x="-39" y="-54" width="78" height="108" rx="13"/>
+      <text y="-1">CH2<tspan class="site" x="0" dy="24">N297</tspan></text>
+    </g>
+    <g class="part" tabindex="0" id="glycans">
+      <title>N297 · Man₃GlcNAc₂ · Core only, occupancy unknown / 仅示意糖链核心，占有率未知</title>
+      <use class="core" data-site="HA:297" xlink:href="#core" transform="translate(289 428) scale(.88)"/>
+      <use class="core" data-site="HB:297" xlink:href="#core" transform="translate(331 428) scale(-.88 .88)"/>
+    </g>
+    <g class="part" tabindex="0" id="CH3-a" transform="translate(250 485)" data-kih="T366W" data-cys="S354C">
+      <title>CH3 · Hᴀ · Knob T366W · S354C (EU)</title>
+      <path class="face" d="M-25 0 H25 Q39 0 39 14 V53 Q39 58 44 58 H50 A11 11 0 0 1 50 80 H44 Q39 80 39 85 V110 Q39 124 25 124 H-25 Q-39 124 -39 110 V14 Q-39 0 -25 0Z"/>
+      <text y="29" class="site">S354C</text>
+      <text y="77">CH3</text>
+      <text y="104" class="role">Knob</text>
+    </g>
+    <g class="part" tabindex="0" id="CH3-b" transform="translate(370 485)" data-kih="T366S L368A Y407V" data-cys="Y349C">
+      <title>CH3 · Hʙ · Hole T366S / L368A / Y407V · Y349C (EU)</title>
+      <path class="face" d="M-25 0 H25 Q39 0 39 14 V110 Q39 124 25 124 H-25 Q-39 124 -39 110 V91 Q-39 88 -35 86 A18 18 0 0 0 -35 52 Q-39 50 -39 47 V14 Q-39 0 -25 0Z"/>
+      <text y="29" class="site">Y349C</text>
+      <text x="7" y="77">CH3</text>
+      <text y="104" class="role">Hole</text>
+    </g>
+  </g>
+  <g id="interchain-bonds">
+    <g class="part" id="ss-a" tabindex="0" data-ss="LA:214 HA:220" data-domains="CL-a hinge-a">
+      <title>CL.a C214 (Kabat) – Hinge.a C220 (EU) / 轻链恒定域与上铰链</title>
+      <path class="hit" d="M152.35 292.68 L157 301 Q160 307 168 307 H236"/>
+      <path class="ss" d="M152.35 292.68 L157 301 Q160 307 168 307 H236"/>
+      <circle class="node" cx="152.35" cy="292.68" r="4.5"/>
+      <circle class="node" cx="236" cy="307" r="4.5"/>
+      <use xlink:href="#badge" x="198" y="307"/>
+      <g class="tip" transform="translate(310 110)"><rect x="-79" width="158" height="30"/><text y="21">CL C214 – H C220</text></g>
+    </g>
+    <g class="part" id="ss-b" tabindex="0" data-ss="LB:214 HB:220" data-domains="CL-b hinge-b">
+      <title>CL.b C214 (Kabat) – Hinge.b C220 (EU) / 轻链恒定域与上铰链</title>
+      <path class="hit" d="M467.65 292.68 L463 301 Q460 307 452 307 H384"/>
+      <path class="ss" d="M467.65 292.68 L463 301 Q460 307 452 307 H384"/>
+      <circle class="node" cx="467.65" cy="292.68" r="4.5"/>
+      <circle class="node" cx="384" cy="307" r="4.5"/>
+      <use xlink:href="#badge" x="422" y="307"/>
+      <g class="tip" transform="translate(310 110)"><rect x="-79" width="158" height="30"/><text y="21">CL C214 – H C220</text></g>
+    </g>
+    <g class="part" id="ss-226" tabindex="0" data-ss="HA:226 HB:226" data-domains="hinge-a hinge-b">
+      <title>Hinge.a C226 – Hinge.b C226 (EU) / 重链间铰链二硫键</title>
+      <path class="hit" d="M264 294 L356 294"/>
+      <path class="ss" d="M264 294 L356 294"/>
+      <circle class="node" cx="264" cy="294" r="4.5"/>
+      <circle class="node" cx="356" cy="294" r="4.5"/>
+      <use xlink:href="#badge" x="310" y="294"/>
+      <g class="tip" transform="translate(310 110)"><rect x="-79" width="158" height="30"/><text y="21">H C226 – H C226</text></g>
+    </g>
+    <g class="part" id="ss-229" tabindex="0" data-ss="HA:229 HB:229" data-domains="hinge-a hinge-b">
+      <title>Hinge.a C229 – Hinge.b C229 (EU) / 重链间铰链二硫键</title>
+      <path class="hit" d="M264 320 L356 320"/>
+      <path class="ss" d="M264 320 L356 320"/>
+      <circle class="node" cx="264" cy="320" r="4.5"/>
+      <circle class="node" cx="356" cy="320" r="4.5"/>
+      <use xlink:href="#badge" x="310" y="320"/>
+      <g class="tip" transform="translate(310 110)"><rect x="-79" width="158" height="30"/><text y="21">H C229 – H C229</text></g>
+    </g>
+    <g class="part" id="ss-kih" tabindex="0" data-ss="HA:354 HB:349" data-domains="CH3-a CH3-b">
+      <title>CH3.a S354C – CH3.b Y349C (EU) · Engineered S–S, unverified / 设计的额外二硫键，未实测</title>
+      <path class="hit" d="M289 508 L331 508"/>
+      <path class="ss" d="M289 508 L331 508" stroke-dasharray="4 3"/>
+      <circle class="node" cx="289" cy="508" r="4.5"/>
+      <circle class="node" cx="331" cy="508" r="4.5"/>
+      <use xlink:href="#engineered" x="310" y="508"/>
+    </g>
+  </g>
+  <script><![CDATA[
+// IgG1κ examples follow packages/core/src/abml-library-sequences.ts.
+// Each hash opens just one drawing. No fetch or external dependencies.
+const mode=location.hash.slice(1);
+const root=document.documentElement;
+const by=id=>document.getElementById(id);
+const put=(parent,tag,attrs={},content='')=>{
+  const el=document.createElementNS(root.namespaceURI,tag);
+  for(const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
+  if(content) el.textContent=content;
+  parent.append(el);
+  return el;
+};
+const at=(x,y)=>'translate('+x+' '+y+')';
+const move=(id,x,y)=>by(id).setAttribute('transform',at(x,y));
+const title=(id,label)=>by(id).querySelector('title').textContent=label;
+const arm=(id,chain,d)=>{
+  by(id).dataset.chain=chain;
+  by(id).setAttribute('d',d);
+};
+const view=(x,y,w,h)=>{
+  root.setAttribute('viewBox',[x,y,w,h].join(' '));
+  for(const [key,n] of Object.entries({x,y,width:w,height:h})) by('canvas').setAttribute(key,n);
+};
+function part(parent,id,label) {
+  const el=put(parent,'g',{id,class:'part',tabindex:0});
+  put(el,'title',{},label);
+  return el;
+}
+function tip(el,x,y,label,width=158) {
+  const bubble=put(el,'g',{class:'tip',transform:at(x,y)});
+  put(bubble,'rect',{x:-width/2,width,height:30});
+  put(bubble,'text',{y:21},label);
+}
+function connector(id,length,d,from,to,x,y) {
+  const desc=from+' → '+to+' · '+length+' aa';
+  const g=part(by('backbones'),id,'Linker / 接头 · '+desc);
+  g.dataset.linker=length;
+  put(g,'path',{class:'hit',d});
+  put(g,'path',{class:'linker',d});
+  const overlay=put(root,'g',{'pointer-events':'none','data-hint':id});
+  tip(overlay,x,y,desc,206);
+  const show=()=>overlay.firstChild.style.display='inline';
+  const hide=()=>overlay.firstChild.style.display='';
+  for(const event of ['mouseenter','focus']) g.addEventListener(event,show);
+  for(const event of ['mouseleave','blur']) g.addEventListener(event,hide);
+}
+function wave(id,length,x,y,u,v,from,to,tx=310,ty=110) {
+  const dx=u-x,dy=v-y,n=Math.hypot(dx,dy),a=Math.min(8,n/5);
+  const point=(t,k)=>(x+t*dx-k*dy/n)+' '+(y+t*dy+k*dx/n);
+  let d='M'+x+' '+y;
+  const turns=length===2?2:4;
+  for(let i=0;i<turns;i++) d+=' Q'+point((i+.5)/turns,i%2?a:-a)+' '+point((i+1)/turns,0);
+  connector(id,length,d,from,to,tx,ty);
+}
+// Antigen names stay horizontal at 18 units: inside the domain when they fit, otherwise
+// wrapped below it with a leader line. Hovering or selecting the domain never dims the rest.
+const glyph=c=>/[\u2e80-\u9fff]/.test(c)?18:/[MW@%mw]/.test(c)?15:10;
+const textWidth=s=>[...s].reduce((n,c)=>n+glyph(c),0);
+function wrap(name,limit) {
+  const words=name.split(' ').flatMap(word=>textWidth(word)>limit?word.match(/.{1,8}/gu):[word]);
+  const lines=[''];
+  for(const word of words) {
+    const joined=lines.at(-1)?lines.at(-1)+' '+word:word;
+    if(textWidth(joined)<=limit||!lines.at(-1)) lines[lines.length-1]=joined; else lines.push(word);
+  }
+  return lines;
+}
+// Returns the extra height below the diagram. A scFv pair shares one label centred under its linker loop.
+function antigen(el,name,{pair=0}={}) {
+  const t=el.querySelector('text');
+  if(!pair&&textWidth(name)<=60) {
+    t.querySelector('tspan').remove();
+    put(t,'tspan',{class:'ag',x:0,dy:31},name);
+    return 0;
+  }
+  const lines=wrap(name,pair?170:150),top=pair?78:54,x=pair?pair/2:0;
+  put(el,'path',{class:'lead',d:'M'+x+' '+top+' V'+(top+12)});
+  const label=put(el,'text',{class:'ext','data-antigen':name,x,y:top+30});
+  lines.forEach((line,i)=>put(label,'tspan',{x,dy:i?22:0},line));
+  return top-54+30+22*lines.length-22;
+}
+function variable(id,type,code,x,y,angle=0) {
+  const el=part(root,id,type+'.'+code);
+  move(id,x,y);
+  const color=code==='a'?(type==='VL'?'sky':'blue'):code==='b'?(type==='VL'?'peach':'orange'):'green';
+  put(el,'use',{href:'#v',class:'face '+color,transform:'rotate('+angle+')'});
+  const t=put(el,'text',{class:color==='blue'?'white':code==='b'?'brown':'a',y:3,'font-size':24,...(angle?{transform:'rotate('+angle+')'}:{})},type);
+  if(type==='VHH')t.style.fontSize='24px';
+  put(t,'tspan',{class:'sub',x:0,dy:28},'.'+code);
+}
+function tail(id,x,y) {
+  const g=part(root,id,'EPKSC · Upper hinge / 上铰链片段 · C220 (EU)');
+  g.setAttribute('transform',at(x,y)+' rotate(28)');
+  put(g,'rect',{class:'face hinge',x:-6,y:0,width:12,height:24,rx:5});
+  tip(g,0,0,'EPKSC · C220',126);
+  g.querySelector('.tip').setAttribute('transform','rotate(-28) translate(74 36)');
+}
+function fabBond(id,ends,domains,d,x1,y1,x2,y2,x,y,tx,ty) {
+  const g=part(root,id,'CL C214 (Kabat) – EPKSC C220 (EU)');
+  g.dataset.ss=ends;
+  g.dataset.domains=domains;
+  put(g,'path',{class:'hit',d});
+  put(g,'path',{class:'ss',d});
+  for(const [cx,cy] of [[x1,y1],[x2,y2]]) put(g,'circle',{class:'node',cx,cy,r:4.5});
+  put(g,'use',{href:'#badge',x,y});
+  tip(g,tx,ty,'CL C214 – C220');
+}
+function hingeB(text) {
+  title('hinge-b','H · '+text+' (EU)');
+  by('hinge-b').querySelector('.tip text').textContent=text;
+}
+function cross(kind) {
+  const constants=kind!=='vh-vl', variables=kind!=='ch1-cl';
+  if(variables) {
+    move('VH-b',551,136);
+    move('VL-b',470,93);
+    title('VH-b','VH.b · Short chain / 短链');
+    title('VL-b','VL.b · Fc chain / Fc 所在链');
+  }
+  if(constants) {
+    move('CL-b',412,202);
+    move('CH1-b',493,245);
+    title('CL-b','Cκ · Fc chain / Fc 所在链 · C214 (Kabat)');
+    title('CH1-b','CH1 · Short chain / 短链 · EPKSC');
+    hingeB('C226 · C229');
+    by('ss-b').remove();
+    tail('upper-b',467.65,292.68);
+    fabBond('ss-b','HB:214 LB:220','CL-b upper-b','M386.65 249.68 L424 305 Q429 314 438 314 L456.38 313.87',386.65,249.68,456.38,313.87,414,290,310,110);
+    arm('HB',(variables?'VL':'VH')+'-b CL-b hinge-b CH2-b CH3-b','M470 93 L412 202 L374 273 Q370 280 370 294 V570');
+    arm('LB',variables?'VH-b CH1-b upper-b':'VL-b elbow CH1-b upper-b',variables?'M551 136 L493 245':'M493 245 L467.65 292.68');
+  } else {
+    arm('HB','VL-b elbow CH1-b hinge-b CH2-b CH3-b','M412 202 L374 273 Q370 280 370 294 V570');
+    arm('LB','VH-b CL-b','M551 136 L493 245');
+  }
+  if(kind!=='fab') {
+    const x=constants?551:470,y=constants?136:93;
+    move('VL-b',x+7,y-13);
+    wave('elbow',2,x-18.35,y+34.68,x-32.65,y+61.32,'VL','CH1');
+    title('elbow','VL → CH1 · Ser–Ser · 2 aa');
+  }
+}
+function extraFab() {
+  variable('VH-top','VH','a',620,-189,28);
+  variable('VL-top','VL','a',701,-146,28);
+  for(const [id,x,y] of [['CH1',562,-80],['CL',643,-37]]) {
+    const g=part(root,id+'-top',id+' · Fab.a');
+    move(g.id,x,y);
+    put(g,'use',{href:'#c',class:'face',transform:'rotate(28)'});
+    put(g,'text',{y:10},id);
+  }
+  tail('upper-top',536.65,-32.32);
+  arm('HB','VH-top CH1-top upper-top fusion VH-b CL-b hinge-b CH2-b CH3-b','M620 -189 L536.65 -32.32 M470 93 L412 202 L374 273 Q370 280 370 294 V570');
+  put(by('backbones'),'path',{id:'LC','data-chain':'VL-top CL-top',d:'M701 -146 L643 -37'});
+  fabBond('ss-top','LC:214 HB:220','CL-top upper-top','M617.65 10.68 L611 22 Q607 29 597 24 L525.38 -11.13',617.65,10.68,525.38,-11.13,561,6,604,46);
+  wave('fusion',10,525.38,-11.13,491.6,52.4,'EPKSC','VH',380,-50);
+  view(-20,-282,812,926);
+}
+function scfvArm() {
+  for(const id of ['LB','ss-b','CL-b','CH1-b']) by(id).remove();
+  move('VH-b',503,250);move('VL-b',412,202);
+  title('VH-b','VH.b · scFv');title('VL-b','VL.b · scFv');
+  hingeB('C220S · C226 · C229');
+  arm('HB','VH-b sf-link VL-b hinge-b CH2-b CH3-b','M412 202 L374 273 Q370 280 370 294 V570');
+  connector('sf-link',15,'M477.65 297.68 C454 342 408 313 431 275 L484 176 C507 133 457 116 433.6 161.4','VH','VL',310,110);
+}
+function identicalArms(kih) {
+  for(const type of ['VH','VL']) {
+    const g=by(type+'-b');
+    g.querySelector('use').setAttribute('class','face '+(type==='VH'?'blue':'sky'));
+    g.querySelector('text').setAttribute('class',type==='VH'?'white':'a');
+    g.querySelector('tspan').textContent='.a';
+    title(g.id,type+'.a');
+  }
+  if(!kih) {
+    by('ss-kih').remove();
+    for(const key of ['a','b']) {
+      const el=by('CH3-'+key);
+      delete el.dataset.kih;delete el.dataset.cys;
+      el.replaceChildren();
+      put(el,'title',{},'CH3 · IgG1');
+      put(el,'rect',{class:'face',x:-39,width:78,height:108,rx:13});
+      put(el,'text',{y:64},'CH3');
+    }
+  }
+}
+// VH C terminus to VL N terminus, following the space between the two domains.
+function singleChain(key,x,y,sign,code,tx,ty) {
+  variable('VH-'+key,'VH',code,x,y);
+  variable('VL-'+key,'VL',code,x+sign*104,y);
+  const pt=(u,v)=>(x+sign*u)+' '+(y+v);
+  connector('sf-'+key,15,'M'+pt(0,54)+' C'+pt(0,93)+' '+pt(52,91)+' '+pt(52,54)+' V'+(y-50)+' C'+pt(52,-88)+' '+pt(104,-87)+' '+pt(104,-46),'VH','VL',tx,ty);
+}
+// CH3 tails step outward: left chain to the left, right chain to the right (64 units, 78-wide CH3).
+const OUT=64;
+function terminal(mode,names=[],state='') {
+  const kih=mode==='scfv-21',vhh=mode==='vhh-22';
+  identicalArms(kih);
+  let extra=0;
+  const keys=kih?['a']:['a','b'];
+  keys.forEach((key,n)=>{
+    const left=key==='a',dir=left?-1:1,x=(left?250:370)+dir*OUT,y=kih?609:593,v=vhh?683:701;
+    const id='tail-'+key,chain=by(left?'HA':'HB'),name=names[n];
+    const members=vhh?'VHH-'+id:'VH-'+id+' sf-'+id+' VL-'+id;
+    chain.dataset.chain+=' fusion-'+key+' '+members;
+    if(vhh) variable('VHH-'+id,'VHH','b',x,v);
+    else singleChain(id,x,v,dir,'b',310,110);
+    if(name) {
+      if(vhh) extra=Math.max(extra,antigen(by('VHH-'+id),name));
+      else {
+        // Short names fit inside both domains; long ones get a single label for the pair.
+        const fits=textWidth(name)<=60;
+        for(const part of fits?['VH-'+id,'VL-'+id]:['VH-'+id]) extra=Math.max(extra,antigen(by(part),name,fits?{}:{pair:dir*104}));
+      }
+    }
+    wave('fusion-'+key,10,left?250:370,y,x,vhh?637:655,'CH3',vhh?'VHH':'VH',310,110);
+  });
+  view(-20,0,660,(vhh?785:822)+extra);
+  const mark=(id,cls)=>by(id).classList.add(cls);
+  const first=vhh?'VHH-tail-a':'VH-tail-a',second=vhh?'VHH-tail-b':'VH-tail-b';
+  if(state==='hover') mark(first,'is-hover');
+  if(state==='select') mark(first,'is-selected');
+  if(state==='select-hover') {mark(first,'is-selected');mark(second,'is-hover');}
+}
+function dvd() {
+  identicalArms(false);view(-99,-151,818,795);
+  for(const [id,x,y,sgn] of [['HA',150,93,-1],['LA',69,136,-1],['HB',470,93,1],['LB',551,136,1]]) {
+    const type='V'+id[0],name=type+'-outer-'+id;
+    variable(name,type,'b',x+sgn*77,y-145,28*sgn);
+    wave('fusion-'+id,10,x+sgn*51.65,y-97.32,x+sgn*21.6,y-40.6,type+'.b',type+'.a');
+    by(id).dataset.chain=name+' fusion-'+id+' '+by(id).dataset.chain;
+  }
+}
+function tandem(kind) {
+  for(const id of ['Fab-a','Fab-b','hinge','Fc','interchain-bonds'])by(id).remove();
+  by('backbones').replaceChildren();
+  const seq=[];
+  if(kind==='bite') {
+    view(176,0,268,443);
+    singleChain('1',258,108,1,'a',310,19);
+    singleChain('2',362,329,-1,'b',310,392);
+    wave('middle',5,362,162,362,283,'VL.a','VH.b',310,207);
+    seq.push('VH-1 sf-1 VL-1 middle VH-2 sf-2 VL-2');
+  } else {
+    const count=kind==='vhh-11'?2:3;
+    view(176,0,268,153*count+18);
+    for(let i=0;i<count;i++) {
+      const y=87+153*i;
+      if(i) {
+        wave('ln-'+i,10,310,y-99,310,y-46,'VHH','VHH',310,y-143);
+        seq.push('ln-'+i);
+      }
+      variable('VHH-'+i,'VHH','abc'[i],310,y);
+      seq.push('VHH-'+i);
+    }
+  }
+  by('backbones').dataset.chain=seq.join(' ');
+}
+const variants={
+  'ch1-cl':()=>cross('ch1-cl'),'vh-vl':()=>cross('vh-vl'),fab:()=>cross('fab'),
+  'cross-21':()=>{cross('ch1-cl');extraFab()},'fab-scfv':scfvArm,
+  'scfv-21':()=>terminal('scfv-21',['CD3ε']),'scfv-22':()=>terminal('scfv-22',['CD3ε','HER2']),'vhh-22':()=>terminal('vhh-22',['VEGF-A','PD-L1']),
+  'vhh-22-long':()=>terminal('vhh-22',['Vascular endothelial growth factor A','程序性死亡配体 1']),
+  'scfv-22-long':()=>terminal('scfv-22',['Vascular endothelial growth factor A','人表皮生长因子受体 2']),
+  'vhh-22-hover':()=>terminal('vhh-22',['VEGF-A','PD-L1'],'hover'),
+  'vhh-22-select':()=>terminal('vhh-22',['VEGF-A','PD-L1'],'select'),
+  'vhh-22-select-hover':()=>terminal('vhh-22',['VEGF-A','PD-L1'],'select-hover'),
+  dvd,bite:()=>tandem('bite'),'vhh-11':()=>tandem('vhh-11'),'vhh-111':()=>tandem('vhh-111')
+};
+// Selecting a second format in the same browser tab needs a fresh diagram.
+addEventListener('hashchange',()=>location.reload());
+if(Object.hasOwn(variants,mode)){
+  variants[mode]();
+  by('name').textContent='MultiAb · '+mode;
+  by('description').textContent='Design schematic / 构型示意 · Purple / 紫色 = linker · Gold / 金色 = S–S';
+  root.dataset.format=mode;
+  for(const overlay of root.querySelectorAll('[data-hint]'))root.append(overlay);
+}
+  ]]></script>
+</svg>

@@ -41,7 +41,8 @@ test('aligns the CVL006 paired VL and CL after the leading fusion modules', () =
   for (const [a, b] of [[1, 8], [2, 9], [10, 17], [11, 18]] as const) {
     const left = nodeWithId(layout, a);
     const right = nodeWithId(layout, b);
-    expect(left.y).toBe(right.y);
+    const angle = (left.angle ?? 0) * Math.PI / 180;
+    expect((left.y - right.y) * Math.cos(angle) - (left.x - right.x) * Math.sin(angle)).toBeCloseTo(0);
     expect(layout.edges).toContainEqual(expect.objectContaining({ kind: 'interaction', disulfides: 0,
       from: left.key, to: right.key }));
   }

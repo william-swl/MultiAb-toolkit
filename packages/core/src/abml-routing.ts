@@ -42,8 +42,8 @@ export function routeInteraction(a: DiagramPoint, b: DiagramPoint, obstacles: re
 }
 
 export function bondLabelBox(text: string, x: number, baseline: number): DiagramBox {
-  const width = text.length * 6.5 + 8;
-  return { x: x - width / 2, y: baseline - 10, width, height: 13 };
+  const width = text.length * 8 + 6;
+  return { x: x - width / 2, y: baseline - 14.7, width, height: 19 };
 }
 
 export function placeBondLabel(text: string, points: readonly DiagramPoint[], obstacles: readonly DiagramBox[], bounds: DiagramBox): DiagramPoint | undefined {

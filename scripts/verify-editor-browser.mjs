@@ -98,7 +98,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await text(), /IGHV3-23/);
   const original = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
   assert.equal(await paste(original), true);
-  const outwardGlycans = (scope) => evaluate(`(() => {
+  const inwardGlycans = (scope) => evaluate(`(() => {
     const glycans = [...document.querySelectorAll(${JSON.stringify(scope + ' [data-glyph=glycan]')})];
     if (glycans.length !== 2) return false;
     const entries = glycans.map(glycan => ({
@@ -107,13 +107,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     })).sort((a, b) => a.domain.left - b.domain.left);
     return entries.every(({ glycan, domain }, index) => {
       const matrix = glycan.getScreenCTM();
-      const outline = 0.6 * Math.hypot(matrix.a, matrix.c);
+      const outline = 0.7 * Math.hypot(matrix.a, matrix.c);
       const ends = [...glycan.querySelectorAll('circle')].map(end => end.getBoundingClientRect());
-      return ends.length === 2 && ends.every(end => end.top >= domain.top && end.bottom <= domain.bottom
-        && (index === 0 ? end.right + outline < domain.left : end.left - outline > domain.right));
+      return ends.length === 3 && ends.every(end => end.top >= domain.top && end.bottom <= domain.bottom
+        && (index === 1 ? end.right + outline < domain.left : end.left - outline > domain.right));
     });
   })()`);
-  assert.equal(await outwardGlycans('.diagram'), true);
+  assert.equal(await inwardGlycans('.diagram'), true);
   assert.equal(await evaluate("document.querySelectorAll('.canvas-toolbar .sliding-segmented').length"), 1);
   assert.equal(await evaluate("document.querySelectorAll('.topbar .session-actions button').length"), 2);
   assert.equal(await evaluate("document.querySelectorAll('.source-editor button').length"), 1);
@@ -181,7 +181,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   assert.equal(await evaluate("document.querySelector('[data-theme]')"), null);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.app')).colorScheme"), 'light');
-  assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#fcfcfb"/);
+  assert.match(await evaluate("document.querySelector('.diagram svg').outerHTML"), /fill="#ffffff"/);
   await request('Emulation.setEmulatedMedia', { features: [] });
 
   await button('Modification');
@@ -1091,8 +1091,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const context = canvas.getContext('2d');
     context.drawImage(image, 0, 0);
     return [...svg.querySelectorAll('[data-glyph=glycan] circle')].map(circle => {
-      const transform = circle.parentElement.transform.baseVal.consolidate().matrix;
-      const point = new DOMPoint(circle.cx.baseVal.value + 2.1, circle.cy.baseVal.value).matrixTransform(transform);
+      const transform = circle.closest('[data-glyph=glycan]').transform.baseVal.consolidate().matrix;
+      const point = new DOMPoint(circle.cx.baseVal.value, circle.cy.baseVal.value).matrixTransform(transform);
       return [...context.getImageData(Math.round(point.x * scale), Math.round(point.y * scale), 1, 1).data];
     });
   })()`);
@@ -1108,7 +1108,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(selector('Copy diagram image'));
   await until(() => evaluate('Boolean(window.copiedDiagram)'), 'copied diagram PNG');
   const pixels = await glycanPixels('window.copiedDiagram', await evaluate("document.querySelector('.diagram svg').outerHTML"));
-  assert.equal(pixels.length, 4);
+  assert.equal(pixels.length, 6);
   assert.ok(pixels.every(([r, g, b, a]) => g > r + 35 && g > b + 25 && a === 255), JSON.stringify(pixels));
 
   // docs/feature-map.md#分子名称与单分子导出
@@ -1303,7 +1303,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await paste(bondFixture), true);
   await button('Info');
   await until(() => evaluate("document.querySelector('.bond-precision')?.textContent.includes('Cysteine positions are unverified')"), 'domain-only bond evidence');
-  assert.match((await renderedBondLines()).join(''), /stroke="#c68600"/);
+  assert.match((await renderedBondLines()).join(''), /stroke="#be7a10"/);
   assert.doesNotMatch((await renderedBondLines()).join(''), /stroke-dasharray/);
   await button('Choose reference subclass');
   await until(() => evaluate("document.activeElement?.hasAttribute('data-reference-subclass')"), 'reference subclass focus');
@@ -1857,7 +1857,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await mouse('mousePressed', start);
     await mouse('mouseMoved', end);
     await mouse('mouseReleased', end);
-    assert.equal(await evaluate(`document.querySelector('${spring}').getAttribute('stroke-width')`), '5.7');
+    assert.equal(await evaluate(`document.querySelector('${spring}').getAttribute('stroke-width')`), '7');
     assert.deepEqual((await snapshot()).pins, {});
     assert.deepEqual(await boxCenter(glyph), stationary);
   }
@@ -1915,7 +1915,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const { x, y, width, height } = svg.viewBox.baseVal;
     const pixel = context.getImageData(Math.round((point.x - x) * canvas.width / width),
       Math.round((point.y - y) * canvas.height / height), 1, 1).data;
-    return pixel[0] < 90 && pixel[1] < 90 && pixel[2] < 90 && pixel[3] === 255;
+    return Math.abs(pixel[0] - 125) < 10 && Math.abs(pixel[1] - 82) < 10 && Math.abs(pixel[2] - 198) < 10 && pixel[3] === 255;
   })()`), true, 'PNG contains the spring at the signed SVG coordinates');
   if (!await evaluate("!!document.querySelector('.chain-sequence-panel')")) await button('Sequences');
   await button('Download PDF');
@@ -1924,7 +1924,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const start = stream.index + stream[0].length;
     return inflateSync(Buffer.from(chainPdf.slice(start, start + Number(stream[1])), 'latin1')).toString('latin1');
   });
-  assert.ok(vectorStreams.some(stream => /(?:(?:-?[\d.]+ ){5}-?[\d.]+ c\r?\n){16}/.test(stream)), 'sequence PDF contains the 16 cubic segments of the spring');
+  assert.ok(vectorStreams.some(stream => /(?:(?:-?[\d.]+ ){5}-?[\d.]+ c\r?\n){4}/.test(stream)), 'sequence PDF contains the four quadratic waves converted to cubics');
   const responsiveLayout = () => evaluate(`(() => {
     const viewport = document.querySelector('.viewport').getBoundingClientRect();
     const svg = document.querySelector('.diagram svg').getBoundingClientRect();
@@ -2111,6 +2111,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await movePointer(hoveredLinker);
   await until(() => isHighlighted('c0d1'), 'canvas linker highlights AbML');
   assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('${syncNode('c0d1')} [data-linker-hit]')).stroke`), 'rgba(0, 0, 0, 0)');
+  // Highlighting one domain never fades the rest of the antibody.
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.diagram [data-node], .diagram [data-node] text')]
+    .map(node => getComputedStyle(node).opacity).filter(opacity => opacity !== '1')`), []);
   await mouse('mousePressed', hoveredLinker);
   await mouse('mouseReleased', hoveredLinker);
   assert.equal(await evaluate(`document.querySelector('${sourceToken('c0d1')}').dataset.selected`), 'true');
@@ -2161,7 +2164,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`), 'canvas selection reveals the offscreen AbML token and preserves focus');
   await insert(source, longSource.replace('VL(44)', 'INVALID'));
   await until(() => evaluate(`document.querySelector('${source}').getAttribute('aria-invalid') === 'true'
-    && !document.querySelector('.source-token, .diagram[data-domain-highlighting], .diagram [data-domain-selected], .chain-outline [data-domain-highlight]')`), 'syntax errors suspend source sync');
+    && !document.querySelector('.source-token, .diagram [data-domain-highlight], .diagram [data-domain-selected], .chain-outline [data-domain-highlight]')`), 'syntax errors suspend source sync');
   await movePointer(lastGlyph);
   assert.deepEqual(await highlightedNodes(), []);
   await insert(source, syncFixture, true);

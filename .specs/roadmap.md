@@ -18,6 +18,8 @@
 
 ## 里程碑
 
+- [x] Editor 抗体图采用白底、倾斜 Fab、独立 H 和等宽 CH2/CH3。KiH 轮廓与二硫键证据分开显示，CrossMab 及融合接头按物理链定位。域轮廓、字号、二硫键转角与接头波形按已确认原型做比例回归。[基础原型](prototype/editor-antibody.svg) · [扩展构型](prototype/editor-antibody-variants.html) · [渲染验收](../docs/stage-2-acceptance.md#editor-抗体图)
+
 - [x] AbML 解析和核心校验。[阶段 1](../docs/stage-1-acceptance.md)
 - [x] 构型布局与 SVG 渲染。[阶段 2](../docs/stage-2-acceptance.md)
 - [x] 浏览器交互编辑与导出。[阶段 3](../docs/stage-3-acceptance.md)
@@ -28,7 +30,7 @@
 - [x] 单分子图片省去备注栏，PDF 用编号关联密集的 CH 突变标签。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
 - [x] 工作区共用顶栏，支持 FASTA 拖放、撤销重做和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
 - [x] 轻链 VHH 融合保留 Fab 配对及对齐。Batch 和 Editor 支持待复核 VH/VHH 的确认与切换，保留 ASEQ 和编号。Batch 状态随当前异常原因更新。[原型](prototype/batch-status-and-vhh-review.html) · [分类规则](../docs/antibody-engineering-qa.md#vhvhh-分类与复核) · [状态与导出](../docs/stage-5-status.md#batch-状态与导出)
-- [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按阶梯对称向两侧外展；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)
+- [x] 序列识别静默 4 类常规/误报警告（CH2/CH3 跨亚类 1–2 aa 边界重叠、CH3 融合尾段、可变域边界微调及 ≥12 aa `VL–VH` 接头）；Fc C 端融合 VHH/scFv 在构型图中按画面左右向外错开约 0.8 个 CH3 宽度（scFv 整组外移），不再回到 CH3 中轴；前后端彻底剥离 AbML 内联序列，改为纯结构 AbML + 独立 `domain_sequences` / `sequences` 伴随数据。[语法与序列化](../docs/abml-grammar.md) · [识别与状态](../docs/stage-5-status.md#batch-状态与导出)
 - [x] 精简序列导入与 PDF 复核项，支持 Batch 逐行下载与 ZIP 同格式的 PDF。汇总报告使用当前异常原因，并在详情大图列出密集突变。AbML ZIP 为每个有效结果导出一个标准 AbML 文件。[原型](prototype/batch-row-pdf-and-clean-review.html) · [导出验收](../docs/feature-map.md#批量预览及导出)
 - [x] Library 使用六组及五链 2+1 CrossMab 快照。常用元件一键追加，保留原 Fc 支架和配对证据。[界面与验收](../docs/feature-map.md#library-固定参考序列)
 - [x] Editor 与 Batch 精简工作台。顶栏语言按钮统一切换，i18next 资源校验中英文键及插值变量一致。AbML ANTI 注释支持按特异性批量编辑，画布、复制图像、Batch 构型图与链序列 PDF 共用显示模式。[原型](prototype/workbench-streamline-and-antigen.html) · [功能和验收](../docs/feature-map.md#特异性抗原标注和导出)

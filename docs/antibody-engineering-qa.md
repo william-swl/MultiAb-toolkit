@@ -187,3 +187,9 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 - 一致度是与 ANARCI 随包参考的序列相似性。它用于复核指派，无法确证抗体的基因来源。Faricimab 的 λ 臂 HMM 命中 rhesus，V 指派为 human IGLV3-21*02，V 和 J 一致度均为 100%。Sonelokimab 的 N 端 VHH 开放物种后匹配 alpaca IGHV3-3*01（约 84.7%），仅限 human 时会指派给 human IGHV3-23*04（约 81.6%）。因此开放物种并同时保留 HMM 与 germline 的结果。V 一致度低于 0.80 时优先提示复核，其余情况下检查两项物种是否一致。
 - 服务在全链导入和单域刷新中，以最终规范化 ASEQ 的 SHA-256 和域类型绑定 IgV 证据。它只依赖该域序列。序列或链型改变后需重新指派。VH/VHH 分类复核复用同一重链比对。会话 JSON 保存只读证据，AbML 导出只携带结构。CL 使用已绑定的恒定域比对参考（P01834 对应 IGKC，P0CG04/P0DOY2/P0DOY3/A0M8Q6 分别对应 IGLC1/2/3/7）。
 - [服务已知答案与容差](../apps/sequence_service/test_api.py) · [ASEQ 绑定回归](../packages/core/src/variable-numbering.test.ts) · [复核提示测试](../apps/web/src/inspector-reference.test.ts)
+
+## 构型图的证据边界
+
+金色 S–S 表示输入声明或当前注释支持的连接。配对域按 ID 归并，声明和注释覆盖同一连接时取较大键数，避免相加。只有残基注释能提供端点编号。有匹配的 EU 映射时显示 EU，否则明确标为域内位置。只有拓扑声明时保留域名和键数。例如 IgG1 参考铰链的两条键分别提示 EU C226 和 C229。上铰链片段随所属 CH1 移动。
+
+CH3 凹凸取自构型符号，额外二硫键另读连接证据。糖链图标不表达具体糖型、占有率或实测结果。详见[渲染验收](stage-2-acceptance.md#editor-抗体图)及[端点与位点测试](../packages/core/src/abml-render.test.ts)。

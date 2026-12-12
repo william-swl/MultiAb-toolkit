@@ -257,7 +257,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await evaluate(`localStorage.getItem('multiab.editor.v1')`), originalSnapshot);
     assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
-    assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length`), 0, `${name} bonds are solid`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')].every(line => {
+      const group = line.closest('[data-disulfide]');
+      const engineered = group.dataset.disulfide !== 'declared' && group.querySelector('title').textContent.startsWith('CH3 to CH3');
+      return line.getAttribute('stroke-dasharray') === (engineered ? '4 3' : null);
+    })`), true, `${name} distinguishes engineered Fc bridges from ordinary bonds`);
     const bonds = await editorBonds();
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {

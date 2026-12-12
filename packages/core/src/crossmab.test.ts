@@ -41,7 +41,7 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the b
   const bond = svg.match(/<g data-bond="2"[^>]*><title>[^<]*<\/title><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)?.slice(1).map(Number);
   const cl = layout.nodes.find(({ key }) => key === 'c0d1')!;
   const ch1 = layout.nodes.find(({ key }) => key === 'c1d1')!;
-  expect(bond).toEqual([cl.x + cl.width / 2, cl.y + cl.height / 2, ch1.x + ch1.width / 2, ch1.y + ch1.height + 11]);
+  expect(bond).toEqual([cl.x + cl.width / 2, cl.y + cl.height / 2, ch1.x + ch1.width / 2, ch1.y + ch1.height + 24]);
   expect(bond?.[1]).not.toBe(bond?.[3]);
   expect(renderAbmlSvg(next)).not.toContain('data-bond');
   const edited = parseAbml(swappedText.split('\n')[0]!.replace('CH1(2:7)', 'CH1(2:7)[NOTE:@MultiAb:junction=ignored]')
@@ -86,7 +86,7 @@ test('keeps individually declared IgG4/λ cysteines in evidence while drawing a 
   const svg = renderAbmlSvg(raw, { annotations, layout });
   expect(svg).toMatch(/<g data-bond="7"[^>]*data-bond-count="1"/);
   const linker = svg.match(/<path data-linker="c0d1:c0d3"[^>]+>/)?.[0];
-  expect(linker).toMatch(/d="M[^C]+C[^"]+"/);
+  expect(linker).toMatch(/d="M[^Q]+Q[^"]+"/);
   expect(linker).not.toContain('stroke-dasharray');
   expect(svg).not.toMatch(/Cys\d+/);
   expect(() => annotateCrossMabArm(base.molecule, 7, '', 'Swapped position', { endpoints: { ch1: 6, cl: 6 } })).toThrow(/cysteine/);
@@ -178,7 +178,7 @@ test('preserves glyph identity and encoding in monochrome and with glycan suppre
   expect(svg).not.toContain('data-glyph="glycan"');
   expect(svg).toContain('data-disulfide="declared"');
   const linker = svg.match(/<path data-linker="[^"]+"[^>]+>/)?.[0];
-  expect(linker).toMatch(/d="M[^C]+C[^"]+"/);
+  expect(linker).toMatch(/d="M[^Q]+Q[^"]+"/);
   expect(linker).not.toContain('stroke-dasharray');
 });
 

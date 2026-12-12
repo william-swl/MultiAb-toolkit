@@ -73,7 +73,7 @@
 ## 特异性抗原标注和导出
 
 - 在 **Info → Specificity & Antigens** 按特异性填写抗原名称，或选中带特异性的可变域或 X 后在 **Domain** 编辑同一字段。Enter 或失焦提交，Escape 取消当前输入。提交将所有同代码的域更新为同一个 `[ANTI:名称]`，留空清除，单次撤销可恢复该组。输入的 `]` 和半角逗号会触发校验。
-- 画布默认显示 `.a / .b`，切换后显示抗原名称。缺少名称的域显示特异性代码，共享轻链可按组成代码推导显示名称。长名称按域宽缩小或省略，悬停可读完整名称。详见 [AbML 标注规则](abml-grammar.md#特异性抗原标注)。
+- 画布默认显示 `.a / .b`，切换后显示抗原名称。缺少名称的域显示特异性代码，共享轻链可按组成代码推导显示名称。名称按 18 号字写在域内，放不下时完整写在域旁并用引线指向该域，不再截断或靠悬停读全。详见 [AbML 标注规则](abml-grammar.md#特异性抗原标注)。
 - `specificityDisplay` 保存于 Editor 快照、会话 JSON 及 Batch 行会话。项目重开时恢复显示模式，缺少该字段时用代码模式。复制图像、Batch 缩略图和链序列 PDF 使用相同模式。[状态回归](../apps/web/src/editor-state.test.ts) · [Batch 和 PDF 图回归](../apps/web/src/batch-worker.test.ts) · [画布和 SVG 验收](../scripts/verify-editor-browser.mjs) · [中文 PDF 验收](../scripts/verify-chain-downloads.mjs)
 
 ## 批量预览及导出
@@ -166,3 +166,7 @@
 - **Editor → Modification**：支持同一链上不同结构域的二硫键、编辑 H–H 键数、在 CH1/CL 端进行 1–2 aa 肘部编辑并保留仍匹配的残基级连接。导入的 dsFv 可选恢复残基；切换模板 κ/λ 时保留已托管的 Kabat 100 编辑。CrossMab 审核会提示对称交换、缺少互补 Fc 设计以及 IgG1 未转移上铰链的风险。
 - 什么结果算通过：更名、重排或变更远端残基后，局部证据和链序列仍可逐一核对。Faricimab Ang‑2 短链的 S110 与上铰链 209–213、Cibisatamab 的同类边界均可独立定位。交换仅作用于选中臂，撤销与 会话 JSON 重开恢复边界和键，批量缩略图及 PDF 沿用域级键线。CrossMab Fab 的 CH1 与配对 CL 对齐，中间的 Linker 悬浮在相邻行之间。二硫键统一使用金色实线，证据状态见详情；配对或局部证据不唯一时报告待复核。
 - 证据：`.engine/evidence/crossmab-reference-*.json` 和浏览器命令输出。参考链的接点与残基坐标见 [faricimab 逐链对照](antibody-engineering-qa.md#faricimab-逐链对照)。
+
+## Editor 抗体图
+
+在画布中选中细长的 H 可独立检查铰链。悬停、聚焦或轻触金色铰链键可核对两端域及已有的残基证据，退出后保留原选区。紫色接头可单独选中，显示相邻域和长度来源。拖动域后连线随动。图例、导出和批量缩略图复用同一套图元。参见[视觉与交互验收](stage-2-acceptance.md#editor-抗体图)和[科学边界](antibody-engineering-qa.md#构型图的证据边界)。

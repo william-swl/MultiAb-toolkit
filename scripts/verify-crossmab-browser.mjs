@@ -117,9 +117,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const fcBonds = () => evaluate(`[...document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-disulfide]')]
     .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
     .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
-  const assertSolidBonds = async () => assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length`), 0);
+  const assertBondStyles = async () => assert.deepEqual(await evaluate(`[...document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond-line][stroke-dasharray]')]
+    .map(line => [line.closest('[data-interaction]').querySelector('title').textContent.startsWith('CH3 to CH3'), line.getAttribute('stroke-dasharray')])`), [[true, '4 3']]);
   const originalFcBonds = await fcBonds();
-  await assertSolidBonds();
+  await assertBondStyles();
   assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 2 && title.endsWith('canonical')));
   assert.ok(originalFcBonds.some(({ title, lines }) => lines === 1 && title.endsWith('predicted')));
@@ -159,15 +160,30 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     const vl = glyphBox('c1d0', 'variable');
     const ch1 = glyphBox('c1d2', 'constant');
     const cl = glyphBox('c3d1', 'constant');
-    const upperLabel = svg.querySelector('[data-node="c1d2"] [data-part="upper-hinge"] text').getBBox();
+    const angle = svg.querySelector('[data-node="c1d2"] [data-glyph=constant]').parentNode.transform.baseVal.getItem(0).angle * Math.PI / 180;
+    const along = (a,b) => (a.y-b.y)*Math.cos(angle)-(a.x-b.x)*Math.sin(angle);
+    const upperLabel = svg.querySelector('[data-node="c1d2"] [data-part="upper-hinge"] rect').getBoundingClientRect();
     const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     return {
-      aligned: ch1.y === cl.y,
-      gap: ch1.y - vl.y - vl.height,
-      labelOverlap: [...svg.querySelectorAll('[data-bond-label]')].some(label => overlaps(label.getBBox(), upperLabel)),
+      aligned: Math.abs(along(ch1,cl)) < .01,
+      gap: Math.round(along(ch1, { x: vl.x, y: vl.y + vl.height - 108 }) - 108),
+      labelOverlap: [...svg.querySelectorAll('[data-bond-label]')].some(label => overlaps(label.getBoundingClientRect(), upperLabel)),
     };
   })()`);
-  assert.deepEqual(crossedLayout, { aligned: true, gap: 22, labelOverlap: false });
+  assert.deepEqual(crossedLayout, { aligned: true, gap: 30, labelOverlap: false });
+  await request("Emulation.setFocusEmulationEnabled", { enabled: true });
+  const bridges = '.diagram [data-bond-ends][data-hint^="H C"]';
+  const hingeHints = await evaluate(`[...document.querySelectorAll('${bridges}')].filter(g => g.dataset.hint.includes(' – H C')).map(g => g.dataset.hint)`);
+  assert.equal(new Set(hingeHints).size, 2);
+  for (const hint of hingeHints) {
+    await evaluate(`[...document.querySelectorAll('${bridges}')].find(g => g.dataset.hint === ${q(hint)}).focus()`);
+    await until(() => evaluate(`(() => {
+      const keys = [...document.querySelectorAll('.diagram [data-node][data-domain-highlight]')].map(g => g.dataset.node);
+      return keys.length === 2 && keys.every(key => document.activeElement.dataset.bondEnds?.split(' ').includes(key));
+    })()`), 'hinge bridge focus highlights only its endpoints');
+    await evaluate('document.activeElement.blur()');
+    await until(() => evaluate("!document.querySelector('.diagram [data-node][data-domain-highlight]')"), 'bridge blur clears highlight');
+  }
   await waitText('.cs-junction', 'Observed insertion (SS) is already included in the Linker ASEQ.');
   await click('Fit diagram');
   if (process.env.MULTIAB_CROSSMAB_SCREENSHOT) {
@@ -221,7 +237,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await dropSession(saved);
   await until(() => evaluate(`document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'session JSON reopened in batch row');
   assert.deepEqual(await fcBonds(), originalFcBonds);
-  await assertSolidBonds();
+  await assertBondStyles();
   await click('Back to Batch');
   await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');
   await click('Batch summary PDF');

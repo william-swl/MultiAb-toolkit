@@ -319,10 +319,10 @@ test('recognizes unrelated manually entered antibodies despite their shared cons
     .toEqual({ source: 'sequences' });
 });
 
-test('keeps a negatively pinned domain and its left-facing glycan inside layout bounds', () => {
+test('keeps a negatively pinned domain and its inward glycan inside layout bounds', () => {
   const layout = layoutAbml(parseAbml('CH2-CH3(1:2)|CH2-CH3(2:1)').molecule);
   const original = layout.nodes[0]!;
-  expect(original.glycanDirection).toBe(-1);
+  expect(original.glycanDirection).toBe(1);
   const pinned = pinLayout(layout, { c0d0: { x: -1000, y: -150 } });
   expect(pinned.nodes[0]).toMatchObject({ x: original.x - 1000, y: original.y - 150 });
   expect(checkDiagramGeometry(pinned)).toEqual([]);

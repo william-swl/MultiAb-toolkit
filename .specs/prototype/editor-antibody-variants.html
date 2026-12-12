@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- 原型状态：已确认 / Prototype status: Approved -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAb · CrossMab &amp; linker</title>
+<style>
+  :root {color-scheme:light;--ink:#183049;--link:#6741ad;--line:#dfe7ef;--space:16px}
+  body {margin:0 auto;max-width:1580px;background:white;font:600 16px/1.4 "Helvetica Neue",Arial,sans-serif}
+  main {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  figure {display:flex;flex-direction:column;align-items:center;margin:0;padding:var(--space);box-shadow:0 1px var(--line),1px 0 var(--line)}
+  iframe {width:100%;height:clamp(315px,31vw,490px);border:0}
+  a {display:block;color:var(--ink);text-decoration:none;padding:6px 0;text-align:center}
+  a:is(:hover,:focus-visible) {color:var(--link);text-decoration:underline}
+  @media(max-width:1020px){main{grid-template-columns:repeat(2,minmax(0,1fr))}iframe{height:44vw}}
+  @media(max-width:650px){main{display:block}iframe{height:90vw}}
+</style>
+<main></main>
+<script>
+const examples=[
+  ['ch1-cl','CrossMab · CH1–CL'],['vh-vl','CrossMab · VH–VL'],['fab','CrossMab · Fab'],
+  ['cross-21','CrossMab · 2+1'],['fab-scfv','Fab–scFv–Fc · 1+1'],['scfv-21','IgG1–scFv · 2+1'],
+  ['dvd','DVD-Ig · 2+2'],['scfv-22','IgG1–scFv · 2+2'],['vhh-22','IgG1–VHH · 2+2'],
+  ['vhh-22-long','IgG1–VHH · long names / 长名称'],['scfv-22-long','IgG1–scFv · long names / 长名称'],
+  ['vhh-22-hover','VHH · hover / 悬停'],['vhh-22-select','VHH · selected / 选中'],['vhh-22-select-hover','A selected, B hover / 选中 A 后悬停 B'],
+  ['bite','Tandem scFv · 1+1'],['vhh-11','Tandem VHH · 1+1'],['vhh-111','Tandem VHH · 1+1+1']
+];
+for(const [id,label] of examples) {
+  const figure=document.createElement('figure');
+  figure.id=id;
+  const frame=document.createElement('iframe');
+  frame.title=label;
+  frame.src='editor-antibody.svg#'+id;
+  const caption=document.createElement('figcaption');
+  const link=document.createElement('a');
+  link.href=frame.src;
+  link.textContent=label;
+  caption.append(link);
+  figure.append(frame,caption);
+  document.querySelector('main').append(figure);
+}
+</script>
+</html>
