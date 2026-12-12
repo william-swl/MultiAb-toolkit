@@ -2048,10 +2048,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
         const source = document.querySelector('.source-panel .side-heading');
         const inspector = document.querySelector('.inspector .side-heading');
         return { sourceLeft: source.getBoundingClientRect().left, inspectorRight: inspector.getBoundingClientRect().right,
+          layoutWidth: document.documentElement.clientWidth,
           sourceTitle: !!source.querySelector('h2'),
           inspectorTitle: !!inspector.querySelector('h2') };
       })()`);
-      assert.ok(collapsed.sourceLeft <= 1 && collapsed.inspectorRight >= width - 1);
+      assert.ok(collapsed.sourceLeft <= 1 && collapsed.inspectorRight >= collapsed.layoutWidth - 1, JSON.stringify(collapsed));
       assert.equal(collapsed.sourceTitle && collapsed.inspectorTitle, false);
       await button('Show source panel');
       await button('Show inspector');

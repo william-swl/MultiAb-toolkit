@@ -68,6 +68,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const { x, y, width, height } = document.querySelector('.editor-app .viewport').getBoundingClientRect();
     return { x, y, width, height };
   })()`);
+  await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view')).position === 'absolute'"), 'editor styles load');
   await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view')).transform === 'none'"), 'initial editor transition completes');
   const viewport = await geometry();
 
