@@ -235,11 +235,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Select CL(2) in chain 1');
   await click('Info');
   const lightType = `[...document.querySelectorAll('[role="tabpanel"]:not([hidden]) label')].find(label => label.textContent.startsWith('Light chain type'))?.querySelector('select')`;
-  await wait(`${lightType}?.value === 'lambda'`);
+  assert.equal(await evaluate(`!!${lightType}`), false);
   const lambda = await hover(residue(row('Select CL(2) in chain 1'), 0));
   assert.match(lambda, /CL\(2\) · Domain 1 · Chain 1, residue \d+.*IMGT [\d.]+Kabat 10[78][A-Z]?/);
-  await select(lightType, 'kappa');
-  await wait(`!document.querySelector('.cs-warning') && ${lightType}?.value === 'kappa'`);
+  await loadProject(lightSource, { 1: { lightType: 'kappa' }, 2: { lightType: 'kappa' } }, 'light-match.json');
+  await wait("!document.querySelector('.cs-warning')");
   const constantSite = residue(row('Select CL(2) in chain 1'), 0);
   await evaluate(`(${constantSite}).scrollIntoView({ block: 'center' })`);
   const siteCenter = await evaluate(`(() => {
@@ -254,7 +254,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return tooltips.length === 1 && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
   })()`), true);
   await click('Select VL(1) in chain 1');
-  assert.equal(await evaluate(`${lightType}?.value`), 'kappa');
+  assert.equal(await evaluate(`!!${lightType}`), false);
   const crossed = 'VH(1:3)-CL(2:4)|VL(3:1)-CH1(4:2)';
   await loadProject(crossed, { 2: { lightType: 'lambda' }, 3: { lightType: 'kappa' } }, 'crossed.json');
   const crossedNote = `[...document.querySelectorAll('.chain-sequence-panel .hint')].some(note => note.textContent.includes('Light chain design note: VL(3) on chain 2 is kappa'))`;
@@ -332,7 +332,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   await click('Modification');
   await click('Select CH3(3) in chain 1');
-  await choose('Fc preset subclass', 'IgG4');
+  await loadProject('H(1)-CH2(2)-CH3(3)', {1:{subclass:'IgG4'},2:{subclass:'IgG4'},3:{subclass:'IgG4'}},'fc4.json');
+  await click('Select CH3(3) in chain 1');
+  await click('Modification');
   const preset = name => `[aria-label="${name} on selected Fc unit"]`;
   for (const name of ['S228P', 'YTE', 'N297A', 'KiH']) {
     const selector = preset(name);
@@ -712,7 +714,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('Annotate sequences');
     await click('Load into Editor');
     await click('Modification');
-    await wait(`document.querySelector('[aria-label="Fc preset subclass"]')?.value === 'IgG1(REM)'`);
+    await wait(`document.querySelector('.summary')?.textContent.includes('IgG1(REM)')`);
     if (await evaluate(`document.querySelector('[aria-label="Sequences"]')?.getAttribute('aria-expanded') === 'false'`)) {
       await click('Sequences');
     }

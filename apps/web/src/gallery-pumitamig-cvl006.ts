@@ -1,5 +1,3 @@
-import type { DomainMetadataMap } from '@multiab/core';
-
 // NIH GSRS QEA2EG9S3E mature sequences with WHO List 94 domain assignments.
 // Fc slices follow the editor's EU reference. They include CHS Gly452 in CH3;
 // the linker starts at Gly453.
@@ -37,25 +35,33 @@ export const PUMITAMIG = {
     .map((parts, index) => ({ name: `Chain-${index + 1}`, sequence: parts.join('') })),
 } as const;
 
+// US20230242645A1 Table 4, SEQ IDs 13 and 14. Research sample in Wang et al., Fig. S3A.
+const heavy = 'EVQLVESGGGLVQPGGSLRLSCAASGYTFTNYGMNWVRQAPGKGLEWVGWINTYTGEPTYAADFKRRFTFSLDTSKSTAYLQMNSLRAEDTAVYYCAKYPHYYGSSHWYFDVWGQGTLVTVSSASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSWTVPSSSLGTQTYICNVNHKPSNTKVDKRVEPKSCDKTHTCPPCPAPELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKGQPREPQVYTLPPSREEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSPG';
+const fusion = 'EVQLVESGGGLVQPGGSLRLSCAASGHFSNLAVNWFRQAPGKERELVAGILWSGGSTFYADSVKGRFTISRGNAENMLYLQMNSLRAEDTAVYYCNTGTNWGQGTLVTVSSGGGGSGGGGSDIQMTQSPSSLSASVGDRVTITCSASQDISNYLNWYQQKPGKAPKVLIYFTSSLHSGVPSRFSGSGSGTDFTLTISSLQPEDFATYYCQQYSTVPWTFGQGTKVEIKRTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC';
+
 export const CVL006 = {
   name: 'CVL006',
-  target: 'VEGF and PD-L1; two VEGF-binding Fabs and two PD-L1-binding VHHs.',
-  format: 'Symmetric 2+2 humanized IgG1 based on bevacizumab. Each light chain carries an N-terminal anti-PD-L1 VHH joined by a flexible linker.',
-  sequenceSummary: 'Published topology only: 0 of 4 physical chains have identity-verified mature sequences or exact lengths. Gallery order is heavy, VHH–linker–light fusion, heavy, VHH–linker–light fusion. Any editor sequence references are templates, not CVL006 residues.',
+  target: "VEGF and PD-L1; two VEGF-binding Fabs and two PD-L1-binding VHHs.",
+  format: "Symmetric 2+2 humanized IgG1 based on bevacizumab. Each light chain carries an N-terminal anti-PD-L1 VHH joined by a flexible linker.",
+  sequenceSummary: "Patent construct W3256-U15T2.G6-1.uIgG1 has two 451 aa heavy chains and two 335 aa fusion light chains. The paper identifies the research sample. Clinical lot sequences have not been independently verified.",
   modifications: [
-    'N→C order of each light fusion: PD-L1 VHH → flexible linker → VEGF VL → CL. The linker sequence and length are unverified.',
-    'The published design retains an intact IgG1 Fc and demonstrated ADCC activity. Bevacizumab is the reported scaffold, not an identity-verified sequence for CVL006.',
-    'IgG1 chain pairing is depicted; residue-specific disulfides, precise domain boundaries and terminal processing are unverified.',
-  ],
+  "Each fusion light chain contains a PD-L1 VHH, a 10 aa linker, VEGF VL and CL.",
+  "The heavy chain maps to IgG1(REM). Disulfides are inferred from sequence."
+],
   sources: [
-    { label: 'Wang et al., Antibody Therapeutics (2025), Fig. 1A and Results (format and intact Fc)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12202206/' },
-  ],
-  // No ASEQs: do not substitute parental bevacizumab or infer the VHH/linker sequence.
-  domainMetadata: Object.fromEntries([2, 3, 4, 5, 11, 12, 13, 14].map(id => [id, { subclass: 'IgG1' }])) satisfies DomainMetadataMap,
-  topology: [
-    `VH.a(1:8)[ANTI:VEGF]-CH1(2:9)-H(3:12)-CH2(4:13)-CH3(5:14)`,
-    `VHH.b(6)[ANTI:PD-L1]-L(7)[NOTE:Flexible linker; sequence and length unknown]-VL.a(8:1)-CL(9:2)`,
-    `VH.a(10:17)[ANTI:VEGF]-CH1(11:18)-H(12:3)-CH2(13:4)-CH3(14:5)`,
-    `VHH.b(15)[ANTI:PD-L1]-L(16)[NOTE:Flexible linker; sequence and length unknown]-VL.a(17:10)-CL(18:11)`,
-  ].join('|'),
+  {
+    "label": "Wang et al. · Supplementary Fig. S3A",
+    "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx"
+  },
+  {
+    "label": "US20230242645A1 · Table 4 · SEQ ID 13, 14",
+    "url": "https://patents.google.com/patent/US20230242645A1/en"
+  },
+  {
+    "label": "Wang et al., Antibody Therapeutics (2025), Fig. 1A and Results (format and intact Fc)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12202206/"
+  }
+],
+  antigens: [['VEGF'], ['PD-L1', 'VEGF'], ['VEGF'], ['PD-L1', 'VEGF']],
+  chains: [heavy, fusion, heavy, fusion].map((sequence, i) => ({ name: 'Chain-' + (i + 1), sequence })),
 } as const;

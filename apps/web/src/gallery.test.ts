@@ -1,4 +1,4 @@
-import { assembleChains, collectSpecificityAntigens, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
+import { collectSpecificityAntigens, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
 import type { DiagramLayout } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { assess } from './editor-state';
@@ -8,11 +8,11 @@ const formats = [
   ['Dupilumab', [451, 219, 451, 219]], ['Abdakibart', [447, 214, 447, 214]],
   ['Bimekizumab', [455, 214, 455, 214]], ['Sonelokimab', [378]],
   ['Faricimab', [453, 214, 463, 213]], ['Glofitamab', [674, 449, 219, 219, 232]],
-  ['Ivonescimab', [719, 719, 214, 214]], ['Pumitamig', [578, 214, 578, 214]],
+  ['Ivonescimab', [719, 719, 214, 214]], ['Pumitamig', [578, 214, 578, 214]], ['CVL006', [451, 335, 451, 335]],
 ] as const;
 
 test('includes sourced references in display order', () => {
-  expect(GALLERY.map(({ name }) => name)).toEqual([...formats.map(([name]) => name), 'CVL006']);
+  expect(GALLERY.map(({ name }) => name)).toEqual(formats.map(([name]) => name));
   for (const { name, modifications, sources } of GALLERY) {
     expect(modifications.length, name).toBeGreaterThan(0);
     expect(sources.every(({ url }) => new URL(url).protocol === 'https:'), name).toBe(true);
@@ -22,7 +22,6 @@ test('includes sourced references in display order', () => {
 
 test.each(formats)('submits the complete physical chains for %s', (name, lengths) => {
   const entry = GALLERY.find(reference => reference.name === name)!;
-  expect(entry.topology).toBeUndefined();
   expect(entry.chains?.map(({ sequence }) => sequence.length)).toEqual(lengths);
   expect(new Set(entry.chains?.map(({ name: chain }) => chain)).size).toBe(lengths.length);
   expect(entry.chains?.every(({ sequence }) => /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence))).toBe(true);
@@ -35,7 +34,7 @@ function nodeWithId(layout: DiagramLayout, id: number): DiagramLayout['nodes'][n
 }
 
 test('aligns the CVL006 paired VL and CL after the leading fusion modules', () => {
-  const { molecule } = assess(GALLERY.find(({ name }) => name === 'CVL006')!.topology!);
+  const { molecule } = assess('VH.a(1:8)[ANTI:VEGF]-CH1(2:9)-H(3:9,12){1,2}[LENGTH:16]-CH2(4)-CH3*(5:14)[MOD:OTHER,NOTE:K447del]|VHH.b(6)[ANTI:PD-L1]-L(7)[LENGTH:10]-VL.a(8:1)[ANTI:VEGF]-CL(9:2,3){0,1}|VH.a(10:17)[ANTI:VEGF]-CH1(11:18)-H(12:18,3){1,2}[LENGTH:16]-CH2(13)-CH3*(14:5)[MOD:OTHER,NOTE:K447del]|VHH.b(15)[ANTI:PD-L1]-L(16)[LENGTH:10]-VL.a(17:10)[ANTI:VEGF]-CL(18:11,12){0,1}');
   const layout = layoutAbml(molecule, false);
   const svg = renderAbmlSvg(molecule, { layout, comments: false });
   for (const [a, b] of [[1, 8], [2, 9], [10, 17], [11, 18]] as const) {
@@ -43,29 +42,19 @@ test('aligns the CVL006 paired VL and CL after the leading fusion modules', () =
     const right = nodeWithId(layout, b);
     const angle = (left.angle ?? 0) * Math.PI / 180;
     expect((left.y - right.y) * Math.cos(angle) - (left.x - right.x) * Math.sin(angle)).toBeCloseTo(0);
-    expect(layout.edges).toContainEqual(expect.objectContaining({ kind: 'interaction', disulfides: 0,
+    expect(layout.edges).toContainEqual(expect.objectContaining({ kind: 'interaction', disulfides: expect.any(Number),
       from: left.key, to: right.key }));
   }
   expect(svg).not.toContain('stroke-dasharray="1 5"');
-  expect(svg).not.toContain('data-bond-line');
-  expect(summarizeAbml(molecule).disulfideCount).toBe(0);
+  expect(svg).toContain('data-bond-line');
+  expect(summarizeAbml(molecule).disulfideCount).toBe(4);
 });
 
-test('models the published CVL006 light-chain fusion without supplying inferred residues', () => {
-  const entry = GALLERY.find(({ name }) => name === 'CVL006')!;
-  const { molecule } = assess(entry.topology!);
-  const heavy = ['VH', 'CH1', 'H', 'CH2', 'CH3'];
-  const light = ['VHH', 'L', 'VL', 'CL'];
-  expect(entry.sequenceSummary).toContain('0 of 4');
-  expect(molecule.chains.map(({ domains }) => domains.map(({ type }) => type))).toEqual([heavy, light, heavy, light]);
-  expect(summarizeAbml(molecule).specificityValency).toEqual({ a: 2, b: 2 });
-  const chains = assembleChains(molecule);
-  expect(chains.map(({ isTemplate }) => isTemplate)).toEqual([true, true, true, true]);
-  expect(chains[1]?.sequence).toBeNull();
-  expect(chains[3]?.sequence).toBeNull();
-  expect(chains.flatMap(({ segments }) => segments).every(({ origin }) => origin !== 'aseq')).toBe(true);
+test('CVL006 fusion has the patent linker and two copies of each chain', () => {
+  const [a,b,c,d] = GALLERY.find(entry => entry.name === 'CVL006')!.chains;
+  expect(b!.sequence.slice(111,121)).toBe('GGGGSGGGGS');
+  expect([a!.sequence,b!.sequence]).toEqual([c!.sequence,d!.sequence]);
 });
-
 
 test('labels the curated Pumitamig IMGT substitutions and Faricimab KiH sequences', () => {
   const pumi = GALLERY.find(({ name }) => name === 'Pumitamig')!;
@@ -78,6 +67,7 @@ test('labels the curated Pumitamig IMGT substitutions and Faricimab KiH sequence
 
 // docs/feature-map.md#editor-的抗体-gallery-和序列导入
 test.each([
+  ['CVL006', 'VH.a|VHH.b-L-VL.a|VH.a|VHH.b-L-VL.a', { a: 'VEGF', b: 'PD-L1' }],
   ['Dupilumab', 'VH.z|VL.z|VH.z|VL.z', { z: 'IL-4Rα' }],
   ['Abdakibart', 'VH.k|VL.k|VH.k|VL.k', { k: 'IL-1β' }],
   ['Bimekizumab', 'VH.a|VL.a|VH.a|VL.a', { a: 'IL-17A/F' }],
@@ -94,9 +84,7 @@ test.each([
   expect(annotateGalleryAntigens(annotated, entry)).toBe(annotated);
 });
 
-test('preserves CVL006 labels and skips ambiguous or incomplete recognition', () => {
-  const cvl = GALLERY.find(({ name }) => name === 'CVL006')!;
-  expect(annotateGalleryAntigens(cvl.topology!, cvl)).toBe(cvl.topology);
+test('skips ambiguous or incomplete recognition', () => {
   const sonelokimab = GALLERY.find(({ name }) => name === 'Sonelokimab')!;
   expect(annotateGalleryAntigens('VHH.a-L-VHH.b', sonelokimab)).toBe('VHH.a-L-VHH.b');
   const ambiguous = 'VHH.a(1)[NOTE:Retain]-L-VHH.a-L-VHH.c';

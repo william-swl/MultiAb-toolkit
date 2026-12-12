@@ -170,7 +170,7 @@ test('refuses absent, incomplete, incompatible, or stale site evidence and DSEQ 
   const original = supplied(ch2);
   const { eu, records } = await ch2Evidence(original);
   expect(() => applyFcPreset(original, 0, 0, 'LALA', true)).toThrow(/Verified backend EU/);
-  expect(() => applyFcPreset(mol('CH2(1)'), 0, 0, 'LALA', true)).toThrow(/Select a supported subclass/);
+  expect(() => applyFcPreset(mol('CH2(1)'), 0, 0, 'LALA', true)).toThrow(/Import sequences with a supported subclass/);
   const incomplete = await ch2Evidence(original, [[3, 234, 'L']]);
   expect(() => applyFcPreset(original, 0, 0, 'LALA', true, incomplete.eu)).toThrow(/does not verify all reference residues/);
   const incompatible = await ch2Evidence(original, [[3, 234, 'F'], [4, 235, 'L']]);

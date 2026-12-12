@@ -82,7 +82,7 @@ function stripChangedSequenceMetadata(domain: AbmlDomain, before: string | undef
   const fcEdits = domain.metadata?.fcEdits?.filter(edit => edit.mode === 'aseq' && !invalidPresets.has(edit.preset)
     && ABML_PRESETS.some(preset => preset.id === edit.preset && hasAbmlPreset(domain, preset)));
   return setDomainMetadata(domain, { fcEdits: fcEdits?.length ? fcEdits : undefined, frEdit: retainedFr?.mark,
-    observedJunction: undefined, junctionEdit: undefined, kihDisulfideOwned: undefined });
+    libraryCL: undefined, observedJunction: undefined, junctionEdit: undefined, kihDisulfideOwned: undefined });
 }
 
 /** Replace the explicit sequence without applying or reverting a controlled edit. */

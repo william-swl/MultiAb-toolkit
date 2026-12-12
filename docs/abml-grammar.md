@@ -91,3 +91,7 @@ V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测
 - 源码中的同组 ANTI 不一致时，显示按链顺序遇到的第一个非空值。共享特异性优先采用自身 ANTI。若 `.a` 和 `.b` 分别标注 `PD-1` 与 `VEGF`，无自身 ANTI 的 `VL.ab` 显示 `PD-1/VEGF`。任一组成代码未命名时回退 `.ab`，推导值只用于显示。
 - 域内抗原名随域旋转，外置名称保持水平，均不截断、不加省略号。域内优先 18 号字，按估算字宽可缩至 16。倾斜的域内文字随域一起旋转，可用宽度同未倾斜时，高度不足的拆分域不放域内。16 号仍放不下时，用 18 号字把完整名称换行后写在该域附近的空白处，并用细引线指向所属域，域内保留特异性代码。配对的 scFv（VH–L–VL，同一特异性）共用一个外置名称。外置名称避开其他域、糖链、接头、二硫键和已放置的标签，并计入视口及导出边界。抗原显示保留原特异性配色及结合位点统计。默认代码模式沿用特异性代码。测试：[abml-render.test.ts](../packages/core/src/abml-render.test.ts) 中的「writes … inside the domain」「moves an antigen name … beside its domain」「shares one outside antigen label」及 35 个 Library 条目的逐条回归。
 - [汇总、清除与保留注释测试](../packages/core/src/abml-edit.test.ts) · [标签回退、中文宽度及 XML 转义测试](../packages/core/src/abml-render.test.ts)
+
+### 编辑器状态与帮助
+
+Standard 和 Mini 共用 AbML 1.3 版本及校验状态。Notes 帮助在顶层浮窗显示，点击外部或按 Esc 关闭，保持相邻控件位置。两侧面板的折叠按钮与标签同排。[浏览器回归](../scripts/verify-editor-browser.mjs)

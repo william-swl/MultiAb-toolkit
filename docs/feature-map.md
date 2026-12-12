@@ -18,16 +18,16 @@
 
 ## Inspector 参考依据
 
-- 在 **Info → Domain** 切换选区时，CH1、H、CH2、CH3 显示该域当前参考 subclass，编辑入口在 **Modification**。CL 显示后端比对匹配的恒定区基因、accession 和编号体系。原位 κ/λ 选择器用于声明轻链类型。
-- VH、VL、VHH 显示 IgV 的 V 基因、最近 V 等位、J 等位、各自的一致度，以及 HMM 和 germline 的物种。V 一致度低于 80% 时提示复核。其余情况在物种不一致时提示复核。拆分域、未注释及指派不可用各有空状态。清除选区回到分子摘要。
-- [双语原型](../.specs/prototype/inspector-reference-and-igv-genotype.html) · [科学规则和验证](antibody-engineering-qa.md#igv-基因型证据) · [Inspector 回归](../apps/web/src/inspector-reference.test.ts) · [浏览器选区回归](../scripts/verify-editor-browser.mjs)
+- Info 只读显示 CH1、H、CH2、CH3 的参考亚类。摘要汇总参考值，缺失时可导入序列。域类型由选区标题显示，保留 VH/VHH 专项复核。只有来自 Library 且仍匹配模板的独立 CL 可切换 κ / λ，替换范围限选中域。
+- VH、VL、VHH 显示 IgV 的 物种和去等位号的 V、J 基因，如 human IGKV1-16, IGKJ1。物种不同时分别标记，复核原因放在警示浮层。V 一致度低于 80% 时提示复核。其余情况在物种不一致时提示复核。拆分域、未注释及指派不可用各有空状态。清除选区回到分子摘要。
+- [双语原型](../.specs/prototype/workbench-info-and-catalogs.html) · [科学规则和验证](antibody-engineering-qa.md#igv-基因型证据) · [Inspector 回归](../apps/web/src/inspector-reference.test.ts) · [浏览器选区回归](../scripts/verify-editor-browser.mjs)
 
 ## Library 固定参考序列
 
-- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 35 个条目。同时支持 IgG1 与 IgG4 的构型按亚类成对排列。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/library-redesign.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 35 个条目。按构型合为 19 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
 - **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
 - 打开带 IgA、IgM、IgE 域级元数据的会话 JSON 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
-- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 35 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/library-redesign.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
+- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 35 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/workbench-info-and-catalogs.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 
 ## 工作区切换、通知与历史
 
@@ -48,7 +48,7 @@
 ## Standard、Mini 与纯拓扑复核
 
 - **Editor → AbML** 使用 **Standard / Mini** 切换编辑与只读视图。复制按钮在输入框右上角。Valid / Error 表示语法状态，可展开诊断并跳到原文。含项目数据的 Mini 可从复制通知导出完整会话。[规则与验收](abml-grammar.md#standard-与-mini)
-- **Inspector → Summary** 根据导入的纯拓扑文字区分有 `{n}` 的域级声明与未声明域间键。域级声明以金色实线绘制，Cys 位点由序列或残基证据支持。摘要提供序列导入与可用的参考亚类入口。切换参考亚类保留原有键声明。[浏览器与渲染验收](../scripts/verify-editor-browser.mjs) · [域键测试](../packages/core/src/abml-render.test.ts)
+- **Inspector → Summary** 根据导入的纯拓扑文字区分有 `{n}` 的域级声明与未声明域间键。域级声明以金色实线绘制，Cys 位点由序列或残基证据支持。摘要提供序列导入并只读显示参考亚类。[浏览器与渲染验收](../scripts/verify-editor-browser.mjs) · [域键测试](../packages/core/src/abml-render.test.ts)
 - **Sequences** 可选择域、编辑单域序列、复制去重链，以及导出 FASTA 和 PDF。从 Add domains 插入结构域，在画布选中后可按 Delete 删除。**All chains / Unique**、**IMGT / Kabat**、**Replace / Append** 及 **Editor / Batch** 使用等宽滑动分段控件，并尊重减少动态效果。切换编号体系时，恒定域和接头沿用已缓存的投影。[序列浏览器验收](../scripts/verify-editor-browser.mjs)
 
 ## AbML 域级同步高亮
@@ -87,9 +87,9 @@
 
 ## Editor 的抗体 Gallery 和序列导入
 
-- 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。在 Gallery 查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。八个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。CVL006 沿用已标注的拓扑。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
+- 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。Gallery 按需加载可见卡片，点击就绪卡片载入，右上角 ⓘ 仅打开详情。注释失败时仍可查阅来源、修改服务地址并重试。可查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。九个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
-- 什么结果算通过：八个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。经典位点规则支持的键以实线显示，推断键以虚线显示。缺失预期半胱氨酸时提示复核。CVL006 可预览公开拓扑。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
+- 什么结果算通过：九个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。经典位点规则支持的键以实线显示，推断键以虚线显示。缺失预期半胱氨酸时提示复核。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
 
 ## 双语工程复核
 
@@ -116,7 +116,7 @@
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。未绑定后端注释的项目可手动切换。选中唯一配对的 Fc 时，两条链同步切换。载入全链注释或应用 `H`、`CH2`、`CH3` 单域比对结果后锁定下拉；现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 入口：**Editor → Modification**。未选中 Fc 链时，预设作用于全画布。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。Info 只读显示参考亚类。现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中 Fc 链时，预设作用于所属 Fc 单元。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可用 **Revert** 恢复参考残基。**CrossMab** 可交换或还原已识别的 Fab 臂。
 - **预设详情**提供中英文 EU 位点、用途、亚类、文献、临床数量估算和带基准日期的专利资料。效应功能按减弱和增强显示。保留预设的禁用原因、部分命中和导入证据。IgG4 铰链可在已验证 S228 时补齐 S228P；同链 RF/IHH-AAA 互斥会阻断编辑。跨域组合和 CH3 互补角色也用于 Batch 导入复核。[双语原型](../.specs/prototype/fc-preset-catalog.html) · [规则及验收](antibody-engineering-qa.md#fc-突变目录与编号证据)
 - 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、会话 JSON 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。画布、链芯片、Modification、Applied mutations 和序列使用同一套突变位点与功能说明。Comments 开关只影响备注；Info 隐藏内部元数据，同时保留手写备注及其删除操作。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
@@ -128,7 +128,7 @@
 
 ## 后端 EU、Kabat 和 IMGT 编号
 
-- 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，在 **Info → Domain** 可用 **Annotate domain** 或 **Re-annotate** 请求当前编号。
+- 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，Info 只读显示 CH1、H、CH2、CH3 的参考亚类。摘要汇总参考值，缺失时可导入序列。域类型由选区标题显示，保留 VH/VHH 专项复核。只有来自 Library 且仍匹配模板的独立 CL 可切换 κ / λ，替换范围限选中域。
 - CH3 在验证的 EU 445 锚点之后补编 EU 446/447。在可信尾部锚点下识别 `K447del` 或 `GKdel`，Revert 恢复各自缺失的参考残基。融合链中的编辑保留下游连接肽和结构域的序列。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1、Cλ2、Cλ3 和 Cλ7 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export session** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、会话 JSON 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。

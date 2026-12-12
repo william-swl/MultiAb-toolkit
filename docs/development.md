@@ -43,3 +43,7 @@ GitHub Actions 安装固定版本的 vibe-engine，并从完整 Git 历史取得
 AbML 语料门禁在 CI 中从 abYdraw 固定提交 `481661e1bd49f1c64b24f52ac34942698339cd91` 获取论文补充材料 2，并在测试前校验 SHA-256。语料保留上游来源。本地可设置 `ABML_CORPUS` 指向核验后的副本，运行 `npx --no-install vitest run --config vitest.corpus.config.mts`。浏览器 PDF 的页数和链接在 Chromium 验收中检查，文本提取在 CI 用 Poppler、本地 macOS 用 PDFKit 验证。
 
 CI 在质量门禁前用固定来源摘要构建默认 HMMER/ANARCI 模型。门禁从 `MULTIAB_NUMBERING_TEST_MODELS` 读取同一目录，`MULTIAB_REQUIRE_NUMBERING_TEST_MODELS=1` 将缺失文件或整组默认模型用例跳过视为失败。实际运行默认模型的 Chromium 验收复用该目录。准备好模型之后，测试无需联网。可在项目根目录运行 `MULTIAB_REQUIRE_NUMBERING_TEST_MODELS=1 MULTIAB_NUMBERING_TEST_MODELS="$model_dir" sh scripts/test-sequence-service.sh -v` 核对 `DefaultLibraryTests` 的逐项执行结果。
+
+## Web 发布版本
+
+[发布工作流](../.github/workflows/release.yml)在 GitHub Release published 事件构建 Web 产物。Vite 要求事件 tag_name 与 GITHUB_REF 的标签一致，检出的 HEAD 等于事件 GITHUB_SHA，否则终止发布构建。标签原样写入产物，旧版本不查询 latest。普通构建、单独推送标签和草稿均隐藏版本。Editor 与 Batch 显示当前语言 EN 或中文，切换偏好持久保存。[事件样本测试](../apps/web/release.test.ts)

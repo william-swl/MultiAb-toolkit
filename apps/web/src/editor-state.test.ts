@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
 import type { EditorProject, EditorSnapshot, History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
@@ -107,7 +107,7 @@ test('opens the annotated Library IgG1 at startup and preserves Library provenan
   const initial = loadHistory().present;
   expect(initial).toEqual({ text: igg.abml, validText: igg.abml, pins: {}, ...libraryProject(igg) });
   expect(initial.provenance).toEqual({ source: 'library', backendAnnotation: 'whole-chain' });
-  expect(canSetFcSubclass(initial)).toBe(false);
+  expect(initial.domainMetadata?.[7]?.libraryCL).toBe(true);
   const cross = ABML_LIBRARY.find(({ id }) => id === 'igg1-kih-crossmab-2-1')!;
   const project = libraryProject(cross);
   expect(project.moleculeName).toBe(cross.title);
@@ -246,15 +246,14 @@ test('automatic numbering follows its edit through unrelated history without cre
 test('a provenance-only change is recorded and survives project export and local recovery', () => {
   const before: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };
   const pasted = record(before, { ...before.present, provenance: { source: 'abml-paste' } });
-  expect(canSetFcSubclass(pasted.present)).toBe(true);
-  expect(canSetFcSubclass(travel(pasted, 'undo').present)).toBe(true);
+  expect(Boolean(pasted.present.provenance?.backendAnnotation)).toBe(false);
+  expect(Boolean(travel(pasted, 'undo').present.provenance?.backendAnnotation)).toBe(false);
   expect(travel(travel(pasted, 'undo'), 'redo')).toEqual(pasted);
   for (const provenance of [pasted.present.provenance, { source: 'sequences', backendAnnotation: 'whole-chain' } as const]) {
     const present = { ...pasted.present, provenance,
       ...(provenance?.backendAnnotation ? { domainAnnotations: [staleDomain] } : {}) };
     const project = roundTrip(abml, present);
     expect(project.provenance).toEqual(provenance);
-    expect(canSetFcSubclass(project)).toBe(canSetFcSubclass(present));
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(present) });
     expect(loadHistory().present).toEqual(present);
   }
@@ -270,35 +269,35 @@ async function validEvidence(domain_id: number, domain_type: string, sequence: s
     unnumbered: 1, residues: [{ domain_position: 1, eu: 100, observed: sequence[0]!, reference: sequence[0]! }], substitutions: [], deletions: [] } };
 }
 
-test.each(['H', 'CH2', 'CH3', 'CH1', 'VH', 'VL'])('only an applied, bound Fc result can lock subclass selection (%s)', async (type) => {
+test.each(['H', 'CH2', 'CH3', 'CH1', 'VH', 'VL'])('only an applied, bound Fc result records Fc evidence (%s)', async (type) => {
   const text = `${type}(1)\nASEQ(1)=AC;`;
   const molecule = assess(text).molecule;
   const input = domainAnnotationRequest(molecule, 0, 0)!;
   const target = { chain: 0, index: 0, input };
   const history: History = { past: [], future: [], present: { text, validText: text, pins: {}, provenance: { source: 'abml-paste' } } };
   const annotation = await validEvidence(1, type, 'AC');
-  const locked = ['H', 'CH2', 'CH3'].includes(type);
+  const hasFcEvidence = ['H', 'CH2', 'CH3'].includes(type);
   const manual = recordNumberingResult(history, target, annotation);
-  expect(canSetFcSubclass(manual.present)).toBe(!locked);
-  expect(canSetFcSubclass(travel(manual, 'undo').present)).toBe(true);
-  expect(canSetFcSubclass(travel(travel(manual, 'undo'), 'redo').present)).toBe(!locked);
-  expect(canSetFcSubclass(recordNumberingResult(history, target, await validEvidence(1, type, 'CA')).present)).toBe(true);
-  expect(canSetFcSubclass(recordNumberingResult(history, target, { domain_id: 1, domain_type: type, unavailable: ['No match'] }).present)).toBe(true);
+  expect(Boolean(manual.present.provenance?.backendAnnotation)).toBe(hasFcEvidence);
+  expect(Boolean(travel(manual, 'undo').present.provenance?.backendAnnotation)).toBe(false);
+  expect(Boolean(travel(travel(manual, 'undo'), 'redo').present.provenance?.backendAnnotation)).toBe(hasFcEvidence);
+  expect(Boolean(recordNumberingResult(history, target, await validEvidence(1, type, 'CA')).present.provenance?.backendAnnotation)).toBe(false);
+  expect(Boolean(recordNumberingResult(history, target, { domain_id: 1, domain_type: type, unavailable: ['No match'] }).present.provenance?.backendAnnotation)).toBe(false);
   const automatic = attachAutomaticNumbering(history, [{ target, annotation }]);
-  expect(canSetFcSubclass(automatic.present)).toBe(!locked);
+  expect(Boolean(automatic.present.provenance?.backendAnnotation)).toBe(hasFcEvidence);
   expect(attachAutomaticNumbering({ ...history, present: { ...history.present, domainAnnotations: [annotation] } },
     [{ target, annotation }]).present.provenance).toBe(history.present.provenance);
 });
 
-test('automatic numbering does not lock an earlier document with the same submitted target', async () => {
+test('automatic numbering does not mark an earlier document with the same submitted target', async () => {
   const present = { text: abml, validText: abml, sequences, pins: {}, provenance: { source: 'abml-paste' } } as const;
   const input = domainAnnotationRequest(assess(abml, sequences).molecule, 1, 0)!;
   const history = { past: [{ ...present, provenance: { source: 'abml-paste' } } as const, present],
     present: { ...present, pins: { c0d0: { x: 1, y: 2 } } }, future: [] };
   const numbered = attachAutomaticNumbering(history, [{ target: { chain: 1, index: 0, input }, annotation: await validEvidence(8, 'CH2', 'GI') }]);
-  expect(canSetFcSubclass(numbered.present)).toBe(false);
-  expect(canSetFcSubclass(travel(numbered, 'undo').present)).toBe(false);
-  expect(canSetFcSubclass(travel(travel(numbered, 'undo'), 'undo').present)).toBe(true);
+  expect(Boolean(numbered.present.provenance?.backendAnnotation)).toBe(true);
+  expect(Boolean(travel(numbered, 'undo').present.provenance?.backendAnnotation)).toBe(true);
+  expect(Boolean(travel(travel(numbered, 'undo'), 'undo').present.provenance?.backendAnnotation)).toBe(false);
 });
 
 test('automatic numbering replaces an unavailable or stale record for the current ASEQ', async () => {

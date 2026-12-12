@@ -23,11 +23,11 @@ test('uses the matched CL reference and reports unannotated and split states', (
   expect(render('CL(1)', lightEvidence)).toMatch(/Constant region.*IGLC2.*P0DOY2 · Kabat numbering/);
   expect(render('CL(1)')).toMatch(/Not annotated yet/);
   expect(render("CL'1(1)", lightEvidence, 'zh')).toMatch(/拆分域不提供/);
-  expect(render('CH3(1)')).toMatch(/Subclass.*Not specified.*Modification/);
+  expect(render('CH3(1)')).toMatch(/Subclass.*Not specified/);
   expect(render('L(1)')).toBe('');
 });
 
-test('shows V gene and both identities with mutually exclusive review messages', () => {
+test('shows compact V and J genes with mutually exclusive review messages', () => {
   const germline = {
     aseq_sha256: 'a'.repeat(64), source: 'ANARCI', source_version: 'fixture', hmm_species: 'rhesus',
     v_gene: 'IGHV3-23', v_allele: 'IGHV3-23*04', v_identity: 0.755, v_species: 'human',
@@ -36,7 +36,8 @@ test('shows V gene and both identities with mutually exclusive review messages',
   const binding: DomainAnnotationBinding = { status: 'valid', germline, stale: [], unavailable: [], variable_numbering: [],
     evidence: { domain_id: 1, domain_type: 'VH', germline } };
   const low = render('VH(1)', binding);
-  expect(low).toMatch(/IgV genotype.*IGHV3-23.*75\.5%.*IGHV3-23\*04.*germline species human.*IGHJ5\*01.*92\.9%.*HMM species rhesus/);
+  expect(low).toContain('human IGHV3-23, IGHJ5');
+  expect(low).not.toMatch(/identity 75|IGHJ5\*|HMM species/);
   expect(low).toContain('Low identity — review');
   expect(low).not.toContain('Species disagreement');
   const mismatch = render('VHH(1)', { ...binding, germline: { ...germline, v_identity: 0.8 } }, 'zh');

@@ -32,44 +32,76 @@ function searchText(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/[‐‑–—−]/g, '-').replace(/[′’]/g, "'");
 }
 
+export const libraryFormats = ([
+  ["IgG", "igg1", "igg1-rem", "igg4"],
+  ["VHH–Fc", "vhh-fc-igg1", "vhh-fc-igg4"],
+  ["KiH CrossMab (CH1–CL)", "igg1-kih-crossmab-ch1-cl", "igg4-kih-crossmab-ch1-cl"],
+  ["KiH CrossMab (Fab)", "igg1-kih-crossmab-fab", "igg4-kih-crossmab-fab"],
+  ["KiH CrossMab (VH–VL)", "igg1-kih-crossmab-vh-vl", "igg4-kih-crossmab-vh-vl"],
+  ["Common-light KiH", "common-light-igg1-kih", "common-light-igg4-kih"],
+  ["Fab–scFv–Fc KiH", "fab-scfv-fc-igg1-kih", "fab-scfv-fc-igg4-kih"],
+  ["BiTE (Tandem scFv)", "bite"],
+  ["Tandem VHH (1+1)", "tandem-vhh-1-1"],
+  ["KiH CrossMab (2+1)", "igg1-kih-crossmab-2-1", "igg4-kih-crossmab-2-1"],
+  ["IgG–scFv KiH (2+1)", "igg1-scfv-kih-2-1", "igg4-scfv-kih-2-1"],
+  ["Tandem VHH (1+1+1)", "tandem-vhh-1-1-1"],
+  ["IgG–scFv (C-term)", "igg1-scfv-2-2", "igg4-scfv-2-2"],
+  ["IgG–VHH (C-term)", "igg1-vhh-2-2", "igg4-vhh-2-2"],
+  ["DVD-Ig", "dvd-ig-igg1", "dvd-ig-igg4"],
+  ["Fab", "fab-igg1", "fab-igg4"],
+  ["F(ab′)₂", "fab2-igg1", "fab2-igg4"],
+  ["Fc", "fc-igg1", "fc-igg4"],
+  ["scFv", "scfv"]
+ ] as const).map(([title,...ids]) => ({ title, entries: ids.map(id => ABML_LIBRARY.find(entry => entry.id === id)!) }));
+
 export function LibraryPanel({ active, language, onPick }: {
   active: boolean; language: SequenceImportLanguage; onPick: (entry: AbmlLibraryEntry) => void;
 }) {
+  const [versions, setVersions] = useState<Record<string,string>>({});
   const [query, setQuery] = useState('');
   const t = sequenceImportText(language);
   const groups = useMemo(() => {
     const words = searchText(query).split(/\s+/).filter(Boolean);
-    const result = new Map<LibraryGroup, AbmlLibraryEntry[]>();
-    for (const entry of ABML_LIBRARY) {
-      const key = groupLabels[entry.group];
-      const groups = Object.values(sequenceImportResources).map(({ translation }) => translation[key]);
-      const haystack = searchText([entry.title, entry.id, entry.subclass, ...groups].join(' '));
-      if (!words.every(word => haystack.includes(word))) continue;
-      result.set(entry.group, [...(result.get(entry.group) ?? []), entry]);
+    const result = new Map<LibraryGroup, { title: string; entry: AbmlLibraryEntry; entries: AbmlLibraryEntry[] }[]>();
+    for (const {title, entries} of libraryFormats) {
+      const group = entries[0]!.group;
+      const names = Object.values(sequenceImportResources).map(({translation}) => translation[groupLabels[group]]);
+      const matches = entries.filter(e => {
+        const text = searchText([title, e.title, e.id, e.subclass, ...names].join(' '));
+        return words.every(word => text.includes(word));
+      });
+      const entry = matches.find(e => e.id === versions[title]) ?? matches[0];
+      if (entry) result.set(group, [...result.get(group) ?? [], {title,entry,entries}]);
     }
     return [...result];
-  }, [query]);
+  }, [query, versions]);
 
   return <div className="library-panel" lang={language}>
     <label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
-      type="search" placeholder={t('libraryPlaceholder', { count: ABML_LIBRARY.length })}
+      type="search" placeholder={t('libraryPlaceholder', { count: libraryFormats.length })}
       value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
     {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })}</p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
       <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{entries.length}</span></div>
       {group === 'blocks' && <p className="library-group-hint">{t('libraryBlocksHint')}</p>}
-      <div className="library-grid">{entries.map(entry => {
+      <div className="library-grid">{entries.map(({entry,title: name, entries: variants}) => {
         const title = [entry.title, entry.subclass].filter(Boolean).join(' · ');
         const action = t(group === 'blocks' ? 'libraryAddAction' : 'libraryReplaceAction', { title });
-        return <button type="button" key={entry.id} data-library-id={entry.id}
+        return <div className="format-card" key={name}><button type="button" data-library-id={entry.id}
           className="library-card" aria-label={action} data-hint={action} onClick={() => onPick(entry)}>
           {active && <img src={thumbnail(entry)} alt="" loading="lazy"/>}
           {group === 'blocks' && <span className="library-add-mark" aria-hidden="true">+</span>}
           <span className="library-card-foot">
-            <span className="library-card-name">{entry.title}</span>
-            {entry.subclass && <span className="subclass-badge" data-subclass={entry.subclass}>{entry.subclass}</span>}
+            <span className="library-card-name"> {name}</span>
           </span>
-        </button>;
+        </button>
+        {variants.length > 1 && <div className="variant-row" role="group" aria-label={name}>
+          {variants.map(v => <button key={v.id} type="button" aria-pressed={entry.id === v.id}
+            onClick={() => {
+              setVersions(values => ({...values, [name]: v.id}));
+              if (/igg[14]/i.test(query)) setQuery('');
+            }}>{v.id === 'igg4' ? 'IgG4 (WT)' : v.subclass}</button>)}
+        </div>}</div>;
       })}</div>
     </section>)}
   </div>;

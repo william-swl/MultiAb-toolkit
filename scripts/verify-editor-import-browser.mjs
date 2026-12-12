@@ -31,7 +31,7 @@ const galleryReferences = {
     [214, 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'],
   ],
   Pumitamig: symmetric(578, 214, 'df5aae190be4be2ceb5818b5c38b82625975086e1b990c597a33dab97fe50ff7', 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'),
-  CVL006: null,
+  CVL006: symmetric(451,335,'25470dc5c9e584f9b6e058071c147ef353b4e0d71cc6cf72fd0dcc3170c00eca','2aeafd0e7e9341b440c66894861556e97749d315cc57d3e881f4a6cf0bc0bf91'),
 };
 
 function symmetric(heavyLength, lightLength, heavyHash, lightHash) {
@@ -47,7 +47,7 @@ const galleryAntigens = {
 };
 const galleryBonds = {
   Dupilumab: [0, 0, 4], Abdakibart: [0, 0, 4], Bimekizumab: [0, 0, 4], Sonelokimab: [0, 0, 0],
-  Faricimab: [0, 2, 3], Glofitamab: [0, 2, 4], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 0],
+  Faricimab: [0, 2, 3], Glofitamab: [0, 2, 4], Ivonescimab: [0, 0, 4], Pumitamig: [0, 0, 4], CVL006: [0, 0, 4],
 };
 
 const response = { molecules: [{
@@ -213,6 +213,29 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     console.log('Symmetric Fc import verified for IgG, scFv-Fc and IgG-scFv, including retry, undo, heterodimer guidance and Chinese on a narrow layout.');
     return;
   }
+  // docs/feature-map.md#inspector-参考依据
+  const project = () => evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))");
+  const beforeCL = await project();
+  await evaluate(`(() => {
+    window.originalFetch = window.fetch.bind(window);
+    window.fetch = (_,options) => window.originalFetch(${quote(galleryEndpoint)},options);
+    document.querySelector('.chain-list li:nth-child(2) .domain-chip:nth-child(2)').click();
+  })()`);
+  await button('λ · IGLC1');
+  await until(async () => (await project()).domainMetadata[7].lightType === 'lambda', 'CL template replacement');
+  const changed = await project();
+  assert.deepEqual(changed.sequences.filter(r => r.id !== 7), beforeCL.sequences.filter(r => r.id !== 7));
+  assert.equal(changed.sequences.find(r => r.id === 7).value.length, 106);
+  assert.equal(changed.domainAnnotations.find(r => r.domain_id === 7).eu.reference, 'P0CG04');
+  assert.equal(changed.annotations.disulfides.length, 4);
+  await evaluate('window.fetch = () => Promise.reject(new TypeError("offline"))');
+  await button('κ · IGKC');
+  await until(() => evaluate("document.querySelector('.bottom-panel-tools').textContent.includes('light chain')"), 'failed CL replacement');
+  assert.deepEqual(await project(), changed);
+  await evaluate('window.fetch = window.originalFetch');
+  await button('Undo');
+  assert.deepEqual((await project()).sequences, beforeCL.sequences);
+
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification']);
   await evaluate(`(() => {
@@ -231,9 +254,15 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await evaluate(`document.querySelector('[data-tab=library]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));`);
   await until(() => evaluate(`document.activeElement?.dataset.tab === 'gallery' && document.activeElement.getAttribute('aria-selected') === 'true'`), 'gallery keyboard navigation');
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
+  const selectReference = async name => {
+    await setField('.gallery-panel input[type=search]', name);
+    await until(() => evaluate(`document.querySelector('.gallery-pick strong')?.textContent === ${quote(name)}`), name);
+    await evaluate("document.querySelector('.gallery-panel .icon-button').click()");
+  };
+  await selectReference('Dupilumab');
   await until(() => evaluate(`document.querySelector('.gallery-detail [role=alert]')?.textContent.includes('Could not reach')`), 'Gallery service failure');
   assert.equal(await source(), original);
-  await evaluate('window.galleryAvailable = true');
+  await evaluate('window.initialFailures = window.galleryCalls.length; window.galleryAvailable = true');
   await button('Retry annotation');
   const loadingHeight = await until(() => evaluate("document.querySelector('.gallery-preview-loading')?.getBoundingClientRect().height"), 'Gallery loading frame');
   assert.equal(loadingHeight, 156);
@@ -244,7 +273,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const originalSnapshot = await evaluate(`localStorage.getItem('multiab.editor.v1')`);
   for (const [name, reference] of Object.entries(galleryReferences)) {
     await button('Gallery');
-    await button(name);
+    if (name !== 'Dupilumab') await selectReference(name);
     await until(() => evaluate(`(() => {
       const image = document.querySelector('.gallery-detail img');
       return image?.alt === ${quote(`${name} format`)} && image.naturalWidth > 0;
@@ -252,7 +281,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.equal(await source(), original);
     assert.equal(await evaluate("document.querySelector('.gallery-detail img').getBoundingClientRect().height"), loadingHeight);
     assert.ok(await evaluate(`document.querySelector('.gallery-detail a[href^="https:"]')?.href`));
-    if (!reference) assert.match(await evaluate(`document.querySelector('.gallery-detail').textContent`), /Published topology only: 0 of 4/);
+
+    const previewImage = await evaluate("document.querySelector('.gallery-detail img').src");
     await button('Open in Editor');
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await evaluate(`localStorage.getItem('multiab.editor.v1')`), originalSnapshot);
@@ -266,7 +296,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {
       const image = document.querySelector('.gallery-detail img');
-      const svg = new DOMParser().parseFromString(decodeURIComponent(image.src.split(',')[1]), 'image/svg+xml');
+      const svg = new DOMParser().parseFromString(decodeURIComponent(${quote(previewImage)}.split(',')[1]), 'image/svg+xml');
       return (${svgBonds})(svg);
     })()`), bonds, `${name} Gallery preview matches the Editor`);
     if (galleryBonds[name][2]) {
@@ -290,9 +320,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('.diagram [data-specificity-antigen]')]
       .map(node => node.dataset.specificityAntigen))].sort()`), galleryAntigens[name].slice().sort(), `${name} antigen names`);
     const callsBeforeExport = await evaluate('window.galleryCalls.length');
-    const galleryRequest = reference && await evaluate('window.galleryCalls.at(-1)');
+    const galleryRequest = await evaluate('window.galleryCalls.at(-1)');
     await button('Sequences');
-    if (reference) {
+    {
       await button('Download FASTA');
       const path = join(directory, `${name}-chains.fasta`);
       const downloaded = await until(() => readFile(path, 'utf8').catch(error => {
@@ -305,10 +335,6 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.deepEqual(chains, displayed);
       assert.deepEqual(chains.map(sequence => [sequence.length, createHash('sha256').update(sequence).digest('hex')]), reference);
       await unlink(path);
-    } else {
-      assert.doesNotMatch(await source(), /ASEQ\(/);
-      assert.equal(await evaluate(`[...document.querySelectorAll('.cs-toolbar button')].find(button => button.textContent === 'Download FASTA')?.disabled`), true);
-      assert.match(await evaluate(`document.querySelector('.cs-warning').textContent`), /Export blocked: unresolved length or sequence/);
     }
     await button('Sequences');
     if (name === 'Dupilumab') {
@@ -319,7 +345,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     }
     assert.equal(await source(), original);
     assert.equal(await evaluate('window.galleryCalls.length'), callsBeforeExport);
-    if (reference) {
+    {
       await button('Start from sequences');
       await upload(galleryRequest.text);
       await button('Annotate sequences');
@@ -444,7 +470,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.equal(await source(), original);
     }
   }
-  assert.equal(await evaluate('window.galleryCalls.length'), 19,
+  assert.equal(await evaluate('window.galleryCalls.length - window.initialFailures'), 20,
     'Only sequence-backed entries, the retry, and the manual and clipped Faricimab imports call the service');
 
   const primaryControl = (scope, name) => `[...document.querySelectorAll(${quote(`${scope} button`)})].find(item => item.textContent.trim() === ${quote(name)})`;
@@ -484,7 +510,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     const load = await primaryHoverContrast('dialog', 'Load into Editor');
     return { annotate, load };
   };
+  await button('Gallery');
+  await selectReference('CVL006');
+  await until(() => evaluate("document.querySelector('dialog[open] .primary:not(:disabled)') && document.querySelector('dialog[open] img')?.naturalWidth > 0"), 'CVL006 detail ready');
   const lightGallery = await hoverGalleryPrimary();
+  await button('Close details');
 
   await evaluate(`(() => {
     const fallback = window.fetch.bind(window);

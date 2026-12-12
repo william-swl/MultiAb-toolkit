@@ -1,5 +1,4 @@
 import { parseAbml, serializeAbml, setSpecificityAntigen } from '@multiab/core';
-import type { DomainMetadataMap } from '@multiab/core';
 import type { SequenceChain } from './sequence-request';
 import { FARICIMAB } from './gallery-faricimab';
 import { GLOFITAMAB, IVONESCIMAB } from './gallery-glofitamab-ivonescimab';
@@ -14,10 +13,10 @@ interface GalleryMetadata {
   readonly sources: readonly { label: string; url: string }[];
 }
 
-export type GalleryEntry = GalleryMetadata & (
-  { readonly chains: readonly SequenceChain[]; readonly antigens: readonly (readonly string[])[]; readonly topology?: never; readonly domainMetadata?: never }
-  | { readonly topology: string; readonly antigens?: never; readonly domainMetadata?: DomainMetadataMap; readonly chains?: never }
-);
+export interface GalleryEntry extends GalleryMetadata {
+  readonly chains: readonly SequenceChain[];
+  readonly antigens: readonly (readonly string[])[];
+}
 
 function iggAntigens(antigen: string): string[][] {
   return [[antigen], [antigen], [antigen], [antigen]];

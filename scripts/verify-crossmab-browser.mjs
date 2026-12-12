@@ -93,7 +93,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   // E03: exchange the Ang-2 Fab from Modification with no selected domain.
   const assertUnselected = async () => assert.equal(await evaluate(`Boolean(document.querySelector('.inspector .selection'))`), false);
   await click('Modification');
-  assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]').disabled`), true);
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
   await assertUnselected();
   await click('Restore conventional Fab', 'Chains 2 and 4');
   const restoredTopology = await source();

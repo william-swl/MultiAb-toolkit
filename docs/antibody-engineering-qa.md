@@ -4,7 +4,7 @@
 
 ## 当前测试能发现什么？
 
-首轮审计记录为 224 项 Vitest 和 42 项 Python 测试。随后加入了直接核对端点的回归。核心测试读取两臂的 SVG 坐标，Editor 浏览器测试切换亚型并撤销，Batch 浏览器测试再从下载的 PDF 读取矢量线段。内置库构型均执行重叠、越界和确定性渲染检查。[核心测试](../packages/core/src/abml-render.test.ts) · [Editor 验收](../scripts/verify-editor-browser.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
+首轮审计记录为 224 项 Vitest 和 42 项 Python 测试。随后加入了直接核对端点的回归。核心测试读取两臂的 SVG 坐标，Editor 浏览器测试载入不同亚型并撤销，Batch 浏览器测试再从下载的 PDF 读取矢量线段。内置库构型均执行重叠、越界和确定性渲染检查。[核心测试](../packages/core/src/abml-render.test.ts) · [Editor 验收](../scripts/verify-editor-browser.mjs) · [Batch 验收](../scripts/verify-batch-browser.mjs)
 
 | 问题 | 现有断言 | 尚能漏过的错误 |
 |---|---|---|
@@ -13,7 +13,7 @@
 | 两条重链间的键数 | 上述三种图库分子均断言一对 H–H，计数为 2。通用 AbML 有重复声明去重和冲突检测。[图库](../apps/web/src/gallery.test.ts#L56) · [汇总](../packages/core/src/abml-summary.test.ts) | 覆盖的两个亚型在此项上恰好同为 2。即使程序给所有亚型都填 2，这组样例也发现不了。IgG2 铰链识别已有单测，识别出铰链还不能给出逐键配对。[识别](../apps/sequence_service/test_recognize.py#L404) |
 | RF 与 Protein A | IgG1 CH3 预设断言 H435R/Y436F（EU）、写入位置、类别、序列化和可逆性；浏览器脚本检查所选链及 `NOPROTEINA` 标签。[残基测试](../packages/core/src/fc-sequence.test.ts#L10) · [浏览器脚本](../scripts/verify-editor-browser.mjs#L171) | 没有联合覆盖 VH3 家族、另一条重链的 Fc 状态及所用 Protein A 配体。这个标签不能作为整分子亲和力读数。 |
 
-手工 AbML 中，`{n}` 表示每对结构域之间声明的 S–S 键数。仅导入构型时，Inspector 分开显示已声明域级键和未声明域间键两种状态。选择参考亚类可查阅参考序列，原有键声明由用户保留和维护。残基级结构证据由序列服务或会话 JSON 提供。所有域间 S–S 标记采用金色实线。[渲染与亚类回归](../packages/core/src/abml-render.test.ts)
+手工 AbML 中，`{n}` 表示每对结构域之间声明的 S–S 键数。仅导入构型时，Inspector 分开显示已声明域级键和未声明域间键两种状态。可在 Info 查看已有参考亚类，原有键声明由用户保留和维护。残基级结构证据由序列服务或会话 JSON 提供。所有域间 S–S 标记采用金色实线。[渲染与亚类回归](../packages/core/src/abml-render.test.ts)
 
 **Copy chain** 保留已有链内声明键和原链的其他连接；新副本与原链之间只建立域级配对，不依据 Cys 数量自动声明 H–H 二硫键，具体连接须另行注释。
 
@@ -193,3 +193,14 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 金色 S–S 表示输入声明或当前注释支持的连接。配对域按 ID 归并，声明和注释覆盖同一连接时取较大键数，避免相加。只有残基注释能提供端点编号。有匹配的 EU 映射时显示 EU，否则明确标为域内位置。只有拓扑声明时保留域名和键数。例如 IgG1 参考铰链的两条键分别提示 EU C226 和 C229。上铰链片段随所属 CH1 移动。
 
 CH3 凹凸取自构型符号，额外二硫键另读连接证据。糖链图标不表达具体糖型、占有率或实测结果。详见[渲染验收](stage-2-acceptance.md#editor-抗体图)及[端点与位点测试](../packages/core/src/abml-render.test.ts)。
+
+## Gallery 的 CVL006 研究构建体
+
+- [Wang 等，Antibody Therapeutics，2025](https://doi.org/10.1093/abt/tbaf012) 的[补充图 S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx) 图注明确为 CVL006，原始 SPR 图内可读样品编号前缀 `W3256-U15T2.G6-1`。可在[作者预印本第 10 页](https://www.qeios.com/read/O2YWWI/pdf#page=10)复查。
+- [US20230242645A1 表 4 及权利要求 11](https://patents.google.com/patent/US20230242645A1/en) 给出 W3256-U15T2.G6-1.uIgG1 两条完整多肽，同族 [WO2021147829A1](https://patents.google.com/patent/WO2021147829A1/en)。按论文研究样品对应的专利构建体展示，未独立核实临床批次。
+- SEQ ID NO. 13 重链 451 aa，SHA-256 `25470dc5c9e584f9b6e058071c147ef353b4e0d71cc6cf72fd0dcc3170c00eca`。SEQ ID NO. 14 融合轻链 335 aa，SHA-256 `2aeafd0e7e9341b440c66894861556e97749d315cc57d3e881f4a6cf0bc0bf91`。哈希按大写氨基酸序列计算，不含 FASTA 标题或换行。
+- H/L/H/L 四条物理链，重链识别 VEGF，融合轻链按 PD-L1、VEGF 排列。成键为序列模型注释。[映射与布局](../apps/web/src/gallery.test.ts) · [逐链 FASTA 和二硫键验收](../scripts/verify-editor-import-browser.mjs)
+
+## Library 轻链恒定区替换
+
+只有保留 Library 域来源、未拆分且序列仍匹配参考的 CL 提供替换。追加按域重映射来源，手动改序列后取消资格。切换 IGKC 和 IGLC1 使用[恒定区参考](../packages/core/src/sequence-references.ts)，仅替换选中域，VL 保持不变。重新比对并校验序列指纹和参考后一起提交，配对 Cys 在两条参考中的域内位置分别为 107 和 105，下游链坐标按长度差调整。失败保留原记录，成功可一次撤销。[浏览器验收](../scripts/verify-editor-import-browser.mjs)

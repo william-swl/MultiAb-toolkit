@@ -415,7 +415,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   if (!r || !d) throw Error('No supported residue-level rule for this preset and domain');
   const evidence = suppliedEvidence(m, d, eu);
   const sc = subclassForDomain(d, eu), mk = marks(d, evidence);
-  if (!sc || mk.invalid) throw Error('Select a supported subclass and resolve Fc edit metadata first');
+  if (!sc || mk.invalid) throw Error('Import sequences with a supported subclass and resolve Fc edit metadata first');
   if (!coordinates(r, sc, evidence)) {
     const label = fcPresetSupportedSubclasses(r.id).join(' / ');
     throw Error(`${label} only (current: ${sc}) — incompatible reference residues for ${r.id}.`);
@@ -562,7 +562,7 @@ export function reviewFcSubclass(molecule: AbmlMolecule, chainIndex: number, sub
     if (invalid) throw Error('Resolve malformed Fc edit metadata before changing subclass');
     const keep: Rule[] = [];
     if (list.length && isFc(original.type)) {
-      if (!sc) throw Error('Select a supported subclass and resolve Fc edit metadata first');
+      if (!sc) throw Error('Import sequences with a supported subclass and resolve Fc edit metadata first');
       const { sequence, supplied, resolve } = residueSource(m, original, sc, original.type, originalEvidence);
       const owned = ownedCoordinates(list, sc, supplied, sequence, resolve);
       ensureEditable(m, original);

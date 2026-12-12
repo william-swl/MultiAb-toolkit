@@ -3,14 +3,14 @@ import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
-  ABML_DOMAIN_TYPES, assembleChains, disulfideEditWarnings, changeFrLightType, getDomainLightType, getDomainSubclass, getJunctionEdit, referenceSubclassChains, reviewFcSubclassBatch, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
-  collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setAbmlDomainType, setDomainAseq, supportsDomainSpecificity,
+  inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
+  collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
   annotateCrossMabArm, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, fabSubclassBondWarnings, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
+  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanSubclass, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, canSetFcSubclass, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
+import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, CrossMabPanel } from './crossmab-panel';
@@ -405,7 +405,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const topologyOnly = !!summary.domainCount && !displayModel.sequences.some(record => record.kind === 'ASEQ')
     && !annotations?.arms.length && !annotations?.disulfides?.length
     && ['abml-paste', 'abml-file', 'batch-abml', 'unknown'].includes(history.present.provenance?.source ?? 'unknown');
-  const canChooseReference = canSetFcSubclass(history.present) && referenceSubclassChains(displayModel).length > 0;
+
   const effectiveInsert: InsertMode = active ? insertMode : 'chain';
 
   useLayoutEffect(() => {
@@ -825,21 +825,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (edit((molecule) => deleteAbmlDomain(molecule, active), false, false, 'historyDelete')) select(undefined);
   }
 
-  async function setFcSubclass(chains: readonly number[], subclass: HumanSubclass | null): Promise<void> {
-    if (!canEdit || !canSetFcSubclass(history.present)) return;
-    try {
-      const review = reviewFcSubclassBatch(current.molecule, chains, subclass, euByDomain);
-      if (review.conflicts.length && !await confirmCurrent({
-        title: t('changeSubclassTitle'),
-        body: <><p>{t('changeSubclassConflict', { subclass: subclass ?? t('unspecified') })}</p>
-          <ul>{review.conflicts.map((conflict, index) => <li key={index}>{evidenceText(t, conflict)}</li>)}</ul></>,
-        confirmLabel: t('changeSubclass'), danger: true,
-      })) return;
-      const warnings = chains.flatMap(chain => fabSubclassBondWarnings(review.molecule, chain));
-      if (edit(() => review.molecule, true, true, 'historySubclass') && warnings.length) setNotice(warnings.map(warning => evidenceText(t, warning)).join(' '));
-    } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('changeSubclassFailed')); }
-  }
-
   type JunctionChange = Parameters<typeof applyJunctionEdit>[3];
   async function changeJunction(chain: number, index: number, change: JunctionChange): Promise<void> {
     if (!canEdit) return;
@@ -864,21 +849,63 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('junctionFailed')); }
   }
 
-  async function setLightType(chain: number, index: number, type: HumanLightType | null): Promise<void> {
-    if (!canEdit) return;
-    const molecule = current.molecule;
-    const domain = molecule.chains[chain]?.domains[index];
-    if (!domain || (domain.type !== 'VL' && domain.type !== 'CL') || getDomainLightType(domain) === type) return;
+  async function setLightType(chain: number, index: number, type: HumanLightType): Promise<void> {
+    const base = current.molecule;
+    const domain = base.chains[chain]?.domains[index];
+    if (!canEdit || !domain?.metadata?.libraryCL || domain.type !== 'CL' || !domain.id || domain.split !== undefined) return;
+    const previous = getDomainLightType(domain);
+    if (!previous || previous === type) return;
+    const before = LIGHT_REFERENCES[previous].sequence;
+    if (!base.sequences.some(r => r.kind === 'ASEQ' && r.id === domain.id && r.value === before)) return;
+    const ref = LIGHT_REFERENCES[type];
+    const sequence = ref.sequence;
+    cancelNumberingRefresh(false);
+    const generation = numberingGeneration.current;
+    const snapshot = history.present;
+    const controller = new AbortController();
     try {
-      const resetJunction = domain.type === 'CL' && getJunctionEdit(domain)
-        && !molecule.sequences.some(record => record.kind === 'ASEQ' && record.id === domain.id);
-      if (resetJunction && !await confirmCurrent({
-        title: t('changeLightTypeTitle'), body: t('changeLightTypeBody'),
-        confirmLabel: t('changeLightType'), danger: true,
-      })) return;
-      edit(() => updateAbmlDomains(resetJunction ? applyJunctionEdit(molecule, chain, index, null) : molecule,
-        (entry, address) => address.chain === chain && address.index === index ? changeFrLightType(entry, type) : entry), true, false, 'historyLightType');
-    } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('lightTypeFailed')); }
+      const edited = setDomainAseq(base, [{ chain, index }], sequence, euByDomain, bindings).molecule;
+      const next = updateAbmlDomains(edited, d => d.id === domain.id ? setDomainMetadata(d, { libraryCL: true, lightType: type }) : d);
+      const input = domainAnnotationRequest(next, chain, index);
+      if (!input) throw Error(t('numberingMismatch'));
+      pendingNumbering.current = { controller, target: { chain, index, input } };
+      setRefreshingDomain(domain.id);
+      const annotation = await annotateDomain(input, annotationEndpoint, controller.signal);
+      const binding = (await bindDomainAnnotations(next, [annotation])).get(domain.id);
+      if (binding?.eu?.reference !== ref.accession || binding.stale.length) throw Error(t('numberingMismatch'));
+      if (generation !== numberingGeneration.current || snapshot !== latestHistory.current.present) return;
+      const position = sequence.lastIndexOf('C') + 1;
+      const downstream = new Set(base.chains[chain]!.domains.slice(index + 1).map(d => d.id));
+      const arms = annotations?.arms.map(arm => {
+        if (arm.cl !== domain.id) return arm;
+        const endpoints = arm.endpoints ?? (arm.bond === 'unknown' ? undefined : { ch1: arm.ch1Sequence.length, cl: before.length });
+        return { ...arm, clSequence: sequence, ...(endpoints ? { endpoints: { ...endpoints, cl: position } } : {}) };
+      });
+      const bonds = annotations?.disulfides?.map(bond => {
+        const move = (site: typeof bond.left) => {
+          if (downstream.has(site.domainId)) return { ...site, chainPosition: site.chainPosition + sequence.length - before.length };
+          if (site.domainId !== domain.id) return site;
+          if (site.position !== before.lastIndexOf('C') + 1) throw Error(t('numberingMismatch'));
+          return { ...site, sequence, position, chainPosition: site.chainPosition + position - site.position };
+        };
+        return { ...bond, left: move(bond.left), right: move(bond.right),
+          source: [bond.left, bond.right].some(site => site.domainId === domain.id) ? ref.accession + ' CL' : bond.source };
+      });
+      const structure = validatedStructureAnnotations(next, annotations && arms
+        ? { ...annotations, arms, ...(bonds ? { disulfides: bonds } : {}) } : annotations);
+      if (arms?.length && structure?.arms.length !== arms.length) throw Error(t('numberingMismatch'));
+      if (bonds?.length && structure?.disulfides?.length !== bonds.length) throw Error(t('numberingMismatch'));
+      const records = retainDomainAnnotations(next, [...(domainAnnotations ?? []).filter(a => a.domain_id !== domain.id), annotation]);
+      commitText(serializeStructureAbml(next), true, false, structure ?? null, records ?? null,
+        { sequences: extractDomainSequences(next), domainMetadata: extractDomainMetadata(next) }, 'historyLightType');
+    } catch (error) {
+      if (!controller.signal.aborted) setNotice(t('lightTypeFailed'));
+    } finally {
+      if (pendingNumbering.current?.controller === controller) {
+        pendingNumbering.current = undefined;
+        setRefreshingDomain(undefined);
+      }
+    }
   }
 
   async function changeDisulfide(enabled: boolean): Promise<void> {
@@ -1260,6 +1287,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     '--sequence-drawer-height': `${layout.sequenceDrawerHeight}px`,
   };
   const selectedMutations = active ? describeDomainMutations(displayModel, active.chain, active.index, euByDomain).map(item => ({ ...item, ...presetText(t, item) })) : [];
+  const subclasses = [...new Set(displayModel.chains.flatMap(chain => chain.domains.flatMap(domain =>
+    ['CH1', 'H', 'CH2', 'CH3'].includes(domain.type) ? [inferredDomainSubclass(domain, euByDomain) ?? t('notSpecified')] : [])))];
   const groups = chosen ? groupNotes(visibleAbmlComments(chosen)) : [];
   const armNote = chosen?.id === undefined ? undefined : arms.find(({ arm }) => [arm.ch1, arm.cl, arm.hinge].includes(chosen.id!));
   const declaredNotes = chosen?.id === undefined ? [] : [...declaredDisulfidesForDomain(displayModel, chosen.id)];
@@ -1318,13 +1347,11 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     <main className="workspace" style={workspaceStyle}>
       <section className="side source-panel" aria-label={t('sourceRegion')}>
         <header className="side-heading">
-          <h2 data-collapsed={!panels.source || undefined}>{tab === 'source' ? t('chains') : sourceLabels[tab]}
-            {tab === 'source' && panels.source && <span className="count">{displayModel.chains.length}</span>}</h2>
+          {panels.source && <EditorTabs id={panelId} label={t('sourcePanel')} tabs={SOURCE_TABS} names={sourceLabels} active={tab} onSelect={openTab}/>}
           <IconButton icon="panelLeft" label={panels.source ? t('hideSource') : t('showSource')} aria-expanded={panels.source}
             aria-controls={`${panelId}-source-content`} onClick={() => setPanels((value) => ({ ...value, source: !value.source }))}/>
         </header>
         <div className="side-content" id={`${panelId}-source-content`} hidden={!panels.source}>
-          <EditorTabs id={panelId} label={t('sourcePanel')} tabs={SOURCE_TABS} names={sourceLabels} active={tab} onSelect={openTab}/>
           <div className="source-workspace" role="tabpanel" id={`${panelId}-source-panel`} aria-labelledby={`${panelId}-source-tab`} hidden={tab !== 'source'}>
           {tab === 'source' && <div className="chain-outline">
             {displayModel.chains.length ? <ol className="chain-list" data-highlighting={Boolean(hoveredChains?.length) || undefined}>{displayModel.chains.map((_, chain) => <li key={chain} data-highlighted={hoveredChains?.includes(chain) || undefined}>
@@ -1371,8 +1398,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               {current.diagnostics.length ? <button type="button" className={`source-state ${hasErrors ? 'is-error' : 'is-ok'}`}
                 aria-expanded={diagnosticsOpen} aria-controls={`${panelId}-diagnostics`} data-hint={t('abmlDiagnostics')}
                 onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>
-                <Icon name={hasErrors ? 'error' : 'check'}/>{t(hasErrors ? 'errorAbml' : 'validAbml')}<Icon name="expand"/>
-              </button> : <span className="source-state is-ok"><Icon name="check"/>{t('validAbml')}</span>}
+                <Icon name={hasErrors ? 'error' : 'check'}/>AbML 1.3 · {t(hasErrors ? 'errorAbml' : 'validAbml')}<Icon name="expand"/>
+              </button> : <span className="source-state is-ok"><Icon name="check"/>AbML 1.3 · {t('validAbml')}</span>}
               {current.diagnostics.length > 0 && <ul className="diagnostics" id={`${panelId}-diagnostics`}
                 aria-label={t('abmlDiagnostics')} hidden={!diagnosticsOpen}>{current.diagnostics.map(({ severity, message, span, code }, index) =>
                   <li key={`${code}-${index}`}>
@@ -1552,12 +1579,11 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       {panels.inspector && <div className="sidebar-resize inspector-resize">{resizeHandle('inspectorWidth', t('resizeInspector'), 'vertical', -1)}</div>}
       <aside className="side inspector" aria-label={t('inspectorRegion')}>
         <header className="side-heading">
-          <h2 data-collapsed={!panels.inspector || undefined}>{t('inspector')}</h2>
+          {panels.inspector && <EditorTabs id={panelId} label={t('inspector')} tabs={INSPECTOR_TABS} names={inspectorLabels} active={inspectorTab} onSelect={setInspectorTab}/>}
           <IconButton icon="panelRight" label={panels.inspector ? t('hideInspector') : t('showInspector')} aria-expanded={panels.inspector}
             aria-controls={`${panelId}-inspector-content`} onClick={() => setPanels((value) => ({ ...value, inspector: !value.inspector }))}/>
         </header>
         <div className="side-content" id={`${panelId}-inspector-content`} hidden={!panels.inspector}>
-          <EditorTabs id={panelId} label={t('inspector')} tabs={INSPECTOR_TABS} names={inspectorLabels} active={inspectorTab} onSelect={setInspectorTab}/>
             {active && chosen && <div className="selection">
               <header className="selection-head">
                 <span className="domain-chip static" data-family={domainFamily(chosen.type)} aria-hidden="true">{chosen.type}</span>
@@ -1568,42 +1594,32 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
             <div role="tabpanel" id={`${panelId}-info-panel`} aria-labelledby={`${panelId}-info-tab`} hidden={inspectorTab !== 'info'}>
               {active && chosen ? <fieldset disabled={!canEdit}>
                 <Panel title={t('domain')}>
-                  <label className="field">{t('type')}<select value={chosen.type} onChange={async event => {
-                    const type = ABML_DOMAIN_TYPES.find(item => item === event.target.value);
-                    if (!type || chosen.type === type) return;
-                    const hasRecords = chosen.id !== undefined && current.molecule.sequences.some(record => record.id === chosen.id);
-                    if ((hasRecords || chosen.partners.length || chosen.commentGroups.length || chosen.specificity || chosen.modifiers.length)
-                      && !await confirmCurrent({
-                        title: t('domainTypeTitle'), body: t('domainTypeBody'),
-                        confirmLabel: t('changeDomainType'), danger: true,
-                      })) return;
-                    if (edit(molecule => setAbmlDomainType(molecule, active, type), true, false, 'historyDomainType')) setSpecificityDraft(undefined);
-                  }}>
-                    {[...ABML_DOMAIN_TYPES, ...(chosen.type === 'CH5' ? ['CH5' as const] : [])].map((item) => <option key={item} value={item}>{item} — {domainDisplayName(t, item)}</option>)}</select></label>
-                  <label className="field">{t('specificity')}<input disabled={!supportsDomainSpecificity(chosen.type)} aria-label={t('specificity')} placeholder="a, b…"
+                  {supportsDomainSpecificity(chosen.type) && <label className="field">{t('specificity')}<input aria-label={t('specificity')} placeholder="a, b…"
                     value={specificityDraft ?? chosen.specificity ?? ''} aria-invalid={specificityDraft !== undefined}
                     aria-describedby={specificityDraft !== undefined ? `${panelId}-specificity-error` : undefined} onChange={event => {
                       const value = event.target.value.trim().toLowerCase();
                       if (!/^[a-z]*$/.test(value)) { setSpecificityDraft(event.target.value); return; }
                       setSpecificityDraft(undefined);
                       editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true, 'historySpecificity');
-                    }}/></label>
+                    }}/></label>}
                   {specificityDraft !== undefined && <p className="field-error" id={`${panelId}-specificity-error`} role="alert">{t('specificityLetters')}</p>}
                   {selectedAntigen && supportsDomainSpecificity(chosen.type) &&
                     <AntigenField key={selectedAntigen.specificity} item={selectedAntigen} t={t} disabled={!canEdit}
                       onSave={value => edit(molecule => setSpecificityAntigen(molecule, selectedAntigen.specificity, value), true, false, 'historyAntigen')}/>}
-                  {(chosen.type === 'VL' || chosen.type === 'CL') && chosen.split === undefined &&
-                    <label className="field">{t('lightChainType')}<select aria-label={t('lightChainType')} value={getDomainLightType(chosen) ?? ''} onChange={event => {
-                      const value = event.target.value;
-                      void setLightType(active.chain, active.index, value === 'kappa' || value === 'lambda' ? value : null);
-                    }}><option value="">{t('unspecified')}</option><option value="kappa">Kappa</option><option value="lambda">Lambda</option></select></label>}
+                  {!batch && chosen.type === 'CL' && chosen.metadata?.libraryCL && chosen.split === undefined &&
+                    chosen.metadata.lightType && current.molecule.sequences.some(r => r.kind === 'ASEQ' && r.id === chosen.id &&
+                      r.value === LIGHT_REFERENCES[chosen.metadata!.lightType!].sequence) &&
+                    <div className="stacked field"><SegmentedControl label={t('lightChainType')} value={chosen.metadata.lightType}
+                      options={[{ value: 'kappa', label: 'κ · IGKC' }, { value: 'lambda', label: 'λ · IGLC1' }]}
+                      disabled={refreshingDomain !== undefined} onChange={value => void setLightType(active.chain, active.index, value)}/>
+                      <small>{t('chainNumber', { number: active.chain + 1 })} · {t('onlyCL')}</small></div>}
                   <InspectorReference domain={chosen} binding={numberingBinding} euByDomain={euByDomain} t={t}/>
                   {numberingTarget && <button type="button" disabled={refreshingDomain === numberingTarget.domain_id}
                     onClick={() => void refreshNumbering(active.chain, active.index)}>
                     {refreshingDomain === numberingTarget.domain_id ? t('annotating') : numberingBinding ? t('reannotate') : t('annotateDomain')}
                   </button>}
                 </Panel>
-                <Panel title={t('notes')} help={<dl className="notes-help">{NOTE_HELP.map(([key, label]) =>
+                <Panel key={active.chain + '-' + active.index} title={t('notes')} help={panels.inspector && inspectorTab === 'info' && <dl className="notes-help">{NOTE_HELP.map(([key, label]) =>
                   <div key={key}><dt>{key}</dt><dd>{t(label)}</dd></div>)}</dl>}>
                   {(groups.length > 0 || selectedMutations.length > 0 || changes.length > 0) && <ul className="annotations">
                     {groups.map(group => {
@@ -1657,6 +1673,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                 </Panel>
               </fieldset> : <><Panel title={t('summary')}>
                 <dl className="summary">
+                  {subclasses.length > 0 && <div><dt>{t('referenceSubclass')}</dt><dd>{subclasses.join(' / ')}</dd></div>}
                   <div><dt>{t('chains')}</dt><dd>{summary.chainCount}</dd></div>
                   <div><dt>{t('domains')}</dt><dd>{summary.domainCount}</dd></div>
                   <div><dt>{t('bindingSites')}</dt><dd>{summary.bindingSites.length}</dd></div>
@@ -1669,10 +1686,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                   <p className="hint">{t(summary.disulfideCount > 0 ? 'unverifiedCys' : 'topologyEvidenceHint')}</p>
                   <div className="row wrap">
                     <button type="button" onClick={() => setSequenceOpen(true)}>{t('importSequences')}</button>
-                    {canChooseReference && <button type="button" onClick={() => {
-                      setInspectorTab('modification');
-                      requestAnimationFrame(() => rootRef.current?.querySelector<HTMLSelectElement>('select[data-reference-subclass]')?.focus());
-                    }}>{t('chooseReferenceSubclass')}</button>}
+
                   </div>
                 </div>}
                 <p className="hint">{t('editDomainHint')}</p>
@@ -1692,7 +1706,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     id !== undefined && changed.has(id) ? [{ chain, index }] : []));
                   if (targets.length) void autoNumberDomains(next, targets);
                 }}
-                canEdit={canEdit} canEditSubclass={canSetFcSubclass(history.present)} onEdit={next => edit(() => next, true, true, 'historyFc')} onSubclass={(chains, subclass) => void setFcSubclass(chains, subclass)}
+                canEdit={canEdit} onEdit={next => edit(() => next, true, true, 'historyFc')}
                 junctionAvailable={Boolean(junctionVisible)} disclosureOverrides={mutationDisclosure}
                 onDisclosureChange={(section, open) => setMutationDisclosure(previous => ({ ...previous, [section]: open }))}
                 junction={junctionVisible && junctionChain && junctionConstant && junctionNeighbor

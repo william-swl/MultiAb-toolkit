@@ -19,10 +19,8 @@ interface FcMutationPanelProps {
   bindings: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
   annotations: StructureAnnotations | undefined;
   canEdit: boolean;
-  canEditSubclass: boolean;
   onEdit: (molecule: AbmlMolecule) => void;
   onFrEdit: (molecule: AbmlMolecule, structure: StructureAnnotations | undefined) => void;
-  onSubclass: (chains: readonly number[], subclass: HumanSubclass | null) => void;
   disulfide: ReactNode;
   crossMab: ReactNode;
   junction: ReactNode;
@@ -262,9 +260,8 @@ function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canE
 
 export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const t = useWorkbenchText();
-  const { molecule, selection, euByDomain, annotations, canEdit, canEditSubclass, onEdit, onSubclass,
+  const { molecule, selection, euByDomain, annotations, canEdit, onEdit,
     disulfide, crossMab, junction, junctionAvailable, disclosureOverrides, onDisclosureChange } = props;
-  const subclassHint = useId();
   const warningTitle = useId();
   const warningDialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState<{ molecule: AbmlMolecule; warnings: readonly string[];
@@ -371,17 +368,9 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   }
 
   return <>
-    <Panel title={selectedChain === undefined ? individuallySelected !== undefined ? t('chainNumber', { number: individuallySelected + 1 })
+    {hingeGuardrails.length > 0 && <Panel title={selectedChain === undefined ? individuallySelected !== undefined ? t('chainNumber', { number: individuallySelected + 1 })
       : t(chains.length ? 'allFc' : 'referenceSettings') : otherChain === undefined ? t('chainNumber', { number: selectedChain + 1 })
       : t('fcPair', { a: Math.min(selectedChain, otherChain) + 1, b: Math.max(selectedChain, otherChain) + 1 })}>
-      <label className="field">{t('referenceSubclass')}<select data-reference-subclass aria-label={t('fcPresetSubclass')} value={subclass ?? ''}
-        disabled={!canEdit || !canEditSubclass || !referenceChains.length}
-        aria-describedby={!canEditSubclass ? subclassHint : undefined}
-        onChange={event => onSubclass(referenceChains, HUMAN_SUBCLASSES.find(value => value === event.target.value) ?? null)}>
-        <option value="">{t('notSpecified')}</option>{subclass === 'mixed' && <option disabled value="mixed">{t('mixed')}</option>}
-        {HUMAN_SUBCLASSES.map(value => <option key={value}>{value}</option>)}
-      </select></label>
-      {!canEditSubclass && <p id={subclassHint} className="hint">{t('fcLockedSubclass')}</p>}
       {hingeGuardrails.map(({ chain, warning, hinge }) => {
         let next: AbmlMolecule | undefined;
         let reason: string | undefined;
@@ -393,7 +382,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
           {hinge && <HintButton disabled={!next} hint={reason} onClick={() => next && onEdit(next)}>{t('fcAddS228P')}</HintButton>}
         </div>;
       })}
-    </Panel>
+    </Panel>}
     {(hasAppliedFc || selectedVariable) && <Panel title={t('appliedMutations')} className="applied-mutations">
       {applied.length || hasFr ? <ul>{hasAppliedFc && applied.map(mutation => <AppliedMutation key={mutation.entry.id} mutation={mutation}
         molecule={molecule} selection={selection} euByDomain={euByDomain} annotations={annotations}

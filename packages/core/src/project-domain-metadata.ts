@@ -39,6 +39,7 @@ export interface JunctionObservation {
 
 export interface ProjectDomainMetadata {
   readonly subclass?: HumanSubclass | 'IgA' | 'IgM' | 'IgE' | undefined;
+  readonly libraryCL?: true | undefined;
   readonly lightType?: HumanLightType | undefined;
   readonly fcEdits?: readonly FcEditMetadata[] | undefined;
   readonly frEdit?: FrEditMetadata | undefined;
@@ -106,6 +107,7 @@ const validObservation = (value: unknown) => object(value) && (value.placement =
 
 function validEntry(value: unknown): boolean {
   return object(value) && optional(value.subclass, entry => subclass(entry) || entry === 'IgA' || entry === 'IgM' || entry === 'IgE')
+    && optional(value.libraryCL, entry => entry === true)
     && optional(value.lightType, entry => entry === 'kappa' || entry === 'lambda')
     && optional(value.fcEdits, entry => Array.isArray(entry) && entry.every(validFcEdit))
     && optional(value.frEdit, validFrEdit) && optional(value.junctionEdit, validJunctionEdit)

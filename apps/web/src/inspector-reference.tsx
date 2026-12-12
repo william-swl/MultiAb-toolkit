@@ -7,23 +7,11 @@ const lightConstants = [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES];
 type Text = ReturnType<typeof sequenceImportText>;
 
 function Genotype({ evidence, t }: { evidence: GermlineEvidence; t: Text }) {
-  const identity = (value: number) => t('selectionIdentity', { value: Math.round(value * 1000) / 10 });
   const review = evidence.v_identity < 0.8 ? 'selectionLowIdentity'
     : evidence.hmm_species !== evidence.v_species ? 'selectionSpeciesMismatch' : undefined;
-  return <>
-    <dl className="reference-rows">
-      <div>
-        <dt>V</dt>
-        <dd><strong>{evidence.v_gene}</strong><small>{identity(evidence.v_identity)} · {t('selectionClosestAllele', { allele: evidence.v_allele })} · {t('selectionGermlineSpecies', { species: evidence.v_species })}</small></dd>
-      </div>
-      <div>
-        <dt>J</dt>
-        <dd><strong>{evidence.j_allele}</strong><small>{identity(evidence.j_identity)}</small></dd>
-      </div>
-    </dl>
-    <small>{t('selectionHmmSpecies', { species: evidence.hmm_species })}</small>
-    {review && <span className="reference-review">{t(review)}</span>}
-  </>;
+  const j = evidence.j_species === evidence.v_species ? '' : evidence.j_species + ' ';
+  return <><strong>{evidence.v_species} {evidence.v_gene}, {j}{evidence.j_gene}</strong>
+    {review && <button type="button" className="reference-review" aria-label={t(review)} data-hint={t(review)} data-hint-on-tap>⚠</button>}</>;
 }
 
 export function InspectorReference({ domain, binding, euByDomain, t }: {
@@ -39,7 +27,7 @@ export function InspectorReference({ domain, binding, euByDomain, t }: {
     content = t('selectionSplit');
   } else if (label === 'selectionSubclass') {
     const subclass = inferredDomainSubclass(domain, euByDomain);
-    content = <><strong>{subclass ?? t('notSpecified')}</strong><small>{t('selectionSubclassHint')}</small></>;
+    content = <><strong>{subclass ?? t('notSpecified')}</strong></>;
   } else if (label === 'selectionConstant') {
     const eu = binding?.eu;
     const reference = lightConstants.find(({ accession }) => accession === eu?.reference);
@@ -52,5 +40,5 @@ export function InspectorReference({ domain, binding, euByDomain, t }: {
     content = t(binding?.stale.includes('Germline') ? 'selectionStale'
       : binding?.unavailable.some(reason => reason.startsWith('Germline unavailable:')) ? 'selectionGermlineUnavailable' : 'selectionPending');
   }
-  return <div className="field inspector-reference"><span>{t(label)}</span><div>{content}</div></div>;
+  return <div className="field inspector-reference">{label !== 'selectionGenotype' && <span>{t(label)}</span>}<div>{content}</div></div>;
 }

@@ -29,10 +29,6 @@ function readSpecificityDisplay(data: object): SpecificityDisplay | undefined {
   if (value === 'code' || value === 'antigen') return value;
 }
 
-export function canSetFcSubclass({ provenance }: EditorProject): boolean {
-  return provenance?.backendAnnotation === undefined;
-}
-
 export function removeLostSequenceDisulfides(molecule: AbmlMolecule, previous: readonly ResidueDisulfide[],
   retained: readonly ResidueDisulfide[], changed: ReadonlySet<number>, sequences: ReadonlyMap<number, string>) {
   if (retained.length >= previous.length) return { molecule, removed: 0 };
@@ -80,15 +76,19 @@ export function sequenceProvenance(source: 'sequences' | 'batch-sequences' | 'ga
 }
 
 export function libraryProject({ abml, title, group, sequences, annotations, domainAnnotations, domainMetadata }: AbmlLibraryEntry): EditorProject {
+  const metadata = { ...domainMetadata };
+  for (const { domains } of parseAbml(abml).molecule.chains) {
+    for (const { id, type } of domains) if (type === 'CL' && id !== undefined) metadata[id] = { ...metadata[id], libraryCL: true };
+  }
   return { ...(group === 'blocks' ? {} : { moleculeName: title }),
-    ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata,
+    ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata: Object.keys(metadata).length ? metadata : undefined,
     provenance: sequenceProvenance('library', abml, { sequences, annotations, domainAnnotations, domainMetadata }) };
 }
 
 export function appendLibraryProject(current: EditorSnapshot, entry: AbmlLibraryEntry) {
   const base = assess(current.text, current.sequences, current.domainMetadata);
   if (base.diagnostics.some(({ severity }) => severity === 'error')) return undefined;
-  const addition = assess(entry.abml, entry.sequences, entry.domainMetadata).molecule;
+  const addition = assess(entry.abml, entry.sequences, libraryProject(entry).domainMetadata).molecule;
   const { molecule, idMap, firstAdded } = appendAbmlMolecule(base.molecule, addition);
   if (!firstAdded) return undefined;
   if (!base.molecule.chains.length) return {
@@ -349,11 +349,11 @@ export function matchesNumberingTarget(molecule: AbmlMolecule, { chain, index, i
 
 function withNumbering(snapshot: EditorSnapshot, molecule: AbmlMolecule, domainAnnotations: readonly DomainAnnotation[],
   applied: readonly DomainAnnotation[]): EditorSnapshot {
-  const locksSubclass = !snapshot.provenance?.backendAnnotation && applied.some(annotation =>
+  const hasFcEvidence = !snapshot.provenance?.backendAnnotation && applied.some(annotation =>
     ['H', 'CH2', 'CH3'].includes(annotation.domain_type)
     && bindDomainAnnotationsSync(molecule, [annotation]).get(annotation.domain_id)?.status === 'valid');
   return { ...snapshot, domainAnnotations,
-    ...(locksSubclass ? { provenance: { source: snapshot.provenance?.source ?? 'unknown', backendAnnotation: 'fc-domain' } } : {}) };
+    ...(hasFcEvidence ? { provenance: { source: snapshot.provenance?.source ?? 'unknown', backendAnnotation: 'fc-domain' } } : {}) };
 }
 
 function retainClassificationReview(molecule: AbmlMolecule, annotation: DomainAnnotation, previous?: DomainAnnotation): DomainAnnotation {

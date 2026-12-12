@@ -245,14 +245,13 @@ export function Panel({ title, actions, children, className = '', help }: {
   title: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; help?: ReactNode;
 }) {
   const t = useWorkbenchText();
-  const [expanded, setExpanded] = useState(false);
   const id = useId();
   return <section className={`panel-section ${className}`}>
     <header className="panel-section-head"><h3>{title}</h3>{(actions || help) && <div className="row">
       {actions}
-      {help && <IconButton icon="info" label={typeof title === 'string' ? t('panelAbout', { title }) : t('info')} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}/>}
+      {help && <IconButton icon="info" label={typeof title === 'string' ? t('panelAbout', { title }) : t('info')} popoverTarget={id} aria-controls={id}/>}
     </div>}</header>
-    {help && <div className="help-note" id={id} hidden={!expanded}>{help}</div>}
+    {help && <div className="help-note" id={id} popover="auto">{help}</div>}
     {children}
   </section>;
 }
@@ -455,6 +454,9 @@ export function SegmentedControl<Value extends string>({ label, value, options, 
   </Group>;
 }
 
+declare const __RELEASE_TAG__: string;
+const releaseTag = typeof __RELEASE_TAG__ === 'string' ? __RELEASE_TAG__ : '';
+
 export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef }: TopBarProps) {
   const header = useRef<HTMLElement>(null);
   const t = sequenceImportText(language);
@@ -470,14 +472,14 @@ export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef }:
         </svg>
       </div>
       <div className="brand-copy">
-        <h1>MultiAb</h1>
+        <h1>MultiAb{releaseTag && <small> {releaseTag}</small>}</h1>
       </div>
     </div>
     <SegmentedControl label={t('workspace')} value={mode} onChange={onMode} navigation
       options={[{ value: 'editor', label: t('editor') }, { value: 'batch', label: t('batch') }]}/>
     <div className="topbar-actions">
       <div className="workspace-actions" ref={actionsRef}/>
-      <IconButton icon="language" label={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}/>
+      <button type="button" aria-label={t('switchLanguage')} data-hint={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}><Icon name="language"/>{language === 'en' ? 'EN' : '中文'}</button>
     </div>
   </header>;
 }

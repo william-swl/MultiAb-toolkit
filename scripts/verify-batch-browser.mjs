@@ -221,8 +221,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Render rows');
   await click('Subclass source');
   await click('Modification');
-  assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
-  assert.equal(await evaluate(`${subclassSelect}.value`), '');
+  assert.equal(await evaluate(subclassSelect), null);
   await evaluate(`(() => {
     const field = document.querySelector('.workspace-view[data-active=true] > .editor-app textarea[aria-label="AbML source"]');
     field.select();
@@ -230,11 +229,11 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     clipboardData.setData('text/plain', field.value);
     field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
   })()`);
-  assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
+  assert.equal(await evaluate(subclassSelect), null);
   await click('Back to Batch');
   await click('Subclass source');
   await click('Modification');
-  assert.equal(await evaluate(`${subclassSelect}.disabled`), false);
+  assert.equal(await evaluate(subclassSelect), null);
   await click('Back to Batch');
 
   await upload(csv, 'mixed.csv');
@@ -443,7 +442,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await click(expected[0].id);
     assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), expected[0].abml);
     await click('Modification');
-    assert.equal(await evaluate(`${subclassSelect}.disabled`), true, 'This fixture has no Fc chain');
+    assert.equal(await evaluate(subclassSelect), null);
     await click('Back to Batch');
     await rename(join(directory, 'multiab-results.csv'), join(directory, 'mixed-results.csv'));
     await click('Results CSV');
