@@ -304,7 +304,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .workspace-view[data-active='true'] { opacity: 0; transform: translateY(4px); }
 }
 .sliding-segmented {
-  position: relative; display: inline-grid; grid-template-columns: 1fr 1fr;
+  position: relative; display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 3px; border-radius: 10px; background: var(--field); border: 1px solid var(--line);
 }
 .sliding-thumb {
@@ -315,6 +315,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .sliding-segmented[data-second='true'] .sliding-thumb { transform: translateX(100%); }
 .sliding-segmented button {
   position: relative; height: 26px; padding: 0 12px; border: 0; border-radius: 7px;
+  min-width: 0;
   color: var(--muted); background: transparent; box-shadow: none; font-weight: 650;
 }
 .sliding-segmented button:hover:not(:disabled) { background: transparent; color: var(--ink); box-shadow: none; }
