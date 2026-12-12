@@ -40,7 +40,7 @@ git config --local core.hooksPath .githooks
 
 GitHub Actions 安装固定版本的 vibe-engine，并从完整 Git 历史取得 PR 基准，再运行 `doctor`、`check --gate ci` 和 `guard`。迁移保留 `Code Engine check` 作业名称、Node 构建、序列服务测试、固定语料和 Chromium 验收。
 
-AbML 语料门禁在 CI 中从 abYdraw 固定提交 `481661e1bd49f1c64b24f52ac34942698339cd91` 获取论文补充材料 2，并在测试前校验 SHA-256。语料保留上游来源。本地可设置 `ABML_CORPUS` 指向核验后的副本，运行 `npx --no-install vitest run --config vitest.corpus.config.mts`。浏览器 PDF 的页数和链接在 Chromium 验收中检查，文本提取在 CI 用 Poppler、本地 macOS 用 PDFKit 验证。
+AbML 语料门禁使用仓库内的固定副本 [`packages/core/acceptance/fixtures/abydraw-supplement-2.txt`](../packages/core/acceptance/fixtures/abydraw-supplement-2.txt)，来源为 abYdraw 固定提交 `481661e1bd49f1c64b24f52ac34942698339cd91`，SHA-256 与上游许可见同目录 README。CI 不再联网下载；本地可用 `ABML_CORPUS` 指向另一份核验后的副本，运行 `npx --no-install vitest run --config vitest.corpus.config.mts`。浏览器 PDF 的页数和链接在 Chromium 验收中检查，文本提取在 CI 用 Poppler、本地 macOS 用 PDFKit 验证。
 
 CI 在质量门禁前用固定来源摘要构建默认 HMMER/ANARCI 模型。门禁从 `MULTIAB_NUMBERING_TEST_MODELS` 读取同一目录，`MULTIAB_REQUIRE_NUMBERING_TEST_MODELS=1` 将缺失文件或整组默认模型用例跳过视为失败。实际运行默认模型的 Chromium 验收复用该目录。准备好模型之后，测试无需联网。可在项目根目录运行 `MULTIAB_REQUIRE_NUMBERING_TEST_MODELS=1 MULTIAB_NUMBERING_TEST_MODELS="$model_dir" sh scripts/test-sequence-service.sh -v` 核对 `DefaultLibraryTests` 的逐项执行结果。
 

@@ -62,14 +62,7 @@ jobs:
           MULTIAB_NUMBERING_TEST_MODELS: ${{ runner.temp }}/gallery-models
           MULTIAB_REQUIRE_NUMBERING_TEST_MODELS: '1'
       - name: Verify AbML paper supplement
-        env:
-          ABML_CORPUS: ${{ runner.temp }}/multiab-abml-supplement.txt
-        run: |
-          curl --fail --silent --show-error --location --retry 3 --max-time 30 \
-            https://raw.githubusercontent.com/JamesSweetJones/abYdraw/481661e1bd49f1c64b24f52ac34942698339cd91/paper/SupplementaryMaterial2.txt \
-            --output "$ABML_CORPUS"
-          printf '%s  %s\n' '2ea6aa7e3ac9e9ab6532a7215f7f2957034281cdf22e92ce03eab77f94e12180' "$ABML_CORPUS" | sha256sum --check
-          npx --no-install vitest run --config vitest.corpus.config.mts
+        run: npx --no-install vitest run --config vitest.corpus.config.mts
       - name: Run browser and sequence HTTP acceptance
         env:
           PYTHON_BIN: ${{ runner.temp }}/multiab-sequence/bin/python

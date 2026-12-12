@@ -2,7 +2,7 @@
 
 - 入口：`packages/core/src/index.ts`。
 - `npm test`：53 个用例通过，含规范示例、诊断位置与恢复、双模式序列化、结构摘要。
-- `npm exec vitest -- run --config vitest.corpus.config.mts`：31 个论文补充构型和 1 个覆盖检查均通过。语料来自本地 `reference/`；可用 `ABML_CORPUS` 指定同一份原件。项目不再分发该参考文件。
+- `npm exec vitest -- run --config vitest.corpus.config.mts`：31 个论文补充构型和 1 个覆盖检查均通过。语料固定为 [`packages/core/acceptance/fixtures/abydraw-supplement-2.txt`](../packages/core/acceptance/fixtures/abydraw-supplement-2.txt)，来源、SHA-256 与上游许可见同目录 README；可用 `ABML_CORPUS` 覆盖。
 - `code-engine check --gate ci`：测试、双工作区类型检查和静态生产构建通过，新增违规为零。
 
 ## 边界用例
