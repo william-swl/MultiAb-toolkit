@@ -1,6 +1,6 @@
 import { projectFixture, reopenProject } from './project-fixture.js';
 import { expect, test } from 'vitest';
-import { applyFcPreset, applyFrPreset, assembleChains, describeDomainMutations, describeFcMutationEntry, describePreset,
+import { declaredDisulfidesForDomain, applyFcPreset, applyFrPreset, assembleChains, describeDomainMutations, describeFcMutationEntry, describePreset,
   fcReferenceSubclass, findFcUnits, findFvUnits, formatFcRuleSites, listDomainFcMutations, referenceSubclassChains,
   planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation, reviewAntibodyEngineering, reviewFcSubclassBatch,
   fcHingeGuardrails, renderAbmlSvg, serializeAbml, validateAbml, summarizeAbml, swapDomainFcMutation, validatedStructureAnnotations } from './index.js';
@@ -781,9 +781,21 @@ test('warns before an upper-hinge edit removes a declared Fab disulfide', () => 
   for (const id of ['C220S', 'H-upper-del']) {
     const plan = planFcMutationAction(igg, id, selection);
     expect(plan.molecule).toBeDefined();
+    expect(declaredDisulfidesForDomain(plan.molecule!, 3).has(7)).toBe(false);
+    expect(declaredDisulfidesForDomain(plan.molecule!, 3).get(10)).toBe(2);
+    expect(declaredDisulfidesForDomain(plan.molecule!, 10).get(14)).toBe(1);
+    expect(renderAbmlSvg(plan.molecule!)).not.toContain('data-interaction="c0d2:c1d1"');
+    const back = planFcMutationAction(plan.molecule!, id, selection);
+    expect(declaredDisulfidesForDomain(back.molecule!, 3).get(7)).toBe(1);
     expect(plan.warnings).toEqual([expect.stringContaining('Chain 1: EU C220')]);
-    expect(planFcMutationAction(igg, id).warnings).toEqual([1, 3].map(chain =>
-      expect.stringContaining(`Chain ${chain}: EU C220 forms the declared Fab disulfide`)));
+    const singleSide = typed('VH(1)-CH1(2)-H(3)-CH2(4)-CH3(5)|VL(6)-CL(7:3){1}', 'IgG1', [0]);
+    const cleared = planFcMutationAction(singleSide, id, selection).molecule!;
+    expect(declaredDisulfidesForDomain(cleared, 7).has(3)).toBe(false);
+    const both = planFcMutationAction(igg, id);
+    expect(declaredDisulfidesForDomain(both.molecule!, 7).has(3)).toBe(false);
+    expect(declaredDisulfidesForDomain(both.molecule!, 14).has(10)).toBe(false);
+    expect(both.warnings).toEqual([1, 3].map(chain =>
+      expect.stringContaining(`Chain ${chain}: EU C220 removal will also remove`)));
   }
   // A homodimeric Fc has no light-chain partner at EU 220, which is why the edit exists.
   const fc = typed('H(1:4){2}-CH2(2)-CH3(3:6)|H(4:1){2}-CH2(5)-CH3(6:3)');

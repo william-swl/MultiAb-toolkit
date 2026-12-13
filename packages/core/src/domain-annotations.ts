@@ -425,6 +425,26 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
     // Loss of a numbered residue needs a fresh alignment rather than an invented deletion record.
     if (residues.some(site => site.domain_position <= (oldEdit?.kind === 'insert' ? oldSpan.added.length : 0)
       || site.domain_position + shift <= 0)) return undefined;
+  } else if (type === 'H' && previous.length !== sequence.length) {
+    const cutting = previous.length > sequence.length;
+    const edit = (cutting ? newDomain : oldDomain).metadata?.fcEdits?.find(item => item.preset === 'H-upper-del');
+    if (before.sites.length !== 1 || source.coordinate_system || source.alternate_reference ||
+      edit?.mode !== 'aseq' || edit.fromChars !== 'EPKSC' || (cutting ? previous : sequence) !== edit.fromChars + (cutting ? sequence : previous)) return undefined;
+    const prefix = Array.from(edit.fromChars, (reference, i) => ({ eu: 216 + i, reference, name: `${reference}${216 + i}del` }));
+    const anchor = residues.find(site => site.domain_position === (cutting ? prefix.length + 1 : 1));
+    if (anchor?.eu !== 221 || anchor.insertion) return undefined;
+    if (cutting) {
+      if (!prefix.every(({ eu, reference }, i) => residues.some(site => site.domain_position === i + 1 &&
+        site.eu === eu && site.reference === reference && site.observed === reference))) return undefined;
+      residues = residues.filter(site => site.domain_position > prefix.length);
+      shift = -prefix.length;
+      deletions = [...deletions, ...prefix];
+    } else {
+      if (!prefix.every(({ name }) => deletions.some(site => site.name === name))) return undefined;
+      residues = [...prefix.map(({ eu, reference }, i) => ({ eu, reference, observed: reference, domain_position: i + 1 })),
+        ...residues.map(site => ({ ...site, domain_position: site.domain_position + prefix.length }))];
+      deletions = deletions.filter(site => !prefix.some(change => change.eu === site.eu));
+    }
   } else if (previous.length !== sequence.length) {
     if (before.sites.length !== 1 || type !== 'CH3' || source.coordinate_system) return undefined;
     const edit = carryCh3Tail(previous, sequence, residues, deletions);

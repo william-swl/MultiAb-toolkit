@@ -202,6 +202,11 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
 - 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)
 
+## Phase 9 操作与验收
+
+- [使用手册](user-guide.md#突变编辑与-crossmabmodification-面板)覆盖作用域提示、单域筛选、Linker 限制与连接区预览。见[编辑器验收](../scripts/verify-editor-browser.mjs)和[交叉臂排序验收](../scripts/verify-crossmab-browser.mjs)。
+- [工程问答](antibody-engineering-qa.md)记录 Fab 断键与恢复依据。见[声明与静态图](../packages/core/src/fc-engineering.test.ts)和[会话重开与端点校验](../apps/web/src/editor-state.test.ts)。
+
 ## Phase 8 操作与验收
 
 - [构型图测试](../packages/core/src/abml-render.test.ts)逐一检查 34 个模板的静态图和交互图。根级 `aria-label` 与 `desc` 提供无障碍说明。所有图元移除原生 `title`，背景先于连线绘制。[Editor 验收](../scripts/verify-editor-browser.mjs)检查复制 PNG 中的接头像素。

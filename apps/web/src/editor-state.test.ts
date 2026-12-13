@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
+import { setAbmlPair, carryForwardDomainAnnotations, extractDomainMetadata, extractDomainSequences, planFcMutationAction, serializeStructureAbml, declaredDisulfidesForDomain, ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
+import { reconcileFcEdit, appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
 import type { EditorProject, EditorSnapshot, History } from './editor-state';
 
 const abml = 'VH(3)|CH2(8)-CH3(9)';
@@ -388,4 +388,45 @@ test('three bound alpaca assignments promote VH and clear stale review on refres
     expect(result.present.text).toBe('VHH(1)');
     expect(result.present.domainAnnotations).toEqual([{ ...annotation, domain_type: 'VHH' }]);
   }
+});
+
+test.each(['C220S', 'H-upper-del'])('%s retains other bonds and restores only a verified Fab record after reopening', id => {
+  const entry = ABML_LIBRARY.find(item => item.id === 'igg1')!;
+  const original = libraryProject(entry);
+  const before = assess(entry.abml, original.sequences, original.domainMetadata).molecule;
+  const selection = { chain: 0, index: 2 };
+  const maps = (model: typeof before, records: typeof original.domainAnnotations) => new Map(
+    [...bindDomainAnnotationsSync(model, records ?? [])].flatMap(([key, binding]) => binding.eu ? [[key, binding.eu] as const] : []));
+  const plan = planFcMutationAction(before, id, selection, maps(before, original.domainAnnotations), original.annotations);
+  expect(plan.reason).toBeUndefined();
+  expect(plan.warnings?.join(' ')).toContain('H–CL');
+  const applied = reconcileFcEdit(before, plan.molecule!, original.annotations);
+  const originalBonds = original.annotations!.disulfides!;
+  const fab = originalBonds.find(b => [b.left.domainId, b.right.domainId].includes(7))!;
+  const move = (site: typeof fab.left) => site.domainId !== 3 ? site : {
+    ...site, position: site.sequence.lastIndexOf('C') + 1,
+    chainPosition: site.chainPosition + site.sequence.lastIndexOf('C') + 1 - site.position,
+  };
+  const custom = { ...original.annotations!, disulfides: [{ ...fab, left: move(fab.left), right: move(fab.right) }] };
+  const kept = planFcMutationAction(before, id, selection, maps(before, original.domainAnnotations), custom);
+  expect(declaredDisulfidesForDomain(kept.molecule!, 3).get(7)).toBe(1);
+  expect(reconcileFcEdit(before, kept.molecule!, custom).structure?.disulfides).toHaveLength(1);
+  expect(applied.structure?.disulfides).toHaveLength(originalBonds.length - 1);
+  expect(declaredDisulfidesForDomain(applied.molecule, 3).has(7)).toBe(false);
+  const records = carryForwardDomainAnnotations(before, applied.molecule, original.domainAnnotations!);
+  const opened = roundTrip(serializeStructureAbml(applied.molecule), { sequences: extractDomainSequences(applied.molecule),
+    annotations: applied.structure, domainMetadata: extractDomainMetadata(applied.molecule), domainAnnotations: records });
+  const current = assess(opened.text, opened.sequences, opened.domainMetadata).molecule;
+  const revert = planFcMutationAction(current, id, selection, maps(current, opened.domainAnnotations), opened.annotations);
+  expect(revert.reason).toBeUndefined();
+  const occupied = setAbmlPair(current, 7, 10, 1);
+  const blocked = planFcMutationAction(occupied, id, selection, maps(occupied, opened.domainAnnotations), opened.annotations);
+  expect(declaredDisulfidesForDomain(blocked.molecule!, 7).has(3)).toBe(false);
+  expect(reconcileFcEdit(occupied, blocked.molecule!, opened.annotations).review).toBe(true);
+  const noHistory = assess(opened.text, opened.sequences).molecule;
+  expect(reconcileFcEdit(noHistory, revert.molecule!, opened.annotations).review).toBe(true);
+  const restored = reconcileFcEdit(current, revert.molecule!, opened.annotations);
+  expect(restored.review).toBe(false);
+  expect(restored.structure?.disulfides).toEqual(expect.arrayContaining([...originalBonds]));
+  expect(declaredDisulfidesForDomain(restored.molecule, 3).get(7)).toBe(1);
 });

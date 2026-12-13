@@ -295,7 +295,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
       target = undefined;
     }
     function present(button: Element): void {
-      if (!hint || !button.getClientRects().length) return;
+      if (!hint || button.closest('[data-hint-suppress]') || !button.getClientRects().length) return;
       const text = hintText(button);
       if (!text) return;
       const multiline = multilineHint(button);

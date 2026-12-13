@@ -84,6 +84,40 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(defaultProject.annotations.disulfides.length, 4);
   assert.ok(defaultProject.domainAnnotations.some(record => record.variable_numbering?.length === 2));
   assert.equal(await evaluate("document.querySelector('.inspector-reference')"), null);
+  await button('Modification');
+  const fabLine = () => evaluate(`!!document.querySelector('.diagram [data-interaction="c0d2:c1d1"] [data-bond-line]')`);
+  const selectFirstScope = async selector => {
+    await click(selector);
+    if (await evaluate("!!document.querySelector('.mutation-scope button')")) await click('.mutation-scope button');
+  };
+  for (const name of ['C220S', 'Upper hinge deletion']) {
+    await button('3H');
+    assert.equal(await fabLine(), true);
+    const target = '[data-fc-action="' + name + '"]';
+    await selectFirstScope(target);
+    await mutationWarning(/Chain 1: EU C220 removal.*H–CL/, 'Cancel');
+    assert.deepEqual(await snapshot(), defaultProject);
+    await selectFirstScope(target);
+    await mutationWarning(/Chain 1: EU C220 removal.*H–CL/);
+    await until(async () => (await snapshot()).annotations?.disulfides?.length === 3, 'affected Fab bond removed');
+    assert.equal(await fabLine(), false);
+    assert.match(await text(), /H.*\(3:10\)\{2\}/);
+    const removed = await snapshot();
+    await button('Undo');
+    assert.deepEqual(await snapshot(), defaultProject);
+    assert.equal(await fabLine(), true);
+    await button('Redo');
+    assert.deepEqual(await snapshot(), removed);
+    await button('3H');
+    await selectFirstScope(target);
+    await until(async () => (await snapshot()).annotations?.disulfides?.length === 4, 'original Fab bond restored');
+    assert.equal(await fabLine(), true);
+    await button('Undo');
+    await button('Undo');
+    await key('Escape');
+  }
+  await reloadAndWait("!!document.querySelector('.diagram svg')", "fresh editor");
+  await button('Info');
   const selectedReference = () => evaluate("document.querySelector('.inspector-reference')?.textContent ?? ''");
   await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(1)');
   assert.match(await selectedReference(), /human IGHV3-23, IGHJ5/);
@@ -510,9 +544,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.deepEqual(await state(), after);
   };
   assert.equal(await evaluate("document.querySelectorAll('.diagram text[data-chain-label]').length"), 4);
-  const swapButton = '.applied-mutations [data-mutation="KiH disulfide"] > .row button:last-child';
-  await evaluate(`document.querySelector('${swapButton}').focus()`);
+  const swapButton = '.applied-mutations [data-mutation="KiH disulfide"] > .row button:last-of-type';
+  const swapElement = `document.querySelector('${swapButton}')`;
+  await evaluate(`${swapElement}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+  await layoutHover(swapElement);
+  await evaluate('new Promise(resolve => setTimeout(() => resolve(true), 550))');
+  assert.equal(await evaluate("document.querySelectorAll('.mutation-scope:popover-open').length"), 1);
+  assert.equal(await evaluate("document.querySelectorAll('.button-hint:popover-open').length"), 0);
+  await leavePointer();
+  await evaluate(`${swapElement}.focus()`);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.mutation-scope')).pointerEvents"), 'none');
+  assert.equal(await evaluate(`document.activeElement.hasAttribute('data-hint-suppress')`), true);
+  assert.equal(await evaluate("document.querySelectorAll('.button-hint:popover-open').length"), 0);
   await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await click('.applied-mutations [data-mutation="KiH disulfide"] .fc-details-button');
   const infoText = await evaluate("document.querySelector('.fc-detail-dialog').innerText");
@@ -531,7 +574,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights('RF', 'other', '', 'RF');
   const beforeAppliedEdits = await state();
   await button('5CH3');
-  for (const name of ['KiH', 'KiH disulfide', 'RF']) {
+  assert.equal(await evaluate("!!document.querySelector('.applied-mutations [data-mutation=RF]')"), false);
+  for (const name of ['KiH', 'KiH disulfide']) {
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(applied(name))})?.getClientRects().length)`), true, name);
   }
   await editApplied('KiH disulfide', 'Swap');
@@ -752,6 +796,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', {bubbles:true,dataTransfer:transfer}));
   })()`);
   const session = (abml, fields = {}) => JSON.stringify({ format: 'MultiAb session', version: 1, abml, ...fields });
+  const linkerExample = 'VH(1)-CH1(2:7)-H(3)-CH2(4)-CH3(5)-L(8)-VHH(9)|VL(6)-CL(7:2)';
+  await dropFile(session(linkerExample), 'linker.json');
+  await until(async () => (await text()) === linkerExample, 'Linker example');
+  await button('Modification');
+  await button('8L');
+  assert.equal(await evaluate("document.querySelectorAll('.applied-mutations, .fc-arm-list, .fc-mutation-group').length"), 0);
+  assert.match(await evaluate("document.body.innerText"), /No presets for this linker/);
+  await button('1VH');
+  assert.equal(await evaluate("document.querySelectorAll('.fc-arm-list li[aria-current]').length"), 1);
+  assert.equal(await evaluate("document.querySelectorAll('.fc-mutation-group[data-category=disulfide] option[value=c0d5]').length"), 0);
+  await key('Escape');
+  assert.equal(await evaluate("document.querySelectorAll('.fc-arm-list li[aria-current]').length"), 0);
+  await button('Info');
   const curatedStructure = curated.split('\n')[0];
   await dropFile(session(curated, { annotations: { version: 1, arms: [arm] } }), 'reviewed.json');
   await until(async () => (await text()) === curatedStructure, 'curated CrossMab project');
@@ -778,6 +835,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-residue-change')?.textContent"), 'S');
     assert.match(await residueTooltip('[aria-label="Chain 2"] .cs-residue-change'), label);
   };
+  assert.equal(await evaluate("document.querySelector('.cs-junction input').value"), '');
+  await insert('.cs-junction input', 'X');
+  assert.equal(await evaluate("document.querySelector('.cs-junction .primary').disabled"), true);
+  await insert('.cs-junction input', 'AS');
+  assert.equal(await evaluate("document.querySelector('.cs-junction output').textContent"), 'AD → AS');
+  await insert('.cs-junction input', 'S');
+  assert.equal(await evaluate("document.querySelector('.cs-junction output').textContent"), 'AD → SD');
   await button('Apply junction edit');
   await assertJunction('SDC', 5, /Junction editA → S/, 'annotated bond');
   assert.match(await notesText(), /CrossMab CH1–CL/);
@@ -786,6 +850,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await notesText(), /Junction edit.*A → S/);
   const subState = await snapshot();
   await evaluate("(() => { const field = document.querySelector('.cs-junction select'); field.value = 'insert'; field.dispatchEvent(new Event('change', {bubbles:true})); })()");
+  await insert('.cs-junction input', 'S');
   await button('Apply junction edit');
   await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'annotated bond');
   assert.match(await notesText(), /Junction edit.*∅ → S/);

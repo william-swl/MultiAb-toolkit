@@ -82,7 +82,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
     };
   }, [anchor, multi, unavailable]);
   return <>
-    <HintButton {...props} disabled={unavailable} hint={unavailable ? hint : undefined}
+    <HintButton {...props} data-hint-suppress={unavailable ? undefined : ''} disabled={unavailable} hint={unavailable ? hint : undefined}
       aria-expanded={multi ? !!anchor : undefined} data-scopes={multi || undefined}
       onMouseEnter={e => open(e.currentTarget)} onMouseLeave={leave} onFocus={e => open(e.currentTarget)}
       onClick={e => {
@@ -91,7 +91,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
         if (popup.current) popup.current.querySelector('button')?.focus();
         else focusFirst.current = true;
       }}/>
-    {anchor && !unavailable && active && <div className="mutation-scope" popover="manual" ref={popup} data-preview-only={!multi || undefined}
+    {anchor && !unavailable && active && <div className="mutation-scope" data-hint-suppress="" popover="manual" ref={popup} data-preview-only={!multi || undefined}
       onMouseEnter={keep} onMouseLeave={leave} onFocus={keep}
       onKeyDown={event => {
         if (!(event.target instanceof HTMLButtonElement) || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;

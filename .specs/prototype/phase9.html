@@ -1,0 +1,316 @@
+<!doctype html>
+<!-- 已确认 · Phase 9 -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAb · Phase 9</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1c2430;--mute:#566174;--line:#d5dae3;--accent:#1b5fd1;--wash:#edf4ff;--warm:#fff6e0;--brown:#6b4a00;--green:#116556;--mint:#def5ee;--gap:12px;--font:14px/1.5 system-ui}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:var(--font);max-width:1500px;margin:auto;padding:16px}
+header,.row,footer{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header{margin-bottom:16px}
+strong{font-size:19px;letter-spacing:-.5px}small,p{color:var(--mute)}small{font-size:12px}p{margin:6px 0}
+button,select{font:inherit;font-weight:550;background:white;border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--accent);max-width:100%;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--wash);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:focus:not(:focus-visible){outline:none}
+.push{margin-left:auto}.primary,.primary:hover{background:var(--accent);color:white}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}
+main{display:grid;grid-template-columns:198px 1fr 366px;gap:var(--gap);align-items:start}
+section,aside,dialog,#float{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+h2,h3,h4{margin:0;font-size:15px}h2{font-size:17px}h4{font-size:14px}
+nav{margin-bottom:12px}button{font-size:13px}button:disabled,[aria-disabled=true]{cursor:default;color:var(--mute);background:var(--bg);border-color:var(--line)}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.tag,.warn,.ok{border-radius:5px;color:var(--accent);background:var(--wash);padding:4px 7px;font-weight:600;font-size:12px}
+.warn{color:var(--brown);background:var(--warm)}.ok{color:var(--green);background:var(--mint)}
+.block{margin-top:12px}.entry{padding:10px 0;border-top:1px solid var(--line);margin-top:9px}
+.current{border:1px solid var(--accent);background:var(--wash);padding:10px;border-radius:7px}
+summary{font-weight:650;cursor:pointer}details{border-top:1px solid var(--line);padding:13px 0}
+svg{display:block;width:100%;height:auto;max-height:65vh}
+[data-node]{cursor:pointer}[data-node].chosen{filter:drop-shadow(0 0 4px #1b5fd1)}
+.chosen [data-glyph]{stroke:var(--accent);stroke-width:4}
+#float,dialog{box-shadow:0 10px 32px #17294425;max-width:calc(100vw - 20px);color:var(--ink)}
+#float{position:fixed;z-index:5;width:265px;padding:12px}
+#float.dark{color:white;background:var(--ink);border:none}
+#float button{display:block;width:100%;margin-top:7px;text-align:left}
+dialog{width:395px}dialog::backdrop{background:#13284250}
+label{color:var(--mute);font-size:13px}input,select{font:inherit;padding:8px;border:1px solid #8995a7;border-radius:6px;color:var(--ink);background:white;display:block;margin-top:4px;width:100%}
+input{text-align:center;font:16px monospace}input::placeholder{color:var(--mute)}
+.fields{display:grid;grid-template-columns:1fr minmax(9ch,35%);gap:10px;margin:14px 0}
+output{display:block;color:var(--green);background:var(--mint);font:600 16px monospace;padding:9px;border-radius:6px;margin-bottom:12px}
+output.idle{font:inherit;color:var(--mute);background:var(--bg)}
+#tree button{padding:4px 6px}#tree .row{gap:4px;margin:6px 0 14px}
+#right{overflow-wrap:anywhere}#right>.row:first-child{margin-bottom:14px}
+#right .row b{flex:1}#right .row b+button{margin-left:auto}
+#status{margin:12px 0}#status:empty{display:none}
+@media(max-width:1050px){main{grid-template-columns:1fr 340px}#tree{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}#tree .row{margin:0}#tree hr{display:none}}
+@media(max-width:740px){body{padding:9px}main{grid-template-columns:100%}#right{grid-row:1}#tree{grid-row:2}section,aside{padding:13px}header strong{font-size:16px}}
+</style>
+<template id="art">
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="636" viewBox="0 -8 650 636" role="group" aria-label="AbML domain schematic" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">
+<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>
+<defs><linearGradient id="abml-aqua" x2=".7" y2="1"><stop stop-color="#e2f6f2"></stop><stop offset="1" stop-color="#bce1da"></stop></linearGradient><linearGradient id="abml-ice" x2=".85" y2="1"><stop stop-color="#edf5fc"></stop><stop offset=".54" stop-color="#e0ebf4"></stop><stop offset="1" stop-color="#ccdcea"></stop></linearGradient><linearGradient id="abml-blue" x2=".85" y2="1"><stop stop-color="#3072cb"></stop><stop offset=".52" stop-color="#2b6ec9"></stop><stop offset="1" stop-color="#205bb3"></stop></linearGradient><linearGradient id="abml-sky" x2=".85" y2="1"><stop stop-color="#c2e5ff"></stop><stop offset="1" stop-color="#92c7ec"></stop></linearGradient><linearGradient id="abml-orange" x2=".85" y2="1"><stop stop-color="#ffa55c"></stop><stop offset=".52" stop-color="#ff8a45"></stop><stop offset="1" stop-color="#f77835"></stop></linearGradient><linearGradient id="abml-peach" x2=".85" y2="1"><stop stop-color="#ffe4d2"></stop><stop offset="1" stop-color="#ffc7a4"></stop></linearGradient><linearGradient id="abml-gold" x2=".3" y2="1"><stop stop-color="#ffe69b"></stop><stop offset="1" stop-color="#f6c856"></stop></linearGradient></defs>
+<rect y="-8" width="650" height="636" fill="#ffffff"></rect>
+<path data-linker="c3d0:c3d2" data-chain="3" d="M543.4635388991111 165.73701460968837Q545.2401877353705 175.1759509328457 536.4214654573227 178.98122850257226Q527.602743179275 182.78650607229883 529.3793920155343 192.22544239545616" data-glyph="L" fill="none" stroke="#7d52c6" stroke-width="6" stroke-linecap="round" pointer-events="none"></path>
+<line x1="186.83727307395995" y1="135.7898447262703" x2="193.8793465157483" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="0"></line>
+<line x1="244.58227529662452" y1="244.39239864791833" x2="261.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="0"></line>
+<line x1="261.0137799941307" y1="334.2955643979808" x2="261.0137799941307" y2="350.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="0"></line>
+<line x1="261.0137799941307" y1="458.2955643979808" x2="261.0137799941307" y2="479.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="0"></line>
+<line x1="105.60609453093869" y1="178.98122850257226" x2="112.64816797272701" y2="192.22544239545616" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="1"></line>
+<line x1="455.19028691430145" y1="135.7898447262703" x2="448.148213472513" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="2"></line>
+<line x1="397.44528469163686" y1="244.39239864791833" x2="381.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="2"></line>
+<line x1="381.0137799941307" y1="334.2955643979808" x2="381.0137799941307" y2="350.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="2"></line>
+<line x1="381.0137799941307" y1="458.2955643979808" x2="381.0137799941307" y2="479.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round" data-chain="2"></line>
+<g data-interaction="c0d2:c1d1" data-disulfide="canonical" data-bond-count="1"><path data-bond-line="true" d="M163.35109675360323 287.58378242422026 L247.0137799941307 279.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"></path></g>
+<g data-interaction="c0d2:c2d2" data-disulfide="canonical" data-bond-count="2"><line data-bond-line="true" x1="275.0137799941307" y1="288.2955643979808" x2="367.0137799941307" y2="288.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"></line><line data-bond-line="true" x1="275.0137799941307" y1="314.2955643979808" x2="367.0137799941307" y2="314.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"></line></g>
+<g data-interaction="c0d4:c2d4" data-disulfide="predicted" data-bond-count="1"><line data-bond-line="true" x1="300.0137799941307" y1="502.2955643979808" x2="342.0137799941307" y2="502.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"></line></g>
+<g data-bond="15" data-interaction="c2d1:c3d2" data-disulfide="predicted" data-bond-count="1"><path data-bond-line="true" d="M397.44528469163686 244.39239864791833 L435.96850755219026 302.12014770278535 Q440.4091457277968 308.77452465283454 448.4091457277968 308.77452465283454 L467.4091457277968 308.77452465283454" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"></path></g>
+<text data-chain-label="1" x="161.48580868352184" y="13" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a" pointer-events="none">Chain 1</text>
+<text data-chain-label="2" x="60.25463014050058" y="56.19138377630196" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a" pointer-events="none">Chain 2</text>
+<text data-chain-label="3" x="480.54175130473953" y="13" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a" pointer-events="none">Chain 3</text>
+<text data-chain-label="4" x="580.8150032895492" y="42.94716988341807" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a" pointer-events="none">Chain 4</text>
+<g data-node="c0d0" data-chain="0" data-domain-hint="Chain 1, VH (ID 1) · specificity a">
+<g transform="rotate(-28 161.48580868352184 88.11067471188824)">
+<path data-glyph="variable" d="M126.48580868352184 49.11067471188824 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-blue)" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"></path>
+</g>
+<g transform="rotate(-28 161.48580868352184 88.11067471188824)">
+<text x="161.48580868352184" y="91.11067471188824" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">VH</text>
+<text x="161.48580868352184" y="119.11067471188824" text-anchor="middle" font-size="25" font-weight="700" fill="#fff">.a</text>
+</g>
+</g>
+<g data-node="c0d1" data-chain="0" data-domain-hint="Chain 1, CH1 (ID 2)">
+<g transform="rotate(-28 219.2308109061864 196.71322863353626)">
+<rect data-glyph="constant" x="184.2308109061864" y="142.71322863353626" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></rect>
+</g>
+<g transform="rotate(-28 219.2308109061864 196.71322863353626)">
+<text x="219.2308109061864" y="206.71322863353626" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH1</text>
+</g>
+</g>
+<g data-node="c0d2" data-chain="0" tabindex="0" data-hint-on-tap="true" data-domain-hint="Chain 1, H (ID 3)">
+<rect data-glyph="H" x="247.0137799941307" y="268.2955643979808" width="28" height="66" rx="9" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"></rect>
+<text x="261.0137799941307" y="308.2955643979808" text-anchor="middle" font-size="21" font-weight="700" fill="#103f40">H</text>
+</g>
+<g data-node="c0d3" data-chain="0" data-domain-hint="Chain 1, CH2 (ID 4)">
+<rect data-glyph="constant" x="222.0137799941307" y="350.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></rect>
+<text x="261.0137799941307" y="414.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH2</text>
+<g data-glyph="glycan" transform="translate(300.0137799941307 422.2955643979808) scale(0.88 0.88)" data-hint="CH2 · EU N297 · N-X-S/T"><path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"></path>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"></rect>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"></rect>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"></circle><circle cx="7" cy="-34" r="3.7"></circle><circle cx="17" cy="-34" r="3.7"></circle>
+      </g></g>
+</g>
+<g data-node="c0d4" data-chain="0" data-domain-hint="Chain 1, CH3 (ID 5)" data-domain-mutations="KIH knob — T366W (EU)
+Complementary knob and hole shapes promote CH3 heterodimerization
+S354C — S354C (EU)
+Engineered inter-CH3 disulfide stabilizing KiH">
+<path data-glyph="constant" d="M236.0137799941307 479.2955643979808 h50 q14 0 14 14 v39 q0 5 5 5 h6 a11 11 0 0 1 0 22 h-6 q-5 0 -5 5 v25 q0 14 -14 14 h-50 q-14 0 -14 -14 v-96 q0 -14 14 -14Z" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></path>
+<text x="214.0137799941307" y="536.2955643979808" text-anchor="end" font-size="18" font-weight="700" fill="#A6347A" pointer-events="none" data-mutation-label="Knob">Knob</text>
+<text x="214.0137799941307" y="558.2955643979808" text-anchor="end" font-size="18" font-weight="700" fill="#184F95" pointer-events="none" data-mutation-label="S354C">S354C</text>
+<text x="261.0137799941307" y="556.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH3</text>
+</g>
+<g data-node="c1d0" data-chain="1" data-domain-hint="Chain 2, VL (ID 6) · specificity a">
+<g transform="rotate(-28 80.25463014050058 131.3020584881902)">
+<path data-glyph="variable" d="M45.25463014050058 92.3020584881902 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-sky)" stroke="#548cb6" stroke-width="4" stroke-linejoin="round"></path>
+</g>
+<g transform="rotate(-28 80.25463014050058 131.3020584881902)">
+<text x="80.25463014050058" y="134.3020584881902" text-anchor="middle" font-size="28" font-weight="700" fill="#122e49">VL</text>
+<text x="80.25463014050058" y="162.3020584881902" text-anchor="middle" font-size="25" font-weight="700" fill="#122e49">.a</text>
+</g>
+</g>
+<g data-node="c1d1" data-chain="1" data-domain-hint="Chain 2, CL (ID 7)">
+<g transform="rotate(-28 137.99963236316512 239.90461240983822)">
+<rect data-glyph="constant" x="102.99963236316512" y="185.90461240983822" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></rect>
+</g>
+<g transform="rotate(-28 137.99963236316512 239.90461240983822)">
+<text x="137.99963236316512" y="245.90461240983822" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CL</text>
+</g>
+</g>
+<g data-node="c2d0" data-chain="2" data-domain-hint="Chain 3, VH (ID 8) · specificity b">
+<g transform="rotate(28 480.54175130473953 88.11067471188824)">
+<path data-glyph="variable" d="M445.54175130473953 49.11067471188824 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-orange)" stroke="#b75b2d" stroke-width="4" stroke-linejoin="round"></path>
+</g>
+<g transform="rotate(28 480.54175130473953 88.11067471188824)">
+<text x="480.54175130473953" y="91.11067471188824" text-anchor="middle" font-size="28" font-weight="700" fill="#482619">VH</text>
+<text x="480.54175130473953" y="119.11067471188824" text-anchor="middle" font-size="25" font-weight="700" fill="#482619">.b</text>
+</g>
+</g>
+<g data-node="c2d1" data-chain="2" data-domain-hint="Chain 3, CL (ID 9)">
+<g transform="rotate(28 422.79674908207494 196.71322863353626)">
+<rect data-glyph="constant" x="387.79674908207494" y="142.71322863353626" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></rect>
+</g>
+<g transform="rotate(28 422.79674908207494 196.71322863353626)">
+<text x="422.79674908207494" y="202.71322863353626" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CL</text>
+</g>
+</g>
+<g data-node="c2d2" data-chain="2" tabindex="0" data-hint-on-tap="true" data-domain-hint="Chain 3, H (ID 10)">
+<rect data-glyph="H" x="367.0137799941307" y="268.2955643979808" width="28" height="66" rx="9" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"></rect>
+<text x="381.0137799941307" y="308.2955643979808" text-anchor="middle" font-size="21" font-weight="700" fill="#103f40">H</text>
+</g>
+<g data-node="c2d3" data-chain="2" data-domain-hint="Chain 3, CH2 (ID 11)">
+<rect data-glyph="constant" x="342.0137799941307" y="350.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></rect>
+<text x="381.0137799941307" y="414.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH2</text>
+<g data-glyph="glycan" transform="translate(342.0137799941307 422.2955643979808) scale(-0.88 0.88)" data-hint="CH2 · EU N297 · N-X-S/T"><path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"></path>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"></rect>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"></rect>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"></circle><circle cx="7" cy="-34" r="3.7"></circle><circle cx="17" cy="-34" r="3.7"></circle>
+      </g></g>
+</g>
+<g data-node="c2d4" data-chain="2" data-domain-hint="Chain 3, CH3 (ID 12)" data-domain-mutations="KIH hole — T366S / L368A / Y407V (EU)
+Complementary knob and hole shapes promote CH3 heterodimerization
+Y349C — Y349C (EU)
+Engineered inter-CH3 disulfide stabilizing KiH">
+<path transform="translate(762.0275599882614 0) scale(-1 1)" data-glyph="constant" d="M356.0137799941307 479.2955643979808 h50 q14 0 14 14 v33 q0 3 -4 5 a18 18 0 0 0 0 34 q4 2 4 5 v19 q0 14 -14 14 h-50 q-14 0 -14 -14 v-96 q0 -14 14 -14Z" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></path>
+<text x="428.0137799941307" y="536.2955643979808" text-anchor="start" font-size="18" font-weight="700" fill="#A6347A" pointer-events="none" data-mutation-label="Hole">Hole</text>
+<text x="428.0137799941307" y="558.2955643979808" text-anchor="start" font-size="18" font-weight="700" fill="#184F95" pointer-events="none" data-mutation-label="Y349C">Y349C</text>
+<text x="388.0137799941307" y="556.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH3</text>
+</g>
+<g data-node="c3d0" data-chain="3" data-domain-hint="Chain 4, VL (ID 13) · specificity b">
+<g transform="rotate(28 568.8150032895492 118.0578445953063)">
+<path data-glyph="variable" d="M533.8150032895492 79.0578445953063 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-peach)" stroke="#c18b70" stroke-width="4" stroke-linejoin="round"></path>
+</g>
+<g transform="rotate(28 568.8150032895492 118.0578445953063)">
+<text x="568.8150032895492" y="121.0578445953063" text-anchor="middle" font-size="28" font-weight="700" fill="#482619">VL</text>
+<text x="568.8150032895492" y="149.0578445953063" text-anchor="middle" font-size="25" font-weight="700" fill="#482619">.b</text>
+</g>
+</g>
+<g data-node="c3d1" data-chain="3" tabindex="0" data-hint-on-tap="true" data-domain-hint="Chain 4, L (ID 14)" data-domain-comments="VL → CH1 · 2 aa">
+<path data-linker-hit="true" d="M543.4635388991111 165.73701460968837Q545.2401877353705 175.1759509328457 536.4214654573227 178.98122850257226Q527.602743179275 182.78650607229883 529.3793920155343 192.22544239545616" fill="none" stroke="transparent" stroke-width="14" stroke-linecap="round" pointer-events="stroke"></path>
+</g>
+<g data-node="c3d2" data-chain="3" data-domain-hint="Chain 4, CH1 (ID 15)">
+<g transform="rotate(28 504.02792762509625 239.90461240983822)">
+<rect data-glyph="constant" x="469.02792762509625" y="185.90461240983822" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"></rect>
+<g data-part="upper-hinge" tabindex="0" role="button" aria-label="Upper hinge · moves with CH1" data-hint="EPKSC · Upper hinge · moves with CH1" data-hint-on-tap="true"><rect x="498.02792762509625" y="293.90461240983825" width="12" height="24" rx="5" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"></rect>
+</g>
+</g>
+<g transform="rotate(28 504.02792762509625 239.90461240983822)">
+<text x="504.02792762509625" y="249.90461240983822" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH1</text>
+</g>
+</g>
+<g data-bond-ends="c0d2 c1d1" tabindex="0" data-hint="H C220 (EU) – CL C214 (EU) · canonical bond" data-hint-on-tap="true" aria-label="H C220 (EU) – CL C214 (EU) · canonical bond"><path d="M163.35109675360323 287.58378242422026 L247.0137799941307 279.2955643979808" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"></path><circle cx="247.0137799941307" cy="279.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><circle cx="163.35109675360323" cy="287.58378242422026" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><g data-bond-label="S–S" pointer-events="none" transform="rotate(-5.657665314991069 205.18243837386694 283.43967341110056)"><rect x="190.18243837386694" y="273.93967341110056" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"></rect><text x="205.18243837386694" y="288.63967341110055" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c0d2 c2d2" tabindex="0" data-hint="H C226 (EU) – H C226 (EU) · canonical bond" data-hint-on-tap="true" aria-label="H C226 (EU) – H C226 (EU) · canonical bond"><path d="M275.0137799941307 288.2955643979808L367.0137799941307 288.2955643979808" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"></path><circle cx="275.0137799941307" cy="288.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><circle cx="367.0137799941307" cy="288.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="278.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"></rect><text x="321.0137799941307" y="293.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c0d2 c2d2" tabindex="0" data-hint="H C229 (EU) – H C229 (EU) · canonical bond" data-hint-on-tap="true" aria-label="H C229 (EU) – H C229 (EU) · canonical bond"><path d="M275.0137799941307 314.2955643979808L367.0137799941307 314.2955643979808" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"></path><circle cx="275.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><circle cx="367.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="304.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"></rect><text x="321.0137799941307" y="319.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c0d4 c2d4" tabindex="0" data-hint="CH3 C354 (EU) – CH3 C349 (EU) · predicted bond" data-hint-on-tap="true" aria-label="CH3 C354 (EU) – CH3 C349 (EU) · predicted bond"><path d="M300.0137799941307 502.2955643979808L342.0137799941307 502.2955643979808" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"></path><circle cx="300.0137799941307" cy="502.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><circle cx="342.0137799941307" cy="502.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="492.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"></rect><text x="321.0137799941307" y="507.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c2d1 c3d2" tabindex="0" data-hint="CH1 C220 (EU) – CL C214 (EU) · predicted bond" data-hint-on-tap="true" aria-label="CH1 C220 (EU) – CL C214 (EU) · predicted bond"><path d="M397.44528469163686 244.39239864791833 L435.96850755219026 302.12014770278535 Q440.4091457277968 308.77452465283454 448.4091457277968 308.77452465283454 L467.4091457277968 308.77452465283454" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"></path><circle cx="397.44528469163686" cy="244.39239864791833" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><circle cx="467.4091457277968" cy="308.77452465283454" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"></circle><g data-bond-label="S–S" pointer-events="none"><rect x="409.082878534056" y="274.8093167709664" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"></rect><text x="424.082878534056" y="289.5093167709664" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+</svg></template>
+<header></header><nav class="row"></nav>
+<main><aside id="tree"></aside><section><div id="tools" class="row"></div><div id="canvas"></div><p id="caption"></p></section><aside id="right"></aside></main>
+<div id="float" hidden></div>
+<dialog><form method="dialog"><h2></h2><p></p><div class="row"><button value="cancel" class="push"></button><button class="primary" value="ok"></button></div></form></dialog>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],pop=$('#float'),modal=$('dialog')
+let zh=localStorage.multiab9==='zh',sel=0,mode=0,draft='',count=1,saved=null,historyStack=[],future=[],edit='',lost=false,scenario=0,notice=null,anchor,timer,action,blocked=false,observed=false
+const t=(en,cn)=>zh?cn:en
+const button=(label,js,pressed,extra='')=>'<button '+(pressed===undefined?'':'aria-pressed="'+pressed+'" ')+'onclick="'+js+'" '+extra+'>'+label+'</button>'
+const row=s=>'<div class="row">'+s+'</div>', badge=(s,c='tag')=>'<span class="'+c+'">'+s+'</span>',p=s=>'<p>'+s+'</p>', group=(title,html,open=true)=>'<details '+(open?'open':'')+'><summary>'+title+'</summary><div class="block">'+html+'</div></details>'
+const chains=[['VH','CH1','H','CH2','CH3'],['VL','CL'],['VH','CL','H','CH2','CH3'],['VL','L','CH1']],names=chains.flat(),keys=chains.flatMap((a,i)=>a.map((_,j)=>'c'+i+'d'+j))
+const label=i=>names[i-1]+'('+i+')',chain=i=>Number(keys[i-1]?.[1])+1
+function pick(n,obs=false,lock=false){sel=n;observed=obs;blocked=lock;notice=null;loadForm();draw()}
+function loadForm(){mode=saved?.mode??0;draft=saved?.draft??'';count=saved?.count??1}
+function closePop(){clearTimeout(timer);pop.hidden=true;anchor=null}
+function leave(){clearTimeout(timer);timer=setTimeout(()=>{if(!pop.matches(':hover')&&!pop.contains(document.activeElement))closePop()},180)}
+pop.onmouseenter=()=>clearTimeout(timer);pop.onmouseleave=leave
+function show(b){
+ clearTimeout(timer);if(b===anchor&&!pop.hidden)return
+ anchor=b;let locked=b.hasAttribute('aria-disabled'),many=b.dataset.scope==='many'
+ pop.className=locked?'dark':'';pop.hidden=false
+ pop.setAttribute('role',many?'group':'tooltip')
+ pop.innerHTML=locked?t('Unavailable while the AbML source contains errors.','请先修正 AbML 源码错误。'):'<h3>'+b.getAttribute('aria-label')+'</h3>'+ (many?[1,3,0].map(n=>button(n?'Chain '+n:t('Both chains','两条链'),'runScope('+n+')')).join(''):p(b.dataset.scope))
+ const r=b.getBoundingClientRect()
+ pop.style.left=Math.min(innerWidth-pop.offsetWidth-8,Math.max(8,$('#right').getBoundingClientRect().left-pop.offsetWidth-8))+'px'
+ pop.style.top=Math.max(6,Math.min(innerHeight-pop.offsetHeight-6,$('#right').getBoundingClientRect().left<pop.offsetWidth+16?(r.bottom+pop.offsetHeight+6<innerHeight?r.bottom+6:r.top-pop.offsetHeight-6):r.top))+'px'
+}
+function trigger(b){if(b.hasAttribute('aria-disabled'))return;show(b);if(b.dataset.scope==='many')pop.querySelector('button').focus();else if(b.dataset.edit)confirmEdit(b.dataset.edit);else runScope()}
+function runScope(n){let b=anchor;let result=b.getAttribute('aria-label')+' · '+(n?'Chain '+n:n===0?'Chains 1, 3':b.dataset.scope);b.focus();closePop();$('#status').innerHTML=badge(t('Preview','预览')+' · '+result,'ok')}
+function scope(name,verb,where,extra=''){return '<button data-scope="'+where+'" aria-label="'+verb+' · '+name+'" '+extra+' onmouseenter="show(this)" onmouseleave="leave()" onfocus="show(this)" onblur="leave()" onclick="trigger(this)">'+verb+'</button>'}
+document.addEventListener('keydown',e=>{
+ if(pop.hidden)return
+ const a=all('#float button')
+ if(e.key==='Escape'){e.preventDefault();anchor?.focus();closePop()}
+ else if(a.length&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const i=a.indexOf(document.activeElement);a[i<0?(e.key==='ArrowDown'?0:a.length-1):(i+(e.key==='ArrowDown'?1:-1)+a.length)%a.length].focus()}
+})
+document.addEventListener('focusin',e=>{if(!pop.contains(e.target)&&anchor!==e.target)closePop()})
+document.addEventListener('pointerdown',e=>{if(!pop.contains(e.target)&&anchor!==e.target)closePop()})
+let lastWidth=innerWidth
+window.onresize=()=>{if(lastWidth!==innerWidth){lastWidth=innerWidth;closePop()}}
+function scopes(){
+ const pair='CH3 · Chains 1, 3',apply=t('Apply','应用')
+ return group(t('Applied mutations','已应用的突变'),row('<b>LALA · CH2</b>'+scope('LALA',t('Revert','回退'),'CH2 · Chain 1')+scope('LALA',t('Remove','移除'),'many')))+
+ group('KiH',row('<b>KiH</b>'+scope('KiH',t('Apply pair','成对应用'),pair)+scope('KiH',t('Swap','交换'),pair)))+
+ group(t('Effector','效应功能'),row('<b>FALA</b>'+scope('FALA',apply,'many')))+
+ group(t('Disabled example','禁用示例'),row('<b>LS</b>'+scope('LS',apply,pair,'aria-disabled="true"')))+p(t('Hover or focus a button. Use ↑ ↓ to select a scope and Esc to close.','悬停或聚焦按钮。用 ↑ ↓ 选择作用域，Esc 关闭。'))
+}
+function arms(){
+ const a=sel&&chain(sel)>2?1:0
+ return group('CrossMab',[a,1-a].map(i=>{
+ const active=sel&&i===a
+ return '<div class="entry '+(active?'current':'')+'">'+(active?badge(t('Selected arm','关联臂')):'')+'<h4>'+(i?'Chains 4 & 3 · CrossMab CH1–CL':'Chains 2 & 1 · '+t('Conventional Fab','常规 Fab'))+'</h4>'+p(i?'CH1 ↔ CL · EPKSC':lost?t('Fab bond removed','Fab 键已移除'):'H ↔ CL')+'</div>'
+ }).join(''))
+}
+function junction(){
+ let target=sel===6?7:sel===7?6:sel===15?13:15
+ const title=row('<b>'+t('Variable–constant junction','可变域与恒定域连接处')+'</b>'+button(t('Switch to ','切换至 ')+label(target),'pick('+target+','+observed+','+blocked+')'))
+ const intro=title+p(observed?'Chain 4 · VL(13) → L(14) → CH1(15)':'Chain 2 · VL(6) → CL(7)')
+ if(observed)return group(t('Others','其他'),intro+badge(t('Read only','只读'))+p(t('Observed insertion (SS) is already included in the Linker sequence.','观察到的插入片段 SS 已包含在连接肽序列中。')))
+ const op=[t('Replace start','替换起始残基'),t('Insert before','在开头插入'),t('Delete start','删除起始残基')]
+ const disabled=blocked?' disabled':''
+ return group(t('Others','其他'),intro+(blocked?badge(t('Original sequence unavailable','缺少原始序列'),'warn'):row(badge(t('Starts with RT','起始残基 RT'))+(saved?badge(t('Applied','已应用')+' · '+saved.result,'ok'):'')))+
+ '<div class="fields"><label>'+t('Operation','操作')+'<select id="op" onchange="switchMode(this.selectedIndex)"'+disabled+'>'+op.map((x,i)=>'<option '+(i===mode?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label>'+(mode===2?t('Count','数量')+'<select onchange="count=+this.value;preview()"'+disabled+'><option>1</option><option '+(count===2?'selected':'')+'>2</option></select>':t('Residues','残基')+'<input id="res" maxlength="2" autocomplete="off" placeholder="'+t('e.g. ','例如 ')+(mode?'G':'AS')+'" oninput="draft=this.value.toUpperCase();this.value=draft;preview()"'+disabled+'>')+'</label></div><output aria-live="polite"></output><div id="caution"></div>'+row(button(t('Apply','应用'),'saveJunction()',undefined,'id="apply" class="primary"')+button(t('Reset','重置'),'commit(()=>{saved=null;loadForm()})',undefined,!saved||blocked?'disabled':'')))
+}
+function switchMode(i){mode=i;draft='';count=1;draw();$('#op').focus()}
+function result(){return mode===2?'RT'.slice(count)||'∅':mode===1?draft+'RT':draft+'RT'.slice(draft.length)}
+function preview(){
+ if(!$('output'))return
+ const valid=mode===2||/^[ACDEFGHIKLMNPQRSTVWY]{1,2}$/.test(draft)
+ const empty=mode!==2&&!draft
+ $('output').className=valid&&!blocked?'':'idle'
+ $('output').textContent=blocked?t('Preview unavailable','无法预览'):empty?t('Enter one or two residues.','请输入 1–2 个残基。'):valid?'RT → '+result():t('Use valid single-letter codes.','请输入有效的单字母残基代码。')
+ $('#res')?.setAttribute('aria-invalid',String(!empty&&!valid))
+ $('#apply').disabled=blocked||!valid||result()==='RT'||result()===saved?.result
+ $('#caution').innerHTML=mode!==2&&valid&&/[CP]/.test(draft)?p(badge(t('Review junction change','请复核连接区变更'),'warn')):''
+}
+function saveJunction(){commit(()=>{saved={mode,draft,count,result:result()}})}
+function snapshot(){return {edit,lost,scenario,notice,saved,sel,observed,blocked}}
+function commit(fn){historyStack.push(snapshot());future=[];notice=null;fn();draw()}
+function travel(from,to){to.push(snapshot());let x=from.pop();({edit,lost,scenario,notice,saved,sel,observed,blocked}=x);loadForm();draw()}
+function confirmEdit(id){
+ closePop();action=id;modal.querySelector('h2').textContent=id+' · Chain 1'
+ modal.querySelector('p').textContent=scenario===3?t('The verified custom H–CL bond is unaffected and will be kept.','已验证的自定义 H–CL 配对不受影响，将予以保留。'):t('This edit removes EU C220 and the Fab disulfide between H(3) and CL(7). All other bonds will remain.','本次编辑将移除 EU C220 及 H(3) 与 CL(7) 之间的 Fab 二硫键。其他配对保留。')
+ modal.querySelector('button').textContent=t('Cancel','取消');modal.querySelector('.primary').textContent=t('Confirm','确认');modal.returnValue='';modal.showModal()
+}
+modal.onclose=()=>{closePop();if(modal.returnValue==='ok')commit(()=>{edit=action;lost=scenario!==3;notice=lost?'removed':'kept'})}
+function restore(){commit(()=>{edit='';if(scenario===0){lost=false;notice='restored'}else if(scenario===3)notice='kept';else notice='review'})}
+function hinge(){
+ const options=[t('Original record · valid endpoints','原始记录 · 端点有效'),t('Original record unavailable','原始记录缺失'),t('Endpoint conflict','端点冲突'),t('Verified custom bond','已验证的自定义键')]
+ let title=t('Upper hinge deletion','上铰链截短')
+ return '<label>'+t('Recovery scenario','恢复场景')+'<select onchange="scenario=this.selectedIndex;edit=\'\';lost=false;notice=null;historyStack=[];future=[];draw()">'+options.map((x,i)=>'<option '+(i===scenario?'selected':'')+'>'+x+'</option>').join('')+'</select></label><hr>'+
+ group(t('Upper hinge','上铰链'),edit?row('<b>'+edit+'</b>'+button(t('Remove','移除'),'restore()')+button(t('Revert','回退'),'restore()')):lost?p(t('Review pairing or use Undo.','请复核配对，或使用撤销。')):[title,'C220S'].map((x,i)=>'<div class="entry">'+row('<b>'+x+'</b>'+scope(x,t('Apply','应用'),'H(3) · Chain 1','data-edit="'+(i?'C220S':'Δ216–220')+'"'))+'</div>').join(''))+
+ group(t('Disulfides','二硫键'),row('<b>H(3) ↔ CL(7)</b>'+badge(lost?t('Unpaired','未配对'):t('Paired','已配对'),lost?'warn':'ok'))+p(t('H–H and the opposite arm remain unchanged.','H–H 与另一臂的配对保持不变。')))+p(t('Changing scenarios resets this example.','切换场景会重置本示例。'))
+}
+function filters(){
+ if(sel===14)return '<h3>Linker · L(14)</h3>'+p(t('No presets for this linker. Edit it in Info or Sequences.','当前连接肽没有可用预设，可在信息或序列面板编辑。'))+badge(t('Existing records retained','已有记录保留'))
+ const fab=['VH','VL','CL','CH1','H'].includes(names[sel-1])
+ const related=[6,7].includes(sel)||observed
+ return (related?junction():'')+(sel===3?hinge():'')+(sel===4?group(t('Applied mutations','已应用的突变'),row('<b>LALA · CH2(4)</b>'+scope('LALA',t('Revert','回退'),'Chain 1'))):'')+(fab?arms():'')+(sel!==3?group(t('Disulfides','二硫键'),'<label>'+t('Other domain','另一结构域')+'<select><option>'+t('Choose a domain','选择域')+'</option>'+names.map((x,j)=>j+1!==sel&&x!=='L'?'<option>'+label(j+1)+'</option>':'').join('')+'</select></label>',!related&&!fab):'')+(!fab?group(t('Fc presets','Fc 预设'),row('<b>'+(names[sel-1]==='CH3'?'KiH':'FcRn')+'</b>'+scope('Fc',t('Apply','应用'),'Chain '+chain(sel)))):'')
+}
+function draw(){
+ closePop();document.documentElement.lang=zh?'zh-CN':'en'
+ $('header').innerHTML='<strong>MultiAb · Phase 9</strong>'+badge(t('Approved','已确认'),'warn')+'<small>'+t('Interactive examples · simulated edits','交互示例 · 模拟编辑')+'</small><span class="push"></span>'+button(zh?'English':'简体中文',"zh=!zh;localStorage.multiab9=zh?'zh':'en';draw()")
+ const demos=[[0,t('Scope preview','作用域预览')],[14,t('Linker','连接肽')],[8,'CrossMab'],[7,t('Junction','连接区')],[14,t('Observed','已观察'),true],[7,t('No baseline','无基线'),false,true],[3,t('Bond recovery','配对恢复')]]
+ $('nav').innerHTML=demos.map(([i,x,o=false,b=false])=>button(x,'pick('+i+','+o+','+b+')',sel===i&&o===observed&&b===blocked)).join('')
+ $('#tree').innerHTML='<h2>'+t('Chains','链')+'</h2><hr>'+chains.map((a,i)=>'<b>Chain '+(i+1)+'</b>'+row(a.map((n,j)=>{let k=keys.indexOf('c'+i+'d'+j)+1;return button(n,'pick('+k+','+([13,15].includes(k))+')',k===sel,'aria-label="'+label(k)+'"')}).join(''))).join('')+button(t('Clear selection','取消选择'),'pick(0)')
+ $('#tools').innerHTML='<b>IgG1 · CrossMab</b><span class="push"></span>'+button(t('Undo','撤销'),'travel(historyStack,future)',undefined,historyStack.length?'':'disabled')+button(t('Redo','重做'),'travel(future,historyStack)',undefined,future.length?'':'disabled')
+ $('#canvas').innerHTML=$('#art').innerHTML
+ all('#canvas [tabindex]').forEach(n=>n.removeAttribute('tabindex'))
+ all('[data-node]').forEach(n=>{const i=keys.indexOf(n.dataset.node)+1;n.classList.toggle('chosen',sel===i);n.onclick=e=>{e.stopPropagation();pick(i,[13,15].includes(i))}})
+ if(zh){$('svg').setAttribute('aria-label','AbML 构型图');$('svg desc').textContent='实线表示骨架，曲线表示连接肽，金色 S–S 表示二硫键。'}
+ $('svg').onclick=()=>pick(0)
+ if(lost)$('[data-bond-ends="c0d2 c1d1"]').remove()
+ $('#caption').textContent=t('Select a domain or click the background for the whole molecule.','点击结构域查看相关修改，点击空白处返回全分子。')
+ const messages={removed:t('Fab bond removed.','Fab 键已移除。'),restored:t('Original Fab bond restored.','原始 Fab 配对已恢复。'),kept:t('Custom bond preserved.','自定义配对已保留。'),review:scenario===1?t('No original record. Review the pairing manually.','缺少原始记录，请手动复核配对。'):t('Endpoint unavailable. Review the pairing manually.','端点不可用，请手动复核配对。')}
+ $('#right').innerHTML=row('<h2>'+t('Modification','修饰')+'</h2><span class="push"></span>'+badge(sel?label(sel):t('Whole molecule','全分子')))+'<div id="status" role="status">'+(notice?badge(messages[notice],notice==='review'?'warn':'ok'):'')+'</div>'+(sel?filters():scopes()+group(t('Disulfides','二硫键'),p((lost?'':'H(3) ↔ CL(7) · ')+'H(3) ↔ H(10)'),false)+arms())
+ if($('#res'))$('#res').value=draft;preview()
+}
+draw()
+</script>

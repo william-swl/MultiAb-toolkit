@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, reclassifyHeavyVariableDomains, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import { shiftedCysteinePosition, ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, reclassifyHeavyVariableDomains, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, ResidueDisulfide, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -27,6 +27,59 @@ function readSpecificityDisplay(data: object): SpecificityDisplay | undefined {
   if (!('specificityDisplay' in data)) return;
   const value = data.specificityDisplay;
   if (value === 'code' || value === 'antigen') return value;
+}
+
+export function reconcileSequenceBonds(molecule: AbmlMolecule, annotations: StructureAnnotations | undefined,
+  before: ReadonlyMap<number, string>, after: ReadonlyMap<number, string>, changed: ReadonlySet<number>) {
+  const previousBonds = annotations?.disulfides ?? [];
+  function refreshEndpoint(endpoint: (typeof previousBonds)[number]['left']): (typeof previousBonds)[number]['left'] {
+    const sequence = after.get(endpoint.domainId);
+    if (!changed.has(endpoint.domainId) || before.get(endpoint.domainId) !== endpoint.sequence || sequence === undefined) return endpoint;
+    const position = shiftedCysteinePosition(endpoint.sequence, sequence, endpoint.position);
+    return position === null ? endpoint : { ...endpoint, sequence, position, chainPosition: endpoint.chainPosition + position - endpoint.position };
+  }
+  const refreshed = annotations?.disulfides?.length ? { ...annotations, disulfides: previousBonds.map(bond => ({
+    ...bond, left: refreshEndpoint(bond.left), right: refreshEndpoint(bond.right),
+  })) } : annotations;
+  const nextStructure = validatedStructureAnnotations(molecule, refreshed);
+  const { molecule: edited, removed } = removeLostSequenceDisulfides(
+    molecule, previousBonds, nextStructure?.disulfides ?? [], changed, after,
+  );
+  return { molecule: edited, removed, structure: nextStructure };
+}
+
+export function reconcileFcEdit(previous: AbmlMolecule, next: AbmlMolecule, annotations?: StructureAnnotations) {
+  const sequences = (model: AbmlMolecule) => new Map(model.sequences.filter(s => s.kind === 'ASEQ').map(s => [s.id, s.value]));
+  const before = sequences(previous), after = sequences(next);
+  const changed = new Set([...before.keys()].filter(id => before.get(id) !== after.get(id)));
+  const result = reconcileSequenceBonds(next, annotations, before, after, changed);
+  const restored: ResidueDisulfide[] = [];
+  let review = false;
+  for (const [chain, { domains }] of previous.chains.entries()) for (const [index, domain] of domains.entries()) {
+    if (domain.type !== 'H' || domain.id === undefined) continue;
+    const current = next.chains[chain]?.domains[index];
+    if (current?.id !== domain.id) continue;
+    const reverted = domain.metadata?.fcEdits?.filter(edit =>
+      ['C220S', 'H-upper-del'].includes(edit.preset) && !current.metadata?.fcEdits?.some(e => e.preset === edit.preset)) ?? [];
+    if (!reverted.length && domains[index - 1]?.type === 'CH1' && changed.has(domain.id)) {
+      const oldHinge = before.get(domain.id) ?? '', newHinge = after.get(domain.id) ?? '';
+      // Imported Fab reversions have no saved pairing. Never infer a partner from the restored Cys.
+      if (newHinge === 'EPKSC' + oldHinge || [...oldHinge].some((aa, i) =>
+        aa === 'S' && newHinge === oldHinge.slice(0, i) + 'C' + oldHinge.slice(i + 1))) review = true;
+    }
+    for (const edit of reverted) {
+      if (!edit.removedFab) review = true;
+      for (const record of edit.removedFab ?? []) {
+        if (record.hinge !== domain.id || !declaredDisulfidesForDomain(next, domain.id).has(record.cl)
+          || declaredDisulfidesForDomain(previous, domain.id).has(record.cl)) review = true;
+        else restored.push(...record.bonds);
+      }
+    }
+  }
+  if (!restored.length) return { ...result, review };
+  const disulfides = [...result.structure?.disulfides ?? [], ...restored];
+  const structure = validatedStructureAnnotations(result.molecule, { version: 1, arms: result.structure?.arms ?? [], disulfides });
+  return { ...result, structure, review: review || structure?.disulfides?.length !== disulfides.length };
 }
 
 export function removeLostSequenceDisulfides(molecule: AbmlMolecule, previous: readonly ResidueDisulfide[],

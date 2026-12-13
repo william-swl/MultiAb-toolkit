@@ -3,7 +3,7 @@ import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { adjustAbmlLength, numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import { extractDomainSequences, withDomainSequences } from './abml-model.js';
-import { extractDomainMetadata, withDomainMetadata } from './project-domain-metadata.js';
+import { isResidueDisulfide, extractDomainMetadata, withDomainMetadata } from './project-domain-metadata.js';
 import { parseAbml } from './abml-parser.js';
 import { serializeStructureAbml } from './abml-serializer.js';
 import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
@@ -107,20 +107,6 @@ function localEndpoints(arm: CrossMabArm): CrossMabEndpoints | undefined {
 }
 
 export const disulfideKey = (a: number, b: number): string => `${Math.min(a, b)}:${Math.max(a, b)}`;
-
-function isDisulfideEndpoint(value: unknown): value is DisulfideEndpoint {
-  if (!value || typeof value !== 'object') return false;
-  const site = value as Partial<Record<keyof DisulfideEndpoint, unknown>>;
-  return positive(site.domainId) && positive(site.position) && positive(site.chainPosition)
-    && text(site.chain) && residues(site.sequence) && site.sequence[site.position - 1] === 'C';
-}
-
-function isResidueDisulfide(value: unknown): value is ResidueDisulfide {
-  if (!value || typeof value !== 'object') return false;
-  const bond = value as Partial<Record<keyof ResidueDisulfide, unknown>>;
-  return isDisulfideEndpoint(bond.left) && isDisulfideEndpoint(bond.right) && bond.left.domainId !== bond.right.domainId
-    && (bond.evidence === 'predicted' || bond.evidence === 'annotated' || bond.evidence === 'canonical') && text(bond.source);
-}
 
 export function readStructureAnnotations(value: unknown): StructureAnnotations | undefined {
   if (!value || typeof value !== 'object' || !('version' in value) || value.version !== 1 || !('arms' in value)

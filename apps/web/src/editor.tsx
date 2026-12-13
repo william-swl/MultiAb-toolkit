@@ -3,14 +3,14 @@ import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
-  inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, shiftedCysteinePosition, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
+  inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
   automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, restoreFabBoundary, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
+import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, reconcileSequenceBonds, reconcileFcEdit, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, upperHingeRange } from './crossmab-panel';
@@ -296,8 +296,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     return !((bond.left.domainId === arm.ch1 && bond.right.domainId === arm.cl && leftPosition === bondPositions.ch1 && rightPosition === bondPositions.cl)
       || (bond.right.domainId === arm.ch1 && bond.left.domainId === arm.cl && rightPosition === bondPositions.ch1 && leftPosition === bondPositions.cl));
   });
-  const bondTargets = active && active.domain.split === undefined
-    ? frame.nodes.filter((node) => node.key !== active.key && node.domain.split === undefined
+  const bondTargets = active && active.domain.type !== 'L' && active.domain.split === undefined
+    ? frame.nodes.filter((node) => node.key !== active.key && node.domain.type !== 'L' && node.domain.split === undefined
       && (node.domain.id === undefined || node.domain.id !== active.domain.id)) : [];
   const bondTarget = bondTargets.find(({ key }) => key === partner);
   const fromId = active?.domain.id;
@@ -705,7 +705,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     loadText(value, t('pastedAbml'), { provenance: { source: 'abml-paste' } });
   }
 
-  function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true, carryNumbering = false, actionLabel: HistoryAction = 'historyDomain'): boolean {
+  function edit(change: (molecule: AbmlMolecule) => AbmlMolecule, retainPins = true, carryNumbering = false, actionLabel: HistoryAction = 'historyDomain', structure?: StructureAnnotations | null): boolean {
     if (!canEdit) return false;
     try {
       const changed = change(current.molecule);
@@ -715,7 +715,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       const nextSequences = extractDomainSequences(next);
       const issue = assess(value, nextSequences).diagnostics.find(({ severity }) => severity === 'error');
       if (issue) { setNotice(issue.message); return false; }
-      commitText(value, retainPins, false, undefined, carryNumbering ? 'carry' : undefined, { sequences: nextSequences, domainMetadata: extractDomainMetadata(next) }, actionLabel);
+      commitText(value, retainPins, false, structure, carryNumbering ? 'carry' : undefined, { sequences: nextSequences, domainMetadata: extractDomainMetadata(next) }, actionLabel);
       setNotice('');
       return true;
     } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('diagramUpdateFailed')); return false; }
@@ -768,11 +768,16 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       : `${details.arm.upper ? t('crossMabExchangedHinge') : t('crossMabExchanged')} ${t('crossMabElbowCheck')}`);
   }
 
-  function editSelected(update: (domain: AbmlDomain) => AbmlDomain, wholeSplit = false, actionLabel: HistoryAction = 'historyDomain'): boolean {
+  function editSelected(update: (domain: AbmlDomain) => AbmlDomain, wholeSplit = false, actionLabel: HistoryAction = 'historyDomain', structure?: StructureAnnotations | null): boolean {
     if (!active) return false;
     return edit((molecule) => wholeSplit
       ? updateAbmlDomainGroup(molecule, active, update)
       : updateAbmlDomains(molecule, (domain, address) => address.chain === active.chain && address.index === active.index ? update(domain) : domain), true, false, actionLabel);
+  }
+
+  function applyFcEdit(next: AbmlMolecule): void {
+    const { molecule, structure, review } = reconcileFcEdit(displayModel, next, annotations);
+    if (edit(() => molecule, true, true, 'historyFc', structure ?? null) && review) notify(t('fabBondReview'), 'warning');
   }
 
   async function editDomainSequence(targets: readonly DomainAddress[], sequence: string): Promise<boolean> {
@@ -791,20 +796,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
         if (annotation.eu?.dependencies?.some(dependency => changed.has(dependency.domain_id))) affected.add(annotation.domain_id);
       }
       const remaining = domainAnnotations?.filter(annotation => !affected.has(annotation.domain_id));
-      const previousBonds = annotations?.disulfides ?? [];
-      function refreshEndpoint(endpoint: (typeof previousBonds)[number]['left']): (typeof previousBonds)[number]['left'] {
-        const sequence = after.get(endpoint.domainId);
-        if (!changed.has(endpoint.domainId) || before.get(endpoint.domainId) !== endpoint.sequence || sequence === undefined) return endpoint;
-        const position = shiftedCysteinePosition(endpoint.sequence, sequence, endpoint.position);
-        return position === null ? endpoint : { ...endpoint, sequence, position, chainPosition: endpoint.chainPosition + position - endpoint.position };
-      }
-      const refreshed = annotations?.disulfides?.length ? { ...annotations, disulfides: previousBonds.map(bond => ({
-        ...bond, left: refreshEndpoint(bond.left), right: refreshEndpoint(bond.right),
-      })) } : annotations;
-      const nextStructure = validatedStructureAnnotations(molecule, refreshed);
-      const { molecule: edited, removed } = removeLostSequenceDisulfides(
-        molecule, previousBonds, nextStructure?.disulfides ?? [], changed, after,
-      );
+      const { molecule: edited, removed, structure: nextStructure } = reconcileSequenceBonds(molecule, annotations, before, after, changed);
       if (removed && !await confirmCurrent({
         title: t('saveSequenceRemoveBonds'),
         body: t('aseqRemovedBonds', { count: removed }),
@@ -1276,6 +1268,15 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   // Automatic layout already includes 24 diagram units of padding on each side.
   const chosen = active && displayModel.chains[active.chain]?.domains[active.index];
   const fabTopology = fabCrossoverTopology(displayModel);
+  const associatedArm = active && fabTopology.find(({ ch1, cl }) => [ch1, cl].some(site => {
+    if (site.chain !== active.chain) return false;
+    const offset = active.index - site.index;
+    if (offset === 0 || (offset === 1 && chosen?.type === 'H')) return true;
+    const linker = displayModel.chains[site.chain]?.domains[site.index - 1]?.type === 'L';
+    return (chosen?.type === 'VH' || chosen?.type === 'VL') && offset === (linker ? -2 : -1);
+  }));
+  const selectedArm = associatedArm?.ch1.domain.id ?? (chosen?.type === 'H'
+    ? arms.find(({ arm }) => arm.hinge === chosen.id)?.arm.ch1 : activeArm?.arm.ch1);
   const selectedFab = chosen?.id === undefined ? undefined : fabTopology.find(({ ch1, cl }) => chosen.id === ch1.domain.id || chosen.id === cl.domain.id);
   const antigens = collectSpecificityAntigens(displayModel);
   const selectedAntigen = antigens.find(item => item.specificity === chosen?.specificity);
@@ -1718,16 +1719,16 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     id !== undefined && changed.has(id) ? [{ chain, index }] : []));
                   if (targets.length) void autoNumberDomains(next, targets);
                 }}
-                canEdit={canEdit} onEdit={next => edit(() => next, true, true, 'historyFc')}
+                canEdit={canEdit} onEdit={applyFcEdit}
                 junctionAvailable={Boolean(junctionVisible)} disclosureOverrides={mutationDisclosure}
                 onDisclosureChange={(section, open) => setMutationDisclosure(previous => ({ ...previous, [section]: open }))}
                 junction={junctionVisible && junctionChain && junctionConstant && junctionNeighbor
                   ? <JunctionControls key={`${junctionChain.chainIndex}:${junctionConstant.domainIndex}:${JSON.stringify(getJunctionEdit(junctionConstant.domain))}`}
-                    chain={junctionChain} constant={junctionConstant} neighbor={junctionNeighbor} linker={junctionLinker} molecule={displayModel} disabled={!canEdit}
+                    selectedIndex={active!.index} chain={junctionChain} constant={junctionConstant} neighbor={junctionNeighbor} linker={junctionLinker} molecule={displayModel} disabled={!canEdit}
                     save={value => void changeJunction(junctionChain.chainIndex, junctionConstant.domainIndex, value)}
                     selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
                   : <p className="hint">{t('chooseJunction')}</p>}
-                disulfide={(bondTargets.length > 0 || !active && frame.nodes.filter(node => node.domain.split === undefined).length > 1) && <>
+                disulfide={(bondTargets.length > 0 || !active && frame.nodes.filter(node => node.domain.type !== 'L' && node.domain.split === undefined).length > 1) && <>
                   {(changes.length > 0 || bondNotes.length > 0) && <details className="domain-evidence"><summary>{t('sequenceEvidenceLegend')}</summary>
                     {changes.length > 0 && <strong>{t('domainChanges')}</strong>}
                     {changes.map(change => <p key={change.id}>{[change.name, change.sites].filter(Boolean).join(' · ')}</p>)}
@@ -1752,9 +1753,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                   </fieldset> : <p className="hint">{!chosen ? t('selectBondDomain') : chosen.split !== undefined
                     ? t('selectUnsplitBondDomain') : t('addUnsplitBondDomain')}</p>}
                 </>}
-                crossMab={(fabTopology.length > 0 || arms.length > 0 || exchanges.length > 0) && <>
-                  <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} arms={[...arms, ...exchanges.map(plan => plan.details)].sort((a, b) =>
-                    Number(b.arm.ch1 === selectedFab?.ch1.domain.id) - Number(a.arm.ch1 === selectedFab?.ch1.domain.id))} disabled={!canEdit} onExchange={details => void exchangeArm(details)}/>
+                crossMab={(!active || selectedArm !== undefined) && (fabTopology.length > 0 || arms.length > 0 || exchanges.length > 0) && <>
+                  <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} selectedArm={selectedArm}
+                    arms={[...arms, ...exchanges.map(plan => plan.details)]} disabled={!canEdit} onExchange={details => void exchangeArm(details)}/>
                 </>}/>}
             </div>
           </div>

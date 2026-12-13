@@ -343,8 +343,8 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const selectedFv = selectedVariable ? fvUnits.find(unit => [unit.vh.id, unit.vl.id].some(id => id === selectedDomain.id)) : undefined;
   const visibleFv = selectedVariable ? (selectedFv ? [selectedFv] : []) : selection ? [] : fvUnits;
   const unavailableFv = visibleFv.length ? undefined : fvUnitUnavailableReason(molecule, selectedVariable ? selectedDomain.id : undefined);
-  const appliedFr = fvUnits.flatMap(unit => {
-    const site = frPresetStatus(molecule, unit, props.bindings).endpoints.find(site => site.status === 'applied' || site.status === 'imported');
+  const appliedFr = visibleFv.flatMap(unit => {
+    const site = frPresetStatus(molecule, unit, props.bindings).endpoints.find(site => (!selection || site.id === selectedDomain?.id) && (site.status === 'applied' || site.status === 'imported'));
     return site ? [{ unit, id: site.id }] : [];
   });
   const selectedFc = selectedDomain?.type === 'H' || selectedDomain?.type === 'CH2' || selectedDomain?.type === 'CH3';
@@ -362,6 +362,8 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     const key = unit.length === 1 ? unit[0]!.chains.join('-') : 'chain-' + address.chain;
     return mutation.entry.id + ':' + key;
   });
+  const visibleCards = [...cards].filter(([, sites]) => !selection ||
+    sites.some(({ address }) => address.chain === selection.chain && address.index === selection.index));
   const plans = useMemo(() => new Map(FC_MUTATION_GROUPS.map(group => [group.id, group.entries.flatMap(entry => {
     if (!units.length || entry.recognitionOnly) return [];
     if (selection && (!hasAppliedFc || !(entry.parts?.some(part => part.domain === selectedDomain.type)
@@ -377,7 +379,8 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   })])), [molecule, selection, euByDomain, annotations, canEdit, flips, units]);
   const selectedCh2 = selectedDomain?.type === 'CH2';
   const selectedCh3 = selectedDomain?.type === 'CH3';
-  const hingeGuardrails = fcHingeGuardrails(molecule, euByDomain);
+  const hingeGuardrails = fcHingeGuardrails(molecule, euByDomain).filter(({ chain, hinge }) =>
+    !selection || selection.chain === chain && selection.index === hinge?.index);
   let stabilized = molecule;
   const eligible: string[] = [];
   const blocked: string[] = [];
@@ -491,14 +494,15 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   }
 
   return <>
-    <Panel title={t('appliedMutations')} className="applied-mutations">
-      {applied.length || appliedFr.length ? <ul>{[...cards].sort(([, a], [, b]) =>
+    {selectedDomain?.type === 'L' && !junctionAvailable && <p className="hint">{t('linkerModificationEmpty')}</p>}
+    {(!selection || visibleCards.length > 0 || appliedFr.length > 0) && <Panel title={t('appliedMutations')} className="applied-mutations">
+      {visibleCards.length || appliedFr.length ? <ul>{visibleCards.sort(([, a], [, b]) =>
         mutationOrder.indexOf(a[0]!.mutation.entry.id) - mutationOrder.indexOf(b[0]!.mutation.entry.id)).map(([key, sites]) =>
         <AppliedMutation key={key} sites={sites} props={props} confirmMutation={confirmMutation}/>)}
         {appliedFr.map(({ unit, id }) => <FrMutation key={id} {...props} unit={unit}
           appliedDomain={id} confirmMutation={confirmMutation}/>)}</ul>
         : <p className="hint">{t('noAppliedMutations')}</p>}
-    </Panel>
+    </Panel>}
     {hingeGuardrails.length > 0 && <Panel title="IgG4 · S228P">
       <div className="fc-guardrail">
         {!!eligible.length && <p>{t('fcHingeMissingP228', { 0: eligible.join(', ') })}</p>}
@@ -511,7 +515,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     </Panel>}
     {MUTATION_CATEGORIES.map(({ id }) => <div className="fc-group-slot" key={id}>
       {id === 'other' && crossMab && <details {...disclosure('crossmab')} className="panel-section fc-mutation-group"><summary>CrossMab</summary>{crossMab}</details>}
-      {(id === 'disulfide' && (!!disulfide || !!visibleFv.length || !!chains.length || !!annotations?.disulfides?.length) || (id === 'other' && junctionAvailable) || !!plans.get(id)?.length) && <details {...disclosure(id)} className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
+      {(id === 'disulfide' && (!!disulfide || !!visibleFv.length || !selection && (!!chains.length || !!annotations?.disulfides?.length)) || (id === 'other' && junctionAvailable) || !!plans.get(id)?.length) && <details {...disclosure(id)} className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
         <summary>{mutationCategoryText(t, id)}</summary>
         {id === 'disulfide' && (!selection || selectedVariable) && <ul className="preset-list">
           {visibleFv.length ? visibleFv.map(unit => <FrMutation key={`${unit.vh.id}:${unit.vl.id}`} {...props} unit={unit} confirmMutation={confirmMutation}/>)

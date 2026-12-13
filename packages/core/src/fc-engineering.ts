@@ -1,3 +1,4 @@
+import { syncUpperHinge, upperHingeEdit } from './upper-hinge-bonds.js';
 import { isImportOnly } from './sequence-metadata.js';
 import { numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
@@ -477,19 +478,6 @@ function assignments(targets: readonly Target[], entry: FcMutationEntry, state: 
   return targets.map((target, index) => [target, index === primarySide ? primary : secondary]);
 }
 
-const upperHingeEdits = ['C220S', 'H-upper-del'];
-
-/** Both upper-hinge edits remove the EU C220 site. A declared Fab bond to a CL domain means the
- * chain does have a light-chain partner there, so the edit would drop a real interchain disulfide. */
-function upperHingeWarnings(molecule: AbmlMolecule, target: Target, id: string): string[] {
-  if (!upperHingeEdits.includes(id)) return [];
-  const byId = new Map(molecule.chains.flatMap(({ domains }) =>
-    domains.flatMap(domain => domain.id === undefined ? [] : [[domain.id, domain] as const])));
-  const bonds = target.domain.partners.reduce((total, partnerId, index) =>
-    byId.get(partnerId)?.type === 'CL' ? total + (target.domain.disulfides[index] ?? 0) : total, 0);
-  return bonds ? [`Chain ${target.address.chain + 1}: EU C220 forms the declared Fab disulfide with the light chain. Removing it leaves the Fab arm without its interchain bond.`] : [];
-}
-
 function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
   const chain = target.address.chain;
   const adjacent = adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
@@ -645,6 +633,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       for (const [target, id] of targets) {
         try {
           const replace = enabled && (id === 'P329G' || id === 'LALA') && stateOf(target, 'LALAPG') === 'imported' ? 'LALAPG' : undefined;
+          const before = result;
           result = setPreset(result, target, id, enabled, layer, euByDomain, replace, notes => {
             const positions = notes.map(note => Number(note.match(/\d+/)?.[0]));
             const covered = new Set<number>();
@@ -657,6 +646,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
             });
             overrides.push({ chain: target.address.chain + 1, conflicts, notes: notes.filter((_, i) => !covered.has(positions[i]!)) });
           });
+          result = syncUpperHinge(before, result, target.domain.id, id, enabled, annotations);
         } catch (error) {
           throw Error(`Chain ${target.address.chain + 1} · ${errorMessage(error)}`);
         }
@@ -699,7 +689,11 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       const guardrails = fcEditWarnings(molecule, target, id, stateOf, euByDomain)
         .filter(warning => !warning.includes('hinge EU 228') && !warning.includes('hinge retains EU S228')
           || !edits.some(([site, preset]) => site.address.chain === target.address.chain && preset === 'S228P'));
-      return [...base, ...upperHingeWarnings(molecule, target, id), ...guardrails];
+      const edited = result.chains[target.address.chain]!.domains[target.address.index]!;
+      if (upperHingeEdit(id) && edited.metadata?.fcEdits?.find(e => e.preset === id)?.removedFab?.length) {
+        base.push(`Chain ${target.address.chain + 1}: EU C220 removal will also remove the affected H–CL Fab disulfide.`);
+      }
+      return [...base, ...guardrails];
     }));
     // A start residue that is neither the reference nor the target means the record will not read
     // as the preset is named. Confirm it rather than writing it silently.
@@ -988,7 +982,9 @@ export function removeDomainFcMutation(molecule: AbmlMolecule, address: DomainAd
   if (mode !== 'single' && entry.parts && active.length !== targets.length) throw Error('Remove the individual modifications separately.');
   const removal = mode === 'single' ? active : removalTargets(entry, active, state);
   for (const [target, id] of removal) {
+    const before = next;
     next = setPreset(next, target, id, false, state(target, id)!, euByDomain);
+    next = syncUpperHinge(before, next, target.domain.id, id, false, annotations);
   }
   return entry.id === 'KiH disulfide' && partner ? syncKiHDisulfideBond(molecule, next, [[local, partner]], euByDomain, annotations) : next;
 }

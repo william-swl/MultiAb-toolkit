@@ -1,9 +1,18 @@
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
+import type { DisulfideEndpoint, ResidueDisulfide } from './residue-disulfide-evidence.js';
 import type { JunctionEdit } from './junction-annotations.js';
 import type { HumanLightType, HumanSubclass } from './sequence-references.js';
 import { HUMAN_SUBCLASSES } from './sequence-references.js';
 
+export interface RemovedFab {
+  readonly hinge: number;
+  readonly cl: number;
+  readonly clSequence: string;
+  readonly bonds: readonly ResidueDisulfide[];
+}
+
 export interface FcEditMetadata {
+  readonly removedFab?: readonly RemovedFab[];
   readonly preset: string;
   readonly subclass: HumanSubclass;
   readonly mode: 'aseq' | 'ref';
@@ -93,7 +102,26 @@ const mode = (value: unknown) => value === 'aseq' || value === 'ref';
 const letters = (value: unknown, pattern = /^[A-Z]+$/) => typeof value === 'string' && pattern.test(value);
 const residue = (value: unknown) => letters(value, /^[ACDEFGHIKLMNPQRSTVWY]{1,2}$/);
 const optional = (value: unknown, check: (entry: unknown) => boolean) => value === undefined || check(value);
+const validText = (value: unknown) => typeof value === 'string' && value.trim().length > 0 && value.length <= 500;
+
+function isDisulfideEndpoint(value: unknown): value is DisulfideEndpoint {
+  if (!value || typeof value !== 'object') return false;
+  const site = value as Partial<Record<keyof DisulfideEndpoint, unknown>>;
+  return integer(site.domainId, 1) && integer(site.position, 1) && integer(site.chainPosition, 1)
+    && validText(site.chain) && typeof site.sequence === 'string' && site.sequence.length <= 2500 && letters(site.sequence) && site.sequence[Number(site.position) - 1] === 'C';
+}
+
+export function isResidueDisulfide(value: unknown): value is ResidueDisulfide {
+  if (!value || typeof value !== 'object') return false;
+  const bond = value as Partial<Record<keyof ResidueDisulfide, unknown>>;
+  return isDisulfideEndpoint(bond.left) && isDisulfideEndpoint(bond.right) && bond.left.domainId !== bond.right.domainId
+    && (bond.evidence === 'predicted' || bond.evidence === 'annotated' || bond.evidence === 'canonical') && validText(bond.source);
+}
+
 const validFcEdit = (value: unknown) => object(value) && typeof value.preset === 'string' && subclass(value.subclass) && mode(value.mode)
+  && optional(value.removedFab, list => Array.isArray(list) && list.every(item => object(item)
+    && integer(item.hinge, 1) && integer(item.cl, 1) && typeof item.clSequence === 'string'
+    && Array.isArray(item.bonds) && item.bonds.every(isResidueDisulfide)))
   && optional(value.combination, id => typeof id === 'string')
   && Array.isArray(value.owned) && value.owned.every(index => integer(index)) && letters(value.fromChars) && typeof value.annotation === 'boolean';
 const validFrEdit = (value: unknown) => object(value) && mode(value.mode) && letters(value.from, /^[ACDEFGHIKLMNPQRSTVWY]$/)

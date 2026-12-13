@@ -156,6 +156,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const crossArm = '.workspace-view[data-active=true] > .editor-app .fc-arm-list li';
   await selectDomain('c1d2');
   await waitText(crossArm, 'EPKSC (209–213) · chain end');
+  assert.equal(await evaluate(`document.querySelectorAll(${q(crossArm)}).length`), 2);
+  assert.equal(await evaluate(`document.querySelector(${q(crossArm)}).hasAttribute("aria-current")`), true);
   assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondSummary);
   assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').dataset.hint.includes('EPKSC')`), true);
   assert.equal(await evaluate("document.querySelectorAll('.diagram svg title, .fc-arm-list details').length"), 0);
