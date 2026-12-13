@@ -33,7 +33,7 @@ function searchText(text: string) {
 }
 
 export const libraryFormats = ([
-  ["IgG", "igg1", "igg1-rem", "igg4"],
+  ["IgG", "igg1", "igg4"],
   ["VHH–Fc", "vhh-fc-igg1", "vhh-fc-igg4"],
   ["KiH CrossMab (CH1–CL)", "igg1-kih-crossmab-ch1-cl", "igg4-kih-crossmab-ch1-cl"],
   ["KiH CrossMab (Fab)", "igg1-kih-crossmab-fab", "igg4-kih-crossmab-fab"],

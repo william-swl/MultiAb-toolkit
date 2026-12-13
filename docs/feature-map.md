@@ -17,7 +17,7 @@
 
 - **Editor** 左侧的 **Chains** 列出链及结构域，可从每条链的标题复制整链。**Info** 提供域属性、抗原标注和 **Notes**。备注在悬停结构域时显示。**Modification** 管理 Fab、CrossMab、二硫键与 Fc 预设。**Help & Legend** 在居中弹窗内展示快捷键、结构域和连接图例及残基配色。画布工具栏包含分子名、适应画布、重置布局、特异性显示、复制图像和清空。底栏提供 **Sequences**、**Add domains**、状态和帮助入口，两个抽屉互斥。左右侧栏、AbML 输入区和序列抽屉可用鼠标或键盘调整。双击结构域可解除固定。会话 JSON 可保存并恢复手动布局。
 - 验证命令：`test`、`fc-workflow`。浏览器检查 50%、100%、200% 下四方向拖拽、连续 L 命中、取消拖拽和一次撤销、负坐标会话 JSON 往返，以及桌面和窄屏的画板与底部面板。验收还检查四处分隔条拖动、键盘调整、刷新保留偏好和抽屉互斥。
-- 什么结果算通过：35 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
+- 什么结果算通过：34 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
 
 ## Inspector 参考依据
 
@@ -27,10 +27,10 @@
 
 ## Library 固定参考序列
 
-- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 35 个条目。按构型合为 19 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 34 个条目。按构型合为 19 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
 - **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
 - 打开带 IgA、IgM、IgE 域级元数据的会话 JSON 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
-- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 35 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/workbench-info-and-catalogs.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
+- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 34 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/workbench-info-and-catalogs.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 
 ## 工作区切换、通知与历史
 
@@ -119,7 +119,7 @@
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。预设目录在未选中域时提供全局操作，单选时只列出适用于当前域的条目。详情通过 ⓘ 打开。见[操作范围](antibody-engineering-qa.md#突变操作范围)及[双语原型](../.specs/prototype/modification-scope-and-labels.html)。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。Info 只读显示参考亚类。现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中域时普通预设只作用于该域，组合作用于同链相邻域，成对预设要求唯一伙伴。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的初始预设显示 **Initial**，可预览并确认改回参考序列。部分命中仅提供补齐，移除新增项会保留原有组成。见[导入证据与范围](antibody-engineering-qa.md#导入突变的证据与移除范围)和[交互原型](../.specs/prototype/imported-mutation-evidence.html)。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 入口：**Editor → Modification**。预设目录在未选中域时提供全局操作，单选时只列出适用于当前域的条目。详情通过 ⓘ 打开。见[操作范围](antibody-engineering-qa.md#突变操作范围)及[双语原型](../.specs/prototype/modification-scope-and-labels.html)。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。Info 只读显示参考亚类。现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中域时普通预设只作用于该域，组合作用于同链相邻域，成对预设要求唯一伙伴。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的初始预设显示 **Initial**，可按范围预览并改回参考序列。部分命中仅提供补齐，移除新增项会保留原有组成。见[导入证据与范围](antibody-engineering-qa.md#导入突变的证据与移除范围)和[交互原型](../.specs/prototype/imported-mutation-evidence.html)。**CrossMab** 可交换或还原已识别的 Fab 臂。
 - **预设详情**提供中英文 EU 位点、用途、亚类、文献、临床数量估算和带基准日期的专利资料。效应功能按减弱和增强显示。保留预设的禁用原因、部分命中和导入证据。IgG4 铰链可在已验证 S228 时补齐 S228P；同链 RF/IHH-AAA 互斥会阻断编辑。跨域组合和 CH3 互补角色也用于 Batch 导入复核。[双语原型](../.specs/prototype/fc-preset-catalog.html) · [规则及验收](antibody-engineering-qa.md#fc-突变目录与编号证据)
 - 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、会话 JSON 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。画布、链芯片、Modification、Applied mutations 和序列使用同一套突变位点与功能说明。Comments 开关只影响备注；Info 隐藏内部元数据，同时保留手写备注及其删除操作。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
@@ -201,6 +201,12 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - 多记录 FASTA 粘贴与文件共用解析器。重名、格式错误、超限或取消替换均保留草稿。注释中按 Esc 或停止按钮取消本次等待，空闲时可以关闭。客户端停止不保证服务端立即终止计算。[导入验收](../scripts/verify-editor-import-browser.mjs)
 - 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
 - 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)
+
+## Phase 6 操作与验收
+
+- 常规 IgG1 的 CL–H 键直接连接两个锚点，S–S 位于中点并随线倾斜。直线会进入 CL 时沿外法线稍微弯曲。转移上铰链沿用原路径。[构型图回归](../packages/core/src/abml-render.test.ts)
+- Library 保留 19 张卡、34 个模板。IgG 卡提供 IgG1 和 IgG4 (S228P)。IgG1(REM) 仍可识别、编辑与导出。[真实导入及下载](../scripts/verify-chain-downloads.mjs)
+- [双语原型](../.specs/prototype/phase6.html)覆盖单项预览、多范围选择及风险确认。[编辑器验收](../scripts/verify-editor-browser.mjs)核对键盘、撤销、覆盖与 dsFv 候选。[导入验收](../scripts/verify-editor-import-browser.mjs)核对 Faricimab 的七个还原范围及 Dupilumab 的混合来源。[预览规则](antibody-engineering-qa.md#导入突变的证据与移除范围)
 
 ## Phase 5 操作与验收
 

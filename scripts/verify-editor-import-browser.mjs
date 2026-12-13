@@ -60,6 +60,7 @@ const response = { molecules: [{
 const fasta = '>Chain 1\nACDE\n>Chain 2\nFGHI';
 
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
+  await request('Emulation.setFocusEmulationEnabled', { enabled: true });
   const quote = JSON.stringify;
   const button = async (name) => {
     await until(() => evaluate(`(() => {
@@ -405,8 +406,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         const mixedCard = `document.querySelector('.applied-mutations [data-mutation="IgG4-PE"]')`;
         assert.match(await evaluate(`${mixedCard}.textContent`), /Initial.*Added in editor.*Revert/);
         await evaluate(`${mixedCard}.querySelector(':scope > .row button').click()`);
-        await evaluate("document.querySelector('dialog[open] div:last-child > label > input[name=scope]').click()");
-        await button('Continue');
+        await evaluate("document.querySelector('.mutation-scope button:last-of-type').click()");
+
         assert.deepEqual(await sequences(), prior);
         await button('Undo');
         await button('Undo');
@@ -435,10 +436,13 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
           assert.doesNotMatch(cards[0], /Partner|Restore reference/);
         }
         await evaluate(`document.querySelector('.applied-mutations [data-mutation="IHH-AAA"] > .row button').click()`);
-        assert.equal(await evaluate("document.querySelectorAll('dialog[open] input[name=scope]').length"), 7);
-        await evaluate("document.querySelectorAll('dialog[open] input[name=scope]')[6].click()");
-        assert.match(await evaluate("document.querySelector('dialog[open]').textContent"), /Chain 1.*ASEQ.*Chain 3.*ASEQ/s);
-        await button('Cancel');
+        assert.equal(await evaluate("document.querySelectorAll('.mutation-scope button').length"), 7);
+        await evaluate("document.querySelectorAll('.mutation-scope button')[6].focus()");
+        await until(async () => await evaluate("document.querySelector('.mutation-preview').textContent.includes('Chain 3')"), 'pair preview');
+        const preview = await evaluate("document.querySelector('.mutation-preview').textContent");
+        assert.match(preview, /Chain 1.*A253.*Chain 3.*A253/s);
+        assert.doesNotMatch(preview, /ASEQ/);
+        await evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
         assert.equal(await source(), annotated);
         const action = preset => `document.querySelector('[data-fc-action="' + ${quote(preset)} + '"]')`;
         const presetLabel = preset => evaluate(`${action(preset)}?.textContent.trim()`);
@@ -446,7 +450,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
           assert.equal(await presetLabel(preset), label);
           await evaluate(`(() => { const group = ${action(preset)}.closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
           await evaluate(`${action(preset)}.click()`);
-          if (label.startsWith('Revert')) await button('Continue');
+
         };
         const aseq = async () => evaluate("(JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences ?? []).map(({ id, value }) => `ASEQ(${id})=${value};`)");
         assert.doesNotMatch(annotated, /ASEQ\(/);
@@ -511,7 +515,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
           restoring ? 'Revert all' : 'Apply all');
         await evaluate(`(() => { const group = document.querySelector('[data-fc-action="K447del"]').closest('details'); if (!group.open) group.querySelector('summary').click(); })()`);
         await evaluate(`document.querySelector('[data-fc-action="K447del"]').click()`);
-        if (restoring) await button('Continue');
+
         assert.deepEqual(await aseq(), expected, `${name}: only the two internal CH3 ASEQs change`);
         await button('Undo');
         assert.equal(await source(), annotated);

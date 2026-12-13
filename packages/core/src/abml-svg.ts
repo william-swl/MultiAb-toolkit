@@ -76,27 +76,33 @@ function pathData(points: readonly DiagramPoint[]): string {
   return points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
 }
 
-// Follow the CL axis before rounding into the hinge. A transferred upper hinge
-// sits on the other chain, so the longer diagonal belongs before the bend.
-function fabElbow([x,y]: DiagramPoint, [u,v]: DiagramPoint, transferred: boolean, tandem: boolean) {
+function fabBond([x,y]: DiagramPoint, [u,v]: DiagramPoint, transferred: boolean, angle: number) {
   const dx = u - x, dy = v - y;
+  if (!transferred) {
+    const radians = angle * Math.PI / 180;
+    const nx = -Math.sin(radians), ny = Math.cos(radians);
+    const projection = dx * nx + dy * ny;
+    // Only lift the control point when the direct tangent would enter CL.
+    const lift = projection > 0 ? 0 : 5 - projection / 2;
+    const mx = (x + u) / 2, my = (y + v) / 2;
+    const curve = lift ? `Q${mx + nx * lift} ${my + ny * lift} ` : 'L';
+    const label: DiagramPoint = [mx + nx * lift / 2, my + ny * lift / 2 + 5.2];
+    const tilt = Math.atan2(dx < 0 ? -dy : dy, Math.abs(dx)) * 180 / Math.PI;
+    return { path: `M${x} ${y} ${curve}${u} ${v}`, label, tilt };
+  }
   if (Math.abs(dx) < 32 || Math.abs(dy) < 6) return undefined;
   const dir = Math.sign(dx);
-  if (tandem && dy < 0) {
-    const path = `M${x} ${y} L${x + dir * 6.65} ${y + 11.32} Q${x + dir * 10.65} ${y + 18.32} ${x + dir * 20.65} ${y + 13.32} L${u} ${v}`;
-    const label: DiagramPoint = [(x + dir * 20.65 + u) / 2, (y + 13.32 + v) / 2 + 5.2];
-    return { path, label };
-  }
-  const bend = transferred ? u - dir * 27 : x + dir * Math.min(0.54 * Math.abs(dy), 0.3 * Math.abs(dx));
+  const bend = u - dir * 27;
   const fraction = Math.min(0.45, 8 / Math.hypot(bend - x, dy));
   const path = `M${x} ${y} L${bend - fraction * (bend - x)} ${v - fraction * dy} Q${bend} ${v} ${bend + dir * 8} ${v} L${u} ${v}`;
-  const label: DiagramPoint = transferred ? [x + (bend - x) * 0.62, y + dy * 0.62 + 5.2] : [(bend + u) / 2, v + 5.2];
+  const label: DiagramPoint = [x + (bend - x) * 0.62, y + dy * 0.62 + 5.2];
   return { path, label };
 }
 
-function bondLabel(text: string, [x, y]: DiagramPoint): string {
+function bondLabel(text: string, [x, y]: DiagramPoint, tilt = 0): string {
   const box = bondLabelBox(text, x, y);
-  return `<g data-bond-label="${text}" pointer-events="none"><rect x="${box.x}" y="${box.y}" width="${box.width}" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/>`
+  const rotation = tilt ? ` transform="rotate(${tilt} ${x} ${y - 5.2})"` : '';
+  return `<g data-bond-label="${text}" pointer-events="none"${rotation}><rect x="${box.x}" y="${box.y}" width="${box.width}" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/>`
     + `<text x="${x}" y="${y}" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">${text}</text></g>`;
 }
 
@@ -381,13 +387,13 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         avoidRoute(track);
         const site = evidence[i];
         const attrs = bondAttributes(count > 3 ? undefined : site);
-        const elbow = mappedFab && track.length === 2 ? fabElbow(cl === a ? u : v, cl === a ? v : u, Boolean(bondOnUpper), partner.height === 24) : undefined;
-        tracks.push(elbow ? `<path data-bond-line="true" d="${elbow.path}" ${stroke}/>`
+        const armBond = mappedFab && track.length === 2 ? fabBond(cl === a ? u : v, cl === a ? v : u, Boolean(bondOnUpper), cl.angle ?? 0) : undefined;
+        tracks.push(armBond ? `<path data-bond-line="true" d="${armBond.path}" ${stroke}/>`
           : bondPaths(track, 1, stroke, ([x,y]) => include({ x, y, width: 0, height: 0 }, 5)));
         const dots = [u,v].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/>`).join('');
-        const middle = elbow?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
-        const hit = options.interactive ? `<path d="${elbow?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
-        const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle) : '';
+        const middle = armBond?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
+        const hit = options.interactive ? `<path d="${armBond?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
+        const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, armBond?.tilt) : '';
         bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${dots}${badge}</g>`);
       }
       svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${tracks.join('')}</g>`);

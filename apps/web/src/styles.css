@@ -1298,3 +1298,23 @@ button.fc-details-button, button.fc-details-button:hover { box-shadow: none; dis
 .specificity-line .field input { width: 4em; }
 .specificity-line > div { flex: 1; min-width: 90px; }
 .specificity-line .antigen-code { font-size: 0; gap: 0; }
+
+button[data-scopes]::after { content: ' ▾'; }
+.mutation-scope {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(310px, 100vw - 12px);
+  max-height: calc(100vh - 12px);
+  overflow: auto;
+  background: var(--surface-elevated);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 8px;
+  box-shadow: 0 6px 22px #172b4633;
+}
+.mutation-scope:popover-open { display: grid; gap: 4px; }
+.mutation-scope button { text-align: left; justify-content: start; white-space: normal; }
+.mutation-scope button[data-active=true] { border-color: var(--accent); background: var(--source-selected-bg); }
+.mutation-preview { padding: 6px; white-space: pre-line; overflow-wrap: anywhere; font: 12px/1.6 var(--mono); }

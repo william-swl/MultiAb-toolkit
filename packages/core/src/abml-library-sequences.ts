@@ -67,7 +67,6 @@ function kihArms(subclass: HumanSubclass) {
 }
 
 const igg1 = constant('IgG1');
-const rem = constant('IgG1(REM)');
 const igg4 = constant('IgG4');
 const cl = LIGHT_REFERENCES.kappa.sequence;
 const lcA = vlA + cl;
@@ -104,7 +103,6 @@ function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSu
 // Examples assembled from the modules above. These combinations describe chain topology.
 export const ABML_LIBRARY_SEQUENCES = [
   entry('igg1', 'core', 'IgG1', 'IgG1', 'Human IgG1', hc1, lcA, hc1, lcA),
-  entry('igg1-rem', 'core', 'IgG1(REM)', 'IgG1(REM)', 'Human IGHG1*03', vhA + rem.ch1 + rem.fc, lcA, vhA + rem.ch1 + rem.fc, lcA),
   entry('igg4', 'core', 'IgG4 (S228P)', 'IgG4', 'Human IgG4', hc4, lcA, hc4, lcA),
   entry('vhh-fc-igg1', 'core', 'VHH–Fc', 'IgG1', 'VHH fused N-terminal to IgG1 Fc, C220S', vhhA + fcNoCys220, vhhA + fcNoCys220),
   entry('vhh-fc-igg4', 'core', 'VHH–Fc', 'IgG4', 'VHH fused N-terminal to IgG4 Fc', vhhA + igg4.fc, vhhA + igg4.fc),

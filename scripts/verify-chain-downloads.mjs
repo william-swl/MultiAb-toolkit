@@ -627,7 +627,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Kabat');
   await unlink(pdfPath);
   await click('Download PDF');
-  const kabatPdf = await until(() => readFile(pdfPath), 'PDF with Kabat CDR regions');
+  const kabatPdf = await until(async () => {
+    const bytes = await readFile(pdfPath);
+    return bytes.includes('%%EOF') && bytes;
+  }, 'PDF with Kabat CDR regions');
   verifyCompactPdf(pdfText(pdfPath), 'Kabat');
   for (const section of chainSections(pdfStructure(kabatPdf).contents)) assert.doesNotMatch(section, /-12\. re\nf/);
   await click('IMGT');

@@ -1,0 +1,523 @@
+<!doctype html>
+<!-- 已确认 · Phase 6 -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAb · Phase 6</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1c2430;--mute:#566174;--line:#d5dae3;--accent:#1b5fd1;--wash:#edf4ff;--warm:#fff6e0;--brown:#6b4a00;--green:#116556;--mint:#def5ee;--gap:12px;--font:14px/1.5 system-ui}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:var(--font);max-width:1500px;margin:auto;padding:16px}
+header,.row,footer{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header{margin-bottom:16px}
+strong{font-size:19px;letter-spacing:-.5px}small,p{color:var(--mute)}small{font-size:12px}p{margin:6px 0}
+button,select{font:inherit;font-weight:550;background:white;border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--accent);max-width:100%;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--wash);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:focus:not(:focus-visible){outline:none}
+.push{margin-left:auto}.primary,.primary:hover{background:var(--accent);color:white}
+main{display:grid;grid-template-columns:260px 1fr 350px;gap:var(--gap);align-items:start}
+section,dialog{background:white;border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0;color:inherit}
+h2{font-size:16px;margin:0}article,details{border-top:1px solid var(--line);padding:12px 0;margin-top:8px}
+article .row+.row,footer{margin-top:9px}article button{font-size:13px;padding:4px 7px}
+.info{border:0;border-radius:50%;width:26px;height:26px;padding:0;background:var(--bg);font:italic bold 17px Georgia}
+.tag{background:var(--wash);color:#184d99;font-size:12px;padding:2px 6px;border-radius:4px}.added{background:var(--mint);color:var(--green)}
+.warn{padding:12px;background:var(--warm);color:var(--brown);border-radius:7px;margin:12px 0}.warn p{color:inherit}
+summary{cursor:pointer;font-weight:600}svg{width:100%;display:block;max-height:515px;margin:auto}svg text{text-anchor:middle;font-weight:600;fill:var(--ink)}
+dialog{width:min(440px,94vw);padding:0}dialog>div{padding:20px}dialog::backdrop{background:#10254466}
+label{display:block;padding:6px 0}pre{white-space:pre-wrap;background:var(--bg);padding:12px;font-size:13px}
+@media(max-width:1090px){main{grid-template-columns:1fr 335px}aside{grid-column:1/-1}aside section{display:flex;flex-wrap:wrap;gap:12px}aside article{margin:0;padding:0;border:0}aside nav{width:100%}}
+@media(max-width:740px){main{display:flex;flex-direction:column}main>*{width:100%}body{padding:8px}section{padding:12px}header .push{margin-left:0}}
+:root{--shadow:0 8px 32px #142c5126;--radius:9px;--mono:ui-monospace,monospace}
+button:disabled{color:var(--mute);cursor:default;background:var(--bg)}
+main{grid-template-columns:224px minmax(0,1fr) 360px}
+header strong{color:var(--accent)}header{padding:4px 0}
+nav{display:grid;gap:6px}nav button{text-align:left;color:var(--mute);border-color:transparent}
+nav button[aria-pressed=true]{color:var(--accent)}
+#float{position:fixed;z-index:3;background:white;border:1px solid var(--line);width:min(320px,calc(100vw - 16px));padding:8px;box-shadow:var(--shadow);border-radius:var(--radius);max-height:calc(100dvh - 16px);overflow:auto}
+#float button{display:block;width:100%;text-align:left;border-color:transparent;color:var(--ink);font-weight:500}
+#float button.active{background:var(--wash);color:#144eae}
+#hint,.change{padding:10px;background:var(--mint);color:var(--green);white-space:pre-line;overflow-wrap:anywhere;font:600 13px/1.65 var(--mono);border-radius:6px}
+#float:has(button) #hint{margin-top:6px}#float .warn{margin:6px 0 0}
+#diagram{background:radial-gradient(circle,#dce3ec .8px,transparent 1px) 0 0/18px 18px;margin:12px 0}
+#diagram svg{width:100%;height:auto;max-height:490px}
+#diagram svg>rect:first-of-type{fill:transparent}
+#diagram.zoom svg{aspect-ratio:2/1}
+article{padding:12px 0 6px}article b{font-size:15px}article .row button{padding:5px 10px}
+article small{display:block;margin:5px 0}
+#log{padding:10px;border-left:3px solid var(--green);background:var(--mint);color:var(--green);overflow-wrap:anywhere;white-space:pre-line}
+#log:empty{display:none}dialog{overflow-wrap:anywhere}
+@media(max-width:1080px){main{grid-template-columns:minmax(0,1fr) 330px}nav{display:flex;flex-wrap:wrap}}
+@media(max-width:740px){main{display:flex}#diagram svg{max-height:260px}nav button{font-size:13px;padding:5px}aside section{padding:8px}}
+</style>
+<div id="app"></div>
+<div id="float" hidden></div>
+<dialog id="risk" aria-labelledby="title"></dialog>
+<template id="igg1"><svg xmlns="http://www.w3.org/2000/svg" width="643" height="612" viewBox="0 0 643 612" role="img" aria-label="AbML domain schematic" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">
+<title>AbML domain schematic</title>
+<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>
+<defs><linearGradient id="abml-aqua" x2=".7" y2="1"><stop stop-color="#e2f6f2"/><stop offset="1" stop-color="#bce1da"/></linearGradient><linearGradient id="abml-ice" x2=".85" y2="1"><stop stop-color="#edf5fc"/><stop offset=".54" stop-color="#e0ebf4"/><stop offset="1" stop-color="#ccdcea"/></linearGradient><linearGradient id="abml-blue" x2=".85" y2="1"><stop stop-color="#3072cb"/><stop offset=".52" stop-color="#2b6ec9"/><stop offset="1" stop-color="#205bb3"/></linearGradient><linearGradient id="abml-sky" x2=".85" y2="1"><stop stop-color="#c2e5ff"/><stop offset="1" stop-color="#92c7ec"/></linearGradient><linearGradient id="abml-orange" x2=".85" y2="1"><stop stop-color="#ffa55c"/><stop offset=".52" stop-color="#ff8a45"/><stop offset="1" stop-color="#f77835"/></linearGradient><linearGradient id="abml-peach" x2=".85" y2="1"><stop stop-color="#ffe4d2"/><stop offset="1" stop-color="#ffc7a4"/></linearGradient><linearGradient id="abml-gold" x2=".3" y2="1"><stop stop-color="#ffe69b"/><stop offset="1" stop-color="#f6c856"/></linearGradient></defs>
+<rect width="643" height="612" fill="#ffffff"/>
+<line x1="186.83727307395995" y1="135.7898447262703" x2="193.8793465157483" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="244.58227529662452" y1="244.39239864791833" x2="261.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="261.0137799941307" y1="334.2955643979808" x2="261.0137799941307" y2="350.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="261.0137799941307" y1="458.2955643979808" x2="261.0137799941307" y2="479.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="105.60609453093869" y1="178.98122850257226" x2="112.64816797272701" y2="192.22544239545616" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="455.19028691430145" y1="135.7898447262703" x2="448.148213472513" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="397.44528469163686" y1="244.39239864791833" x2="381.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="381.0137799941307" y1="334.2955643979808" x2="381.0137799941307" y2="350.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="381.0137799941307" y1="458.2955643979808" x2="381.0137799941307" y2="479.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="536.4214654573227" y1="178.98122850257226" x2="529.3793920155343" y2="192.22544239545616" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<g data-interaction="c0d2:c1d1" data-disulfide="canonical" data-bond-count="1"><title>H to CL · 1 disulfide bond · canonical</title><path data-bond-line="true" d="M163.35109675360323 287.58378242422026 L247.0137799941307 279.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g data-interaction="c0d2:c2d2" data-disulfide="canonical" data-bond-count="2"><title>H to H · 2 disulfide bonds · canonical</title><line data-bond-line="true" x1="275.0137799941307" y1="288.2955643979808" x2="367.0137799941307" y2="288.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><line data-bond-line="true" x1="275.0137799941307" y1="314.2955643979808" x2="367.0137799941307" y2="314.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g data-interaction="c2d2:c3d1" data-disulfide="canonical" data-bond-count="1"><title>H to CL · 1 disulfide bond · canonical</title><path data-bond-line="true" d="M478.6764632346582 287.58378242422026 L395.0137799941307 279.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g data-node="c0d0"><title>Chain 1, VH · ID 1 · specificity a</title>
+<g transform="rotate(-28 161.48580868352184 88.11067471188824)">
+<path data-glyph="variable" d="M126.48580868352184 49.11067471188824 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-blue)" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 161.48580868352184 88.11067471188824)">
+<text x="161.48580868352184" y="91.11067471188824" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">VH</text>
+<text x="161.48580868352184" y="119.11067471188824" text-anchor="middle" font-size="25" font-weight="700" fill="#fff">.a</text>
+</g>
+</g>
+<g data-node="c0d1"><title>Chain 1, CH1 · ID 2</title>
+<g transform="rotate(-28 219.2308109061864 196.71322863353626)">
+<rect data-glyph="constant" x="184.2308109061864" y="142.71322863353626" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 219.2308109061864 196.71322863353626)">
+<text x="219.2308109061864" y="206.71322863353626" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH1</text>
+</g>
+</g>
+<g data-node="c0d2"><title>Chain 1, H · ID 3</title>
+<rect data-glyph="H" x="247.0137799941307" y="268.2955643979808" width="28" height="66" rx="9" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>
+<text x="261.0137799941307" y="308.2955643979808" text-anchor="middle" font-size="21" font-weight="700" fill="#103f40">H</text>
+</g>
+<g data-node="c0d3"><title>Chain 1, CH2 · ID 4</title>
+<rect data-glyph="constant" x="222.0137799941307" y="350.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="261.0137799941307" y="414.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH2</text>
+<g data-glyph="glycan" transform="translate(300.0137799941307 422.2955643979808) scale(0.88 0.88)"><title>CH2 · EU N297 · N-X-S/T</title><path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"/>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"/>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"/>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
+      </g></g>
+</g>
+<g data-node="c0d4"><title>Chain 1, CH3 · ID 5</title>
+<rect data-glyph="constant" x="222.0137799941307" y="479.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="261.0137799941307" y="543.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH3</text>
+</g>
+<g data-node="c1d0"><title>Chain 2, VL · ID 6 · specificity a</title>
+<g transform="rotate(-28 80.25463014050058 131.3020584881902)">
+<path data-glyph="variable" d="M45.25463014050058 92.3020584881902 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-sky)" stroke="#548cb6" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 80.25463014050058 131.3020584881902)">
+<text x="80.25463014050058" y="134.3020584881902" text-anchor="middle" font-size="28" font-weight="700" fill="#122e49">VL</text>
+<text x="80.25463014050058" y="162.3020584881902" text-anchor="middle" font-size="25" font-weight="700" fill="#122e49">.a</text>
+</g>
+</g>
+<g data-node="c1d1"><title>Chain 2, CL · ID 7</title>
+<g transform="rotate(-28 137.99963236316512 239.90461240983822)">
+<rect data-glyph="constant" x="102.99963236316512" y="185.90461240983822" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 137.99963236316512 239.90461240983822)">
+<text x="137.99963236316512" y="245.90461240983822" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CL</text>
+</g>
+</g>
+<g data-node="c2d0"><title>Chain 3, VH · ID 8 · specificity a</title>
+<g transform="rotate(28 480.54175130473953 88.11067471188824)">
+<path data-glyph="variable" d="M445.54175130473953 49.11067471188824 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-blue)" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 480.54175130473953 88.11067471188824)">
+<text x="480.54175130473953" y="91.11067471188824" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">VH</text>
+<text x="480.54175130473953" y="119.11067471188824" text-anchor="middle" font-size="25" font-weight="700" fill="#fff">.a</text>
+</g>
+</g>
+<g data-node="c2d1"><title>Chain 3, CH1 · ID 9</title>
+<g transform="rotate(28 422.79674908207494 196.71322863353626)">
+<rect data-glyph="constant" x="387.79674908207494" y="142.71322863353626" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 422.79674908207494 196.71322863353626)">
+<text x="422.79674908207494" y="206.71322863353626" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH1</text>
+</g>
+</g>
+<g data-node="c2d2"><title>Chain 3, H · ID 10</title>
+<rect data-glyph="H" x="367.0137799941307" y="268.2955643979808" width="28" height="66" rx="9" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>
+<text x="381.0137799941307" y="308.2955643979808" text-anchor="middle" font-size="21" font-weight="700" fill="#103f40">H</text>
+</g>
+<g data-node="c2d3"><title>Chain 3, CH2 · ID 11</title>
+<rect data-glyph="constant" x="342.0137799941307" y="350.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="381.0137799941307" y="414.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH2</text>
+<g data-glyph="glycan" transform="translate(342.0137799941307 422.2955643979808) scale(-0.88 0.88)"><title>CH2 · EU N297 · N-X-S/T</title><path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"/>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"/>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"/>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
+      </g></g>
+</g>
+<g data-node="c2d4"><title>Chain 3, CH3 · ID 12</title>
+<rect data-glyph="constant" x="342.0137799941307" y="479.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="381.0137799941307" y="543.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH3</text>
+</g>
+<g data-node="c3d0"><title>Chain 4, VL · ID 13 · specificity a</title>
+<g transform="rotate(28 561.7729298477608 131.3020584881902)">
+<path data-glyph="variable" d="M526.7729298477608 92.3020584881902 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-sky)" stroke="#548cb6" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 561.7729298477608 131.3020584881902)">
+<text x="561.7729298477608" y="134.3020584881902" text-anchor="middle" font-size="28" font-weight="700" fill="#122e49">VL</text>
+<text x="561.7729298477608" y="162.3020584881902" text-anchor="middle" font-size="25" font-weight="700" fill="#122e49">.a</text>
+</g>
+</g>
+<g data-node="c3d1"><title>Chain 4, CL · ID 14</title>
+<g transform="rotate(28 504.02792762509625 239.90461240983822)">
+<rect data-glyph="constant" x="469.02792762509625" y="185.90461240983822" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 504.02792762509625 239.90461240983822)">
+<text x="504.02792762509625" y="245.90461240983822" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CL</text>
+</g>
+</g>
+<g data-bond-ends="c0d2 c1d1"><circle cx="247.0137799941307" cy="279.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="163.35109675360323" cy="287.58378242422026" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g transform="translate(205.1825 283.44) rotate(-5.6574961712662155) translate(-219.7 -279.296)" data-bond-label="S–S" pointer-events="none"><rect x="204.7" y="269.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="219.7" y="284.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c0d2 c2d2"><circle cx="275.0137799941307" cy="288.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="367.0137799941307" cy="288.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="278.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="321.0137799941307" y="293.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c0d2 c2d2"><circle cx="275.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="367.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="304.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="321.0137799941307" y="319.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c2d2 c3d1"><circle cx="395.0137799941307" cy="279.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="478.6764632346582" cy="287.58378242422026" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g transform="translate(436.845 283.44) rotate(5.6575633558129494) translate(-422.3 -279.296)" data-bond-label="S–S" pointer-events="none"><rect x="407.3" y="269.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="422.3" y="284.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+</svg></template>
+<template id="igg4"><svg xmlns="http://www.w3.org/2000/svg" width="643" height="612" viewBox="0 0 643 612" role="img" aria-label="AbML domain schematic" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">
+<title>AbML domain schematic</title>
+<desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>
+<defs><linearGradient id="abml-aqua" x2=".7" y2="1"><stop stop-color="#e2f6f2"/><stop offset="1" stop-color="#bce1da"/></linearGradient><linearGradient id="abml-ice" x2=".85" y2="1"><stop stop-color="#edf5fc"/><stop offset=".54" stop-color="#e0ebf4"/><stop offset="1" stop-color="#ccdcea"/></linearGradient><linearGradient id="abml-blue" x2=".85" y2="1"><stop stop-color="#3072cb"/><stop offset=".52" stop-color="#2b6ec9"/><stop offset="1" stop-color="#205bb3"/></linearGradient><linearGradient id="abml-sky" x2=".85" y2="1"><stop stop-color="#c2e5ff"/><stop offset="1" stop-color="#92c7ec"/></linearGradient><linearGradient id="abml-orange" x2=".85" y2="1"><stop stop-color="#ffa55c"/><stop offset=".52" stop-color="#ff8a45"/><stop offset="1" stop-color="#f77835"/></linearGradient><linearGradient id="abml-peach" x2=".85" y2="1"><stop stop-color="#ffe4d2"/><stop offset="1" stop-color="#ffc7a4"/></linearGradient><linearGradient id="abml-gold" x2=".3" y2="1"><stop stop-color="#ffe69b"/><stop offset="1" stop-color="#f6c856"/></linearGradient></defs>
+<rect width="643" height="612" fill="#ffffff"/>
+<line x1="186.83727307395995" y1="135.7898447262703" x2="193.8793465157483" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="244.58227529662452" y1="244.39239864791833" x2="261.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="261.0137799941307" y1="334.2955643979808" x2="261.0137799941307" y2="350.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="261.0137799941307" y1="458.2955643979808" x2="261.0137799941307" y2="479.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="105.60609453093869" y1="178.98122850257226" x2="112.64816797272701" y2="192.22544239545616" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="455.19028691430145" y1="135.7898447262703" x2="448.148213472513" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="397.44528469163686" y1="244.39239864791833" x2="381.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="381.0137799941307" y1="334.2955643979808" x2="381.0137799941307" y2="350.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="381.0137799941307" y1="458.2955643979808" x2="381.0137799941307" y2="479.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<line x1="536.4214654573227" y1="178.98122850257226" x2="529.3793920155343" y2="192.22544239545616" stroke="#526c83" stroke-width="8" stroke-linecap="round"><title>Chain backbone</title></line>
+<g data-interaction="c0d1:c1d1" data-disulfide="canonical" data-bond-count="1"><title>CH1 to CL · 1 disulfide bond · canonical</title><line data-bond-line="true" x1="219.2308109061864" y1="196.71322863353626" x2="137.99963236316512" y2="239.90461240983822" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g data-interaction="c0d2:c2d2" data-disulfide="canonical" data-bond-count="2"><title>H to H · 2 disulfide bonds · canonical</title><line data-bond-line="true" x1="275.0137799941307" y1="288.2955643979808" x2="367.0137799941307" y2="288.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><line data-bond-line="true" x1="275.0137799941307" y1="314.2955643979808" x2="367.0137799941307" y2="314.2955643979808" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g data-interaction="c2d1:c3d1" data-disulfide="canonical" data-bond-count="1"><title>CH1 to CL · 1 disulfide bond · canonical</title><line data-bond-line="true" x1="422.79674908207494" y1="196.71322863353626" x2="504.02792762509625" y2="239.90461240983822" fill="none" stroke="#be7a10" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g data-node="c0d0"><title>Chain 1, VH · ID 1 · specificity a</title>
+<g transform="rotate(-28 161.48580868352184 88.11067471188824)">
+<path data-glyph="variable" d="M126.48580868352184 49.11067471188824 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-blue)" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 161.48580868352184 88.11067471188824)">
+<text x="161.48580868352184" y="91.11067471188824" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">VH</text>
+<text x="161.48580868352184" y="119.11067471188824" text-anchor="middle" font-size="25" font-weight="700" fill="#fff">.a</text>
+</g>
+</g>
+<g data-node="c0d1"><title>Chain 1, CH1 · ID 2</title>
+<g transform="rotate(-28 219.2308109061864 196.71322863353626)">
+<rect data-glyph="constant" x="184.2308109061864" y="142.71322863353626" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 219.2308109061864 196.71322863353626)">
+<text x="219.2308109061864" y="206.71322863353626" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH1</text>
+</g>
+</g>
+<g data-node="c0d2"><title>Chain 1, H · ID 3</title>
+<rect data-glyph="H" x="247.0137799941307" y="268.2955643979808" width="28" height="66" rx="9" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>
+<text x="239.0137799941307" y="323.2955643979808" text-anchor="end" font-size="18" font-weight="700" fill="#1B7F3A" pointer-events="none" data-mutation-label="S228P">S228P</text>
+<text x="261.0137799941307" y="308.2955643979808" text-anchor="middle" font-size="21" font-weight="700" fill="#103f40">H</text>
+</g>
+<g data-node="c0d3"><title>Chain 1, CH2 · ID 4</title>
+<rect data-glyph="constant" x="222.0137799941307" y="350.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="261.0137799941307" y="414.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH2</text>
+<g data-glyph="glycan" transform="translate(300.0137799941307 422.2955643979808) scale(0.88 0.88)"><title>CH2 · EU N297 · N-X-S/T</title><path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"/>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"/>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"/>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
+      </g></g>
+</g>
+<g data-node="c0d4"><title>Chain 1, CH3 · ID 5</title>
+<rect data-glyph="constant" x="222.0137799941307" y="479.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="261.0137799941307" y="543.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH3</text>
+</g>
+<g data-node="c1d0"><title>Chain 2, VL · ID 6 · specificity a</title>
+<g transform="rotate(-28 80.25463014050058 131.3020584881902)">
+<path data-glyph="variable" d="M45.25463014050058 92.3020584881902 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-sky)" stroke="#548cb6" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 80.25463014050058 131.3020584881902)">
+<text x="80.25463014050058" y="134.3020584881902" text-anchor="middle" font-size="28" font-weight="700" fill="#122e49">VL</text>
+<text x="80.25463014050058" y="162.3020584881902" text-anchor="middle" font-size="25" font-weight="700" fill="#122e49">.a</text>
+</g>
+</g>
+<g data-node="c1d1"><title>Chain 2, CL · ID 7</title>
+<g transform="rotate(-28 137.99963236316512 239.90461240983822)">
+<rect data-glyph="constant" x="102.99963236316512" y="185.90461240983822" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(-28 137.99963236316512 239.90461240983822)">
+<text x="137.99963236316512" y="245.90461240983822" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CL</text>
+</g>
+</g>
+<g data-node="c2d0"><title>Chain 3, VH · ID 8 · specificity a</title>
+<g transform="rotate(28 480.54175130473953 88.11067471188824)">
+<path data-glyph="variable" d="M445.54175130473953 49.11067471188824 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-blue)" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 480.54175130473953 88.11067471188824)">
+<text x="480.54175130473953" y="91.11067471188824" text-anchor="middle" font-size="28" font-weight="700" fill="#fff">VH</text>
+<text x="480.54175130473953" y="119.11067471188824" text-anchor="middle" font-size="25" font-weight="700" fill="#fff">.a</text>
+</g>
+</g>
+<g data-node="c2d1"><title>Chain 3, CH1 · ID 9</title>
+<g transform="rotate(28 422.79674908207494 196.71322863353626)">
+<rect data-glyph="constant" x="387.79674908207494" y="142.71322863353626" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 422.79674908207494 196.71322863353626)">
+<text x="422.79674908207494" y="206.71322863353626" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH1</text>
+</g>
+</g>
+<g data-node="c2d2"><title>Chain 3, H · ID 10</title>
+<rect data-glyph="H" x="367.0137799941307" y="268.2955643979808" width="28" height="66" rx="9" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>
+<text x="403.0137799941307" y="323.2955643979808" text-anchor="start" font-size="18" font-weight="700" fill="#1B7F3A" pointer-events="none" data-mutation-label="S228P">S228P</text>
+<text x="381.0137799941307" y="308.2955643979808" text-anchor="middle" font-size="21" font-weight="700" fill="#103f40">H</text>
+</g>
+<g data-node="c2d3"><title>Chain 3, CH2 · ID 11</title>
+<rect data-glyph="constant" x="342.0137799941307" y="350.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="381.0137799941307" y="414.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH2</text>
+<g data-glyph="glycan" transform="translate(342.0137799941307 422.2955643979808) scale(-0.88 0.88)"><title>CH2 · EU N297 · N-X-S/T</title><path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"/>
+      <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
+        <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"/>
+        <rect x="8.3" y="-15.2" width="7.4" height="7.4" rx="1"/>
+      </g>
+      <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
+        <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
+      </g></g>
+</g>
+<g data-node="c2d4"><title>Chain 3, CH3 · ID 12</title>
+<rect data-glyph="constant" x="342.0137799941307" y="479.2955643979808" width="78" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+<text x="381.0137799941307" y="543.2955643979808" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CH3</text>
+</g>
+<g data-node="c3d0"><title>Chain 4, VL · ID 13 · specificity a</title>
+<g transform="rotate(28 561.7729298477608 131.3020584881902)">
+<path data-glyph="variable" d="M526.7729298477608 92.3020584881902 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="url(#abml-sky)" stroke="#548cb6" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 561.7729298477608 131.3020584881902)">
+<text x="561.7729298477608" y="134.3020584881902" text-anchor="middle" font-size="28" font-weight="700" fill="#122e49">VL</text>
+<text x="561.7729298477608" y="162.3020584881902" text-anchor="middle" font-size="25" font-weight="700" fill="#122e49">.a</text>
+</g>
+</g>
+<g data-node="c3d1"><title>Chain 4, CL · ID 14</title>
+<g transform="rotate(28 504.02792762509625 239.90461240983822)">
+<rect data-glyph="constant" x="469.02792762509625" y="185.90461240983822" width="70" height="108" rx="13" fill="url(#abml-ice)" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/>
+</g>
+<g transform="rotate(28 504.02792762509625 239.90461240983822)">
+<text x="504.02792762509625" y="245.90461240983822" text-anchor="middle" font-size="28" font-weight="700" fill="#112131">CL</text>
+</g>
+</g>
+
+<g data-bond-ends="c0d2 c2d2"><circle cx="275.0137799941307" cy="288.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="367.0137799941307" cy="288.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="278.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="321.0137799941307" y="293.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+<g data-bond-ends="c0d2 c2d2"><circle cx="275.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="367.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="304.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="321.0137799941307" y="319.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
+
+</svg></template>
+<script>
+const el=id=>document.getElementById(id), fly=el('float'),modal=el('risk')
+let zh=localStorage.getItem('multiab.phase6')==='zh',scene=0,zoom=false,library=1,light='κ',res={VH:'G',VL:'Q'}
+let state={},past=[],future=[],actions=[],owner,index=0,timer,lock=false
+const t=(en,cn)=>zh?cn:en, chain=n=>t('Chain ','链 ')+n
+const btn=(label,fn,extra='')=>'<button type="button" onclick="'+fn+'" '+extra+'>'+label+'</button>'
+const row=html=>'<div class="row">'+html+'</div>'
+const current=(v)=>'aria-pressed="'+v+'"'
+const both=()=>t('Both chains','双链'),rev=()=>t('Revert','还原'),remove=()=>t('Remove','移除'),swap=()=>t('⇄ Swap','⇄ 交换')
+const one=(name,preview,patch,warn='')=>({name,preview,patch,warn})
+const lines=(a,b=a)=>[a&&chain(1)+': '+a,b&&chain(3)+': '+b].filter(Boolean).join('\n')
+const side=(a,b)=>state.flip?lines(b,a):lines(a,b)
+const tabNames=()=>[t('Revert & remove','还原与移除'),t('Swap roles','角色交换'),t('Apply to Fc','Fc 应用范围'),t('IgG4 hinge','IgG4 铰链'),t('dsFv restoration','dsFv 回退'),t('Numbering gaps','编号缺失'),t('Library','构型库')]
+function control(label,options,fr=false){
+ let id=actions.push({options,fr,label})-1
+ return btn(label+(options.length>1?' ▾':''),'activate(this)','data-act="'+id+'" aria-expanded="false" aria-controls="float" onmouseenter="openFly(this)" onmouseleave="later()" onfocus="openFly(this)"')
+}
+function card(name,detail,controls,tag=''){
+ return '<article>'+row('<b>'+name+'</b>'+(tag?'<span class="tag push">'+tag+'</span>':''))+'<p>'+detail+'</p>'+row(controls)+'</article>'
+}
+function reset(i){
+ scene=i;state={};past=[];future=[];library=1;zoom=false;light='κ';res={VH:'G',VL:'Q'};render()
+}
+function toggleRF(){
+ state={rf:!state.rf};past=[];future=[];render()
+}
+function changeLanguage(){
+ zh=!zh;localStorage.setItem('multiab.phase6',zh?'zh':'en')
+ for(let s of [state,...past,...future])if(s.log)s.log=s.log.replaceAll(zh?'Chain ':'链 ',zh?'链 ':'Chain ')
+ render()
+}
+function commit(o){
+ if(o.patch.dir!==undefined){state.dir=o.patch.dir;render();return}
+ past.push(state);future=[]
+ state={...state,...o.patch,log:o.preview};render()
+}
+function historyStep(redo){
+ let src=redo?future:past
+ if(!src.length||modal.open)return
+ ;(redo?past:future).push(state);state=src.pop();render()
+}
+function execute(o){
+ let from=owner
+ closeFly()
+ if(!o.warn){commit(o);return}
+ modal.innerHTML='<div><h2 id="title">'+t('Review change','复核变更')+'</h2><div class="warn">'+o.warn+'</div><div class="change">'+o.preview+'</div><footer>'+btn(t('Cancel','取消'),'risk.close()','class="push" autofocus')+btn(t('Confirm','确认'),'','class="primary"')+'</footer></div>'
+ modal.querySelector('.primary').onclick=()=>{modal.onclose=null;modal.close();commit(o)}
+ modal.onclose=()=>{lock=true;from.focus();lock=false;closeFly()}
+ modal.showModal()
+}
+function panel(){
+ const init=t('Initial','初始携带'),added=t('Added in editor','编辑新增'),apply=t('Apply','应用')
+ let h=''
+ if(scene===0){
+ const parts=[['CH2','A253 → I253, A310 → H310'],['CH3','A435 → H435']]
+ const scopes=[],labels=[]
+ for(let n of [1,3]){
+ const group=parts.filter(([d])=>!state[n+d])
+ if(!group.length)continue
+ labels.push(chain(n)+' · '+group.map(x=>x[0]).join('+'))
+ for(const [d,diff] of group)scopes.push(one(chain(n)+' · '+d,chain(n)+': '+diff,{[n+d]:true}))
+ if(group.length===2)scopes.push(one(chain(n)+' · CH2+CH3',chain(n)+': '+group.map(x=>x[1]).join(', '),{[n+'CH2']:true,[n+'CH3']:true}))
+ }
+ if(scopes.length===6)scopes.push(one(both(),lines(parts.map(x=>x[1]).join(', ')),{'1CH2':true,'1CH3':true,'3CH2':true,'3CH3':true}))
+ if(scopes.length)h+=card('IHH-AAA',labels.join(' / '),control(rev(),scopes),init)
+ if(!state.lala)h+=card('LALAPG',chain(1)+' · CH2',control(remove(),[one('',lines('A234 → L234, A235 → L235, G329 → P329',''),{lala:true})]),added)
+ if(!state.pe)h+=card('IgG4-PE',t('Separate example · H initial, CH2 added','独立示例 · H 初始携带，CH2 编辑新增'),control(rev(),[one('',chain(1)+': E235 → L235 · S228P '+t('retained','保留'),{pe:true})]),t('Mixed','混合来源'))
+ }
+ if(scene===1){
+ let left='T366W → T366S/L368A/Y407V',right='T366S/L368A/Y407V → T366W'
+ const dis=state.bridge?['Y349C → S354C','S354C → Y349C']:['S354C → Y349C','Y349C → S354C']
+ const roles=state.flip?['Hole','Knob']:['Knob','Hole']
+ const rf=!!state.rf
+ h+=card('KiH',chain(1)+' · '+roles[0]+' / '+chain(3)+' · '+roles[1],
+ control(swap(),[one('',side(left+', '+dis[0]+(rf?', H435R/Y436F':''),right+', '+dis[1]+(rf?', R435H/F436Y':'')),{flip:!state.flip},rf?t('RF will move with the Hole role. Both chains will change.','RF 将随 Hole 角色迁移，两条链均会改变。'):'')]),init)
+ h+=card('KiH disulfide',side(...dis).split('\n').map(x=>x.split(' →')[0]).join(' / '),control(swap(),[one('',side(...dis),{bridge:!state.bridge})]),init)
+ h+=card(t('RF warning scenario','RF 迁移警告场景'),rf?'RF · '+chain(state.flip?1:3):t('No RF on the Hole chain','Hole 链未携带 RF'),btn(rf?t('Without RF','不带 RF'):t('With RF','带 RF'),'toggleRF()'))
+ }
+ if(scene===2){
+ for(const [id,diff,back] of [['LALAPG','L234A, L235A, P329G','A234L, A235L, G329P'],['YTE','M252Y, S254T, T256E','Y252M, T254S, E256T'],['LS','M428L, N434S','L428M, S434N']]){
+ let v=state[id]||0,del=v>0,x=del?back:diff,options=[one(t('This chain','仅当前链'),lines(x,''),{[id]:v===2?3:del?0:1})]
+ if(v===3)options=[one(chain(3),lines('',back),{[id]:0})]
+ if(v===0||v===2)options.push(one(both(),lines(x),{[id]:del?0:2}))
+ h+=card(id,(id==='LS'?'CH3':'CH2')+' · '+[t('Not applied','未应用'),chain(1),both(),chain(3)][v],control(del?remove():apply,options))
+ }
+ let roles=state.dir?['Hole','Knob']:['Knob','Hole']
+ h+=card('KiH',t('Preview direction','预选方向')+' · '+roles.join(' / '),control(swap(),[one('',t('Preview direction','预选方向')+'\n'+lines(roles[1],roles[0]),{dir:!state.dir})]))
+ if(!state.override)h+=card(t('Override example','覆盖示例'),chain(1)+' · YTE',control(apply,[one('',chain(1)+': V252Y, S254T, T256E',{override:true},t('EU 252 is V instead of reference M. Confirm replacement.','EU 252 当前为 V，与参考 M 不同。请确认覆盖。'))]))
+ }
+ if(scene===3){
+ h+=card('IgG4 · S228P',state.stable?t('All eligible hinges updated','可编辑铰链均已更新'):t('Chains 1 and 3 retain Ser228.','链 1 和 3 保留 Ser228。'),state.stable?'':control(t('Add S228P','添加 S228P'),[one('',lines('S228 → P228'),{stable:true})]))
+ h+='<div class="warn">'+chain(5)+t(' · EU 228 unverified. Excluded from this change.',' · EU 228 编号未核实，本次不修改。')+'</div>'
+ }
+ if(scene===4){
+ h+='<label>'+t('Light chain','轻链类型')+' <select onchange="setLight(this.value)">'+['κ','λ','?'].map(l=>'<option value="'+l+'" '+(l===light?'selected':'')+'>'+(l==='?'?t('Unknown','未知'):l)+'</option>').join('')+'</select></label>'
+ let opts=frOptions()
+ h+=card('dsFv · Kabat',[state.VH?'VH '+state.VH+'44':'VH C44',state.VL?'VL '+state.VL+'100':'VL C100'].join(' / '),opts.length?control(rev(),opts,true):'',init)
+ h+='<p>'+t('Choose a candidate in the menu. The original residues are unknown.','在菜单内选择候选残基。导入序列的原始残基未知。')+'</p>'
+ }
+ if(scene===5){
+ if(!state.local)h+=card(t('Local position','域内位置'),t('Display fallback · EU unavailable','显示回退 · EU 缺失'),control(remove(),[one('',chain(1)+t(': CH3 · local 8 · C → Y','：CH3 · 域内第 8 位 · C → Y'),{local:true})]),added)
+ if(!state.len)h+=card('K447del',t('Length change','长度变化'),control(rev(),[one('',chain(3)+': CH3 · 106 → 107 aa',{len:true})]),init)
+ h+=card('RF',t('Blocked · Verify EU numbering before editing.','已阻断 · 编辑前需核实 EU 编号。'),btn(apply,'','disabled'))
+ }
+ if(scene===6)h+=card('IgG',t('34 entries · 19 cards','34 个条目 · 19 张卡片'),[1,4].map(n=>btn(n===1?'IgG1':'IgG4 (S228P)','library='+n+';zoom=false;render()',current(n===library))).join(''))+'<p>'+t('IgG1(REM) remains available for imported sequences.','导入序列仍支持 IgG1(REM) 识别。')+'</p>'
+ return h||'<p>'+t('No applied mutations','暂无已应用突变')+'</p>'
+}
+function setLight(v){light=v;res.VL=v==='κ'?'Q':v==='λ'?'G':'Q';state={};past=[];future=[];render()}
+function frOptions(){
+ const warn=t('Removing one endpoint leaves an unpaired Cys.','只移除一侧会留下未配对的 Cys。')
+ const opts=['VH','VL'].filter(k=>!state[k]).map(k=>{
+ let p=k==='VH'?44:100
+ return one(k,k+': C'+p+' → '+res[k]+p,{[k]:res[k]},!state.VH&&!state.VL?warn:'')
+ })
+ if(opts.length===2)opts.unshift(one(t('Both endpoints','双侧'),opts.map(x=>x.preview).join('\n'),{...res}))
+ return opts
+}
+function render(){
+ closeFly();actions=[];document.documentElement.lang=zh?'zh':'en'
+ let content=panel(),names=tabNames()
+ el('app').innerHTML='<header><strong>MultiAb</strong><span class="tag">Phase 6 · '+t('Approved','已确认')+'</span><div class="push row">'+btn('↶ '+t('Undo','撤销'),'historyStep(false)',past.length?'':'disabled')+btn('↷ '+t('Redo','重做'),'historyStep(true)',future.length?'':'disabled')+btn(t('Reset','重置'),'reset(scene)')+btn(zh?'English':'中文','changeLanguage()')+'</div></header>'+
+ '<main><aside><section><h2>'+t('Scenarios','交互场景')+'</h2><nav>'+names.map((name,i)=>btn(name,'reset('+i+')',current(i===scene))).join('')+'</nav></section></aside>'+
+ '<section>'+row('<h2>'+t('Reference diagram','参考构型图')+' · IgG'+library+'</h2>'+(library===1?btn(zoom?t('Fit','全图'):t('Inspect hinge','放大铰链'),'zoom=!zoom;render()','class="push"') :''))+
+ '<div id="diagram" class="'+(zoom?'zoom':'')+'">'+el('igg'+library).innerHTML+'</div>'+
+ '<small>'+(library===1?t('CL–H · EU 220 above H–H · EU 226 / 229','CL–H · EU 220 位于 H–H · EU 226 / 229 上方'):'CL–CH1 · EU 131')+'</small><p>'+t('The reference diagram is independent of the editing examples.','参考图独立展示，不随编辑示例变化。')+'</p></section>'+
+ '<section id="panel"><h2>'+names[scene]+'</h2>'+(scene===6?'':'<p>'+t('Hover or focus to preview. Esc closes the menu.','悬停或聚焦预览，Esc 收起菜单。')+'</p>')+'<div id="log" role="status"></div>'+content+'</section></main>'
+ const graphic=el('diagram').querySelector('svg')
+ graphic.setAttribute('aria-label',t('Antibody reference diagram','抗体参考构型图'))
+ graphic.querySelector('title').textContent=graphic.getAttribute('aria-label')
+ if(zh)graphic.querySelector('desc').textContent='金色实线表示二硫键，域标签标明结构域类型。'
+ if(zoom)el('diagram').querySelector('svg').setAttribute('viewBox','104 199 434 163')
+ if(state.log)el('log').textContent=t('Applied','已执行')+' · '+state.log
+}
+function closeFly(){
+ clearTimeout(timer);if(owner)owner.setAttribute('aria-expanded','false')
+ fly.hidden=true;fly.innerHTML='';owner=null
+}
+function later(){clearTimeout(timer);timer=setTimeout(()=>{if(!fly.matches(':hover')&&!fly.contains(document.activeElement))closeFly()},220)}
+function place(){
+ if(!owner)return
+ let r=owner.getBoundingClientRect(),w=fly.offsetWidth,h=fly.offsetHeight
+ let left=Math.min(r.left,el('panel').getBoundingClientRect().right-w-10),top=r.bottom+5
+ if(top+h>innerHeight-8){
+ if(r.top>h+12)top=r.top-h-5
+ else if(r.left>w+12)left=r.left-w-4,top=r.top
+ else if(r.right+w+12<innerWidth)left=r.right+4,top=r.top
+ else {let up=r.top>innerHeight-r.bottom;fly.style.maxHeight=Math.max(84,(up?r.top:innerHeight-r.bottom)-14)+'px';h=fly.offsetHeight;top=up?r.top-h-5:r.bottom+5}
+ }
+ fly.style.left=Math.max(8,Math.min(left,innerWidth-w-8))+'px'
+ fly.style.top=Math.max(8,Math.min(top,innerHeight-h-8))+'px'
+}
+const action=()=>actions[owner.dataset.act]
+function highlight(i){
+ index=i
+ let item=action().options[i]
+ fly.querySelectorAll('button').forEach((b,j)=>b.classList.toggle('active',i===j))
+ el('hint').textContent=(scene===4?'Kabat\n':scene===5||item.patch.dir!==undefined?'':'EU\n')+item.preview
+ el('warning').textContent=item.warn;el('warning').hidden=!item.warn
+ place()
+}
+function setCandidate(k,v){
+ res[k]=v;action().options=frOptions()
+ let i=action().options.findIndex(o=>o.patch[k])
+ highlight(action().options[index].patch[k]?index:i)
+}
+function openFly(b){
+ if(lock||modal.open)return
+ clearTimeout(timer);if(owner===b)return
+ closeFly();owner=b;owner.setAttribute('aria-expanded','true')
+ const a=action()
+ fly.style.maxHeight='';fly.hidden=false
+ let selectors=a.fr?row(['VH','VL'].filter(k=>!state[k]).map(k=>{
+ let choices=k==='VH'?'GAERS':light==='κ'?'QPG':light==='λ'?'GTS':'QGPTS'
+ return '<label>'+k+' <select onchange="setCandidate(this.dataset.key,this.value)" data-key="'+k+'">'+[...choices].map(v=>'<option '+(v===res[k]?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
+ }).join('')):''
+ fly.innerHTML=selectors+((a.options.length>1||a.fr)?a.options.map((o,i)=>btn(o.name,'execute(action().options['+i+'])','onmouseenter="highlight('+i+')" onfocus="highlight('+i+')" aria-describedby="hint"')).join(''):'')+'<div id="hint" aria-live="polite"></div><div class="warn" id="warning" hidden></div>'
+ highlight(0)
+}
+function activate(b){
+ openFly(b)
+ if(action().options.length===1&&!action().fr)execute(action().options[0])
+ else fly.querySelector('select,button').focus({preventScroll:true})
+}
+fly.onmouseenter=()=>clearTimeout(timer)
+fly.onmouseleave=later
+document.addEventListener('pointerdown',e=>{if(owner&&!fly.contains(e.target)&&e.target!==owner)closeFly()})
+document.addEventListener('focusin',e=>{if(owner&&!fly.contains(e.target)&&e.target!==owner)closeFly()})
+document.addEventListener('keydown',e=>{
+ if(modal.open)return
+ if((e.ctrlKey||e.metaKey)&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();historyStep(e.shiftKey||e.key.toLowerCase()==='y');return}
+ if(!owner)return
+ let items=[...fly.querySelectorAll('select,button')],i=items.indexOf(e.target)
+ if(e.key==='Escape'){e.preventDefault();let b=owner;closeFly();lock=true;b.focus();lock=false;return}
+ if(e.target.tagName==='SELECT'&&e.key!=='Tab')return
+ if(e.key==='Tab'&&(!items.length||(i===-1&&e.shiftKey))){closeFly();return}
+ if(['ArrowDown','ArrowUp','Tab'].includes(e.key)&&items.length){
+ e.preventDefault()
+ let next=i+(e.key==='ArrowUp'||e.shiftKey?-1:1)
+ if(e.key==='Tab'&&(next<0||next===items.length)){
+ const all=[...el('app').querySelectorAll('button:not(:disabled),select')],b=next<0?owner:all[all.indexOf(owner)+1]||all[0]
+ closeFly();lock=next<0;b.focus();lock=false;return
+ }
+ items[(next+items.length)%items.length].focus()
+ }
+})
+window.addEventListener('resize',place)
+window.addEventListener('scroll',place)
+render()
+</script></html>

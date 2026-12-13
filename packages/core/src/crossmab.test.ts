@@ -278,7 +278,7 @@ test.each(['VL(1:3)-CH1(2:4)|VH(3)-CL(4)', 'VL(1)-CH1(2)|VH(3:1)-CL(4:2)'])(
 
 test('prepares a single automatic exchange without touching the other arm', async () => {
   const { ABML_LIBRARY, automaticFabExchanges, bindDomainAnnotationsSync, withDomainSequences } = await import('@multiab/core');
-  for (const id of ['igg1', 'igg1-rem', 'igg4', 'fab-igg4']) {
+  for (const id of ['igg1', 'igg4', 'fab-igg4']) {
     const entry = ABML_LIBRARY.find(e => e.id === id)!;
     const molecule = withDomainSequences(parseAbml(entry.abml).molecule, entry.sequences);
     const plans = automaticFabExchanges(molecule, entry.annotations, bindDomainAnnotationsSync(molecule, entry.domainAnnotations));

@@ -36,6 +36,18 @@
 
 ## 里程碑
 
+### Phase 6 · 二硫键几何、突变预览与模板精简（已完成）
+
+[已确认双语原型](prototype/phase6.html) · [操作与验收](../docs/feature-map.md#phase-6-操作与验收) · [编号与候选规则](../docs/antibody-engineering-qa.md#导入突变的证据与移除范围)。悬停和键盘聚焦只预览。无警告操作一次生效、一步撤销，覆盖或工程风险需要确认。支持窄屏，无触屏适配要求。
+
+- [x] P6.1 **P0** 修正 IgG1 CL–H 路径，左右臂从 CL 锚点直接斜连，S–S 随线倾斜，必要时轻微弯曲避开 CL，保持 EU 220、226、229 的纵向次序。
+- [x] P6.2 **P0** 按物理链汇总 Fc 的 EU 和 FR 的 Kabat 变化。无法验证编号时明确标识回退坐标。
+- [x] P6.3 **P0** Revert / Remove 共用单入口。多范围通过悬停或键盘聚焦展开，逐项预览，无警告时直接执行。
+- [x] P6.4 **P0** 已应用的 Swap 预览两链角色与位点变化，无警告时直接交换，RF 随 Hole 迁移等风险仍需确认。
+- [x] P6.5 **P1** Add S228P 和对称 Fc 操作复用预览与警告规则。未应用的 Swap 仅切换预选方向。
+- [x] P6.6 **P1** dsFv 回退合并入口，导入项保留默认候选并允许在菜单内改选。按 VH44 / VL100 的 Kabat 编号预览，保留单侧未配对风险提示。
+- [x] P6.7 **P1** 仅移除 Library 的 igg1-rem 模板，35 → 34 个条目，仍为 19 张卡。保留 REM 识别、参考、编辑与导出。
+
 ### Phase 5 · 突变编辑、构型图与 Library 默认序列（已完成）
 
 [已确认双语原型](prototype/phase5.html) · [操作与验收](../docs/feature-map.md#phase-5-操作与验收) · [工程规则](../docs/antibody-engineering-qa.md#phase-5-工程规则)。模板默认值仅影响新建分子，导入序列和已有项目保留原始证据。
@@ -168,7 +180,7 @@
 - [x] 浏览器交互编辑与导出。[阶段 3](../docs/stage-3-acceptance.md)
 - [x] 表格批量渲染和报告导出。[阶段 4](../docs/stage-4-acceptance.md)
 - [x] 序列导入、域注释和编号服务接入。[阶段 5 现状和覆盖范围](../docs/stage-5-status.md)
-- [x] 35 个固定序列构型离线载入，支持 19 张卡片选择完整模板、真实模型快照校验、F(ab′)₂ 铰链注释和可撤销的非 IgG 标签清理。[Library 规则和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
+- [x] 34 个固定序列构型离线载入，支持 19 张卡片选择完整模板、真实模型快照校验、F(ab′)₂ 铰链注释和可撤销的非 IgG 标签清理。[Library 规则和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 - [x] 分子命名随项目恢复，单分子图片、FASTA 与 PDF 显示名称。[界面及验收](../docs/feature-map.md#分子名称与单分子导出)
 - [x] 单分子图片省去备注栏，Fc 突变按分类色分行贴边，空间不足才编号。[导出规则及验收](../docs/feature-map.md#构型导出的备注与突变标签)
 - [x] 工作区共用顶栏，支持 FASTA 拖放、撤销重做和视口通知。批量支持多 FASTA、对称 Fc 重注、逐分子会话历史、单分子 PDF ZIP 及汇总 PDF。[工作流及验收](../docs/feature-map.md#批量预览及导出)
@@ -239,7 +251,7 @@
 - **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3/7 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
 - **模板和价态。** 手工或旧 AbML 的 IgA、IgM、IgE 域标签仍阻止 IgG 参考投影，Editor 提供双语提醒和一次可撤销清除。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
-- **Library 离线构型。** 内置 35 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。19 张卡按构型分组，卡内选择完整亚类模板。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为同属 IgG1 或同属 IgG4 的两条 F(ab′)₂ 重链标注两条 H–H 键，条件是两臂各有独立 Fab 配对，且两链均具备 EU Cys226 和 Cys229。混合亚类或缺关键 Cys 的构型进入复核。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
+- **Library 离线构型。** 内置 34 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。19 张卡按构型分组，卡内选择完整亚类模板。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。IgG 卡只提供 IgG1 与 IgG4 (S228P)，导入时仍可识别 IgG1(REM)，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为同属 IgG1 或同属 IgG4 的两条 F(ab′)₂ 重链标注两条 H–H 键，条件是两臂各有独立 Fab 配对，且两链均具备 EU Cys226 和 Cys229。混合亚类或缺关键 Cys 的构型进入复核。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 
 - **固定模型验收。** CI 直接读取 Git 中的默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、会话恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 

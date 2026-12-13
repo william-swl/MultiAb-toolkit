@@ -347,7 +347,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('3H');
   const beforeHingeRemoval = await text();
   await click('.applied-mutations [data-mutation="S228P"] > .row button');
+  await click('.mutation-scope button');
   await mutationWarning(/asymmetric IgG4 hinge.*Fab-arm exchange/, 'Cancel');
+  assert.equal(await text(), beforeHingeRemoval);
+  await click(preset('S228P'));
+  await click('.mutation-scope button:last-of-type');
+  assert.equal(await evaluate("!!document.querySelector('dialog[open]')"), false);
+  assert.doesNotMatch(await text(), /S228P/);
+  await button('Undo');
   assert.equal(await text(), beforeHingeRemoval);
   await key('Escape');
   assert.match(await text(), /NOTE:Manual hinge note/);
@@ -487,10 +494,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       if (control.disabled) throw new Error(${JSON.stringify(`${action} for ${id} is disabled`)} + ': ' + control.title);
       control.click();
     })()`);
-    if (action === 'Remove pair') await click('dialog[open] div:last-child > label > input[name=scope]');
-    if (warning || action === 'Swap' || action === 'Remove pair') {
+    if (await evaluate("!!document.querySelector('.mutation-scope button')")) {
+      await click(action === 'Remove pair' ? '.mutation-scope button:last-of-type' : '.mutation-scope button');
+    }
+    if (warning) {
       assert.deepEqual(await state(), before);
-      await mutationWarning(warning ?? (action === 'Swap' ? /Swap/ : /Both paired chains/));
+      await mutationWarning(warning);
     }
     const after = await state();
     assert.notEqual(after.abml, before.abml);
@@ -555,7 +564,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.querySelectorAll('.fc-guardrail').length"), 1);
   assert.match(await evaluate("document.querySelector('.fc-guardrail').textContent"), /Chain 1, Chain 3.*Ser228/);
   await click('.fc-guardrail button');
-  await mutationWarning(/Chain 1, Chain 3.*S228P/);
+  assert.equal(await evaluate("!!document.querySelector('dialog[open]')"), false);
   await assertPresetChains({ S228P: [1, 3] }, 'IgG4');
   assert.equal(await evaluate("document.querySelectorAll('.fc-guardrail').length"), 0);
   await button('Undo');
@@ -1036,12 +1045,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   assert.deepEqual(await snapshot(), beforeBlock);
 
-  await click('.variant-row button:nth-child(2)');
-  await click('[data-library-id="igg1-rem"]');
-  await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded IgG1(REM)')"), 'Library load notice');
-  await evaluate("[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Chains').click()");
-  await button('Modification');
-  assert.equal(await subclassLocked(), true);
+  assert.deepEqual(await evaluate("Array.from(document.querySelector('.variant-row').children, el => el.textContent)"), ['IgG1', 'IgG4 (S228P)']);
+  await button('Chains');
+  assert.equal(await paste(original), true);
+  await loadReference('IgG1(REM)');
   assert.equal((await snapshot()).domainMetadata[4].subclass, 'IgG1(REM)');
   const remAbml = await text();
   await click(preset('YTE'));
@@ -1340,7 +1347,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       await button('1H');
       assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Initial.*Revert/);
       await click('.applied-mutations [data-mutation="S228P"] > .row button');
-      await mutationWarning(/initial sequence.*H\(1\)/s);
+
       assert.doesNotMatch(await text(), /ASEQ\(/);
       assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
       await button('Undo');
@@ -1402,7 +1409,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(preset('RF'));
   await assertPresetChains({ RF: [] });
   await button('2CH2');
-  assert.doesNotMatch(await evaluate(`document.querySelector('${preset('YTE')}').dataset.hint`), /unpaired/);
+  const beforeScope = await snapshot();
+  await click(preset('YTE'));
+  assert.equal(await evaluate("document.querySelectorAll('.mutation-scope button').length"), 2);
+  const menuKey = key => evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
+  await menuKey('ArrowDown');
+  assert.match(await evaluate("document.querySelector('.mutation-preview').textContent"), /M252 → Y252.*M252 → Y252/s);
+  await menuKey('Escape');
+  assert.equal(await evaluate("document.activeElement.dataset.fcAction"), 'YTE');
+  assert.deepEqual(await snapshot(), beforeScope);
+  assert.equal(await evaluate("!!document.querySelector('.mutation-scope')"), false);
   await key('Escape');
   const scfv = 'VH(1:2)-L[LENGTH:3]-VL(2:1)';
   await insert(source, scfv);
@@ -1428,15 +1444,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await frBonds(), 1);
   await button('1VH');
   await click('.applied-mutations [data-mutation=dsfv] > .row button');
+  await click('.mutation-scope button');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/, 'Cancel');
   assert.equal(await text(), engineered);
   await click('.applied-mutations [data-mutation=dsfv] > .row button');
+  await click('.mutation-scope button');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/);
   assert.equal(await frResidues(), 'C');
   assert.equal(await frBonds(), 0);
   await button('Undo');
   assert.equal(await frBonds(), 1);
   await click(fr);
+  await click('.mutation-scope button:last-of-type');
   assert.equal(await frBonds(), 0);
   assert.equal(await frResidues(), '');
   console.log('Sequence engineering acceptance passed: subclass filtering, imported S228P reversal, and atomic DSFV sequence/bond Undo/Redo.');
@@ -1466,6 +1485,30 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     constantEvidence(4, 'CH2', 'LLMSTP', [234, 235, 252, 254, 256, 329]),
     ch3Evidence,
   ] };
+  const importedPair = { ...numberedProject, abml: 'VH(1:2)|VL(2:1)\nASEQ(1)=GCV;\nASEQ(2)=AC;', domainAnnotations: [
+    variableEvidence(1, 'VH', 'GCV', { Kabat: [31, 44, 65], IMGT: [27, 49, 66] }),
+    variableEvidence(2, 'VL', 'AC', { Kabat: [24, 100], IMGT: [27, 119] }),
+  ] };
+  await dropFile(JSON.stringify(importedPair), 'initial-pair.json');
+  await until(async () => (await text()) === 'VH(1:2)|VL(2:1)', 'imported pair');
+  await button('Modification');
+  const revertPair = '.applied-mutations [data-mutation=dsfv] > .row button';
+  const pairBefore = await snapshot();
+  await evaluate(`document.querySelector('${revertPair}').focus()`);
+  const pairPreview = () => evaluate("document.querySelector('.mutation-preview').textContent");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.mutation-scope select'), s => s.value)"), ['G', 'Q']);
+  await evaluate("document.querySelector('.mutation-scope button:last-of-type').focus()");
+  assert.match(await pairPreview(), /VH: C44 → G44.*VL: C100 → Q100/s);
+  await evaluate(`document.querySelectorAll('.mutation-scope select').forEach((select, i) => {
+    select.value = i ? 'P' : 'A';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })`);
+  assert.match(await pairPreview(), /VH: C44 → A44.*VL: C100 → P100/s);
+  assert.deepEqual(await snapshot(), pairBefore);
+  await click('.mutation-scope button:last-of-type');
+  assert.deepEqual((await snapshot()).sequences.map(s => s.value), ['GAV', 'AP']);
+  await button('Undo');
+  assert.deepEqual(await snapshot(), pairBefore);
   await dropFile(JSON.stringify(numberedProject), 'numbered-mutations.json');
   await until(async () => (await text()) === 'VH(1:2)-H(3)-CH2(4)-CH3(5)|VL(2:1)', 'numbered mutation project imported');
   const residue = (chain, domain, index) => `.cs-residue[data-chain="${chain}"][data-domain="${domain}"][data-residue="${index}"]`;
@@ -1512,6 +1555,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(fr);
   await assertVariableNumbering(true);
   await click(fr);
+  await click('.mutation-scope button:last-of-type');
   await assertVariableNumbering(false);
   await button('Undo');
   await assertVariableNumbering(true);

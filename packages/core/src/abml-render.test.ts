@@ -1,3 +1,4 @@
+import { domainAnchor } from './abml-layout.js';
 import { projectFixture } from './project-fixture.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
@@ -163,7 +164,7 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv wit
 // docs/antibody-engineering-qa.md#library-固定参考序列
 const expectedLibrary = {
   // Valency, residue-level disulfides, transferred upper hinges, domain count.
-  core: { igg1: [2, 4, 0, 14], 'igg1-rem': [2, 4, 0, 14], igg4: [2, 4, 0, 14], 'vhh-fc-igg1': [2, 2, 0, 8], 'vhh-fc-igg4': [2, 2, 0, 8] },
+  core: { igg1: [2, 4, 0, 14], igg4: [2, 4, 0, 14], 'vhh-fc-igg1': [2, 2, 0, 8], 'vhh-fc-igg4': [2, 2, 0, 8] },
   '1+1': {
     'igg1-kih-crossmab-ch1-cl': [2, 5, 1, 15], 'igg4-kih-crossmab-ch1-cl': [2, 5, 0, 15],
     'igg1-kih-crossmab-fab': [2, 5, 1, 14], 'igg4-kih-crossmab-fab': [2, 5, 0, 14],
@@ -187,10 +188,10 @@ const expectedLibrary = {
 } as const;
 const expectedLibraryCounts = new Map(Object.values(expectedLibrary).flatMap(group => Object.entries(group)));
 
-test('ships 35 distinct formats in the approved catalog order', () => {
+test('ships 34 distinct formats in the approved catalog order', () => {
   expect(ABML_LIBRARY.map(({ group, id }) => [group, id])).toEqual(
     Object.entries(expectedLibrary).flatMap(([group, ids]) => Object.keys(ids).map(id => [group, id])));
-  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(35);
+  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(34);
 });
 
 const libraryMolecule = (id: string) => {
@@ -215,6 +216,51 @@ test('P5.9–11 IgG1 places EU 220 above both core bonds and keeps N297 in the g
   for (const ends of ['c0d2 c1d1', 'c2d2 c3d1']) expect(y(ends)[0]).toBeLessThan(core[0]!);
   expect(svg).not.toContain('>N297</text>');
   expect(svg).toContain('data-hint="CH2 · EU N297 · N-X-S/T"');
+});
+
+test('P6.1 mirrors straight CL–H paths and tilts the labels between the anchors', () => {
+  const entry = ABML_LIBRARY.find(item => item.id === 'igg1')!;
+  const svg = renderAbmlSvg(libraryMolecule('igg1'), { annotations: entry.annotations! });
+  for (const ends of ['c0d2 c1d1', 'c2d2 c3d1']) {
+    const group = svg.split(`data-bond-ends="${ends}"`)[1]!;
+    const [[hx, hy], [x, y]] = [...group.matchAll(/<circle cx="([^"]+)" cy="([^"]+)"/g)]
+      .slice(0, 2).map(m => [+m[1]!, +m[2]!]) as [[number, number], [number, number]];
+    expect(svg).toContain(`d="M${x} ${y} L${hx} ${hy}"`);
+    const angle = Math.atan((hy - y) / (hx - x)) * 180 / Math.PI;
+    expect(+group.match(/rotate\(([^ ]+)/)![1]!).toBeCloseTo(angle, 6);
+  }
+});
+
+test.each(['igg1', 'common-light-igg1-kih', 'igg1-kih-crossmab-ch1-cl', 'igg1-kih-crossmab-2-1',
+  'dvd-ig-igg1', 'igg1-scfv-2-2', 'igg1-vhh-2-2'])('%s exits each CL toward the hinge without an elbow', id => {
+  const entry = ABML_LIBRARY.find(item => item.id === id)!;
+  const model = libraryMolecule(id);
+  const layout = layoutAbml(model);
+  const svg = renderAbmlSvg(model, { layout, annotations: entry.annotations! });
+  const arms = [...svg.matchAll(/data-bond-ends="([^"]+)"/g)].flatMap(match => {
+    const ends = match[1]!.split(' ').map(key => layout.nodes.find(node => node.key === key)!);
+    const cl = ends.find(node => node.domain.type === 'CL');
+    return cl && ends.some(node => node.domain.type === 'H') ? [cl] : [];
+  });
+  expect(arms.length).toBeGreaterThan(0);
+  for (const cl of arms) {
+    const [x, y] = domainAnchor(cl, 'end');
+    const tangent = svg.split(`d="M${x} ${y} `)[1]!.match(/^[LQ]([^ ]+) ([^ "]+)/)!;
+    const radians = (cl.angle ?? 0) * Math.PI / 180;
+    expect((+tangent[2]! - y) * Math.cos(radians) - (+tangent[1]! - x) * Math.sin(radians)).toBeGreaterThan(0);
+  }
+});
+
+test.each([-7, -6, -5, 0, 5, 6, 7])('CL–H follows a vertical offset of %i px without snapping', dy => {
+  const model = libraryMolecule('igg1');
+  const layout = layoutAbml(model);
+  const hinge = layout.nodes.find(node => node.key === 'c0d2')!;
+  const targetY = hinge.y + hinge.height / 2 - 22;
+  const nodes = layout.nodes.map(node => node.key === 'c1d1'
+    ? { ...node, y: node.y + targetY - dy - domainAnchor(node, 'end')[1] } : node);
+  const [x, y] = domainAnchor(nodes.find(node => node.key === 'c1d1')!, 'end');
+  const svg = renderAbmlSvg(model, { layout: { ...layout, nodes }, annotations: ABML_LIBRARY.find(e => e.id === 'igg1')!.annotations! });
+  expect(svg).toContain(`d="M${x} ${y} L${hinge.x} ${targetY}"`);
 });
 
 const igg4Library = ABML_LIBRARY.filter(({ subclass }) => subclass === 'IgG4');
