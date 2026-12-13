@@ -205,6 +205,18 @@ test('uses verified IgG4 EU Cys131 without transferring the upper hinge', async 
   expect(result.molecule).toBe(raw);
 });
 
+test.each([['P01859', 'APTECS'], ['P01860', 'APTECS'], ['P01861', 'APAECS']])('uses verified %s EU Cys131 with CL ending %s', async (accession, cl) => {
+  const { aseqSha256 } = await import('@multiab/core');
+  const raw = parseAbml(igg4Boundary.replace('APTECS', cl)).molecule;
+  const sequence = raw.sequences.find(record => record.id === 7)!.value;
+  const hash = await aseqSha256(sequence);
+  const result = annotateCrossMabArm(raw, 7, '', 'Reviewed', { ch1Eu: {
+    scheme: 'EU', reference: accession, reference_sha256: hash, aseq_sha256: hash, unnumbered: sequence.length - 1,
+    residues: [{ domain_position: 6, eu: 131, observed: 'C', reference: 'C' }], substitutions: [], deletions: [],
+  } });
+  expect(result.arm).toMatchObject({ bond: 'annotated', eu: 131, endpoints: { ch1: 6, cl: 5 } });
+});
+
 test('assigns a tandem Fab hinge only to the adjacent inner arm', () => {
   const tandem = source.replace('VH(1)-CH1(2:7)', 'VH(9)-CH1(10:12)-L(13)-VH(1)-CH1(2:7)')
     .replace('|VHH(8)', '|VL(11)-CL(12:10)') + '\nASEQ(9)=AA;ASEQ(10)=DKKV;ASEQ(11)=LL;ASEQ(12)=GEC;ASEQ(13)=GS;';

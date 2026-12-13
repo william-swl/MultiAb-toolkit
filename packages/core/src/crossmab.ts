@@ -349,9 +349,9 @@ export function annotateCrossMabArm(molecule: AbmlMolecule, selected: number, up
   const hingeSeq = aseq(hingeId);
   if (!ch1Seq || !clSeq || !hingeSeq) throw new Error('Add amino-acid sequence records for CH1, CL and the hinge first.');
   if (!text(source) || (upper && !residues(upper))) throw new Error('Enter a valid transfer sequence and a source.');
-  const eu131 = upper === '' && options.ch1Eu?.aseq_sha256 === sha256Ascii(ch1Seq) && options.ch1Eu.reference === 'P01861' && !options.ch1Eu.alternate_reference
+  const eu131 = upper === '' && options.ch1Eu?.aseq_sha256 === sha256Ascii(ch1Seq) && /^(?:P01859|P01860|P01861)$/.test(options.ch1Eu.reference) && !options.ch1Eu.alternate_reference
     ? options.ch1Eu.residues.find(site => site.eu === 131 && site.observed === 'C' && ch1Seq[site.domain_position - 1] === 'C')?.domain_position : undefined;
-  const clPosition = clSeq.endsWith('TECS') ? clSeq.length - 1 : clSeq.endsWith('GEC') ? clSeq.length : undefined;
+  const clPosition = clSeq.endsWith('TECS') || clSeq.endsWith('AECS') ? clSeq.length - 1 : clSeq.endsWith('GEC') ? clSeq.length : undefined;
   const crossed = hinge.chain === cl.chain;
   const atHingeStart = !!upper && hingeSeq.startsWith(upper);
   const moveFromHinge = !crossed && hinge.index === ch1.index + 1 && atHingeStart && !ch1Seq.endsWith(upper!);

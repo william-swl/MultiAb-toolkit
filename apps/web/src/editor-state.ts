@@ -142,12 +142,14 @@ export function keepsImportedSequence(previous: AbmlMolecule, next: AbmlMolecule
   function similar(a: string, b: string): boolean {
     if (a === b) return true;
     if (Math.min(a.length, b.length) < 3) return false;
-    if (a.length === b.length) return [...a].filter((residue, index) => residue !== b[index]).length <= 2;
+    // Humanization and affinity maturation change many residues, so allow up to 30% of the longer sequence.
+    const allowed = Math.max(2, Math.floor(Math.max(a.length, b.length) * 0.3));
+    if (a.length === b.length) return [...a].filter((residue, index) => residue !== b[index]).length <= allowed;
     let prefix = 0;
     while (prefix < Math.min(a.length, b.length) && a[prefix] === b[prefix]) prefix++;
     let suffix = 0;
     while (prefix + suffix < Math.min(a.length, b.length) && a.at(-suffix - 1) === b.at(-suffix - 1)) suffix++;
-    return Math.max(a.length, b.length) - prefix - suffix <= 2;
+    return Math.max(a.length, b.length) - prefix - suffix <= allowed;
   }
   function shared(before: Map<string, string>, after: Map<string, string>): number {
     const identical = new Set(before.values());

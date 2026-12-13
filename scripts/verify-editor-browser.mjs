@@ -1651,6 +1651,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const editorField = '.cs-inline-edit textarea';
   await insert(editorField, 'g qv');
   await panelControl(firstUnique, 'Confirm');
+  await mutationWarning(/overwrites the same domain on chains 1, 2/, 'Save sequence');
   await until(async () => (await snapshot()).domainAnnotations?.length === 2, 'automatic numbering fills both edited domains');
   assert.equal(await evaluate('window.sequenceEditCalls.length'), 1);
   assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
@@ -1669,6 +1670,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await panelControl(`${firstUnique} .cs-domain:nth-last-child(1)`, 'Edit');
   await panelControl(firstUnique, '×4');
   await panelControl(firstUnique, 'Confirm');
+  await mutationWarning(/overwrites the same domain on chains 1, 2/, 'Save sequence');
   assert.equal((await seqMap()).get(4), 'GGGGSGGGGSGGGGSGGGGS');
   assert.equal((await seqMap()).get(5), 'GGGGSGGGGSGGGGSGGGGS');
   await button('All chains');

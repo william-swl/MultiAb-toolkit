@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { aseqSha256, parseAbml } from '@multiab/core';
 import type { BackendEuNumbering, DomainAnnotation, DomainAnnotationRequest } from '@multiab/core';
 import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, duplicateSymmetricChains,
-  inspectSymmetricFcCandidate, loadAnnotationEndpoint, MAX_SEQUENCE_CHAINS, readFasta, rememberAnnotationEndpoint } from './sequence-request';
+  ambiguousResidues, inspectSymmetricFcCandidate, loadAnnotationEndpoint, MAX_SEQUENCE_CHAINS, readFasta, rememberAnnotationEndpoint } from './sequence-request';
 
 const chains = [{ name: 'HC 1', sequence: 'acd\ne' }, { name: 'LC 1', sequence: 'FGHI' }];
 const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Tentative Fab pairing: HC / LC.'], specificity_note: 'Unconfirmed' };
@@ -321,4 +321,10 @@ test('symmetric Fc assembly creates unique explicit chain copies and strips fina
   await annotateSequences(duplicateSymmetricChains(pair), DEFAULT_ANNOTATION_URL, signal());
   expect(JSON.parse(fetch.mock.calls[0]![1].body).text).toBe('>HC\nACDE\n>HC (copy 2)\nFGHI\n>HC (copy 3)\nACDE\n>HC (copy 2) (copy 2)\nFGHI');
   await expect(annotateSequences([{ name: 'HC', sequence: 'AC*DE' }], DEFAULT_ANNOTATION_URL, signal())).rejects.toThrow('valid amino-acid sequence');
+});
+
+test('lists distinct ambiguous residues for import warnings and copy confirmation', () => {
+  expect(ambiguousResidues('ACDXXBZ')).toBe('BXZ');
+  expect(ambiguousResidues('acdefg')).toBe('');
+  expect(ambiguousResidues(null)).toBe('');
 });

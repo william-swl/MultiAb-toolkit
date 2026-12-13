@@ -70,6 +70,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState<BatchTask>();
+  const [includeSequences, setIncludeSequences] = useState(false);
   const [pdfRowName, setPdfRowName] = useState<string>();
   const [progress, setProgress] = useState<{ done: number; total: number }>();
   const [error, setError] = useState('');
@@ -292,7 +293,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     try {
       const files: { name: string; data: Blob }[] = [];
       if (format === 'abml') {
-        files.push(...batchAbmlFiles(rows).map(({ name, text }) => ({ name, data: new Blob([text], { type: 'text/plain' }) })));
+        files.push(...batchAbmlFiles(rows, { includeSequences }).map(({ name, text }) => ({ name, data: new Blob([text], { type: 'text/plain' }) })));
       } else {
         const diagrams = rows.flatMap(({ id, index, svg }) => svg ? [{ id, index, svg }] : []);
         for (const [index, row] of diagrams.entries()) {
@@ -419,10 +420,14 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
               {complete && <div className="row wrap" role="group" aria-label={t('batchExports')}>
                 <button type="button" className="primary" disabled={!!busy || !rows.length} onClick={() => void downloadPdf('individual')}>{t('batchAllPdfs')}</button>
                 <button type="button" disabled={!!busy || !rows.length} onClick={() => void downloadPdf('summary')}>{t('batchSummaryPdf')}</button>
-                <button type="button" disabled={unavailable || !rows.length} onClick={() => run('batchPreparingCsv', { kind: 'export', format: 'csv' })}>{t('batchResultsCsv')}</button>
+                <button type="button" disabled={unavailable || !rows.length} onClick={() => run('batchPreparingCsv', { kind: 'export', format: 'csv', includeSequences })}>{t('batchResultsCsv')}</button>
                 <button type="button" disabled={!!busy || !rows.length} onClick={() => void archive('abml')}>{t('batchAbmlZip')}</button>
                 {(['svg', 'png'] as const).map(format => <button type="button" key={format} disabled={!!busy || !rows.some(({ svg }) => svg)}
                   onClick={() => void archive(format)}>{t('batchArchiveFormat', { format: format.toUpperCase() })}</button>)}
+                <label className="check" title={t('batchIncludeSequencesHint')}>
+                  <input type="checkbox" checked={includeSequences} onChange={event => setIncludeSequences(event.target.checked)}/>
+                  {t('batchIncludeSequences')}
+                </label>
               </div>}
             </header>
             {error && <p className="alert"><Icon name="error"/>{error}</p>}

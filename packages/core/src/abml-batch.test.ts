@@ -145,3 +145,13 @@ describe('batch import and reports', () => {
     expect(report).not.toMatch(/Payload sites|ADC|Template reference disulfides/);
   });
 });
+
+describe('batch export with inline sequences', () => {
+  const [row] = rows('ID,AbML\nmol,"CH1(1)\nASEQ(1)=ASTKGPSVFPLA;"\n');
+  it('is portable by default and keeps ASEQ only on request', () => {
+    expect(batchAbmlFiles([row!])[0]?.text).toBe('CH1(1)');
+    expect(batchAbmlFiles([row!], { includeSequences: true })[0]?.text).toContain('ASEQ(1)=ASTKGPSVFPLA;');
+    expect(batchResultsCsv([row!])).not.toContain('ASEQ(1)');
+    expect(batchResultsCsv([row!], { includeSequences: true })).toContain('ASEQ(1)=ASTKGPSVFPLA;');
+  });
+});

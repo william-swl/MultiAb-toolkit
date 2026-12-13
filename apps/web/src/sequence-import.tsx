@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
-import { annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { ambiguousResidues, annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { domainNumberingMessages, evidenceText, sequenceImportText } from './sequence-import-language';
 import type { LanguagePreference } from './sequence-import-language';
@@ -124,7 +124,12 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
       onEndpointConfirmed(endpoint);
       if (assemble) setChains([...input]);
       const fcCandidate = parsed.chains.length === input.length ? inspectSymmetricFcCandidate(parsed, molecule.domainAnnotations) : 'none';
+      const ambiguous = input.flatMap(({ name, sequence }) => {
+        const residues = ambiguousResidues(sequence);
+        return residues ? [t('ambiguousImport', { name: name.trim(), residues })] : [];
+      });
       setResult({ molecule, fcCandidate, notes: [...new Set([
+        ...ambiguous,
         ...molecule.warnings?.map(({ message }) => message) ?? [],
         ...diagnostics.filter(({ severity }) => severity !== 'info').map(({ message }) => message),
       ])] });

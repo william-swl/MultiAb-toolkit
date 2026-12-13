@@ -84,7 +84,13 @@ const kih4 = kihArms('IgG4');
 const fusion = 'GGGGS'.repeat(2);
 
 function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSubclass | null,
-  description: string, ...sequences: string[]) {
+  baseDescription: string, ...sequences: string[]) {
+  const notes = [
+    ...subclass === 'IgG4' && sequences.some(sequence => sequence.includes('YGPPCPSCPAPEFLGG'))
+      ? ['hinge retains WT S228 (S228P not applied)'] : [],
+    ...sequences.some(sequence => sequence.includes('K' + fusion)) ? ['K447 is retained before the (G4S)2 linker'] : [],
+  ];
+  const description = notes.length ? `${baseDescription}; ${notes.join('; ')}` : baseDescription;
   return { id, group, title, subclass, description,
     chains: sequences.map((sequence, index) => ({ name: String.fromCharCode(65 + index), sequence })) };
 }

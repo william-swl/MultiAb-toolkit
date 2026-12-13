@@ -244,3 +244,24 @@ CrossMab 优先使用已有有效臂记录。常规 Fab 或 CH1–CL 交叉臂�
 - 无 Fc 单元时不列 Fc 预设。铰链标签沿用分类色，在左右外侧尝试避开域、连线及文字，确无空间时回退到编号清单。标签不画引线。
 
 回归入口见 [Fc 归属与图示](../packages/core/src/fc-engineering.test.ts)、[报告转移与失效对照](../apps/web/src/chain-sequence-pdf.test.ts)、[Gallery 和序列导入](../scripts/verify-editor-import-browser.mjs)、[编辑器确认与历史](../scripts/verify-editor-browser.mjs)。
+
+## 生物学评审与温和防呆规则（本轮补充）
+
+以下规则只提示或请求确认，不阻止用户继续。每条规则都有对应测试。
+
+| 规则 | 依据与假设 | 测试 |
+|---|---|---|
+| BiTE/串联 scFv 的 VL–VH 间隔不按 scFv 内部接头评级 | 相邻 VH/VL 声明了配对 ID 且互不指向时，不属于同一 Fv，不报 `SCFV-LINKER` 与 `zero-length-fv-linker`。无配对 ID 时保持原判定。 | [engineering-review.test.ts](../packages/core/src/engineering-review.test.ts) |
+| Fc 保守脱酰胺热点 | 人 IgG1/IgG4 CH2 EU N315–G316、CH3 EU N384–G385 在提供序列时以 `ASN-MOTIF` 提示并标注“保守 Fc 热点”。 | [engineering-review.test.ts](../packages/core/src/engineering-review.test.ts) |
+| HexaBody、SELF 与静音设计冲突，配对 Fc 的 FcRn 设计不对称 | E430G/E345R 与 C1q 降低或 IgG4 并存时报 `HEXABODY-CDC-CONFLICT`；S267E/L328F 与静音设计并存时报 `SELF-EFFECTOR-CONFLICT`；配对 Fc 链的 YTE/LS/QL/N434A 组合不同时报 `FCRN-ASYMMETRIC`。ZW1、EW-RVT 搭配 S354C/Y349C 视为互补设计。 | [engineering-review.test.ts](../packages/core/src/engineering-review.test.ts) |
+| 种系推断 Protein L/A | 读取 ANARCI 种系：IGKV1/3/4 预期结合 Protein L，IGKV2 与 IGLV 不在其内；IGHV3 的 VH/VHH 可能贡献 Protein A 结合。无种系时保持“未解析”。 | [engineering-review.test.ts](../packages/core/src/engineering-review.test.ts) |
+| IgG3 铰链 | 识别 0–4 个重复外显子并容许至多 2 个点替换；铰链内 `CPRCP` 基序的 Cys 不报 `EXTRA-CYS`。 | [test_recognize.py](../apps/sequence_service/test_recognize.py) · [engineering-review.test.ts](../packages/core/src/engineering-review.test.ts) |
+| CrossMab 亚类覆盖 | IgG2/IgG3/IgG4 的 CH1 EU Cys131、IGLC7 的 `AECS` 末端、IgG1(REM) 的 `EPKSCD` 上铰链。 | [crossmab.test.ts](../packages/core/src/crossmab.test.ts) · [test_crossmab.py](../apps/sequence_service/test_crossmab.py) |
+| 非 IgG 糖基化与 CH4 | `!` 允许用于含 CH4 重链的 H/CH1/CH3/CH4，其他可能含糖基的域为警告；CH4 少于两个 Cys 时提示。 | [abml-spec.test.ts](../packages/core/src/abml-spec.test.ts) · [engineering-review.test.ts](../packages/core/src/engineering-review.test.ts) |
+| VHH 羊驼判定 | 以 HMM 与 V 基因均为羊驼为准，J 基因常比对到人，不再作为条件。 | [test_recognize.py](../apps/sequence_service/test_recognize.py) |
+| ABML 注释往返 | 同一组内多条 NOTE 序列化为独立组，重新解析保持内容。保留字符仍由校验拒绝。 | [abml.test.ts](../packages/core/src/abml.test.ts) |
+| 仅 DSEQ 的域 | DSEQ 不提供残基。无 ASEQ 时来源标注“DSEQ 无 ASEQ”，并写入 `mutationWarnings`。批量 ABML ZIP 与结果 CSV 可选包含内联序列。 | [chain-sequences.test.ts](../packages/core/src/chain-sequences.test.ts) · [abml-batch.test.ts](../packages/core/src/abml-batch.test.ts) |
+| 模糊残基与模板导出 | 导入含 B/Z/J/U/O/X 的序列显示提示；复制和下载 FASTA 时列出模板链与模糊链，确认后继续。 | [sequence-request.test.ts](../apps/web/src/sequence-request.test.ts) |
+| 批量自动配对与 Unique 分组 | 自动配对失败时保留原始链并附加警告，不中断整批。Unique 组内域边界不一致时在界面与 FASTA 标题行注明。 | [batch-sequences.test.ts](../apps/web/src/batch-sequences.test.ts) · [chain-sequences.test.ts](../packages/core/src/chain-sequences.test.ts) |
+| 二硫键随序列位移 | 序列插入或删除后，Cys 按前后缀比对跟随位移，只有被替换或删除的 Cys 才移除二硫键。跨区域异常配对（如 CH1–CH3）确认后可声明。 | [chain-sequences.test.ts](../packages/core/src/chain-sequences.test.ts) |
+| 导入序列保留阈值 | `VH`/`VHH` 编辑后与导入序列相差不超过 30% 时仍保留序列与编号；超出时先确认再重置。 | [editor-state.test.ts](../apps/web/src/editor-state.test.ts) |

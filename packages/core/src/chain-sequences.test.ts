@@ -1,6 +1,7 @@
 import { projectFixture as molecule, reopenProject } from './project-fixture.js';
 import type { DomainMetadataMap, HumanSubclass } from './index.js';
 import { ABML_LIBRARY } from './abml-library.js';
+import { ABML_LIBRARY_SEQUENCES } from './abml-library-sequences.js';
 import { withDomainSequences } from './abml-model.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
@@ -10,7 +11,7 @@ import { applyFrPreset, findFvUnits, removeFrPreset } from './fr-sequence.js';
 import { applyJunctionEdit } from './junction-sequence.js';
 import { clearNonIggSubclasses, findNonIggConstantDomains } from './sequence-metadata.js';
 import { applyFcPreset } from './fc-sequence.js';
-import { assembleChains, disulfideEditWarnings, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
+import { assembleChains, disulfideEditWarnings, shiftedCysteinePosition, exportChainsFasta, exportUniqueChainsFasta, groupChainSequences, getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './chain-sequences.js';
 const chains = (s: string, metadata?: DomainMetadataMap) => assembleChains(molecule(s, metadata));
 
 // docs/feature-map.md#分子名称与单分子导出
@@ -248,7 +249,7 @@ test('groups complete sequences in occurrence order, keeping unresolved chains s
   expect(grouped.map(group => group.isTemplate)).toEqual([false, false, true, true, true]);
   expect(() => exportUniqueChainsFasta(grouped)).toThrow('Chain 4 contains unresolved segments');
   expect(exportUniqueChainsFasta(grouped.filter(group => group.representative.sequence))).toBe(
-    '>unique_1 copies=2 chains=1,3\nACDE\n>unique_2 copies=1 chains=2\nACDF\n>unique_3 copies=1 chains=6 TEMPLATE\nACDX\n');
+    '>unique_1 copies=2 chains=1,3 note=domain-boundaries-differ\nACDE\n>unique_2 copies=1 chains=2\nACDF\n>unique_3 copies=1 chains=6 TEMPLATE\nACDX\n');
 });
 
 
@@ -283,4 +284,51 @@ test('preserves the sequence and coordinates of a saved 1LIL lambda FR edit', ()
   const restored = assembleChains(edited.molecule)[1]?.segments[0];
   expect(restored).toMatchObject({ accession: '1LIL_1', length: 106, mutationWarnings: [] });
   expect(restored?.sequence).toBe(original?.sequence?.slice(0, 98) + 'G' + original?.sequence?.slice(99));
+});
+
+test('library IgG4 templates state the retained WT S228 and internal K447 before C-terminal fusions', () => {
+  const byId = (id: string) => ABML_LIBRARY_SEQUENCES.find(entry => entry.id === id)!.description;
+  expect(byId('igg4')).toContain('WT S228');
+  expect(byId('igg4-scfv-2-2')).toContain('K447 is retained');
+  expect(byId('igg1')).not.toContain('S228');
+  const igg4 = ABML_LIBRARY_SEQUENCES.filter(entry => entry.subclass === 'IgG4' && entry.chains.some(({ sequence }) => sequence.includes('YGPPCPSCPAPEFLGG')));
+  expect(igg4.every(entry => entry.description.includes('WT S228'))).toBe(true);
+});
+
+test('marks a domain with DSEQ but no ASEQ instead of presenting it as an ordinary reference', () => {
+  const [chain] = assembleChains(molecule('CH2(1)\nDSEQ(1)=GCTGCT;', { 1: { subclass: 'IgG1' } }));
+  const [segment] = chain!.segments;
+  expect(segment?.mutationWarnings).toEqual([expect.stringContaining('DSEQ(1) has no ASEQ')]);
+  expect(segment?.source).toContain('DSEQ(1) has no ASEQ');
+  expect(chain!.isTemplate).toBe(true);
+  const [withAseq] = assembleChains(molecule('CH2(1)\nASEQ(1)=AAA;\nDSEQ(1)=GCTGCT;'));
+  expect(withAseq!.segments[0]?.mutationWarnings).toEqual([]);
+});
+
+test('notes unique FASTA groups whose copies disagree on domain boundaries', () => {
+  const aligned = groupChainSequences(chains('X(1)|X(2)\nASEQ(1)=AAAA;ASEQ(2)=AAAA;'));
+  expect(exportUniqueChainsFasta(aligned)).not.toContain('domain-boundaries-differ');
+  const mixed = groupChainSequences(chains('X(1)|X(2)-X(3)\nASEQ(1)=AAAA;ASEQ(2)=AA;ASEQ(3)=AA;'));
+  expect(mixed).toHaveLength(1);
+  expect(exportUniqueChainsFasta(mixed)).toContain('note=domain-boundaries-differ');
+});
+
+test('tracks a cysteine across insertions and deletions but not across its own replacement', () => {
+  expect(shiftedCysteinePosition('AACAA', 'GAACAA', 3)).toBe(4);
+  expect(shiftedCysteinePosition('AACAA', 'ACAA', 3)).toBe(2);
+  expect(shiftedCysteinePosition('AACAA', 'AACAAGG', 3)).toBe(3);
+  expect(shiftedCysteinePosition('AACAA', 'AAAAA', 3)).toBeNull();
+  expect(shiftedCysteinePosition('AACAA', 'AAAA', 3)).toBeNull();
+  expect(shiftedCysteinePosition('AACAA', 'AACAA', 2)).toBeNull();
+});
+
+test('asks for review of cross-region disulfides but not ordinary Fab or hinge pairs', () => {
+  const warnings = (source: string, first: number, second: number) => {
+    const m = molecule(source);
+    return disulfideEditWarnings(m, assembleChains(m), { chain: 0, index: first }, { chain: 0, index: second }, 1)
+      .filter(message => message.startsWith('Review the unusual'));
+  };
+  const source = 'CH1(1)-CH3(2)-CL(3)\nASEQ(1)=ACAA;ASEQ(2)=ACAA;ASEQ(3)=ACAA;';
+  expect(warnings(source, 0, 1)).toEqual(['Review the unusual CH1–CH3 disulfide.']);
+  expect(warnings(source, 0, 2)).toEqual([]);
 });

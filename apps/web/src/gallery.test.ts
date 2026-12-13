@@ -1,3 +1,4 @@
+import catalog from './fc-preset-catalog.json';
 import { collectSpecificityAntigens, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
 import type { DiagramLayout } from '@multiab/core';
 import { expect, test } from 'vitest';
@@ -89,4 +90,12 @@ test('skips ambiguous or incomplete recognition', () => {
   expect(annotateGalleryAntigens('VHH.a-L-VHH.b', sonelokimab)).toBe('VHH.a-L-VHH.b');
   const ambiguous = 'VHH.a(1)[NOTE:Retain]-L-VHH.a-L-VHH.c';
   expect(annotateGalleryAntigens(ambiguous, sonelokimab)).toBe(ambiguous + '[ANTI:IL-17A/F]');
+});
+
+test('assigns clinical examples to the matching Fc catalog entries', () => {
+  const clinical = (id: keyof typeof catalog.entries): string => catalog.entries[id].clinical;
+  expect(clinical('cFAE-IgG4')).toMatch(/Teclistamab.*talquetamab/);
+  expect(clinical('cFAE-IgG1')).not.toMatch(/teclistamab|talquetamab/i);
+  expect(clinical('N297G')).toMatch(/runimotamab/i);
+  expect(clinical('LALAPG')).not.toMatch(/runimotamab/i);
 });

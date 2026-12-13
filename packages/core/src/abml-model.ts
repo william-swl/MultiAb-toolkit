@@ -11,9 +11,14 @@ export type AbmlModifier = (typeof ABML_MODIFIERS)[number];
 
 export function isDomainModifierAllowed(type: AbmlDomainType, modifier: AbmlModifier, hasCH4 = false): boolean {
   if (modifier === '*') return true;
-  if (modifier === '!') return type === 'CH2' || hasCH4 && type === 'CH3';
+  if (modifier === '!') return type === 'CH2' || hasCH4 && ['H', 'CH1', 'CH3', 'CH4'].includes(type);
   if (modifier === '>' || modifier === '@') return type === 'CH3';
   return type === 'CH3' || type === 'CH1' || type === 'CL';
+}
+
+/** Domains that may carry a glycan on a non-IgG heavy chain (IgA O-glycan hinge, IgM/IgE CH1–CH4). */
+export function isPossibleGlycanDomain(type: AbmlDomainType): boolean {
+  return ['H', 'CH1', 'CH2', 'CH3', 'CH4'].includes(type);
 }
 
 export function supportsDomainSpecificity(type: AbmlDomainType): boolean {

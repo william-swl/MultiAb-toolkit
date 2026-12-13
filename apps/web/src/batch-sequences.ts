@@ -95,7 +95,8 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
     const { molecule, diagnostics } = assess(replacement.abml, replacement.sequences);
     const expected = candidates.get(result.id)!.length;
     if (molecule.chains.length !== expected || diagnostics.some(({ severity }) => severity === 'error')) {
-      throw new Error(`“${result.id}” did not return a valid ${expected}-chain structure after symmetric Fc pairing.`);
+      // Keep the original single-chain result so one failed pairing does not discard the whole batch.
+      return { ...result, warnings: [...result.warnings ?? [], { code: 'auto-pair-failed', message: `“${result.id}” did not return a valid ${expected}-chain structure after symmetric Fc pairing. The original chains are kept.` }] };
     }
     return { ...replacement, autoPaired: true };
   });

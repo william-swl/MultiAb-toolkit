@@ -115,6 +115,9 @@ describe('Batch FASTA inputs', () => {
 
     send.mockResolvedValueOnce(Response.json({ molecules: initial }))
       .mockResolvedValueOnce(Response.json({ molecules: [initial[0]] }));
-    await expect(annotateBatchFasta(inputs, endpoint, true, vi.fn())).rejects.toThrow('valid 2-chain structure');
+    const kept = await annotateBatchFasta(inputs, endpoint, true, vi.fn());
+    expect(kept).toHaveLength(initial.length);
+    expect(kept[0]).toMatchObject({ abml: initial[0]!.abml, warnings: [expect.objectContaining({ code: 'auto-pair-failed', message: expect.stringContaining('valid 2-chain structure') })] });
+    expect(kept[0]).not.toHaveProperty('autoPaired');
   });
 });

@@ -187,6 +187,19 @@ class CrossMabReferenceTests(unittest.TestCase):
         self.assertEqual(eu['unnumbered'], 0)
         self.assert_residue_coverage(chains, result)
 
+    def test_igg1_rem_ch1_profile_uses_the_igg1_upper_hinge_reference(self) -> None:
+        chains, scans = reference_request()
+        short, long = chains[1], chains[3]
+        ch1_reference = short.sequence[110:208]
+        chains[1] = replace(short, sequence=short.sequence[:205] + 'ERVEPKSCD')
+        chains[3] = replace(long, sequence=long.sequence[:236] + long.sequence[237:])
+        scans[1][1] = replace(scans[1][1], model_span=(0, len(ch1_reference)))
+        scans[3][2:] = [replace(hit, start=hit.start - 1, end=hit.end - 1) for hit in scans[3][2:]]
+        scans[1][1] = replace(scans[1][1], profile='Y14737_CH1')
+        result, = annotate(chains, scans, {'Y14737_CH1': ch1_reference})
+        arm, = result['structure_annotations']['arms']
+        self.assertEqual((arm['upper'], arm['eu']), ('EPKSCD', 220))
+
     def test_whole_fab_swap_requires_complementary_hinge_boundaries(self) -> None:
         chains, scans = reference_request()
         short, long = chains[1], chains[3]

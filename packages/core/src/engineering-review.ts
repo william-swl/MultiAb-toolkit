@@ -60,6 +60,11 @@ function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly Located
     cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs]), message: [fc, variable].filter(Boolean).join(' '),
       sourceUrl: referenceUrls.proteinA });
   }
+  for (const { chain, segment } of [...vhs, ...vhhs]) {
+    const gene = segment.germline?.v_gene;
+    if (gene && /^IGHV3(?!\d)/i.test(gene)) cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
+      message: text('reviewProteinAGermlineVh3', "Chain {{0}} {{1}} germline {{2}} (VH3) may contribute variable-domain Protein A binding. This affects RF-based separation strategies.", chain, segment.domain.type, gene) });
+  }
   for (const { chain } of nativeIgg3) {
     cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
       message: text('reviewProteinAIgg3', "Chain {{0}} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.", chain) });
@@ -95,7 +100,12 @@ function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly Located
 }
 
 function proteinLReview({ chain, segment }: LocatedSegment, text: EngineeringReviewText): EngineeringReview {
-  const message = getDomainLightType(segment.domain) === 'lambda'
+  const gene = segment.germline?.v_gene ?? '';
+  const message = /^IGKV[134](?!\d)/i.test(gene)
+    ? text('reviewProteinLGermlineKappa', "Germline {{0}} (V-kappa 1/3/4) is expected to support native Protein L binding.", gene)
+    : /^IGKV2(?!\d)|^IGLV/i.test(gene)
+    ? text('reviewProteinLGermlineOutside', "Germline {{0}} is outside the V-kappa 1/3/4 families that bind native Protein L.", gene)
+    : getDomainLightType(segment.domain) === 'lambda'
     ? text('reviewProteinLLambda', 'V-lambda is outside the reported V-kappa 1/3/4 family pattern for native Protein L.')
     : text('reviewProteinLUnknown', 'Protein L assessment is unresolved. It depends on the VL family and the ligand.');
   return { code: 'PROTEIN-L', chains: [chain], message: text('reviewProteinLChain', "Chain {{0}} VL. {{1}}", chain, message), sourceUrl: referenceUrls.proteinL };
@@ -166,7 +176,7 @@ function kiHReview(scopes: readonly LocatedSegment[][], ch3: readonly LocatedSeg
     const marked = requested.filter(site => scope.includes(site));
     const pairs = scope.flatMap(left => scope.flatMap(right => {
       if (left.chain === right.chain || !matches(left.segment, { 354: 'C' }) || !matches(right.segment, { 349: 'C' })) return [];
-      const design = fcPairDesign(left.segment, right.segment);
+      const design = fcPairDesign(left.segment, right.segment) ?? newFcDesignName(left.segment, right.segment);
       if (!design) return [];
       return [{ left, right, design, reverse: design === 'KiH' && matches(left.segment, hole) }];
     }));
@@ -278,6 +288,34 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
   return reviews;
 }
 
+function fcRnSignatures(sites: readonly LocatedSegment[], chain: number): string[] {
+  const local = sites.filter(site => site.chain === chain);
+  const found = new Set<string>();
+  for (const { segment } of local) {
+    if (segment.domain.type === 'CH2' && matches(segment, { 252: 'Y', 254: 'T', 256: 'E' })) found.add('YTE');
+    if (segment.domain.type === 'CH2' && matches(segment, { 250: 'Q' })) found.add('QL');
+    if (segment.domain.type === 'CH3' && matches(segment, { 428: 'L', 434: 'S' })) found.add('LS');
+    if (segment.domain.type === 'CH3' && matches(segment, { 428: 'L' })) found.add('QL');
+    if (segment.domain.type === 'CH3' && matches(segment, { 434: 'A' })) found.add('N434A');
+  }
+  if (!found.has('QL') || !local.some(({ segment }) => segment.domain.type === 'CH2' && matches(segment, { 250: 'Q' }))
+    || !local.some(({ segment }) => segment.domain.type === 'CH3' && matches(segment, { 428: 'L' }))) found.delete('QL');
+  return [...found].sort();
+}
+
+/** FcRn half-life engineering normally needs both Fc chains of a pair to carry the same signature. */
+function fcRnAsymmetryReview(scopes: readonly LocatedSegment[][], fc: readonly LocatedSegment[], text: EngineeringReviewText): EngineeringReview[] {
+  return scopes.flatMap(scope => {
+    const chains = chainNumbers(scope);
+    if (chains.length !== 2) return [];
+    const [a, b] = chains.map(chain => fcRnSignatures(fc, chain).join('/')) as [string, string];
+    if (a === b) return [];
+    return [{ code: 'FCRN-ASYMMETRIC', chains, sourceUrl: referenceUrls.IHH,
+      message: text('reviewFcrnAsymmetric', "The paired Fc chains {{0}} and {{1}} carry different FcRn designs ({{2}} vs {{3}}). Verify FcRn binding and half-life in the assembled molecule.",
+        chains[0]!, chains[1]!, a || text('reviewNone', 'none'), b || text('reviewNone', 'none')) }];
+  });
+}
+
 function fcDesignReview(junctions: readonly { left: LocatedSegment; right: LocatedSegment }[], ch3: readonly LocatedSegment[],
   text: EngineeringReviewText): EngineeringReview[] {
   const notes: EngineeringReview[] = [];
@@ -312,14 +350,16 @@ function fcDesignReview(junctions: readonly { left: LocatedSegment; right: Locat
   return notes;
 }
 
-function hasNewFcDesign(a: ChainSequenceSegment, b: ChainSequenceSegment): boolean {
+function newFcDesignName(a: ChainSequenceSegment, b: ChainSequenceSegment): string | undefined {
   const role = (segment: ChainSequenceSegment, id: string) => {
     const rule = fcRules.find(item => item.id === id)!;
     if (!/^(P01857(?:-1)?|Y14737)$/.test(segment.eu?.reference.accession ?? '') || segment.eu?.evidence?.alternate_reference) return false;
     return rule.sites.every(({ from, eu, to }) => segment.eu?.residues.some(site => site.eu === eu && site.reference === from && site.observed === to));
   };
-  return newFcPairs.some(([first, second]) => role(a, first) && role(b, second) || role(b, first) && role(a, second));
+  return newFcPairs.find(([first, second]) => role(a, first) && role(b, second) || role(b, first) && role(a, second))?.[0].slice(0, -2);
 }
+
+const hasNewFcDesign = (a: ChainSequenceSegment, b: ChainSequenceSegment): boolean => newFcDesignName(a, b) !== undefined;
 
 function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], fc: readonly LocatedSegment[],
   hinges: readonly LocatedSegment[], declaredAdcc: boolean, text: EngineeringReviewText): EngineeringReview[] {
@@ -378,6 +418,14 @@ function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], 
     const name = matches(segment, { 236: 'A', 330: 'L' }) ? 'GASDALIE' : matches(segment, { 330: 'L' }) ? 'DLE' : 'SDIE';
     return text('reviewChainDesign', "chain {{0}} {{1}}", chain, name);
   });
+  const hexa = fc.filter(({ segment }) => matches(segment, { 430: 'G' }) || matches(segment, { 345: 'R' }));
+  const self = ch2.filter(({ segment }) => matches(segment, { 267: 'E', 328: 'F' }));
+  const hexaConflicts = [...silenced.map(site => site.description), ...cdc.length ? [text('reviewEffectorC1qSuppressed', 'reduced C1q binding')] : [],
+    ...(igg4.length ? [text('reviewEffectorIgg4', "IgG4 Fc on {{0}}", chainList(igg4, text))] : [])];
+  if (hexa.length && hexaConflicts.length) cdc.push({ code: 'HEXABODY-CDC-CONFLICT', chains: chainNumbers([...hexa, ...silenced, ...igg4]),
+    message: text('reviewHexaConflict', "HexaBody on {{0}} enhances C1q-mediated hexamerization and conflicts with {{1}}. Review the complement goal for this construct.", chainList(hexa, text), hexaConflicts.join(', ')) });
+  if (self.length && silenced.length) cdc.push({ code: 'SELF-EFFECTOR-CONFLICT', chains: chainNumbers([...self, ...silenced]),
+    message: text('reviewSelfConflict', "SELF (S267E/L328F) on {{0}} enhances FcγR binding and conflicts with {{1}}. Review the effector goal for this construct.", chainList(self, text), silenced.map(site => site.description).join(', ')) });
   if (findings.length && (declaredAdcc || enhanced.length)) cdc.push({ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...igg2, ...adcc]),
     message: text('reviewEffectorConflict', "{{0}} conflicts with {{1}}. Review the effector goal for this construct.", declaredAdcc ? 'ENHANCEADCC' : enhanced.join(', '), findings.join(', ')) });
   return cdc;
@@ -491,7 +539,7 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
       : text('reviewIgg4HingeUnverified228', 'Chain {{0}}: IgG4 hinge EU 228 requires verified numbering before applying S228P.', chain),
   }));
   return [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
-    ...kiHReview(scopes, ch3, bonds, text), ...fcDesignReview(fcJunctions, ch3, text), ...hingeGuardrails, ...hingeReview(byKind('H'), ch3, units, text), ...fcRnReview(fc, ihh, enhancedAdcc, text),
+    ...kiHReview(scopes, ch3, bonds, text), ...fcDesignReview(fcJunctions, ch3, text), ...hingeGuardrails, ...hingeReview(byKind('H'), ch3, units, text), ...fcRnReview(fc, ihh, enhancedAdcc, text), ...fcRnAsymmetryReview(scopes, fc, text),
     ...effectorReview(molecule, ch2, fc, byKind('H'), enhancedAdcc, text), ...hybrids, ...crossMabReview(molecule, annotations, scopes, text),
     ...reviewDsFv(chains, text), ...presetStartResidueReview(sites, text),
     ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text))];

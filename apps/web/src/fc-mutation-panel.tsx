@@ -132,7 +132,7 @@ function ImportedBadge(): ReactElement {
   return <small className="fc-badge">{t('imported')}</small>;
 }
 
-type ConfirmMutation = (warnings: readonly string[], apply: () => void) => void;
+type ConfirmMutation = (warnings: readonly string[], apply: () => void, both?: { message: string; apply: () => void }) => void;
 
 function importPreview(before: AbmlMolecule, after: AbmlMolecule, t: ReturnType<typeof useWorkbenchText>) {
   const changed = before.sequences.filter(record => record.kind === 'ASEQ'
@@ -292,7 +292,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const warningTitle = useId();
   const warningDialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState<{ molecule: AbmlMolecule; warnings: readonly string[];
-    apply: () => void }>();
+    apply: () => void; both?: { message: string; apply: () => void } }>();
   useLayoutEffect(() => {
     warningDialog.current?.close();
     setPending(undefined);
@@ -301,9 +301,9 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     const dialog = warningDialog.current;
     if (pending && dialog && !dialog.open) dialog.showModal();
   }, [pending]);
-  const confirmMutation: ConfirmMutation = (warnings, apply) => {
-    if (!warnings.length) { apply(); return; }
-    setPending({ molecule, warnings, apply });
+  const confirmMutation: ConfirmMutation = (warnings, apply, both) => {
+    if (!warnings.length && !both) { apply(); return; }
+    setPending({ molecule, warnings, apply, ...(both ? { both } : {}) });
   };
   function finish(action?: () => void) {
     warningDialog.current?.close();
@@ -402,7 +402,14 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       <div className="row wrap"><PresetDetails entry={entry}/>{!entry.recognitionOnly && <HintButton className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
         data-fc-action={name} aria-label={`${label} · ${name}`} disabled={!next || Boolean(mismatch)} hint={hint} multiline onClick={() => {
           if (!next) return;
-          confirmMutation([...(plan?.warnings ?? []), ...(plan?.imported ? [t('importChange'), ...importPreview(molecule, next, t)] : [])], () => onEdit(next));
+          // A single-chain edit of a symmetric Fc design leaves the paired chain different; offer both scopes.
+          const partnerIndex = selection && selectedChain !== undefined && otherChain !== undefined && !paired && state !== 'all' && selectedDomain
+            ? molecule.chains[otherChain]?.domains.findIndex(domain => domain.type === selectedDomain.type && domain.split === undefined) : undefined;
+          const partnerPlan = partnerIndex !== undefined && partnerIndex >= 0 && otherChain !== undefined
+            ? planFcMutationAction(next, entry.id, { chain: otherChain, index: partnerIndex }, euByDomain, annotations) : undefined;
+          const both = partnerPlan?.molecule && !partnerPlan.reason && partnerPlan.state === 'none' && otherChain !== undefined
+            ? { message: t('fcScopeMessage', { name, chain: selectedChain! + 1, other: otherChain + 1 }), apply: () => onEdit(partnerPlan.molecule!) } : undefined;
+          confirmMutation([...(plan?.warnings ?? []), ...(plan?.imported ? [t('importChange'), ...importPreview(molecule, next, t)] : [])], () => onEdit(next), both);
         }}>{label}</HintButton>}
       </div>
     </li>;
@@ -476,10 +483,14 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       finish();
     }}>
       <header><h2 id={warningTitle}>{t('confirmMutationChange')}</h2></header>
+      {pending.both && <p>{pending.both.message}</p>}
       <ul>{pending.warnings.map(warning => <li key={warning}>{evidenceText(t, warning)}</li>)}</ul>
       <footer className="row wrap end">
         <button type="button" autoFocus onClick={() => finish()}>{t('cancel')}</button>
-        <button type="button" className="primary" onClick={() => finish(pending.apply)}>{t('continue')}</button>
+        {pending.both ? <>
+          <button type="button" onClick={() => finish(pending.apply)}>{t('fcScopeThisChain')}</button>
+          <button type="button" className="primary" onClick={() => finish(pending.both!.apply)}>{t('fcScopeBothChains')}</button>
+        </> : <button type="button" className="primary" onClick={() => finish(pending.apply)}>{t('continue')}</button>}
       </footer>
     </dialog>}
   </>;

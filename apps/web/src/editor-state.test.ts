@@ -314,6 +314,10 @@ test('recognizes unrelated manually entered antibodies despite their shared cons
   expect(keepsImportedSequence(before, after)).toBe(false);
   expect(keepsImportedSequence(before, before)).toBe(true);
   expect(keepsImportedSequence(before, assess('VH(1)-CH1(2)\nASEQ(1)=AAAC;ASEQ(2)=AAAACC;').molecule)).toBe(true);
+  const vh = 'QVQLVQSGAEVKKPGASVKVSCKASGYTFTSYYMHWVRQAPGQGLEWMGIINPSGGSTSYAQKFQGRVTMTRDTSTSTVYMELSSLRSEDTAVYYCAR';
+  const humanized = vh.replace(/QVQLVQ/, 'EVQLVE').replace('KPGAS', 'KPGES').replace('YTFT', 'FTFS').replace('IINPSGG', 'YISSGGG').replace('TSYAQ', 'TDYAD');
+  expect([...vh].filter((residue, index) => residue !== humanized[index]).length).toBeGreaterThan(2);
+  expect(keepsImportedSequence(assess(`VH(1)\nASEQ(1)=${vh};`).molecule, assess(`VH(1)\nASEQ(1)=${humanized};`).molecule)).toBe(true);
   expect(sequenceProvenance('sequences', 'VH(1)', { domainAnnotations: [{ domain_id: 1, domain_type: 'VH', unavailable: ['No map'] }] }))
     .toEqual({ source: 'sequences' });
 });

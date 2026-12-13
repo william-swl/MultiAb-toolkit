@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
-  inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
+  inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, shiftedCysteinePosition, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
   automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
@@ -143,6 +143,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     const snapshot = history.present;
     return snapshot === latestSnapshot.current && await confirm(options) && snapshot === latestSnapshot.current;
   }
+  const resetConfirmed = useRef(false);
+  const exchangeSnapshots = useRef(new Map<string, { arm: CrossMabDetails['arm']; disulfides: NonNullable<StructureAnnotations['disulfides']> }>());
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [drawer, setDrawer] = useState<'sequences' | 'palette'>();
   const chainsOpen = drawer === 'sequences';
@@ -264,6 +266,15 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const frame = useMemo(() => dragging ? pinLayout(automatic, { ...pins, [dragging.key]: dragging.offset }) : committedLayout,
     [automatic, committedLayout, dragging, pins]);
   const active = frame.nodes.find(({ key }) => key === selected);
+  const pairedVl = (() => {
+    const partners = active && current.molecule.chains[active.chain]?.domains[active.index]?.partners;
+    if (!active || !partners?.length) return undefined;
+    for (const [chain, { domains }] of current.molecule.chains.entries()) {
+      const index = domains.findIndex(domain => domain.type === 'VL' && domain.id !== undefined && partners.includes(domain.id));
+      if (index >= 0) return { chain, index };
+    }
+    return undefined;
+  })();
   const arms = useMemo(() => crossMabDetails(displayModel, annotations), [displayModel, annotations]);
   const exchanges = useMemo(() => inspectorTab === 'modification' ? automaticFabExchanges(displayModel, annotations, bindings) : [],
     [inspectorTab, displayModel, annotations, bindings]);
@@ -564,6 +575,19 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     const previewSequences = hasExplicitSequences ? baseSequences : retainDomainSequences(previewParsed.molecule, baseSequences, previousMolecule);
     const result = assess(split.abml, previewSequences);
     const valid = !result.diagnostics.some(({ severity }) => severity === 'error');
+    if (typing && valid && !resetConfirmed.current && latestSnapshot.current.provenance?.backendAnnotation
+      && !keepsImportedSequence(assess(latestSnapshot.current.validText, latestSnapshot.current.sequences).molecule, result.molecule)) {
+      // The edit no longer resembles the imported molecule, so its sequences and numbering would be cleared.
+      lastTyping.current = undefined;
+      void confirmCurrent({ title: t('resetImportedTitle'), body: <p>{t('resetImportedBody')}</p>, confirmLabel: t('resetImportedConfirm'), danger: true })
+        .then(accepted => {
+          if (!accepted) return;
+          resetConfirmed.current = true;
+          try { commitText(value, retainPins, typing, annotationInput, domainAnnotationInput, project, actionLabel); }
+          finally { resetConfirmed.current = false; }
+        });
+      return;
+    }
     const pending = pendingNumbering.current;
     if (pending && (!valid || !matchesNumberingTarget(result.molecule, pending.target))) cancelNumberingRefresh(false);
     for (const [controller, targets] of automaticNumbering.current) {
@@ -688,6 +712,14 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('diagramUpdateFailed')); return false; }
   }
 
+  /** The copy carries existing numbering and requests numbering for the new domains, so it is annotated at once. */
+  function copyChain(chain: number): void {
+    const next = copyAbmlChain(numberAbmlForEditing(current.molecule), chain);
+    if (!edit(() => next, true, true, 'historyCopyChain')) return;
+    const added = next.chains.length - 1;
+    void autoNumberDomains(next, next.chains[added]!.domains.map((_, index) => ({ chain: added, index })));
+  }
+
   async function exchangeArm(details: CrossMabDetails): Promise<void> {
     const plan = exchanges.find(item => item.details === details);
     const input = plan?.source ?? text;
@@ -709,9 +741,16 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       if (left !== right) return [];
       return left ? [{ ...bond, evidence: 'predicted' as const }] : [bond];
     });
+    // Remember the original evidence so restoring the conventional Fab can bring it back.
+    const snapshotKey = `${details.arm.ch1}:${details.arm.cl}`;
+    const snapshot = details.crossed ? exchangeSnapshots.current.get(snapshotKey) : undefined;
+    if (!details.crossed) exchangeSnapshots.current.set(snapshotKey, { arm: details.arm,
+      disulfides: (structure?.disulfides ?? []).filter(bond => moved.has(bond.left.domainId) !== moved.has(bond.right.domainId)) });
     const changed: StructureAnnotations = { version: 1, arms: (structure?.arms ?? []).map((arm) =>
-      arm === details.arm && arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm),
-      disulfides: retainedBonds };
+      arm === details.arm ? snapshot ? snapshot.arm : arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm : arm),
+      disulfides: snapshot ? [...retainedBonds.filter(bond => moved.has(bond.left.domainId) === moved.has(bond.right.domainId)
+        && !snapshot.disulfides.some(saved => saved.left.domainId === bond.left.domainId && saved.right.domainId === bond.right.domainId)),
+      ...snapshot.disulfides] : retainedBonds };
     const model = assess(next, domainSequences, domainMetadata).molecule;
     const retained = domainAnnotations?.filter(record => !affected.has(record.domain_id)
       && !record.eu?.dependencies?.some(dependency => affected.has(dependency.domain_id)));
@@ -721,7 +760,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (targets.length) void autoNumberDomains(model, targets);
     select(`c${details.cl.chain}d${details.cl.index + Number(!!details.ch1JunctionLinker)}`);
     setNotice(details.crossed ? t('restoredFab')
-      : details.arm.upper ? t('crossMabExchangedHinge') : t('crossMabExchanged'));
+      : `${details.arm.upper ? t('crossMabExchangedHinge') : t('crossMabExchanged')} ${t('crossMabElbowCheck')}`);
   }
 
   function editSelected(update: (domain: AbmlDomain) => AbmlDomain, wholeSplit = false, actionLabel: HistoryAction = 'historyDomain'): boolean {
@@ -750,9 +789,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       const previousBonds = annotations?.disulfides ?? [];
       function refreshEndpoint(endpoint: (typeof previousBonds)[number]['left']): (typeof previousBonds)[number]['left'] {
         const sequence = after.get(endpoint.domainId);
-        return changed.has(endpoint.domainId) && before.get(endpoint.domainId) === endpoint.sequence
-          && sequence?.length === endpoint.sequence.length && sequence[endpoint.position - 1] === 'C'
-          ? { ...endpoint, sequence } : endpoint;
+        if (!changed.has(endpoint.domainId) || before.get(endpoint.domainId) !== endpoint.sequence || sequence === undefined) return endpoint;
+        const position = shiftedCysteinePosition(endpoint.sequence, sequence, endpoint.position);
+        return position === null ? endpoint : { ...endpoint, sequence, position, chainPosition: endpoint.chainPosition + position - endpoint.position };
       }
       const refreshed = annotations?.disulfides?.length ? { ...annotations, disulfides: previousBonds.map(bond => ({
         ...bond, left: refreshEndpoint(bond.left), right: refreshEndpoint(bond.right),
@@ -765,6 +804,18 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
         title: t('saveSequenceRemoveBonds'),
         body: t('aseqRemovedBonds', { count: removed }),
         confirmLabel: t('saveSequence'), danger: true,
+      })) return false;
+      const overwritten = [...new Set(targets.map(({ chain }) => chain + 1))].sort((a, b) => a - b);
+      const lostFcEdits = [...new Set(targets.flatMap(({ chain, index }) =>
+        (current.molecule.chains[chain]?.domains[index]?.metadata?.fcEdits?.length ?? 0) > (edited.chains[chain]?.domains[index]?.metadata?.fcEdits?.length ?? 0)
+          ? [chain + 1] : []))].sort((a, b) => a - b);
+      if ((overwritten.length > 1 || lostFcEdits.length) && !await confirmCurrent({
+        title: t('saveSequenceScopeTitle'),
+        body: <ul>
+          {overwritten.length > 1 && <li>{t('saveSequenceOverwrites', { chains: overwritten.join(', ') })}</li>}
+          {lostFcEdits.length > 0 && <li>{t('saveSequenceClearsFcEdits', { chains: lostFcEdits.join(', ') })}</li>}
+        </ul>,
+        confirmLabel: t('saveSequence'),
       })) return false;
       commitText(serializeStructureAbml(edited), true, false, nextStructure ?? null, remaining ?? null, { sequences: extractDomainSequences(edited), domainMetadata: extractDomainMetadata(edited) }, 'historySequence');
       const numbering = edited.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
@@ -878,6 +929,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       const records = retainDomainAnnotations(next, [...(domainAnnotations ?? []).filter(a => a.domain_id !== domain.id), annotation]);
       commitText(serializeStructureAbml(next), true, false, structure ?? null, records ?? null,
         { sequences: extractDomainSequences(next), domainMetadata: extractDomainMetadata(next) }, 'historyLightType');
+      setNotice(t('clSwitchCheck'));
     } catch (error) {
       if (!controller.signal.aborted) setNotice(t('lightTypeFailed'));
     } finally {
@@ -1334,7 +1386,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                 return [];
               }).map((name) => ` · ${name}`).join('')}</span>
                 <IconButton icon="copy" label={t('copyChainNumber', { number: chain + 1 })} disabled={!canEdit}
-                  onClick={() => edit(molecule => copyAbmlChain(numberAbmlForEditing(molecule), chain), true, false, 'historyCopyChain')}/>
+                  onClick={() => copyChain(chain)}/>
               </div>
               <div className="row wrap">{frame.nodes.filter((node) => node.chain === chain).map((node) => {
                 const { domain, index } = node;
@@ -1516,7 +1568,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
             {chainsOpen && <>
               {resizeHandle('sequenceDrawerHeight', t('resizeSequenceDrawer'), 'horizontal', -1)}
               <div className="sequence-drawer-scroll"><ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
-                getFormatSvg={sequenceFormatSvg} moleculeName={moleculeName} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence}
+                getFormatSvg={sequenceFormatSvg} moleculeName={moleculeName} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence} onConfirm={confirmCurrent}
                 onSelect={(chain, index) => select(`c${chain}d${index}`)}/></div>
             </>}
           </section>
@@ -1585,7 +1637,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     <div className="stacked field"><SegmentedControl label={t('lightChainType')} value={chosen.metadata.lightType}
                       options={[{ value: 'kappa', label: 'κ · IGKC' }, { value: 'lambda', label: 'λ · IGLC1' }]}
                       disabled={refreshingDomain !== undefined} onChange={value => void setLightType(active.chain, active.index, value)}/>
-                      <small>{t('chainNumber', { number: active.chain + 1 })} · {t('onlyCL')}</small></div>}
+                      <small>{t('chainNumber', { number: active.chain + 1 })} · {t('onlyCL')}</small>
+                      {pairedVl && <button type="button" onClick={() => select(`c${pairedVl.chain}d${pairedVl.index}`)}>{t('goToPairedVl')}</button>}</div>}
                   <InspectorReference domain={chosen} binding={numberingBinding} euByDomain={euByDomain} t={t}/>
                   {numberingTarget && <button type="button" disabled={refreshingDomain === numberingTarget.domain_id}
                     onClick={() => void refreshNumbering(active.chain, active.index)}>

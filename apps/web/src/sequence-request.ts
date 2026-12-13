@@ -315,3 +315,8 @@ export async function annotateDomain(input: DomainAnnotationRequest, endpoint: s
   signal.throwIfAborted();
   return result;
 }
+
+/** Distinct non-standard or ambiguous residue letters (B, J, O, U, X, Z) in a sequence. */
+export function ambiguousResidues(sequence: string | null): string {
+  return sequence ? [...new Set(sequence.toUpperCase().match(/[BXZJUO]/g))].sort().join('') : '';
+}

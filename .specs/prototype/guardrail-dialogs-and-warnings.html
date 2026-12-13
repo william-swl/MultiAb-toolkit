@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- 状态：已确认（用户指令一次开发完成）。复用现有 confirm-dialog 与告警条样式，不新增 token。 -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guardrail dialogs and warnings</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1c2430;--mute:#566174;--line:#d5dae3;--accent:#1b5fd1;--warn-bg:#fff6e0;--warn-ink:#6b4a00;--warn-line:#e8c777}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+h1{font-size:18px}h2{font-size:14px;margin:24px 0 8px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+.card h3{margin:0 0 6px;font-size:14px}.zh{color:var(--mute);font-size:13px}
+.banner{background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-line);border-radius:6px;padding:8px 10px}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+button{font:inherit;padding:5px 12px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--ink)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+ul{margin:6px 0 0;padding-left:18px}
+</style></head><body>
+<h1>Gentle guardrails · 温和提示（所有确认均可继续，不拦截）</h1>
+
+<h2>Confirm dialogs · 确认弹窗</h2>
+<div class="grid">
+<div class="card"><h3>Symmetric Fc mutation (4.2)</h3><p class="zh">对称 Fc 突变</p>
+<p>LALA is usually applied to both Fc chains. Chain 2 is the paired Fc.</p><p class="zh">LALA 通常作用于两条 Fc 链。链 2 为配对 Fc。</p>
+<div class="actions"><button>Cancel · 取消</button><button>This chain only · 仅当前链</button><button class="primary">Both chains · 配对双链</button></div></div>
+
+<div class="card"><h3>Unique view overwrite (4.2)</h3><p class="zh">Unique 覆写</p>
+<p>This edit rewrites chains 1, 3, 5. Existing Fc edits on them may be cleared.</p><p class="zh">该修改将同步覆写链 1、3、5,其上 Fc 编辑可能被清除。</p>
+<div class="actions"><button>Cancel · 取消</button><button class="primary">Apply to all · 全部应用</button></div></div>
+
+<div class="card"><h3>FASTA with template residues (4.3)</h3><p class="zh">FASTA 含模板/X</p>
+<p>Chain 2 uses a default template; chain 4 contains X.</p><p class="zh">链 2 使用默认模板,链 4 含 X。</p>
+<div class="actions"><button>Cancel · 取消</button><button class="primary">Download anyway · 仍然下载</button></div></div>
+
+<div class="card"><h3>Raw AbML reset (4.3)</h3><p class="zh">原始 AbML 重置</p>
+<p>This edit is unrelated to the imported sequence. Sequence and numbering annotations will be cleared.</p><p class="zh">该修改与导入序列无关,将清空序列与编号注释。</p>
+<div class="actions"><button>Back to edit · 返回修改</button><button class="primary">Reset · 确认重置</button></div></div>
+
+<div class="card"><h3>Disulfide shift (4.1)</h3><p class="zh">二硫键位移</p>
+<p>Cys at position 22 was replaced. 1 disulfide will be removed.</p><p class="zh">位置 22 的 Cys 被替换,将移除 1 条二硫键。</p>
+<div class="actions"><button>Cancel · 取消</button><button class="primary">Remove · 移除</button></div></div>
+
+<div class="card"><h3>Unusual disulfide pair (4.1)</h3><p class="zh">异常跨区配对</p>
+<p>CH1 and CH3 are rarely bonded. Continue?</p><p class="zh">CH1 与 CH3 很少成键,仍要继续?</p>
+<div class="actions"><button>Cancel · 取消</button><button class="primary">Continue · 继续</button></div></div>
+</div>
+
+<h2>Warning banners · 告警条</h2>
+<div class="grid">
+<div class="card"><div class="banner">Chain 2 contains ambiguous residues (X, B). Copy and FASTA export keep them. · 链 2 含模糊残基(X、B)。</div></div>
+<div class="card"><div class="banner">Domain 3 has DSEQ but no ASEQ. A reference template is shown. · 结构域 3 仅有 DSEQ,显示的是参考模板。</div></div>
+<div class="card"><div class="banner">Group chains differ in domain boundaries. · 同组链的域边界不一致。</div></div>
+<div class="card"><div class="banner">Swapping κ↔λ: check the paired VL subtype and elbow. <button>Go to paired VL · 跳转配对 VL</button></div></div>
+<div class="card"><div class="banner">CrossMab swap: check VH–CL / VL–CH1 elbow (e.g. RT→AS). · 请检查肘部区。</div></div>
+</div>
+
+<h2>Batch export option · 批量导出选项</h2>
+<div class="card"><label><input type="checkbox"> Include inline ASEQ in ABML (default: portable, no sequences) · 包含内联 ASEQ(默认不含)</label></div>
+</body></html>

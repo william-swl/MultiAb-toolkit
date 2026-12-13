@@ -1,6 +1,7 @@
 import { englishReviewText } from './engineering-review-text.js';
 import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
+import type { AbmlDomain } from './abml-model.js';
 import { constantReferenceSite } from './constant-numbering.js';
 import { variableRegionsForScheme } from './variable-numbering.js';
 
@@ -28,9 +29,10 @@ const motifRules = {
 const constantPairs: Partial<Record<string, readonly [number, number]>> = {
   CH1: [144, 200], CH2: [261, 321], CH3: [367, 425], CL: [134, 194],
 };
+const igg3HingeCysMotif = /ELKTPLGDTTHTCPRCP|EPKSCDTPPPCPRCP/g;
 const constantKinds = new Set(['CH1', 'CH2', 'CH3', 'CH4', 'CL', 'H']);
 type MotifCode = keyof typeof motifRules;
-type Residue = { aa: string; position: number; relative: boolean; segment: ChainSequenceSegment; region: string; reference: string | undefined };
+type Residue = { aa: string; position: number; relative: boolean; segment: ChainSequenceSegment; region: string; reference: string | undefined; eu: number | undefined };
 
 export function fcN297Site(segment: ChainSequenceSegment): {
   readonly position: number; readonly present: boolean;
@@ -45,9 +47,16 @@ export function fcN297Site(segment: ChainSequenceSegment): {
   return { position: index, present: sequonPattern.test(motif) };
 }
 
+/** Adjacent VH/VL that declared pairing partners belong to one Fv only when they point at each other. */
+export function isSameFv(left: Pick<AbmlDomain, 'id' | 'partners'>, right: Pick<AbmlDomain, 'id' | 'partners'>): boolean {
+  if (!left.partners.length || !right.partners.length) return true;
+  return left.id !== undefined && right.partners.includes(left.id) || right.id !== undefined && left.partners.includes(right.id);
+}
+
 function isFvJunction(left?: ChainSequenceSegment, right?: ChainSequenceSegment): boolean {
-  return left?.domain.split === undefined && right?.domain.split === undefined &&
-    (left?.domain.type === 'VH' && right?.domain.type === 'VL' || left?.domain.type === 'VL' && right?.domain.type === 'VH');
+  return left !== undefined && right !== undefined && left.domain.split === undefined && right.domain.split === undefined &&
+    (left.domain.type === 'VH' && right.domain.type === 'VL' || left.domain.type === 'VL' && right.domain.type === 'VH')
+    && isSameFv(left.domain, right.domain);
 }
 
 /** Screen known residues in physical chain order, including supplied/template junctions. */
@@ -108,6 +117,9 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
       if (!fcN297 && (/^N[GST]$/.test(pair) || moderateAsn)) record('ASN-MOTIF', `${example}${moderateAsn ? text('reviewModerate', ' (moderate motif)') : ''}`);
       if (/^D[GST]$/.test(pair) || moderateAsp) record('ASP-MOTIF', `${example}${moderateAsp ? text('reviewModerate', ' (moderate motif)') : ''}`);
     }
+    const conservedDeamidation = suppliedPair && conservedConstant && pair === 'NG' && !fcN297
+      && (first.segment.domain.type === 'CH3' && first.eu === 384 || first.segment.domain.type === 'CH2' && first.eu === 315);
+    if (conservedDeamidation) record('ASN-MOTIF', `${pair} ${location(first, second)}${text('reviewConservedHotspot', ' (conserved Fc hotspot)')}`);
     if (suppliedPair && pair === 'DP') record('ASP-PRO', `${pair} ${location(first, second)}`);
     if (sequon) {
       const example = `${pair}${third.aa} ${location(first, third)}${fourth?.aa === 'P' ? text('reviewFollowingPro', ' (following Pro reduces glycosylation likelihood)') : ''}`;
@@ -176,6 +188,11 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         ?? (eu?.evidence?.deletions.some(site => site.eu === position) ? { observed: '', domainPosition: null } : undefined));
       const hasAnnotatedCys = (local: number): boolean => start !== null && annotatedCys?.has(start + local) === true;
       const cysLocation = (local: number): string => start === null ? text('reviewSegmentResidue', "segment {{0}} residue {{1}}", index + 1, local) : `${start + local}`;
+      if (domain.type === 'CH4' && origin === 'aseq' && domain.split === undefined && ![...sequence].some(aa => !aminoAcid.test(aa))) {
+        const cysteines = [...sequence].filter(aa => aa === 'C').length;
+        // Every Ig constant domain folds around a conserved intradomain Cys pair (IMGT 23/104).
+        if (cysteines < 2) add('CH4-DISULFIDE', text('reviewCh4Disulfide', "CH4 has {{0}} Cys. The conserved intradomain disulfide (IMGT 23/104) needs two. Check for truncation or a Cys substitution.", cysteines));
+      }
       const isolated = new Set<number>();
       for (const pair of [canonicalVariable, canonicalConstant]) {
         if (pair?.every(site => site && (site.observed === '' || aminoAcid.test(site.observed))) && pair.filter(site => site?.observed === 'C').length === 1) {
@@ -183,7 +200,13 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
           if (position != null) isolated.add(position);
         }
       }
-      const candidateVhhCys = new Set<number>();
+      const knownCys = new Set<number>();
+      if (domain.type === 'H' && domain.split === undefined) {
+        // IgG3 hinge repeats (…CPRCP-EPKSCDTPPPCPRCP…) carry legitimate interchain cysteines.
+        for (const match of sequence.matchAll(igg3HingeCysMotif)) {
+          for (let offset = 0; offset < match[0].length; offset++) if (match[0][offset] === 'C') knownCys.add(match.index + offset + 1);
+        }
+      }
       if (domain.type === 'VHH' && imgt && domain.split === undefined) {
         const extra = [...sequence].flatMap((aa, index) => {
           const local = index + 1;
@@ -194,7 +217,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         const early = extra.filter(({ site }) => site && site.position >= 27 && site.position <= 65);
         const late = extra.filter(({ site }) => site && site.position >= 105 && site.position <= 117);
         if (early.length > 0 && early.length === late.length && extra.length === early.length + late.length) {
-          for (const { local } of extra) candidateVhhCys.add(local);
+          for (const { local } of extra) knownCys.add(local);
           const locations = extra.map(({ local }) => cysLocation(local)).join(', ');
           record('VHH-CYS-CANDIDATE', `${start === null ? '' : text('reviewChainResidues', 'chain residues ')}${locations} (VHH IMGT)`);
         }
@@ -215,7 +238,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
           || c?.eu === 219 && eu?.reference.accession === 'P01859')
           || domain.type === 'CH1' && (c?.eu === 131 || c?.eu === 220) || domain.type === 'CL' && c?.position === '214';
         const unnumbered = origin === 'aseq' && !v && !c;
-        if (aa === 'C' && !hasAnnotatedCys(local) && !candidateVhhCys.has(local)
+        if (aa === 'C' && !hasAnnotatedCys(local) && !knownCys.has(local)
           && (isolated.has(local) || domain.type === 'L' || unnumbered || origin === 'aseq' && interchain
             || v && (v.insertion.trim() || !variablePair.includes(v.position)) || c && c.reference !== 'C')) {
           const detail = isolated.has(local) ? text('reviewIsolatedCys', ' (isolated canonical Cys)') : interchain ? text('reviewInterchainCys', ' (unresolved interchain Cys)') : '';
@@ -226,7 +249,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
           (domain.type === 'CH2' && c?.eu === 252 || domain.type === 'CH3' && c?.eu === 428))) {
           record('OXIDATION', `${aa}${cysLocation(local)} (${label})${region}`);
         }
-        window.push({ aa, position, relative: start === null, segment, region, reference: c?.reference });
+        window.push({ aa, position, relative: start === null, segment, region, reference: c?.reference, eu: c?.eu });
         if (window.length === 4) {
           scanMotifs();
           window.shift();

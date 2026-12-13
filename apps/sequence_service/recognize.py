@@ -65,7 +65,11 @@ IGHG_HINGES = (
     ('P01860', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPEPKSCDTPPPCPRCPA', None),
 )
 HINGE_CORE = re.compile('[CSA]P[PS][CSA]P')
-IGG3_HINGE = re.compile(r'ELKTPLGDTTHTCPRCP(?:EPKSCDTPPPCPRCP){1,3}A')
+IGG3_HINGE_PREFIX = 'ELKTPLGDTTHTCPRCP'
+IGG3_HINGE_REPEAT = 'EPKSCDTPPPCPRCP'
+IGG3_HINGE_MAX_SUBSTITUTIONS = 2
+# 0-4 repeat exons cover the single-exon IGHG3 alleles and the five-exon classic hinge.
+IGG3_HINGES = tuple(IGG3_HINGE_PREFIX + IGG3_HINGE_REPEAT * repeats + 'A' for repeats in range(5))
 IGG2_HINGE = re.compile(r'ERK[CSA]{2}VECPPCP')
 HYDROPHOBIC = frozenset('AILMFWVY')
 REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}|(?:EAAAK)+')
@@ -554,7 +558,8 @@ HingeMatch = tuple[str, str, int, int]
 
 
 def _match_igg_hinge(sequence: str) -> HingeMatch | None:
-    if IGG3_HINGE.fullmatch(sequence):
+    if any(len(sequence) == len(hinge) and sum(a != b for a, b in zip(sequence, hinge)) <= IGG3_HINGE_MAX_SUBSTITUTIONS
+           for hinge in IGG3_HINGES):
         return 'P01860', sequence, 0, 0
     if IGG2_HINGE.fullmatch(sequence):
         return 'P01859', IGHG_HINGES[2][1], 0, 0
@@ -2025,7 +2030,8 @@ def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:
 
 def alpaca_evidence(numbering: dict) -> bool:
     evidence = numbering.get('germline') or {}
-    return all(evidence.get(field) == 'alpaca' for field in ('hmm_species', 'v_species', 'j_species'))
+    # The short, conserved J gene often aligns to human even in natural or humanized VHHs.
+    return all(evidence.get(field) == 'alpaca' for field in ('hmm_species', 'v_species'))
 
 
 VhhRule = Literal['alpaca', 'strict', 'contextual', 'topology', 'constant_junction']

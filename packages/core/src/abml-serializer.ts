@@ -36,10 +36,12 @@ export function serializeAbml(molecule: AbmlMolecule, options: {
     const partners = domain.partners.length === 0 ? '' : `:${domain.partners.join(',')}`;
     const reference = id === undefined ? '' : `(${id}${partners})`;
     const disulfides = domain.disulfides.length === 0 ? '' : `{${domain.disulfides.join(',')}}`;
-    // NOTE consumes everything up to ], so it must be the last entry of its group.
-    const comments = options.includeComments === false ? '' : domain.commentGroups.map((group) => `[${[...group.filter(({ key }) => key !== 'NOTE'), ...group.filter(({ key }) => key === 'NOTE')].map(({ key, value }) => {
-      return `${key}:${value}`;
-    }).join(',')}]`).join('');
+    // NOTE consumes everything up to ], so it must be the last entry of its group and each further NOTE needs its own group.
+    const comments = options.includeComments === false ? '' : domain.commentGroups.flatMap((group) => {
+      const notes = group.filter(({ key }) => key === 'NOTE');
+      const entries = (items: typeof group) => `[${items.map(({ key, value }) => `${key}:${value}`).join(',')}]`;
+      return [entries([...group.filter(({ key }) => key !== 'NOTE'), ...notes.slice(0, 1)]), ...notes.slice(1).map(note => entries([note]))];
+    }).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
   if (options.includeSequences === false) return chains.join('|');

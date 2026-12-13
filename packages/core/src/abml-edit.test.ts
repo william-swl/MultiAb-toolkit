@@ -460,3 +460,11 @@ test('groups ANTI by code and resolves shared light-chain labels from all named 
   expect(serializeAbml(setSpecificityAntigen(shared, 'a', ''))).toBe('VH.a[NOTE:keep]-X.a|VHH.b[ANTI:VEGF]|VL.ab[ANTI:Explicit]|VL.bc');
   for (const invalid of ['bad,name', 'bad]name']) expect(() => setSpecificityAntigen(molecule, 'a', invalid)).toThrow();
 });
+
+test.each(['ZW1-A', 'ZW1-B', 'EW-RVT-A', 'EW-RVT-B', 'RF'])('copying a chain with %s does not invent a symmetric Fc pair', (id) => {
+  const molecule = parseAbml('H(1)-CH2(2)-CH3(3)').molecule;
+  const domains = molecule.chains[0]!.domains.map(domain => domain.type === 'CH3' ? setAbmlPreset(domain, preset(id), true) : domain);
+  const copy = copyAbmlChain({ ...molecule, chains: [{ ...molecule.chains[0]!, domains }] }, 0);
+  expect(copy.chains[1]?.domains.map(({ partners }) => partners)).toEqual([[], [], []]);
+  expect(copy.chains[0]?.domains.map(({ partners }) => partners)).toEqual([[], [], []]);
+});

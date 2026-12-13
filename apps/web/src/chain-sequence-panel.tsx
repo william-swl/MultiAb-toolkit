@@ -12,6 +12,8 @@ import { buildChainSequenceReport, changeSignature, hingeDifference, lightTypeWa
 import type { Projection } from './chain-sequence-report';
 import { downloadBlob, moleculeFilename } from './export';
 import { domainDisplayName, HintButton, Icon, SegmentedControl } from './ui';
+import type { ConfirmRequest } from './ui';
+import { ambiguousResidues } from './sequence-request';
 import './chain-sequence-panel.css';
 
 export type ChainView = 'all' | 'unique';
@@ -28,6 +30,8 @@ export interface ChainSequencePanelProps {
   disabled?: boolean;
   onEditSequence?: (targets: readonly DomainAddress[], sequence: string) => boolean | Promise<boolean>;
   onHoverChains?: (chains: readonly number[] | undefined) => void;
+  /** Ask before an action with a gentle side effect; resolves true when the user continues. */
+  onConfirm?: (request: ConfirmRequest) => Promise<boolean>;
 }
 const originKey = { aseq: 'aseqOrigin', reference: 'referenceOrigin', framework: 'frameworkOrigin', unknown: 'unknownOrigin' } as const;
 const categories = new Map(MUTATION_CATEGORIES.map(category => [category.id, category]));
@@ -221,7 +225,7 @@ function SequenceEdit({ segment, label, count, onConfirm, onCancel }: {
 type PanelAction = { molecule: AbmlMolecule; view: ChainView; chain: number; index: number; targets: readonly DomainAddress[] };
 
 export function ChainSequencePanel({ molecule, moleculeName, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
-  onEditSequence, onHoverChains }: ChainSequencePanelProps) {
+  onEditSequence, onHoverChains, onConfirm }: ChainSequencePanelProps) {
   const t = useWorkbenchText();
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
   const euByDomain = useMemo(() => bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])), [bindings]);
@@ -292,6 +296,9 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
   async function copySequence(sequence: string, index: number): Promise<void> {
     setError('');
     setCopied('');
+    const residues = ambiguousResidues(sequence);
+    if (residues && onConfirm && !await onConfirm({ title: t('copyAmbiguousTitle'), confirmLabel: t('copyAnyway'),
+      body: <p>{t('copyAmbiguousBody', { residues })}</p> })) return;
     try {
       await navigator.clipboard.writeText(sequence);
       setCopied(t('copiedUniqueSequence', { number: index + 1 }));
@@ -301,7 +308,18 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
   }
   async function download(format: 'pdf' | 'fasta'): Promise<void> {
     if (blocked || busy) return;
-    setError(''); setBusy(true);
+    setError('');
+    if (format === 'fasta' && onConfirm) {
+      const cautions = (unique ? groups.map((group, index) => ({ label: t('uniqueNumber', { number: index + 1 }), chain: group.representative, isTemplate: group.isTemplate }))
+        : chains.map(chain => ({ label: t('chainNumber', { number: chain.chainIndex + 1 }), chain, isTemplate: chain.isTemplate })))
+        .flatMap(({ label, chain, isTemplate }) => [
+          ...isTemplate ? [t('fastaCautionTemplate', { label })] : [],
+          ...ambiguousResidues(chain.sequence) ? [t('fastaCautionAmbiguous', { label, residues: ambiguousResidues(chain.sequence) })] : [],
+        ]);
+      if (cautions.length && !await onConfirm({ title: t('fastaCautionTitle'), confirmLabel: t('downloadAnyway'),
+        body: <><p>{t('fastaCautionIntro')}</p><ul>{cautions.map(line => <li key={line}>{line}</li>)}</ul></> })) return;
+    }
+    setBusy(true);
     try {
       const filename = moleculeFilename(moleculeName, 'multiab', `-chains.${format}`);
       if (format === 'fasta') {
@@ -321,7 +339,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     const { sequence, length, chainIndex } = chain;
     const isTemplate = group?.isTemplate ?? chain.isTemplate;
     const title = group ? (sequence ? t('uniqueNumber', { number: groupIndex + 1 }) : t('unresolved')) : t('chainNumber', { number: chainIndex + 1 });
-    const copyable = group && sequence && !group.isTemplate && /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence);
+    const copyable = group && sequence && !group.isTemplate && /^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/i.test(sequence);
     const draft = currentAction?.chain === chainIndex ? currentAction : undefined;
     const start = (event: MouseEvent<HTMLButtonElement>, next: PanelAction) => {
       restoreFocus.current = event.currentTarget;
@@ -405,6 +423,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     {!chains.length && <p>{t('addChainSequence')}</p>}
     {disabled && <p className="cs-warning">{t('fixSequenceExport')}</p>}
     {!!unresolved.length && <p className="cs-warning">{t('exportUnresolved', { domains: unresolved.join('; ') })}</p>}
+    {unique && groups.some(group => !group.aligned) && <p className="cs-warning">{t('uniqueBoundariesDiffer')}</p>}
     {truncationWarnings.map(message => <p className="cs-warning" key={message}>{evidenceText(t, message)}</p>)}
     {!!engineeringReview.length && <details className="cs-legend"><summary>{t('engineeringReview', { count: engineeringReview.length })}</summary>
       <ul>{engineeringReview.map(({ code, message, sourceUrl }, index) => <li key={`${code}:${index}`}>

@@ -1,6 +1,6 @@
 import { remapDomainMetadata, setDomainMetadata } from './project-domain-metadata.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
-import { fcRules } from './fc-preset-rules.js';
+import { fcRules, newFcPairs } from './fc-preset-rules.js';
 import type { BackendEuNumbering, ClassificationReviewGroup, DomainAnnotation, DomainAnnotationBinding, HeavyVariableType } from './domain-annotations.js';
 import { retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
@@ -438,7 +438,8 @@ export function declaredDisulfidesForDomain(molecule: AbmlMolecule, id: number):
   return declared;
 }
 
-const cfaePresets = ABML_PRESETS.filter(({ id }) => id.startsWith('cFAE-'));
+const asymmetricFcIds: readonly string[] = [...newFcPairs.flat(), 'RF'];
+const cfaePresets = ABML_PRESETS.filter(({ id }) => id.startsWith('cFAE-') || asymmetricFcIds.includes(id));
 
 export function copyAbmlChain(molecule: AbmlMolecule, chainIndex: number): AbmlMolecule {
   const chain = molecule.chains[chainIndex];

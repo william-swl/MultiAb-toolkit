@@ -1,6 +1,7 @@
-import { isDomainModifierAllowed, supportsDomainSpecificity } from './abml-model.js';
+import { isDomainModifierAllowed, isPossibleGlycanDomain, supportsDomainSpecificity } from './abml-model.js';
 import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDiagnostic, AbmlDomain, AbmlMolecule, AbmlSpan } from './abml-model.js';
+import { isSameFv } from './sequence-liabilities.js';
 
 const domainTypes = new Set<string>([...ABML_DOMAIN_TYPES, 'CH5']);
 const commentKeys = new Set<string>([...ABML_COMMENT_KEYS, 'CLASS']);
@@ -54,8 +55,6 @@ export function validateAbmlSyntax(molecule: AbmlMolecule): AbmlDiagnostic[] {
       if (disulfides.some((count) => !integer(count, 0))) report('invalid-disulfide', 'Disulfide counts must be nonnegative safe integers', span);
       for (const group of domain.commentGroups) {
         if (!group.length) report('empty-comment-group', 'A comment group must contain an entry', span);
-        const notes = group.filter(({ key }) => key === 'NOTE').length;
-        if (notes > 1) report('multiple-notes', 'A comment group can contain only one NOTE', group[0]?.span ?? span);
         for (const comment of group) {
           if (!commentKeys.has(comment.key)) report('unknown-comment-key', `Unknown comment keyword: ${comment.key}`, comment.span);
           const reserved = comment.key === 'NOTE' ? /]/ : /[,\]]/;
@@ -111,7 +110,7 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
       if (type === 'CHS' && next || type === 'J' && entry.domains.length > 1) {
         report('unusual-domain-order', type === 'CHS' ? 'CHS is expected at the C terminus.' : 'J is expected on a separate chain.', span, 'warning');
       }
-      if (next && (type === 'VH' && next.type === 'VL' || type === 'VL' && next.type === 'VH')) {
+      if (next && (type === 'VH' && next.type === 'VL' || type === 'VL' && next.type === 'VH') && isSameFv(domain, next)) {
         report('zero-length-fv-linker', `The ${type}–${next.type} junction has no intervening linker.`, span, 'warning');
       }
       if (split !== undefined && id === undefined) report('unnumbered-split', 'Split domains require an explicit ID', span);
@@ -168,7 +167,8 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
       }
       for (const flag of flags) {
         if (isDomainModifierAllowed(type, flag, hasCH4[chain])) continue;
-        if (flag === '!') report('invalid-glycan-modifier', '! requires CH2 or CH3 on a CH4-containing chain', span);
+        if (flag === '!') report('invalid-glycan-modifier', '! is expected on CH2, or on H/CH1/CH3/CH4 of a non-IgG heavy chain with CH4. Confirm the isotype and glycan site.', span,
+          isPossibleGlycanDomain(type) ? 'warning' : 'error');
         else report('invalid-domain-modifier', `${flag} cannot be used on ${type}`, span);
       }
       if (new Set(partners).size !== partners.length) report('duplicate-partner', 'Partner IDs must be unique', span);

@@ -12,7 +12,7 @@ import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { FRAMEWORK_REFERENCES, HEAVY_REFERENCES, LIGHT_REFERENCES } from './sequence-references.js';
 import type { SequenceReference, SequenceRegion } from './sequence-references.js';
 import { referenceVariableNumbering } from './variable-numbering.js';
-import type { VariableNumbering } from './variable-numbering.js';
+import type { GermlineEvidence, VariableNumbering } from './variable-numbering.js';
 import { normalizeMoleculeName } from './molecule-name.js';
 export { getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './sequence-metadata.js';
 export type { HumanSubclass, HumanLightType, SequenceRegion } from './sequence-references.js';
@@ -39,6 +39,8 @@ export interface ChainSequenceSegment {
   readonly constantImgt?: ReadonlyMap<number, string>;
   readonly numbering?: { readonly status: DomainAnnotationBinding['status'] | 'not-annotated'; readonly warnings: readonly string[] };
   readonly variableNumbering?: { readonly maps: readonly VariableNumbering[]; readonly warnings: readonly string[] };
+  /** ANARCI germline assignment for a complete, current variable domain. */
+  readonly germline?: GermlineEvidence;
   readonly domainIndex: number;
   readonly changes: readonly FcResidueChange[];
   readonly mutationWarnings: readonly string[];
@@ -173,7 +175,8 @@ function displayNumbering(segment: ChainSequenceSegment, binding: DomainAnnotati
         chainPosition: precedingLength === null ? null : precedingLength + site.domain_position - partStart })),
   })) : [];
   return { ...withEu, numbering: { status: binding?.status ?? 'not-annotated', warnings },
-    ...(maps.length ? { variableNumbering: { maps, warnings: [] } } : {}) };
+    ...(maps.length ? { variableNumbering: { maps, warnings: [] } } : {}),
+    ...(displayable && segment.domain.split === undefined && binding?.germline ? { germline: binding.germline } : {}) };
 }
 
 interface Site { chain: number; index: number; domain: AbmlDomain }
@@ -212,10 +215,12 @@ function suppliedSequences(m: AbmlMolecule) {
  * tandem/scFv modules and fusions). Pairing/disulfide links do not move or duplicate residues. */
 export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<number, DomainAnnotationBinding>): ChainSequence[] {
   const assigned = suppliedSequences(molecule);
+  const aseqIds = new Set(molecule.sequences.filter(({ kind }) => kind === 'ASEQ').map(({ id }) => id));
+  const dnaOnlyIds = new Set(molecule.sequences.filter(({ kind, id }) => kind === 'DSEQ' && !aseqIds.has(id)).map(({ id }) => id));
   // Cap aggregate placeholder allocation for untrusted LENGTH values; real ASEQs need no expansion.
   let placeholderBudget = 1_000_000;
   return molecule.chains.map((chain, chainIndex) => {
-    const segments = chain.domains.map((domain, domainIndex): ChainSequenceSegment => {
+    const rawSegments = chain.domains.map((domain, domainIndex): ChainSequenceSegment => {
       const base = { domain, domainIndex, regions: [], changes: [], mutationWarnings: [] };
       const provided = assigned.get(`${chainIndex}:${domainIndex}`);
       const terminal = domainIndex === chain.domains.length - 1;
@@ -242,6 +247,13 @@ export function assembleChains(molecule: AbmlMolecule, numbering?: ReadonlyMap<n
         return { ...unknown('Declared LENGTH only; residues unknown'), sequence: 'X'.repeat(length) };
       }
       return unknown('No supported sequence reference or explicit ASEQ');
+    });
+    // A DSEQ is DNA evidence only. It never supplies residues, so the fallback must say it is not the encoded protein.
+    const segments = rawSegments.map((segment): ChainSequenceSegment => {
+      const id = segment.domain.id;
+      if (segment.origin === 'aseq' || id === undefined || !dnaOnlyIds.has(id)) return segment;
+      return { ...segment, source: `${segment.source} · DSEQ(${id}) has no ASEQ`,
+        mutationWarnings: [...segment.mutationWarnings, `DSEQ(${id}) has no ASEQ. This chain does not contain the encoded protein sequence.`] };
     });
     let length: number | null = 0;
     const numbered = segments.map((segment, index) => {
@@ -326,7 +338,9 @@ export function disulfideEditWarnings(molecule: AbmlMolecule, chains: readonly C
     warnings.push('The current sequences do not show enough available cysteines on both domains.');
   }
   const types = [left.domain.type, right.domain.type];
-  if (types.every(type => type === 'CH2') || types.some(type => type === 'L' || type === 'C')) {
+  const ordinaryMixedPairs = new Set(['CH1|CL', 'CH1|H', 'CL|H', 'H|J', 'CH3|J', 'CH4|J', 'CHS|J', 'CH4|CHS', 'VH|VL', 'VHH|VHH']);
+  const crossRegion = types[0] !== types[1] && !ordinaryMixedPairs.has([...types].sort().join('|'));
+  if (types.every(type => type === 'CH2') || types.some(type => type === 'L' || type === 'C') || crossRegion) {
     warnings.push(`Review the unusual ${types.join('–')} disulfide.`);
   }
   return warnings;
@@ -392,5 +406,21 @@ export function exportUniqueChainsFasta(groups: readonly ChainSequenceGroup[], m
   if (!groups.length) throw new Error('No chains to export');
   const name = normalizeMoleculeName(moleculeName);
   return groups.map((group, index) => fastaEntry(group.representative,
-    `unique_${index + 1} copies=${group.chains.length} chains=${group.chains.map(chain => chain.chainIndex + 1).join(',')}`, group.isTemplate, name)).join('');
+    `unique_${index + 1} copies=${group.chains.length} chains=${group.chains.map(chain => chain.chainIndex + 1).join(',')}${haveMatchingChainDomainStructure(group.chains) ? '' : ' note=domain-boundaries-differ'}`,
+    group.isTemplate, name)).join('');
+}
+
+/** Where a cysteine at 1-based `position` of `before` sits in `after`, or null when the edit replaced or removed it.
+ * Residues outside the changed span keep their identity; those after it shift by the length difference. */
+export function shiftedCysteinePosition(before: string, after: string, position: number): number | null {
+  if (before[position - 1] !== 'C') return null;
+  let prefix = 0;
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++;
+  if (position - 1 < prefix) return position;
+  let suffix = 0;
+  while (suffix < before.length - prefix && suffix < after.length - prefix
+    && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++;
+  if (position - 1 < before.length - suffix) return null;
+  const next = position + after.length - before.length;
+  return after[next - 1] === 'C' ? next : null;
 }

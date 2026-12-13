@@ -4,7 +4,7 @@ import { parseAbml } from './abml-parser.js';
 import { withDomainSequences } from './abml-model.js';
 import type { DomainSequence } from './abml-model.js';
 import { validateAbml } from './abml-validation.js';
-import { serializePortableAbml } from './abml-serializer.js';
+import { serializeAbml, serializePortableAbml } from './abml-serializer.js';
 import { assembleChains } from './chain-sequences.js';
 import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
@@ -24,6 +24,8 @@ export interface BatchResult extends BatchInput {
   messages: string[];
   warnings: string[];
   normalized?: string;
+  /** The same molecule with inline ASEQ/DSEQ records, for exports that must carry the sequences. */
+  fullAbml?: string;
   svg?: string;
   summary?: ReturnType<typeof summarizeAbml>;
 }
@@ -139,7 +141,7 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings)) : [];
     messages.push(...reviews.map(formatEngineeringReview));
     warnings.push(...reviews.filter(({ code }) => engineeringWarnings.has(code)).map(({ message }) => message));
-    return { ...input, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
+    return { ...input, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };
@@ -167,12 +169,17 @@ export function batchSummaryFields(summary?: BatchResult['summary']): readonly (
   ] as const;
 }
 
-export function batchResultsCsv(rows: readonly BatchResult[]): string {
+export interface BatchExportOptions {
+  /** Export ABML with inline sequences instead of the portable, sequence-free form. */
+  readonly includeSequences?: boolean;
+}
+
+export function batchResultsCsv(rows: readonly BatchResult[], options: BatchExportOptions = {}): string {
   const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostics'];
   headers.push(...batchSummaryFields().map(([name]) => name));
   return '﻿' + [headers.join(','), ...rows.map((row) => {
     const summary = row.summary;
-    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
+    return [row.id, row.status, options.includeSequences ? row.fullAbml ?? row.normalized : row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
       summary?.disulfideCount, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
   })].join('\r\n') + '\r\n';
 }
@@ -182,8 +189,10 @@ export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'ind
   return `${index + 1}-${safeId}.${format}`;
 }
 
-export function batchAbmlFiles(rows: readonly Pick<BatchResult, 'id' | 'index' | 'normalized' | 'status'>[]): readonly { name: string; text: string }[] {
-  return rows.flatMap(row => row.status !== 'error' && row.normalized?.trim()
-    ? [{ name: batchArchiveFilename(row, 'abml'), text: row.normalized }]
-    : []);
+export function batchAbmlFiles(rows: readonly Pick<BatchResult, 'id' | 'index' | 'normalized' | 'fullAbml' | 'status'>[],
+  options: BatchExportOptions = {}): readonly { name: string; text: string }[] {
+  return rows.flatMap(row => {
+    const text = options.includeSequences ? row.fullAbml ?? row.normalized : row.normalized;
+    return row.status !== 'error' && text?.trim() ? [{ name: batchArchiveFilename(row, 'abml'), text }] : [];
+  });
 }

@@ -300,3 +300,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **逐链序列 PDF。** 全长与逐域序列以浅琥珀底色标出当前 IMGT 或 Kabat 体系的 CDR，以分类色粗体标出突变。域后列出预设、观测替换、删除和交界编辑，合并重复删除。Unique 组的域结构一致时将不同突变清单按物理链编号展示。链与域警告随链或域显示，工程信息见 Editor 面板和 Results CSV，需行动的警告也出现在 Batch PDF。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载验收](../scripts/verify-chain-downloads.mjs)
 - **历史修复回归。** 已逐一核对历史修复提交，确认每项修复都有对应测试。此前只有 CLI 参数与列名报错、等值 pins 不新增撤销步骤、Latin-1 文本不下载 Unicode 字体、批量 PDF 跨行 ID 共用图形缓存这几项缺少测试，现已补齐。Chromium 启动、清理和请求超时由 CI 真实浏览器验收间接覆盖。[CLI 测试](../bin/multiab.test.ts) · [撤销历史](../apps/web/src/editor-state.test.ts) · [PDF 字体](../apps/web/src/pdf-fonts.test.ts) · [PDF 缓存](../apps/web/src/batch-pdf.test.ts)
 - **静态检查和验收。** 仓库可直接运行固定版本的 `ruff check .`。浏览器验收同时启动参考模型服务和模拟服务。模拟服务创建自己的临时 HMM 与索引，清空继承的 EU 参考路径，避免把参考模型的 EU 文件与模拟 HMM 混用。[验收工作流](../.github/workflows/vibe-engine.yml) · [模拟服务](../apps/sequence_service/mock_acceptance.py)
+
+## 生物学准确性、ABML 往返与前端温和防呆（已完成）
+
+- 评审规则、后端识别、批量导出与前端确认均按“只提示、不拦截”实现，规则与测试索引见 [antibody-engineering-qa.md](../docs/antibody-engineering-qa.md)。
+- 原型：`.specs/prototype/guardrail-dialogs-and-warnings.html`。

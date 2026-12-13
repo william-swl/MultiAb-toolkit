@@ -99,3 +99,10 @@ test('Mini preserves split IDs, partner counts, specificity and modifiers in seq
   expect(serializeAbml(molecule)).toContain('[NOTE:keep]');
   expect(molecule.sequences).toHaveLength(2);
 });
+
+test('allows ! on IgM/IgE-style CH1–CH4 and warns, rather than rejects, on a possible non-IgG glycan domain', () => {
+  const issues = (text: string) => validateAbml(parseAbml(text).molecule).filter(({ code }) => code === 'invalid-glycan-modifier');
+  expect(issues('CH1!-CH2!-CH3!-CH4!')).toEqual([]);
+  expect(issues('H!-CH2-CH3')).toEqual([expect.objectContaining({ severity: 'warning' })]);
+  expect(issues('VH!')).toEqual([expect.objectContaining({ severity: 'error' })]);
+});

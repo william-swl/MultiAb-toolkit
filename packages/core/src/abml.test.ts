@@ -144,13 +144,16 @@ describe('parser recovery and syntax boundaries', () => {
     expect(text).toBe('CH2(1)[MOD:NOFCGR,NOTE:first]');
     expect(parseAbml(text).molecule.chains[0]?.domains[0]?.commentGroups[0]?.map(({ key }) => key)).toEqual(['MOD', 'NOTE']);
     const invalid = (comments: typeof note[]) => validateAbml({ ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups: [comments] }] }] }).map(({ code }) => code);
-    expect(invalid([note, { ...note, value: 'second' }])).toContain('multiple-notes');
+    expect(invalid([note, { ...note, value: 'second' }])).not.toContain('multiple-notes');
+    const split = serializeAbml({ ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups: [[mod, note, { ...note, value: 'second' }]] }] }] });
+    expect(split).toBe('CH2(1)[MOD:NOFCGR,NOTE:first][NOTE:second]');
+    expect(parseAbml(split).molecule.chains[0]?.domains[0]?.commentGroups.flat().map(({ value }) => value)).toEqual(['NOFCGR', 'first', 'second']);
     expect(invalid([{ ...mod, value: 'A,B' }])).toContain('reserved-comment-character');
     expect(invalid([{ ...note, value: 'a]b' }])).toContain('reserved-comment-character');
     for (const numbering of ['preserve', 'sequential'] as const) {
       const broken = [
         { ...molecule, sequences: [{ kind: 'ASEQ' as const, id: 1, value: '', span: domain.span }] },
-        ...[[[]], [[note, note]], [[{ ...mod, value: 'A,B' }]]].map((commentGroups) => ({
+        ...[[[]], [[{ ...note, value: "a]b" }]], [[{ ...mod, value: 'A,B' }]]].map((commentGroups) => ({
           ...molecule, chains: [{ ...molecule.chains[0]!, domains: [{ ...domain, commentGroups }] }],
         })),
       ];

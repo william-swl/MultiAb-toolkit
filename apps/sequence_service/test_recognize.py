@@ -1924,11 +1924,29 @@ if __name__ == '__main__':
 
 
 class AlpacaEvidenceTest(unittest.TestCase):
-    def test_requires_three_species(self) -> None:
+    def test_requires_hmm_and_v_species_but_not_j_species(self) -> None:
         from .recognize import alpaca_evidence
         fields = ('hmm_species', 'v_species', 'j_species')
         for mask in range(8):
             evidence = {field: 'alpaca' if mask & (1 << i) else 'human' for i, field in enumerate(fields)}
-            self.assertEqual(alpaca_evidence({'germline': evidence}), mask == 7)
-            for field in fields:
-                self.assertFalse(alpaca_evidence({'germline': {k: v for k, v in evidence.items() if k != field}}))
+            self.assertEqual(alpaca_evidence({'germline': evidence}), mask & 3 == 3)
+        for field in fields[:2]:
+            evidence = {'hmm_species': 'alpaca', 'v_species': 'alpaca', 'j_species': 'human'}
+            del evidence[field]
+            self.assertFalse(alpaca_evidence({'germline': evidence}))
+
+
+class Igg3HingeTest(unittest.TestCase):
+    PREFIX = 'ELKTPLGDTTHTCPRCP'
+    REPEAT = 'EPKSCDTPPPCPRCP'
+
+    def test_matches_zero_to_four_repeat_exons_and_few_point_substitutions(self) -> None:
+        from .recognize import _match_igg_hinge
+        for repeats in range(5):
+            hinge = self.PREFIX + self.REPEAT * repeats + 'A'
+            self.assertEqual(_match_igg_hinge(hinge), ('P01860', hinge, 0, 0), repeats)
+        classic = self.PREFIX + self.REPEAT * 3 + 'A'
+        self.assertEqual(len(classic), 63)
+        engineered = classic[:3] + 'G' + classic[4:30] + 'S' + classic[31:]
+        self.assertEqual(_match_igg_hinge(engineered), ('P01860', engineered, 0, 0))
+        self.assertIsNone(_match_igg_hinge(classic[:3] + 'GGG' + classic[6:]))

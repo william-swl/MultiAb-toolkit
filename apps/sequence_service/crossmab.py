@@ -18,6 +18,8 @@ class UpperHinge(NamedTuple):
 # UniProt CH1 termini; a profile hit alone can stop short of mature CH1.
 _IGG1_CH1_TAIL = 'KPSNTKVDKKV'
 _UPPER_HINGES = {'P01857': 'EPKSCD'}
+# IgG1(REM) shares the IgG1 hinge reference.
+_HINGE_ACCESSIONS = {'Y14737': 'P01857'}
 
 
 def matches_upper_hinge(sequence: str, accession: str | None = None) -> bool:
@@ -31,6 +33,7 @@ def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple
                          references: dict[str, str]) -> UpperHinge | None:
     """Recognize a terminal upper hinge only against a complementary, nonoverlapping H."""
     accession = ch1.profile.partition('_')[0]
+    accession = _HINGE_ACCESSIONS.get(accession, accession)
     upper = _UPPER_HINGES.get(accession)
     if not (upper and ch1.high_confidence and ch1.end == end and partner_hinge):
         return None
