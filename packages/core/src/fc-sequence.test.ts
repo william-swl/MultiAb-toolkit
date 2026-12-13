@@ -357,7 +357,7 @@ test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s supplied K447del requires 
   const clippedEvidence = await fixture(clipped, 1, reference, sites.slice(0, 1), deletion);
   expect(applyFcPreset(clipped, 0, 0, 'K447del', true, clippedEvidence.eu)).toBe(clipped);
   expect(serializeAbml(applyFcPreset(clipped, 0, 0, 'K447del', false, clippedEvidence.eu))).toBe(serializeAbml(original));
-  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true, noDeletion.eu)).toThrow('Lys447 is absent');
+  expect(() => applyFcPreset(clipped, 0, 0, 'K447del', true, noDeletion.eu)).toThrow('K447 is absent');
   expect(applyFcPreset(clipped, 0, 0, 'K447del', false, noDeletion.eu)).toBe(clipped);
   const imported = planFcMutationAction(clipped, 'K447del', { chain: 0, index: 0 }, new Map([[1, clippedEvidence.eu]]));
   expect(imported).toMatchObject({ state: 'all', imported: true });
@@ -370,7 +370,7 @@ test.each(['IgG1', 'IgG1(REM)', 'IgG4'] as const)('%s supplied K447del requires 
   expect(applyFcPreset(substitute, 0, 0, 'K447del', false, substituteEvidence.eu)).toBe(substitute);
   const trailing = withAseq(reference.sequence + 'A');
   const trailingEvidence = await fixture(trailing, 1, reference, sites);
-  expect(() => applyFcPreset(trailing, 0, 0, 'K447del', true, trailingEvidence.eu)).toThrow('Lys447 is absent');
+  expect(() => applyFcPreset(trailing, 0, 0, 'K447del', true, trailingEvidence.eu)).toThrow('K447 is absent');
 });
 
 function serializedLength(m: ReturnType<typeof mol>) {
@@ -407,7 +407,7 @@ test('stacks and reverses Fc edits with mutually dependent EU evidence', async (
   expect(serializeAbml(molecule)).toBe(serializeAbml(original));
 });
 
-test.each(['IgG1', 'IgG1(REM)'] as const)('%s upper-hinge edits remove the free EU Cys220 on frozen templates', subclass => {
+test.each(['IgG1', 'IgG1(REM)'] as const)('%s upper-hinge edits remove the free EU C220 on frozen templates', subclass => {
   const original = templateDomain('H', subclass);
   const hinge = HEAVY_REFERENCES[subclass].H.sequence;
   const substituted = reopenProject(applyFcPreset(original, 0, 0, 'C220S', true));

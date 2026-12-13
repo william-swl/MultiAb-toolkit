@@ -39,8 +39,8 @@ function mutationColor(category: MutationCategory | undefined): CSSProperties | 
   return category && mutationColors.get(category);
 }
 
-function presetDetail(preset: ReturnType<typeof describePreset>, role?: string): string {
-  return [[role, preset.name, preset.sites].filter(Boolean).join(' · '), preset.summary].filter(Boolean).join('\n');
+function presetDetail(preset: ReturnType<typeof describePreset>, role: string): string {
+  return [role, preset.sites.replace(/ \(EU\)$/, '') || preset.name].join(' · ');
 }
 
 const frRoles = ['vh', 'vl'] as const;
@@ -66,7 +66,7 @@ function PatentReferences({ ids }: { ids: readonly string[] }) {
       <div key={number}><a href={'https://patents.google.com/patent/' + number + '/en'} target="_blank" rel="noreferrer">{number}</a></div>) : t('fcMissing')}</dd>
     <dt>{t('fcExpiry')}</dt><dd>{dates.length ? dates.map(({ number, expiry }) =>
       <div key={number}>{number} · {expiry}</div>) : t('fcMissing')}
-      <small>{t('fcPublic')} · Google Patents · {catalog.patentChecked}</small>
+      <small>{t('fcPublic')}<br/>Google Patents · {catalog.patentChecked}</small>
     </dd>
   </>;
 }
@@ -109,7 +109,7 @@ function PresetDetails({ entry, siteDetail }: { entry?: CatalogEntry; siteDetail
         <dl>
           <dt>{entry ? t('fcEuSites') : 'Kabat'}</dt><dd>{sites}</dd>
           {siteDetail && <><dt>{t('appliedMutations')}</dt><dd>{siteDetail}</dd></>}
-          {entry && <><dt>{t('referenceSubclass')}</dt><dd>{entry.domainLabel ?? entry.domain} · {(entry.supportedSubclasses ?? HUMAN_SUBCLASSES).join(' / ')}</dd></>}
+          {entry && <><dt>{t('applicableFcSubclass')}</dt><dd>{entry.domainLabel ?? entry.domain} · {(entry.supportedSubclasses ?? HUMAN_SUBCLASSES).join(' / ')}</dd></>}
           {!records.length && entry && <><dt>{t('fcPresetFunction')}</dt><dd>{summary.at(-1)}</dd></>}
         </dl>
         {extra && <section className="fc-detail-record"><dl>
@@ -170,7 +170,7 @@ function AppliedMutation({ sites, props, confirmMutation }: {
   const badge = (site: AppliedSite) => initial(site) ? <ImportedBadge/> :
     site.mutation.localState === 'sequence' ? <small className="fc-badge">{t('addedMutation')}</small> : null;
   const detail = sites.map(({ address, mutation }) => presetDetail(presetText(t, describePreset(mutation.local!)),
-    chainName(address.chain) + ' · ' + domain(address).type)).join('\n\n');
+    chainName(address.chain) + ' · ' + domain(address).type)).join('\n');
   const swap = sites.find(({ mutation }) => mutation.canSwap);
   const options: EditOption[] = [];
   const reasons: string[] = [];

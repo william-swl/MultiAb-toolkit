@@ -335,7 +335,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
       } else {
         const { chainSequencePdf } = await import('./chain-sequence-pdf');
         const pdf = await chainSequencePdf(buildChainSequenceReport({
-          molecule, annotations, bindings, moleculeName, t, formatSvg: getFormatSvg(), unique, scheme,
+          molecule, annotations, bindings, moleculeName, formatSvg: getFormatSvg(), unique, scheme,
         }));
         downloadBlob(pdf, filename);
       }

@@ -72,14 +72,14 @@ export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): st
     const paired = declaredWith(molecule, cl.domain.id);
     if (!hinge) {
       const terminal = domains.at(-1)?.id === ch1.domain.id;
-      return [`${terminal ? 'Truncated IgG1 Fab' : 'IgG1 Fab without an adjacent hinge'} on chain ${chain + 1} ends before the conventional EU Cys220 site.${paired.size ? ' Review the declared Fab bond.' : ''}`];
+      return [`${terminal ? 'Truncated IgG1 Fab' : 'IgG1 Fab without an adjacent hinge'} on chain ${chain + 1} ends before the conventional EU C220 site.${paired.size ? ' Review the declared Fab bond.' : ''}`];
     }
     if (domains.at(-1)?.id !== hinge.domain.id) return [];
     const records = molecule.sequences.filter(({ id }) => id === hinge.domain.id);
     const seq = records[0]?.value.toUpperCase();
     if (records.length !== 1 || records[0]?.kind !== 'ASEQ' || !seq || seq.length >= ref.H.sequence.length || !ref.H.sequence.startsWith(seq)) return [];
-    if (seq.length < 5) return [`Truncated IgG1 Fab on chain ${chain + 1} ends before the conventional EU Cys220 site.${paired.size ? ' Review the declared Fab bond.' : ''}`];
-    return paired.size ? [] : [`Truncated IgG1 Fab on chain ${chain + 1} retains EU Cys220. Fab disulfide connectivity is unconfirmed.`];
+    if (seq.length < 5) return [`Truncated IgG1 Fab on chain ${chain + 1} ends before the conventional EU C220 site.${paired.size ? ' Review the declared Fab bond.' : ''}`];
+    return paired.size ? [] : [`Truncated IgG1 Fab on chain ${chain + 1} retains EU C220. Fab disulfide connectivity is unconfirmed.`];
   });
 }
 

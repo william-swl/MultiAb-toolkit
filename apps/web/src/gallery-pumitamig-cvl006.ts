@@ -1,6 +1,6 @@
 // NIH GSRS QEA2EG9S3E mature sequences with WHO List 94 domain assignments.
-// Fc slices follow the editor's EU reference. They include CHS Gly452 in CH3;
-// the linker starts at Gly453.
+// Fc slices follow the editor's EU reference. They include CHS G452 in CH3;
+// the linker starts at G453.
 const pumitamigHeavy = [
   'EVQLVESGGGLVQPGGSLRLSCAASGYTFTNYGMNWVRQAPGKGLEWVGWINTYTGEPTYAADFKRRFTFSLDTSKSTAYLQMNSLRAEDTAVYYCAKYPHYYGSSHWYFDVWGQGTLVTVSS',
   'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKKV',
@@ -21,10 +21,10 @@ export const PUMITAMIG = {
   format: 'Symmetric 2+2 humanized IgG1κ. Each VEGF-A Fab is paired with a PD-L1 single VH fused to the heavy-chain C terminus.',
   sequenceSummary: 'Complete mature GSRS chains in Gallery order: heavy fusion 578 aa, κ light 214 aa, heavy fusion 578 aa, κ light 214 aa. The two copies of each chain are identical.',
   modifications: [
-    'PD-L1 VH appended after Gly452 by the 11-aa GGGGSGGGGSG linker. The canonical IgG1 tail lysine (EU Lys447) is absent before the linker.',
-    'Fc LALA substitutions L234A/L235A (EU; heavy-chain residues 240 and 241). N-glycosylation is recorded at Asn303 (EU Asn297) on both heavy chains.',
+    'PD-L1 VH appended after G452 by the 11-aa GGGGSGGGGSG linker. The canonical IgG1 tail lysine (EU K447) is absent before the linker.',
+    'Fc LALA substitutions L234A/L235A (EU; heavy-chain residues 240 and 241). N-glycosylation is recorded at N303 (EU N297) on both heavy chains.',
     'PD-L1 VH differences relative to IGHJ3*01: IMGT W118K and M123Q (WHO List 94 printed W113K/M118Q. Heavy-chain W568K and M573Q).',
-    'Interchain disulfides: heavy Cys226 to light Cys214 on each arm; heavy–heavy bonds at Cys232 and Cys235.',
+    'Interchain disulfides: heavy C226 to light C214 on each arm; heavy–heavy bonds at C232 and C235.',
   ],
   sources: [
     { label: 'NIH GSRS QEA2EG9S3E (mature protein subunits and disulfides)', url: 'https://gsrs.ncats.nih.gov/ginas/app/ui/substances/8cac1758-892b-4d9d-ad98-4255f2e02a70' },

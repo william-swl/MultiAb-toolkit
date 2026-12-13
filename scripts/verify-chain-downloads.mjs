@@ -4,16 +4,8 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { withBrowser } from './local-browser.mjs';
+import { pdfText, withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
-
-function pdfText(path) {
-  if (process.platform === 'darwin') {
-    const extract = 'import Foundation; import PDFKit; let doc = PDFDocument(url: URL(fileURLWithPath: CommandLine.arguments[1]))!; print(doc.string!)';
-    return execFileSync('swift', ['-e', extract, path], { encoding: 'utf8' });
-  }
-  return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
-}
 
 function pdfTitle(path) {
   if (process.platform === 'darwin') {
@@ -26,7 +18,7 @@ function pdfTitle(path) {
 function verifyCompactPdf(text, scheme = 'IMGT') {
   const [sequenceSections, guide] = text.split(/\bSequence guide\b/, 2);
   assert.doesNotMatch(sequenceSections, /\b(?:Kabat|IMGT|EU) numbering \(|\b(?:IMGT|Kabat) regions:|\b(?:Supplied ASEQ|Reference template|Framework template|Unknown sequence):/);
-  assert.doesNotMatch(text, /Engineering review/);
+  assert.doesNotMatch(text, /Engineering review|Diagnostics/);
   assert.ok(guide.includes(`CDR (amber background, ${scheme}): complementarity-determining region.`));
   assert.match(guide, /Bold colored text marks mutated residues:/);
 }
@@ -180,6 +172,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('Sequences');
     await click('Download PDF');
     const exportSequencePdf = await until(() => readFile(pdfPath), 'sequence PDF with dense CH labels');
+    for (const n of [1, 2]) {
+      assert.ok(pdfStructure(exportSequencePdf).format.includes(`(Chain ${n}) Tj`));
+      assert.equal(await evaluate(`document.querySelector('.diagram [data-chain-label="${n}"]').getAttribute('font-size')`), '18');
+    }
     for (const name of ['LS', 'cFAE F405L', 'RF']) {
       assert.ok(pdfStructure(exportSequencePdf).format.includes(`(${name}) Tj`));
       assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-mutation-label="${name}"]').length`), 1);
@@ -202,9 +198,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await loadProject(lightSource, { 1: { lightType: 'kappa' }, 2: { lightType: 'lambda' } }, 'light-mismatch.json');
   const mismatchText = await wait(`document.querySelector('.cs-warning')?.textContent.match(/^Light type mismatch.*/)?.[0]`);
   await click('Download PDF');
-  await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'PDF with domain warning');
+  await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'PDF for a chain with a domain warning');
   const warningPdf = pdfText(pdfPath).replace(/\s+/g, ' ');
-  assert.ok(warningPdf.includes(mismatchText), 'PDF retains the domain warning');
+  assert.ok(!warningPdf.includes(mismatchText), 'Light-type review stays in the editor');
   verifyCompactPdf(warningPdf);
   const lightCdrChannels = await evaluate(`getComputedStyle(document.querySelector('.app')).getPropertyValue('--warning-soft').trim().slice(1).match(/../g).map(value => parseInt(value, 16))`);
   for (const section of chainSections(pdfStructure(await readFile(pdfPath)).contents)) {
@@ -395,7 +391,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const edited = pdfText(editedPath).replace(/\s+/g, ' ').replace(/MultiAb \/ Chain sequences \d+ Chain \d+ \(continued\) /g, '');
   assert.match(edited, /Bold colored text marks mutated residues: Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
   const { contents, outline: editedOutline } = pdfStructure(await readFile(editedPath));
-  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Diagnostics', 'Chain 1', 'Sequence guide']);
+  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
   assert.equal(swatchFills.length, 6);
@@ -615,12 +611,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `numbered ${ext} download`);
   const numberingPdf = pdfText(join(directory, 'multiab-chains.pdf'));
   verifyCompactPdf(numberingPdf);
-  assert.match(numberingPdf, /ANARCI\s+fixture/);
+  assert.doesNotMatch(numberingPdf, /ANARCI\s+fixture/);
   assert.doesNotMatch(numberingPdf, /\[DSFV-SITES\]/);
   assert.match(numberingPdf, /Mutations: VH H44C \(Kabat\)/);
   assert.match(numberingPdf, /Mutations: VL L100C \(Kabat\)/);
   const numberingStructure = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
-  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Diagnostics', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
   for (const section of chainSections(numberingStructure.contents)) {
     verifyCdr(section, lightCdrChannels, browserSwatches[0].channels, 'C');
   }
@@ -699,8 +695,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(format, /\(VHH\).*Tj/);
   assert.match(format, /(?:-?\d+(?:\.\d*)?\s+){6}c\s+S\b/, 'Format includes a stroked vector curve for the Linker');
   assert.doesNotMatch(format, /\[5\.?\s+3\.?\] 0\.? d/, 'The Linker is no longer dashed');
-  assert.deepEqual(outline.filter(item => item.title !== 'Diagnostics').slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
-  const [overview, chain1, chain2] = outline.filter(item => item.title !== 'Diagnostics');
+  assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  const [overview, chain1, chain2] = outline;
   assert.equal(overview.page, 1);
   assert.equal(chain1.page, 1);
   const [full, details] = chain1.children;

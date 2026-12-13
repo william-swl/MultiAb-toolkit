@@ -73,7 +73,7 @@ const lcA = vlA + cl;
 const hc1 = vhA + igg1.ch1 + igg1.fc;
 const hc4 = vhA + igg4.ch1 + igg4.fc;
 // EU C220S. An IgG1 chain with no light chain at EU 220 would otherwise carry a free upper-hinge
-// cysteine. IgG4 needs no equivalent: it has G220 and pairs its light chain at CH1 Cys131.
+// cysteine. IgG4 needs no equivalent: it has G220 and pairs its light chain at CH1 C131.
 const hingeNoCys220 = igg1.hinge.replace(upperFor('IgG1'), 'EPKSS');
 const fcNoCys220 = hingeNoCys220 + igg1.fc.slice(igg1.hinge.length);
 const sfLinker = 'GGGGS'.repeat(3);
@@ -134,8 +134,8 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('dvd-ig-igg4', '2+2', 'DVD-Ig', 'IgG4', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc4, vlB + fusion + lcA, vhB + fusion + hc4, vlB + fusion + lcA),
   entry('fab-igg1', 'blocks', 'Fab', 'IgG1', 'IgG1 Fab with upper hinge', fabArm('IgG1', vhA), lcA),
   entry('fab-igg4', 'blocks', 'Fab', 'IgG4', 'IgG4 Fab', fabArm('IgG4', vhA), lcA),
-  entry('fab2-igg1', 'blocks', "F(ab')₂", 'IgG1', 'Two Fab arms retained through EU Cys229', fab2Arm('IgG1'), lcA, fab2Arm('IgG1'), lcA),
-  entry('fab2-igg4', 'blocks', "F(ab')₂", 'IgG4', 'Two Fab arms retained through EU Cys229', fab2Arm('IgG4'), lcA, fab2Arm('IgG4'), lcA),
+  entry('fab2-igg1', 'blocks', "F(ab')₂", 'IgG1', 'Two Fab arms retained through EU C229', fab2Arm('IgG1'), lcA, fab2Arm('IgG1'), lcA),
+  entry('fab2-igg4', 'blocks', "F(ab')₂", 'IgG4', 'Two Fab arms retained through EU C229', fab2Arm('IgG4'), lcA, fab2Arm('IgG4'), lcA),
   entry('fc-igg1', 'blocks', 'Fc', 'IgG1', 'IgG1 hinge and Fc, C220S', fcNoCys220, fcNoCys220),
   entry('fc-igg4', 'blocks', 'Fc', 'IgG4', 'IgG4 hinge and Fc', igg4.fc, igg4.fc),
   entry('scfv', 'blocks', 'scFv', null, 'Single-chain variable fragment', sfA),

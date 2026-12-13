@@ -262,7 +262,7 @@ function hingeReview(hinges: readonly LocatedSegment[], ch3: readonly LocatedSeg
     if (!residue || !/^[ACDEFGHIKLMNPQRSTVWY]$/.test(residue)) continue;
     notes.push({ code: 'IGG4-CH3', chains: [chain], sourceUrl: referenceUrls.subclasses,
       message: text('reviewIgg4CH3', "Chain {{0}} IgG4 CH3 EU {{1}}409. {{2}}", chain, residue, residue === 'R'
-        ? text('reviewIgg4Native409', 'Native Arg409 contributes to Fab-arm exchange.') : text('reviewIgg4Altered409', "R409{{0}} changes the CH3 interface. Assess pairing and Fab-arm exchange in this construct.", residue)) });
+        ? text('reviewIgg4Native409', 'Native R409 contributes to Fab-arm exchange.') : text('reviewIgg4Altered409', "R409{{0}} changes the CH3 interface. Assess pairing and Fab-arm exchange in this construct.", residue)) });
   }
   for (const { chains } of units) {
     const paired = igg4.filter(site => chains.includes(site.chain - 1));
@@ -366,7 +366,7 @@ function fcDesignReview(junctions: readonly { left: LocatedSegment; right: Locat
       matches(segment, knob) || matches(segment, hole) || segment.eu?.evidence?.presets?.some(id => id.startsWith('ARTS3-'))
       || segment.domain.metadata?.fcEdits?.some(edit => edit.preset.startsWith('ARTS3-')))) {
       notes.push({ code: 'IGG4-CH3-DESIGN', chains: [chain], sourceUrl: referenceUrls.subclasses,
-        message: text('reviewIgg4NativeR409', 'Chain {{0}}: IgG4 CH3 retains EU Arg409. Review CH3 stability and the IgG4-R409K option.', chain) });
+        message: text('reviewIgg4NativeR409', 'Chain {{0}}: IgG4 CH3 retains EU R409. Review CH3 stability and the IgG4-R409K option.', chain) });
     }
     if (tag === 'A') notes.push({ code: 'FCRN-DESIGN', chains: [chain],
       message: text('reviewFcrnN434A', 'Chain {{0}} has EU N434A. Assess FcRn binding and half-life in the assembled molecule.', chain) });
@@ -622,7 +622,7 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
     ? [[segment.domain.id, segment.eu.evidence] as const] : []));
   const hingeGuardrails = fcHingeGuardrails(molecule, maps).map(({ chain, hinge }) => ({
     code: 'IGG4-HINGE-DESIGN', chains: [chain], sourceUrl: referenceUrls.subclasses,
-    message: hinge ? text('reviewIgg4Hinge228', 'Chain {{0}}: IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.', chain)
+    message: hinge ? text('reviewIgg4Hinge228', 'Chain {{0}}: IgG4 hinge retains EU S228. Consider S228P for hinge stabilization.', chain)
       : text('reviewIgg4HingeUnverified228', 'Chain {{0}}: IgG4 hinge EU 228 requires verified numbering before applying S228P.', chain),
   }));
   const findings: EngineeringReview[] = [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),

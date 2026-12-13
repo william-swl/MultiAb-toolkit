@@ -39,8 +39,8 @@ export const GLOFITAMAB = {
     'The tandem chain contains a 10-aa (G₄S)₂ linker and a 2-aa SS linker. The CD3ε Vλ is on the tandem heavy chain; the CD3ε VH is on the separate Cκ short chain.',
     'Both CD20 Fabs have CH1 K149E/K215E and Cκ E128R/Q129K (mature chain numbering).',
     'Fc heterodimerization: tandem-chain knob T366W and single-Fab-chain hole T366S/L368A/Y407V; the engineered S354C–Y349C (EU) CH3 disulfide is additional to the two hinge disulfides.',
-    'Both Fc halves carry L234A/L235A/P329G (EU) and retain the N-glycosylation site at Asn297 (EU).',
-    'GSRS encodes Gln1 and the terminal lysines on both heavy chains; it separately records N-terminal pyroglutamate and partial C-terminal lysine clipping.',
+    'Both Fc halves carry L234A/L235A/P329G (EU) and retain the N-glycosylation site at N297 (EU).',
+    'GSRS encodes Q1 and the terminal lysines on both heavy chains; it separately records N-terminal pyroglutamate and partial C-terminal lysine clipping.',
   ],
   sources: [
     { label: 'WHO Recommended INN List 83, pp. 39–42 (domains, sequences and disulfides)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl83.pdf#page=39' },
@@ -55,10 +55,10 @@ export const IVONESCIMAB = {
   antigens: [['VEGF-A', 'PD-1', 'PD-1'], ['VEGF-A', 'PD-1', 'PD-1'], ['VEGF-A'], ['VEGF-A']],
   target: 'VEGF-A (VEGFA) and PD-1 (PDCD1), with two binding sites for each target.',
   format: 'Symmetric 2+2 IgG1κ with two VEGF-A Fabs. Each heavy chain is fused at its C terminus to a PD-1 scFv in VH–linker–Vκ order.',
-  sequenceSummary: 'Four complete mature reference chains in GSRS order: two identical heavy-chain fusions (719 aa each) followed by two identical VEGF-A κ light chains (214 aa each). The reference includes the Fc segment’s Lys453 at the internal fusion junction.',
+  sequenceSummary: 'Four complete mature reference chains in GSRS order: two identical heavy-chain fusions (719 aa each) followed by two identical VEGF-A κ light chains (214 aa each). The reference includes the Fc segment’s K453 at the internal fusion junction.',
   modifications: [
     'Each heavy chain carries a 20-aa (G₄S)₄ linker from the IgG1 Fc to the PD-1 VH and a second 20-aa (G₄S)₄ linker between the PD-1 VH and Vκ.',
-    'Both Fc halves carry L234A/L235A (EU) and retain the N-glycosylation site at Asn297 (EU; Asn303 in the mature fusion chain).',
+    'Both Fc halves carry L234A/L235A (EU) and retain the N-glycosylation site at N297 (EU; N303 in the mature fusion chain).',
   ],
   sources: [
     { label: 'WHO Recommended INN List 87, pp. 141–142 (domains and disulfides)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl87.pdf#page=87' },

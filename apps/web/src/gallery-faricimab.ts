@@ -31,11 +31,11 @@ export const FARICIMAB = {
   format: 'Asymmetric 1+1 IgG1 CrossMab. The VEGF-A Fab is conventional; the Ang-2 Fab has a CH1/CL crossover.',
   sequenceSummary: 'Four complete mature reference chains in VEGF-HC, VEGF-LC, ANG2-HC, ANG2-LC order (453, 214, 463, 213 aa). Both long chains retain the terminal lysine in this reference.',
   modifications: [
-    'The Ang-2 short chain carries CH1 and the EPKSC upper hinge, ending at Cys213. That cysteine pairs with Cys236 at the end of the crossed CL.',
+    'The Ang-2 short chain carries CH1 and the EPKSC upper hinge, ending at C213. That cysteine pairs with C236 at the end of the crossed CL.',
     'The Ang-2 arm combines a human Vλ with a crossed Cκ. The Vλ elbow ends in GGTKLTVLSS before CH1.',
     'The VEGF-A Fc has knob T366W. The Ang-2 Fc has hole T366S/L368A/Y407V (EU).',
-    'The VEGF-A Fc knob Cys360 (EU S354C) and Ang-2 Fc hole Cys365 (EU Y349C) form the additional CH3 disulfide reported by PMDA and EMA.',
-    'Fc substitutions include L234A/L235A/P329G and I253A/H310A/H435A (EU). Asn297 is retained.',
+    'The VEGF-A Fc knob C360 (EU S354C) and Ang-2 Fc hole C365 (EU Y349C) form the additional CH3 disulfide reported by PMDA and EMA.',
+    'Fc substitutions include L234A/L235A/P329G and I253A/H310A/H435A (EU). N297 is retained.',
   ],
   sources: [
     { label: 'WO2025128706A1, SEQ ID NO 1–4', url: patent },

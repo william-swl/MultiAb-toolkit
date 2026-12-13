@@ -43,7 +43,6 @@ export interface SequenceReport {
   readonly formatCaption: string;
   readonly chains: readonly PdfSequenceChain[];
   readonly legend: readonly string[];
-  readonly diagnostics?: readonly string[];
   readonly cdrScheme: 'IMGT' | 'Kabat';
 }
 
@@ -52,7 +51,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: report.moleculeName || 'MultiAb chain sequences' });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
-  await preparePdfFont(doc, [report.moleculeName ?? '', report.formatCaption, ...report.legend, ...(report.diagnostics ?? []), ...report.chains.flatMap(chain => [
+  await preparePdfFont(doc, [report.moleculeName ?? '', report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
     chain.name, chain.source, ...chain.notes, ...chain.domains.flatMap(domain => [
       domain.name, domain.range, domain.source ?? '', ...domain.notes, ...domain.mutations.map(({ label }) => label),
     ]),
@@ -169,7 +168,10 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   bookmark('Format');
   if (report.moleculeName) paragraph(report.moleculeName, 23, true);
   paragraph('Format', report.moleculeName ? 15 : 23, true);
-  paragraph(report.formatCaption, 10, false, muted);
+  const caption = report.formatCaption;
+  doc.setFont(usesPdfUnicode(caption) ? PDF_UNICODE_FONT : 'helvetica', 'normal').setFontSize(10);
+  const firstLine = doc.splitTextToSize(caption, width - doc.getTextWidth('...'))[0] as string;
+  paragraph(firstLine.length < caption.length ? firstLine + '...' : caption, 10, false, muted);
   if (report.formatSvg) {
     y += 16;
     const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
@@ -181,13 +183,6 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const diagramWidth = svgWidth * scale;
     await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
     y += svgHeight * scale + 20;
-  }
-  if (report.diagnostics?.length) {
-    space(44);
-    bookmark('Diagnostics');
-    paragraph('Diagnostics', 12, true);
-    for (const note of report.diagnostics) paragraph(note);
-    y += 12;
   }
   for (const [index, chain] of report.chains.entries()) {
     if (!index) space(111);

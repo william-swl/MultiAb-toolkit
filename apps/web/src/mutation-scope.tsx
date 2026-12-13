@@ -23,7 +23,13 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
   const keep = () => window.clearTimeout(timeout.current);
   function close() { focusFirst.current = false; keep(); setAnchor(undefined); setIndex(0); }
   useLayoutEffect(close, [confirmMutation]);
-  function leave() { keep(); timeout.current = window.setTimeout(close, 200); }
+  function leave() {
+    keep();
+    if (popup.current?.contains(document.activeElement)) return;
+    timeout.current = window.setTimeout(() => {
+      if (!popup.current?.contains(document.activeElement)) close();
+    }, 200);
+  }
   function open(button: HTMLButtonElement) { keep(); if (!unavailable) setAnchor(button); }
   function run(option: EditOption) { close(); confirmMutation(option); }
   useLayoutEffect(() => {
@@ -59,19 +65,22 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
     if (!anchor || !box) return;
     const position = () => {
       const rect = anchor.getBoundingClientRect();
-      const x = rect.left - box.offsetWidth - 6;
+      const x = multi ? rect.left - box.offsetWidth - 6 : -1;
       box.style.left = Math.max(6, x >= 6 ? x : Math.min(rect.right, innerWidth - 6) - box.offsetWidth) + 'px';
       const y = x >= 6 ? rect.top : rect.bottom + 5 + box.offsetHeight < innerHeight ? rect.bottom + 5 : rect.top - box.offsetHeight - 5;
       box.style.top = Math.max(6, Math.min(y, innerHeight - box.offsetHeight - 6)) + 'px';
     };
     position();
+    const observer = new ResizeObserver(position);
+    observer.observe(box);
     window.addEventListener('resize', position);
     window.addEventListener('scroll', position, true);
     return () => {
+      observer.disconnect();
       window.removeEventListener('resize', position);
       window.removeEventListener('scroll', position, true);
     };
-  });
+  }, [anchor, multi, unavailable]);
   return <>
     <HintButton {...props} disabled={unavailable} hint={unavailable ? hint : undefined}
       aria-expanded={multi ? !!anchor : undefined} data-scopes={multi || undefined}
@@ -82,7 +91,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
         if (popup.current) popup.current.querySelector('button')?.focus();
         else focusFirst.current = true;
       }}/>
-    {anchor && !unavailable && active && <div className="mutation-scope" popover="manual" ref={popup}
+    {anchor && !unavailable && active && <div className="mutation-scope" popover="manual" ref={popup} data-preview-only={!multi || undefined}
       onMouseEnter={keep} onMouseLeave={leave} onFocus={keep}
       onKeyDown={event => {
         if (!(event.target instanceof HTMLButtonElement) || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;

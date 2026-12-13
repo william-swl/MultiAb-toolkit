@@ -36,6 +36,17 @@
 
 ## 里程碑
 
+### Phase 7 · 构型图、突变详情与 PDF 精简（已完成）
+
+[已确认双语原型](prototype/phase7.html) · [操作与验收](../docs/feature-map.md#phase-7-操作与验收) · [报告与诊断](../docs/stage-5-status.md#batch-状态与导出)。按物理链核对各端构型图，预览与导出不改动分子、编号证据或编辑历史。
+
+- [x] P7.1 **P0** 精简域悬停提示。二硫键位点只在键上显示，接头只显示连接方向和长度，抗原名只显示一次。
+- [x] P7.2 **P0** Editor、SVG、PNG 和 PDF（含 Batch）统一使用 18 号物理链标签，与突变标签同字号。中英文均显示 `Chain 1`、`Chain 2` 等，位置一致，避免裁切和重叠。
+- [x] P7.3 **P0** 修正突变详情的关闭按钮和专利说明间距，精简 EU 位点和已应用链信息，单独标注适用 Fc 亚类。
+- [x] P7.4 **P1** 中英文界面、工程提示、Gallery 和导出中的氨基酸位点统一采用单字母写法，保留编号体系与原始证据。
+- [x] P7.5 **P0** 删除单分子及 Batch 逐行序列 PDF 的 Diagnostics 章节和书签。链与域只留影响序列解读的信息，解析失败或 VH/VHH 待确认的逐行 PDF 只留一行状态或原因。Batch 汇总 PDF 去掉警告和工程信息。界面审查和 CSV 诊断保持完整。
+- [x] P7.6 **P1** 更新 Library 空搜索建议，修复 dsFv 选残基时菜单提前关闭、单项预览挡住邻近按钮和反复绑定监听的问题。
+
 ### Phase 6 · 二硫键几何、突变预览与模板精简（已完成）
 
 [已确认双语原型](prototype/phase6.html) · [操作与验收](../docs/feature-map.md#phase-6-操作与验收) · [编号与候选规则](../docs/antibody-engineering-qa.md#导入突变的证据与移除范围)。悬停和键盘聚焦只预览。无警告操作一次生效、一步撤销，覆盖或工程风险需要确认。支持窄屏，无触屏适配要求。
@@ -458,8 +469,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **可变域 N 端边界。** 默认本地模型在七套基准上逐链核对 235 条链。贝林妥欧单抗的精确区间从 5/7 提升到 7/7，Nebratamig 融合重链从 10/17 提升到 14/17。全部链的域顺序与配对结果一致。[基准记录](../docs/stage-5-patent-benchmark.md#可变域-n-端与标准接头边界回归)
 - **语法和图形。** 拆分域按实际位置绑定残基证据。二硫键偏移采用每段的法向量，相邻线段在拐点斜接。SVG 最终视口纳入曲线、多键路径和标签。共轻链价态按互配 VH/VL 的特异性交集统计。[AbML 语法](../docs/abml-grammar.md) · [几何和模板测试](../packages/core/src/abml-render.test.ts)
 - **工程审查。** 审查使用已绑定的编号、链结构和证据依赖，提示 Fc 效应、Protein A、FcRn 及铰链和 CrossMab 设计风险。[规则和测试索引](../docs/antibody-engineering-qa.md)
-- **批量和导出。** 批量表支持在含 AbML 和序列列的表中切换映射，编辑行后更新诊断并清除过期的导入说明。逐链 PDF 和批量 PDF 共用 Unicode 字体，逐链 Unique 视图汇总物理链警告。Chromium CLI 为内容加载、渲染评估和打印各提供 120 秒预算。[批量数据测试](../apps/web/src/batch-worker.test.ts) · [逐链 PDF 验收](../scripts/verify-chain-downloads.mjs)
-- **逐链序列 PDF。** 全长与逐域序列以浅琥珀底色标出当前 IMGT 或 Kabat 体系的 CDR，以分类色粗体标出突变。域后列出预设、观测替换、删除和交界编辑，合并重复删除。Unique 组的域结构一致时将不同突变清单按物理链编号展示。链与域警告随链或域显示，工程信息见 Editor 面板和 Results CSV，需行动的警告也出现在 Batch PDF。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载验收](../scripts/verify-chain-downloads.mjs)
+- **批量和导出。** 批量表支持在含 AbML 和序列列的表中切换映射，编辑行后更新诊断并清除过期的导入说明。逐链 PDF 和批量 PDF 共用 Unicode 字体，逐链 Unique 视图保留物理链编号与边界差异。Chromium CLI 为内容加载、渲染评估和打印各提供 120 秒预算。[批量数据测试](../apps/web/src/batch-worker.test.ts) · [逐链 PDF 验收](../scripts/verify-chain-downloads.mjs)
+- **逐链序列 PDF。** 全长与逐域序列以浅琥珀底色标出当前 IMGT 或 Kabat 体系的 CDR，以分类色粗体标出突变。域后列出预设、观测替换、删除和交界编辑，合并重复删除。Unique 组的域结构一致时将不同突变清单按物理链编号展示。链与域只显示影响序列解读的信息。工程审查与完整诊断见 Editor、Batch 界面和 Results CSV。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [逐链下载验收](../scripts/verify-chain-downloads.mjs)
 - **历史修复回归。** 已逐一核对历史修复提交，确认每项修复都有对应测试。此前只有 CLI 参数与列名报错、等值 pins 不新增撤销步骤、Latin-1 文本不下载 Unicode 字体、批量 PDF 跨行 ID 共用图形缓存这几项缺少测试，现已补齐。Chromium 启动、清理和请求超时由 CI 真实浏览器验收间接覆盖。[CLI 测试](../bin/multiab.test.ts) · [撤销历史](../apps/web/src/editor-state.test.ts) · [PDF 字体](../apps/web/src/pdf-fonts.test.ts) · [PDF 缓存](../apps/web/src/batch-pdf.test.ts)
 - **静态检查和验收。** 仓库可直接运行固定版本的 `ruff check .`。浏览器验收同时启动参考模型服务和模拟服务。模拟服务创建自己的临时 HMM 与索引，清空继承的 EU 参考路径，避免把参考模型的 EU 文件与模拟 HMM 混用。[验收工作流](../.github/workflows/vibe-engine.yml) · [模拟服务](../apps/sequence_service/mock_acceptance.py)
 

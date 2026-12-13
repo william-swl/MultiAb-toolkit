@@ -109,3 +109,14 @@ test('links reviewed publication numbers and scopes reported dates to individual
   expect(catalog.entries.S228P.patentIds).not.toContain('EP0689549');
   expect(catalog.entries.FES.patentIds).not.toContain('US7704497');
 });
+
+test('P7 uses one-letter numbered sites and recommends only available templates', () => {
+  for (const language of ['en','zh'] as const) {
+    const t = sequenceImportText(language);
+    expect(t('libraryEmpty', { query: 'xyz' })).not.toContain('REM');
+    expect(t('fcHingeMissingP228', { 0: '1' })).toContain('S228');
+    expect(evidenceText(t, 'Chain 1: IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.')).toContain('S228');
+    expect(JSON.stringify(sequenceImportResources[language].translation)).not.toMatch(/\b(Cys|Ser|Arg|Gly|Lys|Gln|Asn)\d/);
+  }
+  expect(catalog.entries['KiH disulfide'].notes).toContain('C349/C354');
+});

@@ -1,7 +1,7 @@
 import { renderBatchRow } from '@multiab/core';
 import { expect, test, vi } from 'vitest';
 import { batchRowPdfFilename } from './chain-sequence-report';
-import { diagramKey, reportNotes } from './batch-pdf';
+import { diagramKey } from './batch-pdf';
 
 // svg2pdf.js patches jsPDF for browsers and needs a DOM at import time; the cache key does not use it.
 vi.mock('svg2pdf.js', () => ({}));
@@ -16,6 +16,7 @@ test('identical structures in rows with different IDs share one PDF diagram cach
   };
   const first = svg('Row A', 'VH-CH1|VL-CL');
   const second = svg('Another row', 'VH-CH1|VL-CL');
+  expect(first.match(/font-size="18"[^>]*>Chain [12]</g)).toHaveLength(2);
   expect(first).not.toBe(second);
   expect(diagramKey(first)).toBe(diagramKey(second));
   expect(diagramKey(svg('Row A', 'VHH'))).not.toBe(diagramKey(first));
@@ -25,9 +26,4 @@ test('names batch sequence PDFs after the current molecule, preserving Unicode a
   expect(batchRowPdfFilename({ id: 'Original', moleculeName: '候选 A/B' })).toBe('候选 A-B.pdf');
   expect(batchRowPdfFilename({ id: 'Latest' })).toBe('Latest.pdf');
   expect(batchRowPdfFilename({ id: 'CON' })).toBe('_CON.pdf');
-});
-
-test('keeps all engineering information separate from warnings without a code whitelist', () => {
-  expect(reportNotes({ warnings: ['Review pairing', 'Review pairing'], information: ['[NEW] Verify evidence', '[NEW] Verify evidence'] }))
-    .toEqual('Warnings\nReview pairing\n\nEngineering information\n[NEW] Verify evidence');
 });

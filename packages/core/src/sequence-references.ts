@@ -109,3 +109,13 @@ export const FRAMEWORK_REFERENCES = {
   lambda: maskedFramework(['SYVLTQPPSVSVAPGQTARITCGGN', 6, 'VHWYQQKPGQAPVLVVY', 3, 'DRPSGIPERFSGSNSGNTATLTISRVEAGDEADYYC', 11, 'FGGGTKLTVL'],
     'WO2025128706A1_3', 'https://patents.google.com/patent/WO2025128706A1/en', 'Human faricimab Ang-2 Vλ (IGLV3-21, SEQ ID NO 3)'),
 } as const;
+
+const residueCodes = new Map(Object.entries({
+  Ala: 'A', Arg: 'R', Asn: 'N', Asp: 'D', Cys: 'C', Gln: 'Q', Glu: 'E', Gly: 'G', His: 'H', Ile: 'I',
+  Leu: 'L', Lys: 'K', Met: 'M', Phe: 'F', Pro: 'P', Ser: 'S', Thr: 'T', Trp: 'W', Tyr: 'Y', Val: 'V',
+}));
+
+// Display imported evidence without rewriting the sequence record or its source.
+export function displayResidueSites(source: string): string {
+  return source.replace(/\b[A-Z][a-z]{2}(?=\d)/g, name => residueCodes.get(name) ?? name);
+}

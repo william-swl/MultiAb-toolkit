@@ -193,7 +193,7 @@ test('transfers the declared IgG1 Fab bond and CH1 length to a lambda CrossMab',
   expect(summarizeAbml(molecule).disulfideCount).toBe(1);
 });
 
-test('uses verified IgG4 EU Cys131 without transferring the upper hinge', async () => {
+test('uses verified IgG4 EU C131 without transferring the upper hinge', async () => {
   const { aseqSha256 } = await import('@multiab/core');
   const raw = parseAbml(igg4Boundary).molecule;
   const sequence = raw.sequences.find(record => record.id === 7)!.value;
@@ -206,7 +206,7 @@ test('uses verified IgG4 EU Cys131 without transferring the upper hinge', async 
   expect(result.molecule).toBe(raw);
 });
 
-test.each([['P01861', 'APTECS'], ['P01861', 'APAECS']])('uses verified %s EU Cys131 with CL ending %s', async (accession, cl) => {
+test.each([['P01861', 'APTECS'], ['P01861', 'APAECS']])('uses verified %s EU C131 with CL ending %s', async (accession, cl) => {
   const { aseqSha256 } = await import('@multiab/core');
   const raw = parseAbml(igg4Boundary.replace('APTECS', cl)).molecule;
   const sequence = raw.sequences.find(record => record.id === 7)!.value;

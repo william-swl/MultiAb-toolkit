@@ -478,7 +478,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   }
 
   const coords = resolve(r, false);
-  if (!coords) throw Error(r.id === 'K447del' ? 'EU Lys447 is absent or not verified at the end of the supplied CH3 sequence' : `Backend EU numbering does not verify all reference residues for ${r.id}`);
+  if (!coords) throw Error(r.id === 'K447del' ? 'EU K447 is absent or not verified at the end of the supplied CH3 sequence' : `Backend EU numbering does not verify all reference residues for ${r.id}`);
   // Work from the original verified coordinates throughout the transaction. Rival substitutions
   // do not shift positions, so they can be reset locally without reusing a map against edited ASEQ.
   const conflicts = (other: Rule): boolean => other.id !== r.id && other.kind === r.kind && (

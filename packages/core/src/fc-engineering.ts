@@ -110,10 +110,10 @@ function presetSummary(preset: (typeof ABML_PRESETS)[number]): string {
   switch (preset.id) {
     case 'N297A': case 'N297G': case 'N297Q': return 'Removes CH2 N-glycosylation to silence effector function';
     case 'S228P': return 'Stabilizes the IgG4 core hinge and suppresses Fab-arm exchange';
-    case 'K447del': return 'Removes C-terminal heavy-chain Lys447';
-    case 'GKdel': return 'Removes the last two reference CH3 residues (Gly446 and Lys447)';
+    case 'K447del': return 'Removes C-terminal heavy-chain K447';
+    case 'GKdel': return 'Removes the last two reference CH3 residues (G446 and K447)';
     case 'IgG4-R409K': return 'Stabilizes the IgG4 CH3 interface';
-    case 'C220S': case 'H-upper-del': return 'Removes the EU Cys220 site of a chain that has no light-chain partner';
+    case 'C220S': case 'H-upper-del': return 'Removes the EU C220 site of a chain that has no light-chain partner';
     case 'RF': return 'Abrogates Protein A binding on one Fc chain for asymmetric purification';
     case 'DSFV-H44C': case 'DSFV-L100C': return dsFvSummary;
     case 'KIH-knob': case 'KIH-hole': return kihSummary;
@@ -173,7 +173,7 @@ function mutationEntrySites(entry: FcMutationEntry): string[] {
   return entry.presets.flatMap(id => {
     if (id === undefined) return [];
     const { name, sites } = describePreset(id);
-    return [sites ? `${name}: ${sites}` : name];
+    return [!sites || name === sites.replace(/ \(EU\)$/, '') ? name : `${name}: ${sites}`];
   });
 }
 
@@ -479,7 +479,7 @@ function assignments(targets: readonly Target[], entry: FcMutationEntry, state: 
 
 const upperHingeEdits = ['C220S', 'H-upper-del'];
 
-/** Both upper-hinge edits remove the EU Cys220 site. A declared Fab bond to a CL domain means the
+/** Both upper-hinge edits remove the EU C220 site. A declared Fab bond to a CL domain means the
  * chain does have a light-chain partner there, so the edit would drop a real interchain disulfide. */
 function upperHingeWarnings(molecule: AbmlMolecule, target: Target, id: string): string[] {
   if (!upperHingeEdits.includes(id)) return [];
@@ -487,7 +487,7 @@ function upperHingeWarnings(molecule: AbmlMolecule, target: Target, id: string):
     domains.flatMap(domain => domain.id === undefined ? [] : [[domain.id, domain] as const])));
   const bonds = target.domain.partners.reduce((total, partnerId, index) =>
     byId.get(partnerId)?.type === 'CL' ? total + (target.domain.disulfides[index] ?? 0) : total, 0);
-  return bonds ? [`Chain ${target.address.chain + 1}: EU Cys220 forms the declared Fab disulfide with the light chain. Removing it leaves the Fab arm without its interchain bond.`] : [];
+  return bonds ? [`Chain ${target.address.chain + 1}: EU C220 forms the declared Fab disulfide with the light chain. Removing it leaves the Fab arm without its interchain bond.`] : [];
 }
 
 function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
@@ -522,7 +522,7 @@ function hingeGuardrail(molecule: AbmlMolecule, chain: number, euByDomain?: EuBy
   const hinge = hinges.length === 1 ? hinges[0] : undefined;
   const residue = hinge && editSite(molecule, hinge, 228, euByDomain);
   const prefix = `Chain ${chain + 1}:`;
-  if (residue === 'S') return { chain, warning: `${prefix} IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.`,
+  if (residue === 'S') return { chain, warning: `${prefix} IgG4 hinge retains EU S228. Consider S228P for hinge stabilization.`,
     hinge: { index: hinge!.address.index, id: hinge!.domain.id } };
   if (!residue) return { chain, warning: `${prefix} IgG4 hinge EU 228 requires verified numbering before applying S228P.`, hinge: undefined };
   return undefined;
@@ -560,7 +560,7 @@ function fcEditWarnings(molecule: AbmlMolecule, target: Target, id: string, stat
     if (guardrail) warnings.push(guardrail.warning);
   }
   if ((id.startsWith('KIH-') || chargeRole(id)?.family === 'ARTS3') && editSite(molecule, target, 409, euByDomain) === 'R') {
-    warnings.push(`${prefix} IgG4 CH3 retains EU Arg409. Review CH3 stability and the IgG4-R409K option.`);
+    warnings.push(`${prefix} IgG4 CH3 retains EU R409. Review CH3 stability and the IgG4-R409K option.`);
   }
   return warnings;
 }
@@ -697,7 +697,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
         ? [`Chain ${target.address.chain + 1}: LALAPG already includes ${id}. Switching to ${id} alone removes ${id === 'P329G' ? 'L234A/L235A' : 'P329G'}.`]
         : fcRnWarnings(molecule, target, id, stateOf);
       const guardrails = fcEditWarnings(molecule, target, id, stateOf, euByDomain)
-        .filter(warning => !warning.includes('hinge EU 228') && !warning.includes('hinge retains EU Ser228')
+        .filter(warning => !warning.includes('hinge EU 228') && !warning.includes('hinge retains EU S228')
           || !edits.some(([site, preset]) => site.address.chain === target.address.chain && preset === 'S228P'));
       return [...base, ...upperHingeWarnings(molecule, target, id), ...guardrails];
     }));

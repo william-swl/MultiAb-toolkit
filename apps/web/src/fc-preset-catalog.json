@@ -24,7 +24,7 @@
       "row": 6,
       "review": "reinforce",
       "templates": "IgG1 / IgG1(REM) / IgG4",
-      "notes": "A complementary Cys349/Cys354 pair can stabilize the CH3 interface. Sequence import reports a predicted disulfide.",
+      "notes": "A complementary C349/C354 pair can stabilize the CH3 interface. Sequence import reports a predicted disulfide.",
       "literature": "Merchant et al., Nat Biotechnol 1998",
       "link": "https://doi.org/10.1038/nbt0798-677",
       "clinical": "Faricimab, glofitamab, mosunetuzumab, emactuzumab",
@@ -35,7 +35,7 @@
         "US8216805"
       ],
       "patentSource": "Genentech KiH 专利家族 (US8216805 等)，已于 2015–2017 年期满。",
-      "notesZh": "互补 Cys349/Cys354 可稳定 CH3 界面。序列导入给出预测二硫键。",
+      "notesZh": "互补 C349/C354 可稳定 CH3 界面。序列导入给出预测二硫键。",
       "expiry": "2015–2017",
       "example": {
         "name": "Glofitamab",
@@ -442,7 +442,7 @@
       "patentStatus": "expired",
       "patentIds": [],
       "patentSource": "无垄断专利 (FTO)，行业公知工艺优化。",
-      "notesZh": "移除参考 CH3 末端 Lys447，减少 C 端赖氨酸异质性。",
+      "notesZh": "移除参考 CH3 末端 K447，减少 C 端赖氨酸异质性。",
       "expiry": ""
     },
     "FES": {
@@ -659,7 +659,7 @@
       "row": 15,
       "review": "P0",
       "templates": "IgG1 / IgG1(REM) / IgG4",
-      "notes": "Deletes Gly446 and Lys447 together. The import requires an anchored CH3 terminal or verified fusion boundary.",
+      "notes": "Deletes G446 and K447 together. The import requires an anchored CH3 terminal or verified fusion boundary.",
       "literature": "Kaschak et al., mAbs 2011;\nLiu et al., J Pharm Sci 2008",
       "clinical": "Common C-terminal engineering design",
       "clinicalSource": "大量现代单抗与双抗的常规 C 端均一化设计",
@@ -667,7 +667,7 @@
       "patentStatus": "expired",
       "patentIds": [],
       "patentSource": "无垄断专利 (FTO)，行业公知工艺优化。",
-      "notesZh": "同时删除 Gly446 和 Lys447。导入需验证 CH3 尾部锚点和链末端或融合边界。",
+      "notesZh": "同时删除 G446 和 K447。导入需验证 CH3 尾部锚点和链末端或融合边界。",
       "expiry": ""
     },
     "LALAGA": {

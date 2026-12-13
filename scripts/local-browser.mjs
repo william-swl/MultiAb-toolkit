@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { withChromium } from '../bin/chromium.mjs';
 
 export async function withBrowser(run) {
@@ -11,4 +12,12 @@ export async function withBrowser(run) {
     await browser.request('Network.setBlockedURLs', { urls: ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*'] });
     await run({ ...browser, base });
   });
+}
+
+export function pdfText(path) {
+  if (process.platform === 'darwin') {
+    const extract = 'import Foundation; import PDFKit; let doc = PDFDocument(url: URL(fileURLWithPath: CommandLine.arguments[1]))!; print(doc.string!)';
+    return execFileSync('swift', ['-e', extract, path], { encoding: 'utf8' });
+  }
+  return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
 }

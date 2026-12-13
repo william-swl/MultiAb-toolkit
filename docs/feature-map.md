@@ -84,9 +84,9 @@
 - **Batch → Load a table** 支持 CSV、TSV 和 XLSX 的 AbML 列映射，以及 **ID、Chain、Sequence** 表。**Load FASTA files** 支持同时选择或拖入多个 `.fa`、`.faa`、`.fasta` 或 `.fas`。每个文件对应一个分子，每条记录对应一个物理链副本。名称取自文件名去掉扩展名，并使用 Editor 的名称规范。比较时归一化 Unicode 并忽略大小写。同一批文件重名会整批拒绝，Append 还会与列表中当前分子名称比较。默认 **Replace**，**Append** 保留已有行、名称、编号证据和独立历史。文件读取或整批注释失败时，原有结果可继续使用。[输入和 Worker 测试](../apps/web/src/batch-sequences.test.ts) · [导入原子性测试](../apps/web/src/batch-worker.test.ts)
 - FASTA 卡片在 **Advanced settings** 下提供序列服务地址，离开字段时保存有效地址。**Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
 - 点击分子名或构型缩略图可编辑任意行。**Rename** 支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
-- 每行的 **PDF** 及 **Download all PDFs (ZIP)** 中的逐分子报告均使用 `<分子名>.pdf`。若表格或后续改名使安全文件名冲突，ZIP 将这些 PDF 放入各自的 `row-行号/` 目录。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，警告行和渲染失败行包含复核原因。列表筛选只影响当前查看范围。[导出文件名原型](../.specs/prototype/ui-polish-and-help-legend.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
+- 每行的 **PDF** 及 **Download all PDFs (ZIP)** 中的逐分子报告均使用 `<分子名>.pdf`。若表格或后续改名使安全文件名冲突，ZIP 将这些 PDF 放入各自的 `row-行号/` 目录。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，解析失败或 VH/VHH 待确认的行保留一行状态或原因。列表筛选只影响当前查看范围。[导出文件名原型](../.specs/prototype/ui-polish-and-help-legend.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
 - **AbML ZIP / AbML 压缩包** 下载 `multiab-abml.zip`。每个有有效结果的分子导出一份标准构型 AbML，内容与 **Results CSV** 的 **Normalized AbML** 列相同。文件按原始行号和当前分子名命名，例如 `3-样本甲.abml`。保留字母、数字、下划线、点和连字符。连续的其他字符替换为一个连字符，名称部分截到 80 个字符。筛选仅影响查看，导出包含通过行和有有效构型的警告行。失败行跳过，原始行号保留。没有结果行时禁用 AbML ZIP 和 Results CSV。[文件名与内容回归](../packages/core/src/abml-batch.test.ts) · [浏览器下载验收](../scripts/verify-batch-browser.mjs)
-- **Batch summary PDF** 和 CLI 批量 PDF 提供结构总览、每行详情及 **Errors and warnings**。大图用编号关联密集突变；缩略图、SVG ZIP 和 PNG ZIP 使用干净的构型图。汇总末页引用触发该行异常的首条原因。[批量核心测试](../packages/core/src/abml-batch.test.ts) · [PDF 与 ZIP 浏览器验收](../scripts/verify-batch-browser.mjs) · [状态与诊断规则](stage-5-status.md#batch-状态与导出)
+- **Batch summary PDF** 保留结构总览及逐行详情。点击总览可跳转到对应分子。警告与工程信息保留在界面和 CSV。独立 CLI 报告沿用原有的 **Errors and warnings**。[批量核心测试](../packages/core/src/abml-batch.test.ts) · [PDF 与 ZIP 浏览器验收](../scripts/verify-batch-browser.mjs) · [状态与诊断规则](stage-5-status.md#batch-状态与导出)
 
 ## Editor 的抗体 Gallery 和序列导入
 
@@ -111,7 +111,7 @@
 - 入口：**Editor → Sequences → All chains / Unique**。两种视图都按 N→C 展开结构域；未拆分的域可用 **Edit** 保存 ASEQ，也可新增或确认删除域。All chains 只修改当前物理链，Unique 同步修改同组且域边界一致的链。悬停 Unique 卡片会在画布和 Chains 列表同时高亮组内物理链。重链可选 IgG1、IgG1(REM)（IGHG1*03）或 IgG4，VL 和 CL 可分别设置 κ/λ。
 - 保存 ASEQ 时分配缺少的域 ID，对可编号域请求后端编号并重算 Unique。编号服务不可用时仍保留序列；成功回填编号不会增加 Undo 步。新 Linker 默认 `(G₄S)₃`（15 aa），可按重复次数调整或改用自定义序列。
 - 验证命令：`test`、`fc-workflow`。逐链组装测试核对参考序列、FR/CDR 边界与拆分域。浏览器测试校验 Unique 高亮、同步改写与单次编号请求、原子撤销、Linker 默认值和长度、同步删除，以及 All chains 单独编辑后的重新分组。
-- **Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。Editor 与 Batch 详情页的图高上限均为可用高度的 30%，图后直接续排诊断、序列或批次摘要，空间不足时分页。大纲链接到各链、全长序列、域明细、各结构域和 **Sequence guide**。链与域的警告保留在对应位置。已有 ASEQ 优先于参考模板，默认示例涵盖每条链上有参考的域。面板指出长度未知的链和域。**Unique** 按全长序列去重并保留物理链编号和拷贝数，FASTA 和 PDF 随视图切换。完整的已提供序列可复制，模板组保留标识。
+- **Download FASTA** 每条链输出一条记录，表头标明模板。**Download PDF** 首页显示带物理链编号的矢量 Format 图。Editor 与 Batch 详情页的图高上限均为可用高度的 30%，图后直接续排序列或批次摘要，空间不足时分页。大纲链接到各链、全长序列、域明细、各结构域和 **Sequence guide**。链与域仅保留截短、位置不明、Unique 边界差异和上铰链转移等解读信息。已有 ASEQ 优先于参考模板，默认示例涵盖每条链上有参考的域。面板指出长度未知的链和域。**Unique** 按全长序列去重并保留物理链编号和拷贝数，FASTA 和 PDF 随视图切换。完整的已提供序列可复制，模板组保留标识。
 - **All chains** 和 **Unique** 的模板组装标题前显示琥珀色警告图标，来源标签和悬停提示跟随界面语言。Unique 组内任一成员为模板组装时，整组显示警告。Editor 与 Batch 单行和 ZIP 的链序列 PDF 共用同一规则，在链标题和 **Full-length sequence** 标题前绘制矢量三角。氨基酸残基仍以可选取和复制的文本输出。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [浏览器下载验收](../scripts/verify-chain-downloads.mjs)
 - PDF 的全长及逐域序列均可选取和复制。浅琥珀底色标出按当前 IMGT 或 Kabat 体系投影的 CDR，分类色粗体标出突变残基，两种样式可叠加。**Sequence guide** 标注当前体系和五类突变色。每个有编辑记录的域在序列后显示 **Mutations**。同一域的 `K447del` 等删除只显示一次。Unique 组的域结构一致时，重复的突变清单合并，清单有差异时标注物理链编号。[序列 PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts)
 - 下载验收可运行 `node scripts/verify-chain-downloads.mjs`，通过 `CHROMIUM_BIN` 指定 Chromium，通过 `MULTIAB_TEST_URL` 指定本地服务。测试从浏览器下载 FASTA 和 PDF，核对实际残基、突变清单、CDR 与突变渲染、正文和书签、分页及 Linker 矢量曲线。macOS 使用 Swift PDFKit 读取文本，Linux 使用 `pdftotext`。[下载验收脚本](../scripts/verify-chain-downloads.mjs)
@@ -190,17 +190,23 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 
 表格按 ID 聚合，FASTA 按文件聚合。两者共用对称 Fc 自动组装开关。只有通过资格检查的分子才会复制物理链并重新注释。RF 单链、异源角色、超范围链均保留输入。表格的空白清理由序列服务处理。批量结果中有超范围行时，可用 **Outside scope** 筛选。导入或修改后的错误优先于警告，纯信息不改变通过状态。
 
-**Include sequences** 控制 Results CSV 和 AbML ZIP。逐链 PDF 始终包含可用序列。模板或歧义残基触发确认，整批只确认一次，取消后不下载。汇总 PDF 分列警告与工程信息。只声明 LENGTH 的片段仍占据原位置，250 aa 以内显示 X，更长时 PDF 显示未知残基数。实际 ASEQ 不按这个阈值缩略。
+**Include sequences** 控制 Results CSV 和 AbML ZIP。逐链 PDF 始终包含可用序列。模板或歧义残基触发确认，整批只确认一次，取消后不下载。汇总 PDF 不列警告和工程信息。只声明 LENGTH 的片段仍占据原位置，250 aa 以内显示 X，更长时 PDF 显示未知残基数。实际 ASEQ 不按这个阈值缩略。
 
 [表格与 FASTA](../apps/web/src/batch-sequences.test.ts) · [状态与重算](../apps/web/src/batch-worker.test.ts) · [序列 PDF](../apps/web/src/chain-sequence-pdf.test.ts) · [汇总 PDF](../apps/web/src/batch-pdf.test.ts) · [浏览器](../scripts/verify-batch-browser.mjs)
 
 ## Phase 4 操作与验收
 
 - [双语原型](../.specs/prototype/phase4.html)对应 Editor 的 Info 与 Modification。Info 先显示种系或亚型。特异性输入与抗原共用一行。Notes 保留手写注释，自动标签仍随 AbML 保存。Modification 汇总各链的预设、角色及来源，点击链号定位。名称旁的无框 ⓘ 打开详情。编辑序列后按当前服务地址刷新受影响域，缺失或过期时可重试。迟到结果必须重新匹配当前序列。[编辑器验收](../scripts/verify-editor-browser.mjs)
-- 审查记录按规则、严重度、来源和去除前导链号后的完整正文合并，链号升序去重。正文中不同坐标仍分开。警告优先，说明可展开，PDF 打印完整说明。Results CSV 的 Diagnostic Codes 与 Diagnostics 按同一顺序逐行对齐，无代码的行保留空位。Outside scope 按内部代码筛选，不依赖翻译。[CSV 回读测试](../packages/core/src/abml-batch.test.ts) · [PDF 验收](../scripts/verify-chain-downloads.mjs)
+- 审查记录按规则、严重度、来源和去除前导链号后的完整正文合并，链号升序去重。正文中不同坐标仍分开。界面优先显示警告，说明可展开。Results CSV 的 Diagnostic Codes 与 Diagnostics 按同一顺序逐行对齐，无代码的行保留空位。Outside scope 按内部代码筛选，不依赖翻译。[CSV 回读测试](../packages/core/src/abml-batch.test.ts) · [PDF 验收](../scripts/verify-chain-downloads.mjs)
 - 多记录 FASTA 粘贴与文件共用解析器。重名、格式错误、超限或取消替换均保留草稿。注释中按 Esc 或停止按钮取消本次等待，空闲时可以关闭。客户端停止不保证服务端立即终止计算。[导入验收](../scripts/verify-editor-import-browser.mjs)
 - 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
 - 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)
+
+## Phase 7 操作与验收
+
+- [构型图测试](../packages/core/src/abml-render.test.ts)覆盖 34 个模板。画布、SVG、PNG 和 PDF 共享 18 号 `Chain x`。按首域旋转后的外框定位，发生碰撞时先横移再上移，计入 viewBox 和外部标注避障。接头长度按供给序列、声明长度、未知的顺序显示。域提示保留手工备注，键端证据在连线上查看。
+- [双语原型](../.specs/prototype/phase7.html)与[编辑器验收](../scripts/verify-editor-browser.mjs)覆盖突变详情、关闭按钮、专利说明分行和适用 Fc 亚类。已应用项按链和域列位点。纯预览允许指针穿过，含候选项的菜单在选择框聚焦期间保持打开。Library 空搜索推荐 IgG1、CrossMab、VHH–Fc 和 Fab。
+- [序列报告测试](../apps/web/src/chain-sequence-pdf.test.ts)和[批量导出验收](../scripts/verify-batch-browser.mjs)核对精简后的正文、书签、失败状态、中文分类提示、CSV 诊断及总览链接。三行混合样例生成一页总览和三页详情。
 
 ## Phase 6 操作与验收
 

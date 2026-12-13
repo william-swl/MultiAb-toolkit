@@ -264,14 +264,24 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   expect(current.streams.join('\n')).toContain('(FGHI) Tj');
   expect(current.streams.join('\n').match(warningTriangle)).toHaveLength(2);
   expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
-  expect(current.streams.join('\n')).toContain('(Diagnostics) Tj');
+  expect(current.streams.join('\n')).not.toContain('(Diagnostics) Tj');
   expect(current.streams.join('\n')).not.toContain('Informational engineering review');
   expect((await pdfStreams(await batchRowSequencePdf(rows[0]!))).streams).toEqual(current.streams);
-  expect(invalid.streams.join('\n')).toContain('(Diagnostics) Tj');
+  expect(invalid.streams.join('\n')).not.toContain('(Diagnostics) Tj');
   expect(invalid.streams.join('\n')).toContain('(Invalid AbML) Tj');
   expect(invalid.streams.join('\n')).not.toContain('Informational message');
   expect((await pdfStreams(PDFs[2]!.pdf)).streams.join('\n')).toContain('(Second report) Tj');
   expect(progress.mock.calls).toEqual([[1], [2], [3]]);
+});
+
+test('P7 keeps only the first error on one line without diagnostic sections', async () => {
+  const message = 'Unsupported domain '.repeat(30);
+  const row: BatchDisplayRow = { id: 'Failed', index: 0, source: 'BAD', original: 'BAD', status: 'error',
+    messages: [message], warnings: [message, 'Second reason'], statusReasons: [message], classificationReviews: [] };
+  const { streams } = await pdfStreams(await batchRowSequencePdf(row));
+  const text = streams.join('\n');
+  expect(text).not.toMatch(/Diagnostics|Second reason/);
+  expect(text.match(/\(Unsupported domain[^)]*\.\.\.\) Tj/g)).toHaveLength(1);
 });
 
 test('only a verified CrossMab transfer explains the matching hinge gaps in both views', () => {

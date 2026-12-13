@@ -65,8 +65,8 @@ export const GALLERY: readonly GalleryEntry[] = [
     sequenceSummary: 'Complete published mature chains: 2 × 451 aa heavy and 2 × 219 aa light. The heavy chain is the C-terminal lysine-clipped reference.',
     modifications: [
       'IgG4 hinge stabilization: S228P (EU); S233P in the mature heavy-chain reference.',
-      'Fc N-glycosylation: Asn297 (EU); Asn302 in the mature heavy chain.',
-      'C-terminal heavy-chain lysine clipping: Lys452 in the unclipped reference.',
+      'Fc N-glycosylation: N297 (EU); N302 in the mature heavy chain.',
+      'C-terminal heavy-chain lysine clipping: K452 in the unclipped reference.',
     ],
     sources: [
       { label: 'Dupixent US label, §§11 and 12.1', url: 'https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595f437d-2729-40bb-9c62-c8ece1f82780' },
@@ -81,11 +81,11 @@ export const GALLERY: readonly GalleryEntry[] = [
     antigens: iggAntigens('IL-1β'),
     target: 'IL-1β. Also known as AVTX-009 or LY2189102.',
     format: 'Humanized IgG4κ. Two identical heavy chains and two identical κ light chains.',
-    sequenceSummary: 'Complete NIH GSRS mature-chain reference: 2 × 447 aa heavy and 2 × 214 aa light. The heavy-chain reference retains Gln1 and Lys447; partial terminal processing is reported separately.',
+    sequenceSummary: 'Complete NIH GSRS mature-chain reference: 2 × 447 aa heavy and 2 × 214 aa light. The heavy-chain reference retains Q1 and K447; partial terminal processing is reported separately.',
     modifications: [
       'IgG4 hinge stabilization: S228P (EU and mature heavy-chain reference).',
       'VH reference difference: R112Q (IMGT R120Q) relative to IGHJ2*01; not a confirmed separate engineering step.',
-      'Fc N-glycosylation: Asn297. Partial N-terminal Gln1 cyclization to pyroglutamate and C-terminal Lys447 clipping.',
+      'Fc N-glycosylation: N297. Partial N-terminal Q1 cyclization to pyroglutamate and C-terminal K447 clipping.',
     ],
     sources: [
       { label: 'WHO Recommended INN List 95, p. 16 (domain ranges and disulfides)', url: 'https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/rl95.pdf#page=2' },
@@ -98,11 +98,11 @@ export const GALLERY: readonly GalleryEntry[] = [
     antigens: iggAntigens('IL-17A/F'),
     target: 'IL-17A and IL-17F. Each Fab recognizes both cytokines; the antibody also neutralizes the IL-17A/F heterodimer.',
     format: 'Humanized IgG1κ. Two identical heavy chains and two identical κ light chains; the Fab arms are equivalent.',
-    sequenceSummary: 'Complete published mature chains: 2 × 455 aa heavy and 2 × 214 aa light. The reference retains the heavy-chain C-terminal Lys455.',
+    sequenceSummary: 'Complete published mature chains: 2 × 455 aa heavy and 2 × 214 aa light. The reference retains the heavy-chain C-terminal K455.',
     modifications: [
-      'Five VL affinity-maturation sites. The reported resulting residues are Arg30, Ser54, Ile56, Asp60 and Arg72 (Kabat).',
-      'Fc N-glycosylation: Asn297 (EU); Asn305 in the mature heavy chain.',
-      'C-terminal heavy-chain lysine clipping: Lys455 in the GSRS reference.',
+      'Five VL affinity-maturation sites. The reported resulting residues are R30, S54, I56, D60 and R72 (Kabat).',
+      'Fc N-glycosylation: N297 (EU); N305 in the mature heavy chain.',
+      'C-terminal heavy-chain lysine clipping: K455 in the GSRS reference.',
     ],
     sources: [
       { label: 'Bimzelx US label, §§11 and 12.1', url: 'https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=26b88358-871f-4c80-9d80-b2fb16477f81' },

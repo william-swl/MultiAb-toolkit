@@ -126,7 +126,7 @@ test.each(['IgG1', 'IgG1(REM)'] as const)('reviews %s Fab truncation without pro
   for (const [tail, retained] of [['', false], ['EPKS', false], ['EPKSC', true]] as const) {
     const source = `VH(1)-CH1(2:4)${tail ? '-H(5)' : ''}|VL(3)-CL(4:2)\nASEQ(2)=${ch1};${tail ? `ASEQ(5)=${tail};` : ''}`;
     const molecule = projectFixture(source, { 2: { subclass } });
-    expect(fabTruncationWarnings(molecule, 0)).toEqual([expect.stringContaining(retained ? 'retains EU Cys220' : 'ends before the conventional EU Cys220')]);
+    expect(fabTruncationWarnings(molecule, 0)).toEqual([expect.stringContaining(retained ? 'retains EU C220' : 'ends before the conventional EU C220')]);
     expect(summarizeAbml(molecule)).toMatchObject({ disulfideCount: 0 });
     expect(renderAbmlSvg(molecule)).not.toContain('data-reference-fab');
   }
@@ -265,7 +265,7 @@ test.each([-7, -6, -5, 0, 5, 6, 7])('CL–H follows a vertical offset of %i px w
 
 const igg4Library = ABML_LIBRARY.filter(({ subclass }) => subclass === 'IgG4');
 
-test.each(igg4Library)('$id carries S228P where present and connects every Fab at CH1 EU Cys131', entry => {
+test.each(igg4Library)('$id carries S228P where present and connects every Fab at CH1 EU C131', entry => {
   const molecule = withDomainMetadata(libraryMolecule(entry.id), entry.domainMetadata);
   const domains = molecule.chains.flatMap(chain => chain.domains);
   const bindings = bindDomainAnnotationsSync(molecule, entry.domainAnnotations);
@@ -950,8 +950,8 @@ test.each(ABML_LIBRARY.map(entry => [entry.id]))('%s keeps long antigen names cl
   }
 });
 
-// IgG1 pairs its light chain at hinge Cys220, so a chain with no light chain there would carry a
-// free cysteine. IgG4 needs no equivalent: it has G220 and pairs at CH1 Cys131.
+// IgG1 pairs its light chain at hinge C220, so a chain with no light chain there would carry a
+// free cysteine. IgG4 needs no equivalent: it has G220 and pairs at CH1 C131.
 test.each([
   ['vhh-fc-igg1', ['1:C220S', '2:C220S']],
   ['fc-igg1', ['1:C220S', '2:C220S']],

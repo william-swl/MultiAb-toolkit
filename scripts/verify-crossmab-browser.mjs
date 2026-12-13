@@ -13,7 +13,7 @@ const sequences = new Map(truth.split(/\r?\n/).filter((line) => line.startsWith(
 const names = ['VEGF-LC', 'ANG2-LC', 'VEGF-HC', 'ANG2-HC'];
 assert.equal(sequences.size, names.length);
 const fasta = names.map((name, index) => `>Reference ${index + 1}\n${sequences.get(name)}`).join('\n');
-const bondWithSource = /Reference 2 Cys213 ↔ Reference 4 Cys236 · predicted bond · [^<"]+ \(source notation: EU Cys220\)/;
+const bondWithSource = /Reference 2 C213 ↔ Reference 4 C236 · predicted bond · [^<"]+ \(source notation: EU C220\)/;
 
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const q = JSON.stringify;
@@ -145,12 +145,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await selectDomain('c2d2');
   await click('Modification');
   const evidence = '.domain-evidence';
-  await waitText(evidence, 'Cys232');
+  await waitText(evidence, 'C232');
   const hingeEvidence = await evaluate(`document.querySelector(${q(evidence)}).textContent`);
-  for (const position of [232, 242, 235, 245]) assert.match(hingeEvidence, new RegExp(`Cys${position}`));
+  for (const position of [232, 242, 235, 245]) assert.match(hingeEvidence, new RegExp(`C${position}`));
   await selectDomain('c3d4');
-  await waitText(evidence, 'Cys365');
-  assert.match(await evaluate(`document.querySelector(${q(evidence)}).textContent`), /Cys360/);
+  await waitText(evidence, 'C365');
+  assert.match(await evaluate(`document.querySelector(${q(evidence)}).textContent`), /C360/);
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
   const crossArm = '.workspace-view[data-active=true] > .editor-app [aria-label="Fab transfer details"]';
@@ -248,9 +248,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdf = await download('multiab-batch.pdf');
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
-  // Engineering information and source AbML span two detail pages between overview and issues.
+  // One overview and one linked molecular detail page.
   const pdfText = pdf.toString('latin1');
-  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 4);
+  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 2);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and four-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and two-page linked PDF.');
 });

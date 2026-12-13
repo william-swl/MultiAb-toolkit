@@ -1,5 +1,5 @@
 import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
-  describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupEngineeringReviews, reviewAntibodyEngineering, groupChainSequences, hasAbmlPreset,
+  describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
   haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { SpecificityDisplay, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DiagramLayout, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
@@ -7,7 +7,7 @@ import type { BatchDisplayRow } from './batch-worker';
 import type { PdfDomainMutation, SequenceReport, SequenceTextRun } from './chain-sequence-pdf';
 import { pinLayout } from './editor-state';
 import { moleculeFilename } from './export';
-import { reviewCategory, engineeringReviewText, evidenceText, sequenceImportText } from './sequence-import-language';
+import { sequenceImportText } from './sequence-import-language';
 import { ambiguousResidues } from './sequence-request';
 import { storeZip } from './zip';
 
@@ -230,8 +230,7 @@ export function sequenceReportDiagram(molecule: AbmlMolecule, layout: DiagramLay
   });
 }
 
-export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, annotations, bindings, unique = false, scheme = 'IMGT', diagnostics = [], t = sequenceImportText('en') }: {
-  t?: ReturnType<typeof sequenceImportText>;
+export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, annotations, bindings, unique = false, scheme = 'IMGT', status }: {
   molecule?: AbmlMolecule | undefined;
   moleculeName?: string | undefined;
   formatSvg?: string | undefined;
@@ -239,21 +238,15 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   bindings?: ReadonlyMap<number, DomainAnnotationBinding> | undefined;
   unique?: boolean;
   scheme?: VariableNumberingScheme;
-  diagnostics?: readonly string[];
+  status?: string | undefined;
 }): SequenceReport {
   const legend = [aseqKey, 'X: unknown residue, not a predicted amino acid.'];
-  if (unique) legend.push('Each group shows its first physical chain and warnings from all members.');
+  if (unique) legend.push('Each group shows its first physical chain and sequence notes from all members.');
   if (!molecule || !formatSvg) {
-    return { moleculeName, formatCaption: 'Structure and sequences unavailable.', chains: [], legend, cdrScheme: scheme, diagnostics };
+    return { moleculeName, formatCaption: status || 'Structure and sequences unavailable.', chains: [], legend, cdrScheme: scheme };
   }
   const chains = assembleChains(molecule, bindings);
-  const reviews = groupEngineeringReviews(reviewAntibodyEngineering(molecule, annotations, chains, engineeringReviewText(t)));
-  const notes = diagnostics.map(note => evidenceText(t, note)).filter(note => !reviews.some(review => review.message === note));
-  for (const { code, severity, message, sourceUrl } of reviews) {
-    notes.push(t(severity === 'warning' ? 'reviewWarning' : 'reviewInfo') + ' · ' + reviewCategory(t, code) + ' · ' + message + (sourceUrl ? ' ' + sourceUrl : ''));
-  }
   const euByDomain = bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
-  const lightWarnings = lightTypeWarnings(chains, molecule, annotations);
   const selections = unique ? groupChainSequences(chains).map((group, index) => ({
     chain: group.representative, members: group.chains, aligned: haveMatchingChainDomainStructure(group.chains),
     name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`, isTemplate: group.isTemplate,
@@ -262,12 +255,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   }));
   const pdfChains = selections.map(({ chain, members, aligned, name, source, isTemplate }) => {
     const chainNotes = members.flatMap(member => fabTruncationWarnings(molecule, member.chainIndex));
-    if (!aligned) {
-      chainNotes.push(`${name}: ${structureWarning}`);
-      for (const member of members.filter(item => item !== chain)) for (const segment of member.segments) {
-        chainNotes.push(...sequenceWarnings(lightWarnings, member, segment).map(note => `Chain ${member.chainIndex + 1} / ${domainName(segment)}: ${note}`));
-      }
-    }
+    if (!aligned) chainNotes.push(`${name}: ${structureWarning}`);
     const fullRuns: SequenceTextRun[] = [];
     const projections = projectResidues(chain, scheme);
     let offset: number | null = 0;
@@ -278,8 +266,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
       const runs = pdfRuns(segment, projections[segment.domainIndex]!);
       fullRuns.push(...runs);
       const selected = aligned ? members : [chain];
-      const warnings = selected.flatMap(member => sequenceWarnings(lightWarnings, member, member.segments[segment.domainIndex]!)
-        .map(note => members.length === 1 ? note : `Chain ${member.chainIndex + 1}: ${note}`));
+      const warnings: string[] = [];
       for (const member of selected) {
         const transfer = hingeDifference(molecule, member.segments[segment.domainIndex]!, annotations)?.transfer;
         if (transfer) warnings.push('Upper hinge transfer: ' + transfer.replace('→', '->').replace('–', '-'));
@@ -295,8 +282,8 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   });
   const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
   return {
-    moleculeName, formatSvg, formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
-    chains: pdfChains, legend, cdrScheme: scheme, diagnostics: notes,
+    moleculeName, formatSvg, formatCaption: status ?? (unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains),
+    chains: pdfChains, legend, cdrScheme: scheme,
   };
 }
 
@@ -318,8 +305,10 @@ export function batchPdfCaution(row: BatchDisplayRow): boolean {
 
 export async function batchRowSequencePdf(row: BatchDisplayRow, t = sequenceImportText('en')): Promise<Blob> {
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
+  const status = !row.svg ? row.statusReasons[0] ?? row.warnings[0]
+    : row.classificationReviews.length ? t('vhhReviewTitle') : undefined;
   return chainSequencePdf(buildChainSequenceReport({
-    ...batchRowPdfStructure(row), t, moleculeName: row.moleculeName ?? row.id, annotations: row.annotations, diagnostics: row.warnings,
+    ...batchRowPdfStructure(row), status: status?.split(/\r?\n/)[0], moleculeName: row.moleculeName ?? row.id, annotations: row.annotations,
   }));
 }
 

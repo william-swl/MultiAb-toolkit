@@ -391,7 +391,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await hoverHint('.preset:has([data-fc-action="YTE"]) .fc-details-button', 'M252Y / S254T / T256E (EU)');
   await button('4CH2');
   await hoverHint('.chain-list [data-mutated="true"][aria-pressed="true"]', 'L234A / L235A / P329G (EU)');
-  await hoverHint('.applied-mutations [data-mutation="YTE"] .fc-details-button', 'M252Y / S254T / T256E (EU)');
+  await hoverHint('.applied-mutations [data-mutation="YTE"] .fc-details-button', 'Chain 1 · CH2 · M252Y / S254T / T256E');
   await evaluate("document.querySelector('.fc-mutation-group[data-category=other]:not([open]) > summary')?.click()");
   await button('Fit diagram');
   await hoverHint('.diagram [data-node="c0d3"] [data-glyph="constant"]', 'M252Y / S254T / T256E (EU)', false);
@@ -509,6 +509,21 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await button('Redo');
     assert.deepEqual(await state(), after);
   };
+  assert.equal(await evaluate("document.querySelectorAll('.diagram text[data-chain-label]').length"), 4);
+  const swapButton = '.applied-mutations [data-mutation="KiH disulfide"] > .row button:last-child';
+  await evaluate(`document.querySelector('${swapButton}').focus()`);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.mutation-scope')).pointerEvents"), 'none');
+  await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await click('.applied-mutations [data-mutation="KiH disulfide"] .fc-details-button');
+  const infoText = await evaluate("document.querySelector('.fc-detail-dialog').innerText");
+  assert.match(infoText, /Applicable Fc subclass/);
+  assert.doesNotMatch(infoText, /S354C[: ·]+S354C|Y349C[: ·]+Y349C|Cys349/);
+  assert.equal(await evaluate(`(() => {
+    const head = document.querySelector('.fc-detail-dialog header');
+    const x = head.querySelector('button').getBoundingClientRect();
+    return x.right > head.getBoundingClientRect().right - 5 && x.top < head.querySelector('h2').getBoundingClientRect().bottom;
+  })()`), true);
+  await click('.fc-detail-dialog header button');
   await assertHighlights('KIH-knob', 'kih', 'W', '');
   await assertHighlights('KIH-hole', 'kih', '', 'SAV');
   await assertHighlights('KIH-S354C', 'disulfide', 'C', '');
@@ -562,7 +577,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, original);
   await loadReference('IgG4');
   assert.equal(await evaluate("document.querySelectorAll('.fc-guardrail').length"), 1);
-  assert.match(await evaluate("document.querySelector('.fc-guardrail').textContent"), /Chain 1, Chain 3.*Ser228/);
+  assert.match(await evaluate("document.querySelector('.fc-guardrail').textContent"), /Chain 1, Chain 3.*S228/);
   await click('.fc-guardrail button');
   assert.equal(await evaluate("!!document.querySelector('dialog[open]')"), false);
   await assertPresetChains({ S228P: [1, 3] }, 'IgG4');
@@ -759,7 +774,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const view = await evaluate("document.querySelector('[aria-label=\"Chain 2\"] header').textContent");
     assert.ok(view.includes(`${chainLength} aa`), view);
     const geometry = await evaluate("document.querySelector('[aria-label=\"Fab transfer details\"]').textContent");
-    assert.ok(geometry.includes(`Short arm Cys${chainLength} ↔ Long arm Cys4 · ${bondStatus} · Reviewed test record (source notation: EU Cys220)`), geometry);
+    assert.ok(geometry.includes(`Short arm C${chainLength} ↔ Long arm C4 · ${bondStatus} · Reviewed test record (source notation: EU C220)`), geometry);
     assert.equal(await evaluate("document.querySelector('[aria-label=\"Chain 2\"] .cs-residue-change')?.textContent"), 'S');
     assert.match(await residueTooltip('[aria-label="Chain 2"] .cs-residue-change'), label);
   };
@@ -1495,6 +1510,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const revertPair = '.applied-mutations [data-mutation=dsfv] > .row button';
   const pairBefore = await snapshot();
   await evaluate(`document.querySelector('${revertPair}').focus()`);
+  await evaluate("document.querySelector('.mutation-scope select').focus(); document.querySelector('.mutation-scope').dispatchEvent(new MouseEvent('mouseout', { bubbles:true, relatedTarget:document.body }))");
+  await evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.equal(await evaluate("document.querySelectorAll('.mutation-scope select').length"), 2);
   const pairPreview = () => evaluate("document.querySelector('.mutation-preview').textContent");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.mutation-scope select'), s => s.value)"), ['G', 'Q']);
   await evaluate("document.querySelector('.mutation-scope button:last-of-type').focus()");

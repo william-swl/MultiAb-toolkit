@@ -303,7 +303,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
         downloadBlob(await batchRowSequencePdf(kind, t), batchRowPdfFilename(kind));
       } else if (kind === 'summary') {
         const { batchPdf } = await import('./batch-pdf');
-        downloadBlob(await batchPdf(rows, onProgress, t), 'multiab-batch.pdf');
+        downloadBlob(await batchPdf(rows, onProgress), 'multiab-batch.pdf');
       } else {
         downloadBlob(await batchSequencePdfZip(rows, onProgress, t), 'multiab-chain-reports.zip');
       }

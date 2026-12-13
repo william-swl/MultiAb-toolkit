@@ -87,7 +87,7 @@ test('aggregates symmetric, paired and multi-domain Fc entries by role', () => {
   expect(describeFcMutationEntry(entry('KiH'))).toContain('KIH knob: T366W (EU)\nKIH hole: T366S / L368A / Y407V (EU)');
   expect(describeFcMutationEntry(entry('IHH-AAA'))).toContain('CH2: I253A / H310A (EU)\nCH3: H435A (EU)');
   expect(describeFcMutationEntry(entry('cFAE'))).toContain('F405L / R409K (EU)');
-  expect(describePreset('KiH disulfide').sites).toContain('S354C (EU)');
+  expect(describePreset('KiH disulfide').sites).toBe('S354C\nY349C');
 });
 
 test('describes applied Fc and dsFv annotations only on their addressed domain', () => {
@@ -780,9 +780,9 @@ test('warns before an upper-hinge edit removes a declared Fab disulfide', () => 
   for (const id of ['C220S', 'H-upper-del']) {
     const plan = planFcMutationAction(igg, id, selection);
     expect(plan.molecule).toBeDefined();
-    expect(plan.warnings).toEqual([expect.stringContaining('Chain 1: EU Cys220')]);
+    expect(plan.warnings).toEqual([expect.stringContaining('Chain 1: EU C220')]);
     expect(planFcMutationAction(igg, id).warnings).toEqual([1, 3].map(chain =>
-      expect.stringContaining(`Chain ${chain}: EU Cys220 forms the declared Fab disulfide`)));
+      expect.stringContaining(`Chain ${chain}: EU C220 forms the declared Fab disulfide`)));
   }
   // A homodimeric Fc has no light-chain partner at EU 220, which is why the edit exists.
   const fc = typed('H(1:4){2}-CH2(2)-CH3(3:6)|H(4:1){2}-CH2(5)-CH3(6:3)');

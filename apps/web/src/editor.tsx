@@ -1339,7 +1339,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       id: `bond-${bond.left.domainId}-${bond.left.position}-${bond.right.domainId}-${bond.right.position}`,
       name: { annotated: t('referenceAnnotation'), canonical: t('canonicalConfirmed'), predicted: t('predicted') }[bond.evidence],
       sites: t('residueBondDescription', { leftChain: leftChain + 1, rightChain: rightChain + 1, leftPosition, rightPosition }),
-      summary: bond.source,
+      summary: evidenceText(t, bond.source),
     })),
   ];
   const groups = chosen ? groupNotes(visibleAbmlComments(chosen).filter(comment => !comment.managed)) : [];

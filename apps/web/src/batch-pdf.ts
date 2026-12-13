@@ -1,4 +1,3 @@
-import { batchReviewNote, sequenceImportText } from './sequence-import-language';
 import { batchSummaryFields } from '@multiab/core';
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
@@ -9,16 +8,11 @@ import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from 
 
 // The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
 export const diagramKey = (svg: string): string => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
-export function reportNotes({ warnings, information, diagnostics }: Pick<BatchDisplayRow, 'warnings' | 'information' | 'diagnostics'>, t = sequenceImportText('en')): string {
-  return [warnings.length && [t('reviewWarnings'), ...new Set(warnings.map(note => batchReviewNote(t, note, diagnostics)))].join('\n'),
-    information?.length && [t('reviewInfo'), ...new Set(information.map(note => batchReviewNote(t, note, diagnostics)))].join('\n')].filter(Boolean).join('\n\n');
-}
-
 const margin = 34;
 const width = 527;
 const bottom = 808;
 
-export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (count: number) => void, t = sequenceImportText('en')): Promise<Blob> {
+export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (count: number) => void): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: 'MultiAb batch report' });
   const parser = new DOMParser();
@@ -60,7 +54,6 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
     const chars = Array.from(value);
     return chars.length <= max ? value : `${chars.slice(0, max - 3).join('')}...`;
   }
-  const issues = rows.filter(({ status }) => status !== 'pass');
   for (let offset = 0; offset < rows.length; offset += 24) {
     if (offset) doc.addPage();
     const top = heading('Structure overview', `${rows.length} rows - Overview ${offset / 24 + 1}`);
@@ -106,8 +99,10 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
       y = text(`Chains ${chainCount}   Domains ${domainCount}   Valency ${valency ?? 'Unresolved'}   Disulfides ${disulfideCount}`, margin, y, 9) + 12;
     }
     const source = ['Original AbML', row.original, ...(row.source === row.original ? [] : ['', 'Edited AbML', row.source])];
-    const extra = row.summary ? batchSummaryFields(row.summary).map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
-    const content = [extra, reportNotes(row, t), source.join('\n')].filter(Boolean).join('\n\n');
+    const extra = row.summary ? batchSummaryFields(row.summary)
+      .filter(([name]) => name !== 'Common-light copy review' && name !== 'Conflicting disulfide pairs')
+      .map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
+    const content = [extra, source.join('\n')].filter(Boolean).join('\n\n');
     await preparePdfFont(doc, content);
     const lines = wrap(content, 8, width, 'courier');
     for (let line = 0; line < lines.length;) {
@@ -124,21 +119,6 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
       progress(index + 1);
       await new Promise(requestAnimationFrame);
     }
-  }
-  const unfinished = issues.filter(row => row.status === 'unfinished').length;
-  const warnings = issues.filter(({ status }) => status === 'warning').length;
-  function newIssuesPage(): number {
-    doc.addPage();
-    return heading('Errors and warnings', `${rows.length - issues.length} passed - ${warnings} warnings - ${issues.length - warnings - unfinished} errors` + (unfinished ? ` - ${unfinished} unfinished` : ''));
-  }
-  let issueY = newIssuesPage();
-  for (const row of issues) {
-    const caption = shorten(`${row.index + 1}. ${row.id} - ${row.status} - ${row.warnings[0] ?? ''}`, 150);
-    await preparePdfFont(doc, caption);
-    const height = wrap(caption, 9).length * 10.8 + 10;
-    if (issueY + height > bottom) issueY = newIssuesPage();
-    link(row.index, margin, issueY - 9, width, height);
-    issueY = text(caption, margin, issueY, 9) + 10;
   }
   for (const { page, index, x, y, width: w, height } of links) {
     const pageNumber = details[index];

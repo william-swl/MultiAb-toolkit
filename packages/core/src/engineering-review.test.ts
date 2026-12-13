@@ -42,7 +42,7 @@ async function reviews(source: string, code: string, annotations?: readonly Doma
   return reviewAntibodyEngineering(molecule, undefined, assembleChains(molecule, await bindDomainAnnotations(molecule, annotations ?? euFixture(source, metadata)))).filter(item => item.code === code);
 }
 
-test('distinguishes the native IgG4 Ser331 from IgG1 CDC engineering', async () => {
+test('distinguishes the native IgG4 S331 from IgG1 CDC engineering', async () => {
   for (const subclass of ['IgG4', 'IgG1'] as const) {
     const template = 'CH2(1)';
     expect(await reviews(template, 'CDC-DESIGN', undefined, refs([1], subclass))).toEqual([]);
@@ -548,7 +548,7 @@ test('reports IgG4 hinge asymmetry, R409K, and an IgG1/IgG4 reference boundary',
 });
 
 
-test('warns about an annotated IgG1 CrossMab that retains Cys220 on the long chain', () => {
+test('warns about an annotated IgG1 CrossMab that retains C220 on the long chain', () => {
   const model = parseAbml('VH(1)-CL(2:5)-H(3)-CH2|VL(4)-CH1(5:2)\nASEQ(1)=QV;ASEQ(2)=GAC;ASEQ(3)=EPKSCDKTHTCPPCPA;ASEQ(4)=SY;ASEQ(5)=AST;').molecule;
   const annotations: StructureAnnotations = { version: 1, arms: [{ ch1: 5, cl: 2, hinge: 3, longName: 'long', shortName: 'short',
     upper: '', ch1Sequence: 'AST', clSequence: 'GAC', hingeSequence: 'EPKSCDKTHTCPPCPA', source: 'fixture', bond: 'unknown' }] };

@@ -973,6 +973,10 @@ button.fc-details-button, button.fc-details-button:hover { box-shadow: none; dis
 .fc-guardrail p { margin: 0; }
 .fc-catalog-preset small[data-blocked] { color: var(--error); background: var(--error-soft); }
 .fc-detail-dialog { width: min(480px, calc(100% - 24px)); }
+.fc-detail-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.fc-detail-dialog > header h2 { margin: 0; overflow-wrap: anywhere; }
+.fc-detail-dialog > header button { flex: none; border: 0; box-shadow: none; }
+.fc-detail-dialog dd small { display: block; margin-top: 4px; }
 .fc-detail-dialog dl {
   display: grid; grid-template-columns: minmax(100px, .4fr) minmax(0, 1fr);
   align-items: baseline; gap: 8px 12px; overflow-wrap: anywhere;
@@ -1314,6 +1318,7 @@ button[data-scopes]::after { content: ' ▾'; }
   padding: 8px;
   box-shadow: 0 6px 22px #172b4633;
 }
+.mutation-scope[data-preview-only] { pointer-events: none; }
 .mutation-scope:popover-open { display: grid; gap: 4px; }
 .mutation-scope button { text-align: left; justify-content: start; white-space: normal; }
 .mutation-scope button[data-active=true] { border-color: var(--accent); background: var(--source-selected-bg); }

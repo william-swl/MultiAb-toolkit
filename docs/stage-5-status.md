@@ -28,7 +28,7 @@ Batch 的 Error 来自 AbML 解析、校验或渲染失败。Warning 来自当�
 
 多 FASTA 上传使用文件名主干作为分子名称。批内重名或 Append 时与已有分子重名会拒绝整个上传。逐分子 PDF 使用 `<分子名>.pdf`。[FASTA 名称和 PDF 导出验收](feature-map.md#批量预览及导出)
 
-**Results CSV** 保留当前 AbML 诊断、工程信息和有效的导入复核项。Batch 的逐行 PDF、ZIP 内的逐分子 PDF、汇总 PDF 及 CLI 批量报告的诊断使用当前错误与复核原因。逐分子 PDF 有原因时才生成 **Diagnostics**。汇总 PDF 将工程信息与警告分列，同类重复提示仅显示一次。汇总报告的 **Errors and warnings** 按行引用首条错误或警告。CSV 和 AbML ZIP 默认只含便携式 AbML，开启 Include sequences 后包含序列。逐分子 PDF 始终列出可组装的链序列。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [批量浏览器验收](../scripts/verify-batch-browser.mjs)
+**Results CSV** 保留当前 AbML 诊断、工程信息和有效的导入复核项。Batch 的逐行 PDF 和 ZIP 内的逐分子 PDF 只在解析失败或 VH/VHH 待确认时给出一行简短状态或原因。汇总 PDF 保留总览、行状态及构型详情，省去警告和工程说明。CLI 批量报告仍列出错误与警告。CSV 和 AbML ZIP 默认只含便携式 AbML，开启 Include sequences 后包含序列。逐分子 PDF 始终列出可组装的链序列。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [批量浏览器验收](../scripts/verify-batch-browser.mjs)
 
 受体–Fc 链在高置信、相邻的 CH2/CH3 前出现与 IgG1 或 IgG4 参考相符的铰链后缀时，将前段标为 `X` 并单列暂定 `H`。高置信 κ VL–CL 的单残基包络冲突可由已核对的 FR4 和 CL 首端解决，原始坐标保留在 `junction_adjustment`。仍无法归属的残基在 `X` 中保留。
 
