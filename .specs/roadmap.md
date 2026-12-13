@@ -36,6 +36,10 @@
 
 ## 里程碑
 
+### [v0.1.0](https://github.com/william-swl/MultiAb-toolkit/releases/tag/v0.1.0) · 首个正式版本
+
+包含 Phase 10 及此前功能。项目、Core 和 Web 统一为 0.1.0。发布版由 [Release web](../.github/workflows/release.yml) 构建，产物名为 `multiab-web`。
+
 ### Phase 10 · 离线 Gallery、Library 掩码与序列面板精简（已完成）
 
 [已确认双语原型](prototype/phase10.html) · [操作与验收](../docs/feature-map.md#phase-10-操作与验收)。9 个 Gallery 快照和 34 个 Library 模板均通过真实模型复算。载入基线保存在本地项目和会话 JSON 中。

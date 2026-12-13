@@ -1,6 +1,6 @@
 {
   "name": "@multiab/web",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@multiab/core": "0.0.0",
+    "@multiab/core": "0.1.0",
     "i18next": "27.2.11",
     "jspdf": "4.2.1",
     "react": "19.3.1",
