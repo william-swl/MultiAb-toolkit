@@ -23,7 +23,7 @@
 | 专项效应功能及纯化判断 | ✓ | ✗ |
 
 - **识别与授权分开。** 默认导入也需能识别 IgG2/3。模型、铰链或 EU 参考命中只提供识别证据。导入、局部刷新、项目重开、Editor 和 Batch 均按上表判定能力。IgG1(REM) 单独验收。每个预设仍须满足其亚型、残基与上下文要求。
-- **保留证据。** 允许显示和导出用户声明的键、修饰与原序列。不得为 IgG2/3 补键、套用工程预设或推断 Protein A 等专项结论。超范围提示不阻止导入和导出。证据歧义时保留不确定性，不默认套用 IgG1。
+- **保留证据。** 允许显示和导出用户声明的键、修饰与原序列。不得根据 IgG2/3 恒定区补键、套用工程预设或推断 Fc 的 Protein A 结合等专项结论。超范围提示不阻止导入和导出。证据歧义时保留不确定性，不默认套用 IgG1。
 - **混合构型。** 按结论依赖的域和链判断范围。独立的受支持模块照常审核，依赖超范围链的专项结论标为未评估。Batch 中超范围行可通过警告筛选找到。
 
 ## 技术栈
@@ -33,6 +33,22 @@
 - 测试和质量门禁使用 Vitest、Python unittest、vibe-engine、Chromium 和 GitHub Actions。[本地开发与质量门禁](../docs/development.md)
 
 ## 里程碑
+
+### Phase 3 · 本地启动与边界复核（已完成）
+
+基线为 `3d108cb`。[启动与缓存验收](../docs/development.md#本地启动) · [工程规则与回归](../docs/antibody-engineering-qa.md#phase-2) · [导入和导出](../docs/feature-map.md#序列注释与批量导入)
+
+- [x] P3.1 单端口运行。FastAPI 在 API 路由之后提供前端构建产物。缺少产物时保留独立 API。验收首页、静态资源、Worker、健康检查和序列注释。
+- [x] P3.2 仅本机页面默认同源，其他站点继续默认连接本机 API。Vite 代理注释和健康检查。保留用户设置的合法服务地址，核对 Editor、Batch 和局部刷新。
+- [x] P3.3 拆分启动命令并验证首次启动、更新与退出。具体入口见 §1.3。
+- [x] P3.4 恢复 IgG2/3 同链独立的 CDR、dsFv 和有胚系证据的 IGHV3 结合风险提示，不据此推断整分子纯化行为。覆盖整链过滤和最终结果过滤，维持上表的亚型专项限制。
+- [x] P3.5 验证分段 CH2 证据不完整时的 N297 绘图回退，避免以零长度代替未知长度。
+- [x] P3.6 修正 IgG4 下铰链 234/235 取代合并 ΔG236 时的编号，保留其他亚型的约定。
+- [x] P3.7 复核批量导出开关与 CSV、AbML ZIP 的视觉归属和窄屏排版。中英文标签已指明作用范围。
+- [x] P3.8 F(ab′)₂ 末端 X 整段允许 H6 至 H10 的全部长度，可带 GS 或 LE 前缀。验证允许和拒绝案例，保留原始坐标与未知尾部的复核提示。
+- [x] P3.9 2026-12-13 完成规则文档、自动化回归和双模式浏览器验收。本地 CI 10/10 通过，新增违规 0，固定语料 32 项通过。
+
+**保留既有设计**　冲突的二硫键声明不计入总数，独立结构证据仍计入。逐链 PDF 对超过 250 aa 的 unknown 段显示带长度的占位文本。
 
 ### Phase 2 · 工程判断和导入一致性（已完成）
 
@@ -148,6 +164,19 @@
 
 ### 1.3 本地启动
 
+**本机命令**
+
+| 使用场景 | 命令 | 预期行为 |
+|---|---|---|
+| 首次安装 | `just setup` | 检查 HMMER，安装 Node 与 Python 项目依赖，直接使用 Git 参考库 |
+| 日常使用 | `just start` / `just check` | 通过 `http://127.0.0.1:8274/` 使用网页与 API，检查首页和健康状态，无常驻 Vite |
+| 开发联调 | `just dev` / `just dev-check` | Vite 5173 热更新，Uvicorn 8274 热重载，分别检查两个端口 |
+| 独立调试 | `just web` / `just api` | 分开运行上述两个开发服务 |
+
+两种模式共用 8274，切换前先停止当前模式。仅监听本机。Docker、局域网部署与多路径 SPA 回退不在本期范围内。
+
+`just start` 在首页存在、构建标记与 HEAD 相同且前端和核心包构建输入无本地改动时复用。其余情况自动运行 `npm run build`。无 Git 或有源码修改时标记 dirty。构建失败则退出。
+
 安装 Python 3.12，并让 `PATH` 找到 HMMER 3.4 的 `hmmscan`。在项目根目录运行 `sh scripts/setup-sequence-service.sh`，创建或更新 `.venv`、安装固定依赖并验证 Kabat 和 IMGT。如果已有 `.venv` 使用其他 Python 版本，请先移到备份位置。CI 使用同一初始化脚本。
 
 `just setup` 安装依赖，`just dev` 通过 just 的 `[parallel]` 并行启动前后端，Ctrl+C 同时停止，按需运行 `just dev-check` 检查就绪状态。序列服务自行定位仓库内的默认库，可用 `MULTIAB_MODEL_DIR` 指定自定义库。以下单文件环境变量优先于目录设置。
@@ -159,9 +188,9 @@ export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
 export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 ```
 
-让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8274` 启动服务，与前端默认地址 `http://localhost:8274/v1/annotate` 的端口一致。`MULTIAB_HMMSCAN` 可显式指定两个管线共用的程序。`GET /healthz` 检查结构域模型、索引、固定 ANARCI 版本及其模型摘要和索引，以及 HMMER 3.4。
+让启动环境的 `PATH` 优先找到 HMMER 3.4 的 `hmmscan`。`.claude/launch.json` 中的 `multiab-sequence-api` 统一通过该 `PATH` 为结构域识别和 ANARCI 选择 `hmmscan`，并在 `127.0.0.1:8274` 启动服务。`MULTIAB_HMMSCAN` 可显式指定两个管线共用的程序。`GET /healthz` 检查结构域模型、索引、固定 ANARCI 版本及其模型摘要和索引，以及 HMMER 3.4。
 
-如果浏览器已保存旧地址，在 **Editor → Start from sequences → Sequence service URL** 中改用 `http://localhost:8274/v1/annotate`，并确认该地址。Batch 也可在 **Sequence service URL** 中指定新地址。
+本机网页默认通过同源 `/v1/annotate` 注释，开发时由 Vite 转发。其他站点默认指向 `http://localhost:8274/v1/annotate`。Editor 和 Batch 优先使用已保存的合法 Sequence service URL。
 
 ---
 
@@ -268,7 +297,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **IgG1/2/3/4 与 κ/λ 区分**：由当前加载的 HMM profile 竞争打分（如 `P01857_CH*` vs `P01861_CH*`、`human_K` vs `human_L`、`P01834_CL` vs `P0CG04_CL`/`P0DOY2_CL`）；CH3 近似平局时可借紧邻高置信 CH2 消歧，同时保留 `alternate_reference` 告警。
 - **配对推理**（宁缺毋滥，不按链名或顺序猜配对）：
   - **常规 Fab / CrossMab 交换 Fab**：跨链寻找唯一互补的 `VH–CH1` + `VL–CL` 或 `VH–CL` + `VL–CH1`；
-  - **F(ab′)₂ 臂间二硫键（Phase 2 已确认，待实现）**：常规四链构型可带可靠识别的信号肽或末端标签。在支持范围内，两臂亚型匹配、Fab 配对明确、两侧铰链 EU Cys226 和 Cys229 均可定位且端点无竞争时，标出两条预测的臂间键。CrossMab F(ab′)₂ 或含未知 X 的构型仅提示复核，不自动补臂间键。保留原序列、原链坐标和用户声明。
+  - **F(ab′)₂ 臂间二硫键（Phase 2）**：常规四链构型可带可靠识别的信号肽或整段匹配可选 GS 或 LE 加连续 6 至 10 个 H 的末端 X。在支持范围内，两臂亚型匹配、Fab 配对明确、两侧铰链 EU Cys226 和 Cys229 均可定位且端点无竞争时，标出两条预测的臂间键。CrossMab F(ab′)₂ 或含未知 X 的构型仅提示复核，不自动补臂间键。保留原序列、原链坐标和用户声明。
   - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争。优先保留另一物理链上的互补 Fab 模块所锚定的可变域；
   - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
   - **兼容 Fc**：全分子只有两套无竞争、相邻且高置信度的 `CH2–CH3` 模块，已知 CH3 亚型兼容且未发现冲突的异源角色时，生成双向非共价 `CH3:CH3`。铰链连接使用独立的局部证据。[推断回归](../apps/sequence_service/test_recognize.py)
@@ -290,7 +319,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
    - 使用 Needleman-Wunsch 全局比对（匹配 +3、错配 -2、空位 -4），并回溯**所有**最优路径；
    - 仅当某残基在所有最优路径中映射到**唯一**参考位点时才赋予 EU 编号，歧义位点与插入位点记入 `unnumbered`；
    - 要求一致性 ≥ 75%、与参考段长度差 ≤ 16；仅当内部缺失两端均有锚定且所有最优路径一致时才写入 `deletions`。
-   - **Phase 2 已确认的局部编号约定（待实现，#22）**。保持全局评分和上述通用规则不变。在 EU 编号层对已知基序做确定性后处理。IgG4 下铰链 EU 233–238 的连续 GG 仅缺一个 G 时，统一记为 `G236del`（ΔG236），保留现有 IgG1 与 IgG1(REM) 约定。注明缺口位置依据编号约定选定。
+   - **Phase 2 局部编号约定（#22）**。保持全局评分和上述通用规则不变。在 EU 编号层对已知基序做确定性后处理。IgG4 下铰链 EU 232–239 的 PEFLGGPS 匹配 PEFLGPS 或其 234/235 位标准氨基酸取代形式时，统一记为 `G236del`（ΔG236），保留现有 IgG1 与 IgG1(REM) 约定。注明缺口位置依据编号约定选定。
    - **CH3 末端 EU 444–447（#22）**。确认 CH3 末端范围后，优先锚定存在的末尾 K447。同分且仅有取代位置歧义时优先落在 446，例如参考 GK 对应 CK 记为 G446C、K447 保留。无法唯一定位的插入或缺失保留原序列及可确定的编号，歧义处标注 `ambiguous` 并提示人工复核。全链与单域刷新共用规则。
 3. **EU 坐标换算**：按 `EU_MODULES` 映射起始位点（`CH1` 从 118 起；`P01857`/`P01860` 为 CH2=232、CH3=342；`P01859` IgG2 为 CH2=231 且跳过 G236、CH3=342；`P01861` IgG4 为 CH2=232、CH3=341）。
 4. **链级 IgG1 同种异型消歧**：

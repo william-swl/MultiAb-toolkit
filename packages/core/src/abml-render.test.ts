@@ -971,7 +971,15 @@ test.each([['ANST', 2], ['AAST', -1], ['ANPT', -1]] as const)('anchors split CH2
     residues: [{ domain_position: 2, eu: 297, observed: sequence[1]!, reference: 'N' }],
     substitutions: [], deletions: [], unnumbered: 3,
   } }];
-  const layout = layoutAbml(model, false, bindDomainAnnotationsSync(model, domainAnnotations));
+  const bindings = bindDomainAnnotationsSync(model, domainAnnotations);
+  const layout = layoutAbml(model, false, bindings);
+  const across = parseAbml(`CH2'1(1)[LENGTH:2]-L-CH2'2(1)[LENGTH:2]-CH3 ASEQ(1)=${sequence};`).molecule;
+  expect(layoutAbml(across, false, bindings).nodes.filter(node => node.glycanAtN297)
+    .map(node => node.domain.split)).toEqual(owner < 0 ? [] : [1]);
+  const incomplete = parseAbml("CH2'2(1)-L-CH2'1(1)-CH3").molecule;
+  const fallback = layoutAbml(incomplete, false, bindings).nodes.filter(node => node.glycanDirection !== undefined);
+  expect(fallback.map(node => node.domain.split)).toEqual([1]);
+  expect(fallback[0]?.glycanAtN297).toBeUndefined();
   expect(layout.nodes.filter(node => node.glycanAtN297).map(node => node.domain.split)).toEqual(owner < 0 ? [] : [owner]);
   expect(renderAbmlSvg(model, { domainAnnotations }).match(/data-glyph="glycan"/g) ?? []).toHaveLength(owner < 0 ? 0 : 1);
   expect(renderAbmlSvg(model).match(/data-glyph="glycan"/g) ?? []).toHaveLength(1);

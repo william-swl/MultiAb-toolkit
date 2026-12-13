@@ -29,9 +29,13 @@ export interface SequenceMolecule {
   domainNumberingIssues?: readonly SequenceNumberingIssue[];
 }
 
+function isLoopback(url: URL | Location): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+}
+
 function annotationUrl(endpoint: string): URL {
   const url = URL.parse(endpoint);
-  const local = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const local = url && isLoopback(url);
   if (!url || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) {
     throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
   }
@@ -39,10 +43,12 @@ function annotationUrl(endpoint: string): URL {
 }
 
 export function loadAnnotationEndpoint(): string {
+  const fallback = typeof location !== 'undefined' && isLoopback(location) && ['http:', 'https:'].includes(location.protocol)
+    ? new URL('/v1/annotate', location.origin).href : DEFAULT_ANNOTATION_URL;
   try {
     const saved = localStorage.getItem(ANNOTATION_ENDPOINT_KEY);
-    return saved ? annotationUrl(saved).href : DEFAULT_ANNOTATION_URL;
-  } catch { return DEFAULT_ANNOTATION_URL; }
+    return saved ? annotationUrl(saved).href : fallback;
+  } catch { return fallback; }
 }
 
 export function rememberAnnotationEndpoint(endpoint: string): void {

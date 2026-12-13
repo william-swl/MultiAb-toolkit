@@ -44,6 +44,16 @@ function euResidue(segment: ChainSequenceSegment, position: number): string | un
 
 type LocatedSegment = { segment: ChainSequenceSegment; chain: number };
 
+function vh3Review(sites: LocatedSegment[], text: EngineeringReviewText): EngineeringReview[] {
+  const cautions: EngineeringReview[] = [];
+  for (const { chain, segment } of sites) {
+    const gene = segment.germline?.v_gene;
+    if (gene && /^IGHV3(?!\d)/i.test(gene)) cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
+      message: text('reviewProteinAGermlineVh3', "Chain {{0}} {{1}} germline {{2}} (VH3) may contribute variable-domain Protein A binding. This affects RF-based separation strategies.", chain, segment.domain.type, gene) });
+  }
+  return cautions;
+}
+
 function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly LocatedSegment[][], vhs: readonly LocatedSegment[],
   vhhs: readonly LocatedSegment[], ihh: readonly LocatedSegment[], text: EngineeringReviewText): EngineeringReview[] {
   const rf = ch3.filter(site => euResidue(site.segment, 435) === 'R' && euResidue(site.segment, 436) === 'F');
@@ -56,11 +66,6 @@ function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly Located
     const fc = ihh.length ? text('reviewProteinAIhh', "IHH-AAA on {{0}} disrupts Fc Protein A binding. Assess the other Fc chain and any variable-domain binding independently.", chainList(ihh, text)) : '';
     cautions.push({ code: 'PROTEIN-A', chains: chainNumbers([...ihh, ...vhhs]), message: [fc, variable].filter(Boolean).join(' '),
       sourceUrl: referenceUrls.proteinA });
-  }
-  for (const { chain, segment } of [...vhs, ...vhhs]) {
-    const gene = segment.germline?.v_gene;
-    if (gene && /^IGHV3(?!\d)/i.test(gene)) cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
-      message: text('reviewProteinAGermlineVh3', "Chain {{0}} {{1}} germline {{2}} (VH3) may contribute variable-domain Protein A binding. This affects RF-based separation strategies.", chain, segment.domain.type, gene) });
   }
   for (const location of ch3) {
     const { chain, segment } = location;
@@ -545,10 +550,17 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
   const findings: EngineeringReview[] = [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
     ...kiHReview(scopes, ch3, bonds, text), ...fcDesignReview(fcJunctions, ch3, text), ...hingeGuardrails, ...hingeReview(byKind('H'), ch3, units, text), ...fcRnReview(fc, ihh, enhancedAdcc, text), ...fcRnAsymmetryReview(scopes, fc, text),
     ...effectorReview(molecule, ch2, fc, byKind('H'), enhancedAdcc, text), ...hybrids, ...crossMabReview(molecule, annotations, scopes, text),
-    ...reviewDsFv(supported, text), ...presetStartResidueReview(sites, text),
-    ...supported.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text))];
+    ...presetStartResidueReview(sites, text)];
   const scoped = findings.filter(item => !item.chains.some(chain => excludedIds.has(chain)));
+  scoped.push(...reviewDsFv(chains, text));
+  for (const chain of chains) {
+    const number = chain.chainIndex + 1;
+    const variable = chain.segments.filter(({ domain }) => domain.split === undefined && ['VH', 'VHH'].includes(domain.type))
+      .map(segment => ({ chain: number, segment }));
+    scoped.push(...vh3Review(variable, text));
+    scoped.push(...reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text, excludedIds.has(number)));
+  }
   for (const chain of excludedIds) scoped.push({ code: 'OUT-OF-SCOPE', chains: [chain],
-    message: text('reviewOutsideScope', 'Chain {{0}} · IgG2/3 outside engineering scope. Original sequence and declarations retained.', chain) });
+    message: text('reviewOutsideScope', 'Chain {{0}} · IgG2/3 constant region outside engineering scope. Original sequence and declarations retained.', chain) });
   return scoped.map(item => ({ ...item, severity: item.severity ?? (warningCodes.has(item.code) ? 'warning' : 'info') }));
 }

@@ -161,7 +161,7 @@ def _fab2_arm_accession(vh: Region, ch1: Region, hinge: Region, eu: Region) -> s
     return None
 
 
-HIS_TAGS = frozenset({'HHHHHH', 'HHHHHHHH', 'HHHHHHHHHH'})
+HIS_TAGS = frozenset(prefix + 'H' * n for prefix in ('', 'GS', 'LE') for n in range(6, 11))
 
 
 def _fab2_core(domains: list[Region], sequence: str) -> list[Region]:

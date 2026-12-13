@@ -160,6 +160,10 @@
 
 ## 序列注释与批量导入
 
+Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未保存或地址无效时，本机 localhost、127.0.0.1 和 [::1] 的 HTTP(S) 页面默认请求同源 /v1/annotate。其他站点默认使用 http://localhost:8274/v1/annotate，避免自动向网页托管方发送序列。自定义服务只允许本机 HTTP 或 HTTPS，不允许 URL 内含凭据。跨域仍需服务端允许来源。[地址测试](../apps/web/src/sequence-request.test.ts)
+
+批量结果中的“CSV 和 AbML ZIP 包含序列”默认关闭。开启后两种格式包含已有的 ASEQ 和 DSEQ，PDF、SVG、PNG 沿用各自规则。[导出测试](../packages/core/src/abml-batch.test.ts) · [中英文、键盘和窄屏验收](../scripts/verify-batch-browser.mjs)
+
 - 入口：**Editor → Start from sequences**，或在 **Batch** 上传 FASTA 文件、上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`、`rem-reference`。在 `MULTIAB_SEQUENCE_TEST_URL` 指向本机合成模型服务时，`node scripts/verify-batch-browser.mjs` 验证 CSV 分组、HTTP 错误、生成的图和 ASEQ、逐分子编辑及 CSV/PDF 导出。服务配置、冻结评估和缺口见 [阶段 5](stage-5-status.md)。
 

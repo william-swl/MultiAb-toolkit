@@ -301,10 +301,15 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       if (domain.type !== 'CH2' || domain.id === undefined) return undefined;
       const parts = segments.filter(part => part.domain.id === domain.id);
       const site = bindings?.get(domain.id)?.eu?.residues.find(row => row.eu === 297 && row.reference === 'N');
-      if (!site) return undefined;
-      const start = parts.reduce((sum, part) => sum + (part.domain.split! < domain.split! ? part.length ?? 0 : 0), 0);
-      if (site.domain_position <= start || site.domain_position > start + (segment.length ?? 0)) return { present: false };
-      const sequence = parts.sort((a, b) => a.domain.split! - b.domain.split!).map(part => part.sequence).join('');
+      if (!site || !segment.sequence) return undefined;
+      let start = 0;
+      let sequence = '';
+      for (const part of parts.sort((a, b) => a.domain.split! - b.domain.split!)) {
+        if (!part.sequence || part.length !== part.sequence.length) return undefined;
+        if (part.domain.split! < domain.split!) start += part.length;
+        sequence += part.sequence;
+      }
+      if (site.domain_position <= start || site.domain_position > start + segment.sequence.length) return { present: false };
       return n297Sequon(sequence, site.domain_position) ?? { present: false };
     }))
     : [];

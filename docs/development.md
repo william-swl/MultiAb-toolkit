@@ -12,6 +12,16 @@ npm run dev
 
 日常验证使用 `npm test`、`npm run typecheck` 和 `npm run build`。序列服务支持 Python 3.9 及以上，`ruff.toml` 按 3.9 检查；vibe-engine 同时检查 Python，序列测试在提交和 CI 关卡运行。序列门禁使用 `sh scripts/test-sequence-service.sh`，默认选用 `.venv/bin/python`。可通过 `PYTHON_BIN` 指定装有服务依赖的解释器，依赖缺失会直接报错。CI 用 Python 3.12 的独立环境运行同一脚本。核心包单独用无 DOM 类型环境检查。Vite 的静态站产物在 `apps/web/dist/`。
 
+## 本地启动
+
+首次按 [README](../README.md#本地运行) 安装。开发用 `just dev`，它并行执行 `just web` 和 `just api`。Vite 在 5173 将 /v1 和 /healthz 转给 127.0.0.1:8274。Uvicorn 监视 apps/sequence_service 下的 Python 源码。用 `just dev-check` 分别检查两端。
+
+日常运行用 `just start`。FastAPI 优先匹配 API，再从 apps/web/dist 提供首页和静态资源。缺少首页时独立 API 仍可用。用 `just check` 检查 8274 首页与 /healthz。两种运行方式均限本机，切换前按 Ctrl+C 停止。
+
+[启动脚本](../scripts/ensure-web-build.sh) 仅在首页存在、dist/.build-version 等于当前 HEAD、apps/web 和 packages/core 以及根 package.json、package-lock.json、tsconfig.base.json 均无 Git 可见变更时复用。已暂存、未暂存和未跟踪的源码都参与判断。任意新提交（包括纯文档提交）会触发一次构建。源码有修改或无法获取 Git 状态时，每次启动都构建，成功后标记 dirty，撤销修改后仍会重建一次。构建失败不启动。单独运行 npm run build 不写启动标记，下次 start 会重新验证并构建。依赖变化需先运行 just setup。
+
+[构建回归](../scripts/test-web-build.sh) 使用临时 Git 仓库和模拟 npm。运行 `sh scripts/test-web-build.sh` 验证复用、失效和失败退出。运行 `CHROMIUM_BIN=/path/to/chrome MULTIAB_TEST_URL=http://127.0.0.1:8274 node scripts/verify-editor-import-browser.mjs --same-origin` 验证默认导入。开发模式将端口改为 5173。另见[静态服务测试](../apps/sequence_service/test_api.py)和[地址测试](../apps/web/src/sequence-request.test.ts)。
+
 ## vibe-engine 安装
 
 使用与 CI 相同的 PyPI 版本。用 `pipx` 将检查工具与序列服务环境隔离，并确保 `vibe-engine` 可从 `PATH` 运行：

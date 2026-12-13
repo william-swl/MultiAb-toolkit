@@ -604,11 +604,26 @@ test.each([
   expect((await reviews(source, 'PROTEIN-L', []))[0]?.message).toContain('unresolved');
 });
 
-test('notes a possible VH3 Protein A contribution from germline', async () => {
+test.each(['IgG1', 'IgG2', 'IgG3'] as const)('retains independent variable findings on %s chains', async subclass => {
+  const variable = 'NHDD';
+  const source = `VH(1)-CH2(3)\nASEQ(1)=${variable};ASEQ(3)=NGCC;`;
+  const metadata = refs([3], subclass);
+  const annotations: DomainAnnotation[] = [{ domain_id: 1, domain_type: 'VH', variable_numbering: [{
+    scheme: 'IMGT', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(variable), unnumbered: 0,
+    residues: [...variable].map((observed, i) => ({ position: 27 + i, domain_position: i + 1, insertion: '', observed })),
+  }] }];
+  const [note] = await reviews(source, 'ASN-MOTIF', annotations, metadata);
+  expect(note?.message).toContain('NH 1-2 (VH) [CDR]');
+  if (subclass !== 'IgG1') expect(note?.message).not.toContain('NG');
+  const ds = dsFvDocument();
+  expect(await reviews(ds.source.replace('|VL', '-CH2(3)|VL'), 'DSFV-SITES', ds.annotations, metadata)).toHaveLength(1);
+});
+
+test.each(['IgG1', 'IgG2', 'IgG3'] as const)('notes a possible VH3 Protein A contribution from germline on %s', async subclass => {
   const sequence = 'EVQLVE';
   const germline = { aseq_sha256: hash(sequence), source: 'ANARCI', source_version: 'fixture', hmm_species: 'human', v_gene: 'IGHV3-23', v_allele: 'IGHV3-23*01',
     v_species: 'human', v_identity: 0.9, j_gene: 'IGHJ4', j_allele: 'IGHJ4*01', j_species: 'human', j_identity: 1 } as const;
-  const [note] = await reviews(`VH(1)\nASEQ(1)=${sequence};`, 'PROTEIN-A', [{ domain_id: 1, domain_type: 'VH', germline }]);
+  const [note] = await reviews(`VH(1)-CH2(2)\nASEQ(1)=${sequence};`, 'PROTEIN-A', [{ domain_id: 1, domain_type: 'VH', germline }], refs([2], subclass));
   expect(note?.message).toContain('VH3');
 });
 

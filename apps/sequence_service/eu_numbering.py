@@ -382,7 +382,7 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
     positions = reference_positions[first:last]
     canonical_gap = (hit.kind == 'CH2' and positions[:8] == list(range(232, 240)) and (
         (accession in IGG1_FC and segment.startswith(IGG1_LOWER_HINGE_REFERENCE) and IGG1_CANONICAL_GAP.match(query) is not None)
-        or (accession == 'P01861' and segment.startswith('PEFLGGPS') and query.startswith('PEFLGPS'))))
+        or (accession == 'P01861' and segment.startswith('PEFLGGPS') and re.match(r'PE[ACDEFGHIKLMNPQRSTVWY]{2}GPS', query) is not None)))
     if canonical_gap:
         # The shortened motif is anchored by P232 and either P238/S239 or the
         # conserved V240–F243 flank. Place its single-residue gap at EU 236.

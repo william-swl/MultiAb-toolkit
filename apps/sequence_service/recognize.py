@@ -24,7 +24,6 @@ from .crossmab import (
 )
 from .disulfides import (
     COMPATIBLE_FC_PAIR,
-    HIS_TAGS,
     NONCOVALENT_ROLES,
     charge_role_family,
     fc_pairing_role,
@@ -692,9 +691,16 @@ def gap_parts(sequence, left, right):
             and (linker_length := _unprofiled_fusion_linker_length(sequence))):
         return [('L', None, linker_length), ('X', None, len(sequence) - linker_length)]
     if right is None and left.kind == 'CH1':
-        for tag in sorted(HIS_TAGS, key=len, reverse=True):
-            if sequence.endswith(tag) and (found := hinge_prefix_match(sequence[:-len(tag)])):
-                return [('H', found, len(sequence) - len(tag)), ('X', None, len(tag))]
+        # Keep an unrecognised spacer or extra His in X, outside the tolerant hinge alignment.
+        if sequence.endswith('H' * 6):
+            for size in range(min(16, len(sequence) - 6), 4, -1):
+                found = hinge_prefix_match(sequence[:size])
+                if not found:
+                    continue
+                reference = found[1]
+                tail = min(size - 1, reference.rindex('C') + 1)
+                if sequence[tail:size] == reference[tail:size]:
+                    return [('H', found, size), ('X', None, len(sequence) - size)]
         found = hinge_prefix_match(sequence)
         if found:
             return [('H', found, len(sequence))]

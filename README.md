@@ -2,38 +2,34 @@
 
 MultiAb Toolkit 用于编辑和渲染 AbML 1.3 抗体构型。浏览器支持图文联动编辑、构型摘要、SVG 和 PNG 导出，以及 CSV、TSV 和 XLSX 批量处理。批量 PDF 可直接下载，包含可点击的总览、逐条详情和错误汇总。
 
-## 启动 Web 编辑器
+## 本地运行
 
-使用 `.nvmrc` 指定的 Node 和 `package.json` 指定的 npm 版本。
-
-```bash
-npm ci
-```
+安装 `.nvmrc` 和 `package.json` 指定的 Node.js、npm，以及支持 `[parallel]` 的 just、Python 3.12 和 HMMER 3.4。macOS 可用 `brew install just python@3.12 hmmer` 安装后三项。在仓库根目录运行以下命令。
 
 ```bash
-npm run dev
+just setup   # 首次安装依赖，需要联网
+just start   # 日常启动
 ```
 
-打开 Vite 输出的本地地址。左栏的 **Library** 有 35 个抗体构型，点击缩略图即可载入。也可把 AbML 粘贴到编辑框，或把导出的会话 JSON、AbML 文本文件拖到画布上打开。画布下方按重链、轻链、单域和其他四组列出结构域。选中一个域后点击类型可在其后插入，按住 Shift 可在其前插入，未选中时新建一条链。右栏随选中对象切换，显示链列表、域属性、配对、序列、注释与适用的 Fc 预设。
+打开 [本地编辑器](http://127.0.0.1:8274/)。网页和序列服务共用 8274 端口。可在另一终端运行 `just check`，在启动终端按 Ctrl+C 停止。
+
+`git pull` 后重新运行 `just start`，提交变化时自动重建前端。若依赖有更新，先运行 `just setup`。约 2.2 MB 的[默认参考库](reference/default/README.md)随 Git 分发。
+
+需要自定义库时运行 `MULTIAB_MODEL_DIR=/path/to/models just start`。单独设置的 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 优先。维护者更新参考库的步骤见[模型说明](reference/default/README.md#maintainer-refresh)。
+
+## 开发调试
+
+`just dev` 同时启动 Vite 和支持热重载的序列服务。打开 [开发页面](http://127.0.0.1:5173/)，用 `just dev-check` 检查两端。分开调试可运行 `just web` 和 `just api`。切换模式前停止原服务。只编辑 AbML 时可单独使用 `npm ci` 和 `npm run dev`。[构建复用与地址规则](docs/development.md#本地启动)
+
+## 使用编辑器
+
+左栏的 **Library** 有 35 个抗体构型，点击缩略图即可载入。也可把 AbML 粘贴到编辑框，或把导出的会话 JSON、AbML 文本文件拖到画布上打开。画布下方按重链、轻链、单域和其他四组列出结构域。选中一个域后点击类型可在其后插入，按住 Shift 可在其前插入，未选中时新建一条链。右栏随选中对象切换，显示链列表、域属性、配对、序列、注释与适用的 Fc 预设。
 
 含退役 TCR 域的旧 AbML 会报告具体域名，编辑器保留已打开的项目。Batch 和 CLI 会在报告中保留失败行的原始 AbML 与诊断，仅为有效行生成构型图和规范化 AbML。[支持的 AbML 域](docs/abml-grammar.md)
 
 画布上用滚轮或触控板缩放，拖动画布平移，拖动结构域可固定位置。方向键在域之间移动选择，Delete 删除，Esc 取消选择，F 适配窗口；按 `?` 查看全部快捷键。两侧面板可以收起。Editor 顶栏可导入和导出用于继续编辑的会话 JSON。导出支持 SVG、PNG、PDF，也可把图片直接复制到剪贴板粘贴进幻灯片。单图导出和复制使用浅色主题。
 
 在 **Batch** 选择或直接拖入表格，选择 ID 和 AbML 列并点击 **Render rows**。XLSX 使用首个工作表，首行作为列名。结果可按通过、警告、错误筛选，点击 ID 打开该行编辑。可逐行修改构型并下载结果 CSV、图片 ZIP 或 PDF。
-
-## 完整本地开发（含序列服务）
-
-纯前端编辑只需 `npm run dev`。完整开发环境还需要支持 `[parallel]` 的 just、Python 3.12 和 HMMER 3.4（macOS 可用 `brew install just python@3.12 hmmer`）。首次克隆后，在仓库根目录运行以下命令。
-
-```bash
-just setup
-just dev
-```
-
-`just setup` 安装 Node 和 Python 依赖并验证编号环境，首次安装需要联网。`just dev` 同时启动 Web 和序列 API，直接读取随 Git 分发的[默认参考库](reference/default/README.md)（约 2.2 MB）。可在另一终端运行 `just dev-check` 检查两个服务是否就绪，按 Ctrl+C 同时停止两个服务。参考库随 `git pull` 更新，更新后重启服务即可。
-
-需要自定义库时运行 `MULTIAB_MODEL_DIR=/path/to/models just dev`。单独设置的 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 优先。维护者更新参考库的步骤见[模型说明](reference/default/README.md#maintainer-refresh)。
 
 ## 命令行批量 PDF
 

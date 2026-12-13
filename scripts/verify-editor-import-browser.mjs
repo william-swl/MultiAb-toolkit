@@ -117,6 +117,18 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await request('Page.navigate', { url: base.href });
   await until(() => evaluate(`Boolean(document.querySelector('[aria-label="AbML source"]'))`), 'editor ready');
   const original = await source();
+  if (process.argv.includes('--same-origin')) {
+    await button('Start from sequences');
+    assert.equal(await evaluate("document.querySelector('dialog input[type=url]').value"), base.origin + '/v1/annotate');
+    await upload(fasta);
+    await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'FASTA records');
+    await button('Annotate sequences');
+    await waitForPreview();
+    await button('Load into Editor');
+    assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences.map(s => s.value)"), ['ACDE', 'FGHI']);
+    console.log('Default same-origin import passed at ' + base.origin);
+    return;
+  }
   if (process.argv.includes('--symmetric-igg-only')) {
     // docs/feature-map.md#对称-fc-序列导入
     const fixtures = [
@@ -244,7 +256,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     window.galleryAvailable = false;
     window.galleryReady = new Promise(resolve => { window.releaseGallery = resolve; });
     window.fetch = (url, options) => {
-      if (String(url) !== 'http://localhost:8274/v1/annotate') return fetch(url, options);
+      if (String(url) !== location.origin + '/v1/annotate') return fetch(url, options);
       window.galleryCalls.push(JSON.parse(options.body));
       if (!window.galleryAvailable) return Promise.reject(new TypeError('Network error'));
       return window.galleryReady.then(() => fetch(${quote(galleryEndpoint)}, options));
@@ -569,7 +581,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     window.annotationCalls = [];
     window.annotationMode = 'single';
     window.fetch = async (url, options) => {
-      if (String(url) !== 'http://localhost:8274/v1/annotate') return fallback(url, options);
+      if (String(url) !== location.origin + '/v1/annotate') return fallback(url, options);
       window.annotationCalls.push(JSON.parse(options.body));
       if (window.annotationMode === 'network-error') throw new TypeError('Network error');
       if (window.annotationMode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');

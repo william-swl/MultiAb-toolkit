@@ -515,7 +515,9 @@ class SequenceAnnotationTests(unittest.TestCase):
                 self.assertEqual(interheavy, expected)
 
         leader = 'MKWVTFISLLFLFSSAYS'
-        for prefix, tag, paired in (('', 'HHHHHH', True), (leader, '', True), (leader, 'HHHHHH', True),
+        tags = [('', spacer + 'H' * n, True) for spacer in ('', 'GS', 'LE') for n in range(6, 11)]
+        rejected = [('', tag, False) for tag in ('HHHHH', 'H' * 11, 'GHHHHHH', 'GAHHHHHH', 'GSHHHHHHA', 'AHHHHHHA')]
+        for prefix, tag, paired in (*tags, *rejected, (leader, '', True), (leader, 'HHHHHH', True),
                                     ('SG', '', False), ('', 'XXXX', False)):
             with self.subTest(prefix=prefix, tag=tag):
                 offset = len(prefix)

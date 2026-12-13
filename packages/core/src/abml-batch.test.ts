@@ -148,6 +148,13 @@ describe('batch import and reports', () => {
 
 describe('batch export with inline sequences', () => {
   const [row] = rows('ID,AbML\nmol,"CH1(1)\nASEQ(1)=ASTKGPSVFPLA;"\n');
+  it('keeps DSEQ only in explicitly requested CSV and AbML files', () => {
+    const [dna] = rows('ID,AbML\nmol,"VH(1)\nDSEQ(1)=ATG;"\n');
+    for (const includeSequences of [false, true]) {
+      expect(batchAbmlFiles([dna!], { includeSequences })[0]?.text.includes('DSEQ(1)=ATG;')).toBe(includeSequences);
+      expect(batchResultsCsv([dna!], { includeSequences }).includes('DSEQ(1)=ATG;')).toBe(includeSequences);
+    }
+  });
   it('is portable by default and keeps ASEQ only on request', () => {
     expect(batchAbmlFiles([row!])[0]?.text).toBe('CH1(1)');
     expect(batchAbmlFiles([row!], { includeSequences: true })[0]?.text).toContain('ASEQ(1)=ASTKGPSVFPLA;');

@@ -15,6 +15,7 @@ function releaseTag() {
 }
 
 export default defineConfig({
+  server: { proxy: { '/v1': 'http://127.0.0.1:8274', '/healthz': 'http://127.0.0.1:8274' } },
   define: { __RELEASE_TAG__: JSON.stringify(releaseTag()) },
   optimizeDeps: { include: ['jspdf', 'svg2pdf.js', 'read-excel-file/web-worker'] },
 });

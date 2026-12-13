@@ -205,6 +205,17 @@ test('ignores a domain response that resolves after cancellation', async () => {
   await expect(annotateDomain(domainInput, DEFAULT_ANNOTATION_URL, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
 });
 
+test.each([
+  ['http://localhost:5173', 'http://localhost:5173'],
+  ['http://127.0.0.1:8274', 'http://127.0.0.1:8274'],
+  ['http://[::1]:5173', 'http://[::1]:5173'],
+  ['https://example.org', 'http://localhost:8274'],
+  ['https://localhost.example.org', 'http://localhost:8274'],
+])('chooses the default service for %s', (origin, target) => {
+  vi.stubGlobal('location', new URL(origin));
+  expect(loadAnnotationEndpoint()).toBe(target + '/v1/annotate');
+});
+
 test('uses a confirmed endpoint across reloads and falls back from an invalid stored preference', () => {
   let value: string | null = null;
   vi.stubGlobal('localStorage', { getItem: () => value, setItem: (_key: string, saved: string) => { value = saved; } });

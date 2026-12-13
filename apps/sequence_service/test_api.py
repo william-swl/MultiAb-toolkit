@@ -66,6 +66,30 @@ class FakeScanner:
 
 
 class ServiceContractTests(unittest.TestCase):
+    def test_static_web_requires_index_and_serves_assets(self) -> None:
+        async def get(path: str) -> tuple[int, bytes]:
+            sent = []
+
+            async def send(message: dict) -> None:
+                sent.append(message)
+
+            await app({'type': 'http', 'method': 'GET', 'path': path, 'headers': [], 'query_string': b''},
+                      mock.AsyncMock(), send)
+            return sent[0]['status'], b''.join(message.get('body', b'') for message in sent)
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            app = api.FastAPI()
+            api.mount_web(app, root)
+            self.assertEqual(asyncio.run(get('/'))[0], 404)
+            (root / 'index.html').write_text('editor', encoding='utf8')
+            (root / 'assets').mkdir()
+            (root / 'assets/worker.js').write_text('worker', encoding='utf8')
+            api.mount_web(app, root)
+            self.assertEqual(asyncio.run(get('/')), (200, b'editor'))
+            self.assertEqual(asyncio.run(get('/assets/worker.js')), (200, b'worker'))
+            self.assertEqual(asyncio.run(get('/assets/missing.js'))[0], 404)
+
     def test_default_library_and_environment_overrides(self) -> None:
         models = Path(__file__).resolve().parents[2] / 'reference/default'
         with mock.patch.dict(os.environ, {}, clear=True):

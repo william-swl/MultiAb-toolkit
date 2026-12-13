@@ -1,12 +1,12 @@
 # Run the editor and sequence API together. Ctrl+C stops both.
 [parallel]
-dev: _web _api
+dev: web api
 
-_web:
+web:
     ./node_modules/.bin/vite apps/web --host 127.0.0.1 --port 5173 --strictPort
 
-_api:
-    "${PYTHON_BIN:-.venv/bin/python}" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
+api:
+    "${PYTHON_BIN:-.venv/bin/python}" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274 --reload --reload-dir apps/sequence_service
 
 # Install dependencies. Git supplies the default sequence library.
 setup:
@@ -17,4 +17,14 @@ setup:
 # Verify the running editor and sequence API.
 dev-check:
     @curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:5173/ -o /dev/null
+    @curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8274/healthz
+
+# Serve the built editor and sequence API at http://127.0.0.1:8274/.
+start:
+    sh scripts/ensure-web-build.sh
+    "${PYTHON_BIN:-.venv/bin/python}" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
+
+# Check the single-port editor and API.
+check:
+    @curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8274/ -o /dev/null
     @curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8274/healthz

@@ -181,6 +181,14 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const lightPdfContrast = await rowPdfContrast();
   assert.ok(lightPdfContrast >= 4.5, `Light row PDF button contrast: ${lightPdfContrast.toFixed(2)}`);
   assert.match(await evaluate("document.querySelector('.batch-thumb button').dataset.hint"), /Exports render on light paper/);
+  const sequenceToggle = "document.querySelector('.batch-results .check input[type=checkbox]')";
+  const exportLabel = sequenceToggle + ".closest('label')";
+  assert.equal(await evaluate(sequenceToggle + '.checked'), false);
+  assert.match(await evaluate(exportLabel + '.textContent'), /CSV and AbML ZIP/);
+  for (const width of [960, 640, 320]) {
+    await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await evaluate(exportLabel + '.getBoundingClientRect().right <= innerWidth'));
+  }
   for (const width of [960, 640]) {
     await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.equal(await evaluate("document.querySelector('.batch-table').getBoundingClientRect().right <= innerWidth"), true, `Batch table fits at ${width}px`);
@@ -311,6 +319,19 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     ['1-中文样本甲.abml', 'VHH.c(1)'],
     ['3-中文样本丙.abml', 'VHH.b(1)[NOTE:demo, label]'],
   ]);
+  await evaluate(sequenceToggle + '.focus()');
+  for (const type of ['keyDown', 'keyUp']) {
+    await request('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  }
+  await until(() => evaluate(sequenceToggle + '.checked'), 'Space enables sequence exports');
+  await rename(join(directory, 'multiab-results.csv'), join(directory, 'portable.csv'));
+  await rename(abmlArchive, join(directory, 'portable.zip'));
+  await click('Results CSV');
+  assert.match((await download('multiab-results.csv')).toString(), /ASEQ\(1\)=FGHI/);
+  await click('AbML ZIP');
+  await download('multiab-abml.zip');
+  assert.match(execFileSync('unzip', ['-p', abmlArchive], { encoding: 'utf8' }), /ASEQ\(1\)=FGHI/);
+  await evaluate(sequenceToggle + '.click()');
   await click('SVG ZIP');
   await download('multiab-svg.zip');
   const svgListing = execFileSync('unzip', ['-t', join(directory, 'multiab-svg.zip')], { encoding: 'utf8' });
@@ -724,6 +745,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
+    assert.match(await evaluate(exportLabel + '.textContent'), /CSV 和 AbML ZIP/);
+    assert.ok(await evaluate(exportLabel + '.getBoundingClientRect().right <= innerWidth'));
     assert.equal(await evaluate("[...document.querySelectorAll('.batch-results button')].some(button => button.textContent === 'AbML 压缩包' && !button.disabled)"), true);
     assert.equal(await evaluate(`(() => {
       const header = document.querySelector('.topbar');

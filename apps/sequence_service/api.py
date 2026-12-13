@@ -5,11 +5,13 @@ import os
 import shutil
 import subprocess
 from functools import lru_cache
+from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Annotated, Literal, Optional, Union
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -352,3 +354,11 @@ def run_annotation(request: Annotated[Union[AnnotationRequest, DomainAnnotationR
         return _annotate_chains(chains)
     finally:
         slots.release()
+
+
+def mount_web(application: FastAPI, directory: Path) -> None:
+    if (directory / 'index.html').is_file():
+        application.mount('/', StaticFiles(directory=directory, html=True), name='web')
+
+
+mount_web(app, Path(__file__).resolve().parents[1] / 'web' / 'dist')
