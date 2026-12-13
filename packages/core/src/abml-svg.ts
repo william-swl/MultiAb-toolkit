@@ -362,29 +362,30 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const cl = a.domain.type === 'CL' ? a : b.domain.type === 'CL' ? b : undefined;
     const partner = cl === a ? b : a;
     const mappedFab = cl && (partner.domain.type === 'H' || bondOnUpper);
-    if ((hingePair && count <= 2 || fcPair && count === 1 || mappedFab && count === 1 && layout.scaffold === 'fc-dimer') && a.chain !== b.chain) {
+    if ((hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab && count === 1 && layout.scaffold === 'fc-dimer') && a.chain !== b.chain) {
       const tracks: string[] = [];
-      for (let i = 0; i < count; i++) {
+      const lanes = count > 3 ? 1 : count;
+      for (let i = 0; i < lanes; i++) {
         const side = center(a)[0] < center(b)[0] ? 1 : -1;
         const anchor = (node: DiagramNode, direction: number): DiagramPoint => {
-          if (node === cl || node.domain.type === 'H' && node.height === 24) return domainAnchor(node, 'end');
+          if (node === cl || node.domain.type === 'H' && node.height === 24 && count <= 2) return domainAnchor(node, 'end');
           if (bondOnUpper && node === partner) return domainAnchor(node, 'upper-hinge');
-          const y = fcPair ? node.y + 23 : center(node)[1] + (i - (count - 1) / 2) * 26;
+          const y = fcPair ? node.y + 23 : center(node)[1] + (i - (lanes - 1) / 2) * (lanes === 3 ? 5 : 26);
           return [center(node)[0] + direction * node.width / 2, y];
         };
         const u = anchor(a, side), v = anchor(b, -side);
         const track = route(u, v);
         avoidRoute(track);
         const site = evidence[i];
-        const attrs = bondAttributes(site);
+        const attrs = bondAttributes(count > 3 ? undefined : site);
         const elbow = mappedFab && track.length === 2 ? fabElbow(cl === a ? u : v, cl === a ? v : u, Boolean(bondOnUpper), partner.height === 24) : undefined;
-        const line = fcPair && evidence.length ? stroke + ' stroke-dasharray="4 3"' : stroke;
+        const line = fcPair ? stroke + ' stroke-dasharray="4 3"' : stroke;
         tracks.push(elbow ? `<path data-bond-line="true" d="${elbow.path}" ${line}/>`
           : bondPaths(track, 1, line, ([x,y]) => include({ x, y, width: 0, height: 0 }, 5)));
         const dots = [u,v].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/>`).join('');
-        const middle = elbow?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel('S–S', track, labelObstacles, drawingBounds));
+        const middle = elbow?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
         const hit = options.interactive ? `<path d="${elbow?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
-        const badge = labels && middle ? bondLabel('S–S', middle, fcPair) : '';
+        const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, fcPair) : '';
         bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${dots}${badge}</g>`);
       }
       svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${tracks.join('')}</g>`);

@@ -24,20 +24,16 @@ npm run dev
 
 ## 完整本地开发（含序列服务）
 
-纯前端编辑只需 `npm run dev`。需要序列识别、域注释或编号时，先安装 Python 3.12 和 HMMER 3.4（macOS 可用 `brew install hmmer`），然后：
+纯前端编辑只需 `npm run dev`。完整开发环境还需要支持 `[parallel]` 的 just、Python 3.12 和 HMMER 3.4（macOS 可用 `brew install just python@3.12 hmmer`）。首次克隆后，在仓库根目录运行以下命令。
 
 ```bash
 just setup
+just dev
 ```
 
-`just setup` 会执行 `npm ci`、创建 `.venv` 并安装序列服务依赖，并在 `reference/sequence-models/` 构建 HMM 模型。该目录已被 `.gitignore` 忽略，不会进入仓库；模型已存在时会跳过。构建过程需要联网下载固定版本的 ANARCI wheel 和 UniProt 参考序列。随后用 `just dev` 同时启动 Web 与序列 API；也可用 `MULTIAB_MODEL_DIR` 指定其他模型目录。
+`just setup` 安装 Node 和 Python 依赖并验证编号环境，首次安装需要联网。`just dev` 同时启动 Web 和序列 API，直接读取随 Git 分发的[默认参考库](reference/default/README.md)（约 2.2 MB）。可在另一终端运行 `just dev-check` 检查两个服务是否就绪，按 Ctrl+C 同时停止两个服务。参考库随 `git pull` 更新，更新后重启服务即可。
 
-手动执行同样步骤：
-
-```bash
-sh scripts/setup-sequence-service.sh
-.venv/bin/python -m apps.sequence_service.acceptance.fetch_reference_profiles reference/sequence-models
-```
+需要自定义库时运行 `MULTIAB_MODEL_DIR=/path/to/models just dev`。单独设置的 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 优先。维护者更新参考库的步骤见[模型说明](reference/default/README.md#maintainer-refresh)。
 
 ## 命令行批量 PDF
 

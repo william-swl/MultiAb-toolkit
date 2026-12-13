@@ -10,6 +10,22 @@
 - 浏览器编辑器负责构型编辑、序列复核和交互渲染。浏览器支持表格和多 FASTA 批量处理、逐分子编辑及导出。CLI 支持表格批量处理与导出。
 - 序列服务负责抗体域识别、装配推断和残基编号。编辑器根据当前序列与上下文校验服务证据，再展示相应结果。
 
+### IgG 亚型能力边界（已确认，Phase 2 落实）
+
+| 能力 | IgG1 / IgG1(REM) / IgG4 | IgG2 / IgG3 |
+|---|:---:|:---:|
+| 导入识别 | ✓ | ✓ |
+| 保留原始序列及用户声明 | ✓ | ✓ |
+| 超范围提示 | — | ✓ |
+| 专项工程推断 | ✓ | ✗ |
+| 专项突变编辑 | ✓ | ✗ |
+| 专项二硫键预测 | ✓ | ✗ |
+| 专项效应功能及纯化判断 | ✓ | ✗ |
+
+- **识别与授权分开。** 默认导入也需能识别 IgG2/3。模型、铰链或 EU 参考命中只提供识别证据。导入、局部刷新、项目重开、Editor 和 Batch 均按上表判定能力。IgG1(REM) 单独验收。每个预设仍须满足其亚型、残基与上下文要求。
+- **保留证据。** 允许显示和导出用户声明的键、修饰与原序列。不得为 IgG2/3 补键、套用工程预设或推断 Protein A 等专项结论。超范围提示不阻止导入和导出。证据歧义时保留不确定性，不默认套用 IgG1。
+- **混合构型。** 按结论依赖的域和链判断范围。独立的受支持模块照常审核，依赖超范围链的专项结论标为未评估。Batch 中超范围行可通过警告筛选找到。
+
 ## 技术栈
 
 - Web 和核心包使用 TypeScript、React、Vite、SVG 和 npm workspaces。
@@ -17,6 +33,27 @@
 - 测试和质量门禁使用 Vitest、Python unittest、vibe-engine、Chromium 和 GitHub Actions。[本地开发与质量门禁](../docs/development.md)
 
 ## 里程碑
+
+### Phase 2 · 工程判断和导入一致性（已完成）
+
+- [x] P2.1 按上表验证五种亚型，补齐默认导入识别，清除 IgG2/3 专项推断与编辑路径。
+- [x] P2.2 保留部分胚系证据，修复 VH/VHH 证据优先级、RF 误复制及 CrossMab 往返证据丢失。 [交换证据的会话范围与恢复规则](../docs/antibody-engineering-qa.md#crossmab-交换与恢复)
+- [x] P2.3 Editor、Batch 共享工程审核和严重度，表格与 FASTA 共享可选自动组装。
+- [x] P2.4 统一 Fc 签名、复合预设、配对角色及编辑范围，开放指定 IgG4 预设。
+- [x] P2.5 落实 scFab 短接头策略，验证编号边界和二硫键候选的证据要求。
+- [x] P2.6 核对糖链、二硫键图形与摘要，统一序列导出提示及批量报告。
+- [x] P2.7 完成跨语言、跨入口、项目往返和浏览器验收，同步规则文档及测试索引。
+
+2026-12-13 通过本地 CI 全部 10 条命令。Vitest 1102 项、固定语料 32 项、默认模型 Python 179 项通过。默认与扩展模型均核对五种亚型。Editor、导入、CrossMab、逐链下载与 Batch 均通过浏览器验收。[规则及测试索引](../docs/antibody-engineering-qa.md#phase-2) · [导入与导出](../docs/feature-map.md#phase-2-导入与批量复核) · [已确认原型](prototype/phase2-engineering-review.html) · [dsFv 原型](prototype/dsfv-and-topology-review.html)
+
+**设计约定**
+
+1. **工程规则。** Python 负责提供可追溯的结构、序列和编号证据。核心包按局部 Fc 单元判定完整签名、互补角色和冲突。全链与单域刷新共用组合成立条件，编辑预览与最终审核使用同一判断。跨语言以相同案例核对结果。面板分类不决定自动复制资格。
+2. **审核结果。** 每条规则声明所需证据。纯 AbML 也执行能成立的拓扑检查。审核返回规则码、严重度、相关链与证据，Batch 汇总时保留独立的导入、解析及校验诊断。摘要、图形与导出区分用户声明、预测和已验证证据。
+3. **已确认行为。** scFab 满足其余配对条件时，24–29 aa 自动配对并提示复核，≥30 aa 沿用现行规则，<24 aa 不自动配对。IgG4 新增 HexaBody E430G、E345R 和 SELF（S267E/L328F）导入识别与一键应用，保留冲突审核。
+4. **用户操作。** 风险提示允许复核后继续。对称 Fc 的施加与移除均明确操作范围。完整链序列导出统一处理模板和歧义残基，批量开关注明适用格式。
+
+### 已交付里程碑
 
 - [x] 2026-12-12 按[导入突变原型](prototype/imported-mutation-evidence.html)区分完整导入、部分命中和组合新增项。按实际目标确认还原，保留独立编辑，隐藏无 Fc 预设，优化铰链贴边标注。序列视图与 PDF 依据校验过的 CrossMab 记录解释边界转移。[规则与回归](../docs/antibody-engineering-qa.md#导入突变的证据与移除范围)覆盖 9 个 Gallery 样例、会话重开和 Batch 编辑，五组浏览器验收、PDF 校验及 CI 10 项检查通过。
 
@@ -107,16 +144,16 @@
 - **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
 - **Library 离线构型。** 内置 35 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。19 张卡按构型分组，卡内选择完整亚类模板。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。参考亚型统一为 IgG1、IgG1(REM)、IgG4，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为同属 IgG1 或同属 IgG4 的两条 F(ab′)₂ 重链标注两条 H–H 键，条件是两臂各有独立 Fab 配对，且两链均具备 EU Cys226 和 Cys229。混合亚类或缺关键 Cys 的构型进入复核。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 
-- **固定模型验收。** CI 在质量门禁前准备默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、会话恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
+- **固定模型验收。** CI 直接读取 Git 中的默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、会话恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 
 ### 1.3 本地启动
 
 安装 Python 3.12，并让 `PATH` 找到 HMMER 3.4 的 `hmmscan`。在项目根目录运行 `sh scripts/setup-sequence-service.sh`，创建或更新 `.venv`、安装固定依赖并验证 Kabat 和 IMGT。如果已有 `.venv` 使用其他 Python 版本，请先移到备份位置。CI 使用同一初始化脚本。
 
-将下列变量设在启动器继承的环境中，并把 `model_dir` 改为本地已构建的模型目录。
+`just setup` 安装依赖，`just dev` 通过 just 的 `[parallel]` 并行启动前后端，Ctrl+C 同时停止，按需运行 `just dev-check` 检查就绪状态。序列服务自行定位仓库内的默认库，可用 `MULTIAB_MODEL_DIR` 指定自定义库。以下单文件环境变量优先于目录设置。
 
 ```bash
-model_dir=/path/to/antibody-models
+model_dir=reference/default
 export MULTIAB_HMM_DATABASE="$model_dir/reference.hmm"
 export MULTIAB_HMM_PROFILES="$model_dir/profiles.json"
 export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
@@ -184,18 +221,18 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 ### 3.1 模型库构建与覆盖档位
 
-模型库不直接提交进 Git，而是通过 [`fetch_reference_profiles.py`](../apps/sequence_service/acceptance/fetch_reference_profiles.py) 和 [`build_reference_profiles.py`](../apps/sequence_service/acceptance/build_reference_profiles.py) 从**固定版本 + SHA-256 校验**的公开源在本地构建，输出 `reference.hmm`（经 `hmmpress` 建索引）、`profiles.json`、`eu-references.json`（含 `hmm_sha256` 强绑定）和 `model-manifest.json`（记录覆盖档、HMMER 版本、库摘要和 profile 列表）：
+- [x] Git 托管[默认参考库](../reference/default/README.md)，含 20 个模型、四个 HMMER 索引、映射表和来源摘要。克隆或拉取后直接可用。自建库放在 `reference/` 的其他目录，继续由 Git 忽略。维护者通过[固定来源构建工具](../apps/sequence_service/acceptance/fetch_reference_profiles.py)生成候选库，再跑[模型验收](../apps/sequence_service/test_api.py)。覆盖档位不决定工程权限。
 
 | 覆盖档（`--coverage`） | 包含的模型 |
 |---|---|
-| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`）、λ3 CL（`P0DOY3`）、λ7 CL（`A0M8Q6`） |
+| **`default`（默认）** | **可变域**：ANARCI `2026.2.13.2` `ALL.hmm` 中的 `human_H`（VH）、`human_K`（VL）、`human_L`（VL）<br>**恒定域**：IgG1（`P01857` CH1–CH3）、IgG2（`P01859` CH1–CH3）、IgG3（`P01860` CH1–CH3）、IgG4（`P01861` CH1–CH3）、κ CL（`P01834`）、λ1 CL（`P0CG04`）、λ2 CL（`P0DOY2`）、λ3 CL（`P0DOY3`）、λ7 CL（`A0M8Q6`） |
 | **`original`** | 历史基准档：仅含 κ CL，用于复现早期评测 |
 | **`extended`** | 在基础库上增加 IgG2（`P01859`）、IgG3（`P01860`）、λ1（`P0CG04`）、IgM（`P01871` CH1–CH4） |
 | **`broad`** | 在 `extended` 上增加 λ2（`P0DOY2`）、λ3（`P0DOY3`）及基于 3 条 RCSB 骆驼科结构（`1MEL_1`、`3K1K_2`、`4KRL_1`）用 `alpaca_H` 引导比对构建的 `rcsb_camelid_VHH` |
 
 默认库的四条 λ 参考各自命中自身且零替换，真实轻链逐条核对参考归属。[Cλ 参考与回归](../docs/antibody-engineering-qa.md#cλ-参考与回归)
 
-旧模型库按其现有 profiles 工作。包含已知 λ CL profile、但旧 EU 文件缺少相应 CL 参考时，服务核对 HMM 共识与固定参考摘要，验证后恢复编号。
+开发服务、测试和 CI 统一使用 `reference/default/`。自定义库按自身的 `profiles.json` 识别。包含已知 λ CL profile、但旧 EU 文件缺少相应 CL 参考时，服务核对 HMM 共识与固定参考摘要，验证后恢复编号。
 
 > 若 `profiles.json` 仍含退役 TCR 域（`VA`/`CA`/`VB`/`CB`/`VG`/`CG`/`VD`/`CD`），`GET /healthz` 和 `POST /v1/annotate` 的全链导入（`fasta` / `csv`）会返回 `503`，并提示重建模型库。需扫描模型库的单域 EU 刷新遇到该配置错误时，返回 `200`，并在 `domain_annotation.unavailable` 中说明本地扫描失败。单域可变域刷新直接调用 ANARCI。
 
@@ -228,9 +265,10 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 ### 3.4 亚类/轻链区分与链间装配推理
 
-- **IgG1/2/3/4 与 κ/λ 区分**：由各自独立的 HMM profile 竞争打分（如 `P01857_CH*` vs `P01861_CH*`、`human_K` vs `human_L`、`P01834_CL` vs `P0CG04_CL`/`P0DOY2_CL`）；CH3 近似平局时可借紧邻高置信 CH2 消歧，同时保留 `alternate_reference` 告警。
+- **IgG1/2/3/4 与 κ/λ 区分**：由当前加载的 HMM profile 竞争打分（如 `P01857_CH*` vs `P01861_CH*`、`human_K` vs `human_L`、`P01834_CL` vs `P0CG04_CL`/`P0DOY2_CL`）；CH3 近似平局时可借紧邻高置信 CH2 消歧，同时保留 `alternate_reference` 告警。
 - **配对推理**（宁缺毋滥，不按链名或顺序猜配对）：
   - **常规 Fab / CrossMab 交换 Fab**：跨链寻找唯一互补的 `VH–CH1` + `VL–CL` 或 `VH–CL` + `VL–CH1`；
+  - **F(ab′)₂ 臂间二硫键（Phase 2 已确认，待实现）**：常规四链构型可带可靠识别的信号肽或末端标签。在支持范围内，两臂亚型匹配、Fab 配对明确、两侧铰链 EU Cys226 和 Cys229 均可定位且端点无竞争时，标出两条预测的臂间键。CrossMab F(ab′)₂ 或含未知 X 的构型仅提示复核，不自动补臂间键。保留原序列、原链坐标和用户声明。
   - **链内 scFv**：同链 `VH–L–VL`（或反向）且两端高置信无竞争。优先保留另一物理链上的互补 Fab 模块所锚定的可变域；
   - **异源 Fc**：两条含相邻 `CH2–CH3` 的链在所有近似亚类参考下都支持唯一互补的 **KIH**（`T366W` ↔ `T366S/L368A/Y407V`）或 IgG1 **cFAE**（`F405L` ↔ `K409R`）角色；
   - **兼容 Fc**：全分子只有两套无竞争、相邻且高置信度的 `CH2–CH3` 模块，已知 CH3 亚型兼容且未发现冲突的异源角色时，生成双向非共价 `CH3:CH3`。铰链连接使用独立的局部证据。[推断回归](../apps/sequence_service/test_recognize.py)
@@ -252,6 +290,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
    - 使用 Needleman-Wunsch 全局比对（匹配 +3、错配 -2、空位 -4），并回溯**所有**最优路径；
    - 仅当某残基在所有最优路径中映射到**唯一**参考位点时才赋予 EU 编号，歧义位点与插入位点记入 `unnumbered`；
    - 要求一致性 ≥ 75%、与参考段长度差 ≤ 16；仅当内部缺失两端均有锚定且所有最优路径一致时才写入 `deletions`。
+   - **Phase 2 已确认的局部编号约定（待实现，#22）**。保持全局评分和上述通用规则不变。在 EU 编号层对已知基序做确定性后处理。IgG4 下铰链 EU 233–238 的连续 GG 仅缺一个 G 时，统一记为 `G236del`（ΔG236），保留现有 IgG1 与 IgG1(REM) 约定。注明缺口位置依据编号约定选定。
+   - **CH3 末端 EU 444–447（#22）**。确认 CH3 末端范围后，优先锚定存在的末尾 K447。同分且仅有取代位置歧义时优先落在 446，例如参考 GK 对应 CK 记为 G446C、K447 保留。无法唯一定位的插入或缺失保留原序列及可确定的编号，歧义处标注 `ambiguous` 并提示人工复核。全链与单域刷新共用规则。
 3. **EU 坐标换算**：按 `EU_MODULES` 映射起始位点（`CH1` 从 118 起；`P01857`/`P01860` 为 CH2=232、CH3=342；`P01859` IgG2 为 CH2=231 且跳过 G236、CH3=342；`P01861` IgG4 为 CH2=232、CH3=341）。
 4. **链级 IgG1 同种异型消歧**：
    - 核对相邻高置信 `P01857` CH2/CH3、至少 80% 的 CH3 覆盖及区分位点。与参考一致的 CH1 R214 支持 `Y14737`。CH1 K214 或缺少 CH1 而仍有充分区分证据时，按已知或共享的 nG1m1 背景编号 CH3，保留 E356K 等实际改变。编号依赖以域指纹记录。
@@ -301,7 +341,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - **历史修复回归。** 已逐一核对历史修复提交，确认每项修复都有对应测试。此前只有 CLI 参数与列名报错、等值 pins 不新增撤销步骤、Latin-1 文本不下载 Unicode 字体、批量 PDF 跨行 ID 共用图形缓存这几项缺少测试，现已补齐。Chromium 启动、清理和请求超时由 CI 真实浏览器验收间接覆盖。[CLI 测试](../bin/multiab.test.ts) · [撤销历史](../apps/web/src/editor-state.test.ts) · [PDF 字体](../apps/web/src/pdf-fonts.test.ts) · [PDF 缓存](../apps/web/src/batch-pdf.test.ts)
 - **静态检查和验收。** 仓库可直接运行固定版本的 `ruff check .`。浏览器验收同时启动参考模型服务和模拟服务。模拟服务创建自己的临时 HMM 与索引，清空继承的 EU 参考路径，避免把参考模型的 EU 文件与模拟 HMM 混用。[验收工作流](../.github/workflows/vibe-engine.yml) · [模拟服务](../apps/sequence_service/mock_acceptance.py)
 
-## 生物学准确性、ABML 往返与前端温和防呆（已完成）
+## 生物学准确性、AbML 往返与编辑提示（Phase 2 前基线）
 
 - 评审规则、后端识别、批量导出与前端确认均按“只提示、不拦截”实现，规则与测试索引见 [antibody-engineering-qa.md](../docs/antibody-engineering-qa.md)。
 - 原型：`.specs/prototype/guardrail-dialogs-and-warnings.html`。

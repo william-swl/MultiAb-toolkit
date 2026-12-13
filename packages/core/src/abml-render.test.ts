@@ -963,3 +963,28 @@ test('terminal linker preserves folded scFv pairs without losing the terminal no
     expect(checkDiagramGeometry(layout)).toEqual([]);
   }
 });
+
+test.each([['ANST', 2], ['AAST', -1], ['ANPT', -1]] as const)('anchors split CH2 once at EU 297 in %s', (sequence, owner) => {
+  const model = parseAbml(`CH2'2(1)[LENGTH:3]-L-CH2'1(1)[LENGTH:1]-CH3 ASEQ(1)=${sequence};`).molecule;
+  const domainAnnotations: DomainAnnotation[] = [{ domain_id: 1, domain_type: 'CH2', eu: {
+    scheme: 'EU', reference: 'P01857', aseq_sha256: digest(sequence), reference_sha256: digest('ANST'),
+    residues: [{ domain_position: 2, eu: 297, observed: sequence[1]!, reference: 'N' }],
+    substitutions: [], deletions: [], unnumbered: 3,
+  } }];
+  const layout = layoutAbml(model, false, bindDomainAnnotationsSync(model, domainAnnotations));
+  expect(layout.nodes.filter(node => node.glycanAtN297).map(node => node.domain.split)).toEqual(owner < 0 ? [] : [owner]);
+  expect(renderAbmlSvg(model, { domainAnnotations }).match(/data-glyph="glycan"/g) ?? []).toHaveLength(owner < 0 ? 0 : 1);
+  expect(renderAbmlSvg(model).match(/data-glyph="glycan"/g) ?? []).toHaveLength(1);
+});
+
+test.each([1, 2, 4, 11])('keeps %i explicit hinge bonds distinct and consistent with the summary', count => {
+  const source = `H(1:4){${count}}-CH2(2)-CH3(3:6)|H(4:1){${count}}-CH2(5)-CH3(6:3)`;
+  const model = parseAbml(source).molecule;
+  const svg = renderAbmlSvg(model);
+  if (count > 3) expect(svg).toContain(`data-bond-label="S–S×${count}"`);
+  const paths = renderAbmlSvg(model, { labels: false }).match(/<(?:line|path) data-bond-line="true"[^>]+>/g) ?? [];
+  expect(paths).toHaveLength(count);
+  expect(new Set(paths).size).toBe(count);
+  expect(svg).toContain(`data-bond-count="${count}"`);
+  expect(summarizeAbml(model)).toMatchObject({ disulfideCount: count, conflictingDisulfidePairs: 0 });
+});

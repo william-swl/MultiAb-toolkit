@@ -3,16 +3,20 @@ import { setDomainMetadata } from './project-domain-metadata.js';
 import { HUMAN_SUBCLASSES } from './sequence-references.js';
 import type { HumanLightType, HumanSubclass } from './sequence-references.js';
 
+export function isImportOnly(subclass?: string, accession?: string): boolean {
+  return subclass === 'IgG2' || subclass === 'IgG3' || /^P018(?:59|60)(?:-1)?$/.test(accession ?? '');
+}
+
 export function getDomainSubclass(d: AbmlDomain): HumanSubclass | null {
   return HUMAN_SUBCLASSES.find(subclass => subclass === d.metadata?.subclass) ?? null;
 }
 
-function nonIggSubclass(domain: AbmlDomain) {
+function nonIggSubclass(domain: Pick<AbmlDomain, 'metadata'>) {
   const subclass = domain.metadata?.subclass;
   return subclass === 'IgA' || subclass === 'IgM' || subclass === 'IgE' ? subclass : undefined;
 }
 
-export function isNonIggConstant(domain: AbmlDomain): boolean {
+export function isNonIggConstant(domain: Pick<AbmlDomain, 'metadata'>): boolean {
   return nonIggSubclass(domain) !== undefined;
 }
 

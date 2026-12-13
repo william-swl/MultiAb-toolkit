@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from .benchmark import read_truth, scan_in_batches, score, score_annotations
-from .disulfides import resolve_disulfides
+from .disulfides import fv_engineered_disulfides, resolve_disulfides
 from .domain_annotations import aseq_sha256
 from .eu_numbering import CL_REFERENCES, eu_positions, fc_role
 from .recognize import (
@@ -32,6 +32,35 @@ from .recognize import (
 
 
 class SequenceAnnotationTests(unittest.TestCase):
+    def test_legacy_bundle_does_not_assign_igg1_to_an_uncovered_hinge(self) -> None:
+        for hinge in ('ERKCCVECPPCPA', 'ERKSSVECPPCPA', 'ELKTPLGDTTHTCPRCP' + 'EPKSCDTPPPCPRCP' * 3 + 'A'):
+            with self.subTest(hinge=hinge):
+                regions = ('CH1', 'CH2', 'CH3')
+                refs = {f'P01857_{kind}': 'A' * 90 for kind in regions}
+                starts = (0, 90 + len(hinge), 180 + len(hinge))
+                hits = [Hit(kind, start, start + 90, 100, 1e-20, f'P01857_{kind}', 1, model_span=(0, 90))
+                        for kind, start in zip(regions, starts)]
+                seq = 'A' * 90 + hinge + 'A' * 180
+                result, = annotate([Chain('m', name, seq) for name in ('a', 'b')], [hits, hits], refs)
+                self.assertTrue(any(w['code'] == 'subclass_reference' for w in result['warnings']))
+                self.assertFalse(result['fc_pair_candidates'])
+                self.assertFalse(any('eu' in item for item in result['domain_annotations']))
+                self.assertNotIn('IgG1', str(result['domain_metadata']))
+                self.assertEqual(''.join(result['domain_sequences'].values()), seq * 2)
+
+    def test_shared_vl_competition_is_distinct_from_physical_copies(self) -> None:
+        chains, annotations = [], []
+        for i, kind in enumerate(('VH', 'VH', 'VL', 'VL'), 1):
+            chains.append({'name': str(i), 'domains': [{'id': i, 'type': kind, 'start': 1, 'end': 1}]})
+            residue = {'position': 44 if kind == 'VH' else 100, 'insertion': '', 'observed': 'C', 'domain_position': 1}
+            annotations.append({'domain_id': i, 'variable_numbering': [{'scheme': 'Kabat', 'residues': [residue]}]})
+        for partners, count in (({1: [3], 2: [3], 3: [1, 2]}, 0), ({1: [3], 2: [4], 3: [1], 4: [2]}, 2)):
+            pending = []
+            bonds = fv_engineered_disulfides(chains, {str(i): 'C' for i in partners}, dict.fromkeys(partners, 'C'),
+                                              partners, annotations, [], pending)
+            self.assertEqual(len(bonds), count)
+            self.assertEqual(bool(pending), not count)
+
     def test_igg2_and_igg3_fab_cysteines_are_reported_for_review(self) -> None:
         for accession, subclass, alternate in (('P01859', 'IgG2', None), ('P01860', 'IgG3', None),
                                                 ('P01861', 'IgG2', 'P01859_CH1')):
@@ -57,14 +86,8 @@ class SequenceAnnotationTests(unittest.TestCase):
                 bonds = resolve_disulfides({'heavy': heavy, 'light': light},
                                            {'heavy': {'domains': [ch1]}, 'light': {'domains': [cl]}},
                                            {1: heavy, 2: light}, {1: [2], 2: [1]}, [], {}, {}, pending)
-                if subclass == 'IgG3':
-                    self.assertEqual(len(bonds), 1)
-                    self.assertEqual({bonds[0][side]['position'] for side in ('left', 'right')}, {2, 6})
-                else:
-                    self.assertEqual(bonds, [])
-                    self.assertIn('CH1 EU Cys131 / mature CL Cys214', pending[0])
-                    self.assertIn(subclass, pending[0])
-                    self.assertIn('isoforms', pending[0])
+                self.assertEqual(bonds, [])
+                self.assertIn(subclass, pending[0])
 
     def test_numbered_vhh_fc_hallmark_reclassifies_without_renumbering(self) -> None:
         hinge = 'EPKSCDKTHTCPPCPA'
@@ -224,6 +247,8 @@ class SequenceAnnotationTests(unittest.TestCase):
     def test_complementary_fc_signatures_support_reverse_cysteine_sites(self) -> None:
         for first, second, roles, label in (
             ([], [], ('KIH-knob', 'KIH-hole'), 'KiH'),
+            ([], [], ('ZW1-A', 'ZW1-B'), 'ZW1'),
+            ([], [], ('EW-RVT-A', 'EW-RVT-B'), 'EW-RVT'),
             (['E356K', 'D399K'], ['K392D', 'K409D'], ('', ''), 'DD-KK'),
             (['D356K'], ['K439E'], ('', ''), 'ART-S3'),
         ):
@@ -358,16 +383,18 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertTrue(any('competing intrachain VH/VL' in note for note in result['pending']))
 
     def test_scfab_requires_a_long_linker(self) -> None:
-        for length in (15, 29, 30, 32):
-            with self.subTest(length=length):
-                linker = ('GGGGS' * 7)[:length]
-                sequence = f'AAAAWWWW{linker}FFFFYYYY'
-                start = 8 + length
-                hits = [Hit(kind, offset, offset + 4, 100, 1e-20, kind, 1)
-                        for kind, offset in [('VH', 0), ('CH1', 4), ('VL', start), ('CL', start + 4)]]
-                result, = annotate(read_chains(f'>scFab\n{sequence}', 'fasta'), [hits])
-                self.assertEqual([d['type'] for d in result['chains'][0]['domains']], ['VH', 'CH1', 'L', 'VL', 'CL'])
-                self.assertEqual('(2:5)' in result['abml'], length >= 30)
+        for kinds in (('VH', 'CH1', 'VL', 'CL'), ('VL', 'CL', 'VH', 'CH1')):
+            for length in (15, 23, 24, 29, 30, 32):
+                with self.subTest(length=length, kinds=kinds):
+                    linker = ('GGGGS' * 7)[:length]
+                    sequence = f'AAAAWWWW{linker}FFFFYYYY'
+                    start = 8 + length
+                    hits = [Hit(kind, offset, offset + 4, 100, 1e-20, kind, 1)
+                            for kind, offset in zip(kinds, (0, 4, start, start + 4))]
+                    result, = annotate(read_chains(f'>scFab\n{sequence}', 'fasta'), [hits])
+                    self.assertEqual([d['type'] for d in result['chains'][0]['domains']], [*kinds[:2], 'L', *kinds[2:]])
+                    self.assertEqual('(2:5)' in result['abml'], length >= 24)
+                    self.assertEqual(any(w["code"] == "scfab_short" for w in result["warnings"]), 24 <= length < 30)
 
     def test_scfab_import_binds_the_retained_upper_hinge_cysteine(self) -> None:
         linker = 'GGGGS' * 6
@@ -433,7 +460,7 @@ class SequenceAnnotationTests(unittest.TestCase):
             'start': 1,
             'end': 4,
             'confidence': 'high',
-            'profile': 'P01860_CH1',
+            'profile': 'P01861_CH1',
             'eu': {'residues': [{'eu': 131, 'chain_position': 2, 'observed': 'C'}]},
         }
         cl = {
@@ -486,6 +513,23 @@ class SequenceAnnotationTests(unittest.TestCase):
                 interheavy = [(bond['left']['chainPosition'], bond['right']['chainPosition']) for bond in bonds
                               if all(bond[side]['chain'].startswith('H') for side in ('left', 'right'))]
                 self.assertEqual(interheavy, expected)
+
+        leader = 'MKWVTFISLLFLFSSAYS'
+        for prefix, tag, paired in (('', 'HHHHHH', True), (leader, '', True), (leader, 'HHHHHH', True),
+                                    ('SG', '', False), ('', 'XXXX', False)):
+            with self.subTest(prefix=prefix, tag=tag):
+                offset = len(prefix)
+                shifted = [replace(h, start=h.start + offset, end=h.end + offset) for h in heavy_hits]
+                seq = prefix + heavy + 'EPKSCDKTHTCPPC' + tag
+                records = [(f'H{i}', seq, shifted) for i in (1, 2)] + [(f'L{i}', light, light_hits) for i in (1, 2)]
+                result, = annotate([Chain('fab', name, value) for name, value, _ in records],
+                                   [hits for _, _, hits in records], {'P01857_CH1': 'FGHI'})
+                bonds = result.get('structure_annotations', {}).get('disulfides', [])
+                sites = [(b['left']['chainPosition'], b['right']['chainPosition'], b['evidence']) for b in bonds
+                         if all(b[side]['chain'].startswith('H') for side in ('left', 'right'))]
+                self.assertEqual(sites, [(i + offset, i + offset, 'predicted') for i in (19, 22)] if paired else [])
+                if not paired:
+                    self.assertTrue(any('review' in item for item in result['pending']))
 
     def test_fc_hinge_bonds_require_compatible_local_evidence(self) -> None:
         for accession, ch2_ref, present, expected in (
@@ -979,6 +1023,10 @@ class SequenceAnnotationTests(unittest.TestCase):
                 chains = [Chain('Fc', name, sequence) for name in ('a', 'b')]
                 result, = annotate(chains, [hits, hits])
                 a, b = (next(d['id'] for d in row['domains'] if d['type'] == 'CH3') for row in result['chains'])
+                if accession in {'P01859', 'P01860'}:
+                    self.assertEqual(result['fc_pair_candidates'], [])
+                    self.assertTrue(any(w['code'] == 'outside_scope' for w in result['warnings']))
+                    continue
                 self.assertIn(f'CH3({a}:{b})', result['abml'])
                 self.assertIn(f'CH3({b}:{a})', result['abml'])
                 self.assertNotIn(f'CH3({a}:{b})' + '{', result['abml'])
@@ -989,11 +1037,11 @@ class SequenceAnnotationTests(unittest.TestCase):
 
     def test_new_fc_pairs_require_complementary_and_unambiguous_ch3_signatures(self) -> None:
         def module(name: str, changes: tuple[str, ...]) -> dict:
-            eu = dict(reference='P01857', substitutions=[{'name': change} for change in changes])
+            eu = {'reference': 'P01857', 'substitutions': [{'name': change} for change in changes]}
             eu['pairing_role'] = fc_role(eu)
-            ch2 = dict(type='CH2', start=1, end=110, confidence='high')
-            ch3 = dict(type='CH3', start=111, end=216, confidence='high', eu=eu)
-            return dict(name=name, domains=[ch2, ch3])
+            ch2 = {'type': 'CH2', 'start': 1, 'end': 110, 'confidence': 'high'}
+            ch3 = {'type': 'CH3', 'start': 111, 'end': 216, 'confidence': 'high', 'eu': eu}
+            return {'name': name, 'domains': [ch2, ch3]}
 
         for design, first, second in (
             ('zw1', ('T350V', 'L351Y', 'F405A', 'Y407V'), ('T350V', 'T366L', 'K392L', 'T394W')),
@@ -1611,9 +1659,8 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual(len(uncertain), 1)
         self.assertEqual(len(review), 1)
 
-    @unittest.skipUnless(os.environ.get('MULTIAB_NUMBERING_TEST_MODELS'), 'requires the default local HMM library')
     def test_variable_nterm_with_default_hmmer_and_anarci(self) -> None:
-        models = Path(os.environ['MULTIAB_NUMBERING_TEST_MODELS'])
+        models = Path(os.environ.get('MULTIAB_NUMBERING_TEST_MODELS') or Path(__file__).resolve().parents[2] / 'reference/default')
         scanner = ProfileScanner(models / 'reference.hmm', json.loads((models / 'profiles.json').read_text()),
                                  eu_reference_path=models / 'eu-references.json')
         acceptance = Path(__file__).parent / 'acceptance'
@@ -1705,6 +1752,9 @@ class SequenceAnnotationTests(unittest.TestCase):
         payload = 'ACDEFGHIKLMNPQRSTVWY' * 5
         for suffix, fused, expected, changes in (
             ('GK', False, [445, 446, 447], []),
+            ('CK', False, [445, 446, 447], ['G446C']),
+            ('K', False, [444, 445, 447], []),
+            ('CK', True, [445, 446, 447], ['G446C']),
             ('G', False, [443, 444, 445, 446], ['K447del']),
             ('GR', False, [445, 446, 447], ['K447R']),
             ('', True, [443, 444, 445], ['G446del', 'K447del']),
@@ -1726,6 +1776,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 result, = annotate(read_chains(f'>heavy\n{sequence}', 'fasta'), [hits], {profile: reference})
                 region = result['chains'][0]['domains'][0]
                 eu = result['domain_annotations'][0]['eu']
+                self.assertEqual(any(w['code'] == 'ch3_ambiguous' for w in result['warnings']), suffix == 'K')
                 end_sites = eu['residues'][-len(expected):]
                 self.assertEqual([site['eu'] for site in end_sites], expected)
                 self.assertEqual(end_sites[-1]['domain_position'], region['end'])
@@ -1950,3 +2001,28 @@ class Igg3HingeTest(unittest.TestCase):
         engineered = classic[:3] + 'G' + classic[4:30] + 'S' + classic[31:]
         self.assertEqual(_match_igg_hinge(engineered), ('P01860', engineered, 0, 0))
         self.assertIsNone(_match_igg_hinge(classic[:3] + 'GGG' + classic[6:]))
+
+
+class PhaseTwoTests(unittest.TestCase):
+    def test_germline_without_j(self) -> None:
+        from .variable_numbering import _germline
+        engine = SimpleNamespace(run_germline_assignment=lambda *args, **kwargs: {'v_gene': (('human', 'IGHV3-1*01'), .9)})
+        result = _germline(engine, '', [], {'chain_type': 'H', 'species': 'human'})
+        self.assertEqual(result['v_gene'], 'IGHV3-1')
+        self.assertNotIn('j_gene', result)
+
+    def test_alpaca_with_light(self) -> None:
+        from .recognize import _hallmark_hits
+        domains = [{'id': i, 'type': t, 'start': i*10, 'end': i*10+9, 'confidence': 'high'}
+                   for i, t in enumerate(['VH', 'CH1', 'VL', 'CL'], 1)]
+        chains = [{'name': 'H', 'domains': domains[:2]}, {'name': 'L', 'domains': domains[2:]}]
+        trace = {'m': {'variable_queries': [({'domain_type': 'VH', 'domain_id': 1}, 's')], 'partners': {1: [3], 3: [1]}}}
+        evidence = {('VH', 's'): {'germline': {'v_species': 'alpaca', 'hmm_species': 'alpaca'}}}
+        self.assertFalse(_hallmark_hits([{'id': 'm', 'chains': chains}], trace, evidence))
+
+    def test_profile_and_roles(self) -> None:
+        from .acceptance.build_reference_profiles import DEFAULT_REFERENCES
+        from .disulfides import fc_pair_design
+        self.assertTrue({'P01859', 'P01860'} <= {item[0] for item in DEFAULT_REFERENCES})
+        for name in ('ZW1', 'EW-RVT'):
+            self.assertEqual(fc_pair_design([name+'-A', name+'-B']), name)

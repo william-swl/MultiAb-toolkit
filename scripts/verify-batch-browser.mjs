@@ -28,6 +28,14 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const expr = `Array.from(document.querySelectorAll('button')).find(button => !button.closest('[inert]') && button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
     await until(() => evaluate(`(() => { const button = ${expr}; if (!button) return false; button.click(); return true; })()`), label);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
+    if (/Download (sequence PDF for row|all sequence PDFs)|下载第/.test(label)) {
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
+      const action = await evaluate("document.querySelector('.confirm-dialog[open] .primary')?.textContent");
+      if (action) {
+        assert.match(action, /Download anyway|仍然下载/);
+        await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+      }
+    }
   };
   const upload = (contents, name, binary = false) => until(() => evaluate(`(() => {
     const input = document.querySelector('.batch-main input[aria-label="Table file"]');
@@ -318,7 +326,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   const lastSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '3-*.svg'], { encoding: 'utf8' });
   assert.doesNotMatch(lastSvg, /NOTE: demo/);
-  await click('Download PDF for row 2: 错误样本');
+  await click('Download sequence PDF for row 2: 错误样本');
   const failedReport = pdfStreams(await download('错误样本.pdf')).map(([, stream]) => stream).join('\n');
   assert.match(failedReport, /Diagnostics.*Unsupported domain type: VG/s);
 
@@ -334,7 +342,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.deepEqual(destinations, [...pageIds.slice(1, 4), pageIds[2]]);
   assert.match(pdfText, /\/ToUnicode/);
   const reportPages = pdfStreams(pdf).map(([, stream]) => stream);
-  assert.doesNotMatch(reportPages.join('\n'), /N-SEQUON|NGT 2-4|following Pro/);
+  const content = reportPages.join('\n');
+  assert.match(content, /Engineering information[\s\S]*\[N-SEQUON\]/);
+  assert.equal(content.match(/\[N-SEQUON\]/g)?.length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
 
@@ -640,14 +650,14 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert.deepEqual(await names(), ['IgG-half', 'Latest construct', 'Third']);
     assert.equal(calls.length, 3, 'disabled auto-pair makes only one request for this upload');
 
-    await click('Download PDF for row 2: Latest construct');
+    await click('Download sequence PDF for row 2: Latest construct');
     const singlePdf = await download('Latest construct.pdf');
     assert.match(singlePdf.toString('latin1'), /\/Title \(Latest construct\)/);
     const singleContents = pdfStreams(singlePdf).map(([, stream]) => stream);
     assert.match(singleContents.join('\n'), /\(FGHI\) Tj/);
     assert.doesNotMatch(singleContents.join('\n'), /Diagnostics|Stoichiometry/);
     if (process.env.MULTIAB_TEST_ROW_PDF) await writeFile(process.env.MULTIAB_TEST_ROW_PDF, singlePdf);
-    await click('Download all PDFs (ZIP)');
+    await click('Download all sequence PDFs (ZIP)');
     const zip = 'multiab-chain-reports.zip';
     await download(zip);
     const listing = execFileSync('unzip', ['-Z1', join(directory, zip)], { encoding: 'utf8' }).trim().split('\n');
@@ -722,7 +732,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         && document.querySelector('.compact-dropzone').textContent.includes('拖入 FASTA');
     })()`), true);
     assert.equal(await evaluate(`${row(3)}.querySelector('.vhh-review-inline button').textContent`), '保留 VHH');
-    await click('下载第 3 行 PDF：Review');
+    await click('下载第 3 行含序列 PDF：Review');
     const pendingPdf = pdfStreams(await download('Review.pdf')).map(([, stream]) => stream).join('\n');
     assert.match(pendingPdf, /Diagnostics.*Review VH\/VHH classification/s);
     assert.equal(await evaluate(`(() => {
@@ -776,7 +786,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
       [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
-        .filter((button) => !['Batch summary PDF', 'Download all PDFs (ZIP)', 'AbML ZIP', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
+        .filter((button) => !['Batch summary PDF', 'Download all sequence PDFs (ZIP)', 'AbML ZIP', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and five-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);

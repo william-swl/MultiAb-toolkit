@@ -78,7 +78,7 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
 
   const candidates = new Map<string, SequenceChain[]>();
   for (const result of initial) {
-    const { molecule, diagnostics } = assess(result.abml, result.sequences);
+    const { molecule, diagnostics } = assess(result.abml, result.sequences, result.domainMetadata);
     const chains = groups.get(result.id)!;
     if (diagnostics.some(({ severity }) => severity === 'error') || molecule.chains.length !== chains.length
       || chains.length * 2 > MAX_SEQUENCE_CHAINS || inspectSymmetricFcCandidate(molecule, result.domainAnnotations) !== 'symmetric') continue;
@@ -103,8 +103,8 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
 }
 
 export async function annotateBatchSequences(table: BatchTable, columns: readonly number[], endpoint: string,
-  progress: (done: number, total: number) => void): Promise<SequenceMolecule[]> {
-  return annotateGroups(sequenceGroups(table, columns), endpoint, progress);
+  progress: (done: number, total: number) => void, autoPair = false): Promise<BatchFastaMolecule[]> {
+  return annotateBatchFasta(Array.from(sequenceGroups(table, columns), ([id, chains]) => ({ id, chains })), endpoint, autoPair, progress);
 }
 
 async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain[]>, endpoint: string,

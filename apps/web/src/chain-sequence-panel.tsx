@@ -309,7 +309,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
   async function download(format: 'pdf' | 'fasta'): Promise<void> {
     if (blocked || busy) return;
     setError('');
-    if (format === 'fasta' && onConfirm) {
+    if (onConfirm) {
       const cautions = (unique ? groups.map((group, index) => ({ label: t('uniqueNumber', { number: index + 1 }), chain: group.representative, isTemplate: group.isTemplate }))
         : chains.map(chain => ({ label: t('chainNumber', { number: chain.chainIndex + 1 }), chain, isTemplate: chain.isTemplate })))
         .flatMap(({ label, chain, isTemplate }) => [

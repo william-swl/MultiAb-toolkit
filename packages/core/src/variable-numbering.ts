@@ -13,10 +13,10 @@ export interface GermlineEvidence {
   readonly v_allele: string;
   readonly v_species: string;
   readonly v_identity: number;
-  readonly j_gene: string;
-  readonly j_allele: string;
-  readonly j_species: string;
-  readonly j_identity: number;
+  readonly j_gene?: string;
+  readonly j_allele?: string;
+  readonly j_species?: string;
+  readonly j_identity?: number;
 }
 
 /** A read-only projection of a verified backend label onto the current physical chain. */

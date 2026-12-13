@@ -244,9 +244,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const pdf = await download('multiab-batch.pdf');
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
-  // The structure-only AbML fits on one detail page between the overview and issue summary.
+  // Engineering information and source AbML span two detail pages between overview and issues.
   const pdfText = pdf.toString('latin1');
-  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 3);
+  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 4);
   assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and three-page linked PDF.');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and four-page linked PDF.');
 });

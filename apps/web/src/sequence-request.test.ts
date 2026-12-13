@@ -328,3 +328,7 @@ test('lists distinct ambiguous residues for import warnings and copy confirmatio
   expect(ambiguousResidues('acdefg')).toBe('');
   expect(ambiguousResidues(null)).toBe('');
 });
+
+test('RF prevents automatic symmetric duplication', () => {
+  expect(inspectSymmetricFcCandidate(parseAbml('CH2-CH3[NOTE:RF]').molecule)).toBe('heterodimer');
+});

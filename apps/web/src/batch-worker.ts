@@ -25,7 +25,7 @@ export interface BatchDisplayRow extends BatchResult, EditorProject {
 export type BatchRequest =
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
-  | { kind: 'annotate'; table: BatchTable; columns: readonly number[]; endpoint: string; language: SequenceImportLanguage }
+  | { kind: 'annotate'; autoPair?: boolean; table: BatchTable; columns: readonly number[]; endpoint: string; language: SequenceImportLanguage }
   | { kind: 'fasta'; files: File[]; mode: BatchUploadMode; autoPair: boolean; endpoint: string; language: SequenceImportLanguage }
   | { kind: 'rename'; index: number; name: string }
   | { kind: 'reclassifyVhh'; index: number; domainId: number; action: 'keep' | 'switch' }
@@ -142,7 +142,7 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       });
     } else if (data.kind === 'annotate') {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
-        (done, total) => reply({ kind: 'annotating', done, total }));
+        (done, total) => reply({ kind: 'annotating', done, total }), data.autoPair);
       await renderRows(molecules, (molecule, index) => renderAnnotatedRow(molecule, index, data.endpoint, data.language));
     } else if (data.kind === 'fasta') {
       const inputs = await readBatchFasta(data.files, rendered.map(row => row.id), data.mode);

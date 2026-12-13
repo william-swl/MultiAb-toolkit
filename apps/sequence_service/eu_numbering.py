@@ -97,7 +97,8 @@ NEW_CH3_RULES = (
 )
 IGG4_ONLY_PRESETS = frozenset({'L235E', 'L235E-P329G', 'FALA-P329G', 'IgG4-R409K'})
 IGG1_ONLY_PRESETS = frozenset(identifier for identifier, *_ in (*NEW_CH2_RULES, *NEW_CH3_RULES)
-                             if identifier not in IGG4_ONLY_PRESETS | {'D265A', 'GKdel', 'QL-CH2', 'QL-CH3', 'N434A'})
+                             if identifier not in IGG4_ONLY_PRESETS | {'D265A', 'GKdel', 'QL-CH2', 'QL-CH3', 'N434A',
+                                                                      'HEXABODY-E430G', 'HEXABODY-E345R', 'SELF'})
 
 PRESET_RULES = {
     'CH2': (
@@ -379,9 +380,9 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
         return None
     segment = reference[first:last]
     positions = reference_positions[first:last]
-    canonical_gap = (hit.kind == 'CH2' and accession in {'P01857', 'Y14737'}
-                     and positions[:8] == list(range(232, 240)) and segment.startswith(IGG1_LOWER_HINGE_REFERENCE)
-                     and IGG1_CANONICAL_GAP.match(query) is not None)
+    canonical_gap = (hit.kind == 'CH2' and positions[:8] == list(range(232, 240)) and (
+        (accession in IGG1_FC and segment.startswith(IGG1_LOWER_HINGE_REFERENCE) and IGG1_CANONICAL_GAP.match(query) is not None)
+        or (accession == 'P01861' and segment.startswith('PEFLGGPS') and query.startswith('PEFLGPS'))))
     if canonical_gap:
         # The shortened motif is anchored by P232 and either P238/S239 or the
         # conserved V240–F243 flank. Place its single-residue gap at EU 236.
@@ -610,12 +611,15 @@ def select_rem_references(domains: list[dict[str, Any]], references: dict[str, s
     return selected
 
 
-def extend_ch3_tail_eu(eu: dict[str, Any], domain_seq: str, domain_start: int, *,
-                       is_chain_terminal: bool, has_fusion_boundary: bool = False) -> None:
-    """Number a secretion tail after verified EU 444 or 445 (one-based domain start)."""
-    anchor = CH3_TAIL_ANCHORS.get(eu['reference'])
-    if not anchor or eu.get('alternate_reference') or not eu['residues']:
-        return
+def _numberable_tail(tail: str, terminal: bool, fused: bool) -> bool:
+    if tail == 'G' or fused and tail == 'CK':
+        return True
+    return (len(tail) == 2 and tail[1] in AMINO_ACIDS
+            and (tail[0] == 'G' or terminal and tail[1] == 'K' and tail[0] in AMINO_ACIDS))
+
+
+def _ch3_anchor(eu: dict, domain_seq: str, domain_start: int, anchor: str) -> tuple[dict, int]:
+    """Recover EU 445 only after the verified, contiguous EU 440–444 motif."""
     last = eu['residues'][-1]
     offset = last['chain_position'] - domain_start
     if (last['eu'] == 444 and offset >= 4 and domain_seq[offset - 4:offset + 2] == 'SLSLS' + anchor
@@ -626,6 +630,16 @@ def extend_ch3_tail_eu(eu: dict[str, Any], domain_seq: str, domain_start: int, *
         eu['residues'].append(last)
         offset += 1
         eu['unnumbered'] = len(domain_seq) - len(eu['residues'])
+    return last, offset
+
+
+def extend_ch3_tail_eu(eu: dict[str, Any], domain_seq: str, domain_start: int, *,
+                       is_chain_terminal: bool, has_fusion_boundary: bool = False) -> None:
+    """Number a secretion tail after verified EU 444 or 445 (one-based domain start)."""
+    anchor = CH3_TAIL_ANCHORS.get(eu['reference'])
+    if not anchor or eu.get('alternate_reference') or not eu['residues']:
+        return
+    last, offset = _ch3_anchor(eu, domain_seq, domain_start, anchor)
     if (last['eu'] != 445 or last['reference'] != anchor or last['observed'] != anchor
             or not 0 <= offset < len(domain_seq) or domain_seq[offset] != anchor):
         return
@@ -634,8 +648,15 @@ def extend_ch3_tail_eu(eu: dict[str, Any], domain_seq: str, domain_start: int, *
         eu['deletions'].extend([{'eu': 446, 'reference': 'G', 'name': 'G446del'},
                                 {'eu': 447, 'reference': 'K', 'name': 'K447del'}])
         return
+    if is_chain_terminal and tail == 'K':
+        eu['residues'].append({'chain_position': last['chain_position'] + 1, 'eu': 447, 'reference': 'K', 'observed': 'K'})
+        eu['unnumbered'] = len(domain_seq) - len(eu['residues'])
+        eu['tail_ambiguous'] = True
+        return
     deleted = tail == 'G'
-    if not deleted and not (len(tail) == 2 and tail[0] == 'G' and tail[1] in AMINO_ACIDS):
+    if not _numberable_tail(tail, is_chain_terminal, has_fusion_boundary):
+        if is_chain_terminal and tail:
+            eu['tail_ambiguous'] = True
         return
     for index, (expected, observed) in enumerate(zip('GK', tail), 1):
         position = 445 + index
@@ -687,6 +708,8 @@ def _domain_preset_rules(kind: str, eu: dict[str, Any]) -> tuple[tuple[str, str,
 
 def _eligible_preset(identifier: str, eu: dict[str, Any], composites: frozenset[str] | set[str],
                      upper_hinge_on_partner: bool) -> bool:
+    if eu['reference'] in {'P01859', 'P01860'}:
+        return False
     # Ambiguous references permit only structural roles independently assigned during alignment.
     if identifier in KIH_ROLE_PRESETS or identifier in NEW_FC_PAIR_ROLES or identifier.startswith(('cFAE-', 'ARTS3-')):
         return eu.get('pairing_role') == identifier

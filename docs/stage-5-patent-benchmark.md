@@ -288,7 +288,7 @@ a6cb55e9edd551f8b0d386c75f91a6c3f408018b6da54ef1554c49d8f3818014
 
 ## 可变域 N 端与标准接头边界回归
 
-在基线 `3582d8a` 与修复后版本上，用同一套 `reference/sequence-models/` 默认模型和冻结真值复跑。沿用当前域词表，v2 排除 Tebentafusp、v3 排除 Brenetafusp，各移除两条 TCR 链及对应的分子标注。使用 `python -m apps.sequence_service.benchmark <truth.csv> --annotations <annotations.json> --details --diagnostics`，将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 与 `MULTIAB_EU_REFERENCE` 分别指向本地 `reference.hmm`、`profiles.json` 与 `eu-references.json`。专利初始样本省略 `--annotations`。快照记录实际输入摘要、坐标和配对计分。[回归快照](../apps/sequence_service/acceptance/variable-nterm-linker-boundary-regression.json)
+在基线 `3582d8a` 与修复后版本上，使用同一套历史模型和冻结真值复跑。历史 HMM 的 SHA-256 为 `8bd0636e2f2de8282785bbe98647992e2284bb70a31c612a7b097f2a2ea81830`，各数据集的参考文件摘要见[冻结回归记录](../apps/sequence_service/acceptance/variable-nterm-linker-boundary-regression.json)。当前默认库的摘要不同，复现本表需使用历史版本。沿用当前域词表，v2 排除 Tebentafusp、v3 排除 Brenetafusp，各移除两条 TCR 链及对应的分子标注。使用 `python -m apps.sequence_service.benchmark <truth.csv> --annotations <annotations.json> --details --diagnostics`，将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 与 `MULTIAB_EU_REFERENCE` 分别指向本地 `reference.hmm`、`profiles.json` 与 `eu-references.json`。专利初始样本省略 `--annotations`。快照记录实际输入摘要、坐标和配对计分。[回归快照](../apps/sequence_service/acceptance/variable-nterm-linker-boundary-regression.json)
 
 | 输入 | 域顺序精确，链 | 域顺序精确，分子 | 精确区间，修复前 → 修复后 |
 | --- | ---: | ---: | ---: |

@@ -13,7 +13,7 @@ import { fcHingeGuardrails, findFcUnits } from './fc-engineering.js';
 import { hasFcPresetEdit } from './fc-sequence.js';
 import { adjacentFcSite, fcRules, newFcPairs } from './fc-preset-rules.js';
 import { HEAVY_REFERENCES } from './sequence-references.js';
-import { isNonIggConstant } from './sequence-metadata.js';
+import { isNonIggConstant, isImportOnly } from './sequence-metadata.js';
 import type { EngineeringReview } from './sequence-liabilities.js';
 
 export type { EngineeringReview } from './sequence-liabilities.js';
@@ -46,12 +46,9 @@ type LocatedSegment = { segment: ChainSequenceSegment; chain: number };
 
 function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly LocatedSegment[][], vhs: readonly LocatedSegment[],
   vhhs: readonly LocatedSegment[], ihh: readonly LocatedSegment[], text: EngineeringReviewText): EngineeringReview[] {
-  const nativeIgg3 = ch3.filter(({ segment }) => segment.eu?.reference.accession === 'P01860'
-    && euResidue(segment, 435) === 'R' && euResidue(segment, 436) === 'F');
-  const rf = ch3.filter(site => !nativeIgg3.includes(site)
-    && euResidue(site.segment, 435) === 'R' && euResidue(site.segment, 436) === 'F');
+  const rf = ch3.filter(site => euResidue(site.segment, 435) === 'R' && euResidue(site.segment, 436) === 'F');
   const unverified = ch3.filter(({ segment }) => hasAbmlPreset(segment.domain, rfPreset)
-    && !rf.some(site => site.segment === segment) && !nativeIgg3.some(site => site.segment === segment));
+    && !rf.some(site => site.segment === segment));
   const cautions: EngineeringReview[] = unverified.map(({ chain }) => ({ code: 'RF-UNVERIFIED', chains: [chain],
     message: text('reviewRfUnverified', "Chain {{0}} has an RF annotation. EU H435R/Y436F has not been verified for this CH3 sequence.", chain) }));
   if (vhhs.length || ihh.length) {
@@ -65,10 +62,6 @@ function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly Located
     if (gene && /^IGHV3(?!\d)/i.test(gene)) cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
       message: text('reviewProteinAGermlineVh3', "Chain {{0}} {{1}} germline {{2}} (VH3) may contribute variable-domain Protein A binding. This affects RF-based separation strategies.", chain, segment.domain.type, gene) });
   }
-  for (const { chain } of nativeIgg3) {
-    cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
-      message: text('reviewProteinAIgg3', "Chain {{0}} has native IgG3 R435/F436 (P01860). This Fc may bind Protein A weakly depending on the ligand.", chain) });
-  }
   for (const location of ch3) {
     const { chain, segment } = location;
     const site = segment.eu?.residues.find(site => site.eu === 435 && site.reference === 'H' && 'RAQE'.includes(site.observed) && site.observed);
@@ -80,7 +73,7 @@ function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly Located
   if (!rf.length) return cautions;
   const other = ch3.filter(site => !rf.includes(site) && rf.some(rfSite => rfSite.chain !== site.chain));
   const native = other.filter(({ segment }) => euResidue(segment, 435) === 'H' && euResidue(segment, 436) === 'Y');
-  const knownWeak = other.filter(site => nativeIgg3.includes(site) || ihh.includes(site));
+  const knownWeak = other.filter(site => ihh.includes(site));
   const chains = chainNumbers([...rf, ...other, ...vhs, ...vhhs]);
   const describe = ({ chain, segment }: LocatedSegment): string => text('reviewChainEvidence', "chain {{0}} ({{1}})", chain, evidence(segment, text));
   const components = [
@@ -232,7 +225,7 @@ function hingeReview(hinges: readonly LocatedSegment[], ch3: readonly LocatedSeg
     if (residue !== 'S' && residue !== 'P') return [];
     const note = residue === 'P' ? text('reviewHingeP228', 'EU P228 replaces the reference serine with proline. The hinge disulfide count requires connectivity evidence.')
       : text('reviewHingeS228', 'EU S228 is present. Review Fab-arm exchange where the product requires stable arm pairing.');
-    return [{ code: 'IGG4-HINGE', chains: [chain], message: text('reviewIgg4Hinge', "Chain {{0}} IgG4 hinge ({{1}}). {{2}}", chain, evidence(segment, text), note),
+    return [{ code: 'IGG4-HINGE', severity: residue === 'S' ? 'warning' : 'info', chains: [chain], message: text('reviewIgg4Hinge', "Chain {{0}} IgG4 hinge ({{1}}). {{2}}", chain, evidence(segment, text), note),
       sourceUrl: referenceUrls.subclasses }];
   });
   for (const { segment, chain } of ch3) {
@@ -269,20 +262,26 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
   }
   for (const { chain } of ihh) reviews.push({ code: 'FCRN-DESIGN', chains: [chain], sourceUrl: referenceUrls.IHH,
     message: text('reviewFcrnIhh', "Chain {{0}} IHH-AAA, EU I253A/H310A/H435A. This signature reduces FcRn binding and can shorten half-life.", chain) });
-  for (const chain of chainNumbers(sites)) {
-    const local = sites.filter(site => site.chain === chain);
+  const modules = new Map<string, LocatedSegment[]>();
+  for (const site of sites) {
+    const start = site.segment.domainIndex - Number(site.segment.domain.type === 'CH3');
+    const key = `${site.chain}:${start}`;
+    modules.set(key, [...modules.get(key) ?? [], site]);
+  }
+  for (const local of modules.values()) {
+    const chain = local[0]!.chain;
     const altered = local.flatMap(({ segment }) => segment.eu?.residues.filter(site =>
       (site.eu === 253 && site.reference === 'I' || site.eu === 310 && site.reference === 'H') && site.observed === 'A'
       || site.eu === 435 && site.reference === 'H' && /^[AQ]$/.test(site.observed)) ?? []);
     if (!altered.length) continue;
-    const complete = ihh.some(site => site.chain === chain);
+    const complete = ihh.some(site => local.includes(site));
     const names = [...new Set(altered.map(({ reference, eu, observed }) => `${reference}${eu}${observed}`))];
     if (!complete) reviews.push({ code: 'FCRN-DESIGN', chains: [chain], sourceUrl: referenceUrls.IHH,
       message: text('reviewFcrnInterface', "Chain {{0}} FcRn interface substitutions {{1}}. These sites may reduce FcRn binding. Verify the net effect in the assembled molecule.", chain, names.join('/')) });
-    if (local.some(({ segment }) => segment.domain.type === 'CH2' && matches(segment, { 252: 'Y', 254: 'T', 256: 'E' })
-      || segment.domain.type === 'CH3' && matches(segment, { 428: 'L', 434: 'S' }))) {
+    const designs = fcRnSignatures(local, chain);
+    if (designs.length) {
       reviews.push({ code: 'FCRN-CONFLICT', chains: [chain], sourceUrl: referenceUrls.IHH,
-        message: text('reviewFcrnConflict', "Chain {{0}} combines YTE or LS with {{1}}. Verify the net effect on FcRn binding and half-life.", chain, complete ? 'IHH-AAA' : names.join('/')) });
+        message: text('reviewFcrnConflict', "Chain {{0}} combines {{2}} with {{1}}. Verify the net effect on FcRn binding and half-life.", chain, complete ? 'IHH-AAA' : names.join('/'), designs.join('/')) });
     }
   }
   return reviews;
@@ -293,13 +292,12 @@ function fcRnSignatures(sites: readonly LocatedSegment[], chain: number): string
   const found = new Set<string>();
   for (const { segment } of local) {
     if (segment.domain.type === 'CH2' && matches(segment, { 252: 'Y', 254: 'T', 256: 'E' })) found.add('YTE');
-    if (segment.domain.type === 'CH2' && matches(segment, { 250: 'Q' })) found.add('QL');
+    if (segment.domain.type === 'CH2' && matches(segment, { 250: 'Q' })
+      && local.some(site => site.segment.domainIndex === segment.domainIndex + 1 && site.segment.domain.type === 'CH3'
+        && matches(site.segment, { 428: 'L' }))) found.add('QL');
     if (segment.domain.type === 'CH3' && matches(segment, { 428: 'L', 434: 'S' })) found.add('LS');
-    if (segment.domain.type === 'CH3' && matches(segment, { 428: 'L' })) found.add('QL');
     if (segment.domain.type === 'CH3' && matches(segment, { 434: 'A' })) found.add('N434A');
   }
-  if (!found.has('QL') || !local.some(({ segment }) => segment.domain.type === 'CH2' && matches(segment, { 250: 'Q' }))
-    || !local.some(({ segment }) => segment.domain.type === 'CH3' && matches(segment, { 428: 'L' }))) found.delete('QL');
   return [...found].sort();
 }
 
@@ -407,12 +405,9 @@ function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], 
     return signatures.length ? [{ chain, description: text('reviewChainDesign', "chain {{0}} {{1}}", chain, signatures.join('/')) }] : [];
   });
   const igg4 = fc.filter(({ segment }) => isIgG4(segment));
-  const igg2 = fc.filter(({ segment }) => segment.eu?.evidence?.reference === 'P01859'
-    && !segment.eu.evidence.alternate_reference);
   const findings = [
     ...silenced.map(site => site.description),
     ...(igg4.length ? [text('reviewEffectorIgg4', "IgG4 Fc on {{0}}", chainList(igg4, text))] : []),
-    ...(igg2.length ? [text('reviewEffectorIgg2', "IgG2 Fc with typically low ADCC on {{0}}", chainList(igg2, text))] : []),
   ];
   const enhanced = adcc.map(({ segment, chain }) => {
     const name = matches(segment, { 236: 'A', 330: 'L' }) ? 'GASDALIE' : matches(segment, { 330: 'L' }) ? 'DLE' : 'SDIE';
@@ -422,11 +417,11 @@ function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], 
   const self = ch2.filter(({ segment }) => matches(segment, { 267: 'E', 328: 'F' }));
   const hexaConflicts = [...silenced.map(site => site.description), ...cdc.length ? [text('reviewEffectorC1qSuppressed', 'reduced C1q binding')] : [],
     ...(igg4.length ? [text('reviewEffectorIgg4', "IgG4 Fc on {{0}}", chainList(igg4, text))] : [])];
-  if (hexa.length && hexaConflicts.length) cdc.push({ code: 'HEXABODY-CDC-CONFLICT', chains: chainNumbers([...hexa, ...silenced, ...igg4]),
+  if (hexa.length && hexaConflicts.length) cdc.push({ code: 'HEXABODY-CDC-CONFLICT', chains: chainNumbers([...hexa, ...silenced, ...igg4, ...cdc.flatMap(item => item.chains.map(chain => ({ chain })))]),
     message: text('reviewHexaConflict', "HexaBody on {{0}} enhances C1q-mediated hexamerization and conflicts with {{1}}. Review the complement goal for this construct.", chainList(hexa, text), hexaConflicts.join(', ')) });
   if (self.length && silenced.length) cdc.push({ code: 'SELF-EFFECTOR-CONFLICT', chains: chainNumbers([...self, ...silenced]),
     message: text('reviewSelfConflict', "SELF (S267E/L328F) on {{0}} enhances FcγR binding and conflicts with {{1}}. Review the effector goal for this construct.", chainList(self, text), silenced.map(site => site.description).join(', ')) });
-  if (findings.length && (declaredAdcc || enhanced.length)) cdc.push({ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...igg2, ...adcc]),
+  if (findings.length && (declaredAdcc || enhanced.length)) cdc.push({ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...adcc]),
     message: text('reviewEffectorConflict', "{{0}} conflicts with {{1}}. Review the effector goal for this construct.", declaredAdcc ? 'ENHANCEADCC' : enhanced.join(', '), findings.join(', ')) });
   return cdc;
 }
@@ -482,10 +477,19 @@ function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotation
   return notes;
 }
 
+const warningCodes = new Set([
+  'RF-UNVERIFIED', 'FCRN-CONFLICT', 'EFFECTOR-CONFLICT', 'CROSSMAB-SYMMETRY', 'CROSSMAB-FC-PAIRING', 'HYBRID-FC-BOUNDARY',
+  'OUT-OF-SCOPE', 'FCRN-ASYMMETRIC', 'HEXABODY-CDC-CONFLICT', 'SELF-EFFECTOR-CONFLICT', 'IHH-AAA-PARTIAL', 'IGG4-HINGE',
+]);
+
 /** Read-only annotations for assembled chains and supplied evidence. */
 export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: StructureAnnotations,
   chains: readonly ChainSequence[] = assembleChains(molecule), text: EngineeringReviewText = englishReviewText): EngineeringReview[] {
-  const sites = chains.flatMap(({ chainIndex, segments }) => segments.map(segment => ({ chain: chainIndex + 1, segment })));
+  const excluded = chains.filter(chain => chain.segments.some(({ domain, eu }) =>
+    isImportOnly(domain.metadata?.subclass, eu?.reference.accession)));
+  const excludedIds = new Set(excluded.map(chain => chain.chainIndex + 1));
+  const supported = chains.filter(chain => !excludedIds.has(chain.chainIndex + 1));
+  const sites = supported.flatMap(({ chainIndex, segments }) => segments.map(segment => ({ chain: chainIndex + 1, segment })));
   const byKind = (kind: string): LocatedSegment[] => sites.filter(({ segment }) =>
     segment.domain.type === kind && segment.domain.split === undefined && !isNonIggConstant(segment.domain));
   const ch2 = byKind('CH2');
@@ -538,9 +542,13 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
     message: hinge ? text('reviewIgg4Hinge228', 'Chain {{0}}: IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.', chain)
       : text('reviewIgg4HingeUnverified228', 'Chain {{0}}: IgG4 hinge EU 228 requires verified numbering before applying S228P.', chain),
   }));
-  return [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
+  const findings: EngineeringReview[] = [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
     ...kiHReview(scopes, ch3, bonds, text), ...fcDesignReview(fcJunctions, ch3, text), ...hingeGuardrails, ...hingeReview(byKind('H'), ch3, units, text), ...fcRnReview(fc, ihh, enhancedAdcc, text), ...fcRnAsymmetryReview(scopes, fc, text),
     ...effectorReview(molecule, ch2, fc, byKind('H'), enhancedAdcc, text), ...hybrids, ...crossMabReview(molecule, annotations, scopes, text),
-    ...reviewDsFv(chains, text), ...presetStartResidueReview(sites, text),
-    ...chains.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text))];
+    ...reviewDsFv(supported, text), ...presetStartResidueReview(sites, text),
+    ...supported.flatMap(chain => reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text))];
+  const scoped = findings.filter(item => !item.chains.some(chain => excludedIds.has(chain)));
+  for (const chain of excludedIds) scoped.push({ code: 'OUT-OF-SCOPE', chains: [chain],
+    message: text('reviewOutsideScope', 'Chain {{0}} · IgG2/3 outside engineering scope. Original sequence and declarations retained.', chain) });
+  return scoped.map(item => ({ ...item, severity: item.severity ?? (warningCodes.has(item.code) ? 'warning' : 'info') }));
 }

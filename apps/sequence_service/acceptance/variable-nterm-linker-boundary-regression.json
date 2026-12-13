@@ -1,6 +1,5 @@
 {
   "baseline_commit": "3582d8a",
-  "model_directory": "reference/sequence-models",
   "domain_coordinates": "one-based inclusive",
   "hit_coordinates": "zero-based half-open",
   "datasets": {

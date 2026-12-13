@@ -94,7 +94,7 @@ function normalizedChains(chains: readonly SequenceChain[]): SequenceChain[] {
 }
 
 const heterodimerPresets = ABML_PRESETS.filter(({ id }) =>
-  fcPresetCategory(id) === 'kih' || id === 'KIH-S354C' || id === 'KIH-Y349C');
+  id === 'RF' || fcPresetCategory(id) === 'kih' || id === 'KIH-S354C' || id === 'KIH-Y349C');
 
 export function inspectSymmetricFcCandidate(molecule: AbmlMolecule, annotations?: readonly DomainAnnotation[]):
   'symmetric' | 'heterodimer' | 'none' {
@@ -109,6 +109,8 @@ export function inspectSymmetricFcCandidate(molecule: AbmlMolecule, annotations?
   if (notes.some(note => /\b(?:S354C|Y349C)\b/.test(note))) return 'heterodimer';
 
   const eu = ch3.id === undefined ? undefined : bindDomainAnnotationsSync(molecule, annotations).get(ch3.id)?.eu;
+  if (molecule.chains.some(c => c.domains.some(d => ['IgG2','IgG3'].includes(d.metadata?.subclass ?? '')))
+    || annotations?.some(a => a.eu && ['P01859','P01860'].includes(a.eu.reference))) return 'none';
   if (heterodimerPresets.some(preset => (preset.flag !== '*' && ch3.modifiers.includes(preset.flag))
     || hasAbmlPreset(ch3, preset)
     || notes.includes(preset.id)

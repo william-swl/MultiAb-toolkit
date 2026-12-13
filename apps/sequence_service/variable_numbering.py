@@ -158,7 +158,7 @@ def _germline(engine: ModuleType, sequence: str, vector: list, hit: dict) -> dic
     for segment in ('v', 'j'):
         allele_hit, identity = assignment.get(f'{segment}_gene', (None, None))
         if not allele_hit or identity is None or not 0 < identity <= 1:
-            return {}
+            return evidence if segment == "j" else {}
         species, allele = allele_hit
         evidence.update({f'{segment}_gene': allele.split('*', 1)[0], f'{segment}_allele': allele,
                          f'{segment}_species': species, f'{segment}_identity': identity})
@@ -192,7 +192,7 @@ def _number_one(engine: ModuleType, item: tuple[str, str], kind: str, alignment:
         _, final_vectors, final_details = alignments[0]
         germline = _germline(engine, item[1], final_vectors[0], final_details[0])
         if not germline:
-            unavailable.append('Germline unavailable: no positive-identity V and J assignment.')
+            unavailable.append('Germline unavailable: no positive-identity V assignment.')
     except Exception as error:
         logger.warning('ANARCI germline assignment failed (%s)', type(error).__name__, exc_info=_redacted_traceback(error))
         unavailable.append(f'Germline unavailable: {RUNTIME_ERROR}')

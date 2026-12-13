@@ -1,4 +1,5 @@
-/reference/
+/reference/*
+!/reference/default/
 node_modules/
 dist/
 coverage/

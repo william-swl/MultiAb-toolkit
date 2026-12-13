@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- 已确认 · 2026-12-13 · dsFv 双位点与 VH/VHH 复核 · 基于 fc-preset-catalog 和 batch-status-and-vhh-review -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAb · dsFv / VH &amp; VHH</title>
+<style>
+  :root {
+    color-scheme: light;
+    font: 13px/1.48 Inter, system-ui, sans-serif;
+    --bg: #e9eef5;
+    --surface: #f8fafd;
+    --surface-elevated: #fff;
+    --line: #d6dfeb;
+    --line-strong: #b6c4d6;
+    --ink: #0f172a;
+    --muted: #4b5a6e;
+    --accent: #2563eb;
+    --accent-strong: #1d4ed8;
+    --warning: #9a5b00;
+    --warning-soft: #fef2d6;
+    --error: #c22828;
+    --error-soft: #fde8e8;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  h1, h2 { font-size: 15px; font-weight: 650; }
+  h3, summary { font-size: 13px; font-weight: 650; }
+  a { color: var(--accent-strong); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main {max-width:1000px;margin:auto;padding:clamp(12px,3vw,32px);overflow-wrap:anywhere}
+  header,.row,.actions,.state,nav {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+  header,.row {justify-content:space-between}
+  header {margin-bottom:16px}
+  h1 {font-size:19px}
+  h2 {font-size:14px}
+  header span,small,.muted {font-size:12px;color:var(--muted)}
+  button,select {border:1px solid var(--line-strong);background:white;border-radius:6px;color:var(--ink);font:inherit;min-height:32px;max-width:100%;padding:4px 10px;cursor:pointer}
+  button:hover:not(:disabled) {border-color:var(--accent)}
+  button.primary {background:var(--accent-strong);color:white;border-color:var(--accent-strong)}
+  button:disabled {background:var(--surface);color:var(--muted);cursor:default}
+  nav {margin-bottom:12px}
+  .grid {display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  section {background:white;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;min-width:0}
+  section h2 {background:var(--surface);padding:12px 16px}
+  article {border-top:1px solid var(--line);padding:14px 16px;display:grid;gap:9px}
+  .tag {display:inline-block;font-size:12px;font-weight:600;padding:2px 7px;color:var(--accent-strong);background:#eaf1ff;border-radius:4px}
+  .warn {background:var(--warning-soft);color:#804800}
+  .ok {background:#e1f4ed;color:#106244}
+  .note {padding:9px 12px;border-radius:6px}
+  .actions {justify-content:flex-end}
+  summary {cursor:pointer;color:var(--accent-strong)}
+  details p {padding-top:6px}
+  .banner {margin-top:16px}
+  .banner article {border-left:3px solid #cb8400}
+  .batch {background:var(--surface);border-top:1px solid var(--line);padding:12px 16px;display:grid;gap:8px}
+  .review {min-height:109px}
+  .review b,article b {font-variant-numeric:tabular-nums}
+  .bar {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  @media(max-width:720px){.grid{grid-template-columns:1fr;gap:12px}article,.batch{padding:12px}.banner{margin-top:12px}}
+</style>
+<main></main>
+<script>
+const main=document.querySelector('main');
+let zh=localStorage.getItem('multiab-prototype-lang')==='zh';
+const t=(en,cn)=>zh?cn:en;
+const pairs=[[44,100],[105,43]];
+const scenarios=[['predicted','ready'],['ready','ready'],['predicted','predicted'],['applied','partial'],['missing','occupied'],['unpaired','unpaired']];
+let scene=0, states=[...scenarios[0]], decision='', batch='', pending=-1;
+const label=i=>'VH'+pairs[i][0]+'C / VL'+pairs[i][1]+'C';
+function status(s){
+  if(s==='lightOnly')s='partial';
+  const labels={ready:['Available','可用'],predicted:['Imported · Predicted','导入 · 预测'],applied:['Applied','已应用'],partial:['Partial','部分应用'],missing:['Numbering required','缺少编号'],occupied:['Site in use','位点已占用'],unpaired:['Unpaired','未配对']};
+  return '<span class="tag '+(s==='applied'?'ok':['predicted','ready'].includes(s)?'':'warn')+'">'+t(...labels[s])+'</span>';
+}
+function explanation(i){
+  const [h,l]=pairs[i];
+  const msg={
+    predicted:['Both cysteines are present. The imported bond is predicted. Experimental connectivity is unknown.','两个位点均为 Cys。导入的连接为预测结果，尚无实验成键证据。'],
+    applied:['Both cysteines are present. The edit is recorded. Experimental connectivity is unknown.','两个位点均为 Cys，已记录编辑。尚无实验成键证据。'],
+    ready:['Both Kabat positions are resolved. No pair has been applied.','两处 Kabat 位点均已定位，尚未应用此对突变。'],
+    partial:['VH'+h+' is Cys. VL'+l+' is not Cys. Check the unpaired cysteine.','VH'+h+' 为 Cys，VL'+l+' 非 Cys。请检查未配对的半胱氨酸。'],
+    lightOnly:['VL'+l+' is Cys. VH'+h+' is not Cys. Check the unpaired cysteine.','VL'+l+' 为 Cys，VH'+h+' 非 Cys。请检查未配对的半胱氨酸。'],
+    missing:['Exact Kabat VH'+h+' is unavailable. Refresh numbering to check this pair.','缺少精确的 Kabat VH'+h+' 位点，请刷新编号后复核。'],
+    occupied:['VL'+l+' participates in a different disulfide. Review the existing connection first.','VL'+l+' 已参与另一条二硫键，请先检查已有连接。'],
+    unpaired:['A unique reciprocal VH/VL pair is required. Check the domain pairing.','需要唯一且双向引用的 VH/VL 配对，请检查结构域配对。']
+  };
+  return t(...msg[states[i]]);
+}
+function pairRow(i){
+  const s=states[i]==='lightOnly'?'partial':states[i], edit=['ready','partial','applied'].includes(s);
+  const action=s==='applied'?t('Remove pair','移除配对突变'):s==='partial'?t('Apply remaining','应用剩余项'):t('Apply pair','成对应用');
+  return '<article><div class="row"><b>'+label(i)+'</b>'+status(s)+'</div><small>Kabat · VH 1 / VL 2</small>'+
+    (s==='predicted'?'<p class="muted">'+t('Original residues are unknown. No manual edit is recorded.','原始残基未知，未记录手动编辑。')+'</p>':!edit?'<p class="note warn">'+explanation(i)+'</p>':'')+
+    '<div class="row"><details><summary>'+t('Details','详情')+'</summary><p>'+explanation(i)+'</p></details>'+
+    (s==='predicted'?'':'<div class="actions">'+(s==='applied'?'<button data-one="'+i+'">'+t('Remove VH edit','移除 VH 突变')+'</button>':'')+
+    '<button data-pair="'+i+'" '+(edit?'':'disabled')+' class="'+(edit&&s!=='applied'?'primary':'')+'">'+action+'</button></div>')+'</div>'+
+    (pending===i?'<div class="note warn">'+t('Removing only VH leaves the VL cysteine unpaired.','仅移除 VH 突变会留下未配对的 VL 半胱氨酸。')+'<div class="actions"><button data-cancel>'+t('Cancel','取消')+'</button><button data-confirm>'+t('Remove VH edit','移除 VH 突变')+'</button></div></div>':'')+'</article>';
+}
+function render(){
+  document.documentElement.lang=zh?'zh-CN':'en';
+  const names=zh?['导入一对','均未应用','导入两对','部分应用','编号缺失与占用','无唯一配对']:['One imported pair','No edits','Both imported','Partial edit','Missing sites & conflicts','No unique pair'];
+  const reason=t('Only the fusion topology suggests VHH. This could be a single VH domain. The sequence alone does not establish species of origin or independent binding.','仅根据融合构型暂标为 VHH，也可能是单域 VH。现有证据无法确定物种来源或独立结合能力。');
+  const buttons='<div class="actions"><button data-choice="VH">'+t('Switch to VH','切换为 VH')+'</button><button class="primary" data-choice="VHH">'+t('Keep VHH','保留 VHH')+'</button></div>';
+  main.innerHTML='<header><div><span>MultiAb · '+t('Prototype · Pending approval','原型 · 待确认')+'</span><h1>'+t('Disulfides and domain review','二硫键与结构域复核')+'</h1></div><button data-lang>'+(zh?'English':'中文')+'</button></header>'+
+    '<nav><label>'+t('Preview state','预览状态')+' <select>'+names.map((n,i)=>'<option value="'+i+'" '+(scene===i?'selected':'')+'>'+n+'</option>').join('')+'</select></label><button data-reset>'+t('Reset preview','重置预览')+'</button></nav>'+
+    '<div class="grid"><section><h2>'+t('Modification · Disulfide','修饰 · 二硫键')+'</h2>'+pairs.map((_,i)=>pairRow(i)).join('')+'</section>'+
+    '<section aria-live="polite"><h2>'+t('Engineering review · dsFv','工程审查 · dsFv')+'</h2>'+
+    (states.every(s=>s==='ready')?'<article class="muted">'+t('No dsFv findings.','暂无 dsFv 审查项。')+'</article>':states.map((s,i)=>s==='ready'?'':'<article class="review"><div class="row"><b>Kabat · '+label(i)+'</b>'+status(s)+'</div><p>'+explanation(i)+'</p></article>').join(''))+'</section></div>'+
+    '<section class="banner"><h2>'+t('Review VH/VHH classification','复核 VH/VHH 分类')+'</h2>'+
+    (decision?'<article aria-live="polite">'+t('Domain 7 confirmed as ','域 7 已确认为 ')+decision+t('. Sequence and numbering retained.','。序列及编号已保留。')+'</article>':
+    '<article><div class="state"><b>Editor · VHH · '+t('Domain 7','域 7')+'</b><span class="tag warn">'+t('Tentative','暂定')+'</span></div><p>'+reason+'</p>'+buttons+'</article>')+
+    (batch?'<div class="batch">Batch · 02 · '+batch+'.b × 2 · '+t('Confirmed','已确认')+'</div>':
+    '<div class="batch"><div class="state"><b>Batch · 02</b><span class="tag warn">'+t('Review','待复核')+'</span><b>VHH.b × 2</b></div><p>'+t('Provisional VHH based on fusion topology alone. A single VH is also possible. Species of origin is unknown.','仅凭融合构型暂标 VHH，也可能是单域 VH，物种来源未确定。')+'</p>'+buttons+'</div>')+'</section>';
+}
+main.onchange=e=>{scene=Number(e.target.value);reset()};
+function reset(){states=[...scenarios[scene]];decision='';batch='';pending=-1;render()}
+main.onclick=e=>{
+  if(!e.target.matches('button'))return;
+  const d=e.target.dataset;
+  if('lang' in d){zh=!zh;localStorage.setItem('multiab-prototype-lang',zh?'zh':'en')}
+  if('reset' in d)return reset();
+  if('pair' in d){states[d.pair]=states[d.pair]==='applied'?'ready':'applied';pending=-1}
+  if('choice' in d){if(e.target.closest('.batch'))batch=d.choice;else decision=d.choice;}
+  if('one' in d)pending=Number(d.one);
+  if('cancel' in d)pending=-1;
+  if('confirm' in d){states[pending]='lightOnly';pending=-1}
+  render();
+};
+render();
+</script>
+</html>

@@ -24,13 +24,19 @@ from .crossmab import (
 )
 from .disulfides import (
     COMPATIBLE_FC_PAIR,
+    HIS_TAGS,
+    NONCOVALENT_ROLES,
     charge_role_family,
     fc_pairing_role,
     fv_engineered_disulfides,
     resolve_disulfides,
     scfab_domain_pairs,
 )
-from .domain_annotations import EuProvenance, bind_variable_annotation, import_domain_annotations
+from .domain_annotations import (
+    EuProvenance,
+    bind_variable_annotation,
+    import_domain_annotations,
+)
 from .eu_numbering import (
     AMINO_ACIDS,
     CH3_TAIL_ANCHORS,
@@ -257,12 +263,12 @@ class ProfileScanner:
 
     @classmethod
     def from_environment(cls):
-        database = os.environ.get('MULTIAB_HMM_DATABASE')
-        mapping = os.environ.get('MULTIAB_HMM_PROFILES')
-        if not database or not mapping:
-            raise ValueError('Set MULTIAB_HMM_DATABASE and MULTIAB_HMM_PROFILES.')
+        models = Path(os.environ.get('MULTIAB_MODEL_DIR') or Path(__file__).resolve().parents[2] / 'reference/default')
+        database = os.environ.get('MULTIAB_HMM_DATABASE', models / 'reference.hmm')
+        mapping = os.environ.get('MULTIAB_HMM_PROFILES', models / 'profiles.json')
+        eu_reference = os.environ.get('MULTIAB_EU_REFERENCE', models / 'eu-references.json')
         return cls(database, json.loads(Path(mapping).read_text(encoding='utf8')),
-                   os.environ.get('MULTIAB_HMMSCAN', 'hmmscan'), os.environ.get('MULTIAB_EU_REFERENCE'))
+                   os.environ.get('MULTIAB_HMMSCAN', 'hmmscan'), eu_reference)
 
     def scan(self, chains):
         deadline = time.monotonic() + SCAN_SECONDS
@@ -686,6 +692,9 @@ def gap_parts(sequence, left, right):
             and (linker_length := _unprofiled_fusion_linker_length(sequence))):
         return [('L', None, linker_length), ('X', None, len(sequence) - linker_length)]
     if right is None and left.kind == 'CH1':
+        for tag in sorted(HIS_TAGS, key=len, reverse=True):
+            if sequence.endswith(tag) and (found := hinge_prefix_match(sequence[:-len(tag)])):
+                return [('H', found, len(sequence) - len(tag)), ('X', None, len(tag))]
         found = hinge_prefix_match(sequence)
         if found:
             return [('H', found, len(sequence))]
@@ -815,21 +824,30 @@ def canonical_ch2_start(sequence: str, hit: Hit | ReferenceSplitPart | None, pre
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _terminal_ch3(sequence: str, hit: Hit, accession: str, supported: bool) -> bool:
+    if supported and sequence.endswith('K'):
+        anchor = CH3_TAIL_ANCHOR + CH3_TAIL_ANCHORS[accession]
+        if sequence[:-1].endswith(anchor) or (sequence[-2] in AMINO_ACIDS and sequence[:-2].endswith(anchor)):
+            return True
+    tail = CH3_TAIL.search(sequence, hit.start)
+    return bool(tail and tail.start() + len(CH3_TAIL_ANCHOR) <= hit.end
+                and (tail[1] in (None, 'K') or (supported and tail[1] in AMINO_ACIDS)))
+
+
 def ch3_tail_end(sequence: str, hit: Hit, boundary: int, references: dict[str, str]) -> int | None:
     if hit.kind != 'CH3' or not hit.high_confidence:
         return None
     accession = hit.profile.partition('_')[0]
     supported = accession in CH3_TAIL_ANCHORS and hit.profile in references
-    if boundary == len(sequence) and 1 <= boundary - hit.end <= 3:
-        tail = CH3_TAIL.search(sequence, hit.start, boundary)
-        if tail and tail.start() + len(CH3_TAIL_ANCHOR) <= hit.end:
-            last = tail[1]
-            if last in (None, 'K') or (supported and last in AMINO_ACIDS):
-                return boundary
+    if boundary == len(sequence) and 1 <= boundary - hit.end <= 3 and _terminal_ch3(sequence, hit, accession, supported):
+        return boundary
     if not supported:
         return None
     # Anchor to the end of the CH3 profile before taking residues from a fusion gap.
-    anchor = CH3_TAIL_ANCHOR + CH3_TAIL_ANCHORS[accession] + 'G'
+    anchor = CH3_TAIL_ANCHOR + CH3_TAIL_ANCHORS[accession]
+    if boundary < len(sequence) and hit.end >= boundary - 3 and sequence[:boundary].endswith(anchor + 'CK'):
+        return boundary
+    anchor += 'G'
     start = sequence.find(anchor, max(hit.start, hit.end - len(anchor)), min(boundary, hit.end + 3))
     if start < 0 or start + len(CH3_TAIL_ANCHOR) > hit.end:
         return None
@@ -1189,7 +1207,7 @@ def _compatible_fc_pair(modules: list[tuple[str, str | None, str]]) -> dict | No
     subclasses = {'IgG1' if ref == 'Y14737' else HEAVY_SUBCLASSES[ref]
                   for _, _, ref in modules if ref in HEAVY_SUBCLASSES}
     if (not engineered or rem_copies) and len(subclasses) <= 1:
-        return dict(chains=[name for name, _, _ in modules], confidence='tentative', evidence=COMPATIBLE_FC_PAIR)
+        return {'chains': [name for name, _, _ in modules], 'confidence': 'tentative', 'evidence': COMPATIBLE_FC_PAIR}
     return None
 
 
@@ -1217,7 +1235,7 @@ def infer_fc_pairs(chains: list[dict], pending: list[str] | None = None) -> list
     for first, second, design in (
         ('KIH-knob', 'KIH-hole', 'kih'), ('cFAE-F405L', 'cFAE-K409R', 'cfae'),
         ('cFAE-F405L-R409K', 'IgG4-WT-405-409', 'cfae'),
-        ('ZW1-A', 'ZW1-B', 'zw1'), ('EW-RVT-A', 'EW-RVT-B', 'ew_rvt'),
+        *((a, b, family.lower().replace('-', '_')) for a, b, family in NONCOVALENT_ROLES),
         ('DDKK-pos', 'DDKK-neg', 'ddkk'), ('ARTS3-pos', 'ARTS3-neg', 'arts3'),
     ):
         left, right = _role_chains(signatures, first), _role_chains(signatures, second)
@@ -1341,6 +1359,11 @@ def _add_intrachain_pairs(chains: list[dict], arms: FabModules, partners: dict[i
                 variable_pairs.append((vh, vl))
                 _link_partners(partners, vh, vl)
                 _link_partners(partners, ch1, cl)
+                for linker in chain['domains']:
+                    if linker['type'] == 'L' and min(ch1, cl) < linker['id'] < max(ch1, cl):
+                        length = linker['end'] - linker['start'] + 1
+                        if length < 30:
+                            _warn(pending, warnings, 'scfab_short', f"scFab auto-paired. Review short linker ({length} aa).", linker['id'])
         pairs = _resolved_intrachain_variable_pairs(chain, pending, anchored.get(chain['name'], frozenset()), warnings)
         for vh, vl in pairs:
             variable_pairs.append((vh, vl))
@@ -1496,6 +1519,21 @@ def _reference_metadata(molecule: dict, light_types: dict[int, str], observation
     return metadata
 
 
+def _uncovered_hinge(domains: list[dict], records: dict[int, str], references: dict) -> str | None:
+    """A hinge can contradict a nearest hit when the model lacks that subclass."""
+    for gap, right in zip(domains, domains[1:]):
+        if gap['type'] not in {'H', 'X'} or right['type'] != 'CH2':
+            continue
+        sequence = records[gap['id']]
+        if IGG2_HINGE.fullmatch(sequence.removesuffix('A')):
+            sequence = sequence.removesuffix('A')
+        match = _match_igg_hinge(sequence)
+        if match and match[0] in {'P01859', 'P01860'} and not any(key.startswith(match[0] + '_') for key in references):
+            gap['_hinge_accession'] = match[0]
+            return match[0]
+    return None
+
+
 def _usable_hinge_reference(accession: str, left: Hit | ReferenceSplitPart | None,
                             right: Hit | ReferenceSplitPart | None, references: dict[str, str]) -> bool:
     if right is None:
@@ -1591,6 +1629,8 @@ def _finalize_molecule_fc(annotated: list[dict], constructs: list[list[tuple[str
         warnings.extend({'code': 'fc_boundary', 'message': message} for message in pending[start:])
         for domain in domains:
             eu = domain.get('eu')
+            if eu and eu.get('tail_ambiguous'):
+                _warn(pending, warnings, 'ch3_ambiguous', f'{name}: ambiguous CH3 tail. Review EU 444–447.', domain['id'])
             if eu and eu.get('alternate_reference'):
                 message = f'{name}: {domain["type"]} EU reference ambiguous ({eu["profile"]} / {eu["alternate_reference"]}).'
                 pending.append(message)
@@ -1683,6 +1723,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
 
         next_id = 1
         variable_sequences = {}
+        limited_hinges = {}
         light_types: dict[int, str] = {}
         junction_metadata: dict[int, dict] = {}
         constructs, annotated = [], []
@@ -1926,7 +1967,20 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 previous = hit
             for hinge_id, anchors in hinge_contexts:
                 eu_evidence.depend(hinge_id, (hit_ids[anchor] for anchor in anchors))
-            select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies)
+            missing = _uncovered_hinge(domains, records, eu_references)
+            if missing:
+                label = HEAVY_SUBCLASSES[missing]
+                _warn(pending, warnings, 'subclass_reference',
+                      f'{chain.name}: possible {label} hinge. Update the reference library before engineering review.')
+                for domain in domains:
+                    if domain['type'] in {'CH1', 'H', 'CH2', 'CH3'}:
+                        domain.pop('eu', None)
+                        domain.pop('_consensus_cysteines', None)
+                        local_hinge_eu.pop(domain['id'], None)
+                    if domain.get('_hinge_accession') == missing:
+                        limited_hinges[domain['id']] = {'subclass': label}
+            else:
+                select_rem_references(domains, eu_references, dependencies=eu_evidence.dependencies)
             constructs.append(tokens)
             annotated.append({'name': chain.name, 'domains': domains})
             if fragments:
@@ -1937,8 +1991,17 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         common_light_pairs = infer_common_light_pairs(annotated, sequences, arms)
         swapped = (crossed_modules[3], crossed_modules[0]) if crossed_modules and crossed_modules[3] else None
         pairs = infer_fab_pairs(annotated, arms, common_light_pairs, records, pending, warnings, swapped)
+        supported = []
+        for chain in annotated:
+            limited = {(d.get('eu') or {}).get('reference') or d.get('_hinge_accession')
+                       or d.get('profile', '').partition('_')[0] for d in chain['domains']} & {'P01859', 'P01860'}
+            if limited:
+                label = '/'.join(HEAVY_SUBCLASSES[acc] for acc in sorted(limited))
+                _warn(pending, warnings, 'outside_scope', f"{chain['name']}: {label} outside engineering scope.")
+            else:
+                supported.append(chain)
         start = len(pending)
-        fc_pairs = infer_fc_pairs(annotated, pending)
+        fc_pairs = infer_fc_pairs(supported, pending)
         _record_warnings(pending, warnings, 'fc_pairing', start)
         _record_fc_pairs(fc_pairs, regions)
         partners, variable_pairs = construct_pairs(annotated, pairs, fc_pairs, common_light_pairs, pending, arms, warnings)
@@ -1955,7 +2018,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
         if trace is not None:
             trace[molecule] = {'partners': partners}
         _finalize_molecule_fc(annotated, constructs, sequences, eu_evidence, pending, warnings)
-        _review_fc_signatures(regions, fc_pairs, pending, warnings)
+        _review_fc_signatures({c['name']: c for c in supported}, fc_pairs, pending, warnings)
         start = len(pending)
         structural_arms = _crossed_annotations(annotated, partners, upper_hinges, records, pending)
         if not upper_hinges and crossed_modules:
@@ -1986,6 +2049,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 annotated_molecule['structure_annotations']['disulfides'] = disulfides
         _publish_domain_annotations(annotated_molecule, sequences, records, eu_evidence, eu_references, trace)
         annotated_molecule['domain_metadata'] = _reference_metadata(annotated_molecule, light_types, junction_metadata)
+        annotated_molecule['domain_metadata'].update(limited_hinges)
         annotated_molecule['abml'] = _serialize_recognition(constructs, labels, references)
         annotated_molecule['domain_sequences'] = {str(domain_id): sequence for domain_id, sequence in records.items()}
         if trace is not None:
@@ -2006,7 +2070,9 @@ def _add_numbered_fv_bonds(molecule: dict, trace: dict) -> None:
     partners = trace['partners']
     structure = molecule.get('structure_annotations', {'version': 1, 'arms': []})
     existing = structure.get('disulfides', [])
-    added = fv_engineered_disulfides(molecule['chains'], sequences, final, partners, molecule['domain_annotations'], existing)
+    start = len(molecule['pending'])
+    added = fv_engineered_disulfides(molecule['chains'], sequences, final, partners, molecule['domain_annotations'], existing, molecule['pending'])
+    _record_warnings(molecule['pending'], molecule['warnings'], 'disulfide', start)
     if added:
         bonds = existing + added
         molecule['structure_annotations'] = {**structure, 'disulfides': bonds}
@@ -2079,9 +2145,6 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                        alignment.get('alignment_end', domain['end']))
                 evidence = supported.get(domain_id, {})
                 support = _vhh_hallmark(evidence)
-                if domain['type'] == 'VH' and alpaca_evidence(evidence):
-                    hits[key] = 'strict' if support == 'strict' else 'alpaca'
-                    continue
                 if (domain['type'] != 'VH' or 'split' in domain or domain['confidence'] != 'high'
                         or light.intersection(partners.get(domain_id, ()))):
                     continue
@@ -2091,7 +2154,10 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                     (after, after.get('start', 0) - domain['end']), (before, domain['start'] - before.get('end', 0))))
                 fusion = _vhh_fusion_context(domains, index, partners)
                 standalone = all(d is domain or d.get('candidate', {}).get('evidence') == 'signal_peptide' for d in domains)
-                if constant and support:
+                if not constant and alpaca_evidence(evidence):
+                    hits[key] = 'strict' if support == 'strict' else 'alpaca'
+                    continue
+                if constant and (support or alpaca_evidence(evidence)):
                     rule = 'constant_junction'
                 elif constant or unpaired_light:
                     continue

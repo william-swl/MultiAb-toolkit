@@ -1,3 +1,4 @@
+import { exchangeEvidence } from "./crossmab.js";
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, findFvUnits, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
@@ -205,7 +206,7 @@ test('uses verified IgG4 EU Cys131 without transferring the upper hinge', async 
   expect(result.molecule).toBe(raw);
 });
 
-test.each([['P01859', 'APTECS'], ['P01860', 'APTECS'], ['P01861', 'APAECS']])('uses verified %s EU Cys131 with CL ending %s', async (accession, cl) => {
+test.each([['P01861', 'APTECS'], ['P01861', 'APAECS']])('uses verified %s EU Cys131 with CL ending %s', async (accession, cl) => {
   const { aseqSha256 } = await import('@multiab/core');
   const raw = parseAbml(igg4Boundary.replace('APTECS', cl)).molecule;
   const sequence = raw.sequences.find(record => record.id === 7)!.value;
@@ -294,4 +295,23 @@ test('prepares a single automatic exchange without touching the other arm', asyn
         .toEqual(assembleChains(molecule).map(c => c.sequence));
     }
   }
+});
+
+// docs/antibody-engineering-qa.md — CrossMab 交换与恢复
+test('restores exchanged evidence per residue while respecting subsequent edits and undo', () => {
+  const { arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
+  const site = (domainId: number, position: number) => ({ domainId, position, sequence: 'CC', chain: 'A', chainPosition: position });
+  const pair = { left: site(2, 1), right: site(7, 1), evidence: 'annotated' as const, source: 'original' };
+  const hinge = { ...pair, left: site(3, 2), right: site(7, 2) };
+  const other = { ...pair, left: site(4, 1), right: site(5, 1) };
+  const moved = new Set([2, 7]);
+  const swapped = exchangeEvidence([pair, hinge, other], moved);
+  expect(swapped).toEqual([{ ...pair, evidence: 'predicted' }, other]);
+  const restore = (current: typeof swapped) => exchangeEvidence(current, moved, [pair, hinge, other]);
+  expect(restore([other])).toEqual([other, hinge]);
+  const edited = { ...pair, left: pair.right, right: pair.left, source: 'edited' };
+  const competing = { ...hinge, left: site(8, 1) };
+  expect(restore([edited, competing, other])).toEqual([edited, competing, other]);
+  expect(restore(swapped)).toEqual([pair, other, hinge]);
+  expect(restore(swapped)).toEqual([pair, other, hinge]);
 });

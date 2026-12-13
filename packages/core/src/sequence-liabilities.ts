@@ -6,6 +6,7 @@ import { constantReferenceSite } from './constant-numbering.js';
 import { variableRegionsForScheme } from './variable-numbering.js';
 
 export interface EngineeringReview {
+  readonly severity?: 'info' | 'warning';
   readonly code: string;
   /** One-based chain numbers in AbML order. */
   readonly chains: readonly number[];
@@ -29,7 +30,7 @@ const motifRules = {
 const constantPairs: Partial<Record<string, readonly [number, number]>> = {
   CH1: [144, 200], CH2: [261, 321], CH3: [367, 425], CL: [134, 194],
 };
-const igg3HingeCysMotif = /ELKTPLGDTTHTCPRCP|EPKSCDTPPPCPRCP/g;
+
 const constantKinds = new Set(['CH1', 'CH2', 'CH3', 'CH4', 'CL', 'H']);
 type MotifCode = keyof typeof motifRules;
 type Residue = { aa: string; position: number; relative: boolean; segment: ChainSequenceSegment; region: string; reference: string | undefined; eu: number | undefined };
@@ -42,6 +43,10 @@ export function fcN297Site(segment: ChainSequenceSegment): {
     || constantReferenceSite(eu.reference.accession, 'CH2', 297)?.reference !== 'N') return undefined;
   const index = eu.residues.find(site => site.eu === 297 && site.reference === 'N')?.domainPosition;
   if (index === undefined) return undefined;
+  return n297Sequon(sequence, index);
+}
+
+export function n297Sequon(sequence: string, index: number) {
   const motif = sequence.slice(index - 1, index + 2);
   if (motif.length !== 3 || [...motif].some(residue => !aminoAcid.test(residue))) return undefined;
   return { position: index, present: sequonPattern.test(motif) };
@@ -201,12 +206,6 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         }
       }
       const knownCys = new Set<number>();
-      if (domain.type === 'H' && domain.split === undefined) {
-        // IgG3 hinge repeats (…CPRCP-EPKSCDTPPPCPRCP…) carry legitimate interchain cysteines.
-        for (const match of sequence.matchAll(igg3HingeCysMotif)) {
-          for (let offset = 0; offset < match[0].length; offset++) if (match[0][offset] === 'C') knownCys.add(match.index + offset + 1);
-        }
-      }
       if (domain.type === 'VHH' && imgt && domain.split === undefined) {
         const extra = [...sequence].flatMap((aa, index) => {
           const local = index + 1;

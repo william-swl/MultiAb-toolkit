@@ -5,7 +5,7 @@ import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactEleme
 import {
   inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, shiftedCysteinePosition, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
-  automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
+  automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
@@ -144,7 +144,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     return snapshot === latestSnapshot.current && await confirm(options) && snapshot === latestSnapshot.current;
   }
   const resetConfirmed = useRef(false);
-  const exchangeSnapshots = useRef(new Map<string, { arm: CrossMabDetails['arm']; disulfides: NonNullable<StructureAnnotations['disulfides']> }>());
+  const exchangeSnapshots = useRef(new WeakMap<CrossMabDetails['arm'], { arm: CrossMabDetails['arm']; disulfides: NonNullable<StructureAnnotations['disulfides']> }>());
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [drawer, setDrawer] = useState<'sequences' | 'palette'>();
   const chainsOpen = drawer === 'sequences';
@@ -735,22 +735,16 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       })) return;
     const affected = new Set([details.arm.ch1, details.arm.cl, details.arm.hinge]);
     const moved = new Set([details.arm.ch1, details.arm.cl, details.ch1JunctionLinker?.id]);
-    const retainedBonds = (structure?.disulfides ?? []).flatMap(bond => {
-      const left = moved.has(bond.left.domainId);
-      const right = moved.has(bond.right.domainId);
-      if (left !== right) return [];
-      return left ? [{ ...bond, evidence: 'predicted' as const }] : [bond];
-    });
-    // Remember the original evidence so restoring the conventional Fab can bring it back.
-    const snapshotKey = `${details.arm.ch1}:${details.arm.cl}`;
-    const snapshot = details.crossed ? exchangeSnapshots.current.get(snapshotKey) : undefined;
-    if (!details.crossed) exchangeSnapshots.current.set(snapshotKey, { arm: details.arm,
-      disulfides: (structure?.disulfides ?? []).filter(bond => moved.has(bond.left.domainId) !== moved.has(bond.right.domainId)) });
-    const changed: StructureAnnotations = { version: 1, arms: (structure?.arms ?? []).map((arm) =>
-      arm === details.arm ? snapshot ? snapshot.arm : arm.bond === 'annotated' ? { ...arm, bond: 'unknown' } : arm : arm),
-      disulfides: snapshot ? [...retainedBonds.filter(bond => moved.has(bond.left.domainId) === moved.has(bond.right.domainId)
-        && !snapshot.disulfides.some(saved => saved.left.domainId === bond.left.domainId && saved.right.domainId === bond.right.domainId)),
-      ...snapshot.disulfides] : retainedBonds };
+    const bonds = structure?.disulfides ?? [];
+    // Each exchange has its own identity, including when revisiting it through undo.
+    const snapshot = details.crossed ? exchangeSnapshots.current.get(details.arm) : undefined;
+    const exchangedArm = snapshot?.arm ?? { ...details.arm,
+      bond: details.arm.bond === 'annotated' ? 'unknown' as const : details.arm.bond };
+    if (!details.crossed) exchangeSnapshots.current.set(exchangedArm, { arm: details.arm,
+      disulfides: bonds.filter(bond => moved.has(bond.left.domainId) || moved.has(bond.right.domainId)) });
+    const changed: StructureAnnotations = { version: 1,
+      arms: (structure?.arms ?? []).map(arm => arm === details.arm ? exchangedArm : arm),
+      disulfides: exchangeEvidence(bonds, moved, snapshot?.disulfides) };
     const model = assess(next, domainSequences, domainMetadata).molecule;
     const retained = domainAnnotations?.filter(record => !affected.has(record.domain_id)
       && !record.eu?.dependencies?.some(dependency => affected.has(dependency.domain_id)));

@@ -219,10 +219,10 @@ class GermlineAnnotation(BaseModel):
     v_allele: str
     v_species: str
     v_identity: float
-    j_gene: str
-    j_allele: str
-    j_species: str
-    j_identity: float
+    j_gene: str | None = None
+    j_allele: str | None = None
+    j_species: str | None = None
+    j_identity: float | None = None
 
 
 class ClassificationReview(BaseModel):

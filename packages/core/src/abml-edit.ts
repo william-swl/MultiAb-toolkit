@@ -5,7 +5,7 @@ import type { BackendEuNumbering, ClassificationReviewGroup, DomainAnnotation, D
 import { retainedFrSequenceEdit } from './fr-edit-evidence.js';
 import { isDomainModifierAllowed, NEW_SPAN, newAbmlComment, supportsDomainSpecificity } from './abml-model.js';
 import type { AbmlDomain, AbmlDomainType, AbmlMolecule, AbmlSequence } from './abml-model.js';
-import { getDomainLightType, getDomainSubclass, setDomainLightType, setDomainSubclass } from './sequence-metadata.js';
+import { getDomainLightType, getDomainSubclass, isImportOnly, setDomainLightType, setDomainSubclass } from './sequence-metadata.js';
 import { specificitySlots } from './abml-glyph.js';
 import { hasFvSpecificityMismatch } from './abml-validation.js';
 
@@ -493,7 +493,8 @@ const complementary: Partial<Record<AbmlDomainType, AbmlDomainType>> = { VH: 'VL
 
 export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false): AbmlMolecule {
   const paired = new Set(molecule.chains.flatMap(({ domains }) => domains.flatMap(({ partners }) => partners)));
-  const domains = molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain) =>
+  const domains = molecule.chains.flatMap(({ domains }, chain) =>
+    domains.some(domain => isImportOnly(domain.metadata?.subclass)) ? [] : domains.flatMap((domain) =>
     domain.id === undefined || domain.split !== undefined || domain.partners.length > 0 || paired.has(domain.id) ? [] : [{ id: domain.id, domain, chain }]));
   const byId = new Map(domains.map(candidate => [candidate.id, candidate]));
   const potentials = new Map<number, number[]>();
@@ -514,9 +515,9 @@ export function autoPairAbml(molecule: AbmlMolecule, includeDisulfides = false):
         : other.domain.type === 'CH1' ? other : undefined;
       const heavySubclass = chain !== other.chain && heavy ? getDomainSubclass(heavy.domain) : undefined;
       const hingeSubclass = domain.type === 'H' ? getDomainSubclass(domain) : undefined;
-      const hingeCounts: Record<string, number> = { IgG1: 2, 'IgG1(REM)': 2, IgG2: 4, IgG3: 11, IgG4: 2 };
+      const hingeCounts: Record<string, number> = { IgG1: 2, 'IgG1(REM)': 2, IgG4: 2 };
       const count = !includeDisulfides ? 0 : hingeSubclass && hingeSubclass === getDomainSubclass(other.domain) ? hingeCounts[hingeSubclass] ?? 0
-        : heavySubclass && ['IgG2', 'IgG3', 'IgG4'].includes(heavySubclass) ? 1 : 0;
+        : heavySubclass && heavySubclass === 'IgG4' ? 1 : 0;
       result = setAbmlPair(result, id, peer, count);
       if (includeDisulfides && heavy && (heavySubclass === 'IgG1' || heavySubclass === 'IgG1(REM)')) {
         const chainDomains = molecule.chains[heavy.chain]!.domains;

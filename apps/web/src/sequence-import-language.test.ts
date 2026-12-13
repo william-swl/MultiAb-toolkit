@@ -14,8 +14,8 @@ test('keeps English and Chinese keys and interpolation variables synchronized', 
   expect(sequenceImportText('en')('vhhReviewSwitch', { type: 'VH' })).toBe('Switch to VH');
   expect(sequenceImportText('zh')('vhhReviewKeep', { type: 'VHH' })).toBe('保留 VHH');
   expect(sequenceImportText('zh')('batchMoreReasons', { count: 3 })).toBe('另有 3 条原因');
-  expect(sequenceImportText('en')('batchDownloadRowPdf', { number: 2, name: 'Sample' })).toBe('Download PDF for row 2: Sample');
-  expect(sequenceImportText('zh')('batchDownloadRowPdf', { number: 2, name: '样本' })).toBe('下载第 2 行 PDF：样本');
+  expect(sequenceImportText('en')('batchDownloadRowPdf', { number: 2, name: 'Sample' })).toBe('Download sequence PDF for row 2: Sample');
+  expect(sequenceImportText('zh')('batchDownloadRowPdf', { number: 2, name: '样本' })).toBe('下载第 2 行含序列 PDF：样本');
   expect(sequenceImportText('en')('libraryTwoOne')).toBe('2+1 Formats');
   expect(sequenceImportText('zh')('libraryOneOneOne')).toBe('1+1+1 三抗');
   expect(sequenceImportText('en')('libraryAddAction', { title: 'Fab' })).toBe('Add Fab to diagram');
@@ -88,4 +88,11 @@ test('patent expiry excludes priority, disclosure and filing years', () => {
   expect(catalog.entries.DAPA.expiry).toBe('');
   expect(catalog.entries.AEASS.expiry).toBe('');
   expect(catalog.entries.LS.expiry).toContain('US8367805B2 2029-07-09');
+});
+
+test('translates Phase 2 reviews while preserving lengths and source chain names', () => {
+  const t = sequenceImportText('zh');
+  expect(evidenceText(t, 'scFab auto-paired. Review short linker (24 aa).')).toContain('短接头（24 aa）');
+  expect(evidenceText(t, 'HC2: IgG2 outside engineering scope.')).toContain('HC2 的 IgG2 超出工程支持范围');
+  expect(evidenceText(t, 'HC1: ambiguous CH3 tail. Review EU 444–447.')).toContain('复核 EU 444–447');
 });

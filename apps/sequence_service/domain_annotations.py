@@ -9,7 +9,12 @@ from hashlib import sha256
 from typing import Any
 
 from .crossmab import extend_ch1_upper_hinge_eu, matches_upper_hinge
-from .eu_numbering import COMPOSITE_FC_PRESETS, LAMBDA_CL_ACCESSIONS, extend_ch3_tail_eu, preset_comments
+from .eu_numbering import (
+    COMPOSITE_FC_PRESETS,
+    LAMBDA_CL_ACCESSIONS,
+    extend_ch3_tail_eu,
+    preset_comments,
+)
 from .variable_numbering import VARIABLE_TYPES
 
 EU_TYPES = frozenset(('CH1', 'H', 'CH2', 'CH3', 'CL'))
@@ -216,12 +221,12 @@ def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imp
         effective = _refresh_evidence(eu, target, region)
         # Preset scope follows the declared domain context, including its explicit linkers.
         # The numbering of each domain only depends on evidence needed for its alignment.
-        ihh = {f'IHH-AAA-{target.domain_type}'}.intersection(effective['presets'])
-        if ihh and not any(
+        composite = {f'{name}-{target.domain_type}' for name in COMPOSITE_FC_PRESETS}.intersection(effective['presets'])
+        if composite and not any(
             (left.domain_type, right.domain_type) == ('CH2', 'CH3') and target in (left, right)
             for left, right in zip(context, context[1:])
         ):
-            effective = {**effective, 'presets': [preset for preset in effective['presets'] if preset not in ihh]}
+            effective = {**effective, 'presets': [preset for preset in effective['presets'] if preset not in composite]}
         if target.domain_type == 'CH3':
             referenced = {item['domain_id'] for item in eu.get('dependencies', ())}
             has_fusion_boundary = any(successor['id'] in referenced and successor['start'] == target.end + 1
@@ -231,6 +236,8 @@ def refresh_eu(target: DomainSpan, context: list[DomainSpan], sequence: str, imp
         elif target.domain_type == 'CH1' and region['end'] < target.end:
             effective = {**effective, **{key: effective[key].copy() for key in ('residues', 'substitutions')}}
             extend_ch1_upper_hinge_eu(effective, sequence[region['end']:target.end], region['end'] + 1)
+        if effective.get('tail_ambiguous'):
+            record['unavailable'] = ['Ambiguous CH3 tail. Review EU 444–447.']
         return {**record, 'eu': bind_eu(effective, target, dependencies, keep_chain_positions=False)}
     except (KeyError, ValueError):
         return eu_unavailable(record, 'the mapping or its dependencies cannot be verified for the submitted ASEQ and chain context.')

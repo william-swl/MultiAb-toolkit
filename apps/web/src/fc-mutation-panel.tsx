@@ -403,12 +403,12 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
         data-fc-action={name} aria-label={`${label} · ${name}`} disabled={!next || Boolean(mismatch)} hint={hint} multiline onClick={() => {
           if (!next) return;
           // A single-chain edit of a symmetric Fc design leaves the paired chain different; offer both scopes.
-          const partnerIndex = selection && selectedChain !== undefined && otherChain !== undefined && !paired && state !== 'all' && selectedDomain
+          const partnerIndex = selection && selectedChain !== undefined && otherChain !== undefined && !paired && selectedDomain
             ? molecule.chains[otherChain]?.domains.findIndex(domain => domain.type === selectedDomain.type && domain.split === undefined) : undefined;
           const partnerPlan = partnerIndex !== undefined && partnerIndex >= 0 && otherChain !== undefined
             ? planFcMutationAction(next, entry.id, { chain: otherChain, index: partnerIndex }, euByDomain, annotations) : undefined;
-          const both = partnerPlan?.molecule && !partnerPlan.reason && partnerPlan.state === 'none' && otherChain !== undefined
-            ? { message: t('fcScopeMessage', { name, chain: selectedChain! + 1, other: otherChain + 1 }), apply: () => onEdit(partnerPlan.molecule!) } : undefined;
+          const both = partnerPlan?.molecule && !partnerPlan.reason && partnerPlan.state === (state === 'all' ? 'all' : 'none') && otherChain !== undefined
+            ? { message: t(state === 'all' ? 'fcRemoveScopeMessage' : 'fcScopeMessage', { name, chain: selectedChain! + 1, other: otherChain + 1 }), apply: () => onEdit(partnerPlan.molecule!) } : undefined;
           confirmMutation([...(plan?.warnings ?? []), ...(plan?.imported ? [t('importChange'), ...importPreview(molecule, next, t)] : [])], () => onEdit(next), both);
         }}>{label}</HintButton>}
       </div>

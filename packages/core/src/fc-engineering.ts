@@ -1,3 +1,4 @@
+import { isImportOnly } from './sequence-metadata.js';
 import { numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
 import { setDomainMetadata } from './project-domain-metadata.js';
@@ -347,7 +348,7 @@ export function describeDomainMutations(molecule: AbmlMolecule, chain: DomainAdd
     const localRule = fcRules.find(rule => rule.id === id);
     if (localRule && id !== 'QL-CH3' && fcRules.some(other => fcRuleContains(other, localRule)
       && (managed.has(other.id) || confirmed.has(other.id)))) return [];
-    if (id === 'IHH-AAA-CH2' || id === 'IHH-AAA-CH3') {
+    if (/^(IHH-AAA|QL|LPLIL)-CH[23]$/.test(id)) {
       const verified = (site: Target, preset: string) => {
         const map = site.domain.id === undefined ? undefined : euByDomain?.get(site.domain.id);
         return hasVerifiedFcPresetEdit(molecule, site.domain, preset, map) || Boolean(map && !map.alternate_reference && matchesFcPresetSubstitutions(preset, map));
@@ -355,7 +356,7 @@ export function describeDomainMutations(molecule: AbmlMolecule, chain: DomainAdd
       if (!verified(target, id)) return [];
       const partner = adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
       const peer = partner && targetAt(molecule, partner);
-      const peerId = id === 'IHH-AAA-CH2' ? 'IHH-AAA-CH3' : 'IHH-AAA-CH2';
+      const peerId = id.slice(0, -1) + (id.endsWith('2') ? '3' : '2');
       return [{ id, ...(peer && verified(peer, peerId) ? describePreset(id) : { name: formatFcRuleSites(id), sites: '', summary: '' }) }];
     }
     if (!managed.has(id)) {
@@ -491,15 +492,19 @@ function upperHingeWarnings(molecule: AbmlMolecule, target: Target, id: string):
 
 function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
   const chain = target.address.chain;
-  const has = (kind: FcMutationEntry['domain'], preset: string) => targetsOn(molecule, chain, kind).some(site => {
+  const adjacent = adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
+  const has = (kind: FcMutationEntry['domain'], preset: string) => {
+    const site = target.domain.type === kind ? target : adjacent && targetAt(molecule, adjacent);
+    if (!site || site.domain.type !== kind) return false;
     const layer = state(site, preset);
     return layer === 'sequence' || layer === 'imported';
-  });
+  };
   const warnings: string[] = [];
   const ihh = id.startsWith('IHH-AAA-');
-  if (ihh && (has('CH2', 'YTE') || has('CH3', 'LS')) ||
-    (id === 'YTE' || id === 'LS') && (has('CH2', 'IHH-AAA-CH2') || has('CH3', 'IHH-AAA-CH3'))) {
-    warnings.push(`Chain ${chain + 1}: YTE or LS is combined with IHH-AAA. Their opposing effects on FcRn binding make the net effect on half-life uncertain.`);
+  if (ihh && (has('CH2', 'YTE') || has('CH3', 'LS') || has('CH3', 'N434A')
+      || has('CH2', 'QL-CH2') && has('CH3', 'QL-CH3')) ||
+    (id === 'YTE' || id === 'LS' || id === 'N434A' || id.startsWith('QL-')) && (has('CH2', 'IHH-AAA-CH2') || has('CH3', 'IHH-AAA-CH3'))) {
+    warnings.push(`Chain ${chain + 1}: A half-life extension design is combined with IHH-AAA. Their opposing effects on FcRn binding make the net effect on half-life uncertain.`);
   }
   if (id === 'YTE' && has('CH3', 'LS') || id === 'LS' && has('CH2', 'YTE')) {
     warnings.push(`Chain ${chain + 1}: YTE and LS both alter FcRn binding. The combination may not extend half-life beyond either design alone.`);
@@ -587,6 +592,10 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
   const stateOf = getPresetState(molecule, euByDomain);
   try {
     if (!entry) throw Error('Unknown Fc mutation.');
+    if (units.some(unit => unit.chains.some(index => index !== undefined && molecule.chains[index]?.domains.some(d =>
+      isImportOnly(d.metadata?.subclass, d.id === undefined ? undefined : euByDomain?.get(d.id)?.reference))))) {
+      throw Error('IgG2/3 outside engineering scope.');
+    }
     if (entry.recognitionOnly) throw Error('This Fc design is recognized on import.');
     if (!units.length) throw Error('No Fc chains on the canvas.');
     if (selection && (!chosen || !matchesDomain(entry, chosen))) {

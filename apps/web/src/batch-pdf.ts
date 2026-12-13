@@ -8,6 +8,11 @@ import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from 
 
 // The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
 export const diagramKey = (svg: string): string => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
+export function reportNotes({ warnings, information }: Pick<BatchDisplayRow, 'warnings' | 'information'>): string {
+  return [warnings.length && ['Warnings', ...new Set(warnings)].join('\n'),
+    information?.length && ['Engineering information', ...new Set(information)].join('\n')].filter(Boolean).join('\n\n');
+}
+
 const margin = 34;
 const width = 527;
 const bottom = 808;
@@ -101,7 +106,7 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
     }
     const source = ['Original AbML', row.original, ...(row.source === row.original ? [] : ['', 'Edited AbML', row.source])];
     const extra = row.summary ? batchSummaryFields(row.summary).map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
-    const content = [extra, row.warnings.join('\n'), source.join('\n')].filter(Boolean).join('\n\n');
+    const content = [extra, reportNotes(row), source.join('\n')].filter(Boolean).join('\n\n');
     await preparePdfFont(doc, content);
     const lines = wrap(content, 8, width, 'courier');
     for (let line = 0; line < lines.length;) {

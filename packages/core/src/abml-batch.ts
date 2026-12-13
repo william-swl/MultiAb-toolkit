@@ -23,6 +23,7 @@ export interface BatchResult extends BatchInput {
   status: 'pass' | 'warning' | 'error';
   messages: string[];
   warnings: string[];
+  information?: string[];
   normalized?: string;
   /** The same molecule with inline ASEQ/DSEQ records, for exports that must carry the sequences. */
   fullAbml?: string;
@@ -115,10 +116,6 @@ export function batchInputs(table: BatchTable, mapping: BatchMapping): BatchInpu
   });
 }
 
-const engineeringWarnings = new Set([
-  'RF-UNVERIFIED', 'FCRN-CONFLICT', 'EFFECTOR-CONFLICT', 'CROSSMAB-SYMMETRY', 'CROSSMAB-FC-PAIRING', 'HYBRID-FC-BOUNDARY',
-]);
-
 export interface BatchRenderOptions extends DiagramRenderOptions {
   readonly sequences?: readonly DomainSequence[];
   readonly domainMetadata?: DomainMetadataMap;
@@ -136,12 +133,11 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const warnings = issues.filter(({ severity }) => severity === 'warning').map(({ message }) => message);
     if (errors.length) return { ...input, status: 'error', messages, warnings: [...errors, ...warnings] };
     const bindings = boundNumbering ?? options?.bindings ?? bindDomainAnnotationsSync(molecule, options?.domainAnnotations);
-    const hasSequenceEvidence = Boolean(options?.annotations || bindings.size) || molecule.sequences.some(({ kind }) => kind === 'ASEQ') || molecule.chains.some(({ domains }) =>
-      domains.some(domain => domain.metadata !== undefined));
-    const reviews = hasSequenceEvidence ? reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings)) : [];
+    const reviews = reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings));
     messages.push(...reviews.map(formatEngineeringReview));
-    warnings.push(...reviews.filter(({ code }) => engineeringWarnings.has(code)).map(({ message }) => message));
-    return { ...input, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
+    warnings.push(...reviews.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
+    const information = reviews.filter(review => review.severity === 'info').map(formatEngineeringReview);
+    return { ...input, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };

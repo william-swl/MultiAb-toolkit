@@ -26,7 +26,7 @@ from .recognize import Chain, Hit
 from .test_crossmab import bond_sites, reference_request
 
 ACCEPTANCE = Path(__file__).parent / 'acceptance'
-RELEASE_MODELS = os.environ.get('MULTIAB_NUMBERING_TEST_MODELS')
+RELEASE_MODELS = Path(os.environ.get('MULTIAB_NUMBERING_TEST_MODELS') or Path(__file__).resolve().parents[2] / 'reference/default')
 
 
 async def _http_post(payload: dict) -> tuple[int, dict]:
@@ -66,6 +66,23 @@ class FakeScanner:
 
 
 class ServiceContractTests(unittest.TestCase):
+    def test_default_library_and_environment_overrides(self) -> None:
+        models = Path(__file__).resolve().parents[2] / 'reference/default'
+        with mock.patch.dict(os.environ, {}, clear=True):
+            scanner = api.ProfileScanner.from_environment()
+            self.assertEqual(scanner.database, models / 'reference.hmm')
+            self.assertEqual(scanner.eu_reference_path, models / 'eu-references.json')
+        with TemporaryDirectory() as folder, mock.patch.dict(os.environ, {
+            'MULTIAB_MODEL_DIR': folder, 'MULTIAB_EU_REFERENCE': '',
+        }, clear=True):
+            database = Path(folder) / 'reference.hmm'
+            database.touch()
+            (Path(folder) / 'profiles.json').write_text('{"custom": "VH"}', encoding='ascii')
+            scanner = api.ProfileScanner.from_environment()
+            self.assertEqual(scanner.database, database.resolve())
+            self.assertEqual(scanner.profiles, {'custom': 'VH'})
+            self.assertIsNone(scanner.eu_reference_path)
+
     def test_required_default_suite_is_enabled(self) -> None:
         if os.environ.get('MULTIAB_REQUIRE_NUMBERING_TEST_MODELS') == '1':
             self.assertFalse(getattr(DefaultLibraryTests, '__unittest_skip__', False))
@@ -311,6 +328,8 @@ class EvidenceContractTests(EvidenceAssertions):
             ('', False, False, (445, 'L'), False),
             ('', None, True, (445, 'L'), False),
             ('GK', None, False, (447, 'K'), False),
+            ('CK', True, False, (447, 'K'), False),
+            ('K', True, False, (447, 'K'), False),
             ('G', None, False, (446, 'G'), True),
             ('G', False, False, (446, 'G'), True),
             ('GK', False, False, (447, 'K'), False),
@@ -331,6 +350,7 @@ class EvidenceContractTests(EvidenceAssertions):
                 self.assertEqual(status, 200)
                 record = body['domain_annotation']
                 self.assertEqual(record['domain_id'], 72)
+                self.assertEqual(bool(record.get('unavailable')), suffix == 'K')
                 eu = record['eu']
                 self.assert_bound_sites(eu, sequence)
                 self.assertEqual((eu['residues'][-1]['eu'], eu['residues'][-1]['observed']), last)
@@ -531,8 +551,8 @@ class EvidenceContractTests(EvidenceAssertions):
                 annotation = payload['domain_annotation']
                 self.assertEqual(annotation['domain_id'], 20)
                 if first == 1:
-                    self.assertNotIn('germline', annotation)
-                    self.assertEqual(annotation['unavailable'], ['Germline unavailable: no positive-identity V and J assignment.'])
+                    self.assertEqual(annotation['germline']['v_gene'], 'IGHV1-2')
+                    self.assertNotIn('j_gene', annotation)
                 else:
                     self.assertNotIn('unavailable', annotation)
                 kabat, imgt = annotation['variable_numbering']
@@ -553,18 +573,56 @@ class EvidenceContractTests(EvidenceAssertions):
             self.assert_bound_sites(evidence, vhh)
 
 
-@unittest.skipUnless(RELEASE_MODELS, 'set MULTIAB_NUMBERING_TEST_MODELS to a freshly built default reference library')
 class DefaultLibraryTests(EvidenceAssertions):
+    # reference/default/README.md
+    def test_reference_bundle_matches_manifest(self) -> None:
+        manifest = json.loads((RELEASE_MODELS / 'model-manifest.json').read_text())
+        profiles = json.loads((RELEASE_MODELS / 'profiles.json').read_text())
+        self.assertEqual(manifest['hmm_sha256'], sha256((RELEASE_MODELS / 'reference.hmm').read_bytes()).hexdigest())
+        self.assertCountEqual(manifest['profiles'], profiles.keys())
+        for suffix in ('h3f', 'h3i', 'h3m', 'h3p'):
+            self.assertGreater((RELEASE_MODELS / f'reference.hmm.{suffix}').stat().st_size, 0)
+
+
     def test_library_snapshots_match_real_annotation_route(self) -> None:
         root = Path(__file__).resolve().parents[2]
         subprocess.run([sys.executable, str(root / 'scripts/generate-library-snapshots.py'), '--check',
                         '--models', RELEASE_MODELS], cwd=root, check=True)
 
     def scanner(self, eu_reference_path: Path | None = None) -> api.ProfileScanner:
-        release = Path(RELEASE_MODELS)
+        release = RELEASE_MODELS
         profiles = json.loads((release / 'profiles.json').read_text())
         return api.ProfileScanner(release / 'reference.hmm', profiles,
                                   eu_reference_path=eu_reference_path or release / 'eu-references.json')
+
+    # docs/antibody-engineering-qa.md — Phase 2
+    def test_five_subclass_import_scope(self) -> None:
+        scanner = self.scanner()
+        vh = public_sequence('patent-truth', 'trastuzumab', 'HC').split('ASTKGPS')[0]
+        for reference, hinge, label in (
+            ('P01857', 'EPKSCDKTHTCPPCPA', 'IgG1'),
+            ('Y14737', 'EPKSCDKTHTCPPCPA', 'IgG1(REM)'),
+            ('P01861', 'ESKYGPPCPSCPA', 'IgG4'),
+            ('P01859', 'ERKCCVECPPCP', 'IgG2'),
+            ('P01860', 'ELKTPLGDTTHTCPRCP' + 'EPKSCDTPPPCPRCP' * 3 + 'A', 'IgG3'),
+        ):
+            with self.subTest(label=label), mock.patch.object(api, 'local_scanner', return_value=scanner):
+                base = 'P01857' if reference == 'Y14737' else reference
+                ch1, ch2, ch3 = (scanner.eu_references[f'{base}_{name}'] for name in ('CH1', 'CH2', 'CH3'))
+                if reference == 'Y14737':
+                    ch1 = ch1[:-2] + 'R' + ch1[-1]
+                    ch3 = ch3[:14] + 'E' + ch3[15:16] + 'M' + ch3[17:]
+                seq = vh + ch1 + hinge + ch2 + ch3 + 'GK'
+                status, data = asyncio.run(_http_post({'format': 'fasta', 'text': f'>HC\n{seq}'}))
+                self.assertEqual(status, 200)
+                result, = data['molecules']
+                self.assertEqual(''.join(final_sequences(result).values()), seq)
+                self.assertEqual(any(w['code'] == 'outside_scope' for w in result['warnings']), label in {'IgG2', 'IgG3'})
+                for record in result['domain_annotations']:
+                    if record['domain_type'] in {'CH1', 'CH2', 'CH3'}:
+                        self.assertEqual(record['eu']['reference'], reference)
+                        if label in {'IgG2', 'IgG3'}:
+                            self.assertFalse(record['eu']['presets'])
 
     # docs/antibody-engineering-qa.md#library-固定参考序列
     def test_fab2_requires_two_matched_subclass_hinges_with_both_cysteines(self) -> None:
@@ -576,6 +634,9 @@ class DefaultLibraryTests(EvidenceAssertions):
         igg1 = vh + scanner.eu_references['P01857_CH1'] + 'EPKSCDKTHTCPPC'
         cases = (
             ('IgG4', igg4, 2, ''),
+            ('tagged', igg4 + 'HHHHHH', 2, ''),
+            ('leader', 'MKWVTFISLLFLFSSAYS' + igg4, 2, ''),
+            ('unknown', igg4 + 'QQQQQQ', 0, 'requires review'),
             ('missing Cys229', igg4[:-1] + 'S', 0, 'require both EU Cys226 and Cys229'),
             ('mixed subclass', igg1, 0, "mixed-subclass F(ab')₂ requires review (P01861 / P01857)"),
         )
@@ -593,7 +654,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                         self.assertTrue(any(review in note for note in molecule['pending']), molecule['pending'])
                     if bond_count:
                         self.assertEqual([tuple(bond[side]['chainPosition'] for side in ('left', 'right')) for bond in hh],
-                                         [(len(igg4_fd) + 8,) * 2, (len(igg4),) * 2])
+                                         [(p, p + second.index(igg4)) for p in (len(igg4_fd) + 8, len(igg4))])
                         self.assertEqual([bond['source'] for bond in hh], [
                             "Paired F(ab')₂ hinges · P01861 EU Cys226", "Paired F(ab')₂ hinges · P01861 EU Cys229",
                         ])
@@ -1157,7 +1218,7 @@ class DefaultLibraryTests(EvidenceAssertions):
 
     # docs/antibody-engineering-qa.md#cλ-参考与回归
     def test_default_model_classifies_kappa_and_four_lambda_constants(self) -> None:
-        release = Path(RELEASE_MODELS)
+        release = RELEASE_MODELS
         bundle = json.loads((release / 'eu-references.json').read_text())
         bundle['references'] = {name: seq for name, seq in bundle['references'].items() if not name.endswith('_CL')}
         with TemporaryDirectory() as directory:

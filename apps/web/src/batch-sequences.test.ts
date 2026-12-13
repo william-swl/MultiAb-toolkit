@@ -121,3 +121,16 @@ describe('Batch FASTA inputs', () => {
     expect(kept[0]).not.toHaveProperty('autoPaired');
   });
 });
+
+it.each([true, false])('uses table auto-pair=%s only within an eligible ID, preserving whitespace for the service', async auto => {
+  const half = 'H(1)-CH2(2)-CH3(3)';
+  const record = (id: string) => ({ id, abml: half, pending: [], specificity_note: '' });
+  const limited = { ...record('limited'), domain_metadata: { 2: { subclass: 'IgG2' } } };
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ molecules: [limited, record('ok')] }))
+    .mockResolvedValueOnce(Response.json({ molecules: [{ ...record('ok'), abml: half + '|H(4)-CH2(5)-CH3(6)' }] }));
+  const rows = [['limited', 'HC', 'ABX'], ['ok', 'HC', 'AC D\nE']];
+  const result = await annotateBatchSequences({ headers, rows }, columns, endpoint, vi.fn(), auto);
+  expect(result.map(r => !!r.autoPaired)).toEqual([false, auto]);
+  expect(send).toHaveBeenCalledTimes(auto ? 2 : 1);
+  if (auto) expect(JSON.parse(String(send.mock.calls[1]?.[1]?.body)).text).not.toContain('limited');
+});

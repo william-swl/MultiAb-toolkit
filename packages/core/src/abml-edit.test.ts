@@ -468,3 +468,8 @@ test.each(['ZW1-A', 'ZW1-B', 'EW-RVT-A', 'EW-RVT-B', 'RF'])('copying a chain wit
   expect(copy.chains[1]?.domains.map(({ partners }) => partners)).toEqual([[], [], []]);
   expect(copy.chains[0]?.domains.map(({ partners }) => partners)).toEqual([[], [], []]);
 });
+
+test.each(['IgG2', 'IgG3'] as const)('keeps %s declarations without assigning automatic pairs', subclass => {
+  const model = projectFixture('H(1:4){4}-CH2(2)-CH3(3)|H(4:1){4}-CH2(5)-CH3(6)', { 2: { subclass }, 5: { subclass } });
+  expect(serializeAbml(autoPairAbml(model, true))).toBe(serializeAbml(model));
+});

@@ -113,6 +113,7 @@ class EuNumberingTests(unittest.TestCase):
             ('P01857', 'PELLGGPS', 'PPAAGAT', {'E233P', 'L234A', 'L235A', 'P238A', 'S239T'}),
             ('Y14737', 'PELLGGPS', 'PEAAAPS', {'L234A', 'L235A', 'G237A'}),
             ('P01857', 'PELLGGPS', 'PPAAGGPS', {'E233P', 'L234A', 'L235A'}),
+            ('P01861', 'PEFLGGPS', 'PEFLGPS', set()),
             ('P01859', 'APPVAGPS', 'APPAAGPS', {'V234A'}),
         ):
             with self.subTest(accession=accession, query=query):

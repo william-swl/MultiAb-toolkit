@@ -36,6 +36,7 @@ describe('AbML summary', () => {
 
   // docs/abml-grammar.md#二硫键校验和编辑
   test.each([
+    ['H(1:2){1}|H(2:1){0}', 0, 1],
     ['CH1(2:7)|H(3:7,10){1,2}|CL(7:2,3)|H(10:3){2}', 2, 1],
     ['CH1(2:7)|CL(7:2,3){0,1}|H(3)', 1, 0],
   ])('reports the declared bonds and conflicts for %s', (source, disulfideCount, conflictingDisulfidePairs) => {

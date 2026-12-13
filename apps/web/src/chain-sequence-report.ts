@@ -7,6 +7,7 @@ import type { BatchDisplayRow } from './batch-worker';
 import type { PdfDomainMutation, SequenceReport, SequenceTextRun } from './chain-sequence-pdf';
 import { pinLayout } from './editor-state';
 import { moleculeFilename } from './export';
+import { ambiguousResidues } from './sequence-request';
 import { storeZip } from './zip';
 
 export const aseqKey = 'ASEQ: supplied residues. Reference and framework templates are not molecule-specific evidence.';
@@ -299,6 +300,13 @@ export function batchRowPdfStructure(row: BatchDisplayRow) {
   const automatic = layoutAbml(molecule, false, bindings);
   const layout = row.pins && Object.keys(row.pins).length ? pinLayout(automatic, row.pins) : automatic;
   return { molecule, bindings, formatSvg: sequenceReportDiagram(molecule, layout, automatic, row.annotations, bindings, row.specificityDisplay) };
+}
+
+export function batchPdfCaution(row: BatchDisplayRow): boolean {
+  if (!row.svg) return false;
+  const molecule = withDomainMetadata(withDomainSequences(parseAbml(row.source).molecule, row.sequences), row.domainMetadata);
+  return assembleChains(molecule, bindDomainAnnotationsSync(molecule, row.domainAnnotations))
+    .some(chain => chain.isTemplate || Boolean(ambiguousResidues(chain.sequence)));
 }
 
 export async function batchRowSequencePdf(row: BatchDisplayRow): Promise<Blob> {

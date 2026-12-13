@@ -142,8 +142,9 @@ function isClassificationReview(value: unknown, type: unknown): value is Classif
 
 function isGermline(value: unknown): value is GermlineEvidence {
   return record(value) && sha(value.aseq_sha256) && value.source === 'ANARCI' && text(value.source_version)
-    && text(value.hmm_species) && text(value.v_species) && value.j_species === value.v_species
+    && text(value.hmm_species) && text(value.v_species) && (value.j_species === undefined || text(value.j_species))
     && (['v', 'j'] as const).every(segment => {
+      if (segment === 'j' && value.j_species === undefined) return value.j_gene === undefined && value.j_allele === undefined && value.j_identity === undefined;
       const gene = value[`${segment}_gene`], allele = value[`${segment}_allele`], identity = value[`${segment}_identity`];
       return text(gene) && text(allele) && typeof allele === 'string' && allele.split('*')[0] === gene
         && typeof identity === 'number' && identity > 0 && identity <= 1;

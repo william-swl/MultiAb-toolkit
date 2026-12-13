@@ -7,7 +7,7 @@ import { VhhReview } from './vhh-review';
 import { record, sameSnapshot } from './editor-state';
 import type { EditorSnapshot, History } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
-import { batchRowPdfFilename, batchRowSequencePdf, batchSequencePdfZip } from './chain-sequence-report';
+import { batchPdfCaution, batchRowPdfFilename, batchRowSequencePdf, batchSequencePdfZip } from './chain-sequence-report';
 import { batchFastaNames, DuplicateFastaName, sequenceBatchColumns } from './batch-sequences';
 import type { BatchUploadMode } from './batch-sequences';
 import { evidenceText, sequenceImportText } from './sequence-import-language';
@@ -15,7 +15,7 @@ import type { HistoryAction, LanguagePreference } from './sequence-import-langua
 import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
 import { diagramPng, downloadBlob } from './export';
 import { storeZip } from './zip';
-import { ButtonHints, Icon, SegmentedControl } from './ui';
+import { useConfirmDialog, ButtonHints, Icon, SegmentedControl } from './ui';
 import type { IconName, ToastNotification } from './ui';
 
 const PAGE_SIZE = 20;
@@ -26,7 +26,7 @@ const STATUS = {
 } as const satisfies Record<BatchResult['status'], { label: string; icon: IconName }>;
 const TABLE_TYPES = '.csv,.tsv,.tab,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const TABLE_PATTERN = /\.(csv|tsv|tab|xlsx)$/i;
-type Filter = 'all' | BatchResult['status'];
+type Filter = 'all' | 'scope' | BatchResult['status'];
 type BatchTask = 'batchReading' | 'batchRendering' | 'batchAnnotating' | 'batchSaving' | 'batchPreparingPdf' | 'batchPreparingZip' | 'batchPreparingCsv';
 type PendingJob = { kind: BatchRequest['kind']; filename?: string; renamed?: { index: number; history: History }; reviewAction?: HistoryAction };
 
@@ -52,6 +52,7 @@ function openHistory(row: BatchDisplayRow): History {
 }
 
 export function Batch({ active, editingActive, onEditingChange, toolbar, notify, language }: BatchProps) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const rootRef = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
   const job = useRef<PendingJob | undefined>(undefined);
@@ -269,6 +270,11 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
   }
 
   async function downloadPdf(kind: 'summary' | 'individual' | BatchDisplayRow) {
+    if (kind !== 'summary') {
+      const count = (kind === 'individual' ? rows : [kind]).filter(batchPdfCaution).length;
+      if (count && !await confirm({ title: t('fastaCautionTitle'), confirmLabel: t('downloadAnyway'),
+        body: <p>{t('batchPdfCaution', { count })}</p> })) return;
+    }
     const filename = typeof kind === 'string' ? undefined : batchRowPdfFilename(kind);
     setPdfRowName(filename);
     setBusy('batchPreparingPdf');
@@ -309,9 +315,10 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     finally { setBusy(undefined); setProgress(undefined); }
   }
 
-  const counts = { all: rows.length, pass: 0, warning: 0, error: 0 };
+  const outside = rows.filter(row => row.messages.some(message => message.startsWith('[OUT-OF-SCOPE]')));
+  const counts = { all: rows.length, scope: outside.length, pass: 0, warning: 0, error: 0 };
   for (const row of rows) counts[row.status]++;
-  const visible = filter === 'all' ? rows : rows.filter(({ status }) => status === filter);
+  const visible = filter === 'all' ? rows : filter === 'scope' ? outside : rows.filter(({ status }) => status === filter);
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const activePage = Math.min(page, pageCount - 1);
   useEffect(() => {
@@ -332,7 +339,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
   return <div className="batch-workspace">
     <div className="workspace-view" data-active={listActive} inert={!listActive}>
       <div className="app batch-app" ref={rootRef}>
-        <ButtonHints root={rootRef}/>
+        <ButtonHints root={rootRef}/>{confirmDialog}
         <main className="batch-main">
           <section className="batch-setup" aria-label={t('batchSetup')}>
             <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
@@ -386,9 +393,11 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
                       <option key={index} value={index}>{header || t('batchColumn', { number: index + 1 })}</option>)}</select>
                   </label>}
                   <p className="hint">{t('batchSequenceHint')}</p>
+                  <label className="check"><input type="checkbox" checked={autoPair} disabled={unavailable}
+                    onChange={event => setAutoPair(event.currentTarget.checked)}/>{t('batchAutoPair')}</label>
                   <button type="button" className="primary batch-run" disabled={!sequenceEndpoint.trim() || unavailable}
                     aria-describedby={rerunReplacesEdits ? 'batch-rerun-note' : undefined} onClick={() => {
-                      run('batchAnnotating', { kind: 'annotate', table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim(), language });
+                      run('batchAnnotating', { kind: 'annotate', autoPair, table, columns: sequenceColumns, endpoint: sequenceEndpoint.trim(), language });
                     }}>{t(complete ? 'batchReannotate' : 'batchAnnotate')}</button>
                 </> : <>
                   <div className="mapping">
@@ -433,8 +442,8 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
             {error && <p className="alert"><Icon name="error"/>{error}</p>}
             {rows.length > 0 ? <>
               <div className="segmented filters" role="group" aria-label={t('batchFilter')}>
-                {(['all', 'pass', 'warning', 'error'] as const).map(value => <button type="button" key={value} aria-pressed={filter === value} disabled={value !== 'all' && !counts[value]}
-                  onClick={() => { setFilter(value); setPage(0); }}>{t(value === 'all' ? 'batchAll' : STATUS[value].label)}<span className="count">{counts[value]}</span></button>)}
+                {(['all', 'pass', 'warning', 'error', 'scope'] as const).map(value => value === 'scope' && !counts.scope && filter !== 'scope' ? null : <button type="button" key={value} aria-pressed={filter === value} disabled={value !== 'all' && !counts[value]}
+                  onClick={() => { setFilter(value); setPage(0); }}>{t(value === 'all' ? 'batchAll' : value === 'scope' ? 'batchOutside' : STATUS[value].label)}<span className="count">{counts[value]}</span></button>)}
               </div>
               <div className="batch-table"><table>
                 <thead><tr><th scope="col">{t('batchRow')}</th><th scope="col">{t('moleculeName')}</th><th scope="col">{t('batchStructure')}</th><th scope="col">{t('batchStatus')}</th></tr></thead>

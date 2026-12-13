@@ -1,0 +1,28 @@
+{
+  "coverage": "default",
+  "hmm_sha256": "54a64dbd4db42f26ef51b4aff69209a494083e5650ecf00460ceb7e20c170328",
+  "anarci_hmm_sha256": "60051f5a838704eb97fe39488f23894aa335ddadd24ad72b241f6e1cea6829ee",
+  "hmmer_version": "3.4",
+  "profiles": [
+    "human_H",
+    "human_K",
+    "human_L",
+    "P01857_CH1",
+    "P01857_CH2",
+    "P01857_CH3",
+    "P01861_CH1",
+    "P01861_CH2",
+    "P01861_CH3",
+    "P01834_CL",
+    "P0CG04_CL",
+    "P0DOY2_CL",
+    "P0DOY3_CL",
+    "A0M8Q6_CL",
+    "P01859_CH1",
+    "P01859_CH2",
+    "P01859_CH3",
+    "P01860_CH1",
+    "P01860_CH2",
+    "P01860_CH3"
+  ]
+}

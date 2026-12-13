@@ -349,7 +349,7 @@ export function annotateCrossMabArm(molecule: AbmlMolecule, selected: number, up
   const hingeSeq = aseq(hingeId);
   if (!ch1Seq || !clSeq || !hingeSeq) throw new Error('Add amino-acid sequence records for CH1, CL and the hinge first.');
   if (!text(source) || (upper && !residues(upper))) throw new Error('Enter a valid transfer sequence and a source.');
-  const eu131 = upper === '' && options.ch1Eu?.aseq_sha256 === sha256Ascii(ch1Seq) && /^(?:P01859|P01860|P01861)$/.test(options.ch1Eu.reference) && !options.ch1Eu.alternate_reference
+  const eu131 = upper === '' && options.ch1Eu?.aseq_sha256 === sha256Ascii(ch1Seq) && options.ch1Eu.reference === 'P01861' && !options.ch1Eu.alternate_reference
     ? options.ch1Eu.residues.find(site => site.eu === 131 && site.observed === 'C' && ch1Seq[site.domain_position - 1] === 'C')?.domain_position : undefined;
   const clPosition = clSeq.endsWith('TECS') || clSeq.endsWith('AECS') ? clSeq.length - 1 : clSeq.endsWith('GEC') ? clSeq.length : undefined;
   const crossed = hinge.chain === cl.chain;
@@ -494,4 +494,30 @@ export function automaticFabExchanges(molecule: AbmlMolecule, existing: Structur
       return [];
     }
   });
+}
+
+/** See docs/antibody-engineering-qa.md · CrossMab 交换与恢复. */
+export function exchangeEvidence(current: readonly ResidueDisulfide[], moved: ReadonlySet<number | undefined>,
+  original?: readonly ResidueDisulfide[]): ResidueDisulfide[] {
+  const count = ({ left, right }: ResidueDisulfide) => Number(moved.has(left.domainId)) + Number(moved.has(right.domainId));
+  if (!original) return current.filter(bond => count(bond) !== 1)
+    .map(bond => count(bond) === 2 ? { ...bond, evidence: 'predicted' } : bond);
+
+  const site = (endpoint: DisulfideEndpoint) => `${endpoint.domainId}:${endpoint.position}`;
+  const key = (bond: ResidueDisulfide) => [site(bond.left), site(bond.right)].sort().join('|');
+  const downgraded = new Map(original.filter(bond => count(bond) === 2).map(bond => [key(bond), bond]));
+  const occupied = new Set<string>();
+  const restored = current.map(bond => {
+    occupied.add(site(bond.left));
+    occupied.add(site(bond.right));
+    const saved = downgraded.get(key(bond));
+    return saved && bond.evidence === 'predicted' && bond.source === saved.source ? saved : bond;
+  });
+  for (const bond of original) {
+    if (count(bond) !== 1 || occupied.has(site(bond.left)) || occupied.has(site(bond.right))) continue;
+    restored.push(bond);
+    occupied.add(site(bond.left));
+    occupied.add(site(bond.right));
+  }
+  return restored;
 }

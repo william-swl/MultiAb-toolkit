@@ -163,7 +163,7 @@
 - 入口：**Editor → Start from sequences**，或在 **Batch** 上传 FASTA 文件、上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`、`rem-reference`。在 `MULTIAB_SEQUENCE_TEST_URL` 指向本机合成模型服务时，`node scripts/verify-batch-browser.mjs` 验证 CSV 分组、HTTP 错误、生成的图和 ASEQ、逐分子编辑及 CSV/PDF 导出。服务配置、冻结评估和缺口见 [阶段 5](stage-5-status.md)。
 
-- VHH 真实样本验收：为 `sequence-test` 设置 `MULTIAB_NUMBERING_TEST_MODELS`，指向本地默认参考库目录。测试经 FASTA API 调用真实 HMMER 和 ANARCI，核对公开 VHH 样本及常规 Fab 反例；不用网络下载样本。[验收范围与来源](antibody-engineering-qa.md#vhh-真实样本验收)
+- VHH 真实样本验收：`sequence-test` 直接读取仓库内的默认参考库。测试经 FASTA API 调用真实 HMMER 和 ANARCI，核对公开 VHH 样本及常规 Fab 反例；不用网络下载样本。[验收范围与来源](antibody-engineering-qa.md#vhh-真实样本验收)
 
 ## CrossMab 上铰链与残基级二硫键
 
@@ -178,3 +178,11 @@
 ## Editor 抗体图
 
 在画布中选中细长的 H 可独立检查铰链。悬停、聚焦或轻触金色铰链键可核对两端域及已有的残基证据，退出后保留原选区。紫色接头可单独选中，显示相邻域和长度来源。拖动域后连线随动。图例、导出和批量缩略图复用同一套图元。参见[视觉与交互验收](stage-2-acceptance.md#editor-抗体图)和[科学边界](antibody-engineering-qa.md#构型图的证据边界)。
+
+### Phase 2 导入与批量复核
+
+表格按 ID 聚合，FASTA 按文件聚合。两者共用对称 Fc 自动组装开关。只有通过资格检查的分子才会复制物理链并重新注释。RF 单链、异源角色、超范围链均保留输入。表格的空白清理由序列服务处理。批量结果中有超范围行时，可用 **Outside scope** 筛选。导入或修改后的错误优先于警告，纯信息不改变通过状态。
+
+**Include sequences** 控制 Results CSV 和 AbML ZIP。逐链 PDF 始终包含可用序列。模板或歧义残基触发确认，整批只确认一次，取消后不下载。汇总 PDF 分列警告与工程信息。只声明 LENGTH 的片段仍占据原位置，250 aa 以内显示 X，更长时 PDF 显示未知残基数。实际 ASEQ 不按这个阈值缩略。
+
+[表格与 FASTA](../apps/web/src/batch-sequences.test.ts) · [状态与重算](../apps/web/src/batch-worker.test.ts) · [序列 PDF](../apps/web/src/chain-sequence-pdf.test.ts) · [汇总 PDF](../apps/web/src/batch-pdf.test.ts) · [浏览器](../scripts/verify-batch-browser.mjs)

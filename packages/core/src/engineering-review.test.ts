@@ -72,7 +72,8 @@ test('distinguishes single-site H435R from native IgG3 during Protein A review',
   const eu = record!.eu!;
   const nativeMapping: DomainAnnotation = { ...record!, eu: { ...eu, reference: 'P01860',
     residues: eu.residues.map(site => ({ ...site, reference: site.observed })), substitutions: [] } };
-  expect((await reviews(native, 'PROTEIN-A', [nativeMapping]))[0]?.message).toContain('native IgG3 R435/F436');
+  expect(await reviews(native, 'PROTEIN-A', [nativeMapping])).toEqual([]);
+  expect(await reviews(native, 'OUT-OF-SCOPE', [nativeMapping])).toHaveLength(1);
   expect(await reviews(native, 'RF-PROTEIN-A', [nativeMapping])).toEqual([]);
 });
 
@@ -399,9 +400,8 @@ test('checks the enhanced ADCC goal against bound, unambiguous IgG2 evidence', a
   const source = `CH2(1)[MOD:ENHANCEADCC]\nASEQ(1)=${sequence};`;
   const [record] = euFixture(source);
   const mapped: DomainAnnotation = { ...record!, eu: { ...record!.eu!, reference: 'P01859' } };
-  expect(await reviews(source, 'EFFECTOR-CONFLICT', [mapped])).toEqual([
-    expect.objectContaining({ chains: [1], message: expect.stringContaining('IgG2 Fc with typically low ADCC') }),
-  ]);
+  expect(await reviews(source, 'EFFECTOR-CONFLICT', [mapped])).toEqual([]);
+  expect(await reviews(source, 'OUT-OF-SCOPE', [mapped])).toHaveLength(1);
   const ambiguous: DomainAnnotation = { ...mapped, eu: { ...mapped.eu!, alternate_reference: 'P01861_CH2' } };
   expect(await reviews(source, 'EFFECTOR-CONFLICT', [ambiguous])).toEqual([]);
   expect(await reviews(source, 'EFFECTOR-CONFLICT', [])).toEqual([]);
@@ -616,11 +616,38 @@ test.each([
   ['classic five-exon', 'ELKTPLGDTTHTCPRCP' + 'EPKSCDTPPPCPRCP'.repeat(3) + 'A'],
   ['short single-exon', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPA'],
 ])('does not flag legitimate IgG3 %s hinge cysteines as EXTRA-CYS', async (_name, hinge) => {
-  expect(await reviews(`H(1)\nASEQ(1)=${hinge};`, 'EXTRA-CYS')).toEqual([]);
-  expect((await reviews(`H(1)\nASEQ(1)=${hinge}C;`, 'EXTRA-CYS'))).toHaveLength(1);
+  const source = `H(1)\nASEQ(1)=${hinge};`;
+  expect(await reviews(source, 'EXTRA-CYS', [], {1:{subclass:'IgG3'}})).toEqual([]);
+  expect(await reviews(source, 'OUT-OF-SCOPE', [], {1:{subclass:'IgG3'}})).toHaveLength(1);
 });
 
 test('checks the conserved CH4 intradomain Cys pair', async () => {
   expect(await reviews('CH4(1)\nASEQ(1)=AACAAAAAAC;', 'CH4-DISULFIDE')).toEqual([]);
   expect((await reviews('CH4(1)\nASEQ(1)=AACAAAAAAA;', 'CH4-DISULFIDE'))[0]?.message).toContain('CH4 has 1 Cys');
+});
+
+test('Phase 2 reviews topology without sequence and reports conflicts in Batch', async () => {
+  const row = (source: string) => renderBatchRow({ id: 'x', original: source, source, index: 0 }, { domainAnnotations: euFixture(source) });
+  expect(row('VH-CL(2:8)-H(3:10)-CH2-CH3(5:12)|VL-CH1(8:2)|VH-CL(9:15)-H(10:3)-CH2-CH3(12:5)|VL-CH1(15:9)').status).toBe('warning');
+  const { CH2, CH3 } = HEAVY_REFERENCES.IgG1;
+  const source = (a: Record<number, string>, b: Record<number, string>) =>
+    `CH2(1)-CH3(2)\nASEQ(1)=${editEu(CH2.sequence, 232, a)};ASEQ(2)=${editEu(CH3.sequence, 342, b)};`;
+  expect(row(source({234:'A',235:'A'}, {430:'G'})).status).toBe('warning');
+  for (const [a,b] of [[{250:'Q'}, {428:'L'}],[{}, {434:'A'}]] as const) {
+    expect(await reviews(source({...a,253:'A',310:'A'}, {...b,435:'A'}), 'FCRN-CONFLICT')).toHaveLength(1);
+  }
+  const both = source({}, {430:'G'}).replace('CH3(2)', 'CH3(2:4)|CH2(3)-CH3(4:2)')
+    + `ASEQ(3)=${editEu(CH2.sequence,232,{322:'A'})};ASEQ(4)=${CH3.sequence};`;
+  expect((await reviews(both,'HEXABODY-CDC-CONFLICT'))[0]?.chains).toEqual([1,2]);
+});
+
+test('limits FcRn conflicts to each adjacent Fc module including tandem Fc chains', async () => {
+  const { CH2, CH3 } = HEAVY_REFERENCES.IgG1;
+  const source = `CH2(1)-CH3(2)-L-CH2(3)-CH3(4)
+ASEQ(1)=${editEu(CH2.sequence,232,{253:'A',310:'A'})};
+ASEQ(2)=${editEu(CH3.sequence,342,{435:'A'})};
+ASEQ(3)=${CH2.sequence};
+ASEQ(4)=${editEu(CH3.sequence,342,{434:'A'})};`;
+  expect(await reviews(source, 'FCRN-CONFLICT')).toEqual([]);
+  expect(await reviews(source.replace('CH3(2)', 'L-CH3(2)'), 'FCRN-DESIGN')).not.toContainEqual(expect.objectContaining({ message: expect.stringContaining('IHH-AAA') }));
 });

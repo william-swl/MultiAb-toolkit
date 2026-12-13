@@ -90,6 +90,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const click = async (name) => {
     await wait(`!!${button(name)} && !${button(name)}.disabled`);
     await evaluate(`${button(name)}.click()`);
+    if (name === 'Download PDF' || name === 'Download FASTA') {
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
+      const action = await evaluate("document.querySelector('.confirm-dialog[open] .primary')?.textContent");
+      if (action) {
+        assert.match(action, /Download anyway|仍然下载/);
+        await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+      }
+    }
   };
   const sourceField = '[aria-label="AbML source"]';
   const sourceValue = () => evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`);
@@ -362,7 +370,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }))`);
   await click('Close help');
   await wait("!document.querySelector('.help-dialog')");
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories.filter(name => name !== 'Effector function'));
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories);
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
   const review = 'details:has(summary)';
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
@@ -438,7 +446,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Download PDF');
   for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `unique ${ext} download`);
   const uniqueFasta = await readFile(join(directory, 'multiab-chains.fasta'), 'utf8');
-  assert.match(uniqueFasta, /^>unique_1 copies=2 chains=1,3\nACDE\n>unique_2 copies=1 chains=2\nFGHI\n>unique_3 copies=1 chains=4\nACDF\n>unique_4 copies=1 chains=5 TEMPLATE\n/);
+  assert.match(uniqueFasta, /^>unique_1 copies=2 chains=1,3 note=domain-boundaries-differ\nACDE\n>unique_2 copies=1 chains=2\nFGHI\n>unique_3 copies=1 chains=4\nACDF\n>unique_4 copies=1 chains=5 TEMPLATE\n/);
   const uniquePdf = pdfText(join(directory, 'multiab-chains.pdf'));
   assert.match(uniquePdf, /Unique 1\s+4 aa \/ Chains 1, 3 \/ 2 copies/);
   assert.match(uniquePdf.replace(/\s+/g, ' '), /Unique 1: These chains have different domain boundaries or types\..*? Full-length sequence/);

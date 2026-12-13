@@ -46,7 +46,7 @@ const igg4 = ['IgG4'] as const;
 const silencing = (id: string, subclasses: readonly HumanSubclass[], ...sites: string[]): FcRule =>
   ({ ...rule(id, 'CH2', 'effector', ...sites), term: 'NOFCGR', supportedSubclasses: subclasses });
 const enhancement = (id: string, kind: FcDomainKind, term: string, ...sites: string[]): FcRule =>
-  ({ ...rule(id, kind, 'effector', ...sites), term, supportedSubclasses: igg1 });
+  ({ ...rule(id, kind, 'effector', ...sites), term, supportedSubclasses: ['HEXABODY-E430G', 'HEXABODY-E345R', 'SELF'].includes(id) ? [...igg1, ...igg4] : igg1 });
 const pairing = (id: string, ...sites: string[]): FcRule =>
   ({ ...rule(id, 'CH3', 'kih', ...sites), term: 'OTHER', supportedSubclasses: igg1 });
 

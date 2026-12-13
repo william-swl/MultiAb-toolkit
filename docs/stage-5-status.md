@@ -6,21 +6,11 @@
 
 ## 使用已配置的服务
 
-服务使用 `apps/sequence_service/requirements.txt` 中的 FastAPI 和 Uvicorn，并要求本机有 HMMER 和预先用 `hmmpress` 处理的域模型库。`MULTIAB_HMM_DATABASE` 指向模型库，`MULTIAB_HMM_PROFILES` 指向 HMM 名称到 AbML 域类型的 JSON 对照表。仓库不打包模型权重、私有序列或公开参考数据副本。可用 `MULTIAB_HMMSCAN` 指定可执行程序，`MULTIAB_WEB_ORIGINS` 限制浏览器来源。`GET /healthz` 检查执行文件和已压制索引文件，失败返回 503。扫描失败的日志记录操作和异常类型。注释请求体最多 2,004,096 字节，每进程最多并行两次扫描。服务繁忙时返回 503 和 `Retry-After`，单次请求的初扫和补扫共用 60 秒预算。
+服务使用 `apps/sequence_service/requirements.txt` 中的 FastAPI 和 Uvicorn，并要求本机有 HMMER 和预先用 `hmmpress` 处理的域模型库。`MULTIAB_HMM_DATABASE` 指向模型库，`MULTIAB_HMM_PROFILES` 指向 HMM 名称到 AbML 域类型的 JSON 对照表。默认模型和索引随 Git 分发，来源与许可见[模型说明](../reference/default/README.md)。可用 `MULTIAB_HMMSCAN` 指定可执行程序，`MULTIAB_WEB_ORIGINS` 限制浏览器来源。`GET /healthz` 检查执行文件和已压制索引文件，失败返回 503。扫描失败的日志记录操作和异常类型。注释请求体最多 2,004,096 字节，每进程最多并行两次扫描。服务繁忙时返回 503 和 `Retry-After`，单次请求的初扫和补扫共用 60 秒预算。
 
-若配置的域映射仍含退役 TCR 域，`GET /healthz` 和 `POST /v1/annotate` 会返回 503 并提示重建。将 HMMER 3.4 放在 `PATH` 中，在项目根目录执行以下命令，将输出路径设为已有父目录下的新目录。
-
-```bash
-python3 -m apps.sequence_service.acceptance.fetch_reference_profiles "$workdir/antibody-models"
-```
+在项目根目录运行 `just setup` 安装依赖，然后运行 `just dev`。默认读取 `reference/default/`。拉取更新后重启服务。使用自定义库时，若域映射仍含退役 TCR 域，服务会返回 503。可切回默认库或按[维护说明](../reference/default/README.md#maintainer-refresh)重建。
 
 默认库包含 κ（P01834）、λ1（P0CG04）、λ2（P0DOY2）、λ3（P0DOY3）和 λ7（A0M8Q6）五种 CL 模型。`--coverage original` 可重建旧默认库，`extended` 和 `broad` 可重建对应的历史扩展库。`model-manifest.json` 记录覆盖档、模型名称及数据库摘要。将 `MULTIAB_HMM_DATABASE`、`MULTIAB_HMM_PROFILES` 和 `MULTIAB_EU_REFERENCE` 指向新目录内对应的文件，再重启服务。已压制索引和 EU 参考与该次构建配套。旧 EU 参考包缺少 CL 条目时，序列服务会从同一套 HMM 模型读取共识序列，并在序列及摘要均与固定参考一致时补齐编号参考。缺少对应 CL 模型时可重建默认库。
-
-从项目根目录运行（假定环境已安装要求中的依赖）：
-
-```bash
-python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
-```
 
 在 **Editor → Start from sequences** 逐链粘贴氨基酸序列，或上传多链 FASTA。每行对应一个物理链拷贝，所有行组成一个分子。点击 **Annotate sequences** 会将序列发送到配置的服务。复核构型和待确认项后，点击 **Load into Editor** 将一个 AbML 分子载入画布。批量序列 CSV 可通过 API 提交。API `POST /v1/annotate` 接收 `format` (`fasta` 或 `csv`)、`text` 与可选 `id`，返回同顺序的 `molecules`，其中 `abml` 为纯结构拓扑，逐域序列随 `domain_sequences` 单独返回，每链区域和置信标签在 `chains` 中返回。域坐标为一基闭区间。可变域与恒定域之间不超过两个残基的间隔，可按两侧高置信度命中的非冲突 HMM 包络暂定归属，并用 `junction_adjustment` 返回原始比对坐标。`CH1` 或 `CL` 与 `CH2` 之间符合参考的间隔记为暂定 `H`；`VHH` 之后的完整铰链、`CH1` 后链末端的 IgG1/IgG4 铰链前缀（至少 7 个残基）、IgG1 铰链前多出的一个残基，以及 Gly/Ser 接头后紧跟的铰链也会识别，后者拆为 `L` 和 `H`。高置信度、非拆分的 VH、VL 和 VHH 可在链首、前导区或接头后恢复受 HMM 包络支持的 1–3 个 N 端残基，受模型起点和上游域终点约束。精确标准接头优先保留。常规边界调整保留在域的结构化坐标和注释中。富 G/S 的内部片段可记为暂定接头，未识别部分保留为 `X`，有参考证据时附 `candidate`。高置信度 `CH3` 的短尾段延伸写入 `terminal_extension`。融合在下游接头前的 CH3 尾段锚点调整写入 `junction_adjustment`。
 
@@ -38,16 +28,16 @@ Batch 的 Error 来自 AbML 解析、校验或渲染失败。Warning 来自当�
 
 多 FASTA 上传使用文件名主干作为分子名称。批内重名或 Append 时与已有分子重名会拒绝整个上传。逐分子 PDF 使用 `<分子名>.pdf`。[FASTA 名称和 PDF 导出验收](feature-map.md#批量预览及导出)
 
-**Results CSV** 保留当前 AbML 诊断、工程信息和有效的导入复核项。Batch 的逐行 PDF、ZIP 内的逐分子 PDF、汇总 PDF 及 CLI 批量报告的诊断使用当前错误与复核原因。逐分子 PDF 有原因时才生成 **Diagnostics**。汇总报告的 **Errors and warnings** 按行引用首条错误或警告。AbML 导出保留纯结构拓扑，逐分子 PDF 另列当前链序列。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [批量浏览器验收](../scripts/verify-batch-browser.mjs)
+**Results CSV** 保留当前 AbML 诊断、工程信息和有效的导入复核项。Batch 的逐行 PDF、ZIP 内的逐分子 PDF、汇总 PDF 及 CLI 批量报告的诊断使用当前错误与复核原因。逐分子 PDF 有原因时才生成 **Diagnostics**。汇总 PDF 将工程信息与警告分列，同类重复提示仅显示一次。汇总报告的 **Errors and warnings** 按行引用首条错误或警告。CSV 和 AbML ZIP 默认只含便携式 AbML，开启 Include sequences 后包含序列。逐分子 PDF 始终列出可组装的链序列。[PDF 单测](../apps/web/src/chain-sequence-pdf.test.ts) · [批量浏览器验收](../scripts/verify-batch-browser.mjs)
 
 受体–Fc 链在高置信、相邻的 CH2/CH3 前出现与 IgG1 或 IgG4 参考相符的铰链后缀时，将前段标为 `X` 并单列暂定 `H`。高置信 κ VL–CL 的单残基包络冲突可由已核对的 FR4 和 CL 首端解决，原始坐标保留在 `junction_adjustment`。仍无法归属的残基在 `X` 中保留。
 
 ## EU 编号与替换注释
 
-使用[参考构建脚本](../apps/sequence_service/acceptance/build_reference_profiles.py)重建模型后，将 `MULTIAB_EU_REFERENCE` 设为同目录下 `eu-references.json` 的路径。程序会校验该文件与 HMM 数据库的 SHA-256 对应关系。未设置时，服务继续提供原有域注释。原模型覆盖 IgG1/IgG4，扩展模型同时支持 IgG2/IgG3。
+单独启动 API 时，将 `MULTIAB_EU_REFERENCE` 设为同目录下 `eu-references.json` 的路径。程序会校验该文件与 HMM 数据库的 SHA-256 对应关系。未设置时，服务继续提供原有域注释。默认与扩展模型均覆盖 IgG1、IgG1(REM)、IgG4、IgG2 和 IgG3。后两者仅供识别。旧库缺少相应参考且命中其铰链时，服务发出 `subclass_reference`，请更新参考库。[范围和回归](antibody-engineering-qa.md#phase-2)
 
 ```bash
-MULTIAB_HMM_DATABASE="$workdir/models/reference.hmm" MULTIAB_HMM_PROFILES="$workdir/models/profiles.json" MULTIAB_EU_REFERENCE="$workdir/models/eu-references.json" python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
+MULTIAB_HMM_DATABASE="reference/default/reference.hmm" MULTIAB_HMM_PROFILES="reference/default/profiles.json" MULTIAB_EU_REFERENCE="reference/default/eu-references.json" .venv/bin/python -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274
 ```
 
 API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链的 `chain_position` 映射到 EU 位点，`substitutions` 记录两套坐标、参考和实际残基。IgG1、IgG2、IgG4 的已识别铰链也可编号，包括 IgG4 的 EU 228。无歧义的 IgG1、IgG1(REM)、IgG4 及 κ/λ 来源会写入域级 AbML 参考声明。编号以 HMM 命中的参考区间为锚，插入和有歧义的比对位置保留原序列并计入 `unnumbered`，延伸的 CH3 短尾留在 `ASEQ`。仅在两端均有稳定编号且所有最优比对均支持时，`deletions` 报告内部缺失。IgG3 长铰链、IgG1(REM) 之外的其他同种异型和 EU 插入编号仍待扩展。[人 IgG EU 编号对照表](https://www.imgt.org/IMGTScientificChart/Numbering/Hu_IGHGnber.html)
@@ -59,7 +49,7 @@ API 在高置信度 CH1、CH2 和 CH3 区域返回 `eu`。`residues` 将原链�
 Library 的 24 条固定成熟链通过同一条 `POST /v1/annotate` 路径生成快照。默认模型准备完成后，运行下面命令可更新快照，追加 `--check` 可对完整输出做一致性比对。CI 的服务测试运行后一模式。 [序列来源、规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 
 ```bash
-.venv/bin/python scripts/generate-library-snapshots.py --models "$workdir/models"
+.venv/bin/python scripts/generate-library-snapshots.py
 ```
 
 近似参考并列时返回 `alternate_reference`，替换仍供复核，自动预设暂缓。已有明确位点规则覆盖 YTE、LS、LALA、LALAPG、RF、KIH-knob、KIH-hole、N297A 和 N297G。签名完整匹配时，AbML 输出对应符号、适用的 `MOD` 与编辑器可识别的 `NOTE`。同一域命中 LALAPG 时省去其子集 LALA 的重复标记。浏览器的注释备注也显示相对参考的替换。通用电荷预设仍由用户选择。
@@ -80,10 +70,10 @@ VH/VHH 分类结合 HMM、IMGT 和融合拓扑。仅需复核的域在 `domain_a
 
 刷新使用同一 `POST /v1/annotate`，请求传 `format: "domain"`、`domain_id`、`domain_type` 和 `aseq`。需要链上下文时，`context.domains` 按物理链顺序提供各域的相同三项字段，含当前域一次。服务在 `domain_annotation` 返回新证据。会话 JSON 保存证据供离线恢复。[编号使用说明](antibody-engineering-qa.md#如何使用工程提示)
 
-将 `MULTIAB_NUMBERING_TEST_MODELS` 指向新建的默认库，并用 `PYTHON_BIN` 选中已安装固定依赖的 Python，即可运行发布库回归。
+发布库回归默认使用仓库内的模型和项目虚拟环境。
 
 ```bash
-MULTIAB_NUMBERING_TEST_MODELS="$workdir/antibody-models" PYTHON_BIN=.venv/bin/python sh scripts/test-sequence-service.sh -v
+sh scripts/test-sequence-service.sh -v
 ```
 
 ## Mock 验收

@@ -74,12 +74,10 @@ def snapshots(entries: list[dict], molecules: list[dict]) -> dict[str, dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--models', type=Path, default=os.environ.get('MULTIAB_NUMBERING_TEST_MODELS'),
+    parser.add_argument('--models', type=Path, default=os.environ.get('MULTIAB_NUMBERING_TEST_MODELS') or ROOT / 'reference/default',
                         help='Prepared default reference model, or set MULTIAB_NUMBERING_TEST_MODELS')
     parser.add_argument('--check', action='store_true', help='Compare every snapshot to a fresh annotation')
     args = parser.parse_args()
-    if args.models is None:
-        parser.error('--models or MULTIAB_NUMBERING_TEST_MODELS is required')
     os.environ.update(MULTIAB_HMM_DATABASE=str(args.models / 'reference.hmm'),
                       MULTIAB_HMM_PROFILES=str(args.models / 'profiles.json'),
                       MULTIAB_EU_REFERENCE=str(args.models / 'eu-references.json'))

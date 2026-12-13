@@ -95,3 +95,11 @@ V1.3 第 4 页给出的 split 示例中，末端 `CL(4)` 与 `L(4)` 重号。测
 ### 编辑器状态与帮助
 
 Standard 和 Mini 共用 AbML 1.3 版本及校验状态。Notes 帮助在顶层浮窗显示，点击外部或按 Esc 关闭，保持相邻控件位置。两侧面板的折叠按钮与标签同排。[浏览器回归](../scripts/verify-editor-browser.mjs)
+
+### 声明冲突与图形
+
+同一对域的双向声明只计一次。双方声明 1 和 0 时记录一次冲突，声明本身贡献 0，另有有效的独立结构证据时以该证据计数。通用多键声明仍保留原值。铰链上超过三条键时合并显示数量徽标，关闭标签时绘制平行线，最多 64 条。CH3 间的单键用虚线和虚线徽标。
+
+拆分 CH2 按分段编号拼回逻辑域，已绑定的 EU 297 只在拥有该残基的片段显示糖链，需符合 N-X-S/T 且 X 非 Pro。缺少编号时仅在第一段画默认示意，显式非 IgG 不套用该规则。糖链图标不代表实测糖基化。
+
+[汇总测试](../packages/core/src/abml-summary.test.ts) · [结构证据](../packages/core/src/crossmab.test.ts) · [SVG 测试](../packages/core/src/abml-render.test.ts)

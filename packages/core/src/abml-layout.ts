@@ -4,7 +4,8 @@ import { attachedGlycan, KNOB_REACH, boxInside, boxesOverlap, GLYCAN_REACH } fro
 import type { DiagramBox, HorizontalDirection } from './abml-geometry.js';
 import { assembleChains } from './chain-sequences.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
-import { fcN297Site } from './sequence-liabilities.js';
+import { isNonIggConstant } from './sequence-metadata.js';
+import { fcN297Site, n297Sequon } from './sequence-liabilities.js';
 
 export type { DiagramBox } from './abml-geometry.js';
 export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'fusion' | 'other';
@@ -294,11 +295,23 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   const chains: LayoutChain[] = molecule.chains.map(({ domains }, i) => ({ domains, i, role: roleOf(domains),
     glycanDomain: domains.some(({ type }) => type === 'CH4') ? 'CH3' : 'CH2' } as const));
   const glycanEvidence = chains.some(({ glycanDomain, domains }) => glycanDomain === 'CH2' && domains.some(({ type }) => type === 'CH2'))
-    ? assembleChains(molecule, bindings).map(({ segments }) => segments.map(segment =>
-      segment.origin === 'aseq' || segment.changes.length ? fcN297Site(segment) : undefined))
+    ? assembleChains(molecule, bindings).map(({ segments }) => segments.map(segment => {
+      const { domain } = segment;
+      if (domain.split === undefined) return segment.origin === 'aseq' || segment.changes.length ? fcN297Site(segment) : undefined;
+      if (domain.type !== 'CH2' || domain.id === undefined) return undefined;
+      const parts = segments.filter(part => part.domain.id === domain.id);
+      const site = bindings?.get(domain.id)?.eu?.residues.find(row => row.eu === 297 && row.reference === 'N');
+      if (!site) return undefined;
+      const start = parts.reduce((sum, part) => sum + (part.domain.split! < domain.split! ? part.length ?? 0 : 0), 0);
+      if (site.domain_position <= start || site.domain_position > start + (segment.length ?? 0)) return { present: false };
+      const sequence = parts.sort((a, b) => a.domain.split! - b.domain.split!).map(part => part.sequence).join('');
+      return n297Sequon(sequence, site.domain_position) ?? { present: false };
+    }))
     : [];
-  const hasGlycan = ({ type, modifiers }: DiagramNode['domain'], site: 'CH2' | 'CH3', chain: number, index: number): boolean =>
-    type === site && !modifiers.includes('!') && (site !== 'CH2' || glycanEvidence[chain]?.[index]?.present !== false);
+  const hasGlycan = (domain: DiagramNode['domain'], site: 'CH2' | 'CH3', chain: number, index: number): boolean =>
+    domain.type === site && (site !== 'CH2' || !isNonIggConstant(domain)) && !domain.modifiers.includes('!')
+    && (site === 'CH2' ? glycanEvidence[chain]?.[index]?.present : undefined) !== false
+    && (domain.split === undefined || domain.split === 1 || !!glycanEvidence[chain]?.[index]?.present);
   const nodeIds = new Map<number, { key: string; chain: number }>();
   for (const { domains, i } of chains) {
     domains.forEach(({ id }, j) => {

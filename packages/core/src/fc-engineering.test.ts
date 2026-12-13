@@ -853,6 +853,8 @@ test('recognizes LPLIL on import only when both adjacent domains have matching e
   ]);
   expect(listDomainFcMutations(fixture.original, { chain: 0, index: 0 }, fixture.maps).find(item => item.entry.id === 'LPLIL')?.entry.recognitionOnly).toBe(true);
   expect(listDomainFcMutations(fixture.original, { chain: 0, index: 0 }, new Map([[2, fixture.maps.get(2)!]])).find(item => item.entry.id === 'LPLIL')).toBeUndefined();
+  expect(describeDomainMutations(fixture.original, 0, 0, new Map([[2, fixture.maps.get(2)!]]))
+    .some(item => item.name === 'LPLIL-CH2')).toBe(false);
   expect(planFcMutationAction(fixture.original, 'LPLIL', undefined, fixture.maps).molecule).toBeUndefined();
 });
 
@@ -987,4 +989,16 @@ test('standard IgG4 keeps both hinge labels beside the domains without a key', (
     expect(svg.includes('data-mutation-key')).toBe(false);
     expect(svg.split('data-mutation-label="S228P"')).toHaveLength(3);
   }
+});
+
+test.each(['QL', 'IHH-AAA'])('requires locally adjacent halves to name %s after a linker edit', id => {
+  const applied = toggle(typed(pair), id);
+  const domains = applied.chains[0]!.domains;
+  const separated = { ...applied, chains: [{ ...applied.chains[0]!, domains: [
+    ...domains.slice(0, 2), { ...domains[1]!, type: 'L' as const, id: 100 }, ...domains.slice(2),
+  ] }, ...applied.chains.slice(1)] };
+  const name = (model: AbmlMolecule) => describeDomainMutations(model, 0, 1).find(m => m.id === id + '-CH2')?.name;
+  expect(name(applied)).toBeDefined();
+  expect(name(separated)).not.toBe(name(applied));
+  expect(name(applied)).toBe(name({ ...separated, chains: applied.chains }));
 });

@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- 已确认 · Phase 2 · 复用 guardrail-dialogs-and-warnings 的设计 tokens -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAb · Phase 2</title><style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1c2430;--mute:#566174;--line:#d5dae3;--accent:#1b5fd1;--warn-bg:#fff6e0;--warn-ink:#6b4a00;--warn-line:#e8c777}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+h1{font-size:18px}h2{font-size:14px;margin:24px 0 8px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+.card h3{margin:0 0 6px;font-size:14px}.zh{color:var(--mute);font-size:13px}
+.banner{background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-line);border-radius:6px;padding:8px 10px}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+button{font:inherit;padding:5px 12px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--ink)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+ul{margin:6px 0 0;padding-left:18px}
+
+body{max-width:980px;margin:auto;overflow-wrap:anywhere}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr))}
+header,nav{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+button{cursor:pointer}button:hover{border-color:var(--accent)}
+label{display:block;margin:10px 0} small,output{color:var(--mute);display:block;margin-top:8px}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+b{color:var(--accent)}p{margin:8px 0}
+</style>
+<header><h1>MultiAb · Phase 2</h1><nav><span>待确认</span><button id="width">↔ 360 px</button><button id="lang"></button></nav></header>
+<main></main>
+<script>
+let zh=localStorage.phase2lang==='zh'
+const main=document.querySelector('main'),lang=document.querySelector('#lang')
+document.querySelector('#width').onclick=()=>main.style.maxWidth=main.style.maxWidth?'':'360px'
+lang.onclick=()=>{zh=!zh;localStorage.phase2lang=zh?'zh':'en';render()}
+function render(){
+document.documentElement.lang=zh?'zh':'en'
+lang.textContent=zh?'English':'中文'
+const t=(e,c)=>zh?c:e
+const card=(name,content)=>'<article class="card"><h3>'+name+'</h3>'+content+'</article>'
+const warn=x=>'<p class="banner">'+x+'</p>'
+const actions=(items)=>'<div class="actions">'+items.map(([label,result],i)=>'<button data-result="'+result+'" class="'+(i===items.length-1?'primary':'')+'">'+label+'</button>').join('')+'</div><output aria-live="polite"></output>'
+const cancel=[t('Cancel','取消'),t('Cancelled. No changes.','已取消，未作更改。')]
+const download=[t('Download anyway','仍然下载'),t('Download confirmed · preview only','已确认下载 · 仅预览')]
+main.innerHTML='<h2>01 · '+t('Editor and Batch · Review states','编辑器与批量处理 · 复核状态')+'</h2><div class="grid">'+
+card(t('Chain 2 · IgG3','链 2 · IgG3'),warn(t('Outside engineering scope. Original sequence and declarations retained.','超出工程支持范围。已保留原始序列和用户声明。'))+t('Engineering predictions and mutation editing unavailable.','不提供专项工程预测和突变编辑。'))+
+card('scFab · 26 aa',warn(t('Automatically paired. Review the short linker (26 aa).','已自动配对。请复核较短的接头（26 aa）。'))+t('23 aa · Unpaired<br>30 aa · Paired','23 aa · 未自动配对<br>30 aa · 已配对'))+
+card('F(ab′)₂',t('Predicted hinge bonds · EU 226–226, 229–229','预测铰链键 · EU 226–226、229–229')+'<hr>CrossMab F(ab′)₂'+warn(t('Review hinge connectivity. No bonds added.','请复核铰链连接，未自动补键。')))+
+card(t('CH3 · Ambiguous numbering','CH3 · 编号歧义'),warn(t('The terminal insertion or deletion cannot be located uniquely. Review EU 444–447.','末端插入或缺失无法唯一定位。请复核 EU 444–447。')))+
+'</div><h2>02 · '+t('Edit and import','编辑与导入')+'</h2><div class="grid">'+
+card(t('Remove LALA?','移除 LALA？'),t('Both chains carry LALA. Removing it from chain 1 alone leaves an asymmetric Fc.','两条链均有 LALA。仅从链 1 移除将产生不对称 Fc。')+actions([cancel,[t('Chain 1 only','仅链 1'),t('Chain 2 retains LALA.','链 2 保留 LALA。')],[t('Both chains','两条链'),t('Removed from chains 1 and 2.','已从链 1 和链 2 移除。')]]))+
+card('CSV / TSV / XLSX · FASTA','<label><input type="checkbox" id="pair"> '+t('Auto-pair symmetric Fc chains','自动配对对称 Fc 链')+'</label><p id="copies">IgG1 · HC + LC</p>'+warn(t('RF detected · no automatic duplication.','检测到 RF，未自动复制。')))+
+'</div><h2>03 · '+t('Export and review','导出与复核')+'</h2><div class="grid">'+
+card(t('Batch exports','批量导出'),'<label><input type="checkbox" id="seq"> '+t('Include sequences in CSV and AbML ZIP','CSV 和 AbML ZIP 包含序列')+'</label><small id="state"></small><hr>'+t('Chain PDFs always contain sequences. Summary PDF reports engineering findings.','逐链 PDF 始终含序列。汇总 PDF 列出工程审核结果。'))+
+card(t('Summary PDF · Molecule 04','汇总 PDF · 分子 04'),warn(t('Warning · Unequal FcRn designs on chains 1 and 2.','警告 · 链 1 与链 2 的 FcRn 设计不一致。'))+'<b>'+t('Information','信息')+'</b> · '+t('Protein A · RF detected on chain 1.','Protein A · 链 1 检测到 RF。'))+
+card(t('Download chain PDF?','下载逐链 PDF？'),warn(t('Chain 1 uses a reference template. Chain 2 contains X. Verify before synthesis.','链 1 使用参考模板，链 2 含 X。合成前请核对。'))+actions([cancel,download]))+
+card(t('Download all chain PDFs?','下载全部逐链 PDF？'),warn(t('3 of 12 molecules contain template sequences or ambiguous residues. Verify before synthesis.','12 个分子中有 3 个含模板序列或歧义残基。合成前请核对。'))+actions([cancel,download]))+'</div>'
+main.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>b.parentNode.nextElementSibling.textContent=b.dataset.result)
+const pair=main.querySelector('#pair'),seq=main.querySelector('#seq')
+pair.onchange=()=>main.querySelector('#copies').textContent=pair.checked?'IgG1 · 2 HC + 2 LC':'IgG1 · HC + LC'
+seq.onchange=()=>main.querySelector('#state').textContent=seq.checked?t('Sequences included','包含序列'):t('Sequences omitted','省略序列')
+seq.onchange()
+}
+render()
+</script></html>

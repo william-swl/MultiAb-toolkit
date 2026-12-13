@@ -111,7 +111,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     try {
       const molecule = await annotateSequences(input, endpoint, controller.signal);
       if (controller.signal.aborted) return;
-      const { molecule: parsed, diagnostics } = assess(molecule.abml, molecule.sequences);
+      const { molecule: parsed, diagnostics } = assess(molecule.abml, molecule.sequences, molecule.domainMetadata);
       if (!parsed.chains.length || diagnostics.some(({ severity }) => severity === 'error')) {
         if (serviceSettings.current) serviceSettings.current.open = true;
         setMessage(t('invalidAbml'));

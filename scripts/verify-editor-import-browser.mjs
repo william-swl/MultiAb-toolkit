@@ -430,7 +430,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await clickPreset('KiH disulfide', 'Revert pair');
         assert.equal((await editorBonds()).flat().length, bonds.flat().length - 1);
         await clickPreset('KiH disulfide', 'Apply pair');
-        assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line]:not([stroke-dasharray])').length`), 1);
+        assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line][stroke-dasharray]').length`), 1);
         assert.deepEqual(await aseq(), baseline);
         await button('Undo');
         await button('Undo');

@@ -10,7 +10,7 @@ function Genotype({ evidence, t }: { evidence: GermlineEvidence; t: Text }) {
   const review = evidence.v_identity < 0.8 ? 'selectionLowIdentity'
     : evidence.hmm_species !== evidence.v_species ? 'selectionSpeciesMismatch' : undefined;
   const j = evidence.j_species === evidence.v_species ? '' : evidence.j_species + ' ';
-  return <><strong>{evidence.v_species} {evidence.v_gene}, {j}{evidence.j_gene}</strong>
+  return <><strong>{evidence.v_species} {evidence.v_gene}{evidence.j_gene && ', ' + j + evidence.j_gene}</strong>
     {review && <button type="button" className="reference-review" aria-label={t(review)} data-hint={t(review)} data-hint-on-tap>⚠</button>}</>;
 }
 

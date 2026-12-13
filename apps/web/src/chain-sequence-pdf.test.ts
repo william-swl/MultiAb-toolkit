@@ -294,3 +294,12 @@ test('only a verified CrossMab transfer explains the matching hinge gaps in both
     expect(pdfDomainMutations(molecule, chain, hinge, undefined, invalid)).toHaveLength(6);
   }
 });
+
+test.each([250, 251, 300])('preserves real residues beside a %i aa internal LENGTH placeholder', length => {
+  const seq = 'ACD'.repeat(100);
+  const [chain] = assembleChains(abml(`X(1)-L[LENGTH:${length}]-X(2) ASEQ(1)=${seq};ASEQ(2)=EF;`));
+  const projections = projectResidues(chain!, 'IMGT');
+  const runs = chain!.segments.map((part, i) => pdfRuns(part, projections[i]!));
+  expect(runs).toEqual([[{ text: seq }], [length > 250 ? { text: '', placeholderLength: length } : { text: 'X'.repeat(length) }], [{ text: 'EF' }]]);
+  expect(chain!.sequence).toBe(seq + 'X'.repeat(length) + 'EF');
+});

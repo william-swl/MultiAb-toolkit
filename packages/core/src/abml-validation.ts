@@ -183,7 +183,7 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
           const count = disulfides[index] ?? 0;
           const prior = bonds.get(pair);
           if (prior === undefined) bonds.set(pair, count);
-          else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}`, span, 'warning');
+          else if (prior !== count) report('conflicting-disulfides', `Conflicting disulfide counts for domains ${pair}. Conflicting declarations are excluded from the total. Independent structural evidence still counts.`, span, 'warning');
         }
         const opposite = ids.get(partner);
         if (!opposite || reviewedPairs.has(pair)) continue;
