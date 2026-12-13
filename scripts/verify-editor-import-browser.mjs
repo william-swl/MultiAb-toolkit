@@ -248,7 +248,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Undo');
   assert.deepEqual((await project()).sequences, beforeCL.sequences);
 
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['AbML', 'Library', 'Gallery']);
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.source-panel [role=tab]'), (tab) => tab.textContent)`), ['Chains', 'Library', 'Gallery']);
   assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.inspector [role=tab]'), (tab) => tab.textContent)`), ['Info', 'Modification']);
   await evaluate(`(() => {
     const fetch = window.fetch.bind(window);
@@ -299,11 +299,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await evaluate(`localStorage.getItem('multiab.editor.v1')`), originalSnapshot);
     assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
-    assert.equal(await evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')].every(line => {
-      const group = line.closest('[data-disulfide]');
-      const engineered = group.dataset.disulfide === 'predicted';
-      return line.getAttribute('stroke-dasharray') === (engineered ? '4 3' : null);
-    })`), true, `${name} uses dashed lines only for predicted bridges`);
+    assert.equal(await evaluate("document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length"), 0, name);
     const bonds = await editorBonds();
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {
@@ -313,7 +309,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     })()`), bonds, `${name} Gallery preview matches the Editor`);
     if (galleryBonds[name][2]) {
       await button('Info');
-      await button('AbML');
+      await button('Chains');
       const evidence = await evaluate(`(() => {
         const bond = document.querySelector('.diagram [data-disulfide="canonical"]');
         const [, chain, index] = /^c(\\d+)d(\\d+)$/.exec(bond.dataset.interaction.split(':')[0]);
@@ -406,7 +402,11 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await evaluate(`${pe}.click()`);
         await until(() => evaluate(`${pe}?.textContent === 'Remove addition' && !${pe}.disabled`), 'completion preserves both imported hinges');
         assert.notDeepEqual(await sequences(), prior);
-        await evaluate(`${pe}.click()`);
+        const mixedCard = `document.querySelector('.applied-mutations [data-mutation="IgG4-PE"]')`;
+        assert.match(await evaluate(`${mixedCard}.textContent`), /Initial.*Added in editor.*Revert/);
+        await evaluate(`${mixedCard}.querySelector(':scope > .row button').click()`);
+        await evaluate("document.querySelector('dialog[open] div:last-child > label > input[name=scope]').click()");
+        await button('Continue');
         assert.deepEqual(await sequences(), prior);
         await button('Undo');
         await button('Undo');
@@ -428,6 +428,18 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         assert.equal(await source(), annotated, 'Faricimab manual entry matches Gallery and FASTA');
         assert.deepEqual(await editorBonds(), bonds);
         await button('Modification');
+        for (const id of ['LALAPG', 'IHH-AAA', 'KiH', 'KiH disulfide']) {
+          const cards = await evaluate(`Array.from(document.querySelectorAll('.applied-mutations [data-mutation="' + ${quote(id)} + '"]'), el => el.textContent)`);
+          assert.equal(cards.length, 1, id);
+          assert.match(cards[0], /Initial.*Chain 1.*Chain 3.*Revert/);
+          assert.doesNotMatch(cards[0], /Partner|Restore reference/);
+        }
+        await evaluate(`document.querySelector('.applied-mutations [data-mutation="IHH-AAA"] > .row button').click()`);
+        assert.equal(await evaluate("document.querySelectorAll('dialog[open] input[name=scope]').length"), 7);
+        await evaluate("document.querySelectorAll('dialog[open] input[name=scope]')[6].click()");
+        assert.match(await evaluate("document.querySelector('dialog[open]').textContent"), /Chain 1.*ASEQ.*Chain 3.*ASEQ/s);
+        await button('Cancel');
+        assert.equal(await source(), annotated);
         const action = preset => `document.querySelector('[data-fc-action="' + ${quote(preset)} + '"]')`;
         const presetLabel = preset => evaluate(`${action(preset)}?.textContent.trim()`);
         const clickPreset = async (preset, label) => {

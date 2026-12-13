@@ -4,12 +4,12 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
 import {
   inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, shiftedCysteinePosition, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
-  collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
+  collectSpecificityAntigens, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
   automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, restoreFabBoundary, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
-import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ChainRole, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
+import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
 import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
@@ -47,10 +47,6 @@ const PALETTE: readonly { name: WorkbenchKey; types: readonly AbmlDomainType[] }
   { name: 'other', types: ['L', 'X', 'C', 'J'] },
 ];
 
-const ROLE_NAMES: Record<ChainRole, WorkbenchKey> = {
-  fc: 'fcChain', light: 'lightChain', fab: 'fabFragment', scfv: 'scfvChain', vhh: 'singleDomainChain', fusion: 'fusionChain', other: 'chain',
-};
-
 const legendKeys: Readonly<Record<string, WorkbenchKey>> = {
   'Domain and connection legend': 'diagramKey',
   'Antibody constant domain': 'legendConstant',
@@ -59,7 +55,6 @@ const legendKeys: Readonly<Record<string, WorkbenchKey>> = {
   'Hinge (H)': 'legendHinge',
   'Linker (L)': 'legendLinker',
   Disulfide: 'disulfides',
-  'predicted bond': 'crossMabBondPredicted',
   'Fc N-glycan (CH2 ! hides)': 'legendGlycan',
   'Charge pair (+ / _)': 'legendCharges',
   'Knob (>) / Hole (@)': 'legendKnobHole',
@@ -108,7 +103,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const { text, validText, pins, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, specificityDisplay = 'code' } = history.present;
   const [nameDraft, setNameDraft] = useState<string>();
   const t = sequenceImportText(language);
-  const sourceLabels = { source: 'AbML', library: t('libraryTab'), gallery: t('gallery') };
+  const sourceLabels = { source: t('chainsTab'), library: t('libraryTab'), gallery: t('gallery') };
   const inspectorLabels = { info: t('info'), modification: t('modification') };
   const [annotationEndpoint, setAnnotationEndpoint] = useState(loadAnnotationEndpoint);
   const [refreshingDomain, setRefreshingDomain] = useState<number>();
@@ -726,14 +721,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     } catch (error) { setNotice(error instanceof Error ? evidenceText(t, error.message) : t('diagramUpdateFailed')); return false; }
   }
 
-  /** The copy carries existing numbering and requests numbering for the new domains, so it is annotated at once. */
-  function copyChain(chain: number): void {
-    const next = copyAbmlChain(numberAbmlForEditing(current.molecule), chain);
-    if (!edit(() => next, true, true, 'historyCopyChain')) return;
-    const added = next.chains.length - 1;
-    void autoNumberDomains(next, next.chains[added]!.domains.map((_, index) => ({ chain: added, index })));
-  }
-
   async function exchangeArm(details: CrossMabDetails): Promise<void> {
     const plan = exchanges.find(item => item.details === details);
     const input = plan?.source ?? text;
@@ -1309,7 +1296,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const junctionVisible = junctionConstant && junctionNeighbor && junctionConstant.domain.split === undefined && junctionNeighbor.domain.split === undefined
     && (junctionConstant.domain.type === 'CH1' || junctionConstant.domain.type === 'CL')
     && (junctionNeighbor.domain.type === 'VH' || junctionNeighbor.domain.type === 'VL');
-  const chainRoles = new Map(frame.nodes.map(({ chain, role }) => [chain, role]));
+
   const status = hasErrors
     ? [notice, t('lastValidStructure')].filter(Boolean).join(' ')
     : notice || t('diagramCounts', { chains: summary.chainCount, domains: summary.domainCount });
@@ -1397,13 +1384,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
           <div className="source-workspace" role="tabpanel" id={`${panelId}-source-panel`} aria-labelledby={`${panelId}-source-tab`} hidden={tab !== 'source'}>
           {tab === 'source' && <div className="chain-outline">
             {displayModel.chains.length ? <ol className="chain-list" data-highlighting={Boolean(hoveredChains?.length) || undefined}>{displayModel.chains.map((_, chain) => <li key={chain} data-highlighted={hoveredChains?.includes(chain) || undefined}>
-              <div className="chain-heading"><span className="chain-name">{chain + 1}. {t(ROLE_NAMES[chainRoles.get(chain) ?? 'other'])}{arms.flatMap(({ arm, ch1, cl, crossed }) => {
-                if (ch1.chain === chain) return [crossed ? arm.shortName : arm.longName];
-                if (cl.chain === chain) return [crossed ? arm.longName : arm.shortName];
-                return [];
-              }).map((name) => ` · ${name}`).join('')}</span>
-                <IconButton icon="copy" label={t('copyChainNumber', { number: chain + 1 })} disabled={!canEdit}
-                  onClick={() => copyChain(chain)}/>
+              <div className="chain-heading"><span className="chain-name">{t('chainNumber', { number: chain + 1 })}</span>
               </div>
               <div className="row wrap">{frame.nodes.filter((node) => node.chain === chain).map((node) => {
                 const { domain, index } = node;
@@ -1744,7 +1725,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     save={value => void changeJunction(junctionChain.chainIndex, junctionConstant.domainIndex, value)}
                     selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
                   : <p className="hint">{t('chooseJunction')}</p>}
-                disulfide={<>
+                disulfide={(bondTargets.length > 0 || !active && frame.nodes.filter(node => node.domain.split === undefined).length > 1) && <>
                   {!!changes.length && <details className="domain-evidence"><summary>{t('sequenceEvidenceLegend')}</summary>
                     {changes.map(change => <p key={change.id}>{change.name} · {change.sites} {change.summary}</p>)}
                   </details>}
@@ -1766,7 +1747,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                   </fieldset> : <p className="hint">{!chosen ? t('selectBondDomain') : chosen.split !== undefined
                     ? t('selectUnsplitBondDomain') : t('addUnsplitBondDomain')}</p>}
                 </>}
-                crossMab={<>
+                crossMab={(fabTopology.length > 0 || arms.length > 0 || exchanges.length > 0) && <>
                   <CrossMabArmList molecule={displayModel} annotations={annotations} bindings={bindings} arms={[...arms, ...exchanges.map(plan => plan.details)].sort((a, b) =>
                     Number(b.arm.ch1 === selectedFab?.ch1.domain.id) - Number(a.arm.ch1 === selectedFab?.ch1.domain.id))} disabled={!canEdit} onExchange={details => void exchangeArm(details)}/>
                 </>}/>}

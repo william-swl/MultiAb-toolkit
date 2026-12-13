@@ -34,6 +34,44 @@
 
 ## 里程碑
 
+### Phase 5 · 突变编辑、构型图与 Library 默认序列（已完成）
+
+[已确认双语原型](prototype/phase5.html) · [操作与验收](../docs/feature-map.md#phase-5-操作与验收) · [工程规则](../docs/antibody-engineering-qa.md#phase-5-工程规则)。模板默认值仅影响新建分子，导入序列和已有项目保留原始证据。
+
+**A · Modification**
+
+- [x] P5.1 `In sequence / 序列已有` 改为 `Initial / 初始携带`
+- [x] P5.2 同类突变聚合为单张卡片、按类别与目录顺序稳定排序，消除重复域与冗余 `Partner`
+- [x] P5.3 彻底弃用 `Restore reference` 及平铺多按钮，收敛为单 `Revert / Remove` + 二级作用域选择
+- [x] P5.4 无序列/空画布时隐藏 `Disulfide` 与 `CrossMab` 折叠组
+
+**B · 弹窗与悬停**
+
+- [x] P5.5 取消点击 info 按钮后的蓝色焦框；关闭按钮改为右上角 `×`；支持点击弹窗外遮罩关闭
+- [x] P5.6 修复 `.applied-mutations li button` 与 `.fc-details-button:hover` 优先级倒挂导致的文字抖动
+
+**C · 链大纲**
+
+- [x] P5.7 左侧大纲标签改为 `Chains / 链`，移除链标题的复制按钮。
+- [x] P5.8 链名统一为 `Chain N`（去掉 `Fc chain` 与 CrossMab 后缀）；芯片顺序改为 `1 VH`、`2 CH1`
+
+**D · 构型图**
+
+- [x] P5.9 轻链 `CL–H`（EU Cys220）连接点上移至两条 `H–H`（Cys226/229）上方
+- [x] P5.10 所有二硫键统一实线 + 实框，不再以虚线区分 `predicted`（证据保留在 tooltip 与报告中）
+- [x] P5.11 无修饰时不在 CH2 方块内部印出 `N297` 字样（保留糖链图标与悬浮提示）
+
+**E · IgG4 提醒与模板**
+
+- [x] P5.12 多条 IgG4 链合并为一条提醒，仅为已核实且可编辑的 Ser228 链一次确认添加 S228P，编号待核实的链单列
+- [x] P5.13 移除“必须先有 KiH/沉默突变”的过滤门槛，使 2+2 对称 IgG4 等野生型 IgG4 均触发 S228P 提醒
+- [x] P5.14 Library 中含 EU 228 的 IgG4 模板默认携带并标明 S228P，包括 F(ab′)₂。Fab 保持原样。
+- [x] P5.15 六个 Fc C 端融合模板仅在接 linker 的重链删除 K447，保留 2+1 未融合侧的 K447。
+
+**验收**
+
+- [x] P5.16 同步规则文档与自动化测试，完成快照、双语浏览器回归和本地 CI 检查。
+
 ### Phase 4 · 工程审查、编辑交互与构型图（已完成）
 
 [已确认双语原型](prototype/phase4.html) · [操作与验收](../docs/feature-map.md#phase-4-操作与验收) · [工程规则与证据](../docs/antibody-engineering-qa.md#phase-4-局部-fc-复核)。保留原始逐链证据，区分设计意图、序列命中和实测功能。变更前预览两侧影响，停止注释后保留用户输入。

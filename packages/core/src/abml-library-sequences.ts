@@ -17,7 +17,8 @@ const vhhC = 'EVQLVESGGGLVQPGGSLRLSCAASGRTYDAMGWLRQAPGKEREFVAAISGSGDDTYYADSVKGRF
 
 function constant(subclass: HumanSubclass) {
   const { CH1, H, CH2, CH3 } = HEAVY_REFERENCES[subclass];
-  return { ch1: CH1.sequence, hinge: H.sequence, fc: H.sequence + CH2.sequence + CH3.sequence };
+  const hinge = subclass === 'IgG4' ? H.sequence.replace('CPSCP', 'CPPCP') : H.sequence;
+  return { ch1: CH1.sequence, hinge, fc: hinge + CH2.sequence + CH3.sequence };
 }
 
 function kihTail(subclass: HumanSubclass, changes: Readonly<Record<number, string>>) {
@@ -37,7 +38,7 @@ function fabArm(subclass: HumanSubclass, vh: string) {
 function fab2Arm(subclass: HumanSubclass) {
   const { CH1, H } = HEAVY_REFERENCES[subclass];
   const end = [...H.sequence].findIndex((_, index) => referenceEuPosition(subclass, 'H', index) === 229);
-  return vhA + CH1.sequence + H.sequence.slice(0, end + 1);
+  return vhA + CH1.sequence + constant(subclass).hinge.slice(0, end + 1);
 }
 
 function crossArm(subclass: HumanSubclass, hole: string, swap: 'CH1–CL' | 'Fab' | 'VH–VL') {
@@ -83,15 +84,20 @@ const kih1 = kihArms('IgG1');
 const kih4 = kihArms('IgG4');
 const fusion = 'GGGGS'.repeat(2);
 
+function fusedFc(chain: string, module: string) {
+  if (!chain.endsWith('GK')) throw Error('Expected a native Fc terminus at EU 446–447.');
+  return chain.slice(0, -1) + fusion + module;
+}
+
 function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSubclass | null,
   baseDescription: string, ...sequences: string[]) {
+  const stabilized = subclass === 'IgG4' && sequences.some(sequence => sequence.includes('YGPPCPPC'));
   const notes = [
-    ...subclass === 'IgG4' && sequences.some(sequence => sequence.includes('YGPPCPSCPAPEFLGG'))
-      ? ['hinge retains WT S228 (S228P not applied)'] : [],
-    ...sequences.some(sequence => sequence.includes('K' + fusion)) ? ['K447 is retained before the (G4S)2 linker'] : [],
+    ...stabilized ? ['S228P'] : [],
+    ...subclass && sequences.some(sequence => sequence.includes('G' + fusion)) ? ['K447del before the (G4S)2 linker'] : [],
   ];
   const description = notes.length ? `${baseDescription}; ${notes.join('; ')}` : baseDescription;
-  return { id, group, title, subclass, description,
+  return { id, group, title, subclass, stabilized, description,
     chains: sequences.map((sequence, index) => ({ name: String.fromCharCode(65 + index), sequence })) };
 }
 
@@ -99,7 +105,7 @@ function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSu
 export const ABML_LIBRARY_SEQUENCES = [
   entry('igg1', 'core', 'IgG1', 'IgG1', 'Human IgG1', hc1, lcA, hc1, lcA),
   entry('igg1-rem', 'core', 'IgG1(REM)', 'IgG1(REM)', 'Human IGHG1*03', vhA + rem.ch1 + rem.fc, lcA, vhA + rem.ch1 + rem.fc, lcA),
-  entry('igg4', 'core', 'IgG4 (WT)', 'IgG4', 'Human IgG4 with native S228', hc4, lcA, hc4, lcA),
+  entry('igg4', 'core', 'IgG4 (S228P)', 'IgG4', 'Human IgG4', hc4, lcA, hc4, lcA),
   entry('vhh-fc-igg1', 'core', 'VHH–Fc', 'IgG1', 'VHH fused N-terminal to IgG1 Fc, C220S', vhhA + fcNoCys220, vhhA + fcNoCys220),
   entry('vhh-fc-igg4', 'core', 'VHH–Fc', 'IgG4', 'VHH fused N-terminal to IgG4 Fc', vhhA + igg4.fc, vhhA + igg4.fc),
   entry('igg1-kih-crossmab-ch1-cl', '1+1', 'IgG1 KiH CrossMab (CH1–CL)', 'IgG1', 'Constant-domain crossover', kih1.knob, lcA, ...kih1.cross),
@@ -119,13 +125,13 @@ export const ABML_LIBRARY_SEQUENCES = [
     kih1.knob, lcA, fabArm('IgG1', vhA) + fusion + kih1.cross[0], lcA, kih1.cross[1]),
   entry('igg4-kih-crossmab-2-1', '2+1', 'IgG4 KiH CrossMab (2+1)', 'IgG4', 'Two conventional Fabs and one crossed Fab on a KiH Fc',
     kih4.knob, lcA, fabArm('IgG4', vhA) + fusion + kih4.cross[0], lcA, kih4.cross[1]),
-  entry('igg1-scfv-kih-2-1', '2+1', 'IgG1–scFv KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', kih1.knob + fusion + sfB, lcA, kih1.holeA, lcA),
-  entry('igg4-scfv-kih-2-1', '2+1', 'IgG4–scFv KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', kih4.knob + fusion + sfB, lcA, kih4.holeA, lcA),
+  entry('igg1-scfv-kih-2-1', '2+1', 'IgG1–scFv KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', fusedFc(kih1.knob, sfB), lcA, kih1.holeA, lcA),
+  entry('igg4-scfv-kih-2-1', '2+1', 'IgG4–scFv KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', fusedFc(kih4.knob, sfB), lcA, kih4.holeA, lcA),
   entry('tandem-vhh-1-1-1', '1+1+1', 'Tandem VHH (1+1+1)', null, 'Three VHH modules on one chain', vhhA + fusion + vhhB + fusion + vhhC),
-  entry('igg1-scfv-2-2', '2+2', 'IgG1–scFv (C-term)', 'IgG1', 'Two C-terminal scFv fusions', hc1 + fusion + sfB, lcA, hc1 + fusion + sfB, lcA),
-  entry('igg4-scfv-2-2', '2+2', 'IgG4–scFv (C-term)', 'IgG4', 'Two C-terminal scFv fusions', hc4 + fusion + sfB, lcA, hc4 + fusion + sfB, lcA),
-  entry('igg1-vhh-2-2', '2+2', 'IgG1–VHH (C-term)', 'IgG1', 'Two C-terminal VHH fusions', hc1 + fusion + vhhC, lcA, hc1 + fusion + vhhC, lcA),
-  entry('igg4-vhh-2-2', '2+2', 'IgG4–VHH (C-term)', 'IgG4', 'Two C-terminal VHH fusions', hc4 + fusion + vhhC, lcA, hc4 + fusion + vhhC, lcA),
+  entry('igg1-scfv-2-2', '2+2', 'IgG1–scFv (C-term)', 'IgG1', 'Two C-terminal scFv fusions', fusedFc(hc1, sfB), lcA, fusedFc(hc1, sfB), lcA),
+  entry('igg4-scfv-2-2', '2+2', 'IgG4–scFv (C-term)', 'IgG4', 'Two C-terminal scFv fusions', fusedFc(hc4, sfB), lcA, fusedFc(hc4, sfB), lcA),
+  entry('igg1-vhh-2-2', '2+2', 'IgG1–VHH (C-term)', 'IgG1', 'Two C-terminal VHH fusions', fusedFc(hc1, vhhC), lcA, fusedFc(hc1, vhhC), lcA),
+  entry('igg4-vhh-2-2', '2+2', 'IgG4–VHH (C-term)', 'IgG4', 'Two C-terminal VHH fusions', fusedFc(hc4, vhhC), lcA, fusedFc(hc4, vhhC), lcA),
   entry('dvd-ig-igg1', '2+2', 'DVD-Ig', 'IgG1', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc1, vlB + fusion + lcA, vhB + fusion + hc1, vlB + fusion + lcA),
   entry('dvd-ig-igg4', '2+2', 'DVD-Ig', 'IgG4', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc4, vlB + fusion + lcA, vhB + fusion + hc4, vlB + fusion + lcA),
   entry('fab-igg1', 'blocks', 'Fab', 'IgG1', 'IgG1 Fab with upper hinge', fabArm('IgG1', vhA), lcA),

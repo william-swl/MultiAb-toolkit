@@ -155,8 +155,8 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv wit
   const bond = svg.match(/<g data-interaction="c0d0:c0d2"[^\n]+/)?.[0];
   expect(bond).toContain(`data-disulfide="${evidence}"`);
   expect(bond).toContain('<line data-bond-line="true" x1="59" y1="78" x2="163" y2="78"');
-  expect(bond?.includes('stroke-dasharray')).toBe(evidence === 'predicted');
-  expect(/data-bond-label="S–S"[^>]*><rect[^>]*stroke-dasharray/.test(svg)).toBe(evidence === 'predicted');
+  expect(bond?.includes('stroke-dasharray')).toBe(false);
+  expect(/data-bond-label="S–S"[^>]*><rect[^>]*stroke-dasharray/.test(svg)).toBe(false);
   expect(svg).toContain('data-linker="c0d0:c0d2"');
 });
 
@@ -204,9 +204,22 @@ test.each(['fab2-igg1', 'fab2-igg4'])('%s places both heavy chains between their
   expect(checkDiagramGeometry(layout)).toEqual([]);
 });
 
+test('P5.9–11 IgG1 places EU 220 above both core bonds and keeps N297 in the glycan hint', () => {
+  const entry = ABML_LIBRARY.find(item => item.id === 'igg1')!;
+  const model = withDomainMetadata(libraryMolecule(entry.id), entry.domainMetadata);
+  const svg = renderAbmlSvg(model, { annotations: entry.annotations!, domainAnnotations: entry.domainAnnotations, interactive: true });
+  const y = (ends: string) => svg.split(`data-bond-ends="${ends}"`).slice(1).map(part => Number(part.match(/<circle [^>]*cy="([^"]+)"/)?.[1]));
+  const core = y('c0d2 c2d2');
+  expect(core).toHaveLength(2);
+  expect(core[0]).toBeLessThan(core[1]!);
+  for (const ends of ['c0d2 c1d1', 'c2d2 c3d1']) expect(y(ends)[0]).toBeLessThan(core[0]!);
+  expect(svg).not.toContain('>N297</text>');
+  expect(svg).toContain('data-hint="CH2 · EU N297 · N-X-S/T"');
+});
+
 const igg4Library = ABML_LIBRARY.filter(({ subclass }) => subclass === 'IgG4');
 
-test.each(igg4Library)('$id retains native S228 and connects every Fab at CH1 EU Cys131', entry => {
+test.each(igg4Library)('$id carries S228P where present and connects every Fab at CH1 EU Cys131', entry => {
   const molecule = withDomainMetadata(libraryMolecule(entry.id), entry.domainMetadata);
   const domains = molecule.chains.flatMap(chain => chain.domains);
   const bindings = bindDomainAnnotationsSync(molecule, entry.domainAnnotations);
@@ -225,7 +238,7 @@ test.each(igg4Library)('$id retains native S228 and connects every Fab at CH1 EU
       .toMatchObject({ eu: 131, observed: 'C' });
   }
   for (const { type, id, modifiers } of domains) {
-    if (type === 'H') expect(euById.get(id!)?.residues.find(({ eu }) => eu === 228)?.observed).toBe('S');
+    if (type === 'H') expect(euById.get(id!)?.residues.find(({ eu }) => eu === 228)?.observed).toBe('P');
     if (type === 'CH3' && modifiers.includes('>')) {
       expect(euById.get(id!)?.substitutions.map(({ name }) => name)).toEqual(['S354C', 'T366W']);
     }
@@ -690,7 +703,7 @@ test('changes neither layout nor comment-free SVG when AbML sequences and notes 
   const baseline = renderAbmlSvg(molecules[0]!, render);
   expect(baseline).toContain('>YTE</text>');
   expect(baseline).toMatch(/data-disulfide="predicted"[^\n]+data-bond-line="true"/);
-  expect(baseline).toMatch(/data-bond-line="true"[^>]*stroke-dasharray/);
+  expect(baseline).not.toMatch(/data-bond-line="true"[^>]*stroke-dasharray/);
   expect(renderAbmlSvg(molecules[1]!, { comments: false })).not.toMatch(/data-disulfide|>YTE<|upper-hinge/);
   for (const molecule of molecules.slice(1)) {
     expect(JSON.stringify(layoutAbml(molecule, false))).toBe(JSON.stringify(layoutAbml(molecules[0]!, false)));
@@ -999,7 +1012,7 @@ test.each([1, 2, 4, 11])('keeps %i explicit hinge bonds distinct and consistent 
   expect(summarizeAbml(model)).toMatchObject({ disulfideCount: count, conflictingDisulfidePairs: 0 });
 });
 
-test('keeps mixed disulfides distinct without one misleading aggregate badge', () => {
+test('P5.10 preserves mixed evidence with a single solid badge', () => {
   const { molecule } = parseAbml('VH(1:3){3}-L[LENGTH:15]-VL(3:1){3}');
   const bonds = (['annotated', 'predicted', 'canonical'] as const).map((evidence, index) => ({
     left: { domainId: 1, position: 44 + index, chainPosition: 44 + index, chain: 'A', sequence: 'C' },
@@ -1008,8 +1021,9 @@ test('keeps mixed disulfides distinct without one misleading aggregate badge', (
   }));
   const svg = renderAbmlSvg(molecule, { annotations: { version: 1, arms: [], disulfides: bonds }, interactive: true });
   expect(svg).toContain('data-disulfide="mixed"');
-  expect(svg.match(/data-bond-line="true"[^>]*stroke-dasharray/g)).toHaveLength(1);
-  expect(svg).not.toContain('data-bond-label="S–S×3"');
+  expect(svg).not.toMatch(/data-bond-line="true"[^>]*stroke-dasharray/);
+  expect(svg.match(/data-bond-label=/g)?.length ?? 0).toBeLessThanOrEqual(1);
+  expect(svg).toContain('data-bond-count="3"');
   expect(svg).toContain('predicted bond');
   expect(svg).toContain('canonical bond');
 });

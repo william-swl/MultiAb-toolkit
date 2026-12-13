@@ -122,7 +122,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
     .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
   const assertBondStyles = async () => assert.ok(await evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')]
-    .every(line => line.hasAttribute('stroke-dasharray') === (line.closest('[data-disulfide]').dataset.disulfide === 'predicted'))`));
+    .every(line => !line.hasAttribute('stroke-dasharray'))`));
   const originalFcBonds = await fcBonds();
   await assertBondStyles();
   assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);

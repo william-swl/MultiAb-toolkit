@@ -286,13 +286,26 @@ test('preserves the sequence and coordinates of a saved 1LIL lambda FR edit', ()
   expect(restored?.sequence).toBe(original?.sequence?.slice(0, 98) + 'G' + original?.sequence?.slice(99));
 });
 
-test('library IgG4 templates state the retained WT S228 and internal K447 before C-terminal fusions', () => {
-  const byId = (id: string) => ABML_LIBRARY_SEQUENCES.find(entry => entry.id === id)!.description;
-  expect(byId('igg4')).toContain('WT S228');
-  expect(byId('igg4-scfv-2-2')).toContain('K447 is retained');
-  expect(byId('igg1')).not.toContain('S228');
-  const igg4 = ABML_LIBRARY_SEQUENCES.filter(entry => entry.subclass === 'IgG4' && entry.chains.some(({ sequence }) => sequence.includes('YGPPCPSCPAPEFLGG')));
-  expect(igg4.every(entry => entry.description.includes('WT S228'))).toBe(true);
+test('P5.14–15 Library defaults cover truncated hinges and only fused CH3 ends', () => {
+  let fusions = 0;
+  for (const entry of ABML_LIBRARY_SEQUENCES) {
+    if (entry.subclass === 'IgG4') {
+      const hinges = entry.chains.filter(c => c.sequence.includes('YGPPCP'));
+      expect(hinges.length > 0).toBe(entry.id !== 'fab-igg4');
+      for (const { sequence } of hinges) expect(sequence).toContain('YGPPCPPC');
+      expect(entry.description.includes('S228P')).toBe(hinges.length > 0);
+    }
+    if (!/^igg[14]-(scfv|vhh)-/.test(entry.id)) {
+      expect(entry.description, entry.id).not.toContain('K447del');
+      continue;
+    }
+    fusions++;
+    const fused = entry.chains.filter(c => /SLS[PL]GGGGGSGGGGS/.test(c.sequence));
+    expect(fused).toHaveLength(entry.id.endsWith('2-1') ? 1 : 2);
+    if (entry.id.endsWith('2-1')) expect(entry.chains[2]!.sequence.endsWith('GK')).toBe(true);
+    expect(entry.description).toContain('K447del');
+  }
+  expect(fusions).toBe(6);
 });
 
 test('marks a domain with DSEQ but no ASEQ instead of presenting it as an ordinary reference', () => {

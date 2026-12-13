@@ -67,7 +67,7 @@ export function LibraryPanel({ active, language, onPick }: {
       const group = entries[0]!.group;
       const names = Object.values(sequenceImportResources).map(({translation}) => translation[groupLabels[group]]);
       const matches = entries.filter(e => {
-        const text = searchText([title, e.title, e.id, e.subclass, ...names].join(' '));
+        const text = searchText([title, e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
         return words.every(word => text.includes(word));
       });
       const entry = matches.find(e => e.id === versions[title]) ?? matches[0];
@@ -100,7 +100,7 @@ export function LibraryPanel({ active, language, onPick }: {
             onClick={() => {
               setVersions(values => ({...values, [name]: v.id}));
               if (/igg[14]/i.test(query)) setQuery('');
-            }}>{v.id === 'igg4' ? 'IgG4 (WT)' : v.subclass}</button>)}
+            }}>{v.stabilized ? 'IgG4 (S228P)' : v.subclass}</button>)}
         </div>}</div>;
       })}</div>
     </section>)}

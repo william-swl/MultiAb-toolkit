@@ -531,20 +531,10 @@ function hingeGuardrail(molecule: AbmlMolecule, chain: number, euByDomain?: EuBy
 export function fcHingeGuardrails(molecule: AbmlMolecule, euByDomain?: EuByDomain) {
   const units = findFcUnits(molecule);
   const chains = new Set(units.flatMap(unit => unit.chains.filter(chain => chain !== undefined)));
-  const relevant = fcRules.filter(rule => rule.category === 'kih'
-    || rule.category === 'effector' && !rule.term?.startsWith('ENHANCE'));
-  const verified = ({ domain, address }: Target, id: string) => {
-    const eu = domain.id === undefined ? undefined : euByDomain?.get(domain.id);
-    return hasVerifiedFcPresetEdit(molecule, domain, id, eu) || hasImportedFcPreset(molecule, address.chain, address.index, id, eu);
-  };
-  const cfaePartners = new Set(units.flatMap(({ chains: [a, b] }) => b === undefined ? [] : ([[a, b], [b, a]] as const).flatMap(([mutant, peer]) =>
-    targetsOn(molecule, mutant, 'CH3').some(target => verified(target, IGG4_CFAE_PRESET)) ? [peer] : [])));
   return [...chains].flatMap(chain => {
-    const engineered = (['CH2', 'CH3'] as const).some(kind => targetsOn(molecule, chain, kind).some(target =>
-      inferredDomainSubclass(target.domain, euByDomain) === 'IgG4' && relevant.some(rule => rule.kind === kind && verified(target, rule.id))));
-    const cfaePartner = cfaePartners.has(chain) && targetsOn(molecule, chain, 'CH3').some(({ domain }) =>
-      hasIgg4CfaeWildTypeSites(molecule, domain, domain.id === undefined ? undefined : euByDomain?.get(domain.id)));
-    const guardrail = (engineered || cfaePartner) && hingeGuardrail(molecule, chain, euByDomain);
+    const subclasses = new Set((['H', 'CH2', 'CH3'] as const).flatMap(kind =>
+      targetsOn(molecule, chain, kind).map(({ domain }) => inferredDomainSubclass(domain, euByDomain))).filter(Boolean));
+    const guardrail = subclasses.size === 1 && subclasses.has('IgG4') && hingeGuardrail(molecule, chain, euByDomain);
     return guardrail ? [guardrail] : [];
   });
 }

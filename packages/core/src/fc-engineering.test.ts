@@ -814,6 +814,7 @@ test('GKdel is one reversible edit to the last two CH3 residues', () => {
 
 test('recognizes the full IgG4-PAA, SPLE-PG and PAA-PG combinations and reports missing S228P', () => {
   const original = typed(pair, 'IgG4');
+  expect(fcHingeGuardrails(original).map(item => item.chain)).toEqual([0, 1]);
   const incomplete = toggle(original, 'FALA');
   expect(fcHingeGuardrails(incomplete)).toEqual([0, 1].map(chain => expect.objectContaining({
     chain, hinge: expect.objectContaining({ index: 0 }),

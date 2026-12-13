@@ -1,0 +1,135 @@
+<!doctype html>
+<!-- 已确认 · Phase 5 -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiAb · Phase 5</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1c2430;--mute:#566174;--line:#d5dae3;--accent:#1b5fd1;--wash:#edf4ff;--warm:#fff6e0;--brown:#6b4a00;--green:#116556;--mint:#def5ee;--gap:12px;--font:14px/1.5 system-ui}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:var(--font);max-width:1500px;margin:auto;padding:16px}
+header,.row,footer{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header{margin-bottom:16px}
+strong{font-size:19px;letter-spacing:-.5px}small,p{color:var(--mute)}small{font-size:12px}p{margin:6px 0}
+button,select{font:inherit;font-weight:550;background:white;border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--accent);max-width:100%;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--wash);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button:focus:not(:focus-visible){outline:none}
+.push{margin-left:auto}.primary,.primary:hover{background:var(--accent);color:white}
+main{display:grid;grid-template-columns:260px 1fr 350px;gap:var(--gap);align-items:start}
+section,dialog{background:white;border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0;color:inherit}
+h2{font-size:16px;margin:0}article,details{border-top:1px solid var(--line);padding:12px 0;margin-top:8px}
+article .row+.row,footer{margin-top:9px}article button{font-size:13px;padding:4px 7px}
+.info{border:0;border-radius:50%;width:26px;height:26px;padding:0;background:var(--bg);font:italic bold 17px Georgia}
+.tag{background:var(--wash);color:#184d99;font-size:12px;padding:2px 6px;border-radius:4px}.added{background:var(--mint);color:var(--green)}
+.warn{padding:12px;background:var(--warm);color:var(--brown);border-radius:7px;margin:12px 0}.warn p{color:inherit}
+summary{cursor:pointer;font-weight:600}svg{width:100%;display:block;max-height:515px;margin:auto}svg text{text-anchor:middle;font-weight:600;fill:var(--ink)}
+dialog{width:min(440px,94vw);padding:0}dialog>div{padding:20px}dialog::backdrop{background:#10254466}
+label{display:block;padding:6px 0}pre{white-space:pre-wrap;background:var(--bg);padding:12px;font-size:13px}
+@media(max-width:1090px){main{grid-template-columns:1fr 335px}aside{grid-column:1/-1}aside section{display:flex;flex-wrap:wrap;gap:12px}aside article{margin:0;padding:0;border:0}aside nav{width:100%}}
+@media(max-width:740px){main{display:flex;flex-direction:column}main>*{width:100%}body{padding:8px}section{padding:12px}header .push{margin-left:0}}
+</style>
+<div id="app"></div><dialog id="pop" aria-labelledby="title"></dialog>
+<script>
+let zh=localStorage.phase5==='zh', mode=0,lib=false,sel='',done=[],swap=false,template='',chosen=0
+const t=(a,b)=>zh?b:a,chain=n=>t('Chain ','链 ')+n
+const btn=(text,action,cls='',attr='')=>`<button class="${cls}" onclick="${action}" ${attr}>${text}</button>`
+const scenes=()=>['Faricimab',t('Mixed origins','混合来源'),'IgG4 · WT',t('IgG4 · Missing EU','IgG4 · 编号缺失'),t('Empty canvas','空画布'),t('Library','模板库')]
+const initial=()=>t('Initial','初始携带'),added=()=>t('Added in editor','编辑新增')
+const badge=a=>`<span class="tag ${a?'added':''}">${a?added():initial()}</span>`
+function reset(i){mode=i;lib=i===5;sel='';done=[];swap=false;template='';draw()}
+const names=['LALAPG','IHH-AAA','KiH','KiH disulfide','S228P','K447del']
+const domains=[['CH2'],['CH2','CH3'],['CH3'],['CH3'],['H'],['CH3']]
+const role=n=>(n===1)!==swap
+const origin=(i,n)=>mode===1&&(i===0||i===1&&n===3)||i===4&&done.includes('added-'+n)
+function targets(i){
+ let ns=i===5&&template==='2+1'?[1]:mode===3?[1]:[1,3]
+ return ns.flatMap(n=>domains[i].map(d=>({n,d,key:i+'-'+n+'-'+d}))).filter(x=>!done.includes(x.key))
+}
+function preview(i,x){
+ let {n,d}=x
+ let change=['A234L A235L G329P',d==='CH2'?'A253I A310H':'A435H',role(n)?'W366T':'S366T A368L V407Y',role(n)?'C354S':'C349Y','P228S','Δ447 → K447'][i]
+ return chain(n)+' · '+d+'   '+change
+}
+function show(title,html){
+ pop.innerHTML=`<div><div class="row"><h2 id="title">${title}</h2>${btn('×','pop.close()','push','aria-label="'+t('Close','关闭')+'"')}</div>${html}</div>`
+ pop.showModal()
+}
+pop.onclick=e=>{if(e.target===pop)pop.close()}
+function confirmEdit(title,options,apply){
+ chosen=0
+ show(title,(options.length>1?options.map(([label],j)=>`<label><input type="radio" name="scope" ${j?'':'checked'} value="${j}"> ${label}</label>`).join(''):'')+'<pre id="changes"></pre><footer>'+btn(t('Cancel','取消'),'pop.close()','push')+btn(t('Confirm','确认'),'','primary')+'</footer>')
+ const update=()=>changes.textContent='ASEQ · EU\n'+options[chosen][1]
+ pop.onchange=e=>{chosen=+e.target.value;update()}
+ pop.querySelector('.primary').onclick=()=>{apply(options[chosen][2]);pop.close();draw()}
+ update()
+}
+function revert(i){
+ const xs=targets(i),sets=[...xs.map(x=>[x]),...[1,3].map(n=>xs.filter(x=>x.n===n)).filter(s=>s.length>1),xs]
+ const options=sets.filter((s,j)=>sets.findIndex(a=>a.length===s.length&&a.every((x,k)=>x===s[k]))===j).map(s=>[
+ new Set(s.map(x=>x.n)).size>1?t('Both chains','双链'):chain(s[0].n)+' · '+s.map(x=>x.d).join('+'),
+ s.map(x=>preview(i,x)).join('\n')+(s.some(x=>!origin(i,x.n))?'\n'+t('This changes the initial sequence.','这会修改初始序列。'):''),s])
+ confirmEdit(action(i)+' · '+names[i],options,s=>done.push(...s.map(x=>x.key)))
+}
+const action=i=>targets(i).some(x=>!origin(i,x.n))?t('Revert','还原'):t('Remove','移除')
+function exchange(){
+ confirmEdit(t('Swap roles','交换角色'),[['',[1,3].map(n=>chain(n)+' · CH3  '+(role(n)?'Knob → Hole':'Hole → Knob')).join('\n')]],()=>swap=!swap)
+}
+function pendingChains(){
+ return (mode===3?[1]:[1,3]).filter(n=>mode!==5&&!done.includes('add')||done.includes('4-'+n+'-H'))
+}
+function add(){
+ confirmEdit(t('Add S228P','添加 S228P'),[['',pendingChains().map(n=>chain(n)+' · H   S228P').join('\n')]],()=>{done.push(...pendingChains().map(n=>'added-'+n));done=done.filter(k=>!k.startsWith('4-'));done.push('add')})
+}
+function card(i){
+ const xs=targets(i),mixed=new Set(xs.map(x=>origin(i,x.n))).size>1
+ if(!xs.length)return ''
+ return `<article><div class="row"><b>${names[i]}</b>${btn('i',`show(names[${i}],'<p>'+t('Reversion preview','还原预览')+' · EU</p><pre>'+targets(${i}).map(x=>preview(${i},x)).join('\\n')+'</pre>')`,'info','aria-label="'+t('Reversion details','还原详情')+' '+names[i]+'"')}${mixed?'':badge(origin(i,xs[0].n))}</div><div class="row">${[1,3].map(n=>{
+ const ds=xs.filter(x=>x.n===n).map(x=>x.d)
+ return ds.length?btn(chain(n)+' · '+([2,3].includes(i)?role(n)?'Knob':'Hole':ds.join('+')),`focusDomain(${n},'${ds[0]}')`)+(mixed?badge(origin(i,n)):''):''
+ }).join('')}</div><footer>${btn(action(i),'revert('+i+')')}${i===2&&xs.length===2?btn('⇄ '+t('Swap','交换'),'exchange()'):''}</footer></article>`
+}
+function focusDomain(n,d){sel=n+' · '+d;draw();document.querySelector('#canvas').scrollIntoView({block:'nearest'})}
+const heavy=n=>n%2===1
+function parts(n){
+ const cross=mode<2&&n>2
+ return heavy(n)?['VH',cross?'CL':'CH1','H','CH2','CH3',...(template&&template!=='Fc'&&(n===1||template!=='2+1')?[template==='VHH'?'VHH':'scFv']:[])]:['VL',cross?'CH1':'CL']
+}
+function diagram(){
+ let svg='',pred=t('Predicted','预测'),canonical=t('Canonical','典型')
+ function bond(path,x,y,tip){
+ svg+=`<g><title>${tip}</title><path d="${path}" stroke="#775019" stroke-width="2" fill="none"/><rect x="${x-16}" y="${y-9}" width="32" height="18" fill="#fff6e0" stroke="#775019" rx="4"/><text x="${x}" y="${y+4}" style="font-size:11px">S–S</text></g>`
+ }
+ for(let n of [1,2,3,4]){
+ const right=n>2,s=right?1:-1,h=heavy(n),x=240+s*(h?85:178),b=240+s*55
+ svg+='<text x="'+x+'" y="22">'+chain(n)+'</text>'
+ if(!h)svg+='<path stroke="#99abc0" stroke-width="5" d="M'+x+' 84V103"/>'
+ if(h&&parts(n).length>5)svg+='<path stroke="#99abc0" stroke-width="5" d="M'+b+' 390V416"/>'
+ if(h)svg+=`<path d="M${x} 72V155L${b} 188V365" fill="none" stroke="#99abc0" stroke-width="5"/>`
+ parts(n).forEach((d,j)=>{
+ const a=j<2?x:b,y=[62,126,211,290,366,438][j],on=sel===n+' · '+d
+ svg+=`<rect x="${a-34}" y="${y- (j===2?32:24)}" width="68" height="${j===2?64:48}" rx="12" fill="${on?'#b5d5ff':h?'#e1edff':'#def5ee'}" stroke="${on?'#1b5fd1':h?'#7297c8':'#63a598'}" stroke-width="${on?3:1}"/><text x="${a}" y="${y+5}">${d}</text>`
+ if(j===3)svg+=`<g stroke="#116556" stroke-width="3"><title>CH2 · EU N297 · N-X-S/T</title><path d="M${a+s*34} 290h${s*14}l${s*10} -10m${-s*10} 10l${s*10} 10" fill="none"/><circle cx="${a+s*58}" cy="280" r="3"/><circle cx="${a+s*58}" cy="300" r="3"/></g>`
+ })
+ if(!h)mode<2&&!right?bond(`M${x} 150V191H${b+s*34}`,x-s*42,191,(right?pred:canonical)+' · EU 220'):bond(`M${x} 150V168H${240+s*85}V150`,x-s*46,168,mode<2?pred+' · CrossMab':canonical+' · EU 131')
+ }
+ for(const [y,pos] of [[215,226],[237,229]])bond('M219 '+y+'H261',240,y,canonical+' · EU '+pos)
+ if(mode<2&&targets(3).length===2)bond('M219 366H261',240,366,pred+' · S354C–Y349C')
+ return '<svg viewBox="0 0 480 '+(template&&template!=='Fc'?480:410)+'" role="img" aria-label="'+t('Molecular diagram','构型图')+'">'+svg+'</svg>'
+}
+function draw(){
+ document.documentElement.lang=zh?'zh':'en';localStorage.phase5=document.documentElement.lang
+ const empty=mode===4,wt=mode===2||mode===3
+ const list=mode<2?[0,1,2,3]:empty?[]:wt&&!done.includes('add')?[]:template&&template!=='Fc'?[4,5]:[4]
+ const guard=wt||mode===5
+ const missing=guard&&pendingChains().length>0
+ const labels=scenes()
+ app.innerHTML=`<header><strong>MultiAb</strong><small>Phase 5 · ${t('Prototype','已确认')}</small><label class="push">${t('Scenario','场景')} <select onchange="reset(+this.value)">${labels.map((l,i)=>'<option value="'+i+'" '+(mode===i?'selected':'')+'>'+l+'</option>').join('')}</select></label>${btn(t('Reset','重置'),'reset(mode)')}${btn(zh?'English':'中文','zh=!zh;draw()')}</header>
+ <main><aside><section><nav class="row">${[t('Chains','链'),t('Library','模板库')].map((v,j)=>btn(v,'lib='+!!j+';draw()','','aria-pressed="'+(lib===!!j)+'"')).join('')}</nav>
+ ${lib?['Fc','2+1','2+2','VHH'].map((id,i)=>`<article><b>${['IgG4','2+1 · scFv KiH','2+2 · scFv','2+2 · VHH'][i]}</b><p>${i?'K447del · '+(i===1?chain(1):chain(1)+' + '+chain(3)):t('Full antibody','完整抗体')}</p>${btn('IgG4 (S228P)',`reset(5);template='${id}';lib=false;draw()`)}</article>`).join('')+`<p>F(ab′)₂ · IgG4 (S228P)<br>Fab · IgG4</p>`:empty?'': [1,2,3,4].map(n=>`<article><b>${chain(n)}</b><div class="row" style="margin-top:6px">${parts(n).map((d,j)=>btn((j+1)+' '+d,`focusDomain(${n},'${d}')`,'','aria-pressed="'+(sel===n+' · '+d)+'"')).join('')}</div></article>`).join('')}</section></aside>
+ <section id="canvas"><div class="row"><h2>${mode===5?'IgG4'+(missing?'':' (S228P)'):labels[mode]}</h2><small class="push">${sel?chain(sel[0])+sel.slice(1):''}</small></div>
+ ${empty?'<p>'+t('Choose a template from Library.','从模板库选择一个模板。')+'</p>':diagram()+'<small>━ S–S ━ '+t('Disulfide · Hover over a bond to inspect evidence.','二硫键 · 悬停查看证据。')+'</small>'}</section>
+ <section><h2>${t('Modification','修饰')}</h2>
+ ${empty?'<p>'+t('No sequence selected.','尚无序列。')+'</p>':`
+ ${missing||mode===3?`<div class="warn"><b>IgG4 · S228P</b>${missing?'<p>'+pendingChains().map(chain).join(', ')+t(' retain EU Ser228. Consider S228P for hinge stability.',' 保留 EU Ser228，建议添加 S228P 以稳定铰链。')+'</p>'+btn(t('Add S228P','添加 S228P'),'add()'):''}${mode===3?'<p>'+chain(3)+t(' · Verify EU numbering first. Excluded from this edit.',' · 需校验 EU 编号，本次不修改。')+'</p>':''}</div>`:''}
+ <p>${t('Applied mutations','已应用突变')}</p>${list.map(card).join('')||'—'}
+ <details><summary>${t('Disulfide','二硫键')}</summary><p>${mode<2?t('Canonical · CL–H 220 (left) · H–H 226/229<br>Predicted · CrossMab (right)','典型 · 左侧 CL–H 220 · H–H 226/229<br>预测 · 右侧 CrossMab')+(targets(3).length===2?' · S354C–Y349C':''):t('Canonical · CL–CH1, H–H','典型 · CL–CH1、H–H')}</p></details>
+ <details><summary>CrossMab</summary><p>${mode<2?chain(3)+' + '+chain(4)+' · CH1–CL':t('No crossover','无交换')}</p></details>`}</section></main>`
+}
+draw()
+</script></html>

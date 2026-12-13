@@ -237,7 +237,7 @@ export function DomainChip({ domain, domainId, split, glyph, title, 'data-hint':
   const t = useWorkbenchText();
   return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split}
     data-glyph-chip={glyph ? '' : undefined} data-hint={hint ?? title ?? (glyph ? undefined : domainDisplayName(t, domain))} {...props}>
-    {glyph}{domain}{domainId !== undefined && <small>{domainId}</small>}
+    {glyph}{domainId !== undefined && <small>{domainId}</small>}{domain}
   </button>;
 }
 

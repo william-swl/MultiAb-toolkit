@@ -153,7 +153,7 @@ export function glyphGlycan(x: number, y: number, attached?: { direction: Horizo
       <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
         <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
       </g>`;
-  return `<g data-glyph="glycan" transform="${transform}">${nativeTitle ? `<title>${title}</title>` : ''}${core}</g>`;
+  return `<g data-glyph="glycan" transform="${transform}"${!nativeTitle && attached?.n297 ? ` data-hint="${title}"` : ''}>${nativeTitle ? `<title>${title}</title>` : ''}${core}</g>`;
 }
 
 export function renderAbmlDomainIcon(type: AbmlDomainType): string {
@@ -173,7 +173,6 @@ export function renderAbmlLegend(text?: (label: string) => string): string {
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', glyphShape('H', { x: 14, y: -10, width: 10, height: 20 })],
     ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([5, 0], [33, 0]).path}" fill="none" stroke="${diagramColors.linker}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(diagramColors.bond, 3)],
-    ['predicted bond', `<path d="M5 0h28" stroke="${diagramColors.bond}" stroke-width="3" stroke-dasharray="4 3"/>`],
     ['Fc N-glycan (CH2 ! hides)', `<g transform="translate(14 8) scale(.48)">${glyphGlycan(0, 0)}</g>`], ['Charge pair (+ / _)', '<g transform="scale(.8)">' + glyphCharge(12, 0, '+') + glyphCharge(36, 0, '_') + '</g>'],
     ['Knob (>) / Hole (@)', glyphShape('CL', { x: 4, y: -8, width: 14, height: 16 }, { joint: '>' }) + glyphShape('CL', { x: 21, y: -8, width: 14, height: 16 }, { joint: '@', mirror: true })],
   ];

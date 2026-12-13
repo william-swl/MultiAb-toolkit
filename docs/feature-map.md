@@ -89,7 +89,7 @@
 
 - 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。Gallery 按需加载可见卡片，点击就绪卡片载入，右上角 ⓘ 仅打开详情。注释失败时仍可查阅来源、修改服务地址并重试。可查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。九个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
-- 什么结果算通过：九个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。经典位点规则支持的键以实线显示，推断键以虚线显示。缺失预期半胱氨酸时提示复核。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
+- 什么结果算通过：九个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。所有键均用实线，悬浮提示区分证据。缺失预期半胱氨酸时提示复核。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
 
 ## 双语工程复核
 
@@ -116,7 +116,7 @@
 
 ## Editor Fc 突变工作流
 
-- 入口：**Editor → Modification**。只有未选中域时才提供全局操作。单选时只列出适用于当前域的条目。详情通过 ⓘ 打开。见[操作范围](antibody-engineering-qa.md#突变操作范围)及[双语原型](../.specs/prototype/modification-scope-and-labels.html)。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。Info 只读显示参考亚类。现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中域时普通预设只作用于该域，组合作用于同链相邻域，成对预设要求唯一伙伴。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的导入预设显示 **Imported**，可预览并确认改回参考序列。部分命中仅提供补齐，移除新增项会保留原有组成。见[导入证据与范围](antibody-engineering-qa.md#导入突变的证据与移除范围)和[交互原型](../.specs/prototype/imported-mutation-evidence.html)。**CrossMab** 可交换或还原已识别的 Fab 臂。
+- 入口：**Editor → Modification**。预设目录在未选中域时提供全局操作，单选时只列出适用于当前域的条目。详情通过 ⓘ 打开。见[操作范围](antibody-engineering-qa.md#突变操作范围)及[双语原型](../.specs/prototype/modification-scope-and-labels.html)。**Reference subclass** 优先采用显式记录，无显式记录时可从已绑定、无歧义的 EU 参考识别。Info 只读显示参考亚类。现有 Fc 预设独立按亚型和坐标证据判断。DD–KK、ART-S3 和 cFAE 成对修改两条 CH3；单独出现的 K439E 不作为已验证的 ART-S3 导入。DD–KK 与 ART-S3 按各链自身的参考背景解析角色变体：EU356 在 IgG1 G1m1 异型为 D356、在 nG1m1 及 IgG4 为 E356，EU409 在 IgG1 为 K409、在 IgG4 为 R409；配对只看角色家族与正负号，两条链的背景后缀可以不同。IgG4 的 L235E 可与 S228P 分别应用。`IHH-AAA` 跨同链 CH2 与 CH3。覆盖已有导入替换时，Remove 恢复覆盖前的残基。选中域时普通预设只作用于该域，组合作用于同链相邻域，成对预设要求唯一伙伴。**Applied mutations** 提供单域移除、成对移除和不对称预设对调；已验证的初始预设显示 **Initial**，可预览并确认改回参考序列。部分命中仅提供补齐，移除新增项会保留原有组成。见[导入证据与范围](antibody-engineering-qa.md#导入突变的证据与移除范围)和[交互原型](../.specs/prototype/imported-mutation-evidence.html)。**CrossMab** 可交换或还原已识别的 Fab 臂。
 - **预设详情**提供中英文 EU 位点、用途、亚类、文献、临床数量估算和带基准日期的专利资料。效应功能按减弱和增强显示。保留预设的禁用原因、部分命中和导入证据。IgG4 铰链可在已验证 S228 时补齐 S228P；同链 RF/IHH-AAA 互斥会阻断编辑。跨域组合和 CH3 互补角色也用于 Batch 导入复核。[双语原型](../.specs/prototype/fc-preset-catalog.html) · [规则及验收](antibody-engineering-qa.md#fc-突变目录与编号证据)
 - 验证命令：`fc-workflow`、`test`、`engineering-review`、`rem-reference`。`fc-workflow` 启动本地编辑器和 Chrome（也可指定 `CHROMIUM_BIN`）验证 E01–E02。同一命令覆盖导入 ASEQ 的受控编辑、撤销、会话 JSON 离线重开，以及亮暗主题下的突变分类颜色与禁用提示。画布、链芯片、Modification、Applied mutations 和序列使用同一套突变位点与功能说明。Comments 开关只影响备注；Info 隐藏内部元数据，同时保留手写备注及其删除操作。逐链导出另运行本页的浏览器验收。
 - 什么结果算通过：批量应用补齐缺少的预设，保留已应用的侧向。任一目标证据不足时整笔编辑取消。亚型切换合并复核冲突。一次 Undo 或 Redo 回退或重放完整操作，序列高亮、AbML、KiH 二硫键、电荷标志及糖链随之更新。CrossMab 与 Info 共享同一 Fab 臂状态。
@@ -198,3 +198,12 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - 多记录 FASTA 粘贴与文件共用解析器。重名、格式错误、超限或取消替换均保留草稿。注释中按 Esc 或停止按钮取消本次等待，空闲时可以关闭。客户端停止不保证服务端立即终止计算。[导入验收](../scripts/verify-editor-import-browser.mjs)
 - 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
 - 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)
+
+## Phase 5 操作与验收
+
+[确认版原型](../.specs/prototype/phase5.html) · [工程规则](antibody-engineering-qa.md#phase-5-工程规则)
+
+- **P5.1–3** 在 Modification 的 Applied mutations 中，按 Fc 单元和预设汇总，顺序跟随类别与目录。点链芯片定位，非对称角色可在允许时对调。Faricimab 的 LALAPG、IHH-AAA、KiH、KiH disulfide 各一张卡。IHH-AAA 完整双链可选 4 个单域、2 个同链组合或双链。切换选项更新 ASEQ 预览，取消不改序列。[真实导入与混合来源](../scripts/verify-editor-import-browser.mjs)
+- **P5.4–8** 空画布隐藏 Disulfide 和 CrossMab。带目标的构型显示相应组。详情按钮悬停保持尺寸，右上角 ×、遮罩或 Esc 关闭，键盘焦点回到触发按钮。左栏 Chains / 链显示 Chain N / 链 N，芯片编号在域名前。链标题无复制按钮，AbML 文本编辑与导出仍可用。[编辑器验收](../scripts/verify-editor-browser.mjs)
+- **P5.9–15** 查看二硫键证据和 N297 糖链提示。加载 IgG4 (S228P) 模板后确认初始标记。导入野生型 IgG4 时，复核合并提醒中的链号和不可编辑原因，再一次确认补齐，Undo 整次撤销。[构型图回归](../packages/core/src/abml-render.test.ts) · [模板回归](../packages/core/src/chain-sequences.test.ts)
+- **P5.16** 按[开发指南](development.md)运行本地 CI 与浏览器验收。用 `.venv/bin/python scripts/generate-library-snapshots.py --check` 逐条比较本地重新注释结果。

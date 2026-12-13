@@ -196,6 +196,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }
   assert.equal(await evaluate("document.querySelector('.inspector [role=tab][aria-selected=true]').textContent"), 'Modification');
   assert.equal(await evaluate("document.querySelector('.source-panel .chain-list').children.length"), 4);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.chain-heading'), el => el.textContent)"),
+    ['Chain 1', 'Chain 2', 'Chain 3', 'Chain 4']);
+  assert.equal(await evaluate("document.querySelectorAll('.chain-heading button').length"), 0);
   await button('Help & Legend');
   await until(() => evaluate("document.querySelector('.help-dialog')?.matches(':modal')"), 'modal help');
   const legend = await evaluate("document.querySelector('.legend-card').textContent");
@@ -211,11 +214,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const openMutationGroups = () => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(`${mutationGroups}[open] > summary`)}), item => item.textContent.trim())`);
   assert.deepEqual(await openMutationGroups(), ['KiH / Heterodimerization']);
   for (const [domain, sections] of [
-    ['VH1', ['Disulfide']],
-    ['H3', ['Disulfide']],
-    ['CH12', ['Disulfide', 'CrossMab', 'Others']],
-    ['CH24', ['FcRn', 'Effector function']],
-    ['CH35', ['Disulfide', 'FcRn', 'KiH / Heterodimerization', 'Others']],
+    ['1VH', ['Disulfide']],
+    ['3H', ['Disulfide']],
+    ['2CH1', ['Disulfide', 'CrossMab', 'Others']],
+    ['4CH2', ['FcRn', 'Effector function']],
+    ['5CH3', ['Disulfide', 'FcRn', 'KiH / Heterodimerization', 'Others']],
   ]) {
     await button(domain);
     assert.deepEqual(await openMutationGroups(), sections, domain);
@@ -336,12 +339,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, conflictFixture);
   assert.equal(await disabled('YTE'), true);
   await loadReference('IgG4');
-  await button('CH24');
+  await button('4CH2');
   assert.doesNotMatch(await entryText('YTE'), /Verified backend EU numbering/);
   await assertDisabledPresetHint('YTE', undefined, 'Verified backend EU numbering is required to edit a supplied ASEQ.');
   await key('Escape');
   await click(preset('S228P'));
-  await button('H3');
+  await button('3H');
   const beforeHingeRemoval = await text();
   await click('.applied-mutations [data-mutation="S228P"] > .row button');
   await mutationWarning(/asymmetric IgG4 hinge.*Fab-arm exchange/, 'Cancel');
@@ -379,7 +382,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await leavePointer();
   };
   await hoverHint('.preset:has([data-fc-action="YTE"]) .fc-details-button', 'M252Y / S254T / T256E (EU)');
-  await button('CH24');
+  await button('4CH2');
   await hoverHint('.chain-list [data-mutated="true"][aria-pressed="true"]', 'L234A / L235A / P329G (EU)');
   await hoverHint('.applied-mutations [data-mutation="YTE"] .fc-details-button', 'M252Y / S254T / T256E (EU)');
   await evaluate("document.querySelector('.fc-mutation-group[data-category=other]:not([open]) > summary')?.click()");
@@ -442,6 +445,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await until(() => evaluate("!document.querySelector('.fc-detail-dialog')"), 'Fc details dialog closes');
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), 'Details · LS');
+  await click(selector('Details · LS'));
+  assert.equal(await evaluate("document.querySelector('.fc-detail-dialog header button').textContent"), '×');
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await request('Input.dispatchMouseEvent', { type, x: 1, y: 1, button: 'left', clickCount: 1 });
+  }
+  await until(() => evaluate("!document.querySelector('.fc-detail-dialog')"), 'backdrop closes details');
   await button('Switch to Chinese');
   await click(selector('详情 · LS'));
   await until(() => evaluate("document.querySelector('.fc-detail-dialog')?.open"), 'Chinese Fc details');
@@ -473,14 +482,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const before = await state();
     await evaluate(`(() => {
       const control = [...document.querySelectorAll(${JSON.stringify(`${applied(id)} button`)})]
-        .find(button => button.textContent.trim() === ${JSON.stringify(action)} && button.getClientRects().length);
+        .find(button => button.textContent.trim() === ${JSON.stringify(action === 'Remove pair' ? 'Remove' : action)} && button.getClientRects().length);
       if (!control) throw new Error(${JSON.stringify(`Missing ${action} for ${id}`)});
       if (control.disabled) throw new Error(${JSON.stringify(`${action} for ${id} is disabled`)} + ': ' + control.title);
       control.click();
     })()`);
-    if (warning || action === 'Swap') {
+    if (action === 'Remove pair') await click('dialog[open] div:last-child > label > input[name=scope]');
+    if (warning || action === 'Swap' || action === 'Remove pair') {
       assert.deepEqual(await state(), before);
-      await mutationWarning(warning ?? /Swap/);
+      await mutationWarning(warning ?? (action === 'Swap' ? /Swap/ : /Both paired chains/));
     }
     const after = await state();
     assert.notEqual(after.abml, before.abml);
@@ -496,10 +506,15 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights('KIH-Y349C', 'disulfide', '', 'C');
   await assertHighlights('RF', 'other', '', 'RF');
   const beforeAppliedEdits = await state();
-  await button('CH35');
+  await button('5CH3');
   for (const name of ['KiH', 'KiH disulfide', 'RF']) {
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(applied(name))})?.getClientRects().length)`), true, name);
   }
+  await editApplied('KiH disulfide', 'Swap');
+  assert.match(await evaluate(`document.querySelector(${JSON.stringify(applied('KiH disulfide'))}).textContent`), /Chain 1 · Knob.*Chain 3 · Hole/);
+  await assertPresetChains({ 'KIH-S354C': [3], 'KIH-Y349C': [1] });
+  await button('Undo');
+  await button('5CH3');
   await editApplied('KiH', 'Swap', /RF will move from the former Hole chain/);
   await assertPresetChains({ 'KIH-knob': [3], 'KIH-hole': [1], 'KIH-S354C': [3], 'KIH-Y349C': [1], RF: [1] });
   await assertHighlights('KIH-knob', 'kih', '', 'W');
@@ -507,28 +522,28 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights('KIH-S354C', 'disulfide', '', 'C');
   await assertHighlights('KIH-Y349C', 'disulfide', 'C', '');
   await assertHighlights('RF', 'other', 'RF', '');
-  await button('CH35');
+  await button('5CH3');
   await editApplied('RF', 'Swap');
   await assertPresetChains({ RF: [3] });
   await assertHighlights('RF', 'other', '', 'RF');
-  await button('CH35');
+  await button('5CH3');
   await editApplied('KiH disulfide', 'Remove', /unpaired cysteine/);
   await assertPresetChains({ 'KIH-S354C': [3], 'KIH-Y349C': [] });
   await assertHighlights('KIH-S354C', 'disulfide', '', 'C');
   await assertHighlights('KIH-Y349C', 'disulfide', '', '');
-  await button('CH35');
+  await button('5CH3');
   await editApplied('KiH', 'Remove pair');
   await assertPresetChains({ 'KIH-knob': [], 'KIH-hole': [] });
   await assertHighlights('KIH-knob', 'kih', '', '');
   await assertHighlights('KIH-hole', 'kih', '', '');
   for (let i = 0; i < 4; i++) await button('Undo');
   assert.deepEqual(await state(), beforeAppliedEdits);
-  await button('CH35');
+  await button('5CH3');
   await click(preset('cFAE (DuoBody)'));
   await assertPresetChains({ 'cFAE-F405L': [1], 'cFAE-K409R': [3] });
   await assertHighlights('cFAE-F405L', 'kih', 'L', '');
   await assertHighlights('cFAE-K409R', 'kih', '', 'R');
-  await button('CH35');
+  await button('5CH3');
   await editApplied('cFAE', 'Swap');
   await assertPresetChains({ 'cFAE-F405L': [3], 'cFAE-K409R': [1] });
   await button('Undo');
@@ -537,7 +552,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
 
   await insert(source, original);
   await loadReference('IgG4');
-  await button('CH35');
+  assert.equal(await evaluate("document.querySelectorAll('.fc-guardrail').length"), 1);
+  assert.match(await evaluate("document.querySelector('.fc-guardrail').textContent"), /Chain 1, Chain 3.*Ser228/);
+  await click('.fc-guardrail button');
+  await mutationWarning(/Chain 1, Chain 3.*S228P/);
+  await assertPresetChains({ S228P: [1, 3] }, 'IgG4');
+  assert.equal(await evaluate("document.querySelectorAll('.fc-guardrail').length"), 0);
+  await button('Undo');
+  await button('5CH3');
   const igg4Before = await state();
   await click(preset('cFAE (DuoBody)'));
   assert.deepEqual(await state(), igg4Before);
@@ -546,7 +568,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertPresetChains({ [igg4Double]: [1], 'cFAE-F405L': [], 'cFAE-R409K': [], 'cFAE-K409R': [] }, 'IgG4');
   await assertHighlights(igg4Double, 'kih', 'LK', '');
   assert.equal((await text()).split('|')[2], igg4Before.abml.split('|')[2], 'IgG4 WT partner remains unchanged');
-  await button('CH35');
+  await button('5CH3');
   await editApplied('cFAE', 'Swap', /F405\/R409/);
   await assertPresetChains({ [igg4Double]: [3] }, 'IgG4');
   await assertHighlights(igg4Double, 'kih', '', 'LK');
@@ -560,16 +582,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
 
   await button('Info');
-  await button('VH8');
+  await button('8VH');
   await insert(selector('Specificity'), 'b2');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Specificity'))}).getAttribute('aria-invalid')`), 'true');
   assert.match(await evaluate("document.querySelector('.field-error').textContent"), /letters only/);
   await insert(selector('Specificity'), 'b', true);
-  await button('VL13');
+  await button('13VL');
   await insert(selector('Specificity'), 'b', true);
   assert.match(await text(), /VH\.b\(8:13\)/);
   assert.match(await text(), /VL\.b\(13:8\)/);
-  await button('CH312');
+  await button('12CH3');
   assert.equal(await evaluate("document.querySelector('.annotation-form').closest('section').querySelector('h3').textContent"), 'Notes');
   await insert(selector('Domain note'), 'Reserved ]');
   await button('Add');
@@ -622,10 +644,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await viewBox(), commentViewBox);
 
   const beforeSequenceEdits = await text();
-  await button('CH312');
+  await button('12CH3');
   assert.equal(await evaluate(`!!document.querySelector('[aria-label="Domain ASEQ"]')`), false);
   assert.doesNotMatch(await evaluate(`document.querySelector('.inspector [role=tabpanel]:not([hidden])').textContent`), /Amino-acid sequence/);
-  await button('VL13');
+  await button('13VL');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Light chain type'))})`), null);
 
   await insert(source, beforeSequenceEdits + '\nASEQ(12)=ACDE;');
@@ -633,7 +655,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1'))?.sequences"), [{ kind: 'ASEQ', id: 12, value: 'ACDE' }]);
 
   await insert(source, (await text()).replace('VH.b(8:13)', "VH'1.b(8:13)-X-VH'2.b(8)"));
-  await button('VH8');
+  await button('8VH');
   assert.match(await text(), /VH'1.*VH'2/s);
   assert.equal(await evaluate("document.querySelector('.inspector select option[value=VHH]')"), null);
 
@@ -652,7 +674,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return controls.map(control => [control.getAttribute('aria-expanded'), document.getElementById(control.getAttribute('aria-controls')).getBoundingClientRect().height > 0]);
   })()`);
   assert.deepEqual(await panelState(), [['false', false], ['false', false]]);
-  await button('VH1');
+  await button('1VH');
   assert.deepEqual(await panelState(), [['false', false], ['false', false]]);
   await button('Add domains');
   assert.deepEqual(await panelState(), [['false', false], ['true', true]]);
@@ -664,17 +686,17 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Add domains');
   await dock('CH1');
   await until(async () => (await text()) === 'VH(1)-CH1(2)', 'dock inserts after the selection with a new ID');
-  assert.equal(await selectedChip(), 'CH12');
+  assert.equal(await selectedChip(), '2CH1');
   await dock('VL', true);
   await until(async () => (await text()) === 'VH(1)-VL(3)-CH1(2)', 'shift-click inserts before');
-  assert.equal(await selectedChip(), 'VL3');
+  assert.equal(await selectedChip(), '3VL');
   await key('ArrowLeft');
-  assert.equal(await selectedChip(), 'VH1');
+  assert.equal(await selectedChip(), '1VH');
   await key('Delete');
   await until(async () => (await text()) === 'VL(3)-CH1(2)', 'Delete removes the selected domain');
   assert.equal(await selectedChip(), null);
   await key('ArrowRight');
-  assert.equal(await selectedChip(), 'VL3');
+  assert.equal(await selectedChip(), '3VL');
   await evaluate(`(() => {
     const toolbar = document.querySelector('[aria-label="Zoom in"]');
     toolbar.focus();
@@ -709,7 +731,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const curatedStructure = curated.split('\n')[0];
   await dropFile(session(curated, { annotations: { version: 1, arms: [arm] } }), 'reviewed.json');
   await until(async () => (await text()) === curatedStructure, 'curated CrossMab project');
-  await button('CH17');
+  await button('7CH1');
   await button('Sequences');
   const residueTooltip = query => evaluate(`(() => {
     const residue = document.querySelector(${JSON.stringify(query)});
@@ -754,10 +776,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const junctionSession = await until(() => readFile(junctionPath, 'utf8'), 'junction session download');
   await unlink(junctionPath);
   await button('Clear canvas');
+  assert.equal(await evaluate("document.querySelectorAll('.fc-mutation-group[data-category=disulfide], .fc-mutation-group > summary').length"), 0);
   await dropFile(junctionSession, 'junction.json');
   await until(async () => (await text()) === insertedState.text, 'junction project reopened');
   assert.deepEqual((await snapshot()).annotations, insertedState.annotations);
-  await button('CH17');
+  await button('7CH1');
   await assertJunction('SADC', 6, /Junction edit.*S · engineered/, 'annotated bond');
   await button('Reset junction edit');
   assert.equal(((await snapshot()).sequences ?? []).find(({ id }) => id === 7)?.value, 'ADC');
@@ -769,7 +792,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ch1Sequence:'ADC', clSequence:'APTECS', hingeSequence:'ESKYGPPCPSCPA', source:'Reviewed junction only', bond:'unknown' };
   await dropFile(session(noTransfer, { annotations: { version: 1, arms: [untransferred] } }), 'no-transfer.json');
   await until(async () => (await snapshot()).annotations?.arms[0]?.upper === '', 'read saved boundary evidence');
-  await button('CH17');
+  await button('7CH1');
   await button('Modification');
   assert.equal(await evaluate("document.querySelector('.crossmab-details form, form.crossmab-details')"), null);
   assert.doesNotMatch(await evaluate("document.querySelector('.inspector').textContent"), /Record boundary and bond|Edit annotation/);
@@ -796,7 +819,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
 
   const fixture = 'VH(12:24)-CH1(16)[NOTE:copy me]|VL(24:12)-CL(30)\nASEQ(16)=ACDE;\nDSEQ(16)=GCTTGTGATGAA;';
   await insert(source, fixture);
-  await button('CH116');
+  await button('16CH1');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector('Domain DSEQ'))})`), null);
   assert.equal(await evaluate("Boolean(document.querySelector('.selection-actions, .domain-actions'))"), false);
   assert.doesNotMatch(await text(), /ASEQ\(|DSEQ\(/);
@@ -969,17 +992,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
 
   await insert(search, 'IgG4 CrossMab CH1–CL');
   const igg4Card = '[data-library-id="igg4-kih-crossmab-ch1-cl"]';
-  assert.equal(await evaluate(`document.querySelector('${igg4Card}').parentElement.querySelector('[aria-pressed=true]').textContent`), 'IgG4');
+  assert.equal(await evaluate(`document.querySelector('${igg4Card}').parentElement.querySelector('[aria-pressed=true]').textContent`), 'IgG4 (S228P)');
   await click(igg4Card);
   await button('Modification');
   assert.equal(await subclassLocked(), true);
   assert.equal((await snapshot()).domainMetadata[4].subclass, 'IgG4');
-  for (const [name, expected] of [['S228P', { S228P: [1, 3] }], ['IgG4-PE', { S228P: [1, 3], L235E: [1, 3] }]]) {
-    assert.equal(await disabled(name), false);
-    await click(preset(name));
-    await assertPresetChains(expected, 'IgG4');
-    await button('Undo');
-  }
+  assert.match(await entryText('S228P'), /Initial.*Revert/);
+  assert.equal(await evaluate("document.querySelectorAll('.fc-guardrail').length"), 0);
+  await click(preset('IgG4-PE'));
+  await assertPresetChains({ L235E: [1, 3] }, 'IgG4');
+  await button('Undo');
   await button('Library');
   await insert(search, '');
 
@@ -1005,7 +1027,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('.toast-action');
     assert.deepEqual(await snapshot(), beforeBlock);
   }
-  await button('AbML');
+  await button('Chains');
   await insert(source, 'BROKEN');
   await button('Library');
   await click(blockCard('scfv'));
@@ -1017,7 +1039,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('.variant-row button:nth-child(2)');
   await click('[data-library-id="igg1-rem"]');
   await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded IgG1(REM)')"), 'Library load notice');
-  await evaluate("[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'AbML').click()");
+  await evaluate("[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent === 'Chains').click()");
   await button('Modification');
   assert.equal(await subclassLocked(), true);
   assert.equal((await snapshot()).domainMetadata[4].subclass, 'IgG1(REM)');
@@ -1046,7 +1068,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('构型库');
   assert.equal(await evaluate("document.querySelector('.library-group-head h3')?.textContent"), '常规构型');
   await button('切换至 English');
-  await button('AbML');
+  await button('Chains');
   assert.equal(await paste(beforeDock), true);
   assert.equal(await subclassLocked(), true);
 
@@ -1314,11 +1336,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       if (visible) assert.doesNotMatch(await entryText(name), /only/);
     }
     if (subclass === 'IgG4') {
-      assert.match(await entryText('S228P'), /In sequence.*Revert/);
-      await button('H1');
-      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /In sequence.*Restore reference/);
+      assert.match(await entryText('S228P'), /Initial.*Revert/);
+      await button('1H');
+      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Initial.*Revert/);
       await click('.applied-mutations [data-mutation="S228P"] > .row button');
-      await mutationWarning(/imported sequence.*H\(1\)/s);
+      await mutationWarning(/initial sequence.*H\(1\)/s);
       assert.doesNotMatch(await text(), /ASEQ\(/);
       assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
       await button('Undo');
@@ -1338,13 +1360,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await disabled('LALA'), true);
   assert.match(await entryText('LALA'), /IgG1 \/ IgG1\(REM\) only/);
   assert.equal(await disabled('YTE'), false);
-  await button('CH22');
+  await button('2CH2');
   assert.equal(await evaluate(`document.querySelector('${preset('LALA')}').textContent`), 'Apply');
   await click(preset('LALA'));
   assert.equal((await snapshot()).domainMetadata[5].fcEdits, undefined);
-  await button('CH25');
+  await button('5CH2');
   assert.equal(await evaluate(`document.querySelector('${preset('IgG4-PE')}').textContent`), 'Apply combination');
-  await button('CH33');
+  await button('3CH3');
   const kih = `document.querySelector('${preset('KiH')}')`;
   assert.equal(await evaluate(`${kih}.textContent`), 'Apply pair');
   const preview = await entryText('KiH');
@@ -1358,9 +1380,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await button('Modification');
   };
   await loadFcScope('CH3(1:3)-CH3(2)|CH3(3:1)', 'repeat.json');
-  await button('CH32');
+  await button('2CH3');
   for (const name of ['KiH', 'RF']) assert.equal(await disabled(name), true);
-  await button('CH31');
+  await button('1CH3');
   assert.equal(await disabled('RF'), false);
   const twoPairs = 'H(1)-CH2(2)-CH3(3:6)|H(4)-CH2(5)-CH3(6:3)|H(7)-CH2(8)-CH3(9:12)|H(10)-CH2(11)-CH3(12:9)';
   await loadFcScope(twoPairs, 'pairs.json');
@@ -1370,7 +1392,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(preset('RF'));
   await assertPresetChains({ RF: [1, 4] });
   assert.equal(await evaluate(`${rf}.textContent`), 'Remove all pairs');
-  await button('CH33');
+  await button('3CH3');
   assert.equal(await evaluate(`${rf}.textContent`), 'Remove pair');
   await click(preset('RF'));
   await assertPresetChains({ RF: [4] });
@@ -1379,7 +1401,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await key('Escape');
   await click(preset('RF'));
   await assertPresetChains({ RF: [] });
-  await button('CH22');
+  await button('2CH2');
   assert.doesNotMatch(await evaluate(`document.querySelector('${preset('YTE')}').dataset.hint`), /unpaired/);
   await key('Escape');
   const scfv = 'VH(1:2)-L[LENGTH:3]-VL(2:1)';
@@ -1395,7 +1417,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(engineered, /NOTE:DSFV-L100C/);
   assert.equal(await frResidues(), 'CC');
   assert.equal(await frBonds(), 1);
-  await button('VH1');
+  await button('1VH');
   assert.match(await evaluate("document.querySelector('.applied-mutations [data-mutation=dsfv] .fc-details-button').dataset.hint"), /H44C.*Kabat/s);
   await button('Undo');
   assert.equal(await text(), scfv);
@@ -1404,7 +1426,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Redo');
   assert.equal(await text(), engineered);
   assert.equal(await frBonds(), 1);
-  await button('VH1');
+  await button('1VH');
   await click('.applied-mutations [data-mutation=dsfv] > .row button');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/, 'Cancel');
   assert.equal(await text(), engineered);
@@ -1580,9 +1602,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return legend;
   };
   await assertRegionStyles();
-  await button('VH1');
+  await button('1VH');
   await assertMutationColors({ dsfv: 'Disulfide' });
-  await button('CH24');
+  await button('4CH2');
   await assertMutationColors({ YTE: 'FcRn', LALAPG: 'Effector function' });
 
   const numberedState = await snapshot();
@@ -1716,16 +1738,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       return Promise.resolve(Response.json({ domain_annotation: evidence }));
     };
   })()`);
-  await button('AbML');
+  await button('Chains');
   assert.equal(await paste(domainFc), true);
   await button('Info');
-  await button('VH1');
+  await button('1VH');
   await button('Numbering unavailable · Retry');
   await until(async () => (await snapshot()).domainAnnotations?.[0]?.domain_type === 'VH', 'applied variable result');
   await button('Modification');
   assert.equal(await subclassLocked(), true);
   await button('Info');
-  await button('CH23');
+  await button('3CH2');
   await evaluate("window.fcResponseMode = 'failed'");
   await button('Numbering unavailable · Retry');
   await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('503')"), 'failed Fc result');
@@ -1908,7 +1930,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   assert.deepEqual((await snapshot()).pins, negativePins);
   if (await evaluate("document.querySelector('.editor-app').dataset.source === 'closed'")) await button('Show source panel');
-  await button('AbML');
+  await button('Chains');
   const layoutSessionPath = join(directory, 'multiab.multiab.json');
   try { await unlink(layoutSessionPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await button('Export session');
@@ -2063,7 +2085,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate('window.scrollTo(0, 0)');
-  await button('AbML');
+  await button('Chains');
   await panel('Sequences', true);
   await settleFrame();
   const layoutPrefs = () => evaluate("JSON.parse(localStorage.getItem('multiab.layout.v1'))");
@@ -2115,7 +2137,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.library-grid')).gridTemplateColumns.split(' ').length"), 2);
   assert.equal((await layoutSize('.library-card img')).height, 88);
 
-  await button('AbML');
+  await button('Chains');
   await panel('Sequences', false);
   const syncFixture = "VHH'1(20)[NOTE: A-B 🧬] - L(22)[LENGTH:3] - VHH'2(20)\n |  VL(44)";
   assert.equal(await paste(syncFixture), true);
