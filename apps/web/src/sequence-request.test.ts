@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { aseqSha256, parseAbml } from '@multiab/core';
 import type { BackendEuNumbering, DomainAnnotation, DomainAnnotationRequest } from '@multiab/core';
 import { annotateDomain, annotateSequenceCsv, annotateSequences, DEFAULT_ANNOTATION_URL, duplicateSymmetricChains,
-  ambiguousResidues, inspectSymmetricFcCandidate, loadAnnotationEndpoint, MAX_SEQUENCE_CHAINS, readFasta, rememberAnnotationEndpoint } from './sequence-request';
+  ambiguousResidues, inspectSymmetricFcCandidate, loadAnnotationEndpoint, MAX_SEQUENCE_CHAINS, parseFasta, readFasta, rememberAnnotationEndpoint } from './sequence-request';
 
 const chains = [{ name: 'HC 1', sequence: 'acd\ne' }, { name: 'LC 1', sequence: 'FGHI' }];
 const molecule = { id: 'Molecule 1', abml: 'X(1)|X(2)', pending: ['Tentative Fab pairing: HC / LC.'], specificity_note: 'Unconfirmed' };
@@ -19,6 +19,7 @@ test.each([
   ['ACDE', 'Start each FASTA record'], ['>\nACDE', 'needs a chain name'], ['>HC\n', 'Enter an amino-acid sequence'],
   ['>HC\nAC1E', 'valid amino-acid sequence'], ['>HC\nACDE\n>HC\nACDE', 'more than once'],
 ])('rejects malformed FASTA %j', async (text, error) => {
+  expect(() => parseFasta(text)).toThrow(error);
   await expect(readFasta(new File([text], 'invalid.fasta'))).rejects.toThrow(error);
 });
 

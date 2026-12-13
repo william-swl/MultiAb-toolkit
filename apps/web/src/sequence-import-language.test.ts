@@ -96,3 +96,16 @@ test('translates Phase 2 reviews while preserving lengths and source chain names
   expect(evidenceText(t, 'HC2: IgG2 outside engineering scope.')).toContain('HC2 的 IgG2 超出工程支持范围');
   expect(evidenceText(t, 'HC1: ambiguous CH3 tail. Review EU 444–447.')).toContain('复核 EU 444–447');
 });
+
+test('links reviewed publication numbers and scopes reported dates to individual publications', () => {
+  for (const record of Object.values(catalog.entries)) {
+    for (const id of record.patentIds) {
+      const publication = catalog.publications[id as keyof typeof catalog.publications];
+      expect(publication.number.startsWith(id)).toBe(true);
+      if (publication.expiry) expect(publication.expiry).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  }
+  expect(catalog.publications.US8367805B2.expiry).toBe('2029-07-09');
+  expect(catalog.entries.S228P.patentIds).not.toContain('EP0689549');
+  expect(catalog.entries.FES.patentIds).not.toContain('US7704497');
+});

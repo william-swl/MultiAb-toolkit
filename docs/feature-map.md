@@ -190,3 +190,11 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 **Include sequences** 控制 Results CSV 和 AbML ZIP。逐链 PDF 始终包含可用序列。模板或歧义残基触发确认，整批只确认一次，取消后不下载。汇总 PDF 分列警告与工程信息。只声明 LENGTH 的片段仍占据原位置，250 aa 以内显示 X，更长时 PDF 显示未知残基数。实际 ASEQ 不按这个阈值缩略。
 
 [表格与 FASTA](../apps/web/src/batch-sequences.test.ts) · [状态与重算](../apps/web/src/batch-worker.test.ts) · [序列 PDF](../apps/web/src/chain-sequence-pdf.test.ts) · [汇总 PDF](../apps/web/src/batch-pdf.test.ts) · [浏览器](../scripts/verify-batch-browser.mjs)
+
+## Phase 4 操作与验收
+
+- [双语原型](../.specs/prototype/phase4.html)对应 Editor 的 Info 与 Modification。Info 先显示种系或亚型。特异性输入与抗原共用一行。Notes 保留手写注释，自动标签仍随 AbML 保存。Modification 汇总各链的预设、角色及来源，点击链号定位。名称旁的无框 ⓘ 打开详情。编辑序列后按当前服务地址刷新受影响域，缺失或过期时可重试。迟到结果必须重新匹配当前序列。[编辑器验收](../scripts/verify-editor-browser.mjs)
+- 审查记录按规则、严重度、来源和去除前导链号后的完整正文合并，链号升序去重。正文中不同坐标仍分开。警告优先，说明可展开，PDF 打印完整说明。Results CSV 的 Diagnostic Codes 与 Diagnostics 按同一顺序逐行对齐，无代码的行保留空位。Outside scope 按内部代码筛选，不依赖翻译。[CSV 回读测试](../packages/core/src/abml-batch.test.ts) · [PDF 验收](../scripts/verify-chain-downloads.mjs)
+- 多记录 FASTA 粘贴与文件共用解析器。重名、格式错误、超限或取消替换均保留草稿。注释中按 Esc 或停止按钮取消本次等待，空闲时可以关闭。客户端停止不保证服务端立即终止计算。[导入验收](../scripts/verify-editor-import-browser.mjs)
+- 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
+- 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)

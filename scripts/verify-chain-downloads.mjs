@@ -376,8 +376,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
   assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
   const templateReview = await evaluate(`${engineering}?.textContent ?? ''`);
-  assert.match(templateReview, /IGG4-HINGE.*EU P228/);
-  assert.match(templateReview, /FCRN-DESIGN.*YTE/);
+  assert.match(templateReview, /Engineering information.*EU P228/);
+  assert.match(templateReview, /Engineering information.*YTE/);
   const deletion = preset('K447del');
   await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
@@ -392,10 +392,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
   const editedPath = join(directory, 'multiab-chains.pdf');
-  const edited = pdfText(editedPath).replace(/\s+/g, ' ');
+  const edited = pdfText(editedPath).replace(/\s+/g, ' ').replace(/MultiAb \/ Chain sequences \d+ Chain \d+ \(continued\) /g, '');
   assert.match(edited, /Bold colored text marks mutated residues: Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
   const { contents, outline: editedOutline } = pdfStructure(await readFile(editedPath));
-  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
+  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Diagnostics', 'Chain 1', 'Sequence guide']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
   assert.equal(swatchFills.length, 6);
@@ -584,7 +584,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(`${engineering}?.textContent.includes('The specified cysteine pair is not verified.')`);
   assert.deepEqual(await requests(), [importRequest]);
   await evaluate('window.numberingService.hold = true');
-  await click('Re-annotate');
+  await click('Numbering unavailable · Retry');
   await wait('!!window.numberingService.release');
   const refreshRequest = { method: 'POST', body: { format: 'domain', domain_id: 1, domain_type: 'VH', aseq: 'CA' } };
   assert.deepEqual(await requests(), [importRequest, refreshRequest]);
@@ -597,7 +597,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(staleHeavy);
   await waitLabels(lightSite, lightLabels);
   await click(vh);
-  await click('Re-annotate');
+  await click('Numbering unavailable · Retry');
   await waitLabels(heavySite, /A VH\(1\) · Domain 2 · Chain 1, residue 4.*Kabat 44AIMGT —/);
   await waitLabels(lightSite, lightLabels);
   await wait(reviewVerified);
@@ -615,11 +615,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const ext of ['fasta', 'pdf']) await until(async () => (await readdir(directory)).includes(`multiab-chains.${ext}`), `numbered ${ext} download`);
   const numberingPdf = pdfText(join(directory, 'multiab-chains.pdf'));
   verifyCompactPdf(numberingPdf);
-  assert.doesNotMatch(numberingPdf, /ANARCI fixture|44A G, domain residue 2, chain residue 4|\[DSFV-SITES\]/);
+  assert.match(numberingPdf, /ANARCI\s+fixture/);
+  assert.doesNotMatch(numberingPdf, /\[DSFV-SITES\]/);
   assert.match(numberingPdf, /Mutations: VH H44C \(Kabat\)/);
   assert.match(numberingPdf, /Mutations: VL L100C \(Kabat\)/);
   const numberingStructure = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
-  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Diagnostics', 'Chain 1', 'Chain 2', 'Sequence guide']);
   for (const section of chainSections(numberingStructure.contents)) {
     verifyCdr(section, lightCdrChannels, browserSwatches[0].channels, 'C');
   }
@@ -695,8 +696,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(format, /\(VHH\).*Tj/);
   assert.match(format, /(?:-?\d+(?:\.\d*)?\s+){6}c\s+S\b/, 'Format includes a stroked vector curve for the Linker');
   assert.doesNotMatch(format, /\[5\.?\s+3\.?\] 0\.? d/, 'The Linker is no longer dashed');
-  assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
-  const [overview, chain1, chain2] = outline;
+  assert.deepEqual(outline.filter(item => item.title !== 'Diagnostics').slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  const [overview, chain1, chain2] = outline.filter(item => item.title !== 'Diagnostics');
   assert.equal(overview.page, 1);
   assert.equal(chain1.page, 1);
   const [full, details] = chain1.children;

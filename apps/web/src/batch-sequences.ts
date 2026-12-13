@@ -15,7 +15,7 @@ export function sequenceBatchColumns(table: BatchTable, abmlColumn: number): num
 
 export type BatchUploadMode = 'replace' | 'append';
 export interface BatchSequenceInput { id: string; chains: SequenceChain[] }
-export interface BatchFastaMolecule extends SequenceMolecule { autoPaired?: true }
+export interface BatchFastaMolecule extends SequenceMolecule { autoPaired?: true; unfinished?: true }
 
 const csvField = (value: string): string => `"${value.replaceAll('"', '""')}"`;
 const CSV_HEADER = 'ID,Chain,Sequence';
@@ -71,13 +71,14 @@ export async function readBatchFasta(files: readonly File[], existingNames: read
 }
 
 export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], endpoint: string, autoPair: boolean,
-  progress: (done: number, total: number) => void): Promise<BatchFastaMolecule[]> {
+  progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
   const groups = new Map(inputs.map(({ id, chains }) => [id, chains]));
-  const initial = await annotateGroups(groups, endpoint, progress);
+  const initial = await annotateGroups(groups, endpoint, progress, signal);
   if (!autoPair) return initial;
 
   const candidates = new Map<string, SequenceChain[]>();
   for (const result of initial) {
+    if (result.unfinished) continue;
     const { molecule, diagnostics } = assess(result.abml, result.sequences, result.domainMetadata);
     const chains = groups.get(result.id)!;
     if (diagnostics.some(({ severity }) => severity === 'error') || molecule.chains.length !== chains.length
@@ -87,11 +88,12 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
   if (!candidates.size) return initial;
 
   progress(initial.length, initial.length + candidates.size);
-  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size));
+  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size), signal);
   const replacements = new Map(assembled.map(result => [result.id, result]));
   return initial.map(result => {
     const replacement = replacements.get(result.id);
     if (!replacement) return result;
+    if (replacement.unfinished) return replacement;
     const { molecule, diagnostics } = assess(replacement.abml, replacement.sequences);
     const expected = candidates.get(result.id)!.length;
     if (molecule.chains.length !== expected || diagnostics.some(({ severity }) => severity === 'error')) {
@@ -103,19 +105,27 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
 }
 
 export async function annotateBatchSequences(table: BatchTable, columns: readonly number[], endpoint: string,
-  progress: (done: number, total: number) => void, autoPair = false): Promise<BatchFastaMolecule[]> {
-  return annotateBatchFasta(Array.from(sequenceGroups(table, columns), ([id, chains]) => ({ id, chains })), endpoint, autoPair, progress);
+  progress: (done: number, total: number) => void, autoPair = false, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  return annotateBatchFasta(Array.from(sequenceGroups(table, columns), ([id, chains]) => ({ id, chains })), endpoint, autoPair, progress, signal);
 }
 
 async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain[]>, endpoint: string,
-  progress: (done: number, total: number) => void): Promise<SequenceMolecule[]> {
-  const result: SequenceMolecule[] = [];
+  progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  const result: BatchFastaMolecule[] = [];
   let ids: string[] = [];
   let lines: string[] = [];
   let characters = CSV_HEADER.length;
 
   async function submit(): Promise<void> {
-    const response = await annotateSequenceCsv([CSV_HEADER, ...lines].join('\r\n'), endpoint);
+    if (signal?.aborted) return;
+    let response: SequenceMolecule[];
+    try {
+      response = await annotateSequenceCsv([CSV_HEADER, ...lines].join('\r\n'), endpoint, signal);
+    } catch (error) {
+      if (signal?.aborted) return;
+      throw error;
+    }
+    if (signal?.aborted) return;
     if (response.length !== ids.length || response.some((molecule, index) => molecule.id !== ids[index])) {
       throw new Error('The sequence service did not return the requested molecule IDs in order.');
     }
@@ -127,6 +137,7 @@ async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain
   }
 
   for (const [id, chains] of groups) {
+    if (signal?.aborted) break;
     const chainLines = chains.map(({ name, sequence }) => [id, name, sequence].map(csvField).join(','));
     const size = chainLines.reduce((count, line) => count + Array.from(line).length + 2, 0);
     if (CSV_HEADER.length + size > MAX_BATCH_CHARACTERS) throw new Error(`“${id}” exceeds ${MAX_BATCH_CHARACTERS.toLocaleString('en-US')} CSV characters.`);
@@ -136,5 +147,10 @@ async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain
     characters += size;
   }
   if (lines.length) await submit();
+  if (signal?.aborted) {
+    for (const id of [...groups.keys()].slice(result.length)) {
+      result.push({ id, unfinished: true, abml: '', pending: [], specificity_note: '' });
+    }
+  }
   return result;
 }

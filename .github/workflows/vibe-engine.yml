@@ -78,6 +78,12 @@ jobs:
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8001/healthz
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8274/healthz
           MULTIAB_TEST_URL=http://127.0.0.1:8274 node scripts/verify-editor-import-browser.mjs --same-origin
+          kill "$gallery_pid"
+          wait "$gallery_pid" || true
+          MULTIAB_SERVE_WEB=0 "$PYTHON_BIN" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274 > "$RUNNER_TEMP/multiab-api.log" 2>&1 &
+          gallery_pid=$!
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8274/healthz
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8274/)" = 404
           node scripts/verify-editor-import-browser.mjs --same-origin
           node scripts/verify-editor-browser.mjs
           node scripts/verify-editor-import-browser.mjs

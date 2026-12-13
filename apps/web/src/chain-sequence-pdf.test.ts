@@ -264,7 +264,8 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   expect(current.streams.join('\n')).toContain('(FGHI) Tj');
   expect(current.streams.join('\n').match(warningTriangle)).toHaveLength(2);
   expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
-  expect(current.streams.join('\n')).not.toMatch(/Diagnostics|Informational engineering review/);
+  expect(current.streams.join('\n')).toContain('(Diagnostics) Tj');
+  expect(current.streams.join('\n')).not.toContain('Informational engineering review');
   expect((await pdfStreams(await batchRowSequencePdf(rows[0]!))).streams).toEqual(current.streams);
   expect(invalid.streams.join('\n')).toContain('(Diagnostics) Tj');
   expect(invalid.streams.join('\n')).toContain('(Invalid AbML) Tj');

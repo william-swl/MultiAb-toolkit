@@ -27,6 +27,16 @@ describe('batch import and reports', () => {
     expect(() => batchInputs(table, { id: 1, abml: 1 })).toThrow(/distinct/);
   });
 
+  it('round-trips matching code and message lines, preserving uncoded positions and empty fields', () => {
+    const row = rows('ID,AbML\na,VHH')[0]!;
+    const messages = ['free, "note"', 'Cys 3', 'Cys 7', 'last'];
+    const diagnostics = messages.map((message, i) => ({ code: i === 1 || i === 2 ? 'CYS' : '', message }));
+    const table = readBatchTable(batchResultsCsv([{ ...row, messages, diagnostics }, { ...row, messages: [], diagnostics: [] }]), ',');
+    expect(table.rows[0]?.[table.headers.indexOf('Diagnostic Codes')]?.split('\n')).toEqual(['', 'CYS', 'CYS', '']);
+    expect(table.rows[0]?.[table.headers.indexOf('Diagnostics')]?.split('\n')).toEqual(messages);
+    expect(table.rows[1]?.slice(7, 9)).toEqual(['', '']);
+  });
+
   it('shares worksheet normalization and bounds batch rows', () => {
     expect(batchTableFromSheet([[' ID ', 'AbML', null], [null, null], [12, 'VHH', new Date(0)]])).toEqual({
       headers: ['ID', 'AbML', ''], rows: [['12', 'VHH', '1970-01-01T00:00:00.000Z']],
@@ -89,7 +99,9 @@ describe('batch import and reports', () => {
     expect(result[0]?.warnings).toEqual([]);
     expect(result[1]?.warnings).toEqual(['Unknown MOD value: TEST']);
     expect(result[2]?.warnings).toHaveLength(1);
-    expect(batchResultsCsv(result)).toContain('extension: CLASS');
+    const report = readBatchTable(batchResultsCsv(result), ',');
+    expect(report.rows[0]?.[report.headers.indexOf('Diagnostic Codes')]).toBe('extension\nextension');
+    expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).not.toContain('extension: CLASS');
     expect(result[2]?.summary).toBeUndefined();
   });
 

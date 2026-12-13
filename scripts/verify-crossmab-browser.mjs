@@ -81,6 +81,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.ok(shortChain, chainText[1]);
   const [, vlId, linkerId] = shortChain;
   const savedSequences = await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences");
+  const arm = await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).annotations.arms.find(item => item.upper)");
+  const conventionalSequences = savedSequences.map(record => record.id === arm.ch1
+    ? { ...record, value: record.value.slice(0, -arm.upper.length) } : record.id === arm.hinge
+      ? { ...record, value: arm.upper + record.value } : record);
   const records = new Map(savedSequences.map(({ id, value }) => [String(id), value]));
   assert.equal(records.get(vlId), sequences.get('ANG2-LC').slice(0, 108));
   assert.equal(records.get(linkerId), 'SS');
@@ -98,7 +102,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Restore conventional Fab', 'Chains 2 and 4');
   const restoredTopology = await source();
   const restored = restoredTopology.split('|');
-  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), savedSequences);
+  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), conventionalSequences);
   assert.equal(restored[0], chainText[0]);
   assert.equal(restored[2], chainText[2]);
   assert.match(restored[1], /-CL/);
@@ -117,8 +121,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const fcBonds = () => evaluate(`[...document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-disulfide]')]
     .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
     .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
-  const assertBondStyles = async () => assert.deepEqual(await evaluate(`[...document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond-line][stroke-dasharray]')]
-    .map(line => [line.closest('[data-interaction]').querySelector('title').textContent.startsWith('CH3 to CH3'), line.getAttribute('stroke-dasharray')])`), [[true, '4 3']]);
+  const assertBondStyles = async () => assert.ok(await evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')]
+    .every(line => line.hasAttribute('stroke-dasharray') === (line.closest('[data-disulfide]').dataset.disulfide === 'predicted'))`));
   const originalFcBonds = await fcBonds();
   await assertBondStyles();
   assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);
@@ -139,7 +143,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     }
   })()`);
   await selectDomain('c2d2');
-  const evidence = '.annotations';
+  await click('Modification');
+  const evidence = '.domain-evidence';
   await waitText(evidence, 'Cys232');
   const hingeEvidence = await evaluate(`document.querySelector(${q(evidence)}).textContent`);
   for (const position of [232, 242, 235, 245]) assert.match(hingeEvidence, new RegExp(`Cys${position}`));
@@ -150,7 +155,6 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
 
   const crossArm = '.workspace-view[data-active=true] > .editor-app [aria-label="Fab transfer details"]';
   await selectDomain('c1d2');
-  await click('Modification');
   await waitText(crossArm, '209–213 · chain end');
   assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
   assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').textContent.includes('EPKSC')`), true);
@@ -193,7 +197,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Restore conventional Fab');
   await waitText(crossArm, 'predicted bond');
   const conventional = (await source()).split('|');
-  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), savedSequences);
+  assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), conventionalSequences);
   assert.equal(conventional[0], chainText[0]);
   assert.equal(conventional[2], chainText[2]);
   assert.match(conventional[1], /-CL/);

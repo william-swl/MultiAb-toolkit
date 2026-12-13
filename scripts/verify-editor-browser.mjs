@@ -129,7 +129,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, 'VHH.a(1)-BROKEN');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('last valid')"), 'validation fallback');
   assert.equal(await evaluate("document.querySelectorAll('svg [data-node]').length"), 1);
-  const notesText = () => evaluate("document.querySelector('.annotations')?.textContent ?? ''");
+  const notesText = () => evaluate("document.querySelector('.domain-evidence')?.textContent ?? ''");
   await button('AbML 1.3 · Error');
   const diagnostic = '.diagnostics button[data-severity=error]';
   await click(diagnostic);
@@ -343,7 +343,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(preset('S228P'));
   await button('H3');
   const beforeHingeRemoval = await text();
-  await click('.applied-mutations [data-mutation="S228P"] button');
+  await click('.applied-mutations [data-mutation="S228P"] > .row button');
   await mutationWarning(/asymmetric IgG4 hinge.*Fab-arm exchange/, 'Cancel');
   assert.equal(await text(), beforeHingeRemoval);
   await key('Escape');
@@ -368,7 +368,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const hoverHint = async (targetSelector, expected, scroll = true) => {
     const element = `document.querySelector(${JSON.stringify(targetSelector)})`;
     await leavePointer();
-    if (scroll) await evaluate(`${element}.scrollIntoView({ block: 'nearest' })`);
+    if (scroll) await evaluate(`${element}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     const point = await layoutPoint(element);
     assert.equal(await evaluate(`(${element}.closest('[data-node]') ?? ${element}).contains(document.elementFromPoint(${point.x}, ${point.y}))`), true, `reachable ${targetSelector}`);
@@ -387,8 +387,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await hoverHint('.diagram [data-node="c0d3"] [data-glyph="constant"]', 'M252Y / S254T / T256E (EU)', false);
   await button('Info');
   assert.equal(await evaluate(`[...document.querySelectorAll('.annotation')].filter(row =>
-    row.textContent.includes('ENHANCEFCRN') && row.textContent.includes('YTE') && row.querySelectorAll('.annotation-lock').length === 1).length`), 1);
-  const notesY = () => evaluate("document.querySelector('.annotations').getBoundingClientRect().top");
+    row.textContent.includes('ENHANCEFCRN') && row.textContent.includes('YTE') && row.querySelectorAll('.annotation-lock').length === 1).length`), 0);
+  const notesY = () => evaluate("document.querySelector('.annotation-form').getBoundingClientRect().top");
   const yBefore = await notesY();
   await button('About Notes');
   assert.equal(await evaluate("document.querySelector('.help-note').matches(':popover-open')"), true);
@@ -396,8 +396,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const kind of ['NOTE', 'MOD', 'ANTI', 'TYPE', 'LENGTH']) {
     assert.ok(await evaluate(`document.querySelector('.notes-help').textContent.includes('${kind}')`));
   }
-  assert.doesNotMatch(await evaluate("document.querySelector('.annotations').textContent"), /@MultiAb:/);
-  assert.match(await evaluate("document.querySelector('.annotations').textContent"), /M252Y/);
+  assert.doesNotMatch(await evaluate("document.querySelector('.annotations')?.textContent ?? ''"), /@MultiAb:/);
+  assert.doesNotMatch(await evaluate("document.querySelector('.annotations')?.textContent ?? ''"), /M252Y/);
   assert.equal(await evaluate("document.querySelector('.inspector select option[value=CHS]')"), null);
   await key('Escape');
   await button('Modification');
@@ -437,7 +437,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), beforeWarnings);
   await click(selector('Details · LS'));
   await until(() => evaluate("document.querySelector('.fc-detail-dialog')?.open"), 'Fc details dialog');
-  assert.match(await evaluate("document.querySelector('.fc-detail-dialog').textContent"), /M428L.*N434S.*US8367805B2.*unverified/s);
+  assert.match(await evaluate("document.querySelector('.fc-detail-dialog').textContent"), /M428L.*N434S.*US8367805B2.*2029-07-09.*freedom-to-operate/s);
   await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await until(() => evaluate("!document.querySelector('.fc-detail-dialog')"), 'Fc details dialog closes');
@@ -446,7 +446,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click(selector('详情 · LS'));
   await until(() => evaluate("document.querySelector('.fc-detail-dialog')?.open"), 'Chinese Fc details');
   await request('Emulation.setDeviceMetricsOverride', { width: 360, height: 760, deviceScaleFactor: 1, mobile: true });
-  assert.match(await evaluate("document.querySelector('.fc-detail-dialog').textContent"), /EU 位点.*工作簿状态.*待核验/s);
+  assert.match(await evaluate("document.querySelector('.fc-detail-dialog').textContent"), /EU 位点.*2029-07-09.*不构成 FTO/s);
   assert.equal(await evaluate(`(() => {
     const dialog = document.querySelector('.fc-detail-dialog');
     return dialog.scrollWidth <= dialog.clientWidth && dialog.getBoundingClientRect().width <= innerWidth;
@@ -478,9 +478,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       if (control.disabled) throw new Error(${JSON.stringify(`${action} for ${id} is disabled`)} + ': ' + control.title);
       control.click();
     })()`);
-    if (warning) {
+    if (warning || action === 'Swap') {
       assert.deepEqual(await state(), before);
-      await mutationWarning(warning);
+      await mutationWarning(warning ?? /Swap/);
     }
     const after = await state();
     assert.notEqual(after.abml, before.abml);
@@ -1314,10 +1314,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       if (visible) assert.doesNotMatch(await entryText(name), /only/);
     }
     if (subclass === 'IgG4') {
-      assert.match(await entryText('S228P'), /Imported.*Revert/);
+      assert.match(await entryText('S228P'), /In sequence.*Revert/);
       await button('H1');
-      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /Imported.*Restore reference/);
-      await click('.applied-mutations [data-mutation="S228P"] button');
+      assert.match(await evaluate(`document.querySelector('.applied-mutations [data-mutation="S228P"]').textContent`), /In sequence.*Restore reference/);
+      await click('.applied-mutations [data-mutation="S228P"] > .row button');
       await mutationWarning(/imported sequence.*H\(1\)/s);
       assert.doesNotMatch(await text(), /ASEQ\(/);
       assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 1, value: 'ESKYGPPCPSCPA' }]);
@@ -1366,7 +1366,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await loadFcScope(twoPairs, 'pairs.json');
   const rf = `document.querySelector('${preset('RF')}')`;
   assert.equal(await evaluate(`${rf}.textContent`), 'Apply all pairs');
-  await evaluate(`${rf}.closest('li').querySelectorAll('.preset-info button')[1].click()`);
+  await evaluate(`${rf}.closest('li').querySelectorAll('.row button[aria-label^="Swap"]')[1].click()`);
   await click(preset('RF'));
   await assertPresetChains({ RF: [1, 4] });
   assert.equal(await evaluate(`${rf}.textContent`), 'Remove all pairs');
@@ -1396,7 +1396,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await frResidues(), 'CC');
   assert.equal(await frBonds(), 1);
   await button('VH1');
-  assert.match(await notesText(), /H44C.*Kabat/);
+  assert.match(await evaluate("document.querySelector('.applied-mutations [data-mutation=dsfv] .fc-details-button').dataset.hint"), /H44C.*Kabat/s);
   await button('Undo');
   assert.equal(await text(), scfv);
   assert.equal(await frBonds(), 0);
@@ -1405,10 +1405,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), engineered);
   assert.equal(await frBonds(), 1);
   await button('VH1');
-  await click('.applied-mutations [data-mutation=dsfv] button:not(.fc-details-button)');
+  await click('.applied-mutations [data-mutation=dsfv] > .row button');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/, 'Cancel');
   assert.equal(await text(), engineered);
-  await click('.applied-mutations [data-mutation=dsfv] button:not(.fc-details-button)');
+  await click('.applied-mutations [data-mutation=dsfv] > .row button');
   await mutationWarning(/dsFv cysteine.*unpaired cysteine/);
   assert.equal(await frResidues(), 'C');
   assert.equal(await frBonds(), 0);
@@ -1720,20 +1720,20 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await paste(domainFc), true);
   await button('Info');
   await button('VH1');
-  await button('Annotate domain');
+  await button('Numbering unavailable · Retry');
   await until(async () => (await snapshot()).domainAnnotations?.[0]?.domain_type === 'VH', 'applied variable result');
   await button('Modification');
   assert.equal(await subclassLocked(), true);
   await button('Info');
   await button('CH23');
   await evaluate("window.fcResponseMode = 'failed'");
-  await button('Annotate domain');
+  await button('Numbering unavailable · Retry');
   await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('503')"), 'failed Fc result');
   await button('Modification');
   assert.equal(await subclassLocked(), true);
   await button('Info');
   await evaluate("window.fcResponseMode = 'late'");
-  await button('Annotate domain');
+  await button('Numbering unavailable · Retry');
   await until(() => evaluate('Boolean(window.finishFcAnnotation)'), 'pending Fc result');
   await insert(source, domainFc.replace('ASEQ(3)=AC', 'ASEQ(3)=AA'));
   await evaluate('window.finishFcAnnotation()');
@@ -1743,7 +1743,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, domainFc);
   await button('Info');
   await evaluate("window.fcResponseMode = 'valid'");
-  await button('Annotate domain');
+  await button('Numbering unavailable · Retry');
   await until(async () => (await snapshot()).provenance?.backendAnnotation === 'fc-domain', 'applied Fc result');
   await button('Modification');
   assert.equal(await subclassLocked(), true);
@@ -2193,6 +2193,25 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, syncFixture, true);
   await until(() => evaluate(`!!document.querySelector('${sourceToken('c1d0')}')`), 'source sync resumes after correction');
   console.log('AbML synchronization passed: text, split domains, linker, outline, keyboard and drag selection, Mini, scroll alignment and syntax errors.');
+
+  await evaluate(`(() => {
+    const save = Storage.prototype.setItem;
+    window.restoreSave = () => { Storage.prototype.setItem = save; };
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'multiab.editor.v1') throw new DOMException('full', 'QuotaExceededError');
+      save.call(this, key, value);
+    };
+  })()`);
+  await insert(source, 'VH(91)', true);
+  await until(() => evaluate("document.querySelector('.bottom-panel-tools [role=alert]')?.textContent.includes('Session JSON')"), 'save failure warning');
+  const protectedDraft = () => evaluate("!window.dispatchEvent(new Event('beforeunload', {cancelable:true}))");
+  assert.equal(await protectedDraft(), true);
+  await insert(source, 'VH(92)', true);
+  assert.equal(await evaluate("document.querySelectorAll('.bottom-panel-tools [role=alert]').length"), 1);
+  await evaluate('window.restoreSave()');
+  await insert(source, 'VH(93)', true);
+  await until(() => evaluate("!document.querySelector('.bottom-panel-tools [role=alert]') && localStorage.getItem('multiab.editor.v1').includes('VH(93)')"), 'autosave recovery');
+  assert.equal(await protectedDraft(), false);
 
   console.log('Workbench ergonomics passed: default chain space, four drag handles, keyboard sizing, mutually exclusive drawers, panel size persistence, and sticky Library search.');
   console.log(`Linker and canvas acceptance passed. Maximum tracking error ${maxError.toFixed(2)} CSS px, stable release and Undo, selectable linker sections, signed SVG layout round trip, and responsive canvas.`);

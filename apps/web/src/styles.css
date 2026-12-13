@@ -234,7 +234,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .inspector-reference small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 .reference-review {
   justify-self: start; margin-top: 2px; padding: 1px 6px; border-radius: 99px;
-  font-size: 11px; font-weight: 600; background: var(--warning-soft); color: var(--warning);
+  font-size: 13px; font-weight: 600; color: var(--warning); cursor: help;
 }
 
 .field > :not(span) { color: var(--ink); font-size: 13px; }
@@ -760,6 +760,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   stroke: color-mix(in srgb, var(--accent) 48%, transparent);
 }
 .diagram [data-part] { cursor: pointer; }
+.diagram [tabindex]:focus:not(:focus-visible) { outline: none; }
 .diagram [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .empty {
@@ -808,6 +809,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 }
 .palette-glyph, .palette-glyph svg { display: block; }
 
+.bottom-panel-tools > [role='alert'] {
+  position: absolute; bottom: 100%; left: 8px; right: 8px; padding: 8px; z-index: 2;
+  background: var(--warning-soft); color: var(--warning); font-size: 13px;
+}
 .bottom-panel-tools > [role='status'] {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: 12px; text-align: right; padding-inline: 6px;
@@ -954,7 +959,7 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .preset small { color: var(--muted); font-size: 11.5px; }
 .fc-catalog-preset { grid-template-columns: minmax(0, 1fr); }
 .fc-catalog-preset > .row { justify-content: flex-end; }
-.fc-details-button { display: inline-grid; place-items: center; height: 28px; width: 28px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+button.fc-details-button, button.fc-details-button:hover { box-shadow: none; display: inline-grid; place-items: center; height: 28px; width: 28px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .fc-preset-section + .fc-preset-section { margin-top: 12px; }
 .fc-preset-section > h3 {
   margin: 0 0 8px; padding: 4px 6px; font-size: 12px; font-weight: 650;
@@ -1285,3 +1290,9 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .fc-mutation-group > .preset-list + fieldset { border-top: 1px solid var(--line); padding-top: 12px; }
 .fc-detail-record dl { margin-bottom: 12px; }
 .fc-detail-record small { color: var(--muted); }
+
+.specificity-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.specificity-line .field { display: flex; align-items: center; gap: 4px; }
+.specificity-line .field input { width: 4em; }
+.specificity-line > div { flex: 1; min-width: 90px; }
+.specificity-line .antigen-code { font-size: 0; gap: 0; }

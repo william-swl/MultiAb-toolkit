@@ -35,9 +35,10 @@ export function CrossMabArmList({ molecule, annotations, bindings, arms, disable
     <ul className="fc-arm-list">{arms.map(details => <li key={`${details.arm.ch1}:${details.arm.cl}`}>
       <span>{t('crossMabChains', { 0: details.ch1.chain + 1, 1: details.cl.chain + 1 })} · {kindText(
         topology.find(({ ch1 }) => ch1.domain.id === details.arm.ch1)?.kind ?? (details.crossed ? 'CrossMab CH1–CL' : 'Conventional Fab'))}</span>
-      <small aria-label={t('fabTransferDetails')}>{details.arm.upper && <>
+      <small>{describeCrossMabBond(details, engineeringReviewText(t)).split(' · ').slice(0, details.bondPositions ? 2 : 1).join(' · ')}</small>
+      <details><summary>{t('fabTransferDetails')}</summary><small aria-label={t('fabTransferDetails')}>{details.arm.upper && <>
         {t('residueRange', { start: details.upperEnd - details.arm.upper.length + 1, end: details.upperEnd })}
-        {details.upperAtChainEnd ? ' ' + t('chainEnd') : ''} · </>}{describeCrossMabBond(details, engineeringReviewText(t))}</small>
+        {details.upperAtChainEnd ? ' ' + t('chainEnd') : ''} · </>}{describeCrossMabBond(details, engineeringReviewText(t))}</small></details>
       {details.canExchange ? <CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
         : <small className="hint">{t('exchangeUnavailable')}</small>}
     </li>)}{unannotated.map(({ ch1, cl, kind }) => <li key={`${ch1.domain.id}:${cl.domain.id}`}>

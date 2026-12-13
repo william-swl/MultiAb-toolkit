@@ -134,3 +134,16 @@ it.each([true, false])('uses table auto-pair=%s only within an eligible ID, pres
   expect(send).toHaveBeenCalledTimes(auto ? 2 : 1);
   if (auto) expect(JSON.parse(String(send.mock.calls[1]?.[1]?.body)).text).not.toContain('limited');
 });
+
+it('keeps completed chunks and marks remaining IDs in order when stopped', async () => {
+  const rows = Array.from({ length: 130 }, (_, index) => [String(index), 'A', 'ACDE']);
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response(...rows.slice(0, 128).map(row => row[0]!)));
+  const controller = new AbortController();
+  const results = await annotateBatchSequences({ headers, rows }, columns, endpoint, () => controller.abort(), false, controller.signal);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(results.map(item => item.id)).toEqual(rows.map(row => row[0]));
+  expect(results.filter(item => item.unfinished).map(item => item.id)).toEqual(['128', '129']);
+  const stopped = await annotateBatchFasta([{ id: 'first', chains: [{ name: 'A', sequence: 'ACDE' }] }], endpoint, true, vi.fn(), controller.signal);
+  expect(stopped[0]).toMatchObject({ id: 'first', unfinished: true });
+  expect(send).toHaveBeenCalledTimes(1);
+});

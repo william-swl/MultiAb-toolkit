@@ -8,7 +8,7 @@ export * from './variable-numbering.js';
 export * from './constant-numbering.js';
 export * from './mutation-categories.js';
 export * from './fr-sequence.js';
-export { formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
+export { groupEngineeringReviews, formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
 export type { EngineeringReview } from './engineering-review.js';
 export * from './fc-sequence.js';
 export * from './fc-engineering.js';

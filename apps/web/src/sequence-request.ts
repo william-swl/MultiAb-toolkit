@@ -58,7 +58,10 @@ export function rememberAnnotationEndpoint(endpoint: string): void {
 
 export async function readFasta(file: File): Promise<SequenceChain[]> {
   if (file.size > MAX_INPUT * 4 + 3) throw new Error('Choose a FASTA file with at most 500,000 characters.');
-  const text = await file.text();
+  return parseFasta(await file.text());
+}
+
+export function parseFasta(text: string): SequenceChain[] {
   if ([...text].length > MAX_INPUT) throw new Error('Choose a FASTA file with at most 500,000 characters.');
   const chains: SequenceChain[] = [];
   let chain: SequenceChain | undefined;
@@ -299,8 +302,8 @@ export async function annotateSequences(chains: readonly SequenceChain[], endpoi
   return first;
 }
 
-export async function annotateSequenceCsv(text: string, endpoint: string): Promise<SequenceMolecule[]> {
-  return requestAnnotation(text, 'csv', endpoint);
+export async function annotateSequenceCsv(text: string, endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
+  return requestAnnotation(text, 'csv', endpoint, signal);
 }
 
 export async function annotateDomain(input: DomainAnnotationRequest, endpoint: string, signal: AbortSignal): Promise<DomainAnnotation> {

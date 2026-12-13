@@ -13,7 +13,6 @@
       "estimate": ">150",
       "patentStatus": "expired",
       "patentIds": [
-        "EP0689549",
         "WO1994029351"
       ],
       "patentSource": "Celltech 早期专利 (EP0689549 / WO1994029351)，约 2013–2014 年已过期。",
@@ -37,7 +36,11 @@
       ],
       "patentSource": "Genentech KiH 专利家族 (US8216805 等)，已于 2015–2017 年期满。",
       "notesZh": "互补 Cys349/Cys354 可稳定 CH3 界面。序列导入给出预测二硫键。",
-      "expiry": "2015–2017"
+      "expiry": "2015–2017",
+      "example": {
+        "name": "Glofitamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "YTE": {
       "sheet": "audit",
@@ -56,7 +59,11 @@
       ],
       "patentSource": "MedImmune/AZ 核心基础专利 US7083784 / US7658921 已于 2022-01-17 到期（特定产品/制剂专利另计）。",
       "notesZh": "可增强酸性 pH 下 FcRn 结合。需在实际构型中评估稳定性、效应活性和半衰期。",
-      "expiry": "2022-01-17"
+      "expiry": "2022-01-17",
+      "example": {
+        "name": "Nirsevimab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13516033/"
+      }
     },
     "LS": {
       "sheet": "audit",
@@ -77,7 +84,11 @@
       ],
       "patentSource": "Xencor 核心家族 WO2009086320 / EP2235059 (~2028到期) 与 US8367805B2 (PTA 延至 2029-07-09)。",
       "notesZh": "可增强酸性 pH 下 FcRn 结合。同链存在 RF 时评估组合影响。",
-      "expiry": "WO2009086320 / EP2235059 ≈2028 · US8367805B2 2029-07-09"
+      "expiry": "WO2009086320 / EP2235059 ≈2028 · US8367805B2 2029-07-09",
+      "example": {
+        "name": "Sotrovimab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11262234/"
+      }
     },
     "IHH-AAA": {
       "sheet": "audit",
@@ -94,7 +105,11 @@
       "patentIds": [],
       "patentSource": "基础位点 1990s 公开，早期通用专利 (2005–2006申请) 于 2025–2026 到期；Roche 特定眼科双抗组合专利延至 2031–2035。",
       "notesZh": "降低 FcRn 结合，也可能降低 Fc 介导的 Protein A 结合。需要紧邻 CH2 和 CH3 的完整签名。",
-      "expiry": "2025–2026 / 2031–2035"
+      "expiry": "2025–2026 / 2031–2035",
+      "example": {
+        "name": "Faricimab",
+        "link": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2022/761235Orig1s000PharmR.pdf#page=18"
+      }
     },
     "LALA": {
       "sheet": "audit",
@@ -114,7 +129,11 @@
       ],
       "patentSource": "Protein Design Labs / Winter 早期专利 US5624821 / US5648260 早已于 ~2014 年前到期。",
       "notesZh": "降低 IgG1 效应功能。在高敏感构型中评估残余 FcγRI 结合。",
-      "expiry": "≤2014"
+      "expiry": "≤2014",
+      "example": {
+        "name": "Ivonescimab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "LALAPG": {
       "sheet": "audit",
@@ -135,7 +154,11 @@
       ],
       "patentSource": "Roche 核心强壁垒家族 WO2012130831 / EP2691417B2 (2032-03-27到期) / US8969526B2 (PTA 至 2032-04-24)。",
       "notesZh": "保留糖基化基序并降低 FcγR 和 C1q 活性。实际构型需评估残余活性和稳定性。",
-      "expiry": "EP2691417B2 2032-03-27 · US8969526B2 2032-04-24"
+      "expiry": "EP2691417B2 2032-03-27 · US8969526B2 2032-04-24",
+      "example": {
+        "name": "Glofitamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "P329G": {
       "sheet": "audit",
@@ -155,7 +178,11 @@
       ],
       "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
       "notesZh": "可降低部分 Fc 效应活性，单点可能保留 FcγRI 结合。也出现在 LALAPG 和 SPLE-PG 中。",
-      "expiry": "2032-03–2032-04"
+      "expiry": "2032-03–2032-04",
+      "example": {
+        "name": "Glofitamab (LALA-PG)",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "FALA": {
       "sheet": "audit",
@@ -174,7 +201,11 @@
       ],
       "patentSource": "早期基础专利 (US5624821 / US5834597 等) 已于 ~2014 年前到期。",
       "notesZh": "降低 IgG4 FcγR 结合。IgG4-PAA 另含稳定铰链的 S228P。",
-      "expiry": "≤2014"
+      "expiry": "≤2014",
+      "example": {
+        "name": "Teclistamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "N297A": {
       "sheet": "audit",
@@ -194,7 +225,11 @@
       ],
       "patentSource": "早期基础位点专利 (US5624821 / US6737056 等) 均已过期。",
       "notesZh": "破坏 Fc N-糖基化基序。需验证残余效应活性与 CH2 稳定性。",
-      "expiry": ""
+      "expiry": "",
+      "example": {
+        "name": "Atezolizumab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7952408/"
+      }
     },
     "N297Q": {
       "sheet": "audit",
@@ -282,7 +317,11 @@
       ],
       "patentSource": "Genentech 核心专利 US5731168、US7695936 (2016-12到期)、US8216805 (2015-03到期) 均已失效。",
       "notesZh": "互补 CH3 凸起与凹槽促进异二聚。IgG4 背景需评估铰链和 CH3 界面稳定性。",
-      "expiry": "US7695936 2016-12 · US8216805 2015-03"
+      "expiry": "US7695936 2016-12 · US8216805 2015-03",
+      "example": {
+        "name": "Mosunetuzumab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "cFAE-IgG1": {
       "sheet": "audit",
@@ -301,7 +340,11 @@
       ],
       "patentSource": "Genmab 核心强壁垒家族 WO2011131746 (基础期满 2031-04) 及 US9212230B2 (PTA 至 2032-02-23)。",
       "notesZh": "IgG1/REM 的 F405L 和 K409R 互补角色用于受控 Fab 臂交换。",
-      "expiry": "WO2011131746 2031-04 · US9212230B2 2032-02-23"
+      "expiry": "WO2011131746 2031-04 · US9212230B2 2032-02-23",
+      "example": {
+        "name": "Amivantamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "cFAE-IgG4": {
       "sheet": "audit",
@@ -320,7 +363,11 @@
       ],
       "patentSource": "同 Genmab WO2011131746 (2031-04) / US9212230B2 (2032-02-23)。",
       "notesZh": "识别 F405L/R409K 侧及保留 F405/R409 的互补侧。需复核两条 IgG4 链的铰链。",
-      "expiry": "WO2011131746 2031-04 · US9212230B2 2032-02-23"
+      "expiry": "WO2011131746 2031-04 · US9212230B2 2032-02-23",
+      "example": {
+        "name": "Teclistamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "Charge pair (DD–KK)": {
       "sheet": "audit",
@@ -376,7 +423,11 @@
       ],
       "patentSource": "Regeneron 核心家族 WO2010151792 (欧/中约 2030-06 到期) 与 US8586713B2 (PTA 至 2031-07-22)。",
       "notesZh": "用于非对称 CH3 纯化。评估 Fc 两侧和可变域对 Protein A 结合的贡献。与 IHH-AAA 的 EU 435 位点互斥。",
-      "expiry": "EP/CN ≈2030-06 · US8586713B2 2031-07-22"
+      "expiry": "EP/CN ≈2030-06 · US8586713B2 2031-07-22",
+      "example": {
+        "name": "Odronextamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "K447del": {
       "sheet": "audit",
@@ -407,12 +458,15 @@
       "estimate": ">40",
       "patentStatus": "mixed",
       "patentIds": [
-        "WO2006019447",
-        "US7704497"
+        "WO2006019447"
       ],
       "patentSource": "MedImmune WO2006019447 / US7704497 (2005 申请)，基础 20 年保护已于 2025–2026 年到期。",
       "notesZh": "由 L234F/L235E/P331S 降低效应活性并保留糖基化基序。需评估残余受体活性与稳定性。",
-      "expiry": "2025–2026"
+      "expiry": "2025–2026",
+      "example": {
+        "name": "Durvalumab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11022803/"
+      }
     },
     "FEA": {
       "sheet": "proposed",
@@ -431,7 +485,11 @@
       ],
       "patentSource": "Genmab WO2015001085 (申请日 2014)，预计 2034 年到期。",
       "notesZh": "由 L234F/L235E/D265A 降低效应活性并保留糖基化基序。FcγRI 残余活性随测定体系而变。",
-      "expiry": "2034"
+      "expiry": "2034",
+      "example": {
+        "name": "Epcoritamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11262234/"
+      }
     },
     "DAPA": {
       "sheet": "proposed",
@@ -469,7 +527,11 @@
       ],
       "patentSource": "基础位点 US5624821 / US6737056 均已过期，无核心平台壁垒。",
       "notesZh": "L234A/L235A/P329A 组合用于降低效应活性，保留糖基化基序。",
-      "expiry": ""
+      "expiry": "",
+      "example": {
+        "name": "BA-1202",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "IgG4-PAA": {
       "sheet": "proposed",
@@ -522,7 +584,11 @@
       ],
       "patentSource": "Xencor 核心基础专利 US7317091B2 (2002 优先权) 已于 2023-09-21 期满。",
       "notesZh": "用于提高 FcγRIIIa 结合。ADCC 需在目标抗体和测定体系中验证。",
-      "expiry": "2023-09-21"
+      "expiry": "2023-09-21",
+      "example": {
+        "name": "Tafasitamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13516033/"
+      }
     },
     "DLE": {
       "sheet": "proposed",
@@ -561,7 +627,11 @@
       ],
       "patentSource": "Zymeworks WO2012058768 / WO2013063702 / US9574010B2 (PTA 延至 2033-11-09)。",
       "notesZh": "互补 CH3 签名促进异二聚。组装纯度和热稳定性取决于构型。",
-      "expiry": "2033-11-09"
+      "expiry": "2033-11-09",
+      "example": {
+        "name": "Zanidatamab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "IgG4-R409K": {
       "sheet": "proposed",
@@ -578,7 +648,11 @@
       "patentIds": [],
       "patentSource": "无核心垄断壁垒 (FTO)。",
       "notesZh": "可稳定 IgG4 CH3 并降低 Fab 臂交换。仅凭该位点无法确认 cFAE 配对。",
-      "expiry": ""
+      "expiry": "",
+      "example": {
+        "name": "Emicizumab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "GKdel": {
       "sheet": "proposed",
@@ -611,7 +685,11 @@
       "patentIds": [],
       "patentSource": "基础下铰链沉默位点早期公开，无核心平台壁垒。",
       "notesZh": "在 LALA 上加入 G237A。残余效应活性和稳定性需结合构型和测定评估。",
-      "expiry": ""
+      "expiry": "",
+      "example": {
+        "name": "Cadonilimab",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+      }
     },
     "AEASS": {
       "sheet": "proposed",
@@ -662,7 +740,11 @@
       "patentIds": [],
       "patentSource": "Xencor 早期 G236A 家族 (2007–2008 申请) 约 2027–2028 到期；特定抗感染应用专利另计。",
       "notesZh": "调节激活型 FcγRIIa/FcγRIIIa 和抑制型 FcγRIIb 结合。需在目标体系中验证活性。",
-      "expiry": "2027–2028"
+      "expiry": "2027–2028",
+      "example": {
+        "name": "VIR-7832",
+        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10891757/"
+      }
     },
     "GASDALIE": {
       "sheet": "proposed",
@@ -715,7 +797,11 @@
       ],
       "patentSource": "Genmab WO2013004842 / WO2014108198，预计 2032–2034 年到期。",
       "notesZh": "促进抗原结合表面的 Fc 组装，可增加 C1q 招募与 CDC。",
-      "expiry": "2032–2034"
+      "expiry": "2032–2034",
+      "example": {
+        "name": "GEN3009",
+        "link": "https://pubmed.ncbi.nlm.nih.gov/42413982/"
+      }
     },
     "QL": {
       "sheet": "proposed",
@@ -761,7 +847,7 @@
       "review": "P2",
       "templates": "IgG1 / IgG1(REM)",
       "notes": "Complete recognition requires both adjacent CH2 and CH3 signatures. The design is associated with increased FcγRIIIa engagement.",
-      "literature": "Stavenhagen et al., Cancer Res 2007",
+      "literature": "Modulation of the high concentration viscosity of IgG1 antibodies using clinically validated Fc mutations (2024)",
       "clinical": "Margetuximab",
       "clinicalSource": "Margetuximab (玛格妥昔单抗，已上市)",
       "estimate": "~5–10",
@@ -771,7 +857,8 @@
       ],
       "patentSource": "MacroGenics WO2006088494 (2006 申请) 已于 2026 年期满。",
       "notesZh": "需导入的相邻 CH2、CH3 位点全部匹配。用于增强 FcγRIIIa 结合。",
-      "expiry": "2026"
+      "expiry": "2026",
+      "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11262234/"
     },
     "HEXABODY-E345R": {
       "sheet": "proposed",
@@ -851,6 +938,165 @@
       "estimate": "",
       "examples": "",
       "expiry": "2030-09-24"
+    }
+  },
+  "patentChecked": "2026-12-13",
+  "publications": {
+    "EP2235059": {
+      "number": "EP2235059B1",
+      "expiry": ""
+    },
+    "EP2480577B1": {
+      "number": "EP2480577B1",
+      "expiry": ""
+    },
+    "EP2691417B2": {
+      "number": "EP2691417B2",
+      "expiry": ""
+    },
+    "IL284368B2": {
+      "number": "IL284368B2",
+      "expiry": ""
+    },
+    "US20240132562A1": {
+      "number": "US20240132562A1",
+      "expiry": ""
+    },
+    "US5624821": {
+      "number": "US5624821A",
+      "expiry": ""
+    },
+    "US5648260": {
+      "number": "US5648260A",
+      "expiry": ""
+    },
+    "US5731168": {
+      "number": "US5731168A",
+      "expiry": ""
+    },
+    "US5834597": {
+      "number": "US5834597A",
+      "expiry": ""
+    },
+    "US6737056": {
+      "number": "US6737056B1",
+      "expiry": ""
+    },
+    "US7083784": {
+      "number": "US7083784B2",
+      "expiry": "2022-04-29"
+    },
+    "US7317091B2": {
+      "number": "US7317091B2",
+      "expiry": "2023-09-21"
+    },
+    "US7658921": {
+      "number": "US7658921B2",
+      "expiry": "2022-01-17"
+    },
+    "US7695936": {
+      "number": "US7695936B2",
+      "expiry": "2016-12-21"
+    },
+    "US8216805": {
+      "number": "US8216805B2",
+      "expiry": ""
+    },
+    "US8367805B2": {
+      "number": "US8367805B2",
+      "expiry": "2029-07-09"
+    },
+    "US8586713B2": {
+      "number": "US8586713B2",
+      "expiry": "2031-07-22"
+    },
+    "US8592562B2": {
+      "number": "US8592562B2",
+      "expiry": "2029-12-04"
+    },
+    "US8969526B2": {
+      "number": "US8969526B2",
+      "expiry": "2032-04-24"
+    },
+    "US9212230B2": {
+      "number": "US9212230B2",
+      "expiry": "2032-02-23"
+    },
+    "US9574010B2": {
+      "number": "US9574010B2",
+      "expiry": "2033-11-09"
+    },
+    "WO1994029351": {
+      "number": "WO1994029351A2",
+      "expiry": ""
+    },
+    "WO2004092219": {
+      "number": "WO2004092219A2",
+      "expiry": ""
+    },
+    "WO2006019447": {
+      "number": "WO2006019447A1",
+      "expiry": ""
+    },
+    "WO2006053301": {
+      "number": "WO2006053301A2",
+      "expiry": ""
+    },
+    "WO2006088494": {
+      "number": "WO2006088494A2",
+      "expiry": ""
+    },
+    "WO2006106905": {
+      "number": "WO2006106905A1",
+      "expiry": ""
+    },
+    "WO2008150494": {
+      "number": "WO2008150494A1",
+      "expiry": ""
+    },
+    "WO2009086320": {
+      "number": "WO2009086320A1",
+      "expiry": ""
+    },
+    "WO2009089004": {
+      "number": "WO2009089004A1",
+      "expiry": ""
+    },
+    "WO2010151792": {
+      "number": "WO2010151792A1",
+      "expiry": ""
+    },
+    "WO2011131746": {
+      "number": "WO2011131746A2",
+      "expiry": ""
+    },
+    "WO2012058768": {
+      "number": "WO2012058768A1",
+      "expiry": ""
+    },
+    "WO2012130831": {
+      "number": "WO2012130831A1",
+      "expiry": ""
+    },
+    "WO2013004842": {
+      "number": "WO2013004842A2",
+      "expiry": ""
+    },
+    "WO2013063702": {
+      "number": "WO2013063702A1",
+      "expiry": ""
+    },
+    "WO2014084607": {
+      "number": "WO2014084607A1",
+      "expiry": ""
+    },
+    "WO2014108198": {
+      "number": "WO2014108198A1",
+      "expiry": ""
+    },
+    "WO2015001085": {
+      "number": "WO2015001085A1",
+      "expiry": ""
     }
   }
 }

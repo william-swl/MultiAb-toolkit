@@ -39,7 +39,7 @@ const en = {
   fcQuantity: "Clinical antibody count (estimate)",
   fcExpiry: "Estimated patent expiry",
   fcMissing: "Not established",
-  fcPublic: "Public sources · applicability and patent status require verification",
+  fcPublic: "Public sources · verify applicability and patent status independently. Not a freedom-to-operate opinion.",
   fcPatents: "Patent references",
   fcWorkbookRecord: "Workbook record",
   fcReviewSheet: "Current preset audit",
@@ -321,6 +321,8 @@ const en = {
   reviewIgg4Altered409: "R409{{0}} changes the CH3 interface. Assess pairing and Fab-arm exchange in this construct.",
   reviewIgg4CH3: "Chain {{0}} IgG4 CH3 EU {{1}}409. {{2}}",
   reviewIgg4Asymmetry: "The paired IgG4 hinges have asymmetric S228P. Review disulfide connectivity and Fab-arm exchange.",
+  reviewEffectorAsymmetric: "Chains {{0}} and {{1}} have different effector designs ({{2}} vs {{3}}). A functional difference has not been established.",
+  reviewFcrnFcgr: " Review FcγR-mediated effector activity in this construct.",
   reviewFcrnAdcc: " An enhanced ADCC goal is declared. Measure effector activity in this construct.",
   reviewFcrnDesign: "Chain {{0}} {{1}}, EU {{2}} ({{3}}). This signature is used to modify FcRn binding. ADCC, thermal stability, and half-life require construct-specific evidence.{{4}}",
   reviewFcrnIhh: "Chain {{0}} IHH-AAA, EU I253A/H310A/H435A. This signature reduces FcRn binding and can shorten half-life.",
@@ -819,7 +821,26 @@ const en = {
   selectUnsplitBondDomain: "Select an unsplit domain to edit its disulfide.",
   addUnsplitBondDomain: "Add another unsplit domain.",
   fixAbmlFirst: "Fix the AbML errors first.",
-  imported: "Imported",
+  imported: "In sequence",
+  addedMutation: "Added in editor",
+  fcExistingConflict: "Chain {{0}}: {{1}} conflicts with {{2}}. Applying it replaces the overlapping residues.",
+  replacePaste: "Replace the current chains with these FASTA records?",
+  stopAnnotation: "Stop annotation",
+  annotationStopped: "Stopped waiting for annotation. Server processing may continue.",
+  retryNumbering: "Numbering unavailable · Retry",
+  reviewInfo: "Engineering information",
+  reviewWarning: "Warning",
+  reviewGroupFcRn: "FcRn and half-life",
+  reviewGroupEffector: "Effector function",
+  reviewGroupRisk: "Sequence risk",
+  reviewGroupProteinL: "Protein L binding",
+  reviewGroupProteinA: "Protein A binding",
+  reviewGroupHinge: "Hinge",
+  reviewGroupDesign: "Design",
+  reviewGroupPair: "Pairing",
+  reviewWarnings: "Warnings",
+  unfinished: "Unfinished",
+  projectSaveFailed: "Local save failed. Export Session JSON before leaving.",
   unverifiedImport: "Unverified · Check sequence numbering",
   upperTransferNote: "Upper hinge transfer",
   localGapNote: "Local reference differences",
@@ -1242,7 +1263,7 @@ const zh = {
   fcQuantity: "临床抗体数量（量级）",
   fcExpiry: "预计专利到期时间",
   fcMissing: "未明确",
-  fcPublic: "公开资料 · 适用范围与专利状态需核实",
+  fcPublic: "公开资料 · 适用范围与专利状态需核实，不构成 FTO 法律意见。",
   fcPatents: "专利资料",
   fcWorkbookRecord: "工作簿记录",
   fcReviewSheet: "现有 Fc 突变审校",
@@ -1524,6 +1545,8 @@ const zh = {
   reviewIgg4Altered409: "R409{{0}} 改变 CH3 界面。请评估此构型的配对及 Fab 臂交换。",
   reviewIgg4CH3: "链 {{0}} IgG4 CH3 EU {{1}}409。{{2}}",
   reviewIgg4Asymmetry: "配对的 IgG4 铰链带有不对称 S228P。请复核二硫键连接和 Fab 臂交换。",
+  reviewEffectorAsymmetric: "链 {{0}} 和链 {{1}} 的效应设计不同（{{2}} 对 {{3}}）。功能差异尚未证实。",
+  reviewFcrnFcgr: " 请复核此构型中 FcγR 介导的效应活性。",
   reviewFcrnAdcc: " 已声明增强 ADCC 的目标。请测定此构型的效应活性。",
   reviewFcrnDesign: "链 {{0}} {{1}}，EU {{2}}（{{3}}）。该突变组合用于调节 FcRn 结合。ADCC、热稳定性及半衰期需要此构型的实验依据。{{4}}",
   reviewFcrnIhh: "链 {{0}} IHH-AAA，EU I253A/H310A/H435A。该突变组合降低 FcRn 结合，可能缩短半衰期。",
@@ -2022,7 +2045,26 @@ const zh = {
   selectUnsplitBondDomain: "选择未拆分的结构域以编辑二硫键。",
   addUnsplitBondDomain: "再添加一个未拆分的结构域。",
   fixAbmlFirst: "请先修正 AbML 错误。",
-  imported: "导入",
+  imported: "序列已有",
+  addedMutation: "编辑新增",
+  fcExistingConflict: "链 {{0}} 的 {{1}} 与 {{2}} 冲突。应用后会替换重叠位点的残基。",
+  replacePaste: "用粘贴的 FASTA 记录替换当前链？",
+  stopAnnotation: "停止注释",
+  annotationStopped: "已停止等待注释，服务端可能仍在计算。",
+  retryNumbering: "编号不可用 · 重试",
+  reviewInfo: "工程说明",
+  reviewWarning: "警告",
+  reviewGroupFcRn: "FcRn 与半衰期",
+  reviewGroupEffector: "效应功能",
+  reviewGroupRisk: "序列风险",
+  reviewGroupProteinL: "Protein L 结合",
+  reviewGroupProteinA: "Protein A 结合",
+  reviewGroupHinge: "铰链",
+  reviewGroupDesign: "设计",
+  reviewGroupPair: "配对",
+  reviewWarnings: "警告",
+  unfinished: "未完成",
+  projectSaveFailed: "本地保存失败，请在离开前导出 Session JSON。",
   unverifiedImport: "待核实 · 请检查序列编号",
   upperTransferNote: "上铰链转移",
   localGapNote: "局部参考差异",
@@ -2493,6 +2535,26 @@ export const galleryTextKeys = {
     modifications: ['galleryCVL006Edit1', 'galleryCVL006Edit2', 'galleryCVL006Edit3'] },
 } as const;
 
+export function reviewCategory(t: ReturnType<typeof sequenceImportText>, code: string): string {
+  if (/FCRN|IHH-AAA/.test(code)) return t('reviewGroupFcRn');
+  if (/EFFECTOR|CDC/.test(code)) return t('reviewGroupEffector');
+  if (code.includes('PROTEIN-L')) return t('reviewGroupProteinL');
+  if (code.includes('PROTEIN-A')) return t('reviewGroupProteinA');
+  if (code.includes('HINGE')) return t('reviewGroupHinge');
+  if (/DSFV|KIH|CROSSMAB/.test(code)) return t('reviewGroupPair');
+  if (/CDR|MOTIF|CYS|SEQUON|LINKER/.test(code)) return t('reviewGroupRisk');
+  return t('reviewGroupDesign');
+}
+
+export function batchReviewNote(t: ReturnType<typeof sequenceImportText>, message: string,
+  diagnostics?: readonly { code: string; message: string; review?: boolean }[]): string {
+  const record = diagnostics?.find(item => item.message === message || item.message.startsWith(message + ' https://'));
+  if (!record?.review) return evidenceText(t, message);
+  const source = / https:\/\/\S+$/.exec(record.message)?.[0] ?? '';
+  const body = record.message.slice(0, record.message.length - source.length);
+  return reviewCategory(t, record.code) + ' · ' + evidenceText(t, body) + source;
+}
+
 export function engineeringReviewText(t: ReturnType<typeof sequenceImportText>): EngineeringReviewText {
   return (key, fallback, ...values) => {
     if (!Object.hasOwn(en, key)) return englishReviewText(key, fallback, ...values);
@@ -2526,7 +2588,7 @@ const evidenceKeys = [
   'cfaeK409rSummary', 'cfaeR409kSummary', 'cfaeDoubleSummary', 'fcRnSummary', 'effectorSummary',
   'cfaeIgg4Sites', 'chainDetail', 'fcMultipleTargets', 'fcNoTarget', 'cfaeRetired',
   'kihSameRole', 'cfaeVerifiedPartner', 'cfaeKeepPartner', 'cfaeUniquePartner', 'cfaeRequireIgg4',
-  'fcSameRole', 'fcRnIhhConflict', 'yteLsConflict', 'upperHingeFabBond', 'fcOverrideWarning', 'fcUnknownMutation',
+  'fcSameRole', 'fcRnIhhConflict', 'yteLsConflict', 'upperHingeFabBond', 'fcOverrideWarning', 'fcExistingConflict', 'fcUnknownMutation',
   'fcNoChains', 'fcAmbiguousPair', 'fcPairBeforeGroupEdit', 'fcComplementaryChainRequired', 'fcCommonSubclass', 'lalapgConflict', 'fcOverrideNote',
   'fcIgg4Only', 'fcAdjacentDomains', 'individualRemoval', 'removeS228pWarning', 'removeKihBondWarning',
   'fcVerifyImportedEdit', 'fcVerifyResidueEdit', 'fcTargetUnavailable', 'fcUniqueDomain', 'fcUniqueSwap',

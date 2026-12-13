@@ -649,14 +649,23 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     state = active.length === edits.length ? 'all' : active.length ? 'partial' : 'none';
     present = [...new Set(active.map(([, id]) => id))];
     imported = state === 'all' && active.every(([target, id]) => stateOf(target, id) === 'imported');
-    const overrides: { chain: number; notes: readonly string[] }[] = [];
+    const overrides: { chain: number; notes: readonly string[]; conflicts: string[] }[] = [];
     const stage = (targets: readonly [Target, string][], enabled: boolean) => {
       let result = molecule;
       for (const [target, id] of targets) {
         try {
           const replace = enabled && (id === 'P329G' || id === 'LALA') && stateOf(target, 'LALAPG') === 'imported' ? 'LALAPG' : undefined;
           result = setPreset(result, target, id, enabled, layer, euByDomain, replace, notes => {
-            overrides.push({ chain: target.address.chain + 1, notes });
+            const positions = notes.map(note => Number(note.match(/\d+/)?.[0]));
+            const covered = new Set<number>();
+            const conflicts = fcRules.flatMap(rule => {
+              if (rule.kind !== target.domain.type) return [];
+              const overlap = rule.sites.filter(site => positions.includes(site.eu));
+              if (!overlap.length || !stateOf(target, rule.id)) return [];
+              overlap.forEach(site => covered.add(site.eu));
+              return [rule.id + ' · EU ' + overlap.map(site => site.eu).join('/')];
+            });
+            overrides.push({ chain: target.address.chain + 1, conflicts, notes: notes.filter((_, i) => !covered.has(positions[i]!)) });
           });
         } catch (error) {
           throw Error(`Chain ${target.address.chain + 1} · ${errorMessage(error)}`);
@@ -704,8 +713,11 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     }));
     // A start residue that is neither the reference nor the target means the record will not read
     // as the preset is named. Confirm it rather than writing it silently.
-    const overrideWarnings = overrides.map(({ chain, notes }) =>
-      `Chain ${chain}: the start residue is not the reference, so this edit records ${notes.join(', ')}. Confirm the existing residue is intended.`);
+    const overrideWarnings = overrides.flatMap(({ chain, notes, conflicts }) => [
+      ...conflicts.map(conflict => `Chain ${chain}: ${entry.id} conflicts with ${conflict}. Applying it replaces the overlapping residues.`),
+      ...(notes.length ? [
+        `Chain ${chain}: the start residue is not the reference, so this edit records ${notes.join(', ')}. Confirm the existing residue is intended.`] : []),
+    ]);
     [...cfaeWarnings, ...overrideWarnings].forEach(warning => warnings.add(warning));
     const removalWarning = removalRisk(molecule, entry, removal, stateOf);
     if (removalWarning) warnings.add(removalWarning);
@@ -714,7 +726,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       ...(state === 'partial' ? { remaining: additions.map(([target]) => target.address) } : {}),
       ...(warnings.size ? { warnings: [...warnings] } : {}),
       ...(overrides.length ? { overrideNote: `Overrides existing residues: ${overrides
-        .map(({ chain, notes }) => `Chain ${chain} · ${notes.join(', ')}`).join('; ')}.` } : {}) };
+        .map(({ chain, notes, conflicts }) => `Chain ${chain} · ${[...conflicts, ...notes].join(', ')}`).join('; ')}.` } : {}) };
   } catch (error) {
     return { state, imported, directions, reason: errorMessage(error), present, standaloneChains };
   }
@@ -1017,6 +1029,9 @@ export function planDomainFcMutationSwap(molecule: AbmlMolecule, address: Domain
   requireCurrentImport(localId ? state(local, localId) : undefined, mutation.localState);
   requireCurrentImport(partnerId ? state(partner, partnerId) : undefined, mutation.partnerState);
   if (localId === partnerId) return { molecule, warnings: [] };
+  if (entry.id !== 'RF' && (!localId || !partnerId) && (localId ?? partnerId) !== IGG4_CFAE_PRESET) {
+    throw Error('This Fc design requires a unique complementary chain.');
+  }
   const igg4Source = localId === IGG4_CFAE_PRESET ? local : partnerId === IGG4_CFAE_PRESET ? partner : undefined;
   if (igg4Source) {
     const destination = igg4Source === local ? partner : local;

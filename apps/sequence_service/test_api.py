@@ -85,7 +85,11 @@ class ServiceContractTests(unittest.TestCase):
             (root / 'index.html').write_text('editor', encoding='utf8')
             (root / 'assets').mkdir()
             (root / 'assets/worker.js').write_text('worker', encoding='utf8')
-            api.mount_web(app, root)
+            with mock.patch.dict(os.environ, {'MULTIAB_SERVE_WEB': '0'}):
+                api.mount_web(app, root)
+                self.assertEqual(asyncio.run(get('/'))[0], 404)
+            with mock.patch.dict(os.environ, {'MULTIAB_SERVE_WEB': '1'}):
+                api.mount_web(app, root)
             self.assertEqual(asyncio.run(get('/')), (200, b'editor'))
             self.assertEqual(asyncio.run(get('/assets/worker.js')), (200, b'worker'))
             self.assertEqual(asyncio.run(get('/assets/missing.js'))[0], 404)
@@ -260,6 +264,9 @@ class ServiceContractTests(unittest.TestCase):
         options = next(layer.kwargs for layer in api.app.user_middleware if layer.cls.__name__ == 'CORSMiddleware')
         self.assertEqual(sorted(options['allow_methods']), ['GET', 'POST'])
         self.assertNotIn('*', options['allow_origins'])
+        if 'MULTIAB_WEB_ORIGINS' not in os.environ:
+            self.assertCountEqual(options['allow_origins'], [f'http://{host}:{port}'
+                                  for host in ('127.0.0.1', 'localhost') for port in (5173, 8274)])
 
 
 class EvidenceAssertions(unittest.TestCase):

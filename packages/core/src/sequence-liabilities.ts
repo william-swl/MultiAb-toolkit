@@ -223,7 +223,7 @@ export function reviewChainLiabilities(chain: ChainSequence, annotatedCys: Reado
         if (early.length > 0 && early.length === late.length && extra.length === early.length + late.length) {
           for (const { local } of extra) knownCys.add(local);
           const locations = extra.map(({ local }) => cysLocation(local)).join(', ');
-          if (!cdrOnly) record('VHH-CYS-CANDIDATE', `${start === null ? '' : text('reviewChainResidues', 'chain residues ')}${locations} (VHH IMGT)`);
+          record('VHH-CYS-CANDIDATE', `${start === null ? '' : text('reviewChainResidues', 'chain residues ')}${locations} (VHH IMGT)`);
         }
       }
       for (let i = 0; i < sequence.length; i++) {

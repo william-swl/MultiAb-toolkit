@@ -83,7 +83,7 @@ class AnnotationBodyLimit:
 
 app = FastAPI(title='MultiAb sequence annotations', version='1')
 app.add_middleware(AnnotationBodyLimit)
-origins = [origin.strip() for origin in os.environ.get('MULTIAB_WEB_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173').split(',') if origin.strip() and origin.strip() != '*']
+origins = [origin.strip() for origin in os.environ.get('MULTIAB_WEB_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:8274,http://127.0.0.1:8274').split(',') if origin.strip() and origin.strip() != '*']
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=['GET', 'POST'], allow_headers=['Content-Type'],
                    expose_headers=['Retry-After'])
 
@@ -357,7 +357,7 @@ def run_annotation(request: Annotated[Union[AnnotationRequest, DomainAnnotationR
 
 
 def mount_web(application: FastAPI, directory: Path) -> None:
-    if (directory / 'index.html').is_file():
+    if os.environ.get('MULTIAB_SERVE_WEB', '1') == '1' and (directory / 'index.html').is_file():
         application.mount('/', StaticFiles(directory=directory, html=True), name='web')
 
 

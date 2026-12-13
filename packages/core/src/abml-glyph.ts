@@ -162,7 +162,7 @@ export function renderAbmlDomainIcon(type: AbmlDomainType): string {
 }
 
 export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier, '+' | '_'>, nativeTitle = true): string {
-  return `<g data-glyph="charge">${nativeTitle ? `<title>${modifier === '+' ? 'Positive' : 'Negative'} charge pair</title>` : ''}<circle cx="${x}" cy="${y}" r="5.5" fill="${diagramColors.surface}" stroke="${diagramColors.outline}"/><path d="M${x - 2.5},${y}h5${modifier === '+' ? `m-2.5,-2.5v5` : ''}" fill="none" stroke="${diagramColors.text}" stroke-width="1.2"/></g>`;
+  return `<g data-glyph="charge">${nativeTitle ? `<title>${modifier === '+' ? 'Positive' : 'Negative'} charge pair</title>` : ''}<circle cx="${x}" cy="${y}" r="11" fill="#fff"/><path d="M${x - 5},${y}h10${modifier === '+' ? `m-5,-5v10` : ''}" fill="none" stroke="${diagramColors.text}" stroke-width="2.2"/></g>`;
 }
 
 export function renderAbmlLegend(text?: (label: string) => string): string {
@@ -173,7 +173,8 @@ export function renderAbmlLegend(text?: (label: string) => string): string {
     ['VH / VHH · specificity .a', domain('VH', 0)], ['VL · specificity .a', domain('VL', 0)], ['VH / VHH · specificity .b', domain('VH', 1)], ['VH / VHH · specificity .c', domain('VH', 2)], ['Antibody constant domain', domain('CL')],
     ['Extra domain (X) / J chain', domain('X')], ['Chemical cross-linker (C)', domain('C')], ['Hinge (H)', glyphShape('H', { x: 14, y: -10, width: 10, height: 20 })],
     ['Linker (L)', `<path data-glyph="L" d="${linkerCurve([5, 0], [33, 0]).path}" fill="none" stroke="${diagramColors.linker}" stroke-width="3.2" stroke-linecap="round"/>`], ['Disulfide', connection(diagramColors.bond, 3)],
-    ['Fc N-glycan (CH2 ! hides)', `<g transform="translate(14 8) scale(.48)">${glyphGlycan(0, 0)}</g>`], ['Charge pair (+ / _)', glyphCharge(13, 0, '+') + glyphCharge(26, 0, '_')],
+    ['predicted bond', `<path d="M5 0h28" stroke="${diagramColors.bond}" stroke-width="3" stroke-dasharray="4 3"/>`],
+    ['Fc N-glycan (CH2 ! hides)', `<g transform="translate(14 8) scale(.48)">${glyphGlycan(0, 0)}</g>`], ['Charge pair (+ / _)', '<g transform="scale(.8)">' + glyphCharge(12, 0, '+') + glyphCharge(36, 0, '_') + '</g>'],
     ['Knob (>) / Hole (@)', glyphShape('CL', { x: 4, y: -8, width: 14, height: 16 }, { joint: '>' }) + glyphShape('CL', { x: 21, y: -8, width: 14, height: 16 }, { joint: '@', mirror: true })],
   ];
   const rows = entries.map(([label, mark], i) => `<g transform="translate(0 ${13 + 26 * i})">${mark}<text x="43" y="4" fill="${diagramColors.text}" font-size="12">${escape(text ? text(label!) : label!)}</text></g>`).join('');

@@ -6,7 +6,7 @@ web:
     ./node_modules/.bin/vite apps/web --host 127.0.0.1 --port 5173 --strictPort
 
 api:
-    "${PYTHON_BIN:-.venv/bin/python}" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274 --reload --reload-dir apps/sequence_service
+    MULTIAB_SERVE_WEB=0 "${PYTHON_BIN:-.venv/bin/python}" -m uvicorn apps.sequence_service.api:app --host 127.0.0.1 --port 8274 --reload --reload-dir apps/sequence_service
 
 # Install dependencies. Git supplies the default sequence library.
 setup:

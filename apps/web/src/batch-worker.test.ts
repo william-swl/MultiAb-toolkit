@@ -227,3 +227,38 @@ test('Batch edit and rename keep the independently applied hinge separate from c
   const reopened = withDomainMetadata(parseAbml(row.source).molecule, row.domainMetadata);
   expect(serializeAbml(planFcMutationAction(reopened, 'IgG4-PE').molecule!)).toBe(serializeAbml(hinge));
 });
+
+test('stops an in-flight FASTA job, exports unfinished status and retries in place', async () => {
+  vi.resetModules();
+  const worker = new EventTarget();
+  const replies: BatchReply[] = [];
+  vi.stubGlobal('self', Object.assign(worker, { postMessage: (message: BatchReply) => replies.push(message) }));
+  let signal: AbortSignal | undefined;
+  vi.stubGlobal('fetch', (_: string, options: RequestInit) => new Promise((_, reject) => {
+    signal = options.signal!;
+    signal.addEventListener('abort', () => reject(signal!.reason), { once: true });
+  }));
+  await import('./batch-worker');
+  const send = (data: BatchRequest) => worker.dispatchEvent(new MessageEvent('message', { data }));
+  const fasta = { kind: 'fasta', files: [new File(['>A\nACDE'], 'sample.fa')], mode: 'replace',
+    endpoint: 'http://localhost:8274/v1/annotate', language: 'en', autoPair: false } satisfies BatchRequest;
+  send(fasta);
+  await vi.waitFor(() => expect(signal).toBeDefined());
+  send({ kind: 'stop' });
+  await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
+  expect(signal?.aborted).toBe(true);
+  expect(replies.find(r => r.kind === 'fastaRows')?.rows).toMatchObject([{ index: 0, id: 'sample', status: 'unfinished' }]);
+  const exported = async () => {
+    replies.length = 0;
+    send({ kind: 'export', format: 'csv' });
+    await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
+    return replies.find(r => r.kind === 'exported')?.content;
+  };
+  expect(await exported()).toContain('"sample","unfinished"');
+  vi.stubGlobal('fetch', async () => Response.json({ molecules: [{ id: 'sample', abml: 'X(1)', pending: [], specificity_note: '' }] }));
+  replies.length = 0;
+  send({ ...fasta, mode: 'append', retry: true });
+  await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
+  expect(await exported()).toContain('"sample","pass"');
+  expect(await exported()).not.toContain('"unfinished"');
+});

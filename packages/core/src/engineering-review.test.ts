@@ -1,7 +1,7 @@
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
-import { assembleChains, batchReportHtml, LIGHT_REFERENCES, batchResultsCsv, bindDomainAnnotations, exportChainsFasta, HEAVY_REFERENCES, parseAbml, readBatchTable, renderAbmlSvg, renderBatchRow, reviewAntibodyEngineering, validateAbml, serializeAbml } from '@multiab/core';
+import { groupEngineeringReviews, assembleChains, batchReportHtml, LIGHT_REFERENCES, batchResultsCsv, bindDomainAnnotations, exportChainsFasta, HEAVY_REFERENCES, parseAbml, readBatchTable, renderAbmlSvg, renderBatchRow, reviewAntibodyEngineering, validateAbml, serializeAbml } from '@multiab/core';
 import type { BackendEuNumbering, DomainAnnotation, DomainMetadataMap, HumanSubclass, StructureAnnotations } from '@multiab/core';
 
 const refs = (ids: readonly number[], subclass: HumanSubclass): DomainMetadataMap =>
@@ -20,9 +20,9 @@ function euFixture(source: string, metadata?: DomainMetadataMap): DomainAnnotati
     const subclass = domain.metadata?.subclass === 'IgG4' ? 'IgG4' : 'IgG1';
     const lambda = domain.type === 'CL';
     const ref = lambda ? LIGHT_REFERENCES.lambda : HEAVY_REFERENCES[subclass][domain.type];
-    const rows = domain.type === 'CH3' ? [345, 349, 350, 351, 354, 356, 366, 367, 368, 384, 385, 392, 394, 399, 405, 407, 409, 425, 428, 430, 434, 435, 436, 439, 446, 447]
+    const rows = domain.type === 'CH3' ? [345, 349, 350, 351, 354, 356, 366, 367, 368, 384, 385, 392, 394, 396, 399, 405, 407, 409, 425, 428, 430, 434, 435, 436, 439, 446, 447]
       .map(eu => [eu - (subclass === 'IgG4' ? 340 : 341), eu] as const)
-      : domain.type === 'CH2' ? [233, 234, 235, 236, 237, 239, 250, 252, 253, 254, 256, 261, 265, 267, 297, 298, 299, 310, 315, 316, 321, 322, 328, 329, 330, 331, 332].map(eu => [eu - 231, eu] as const)
+      : domain.type === 'CH2' ? [233, 234, 235, 236, 237, 239, 243, 250, 252, 253, 254, 256, 261, 265, 267, 292, 297, 298, 299, 300, 305, 310, 315, 316, 321, 322, 328, 329, 330, 331, 332].map(eu => [eu - 231, eu] as const)
         : domain.type === 'CH1' ? [[14, 131]] as const
           : lambda ? [[28, 134], [29, 135], [87, 194], [ref.sequence.length - 1, 214]] as const
             : [220, 226, 228, 229].map(eu => [eu - (subclass === 'IgG4' ? 218 : 215), eu] as const);
@@ -249,6 +249,10 @@ test('reviews numbered VHH noncanonical cysteines as putative pairs only with ba
       scheme: 'IMGT', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(sequence), unnumbered: 0,
       residues: positions.map((position, index) => ({ position, domain_position: index + 1, insertion: '', observed: 'C' })),
     }] }];
+    for (const subclass of ['IgG2', 'IgG3'] as const) {
+      expect(await reviews(source.replace('VHH(1)', 'VHH(1)-CH2(2)'), 'VHH-CYS-CANDIDATE', numbering,
+        refs([2], subclass))).toHaveLength(positions.length === 4 ? 1 : 0);
+    }
     expect(await reviews(source, 'VHH-CYS-CANDIDATE', numbering)).toHaveLength(positions.length === 4 ? 1 : 0);
     expect(await reviews(source, 'EXTRA-CYS', numbering)).toHaveLength(positions.length === 5 ? 1 : 0);
   }
@@ -327,6 +331,8 @@ test('keeps informational engineering reviews in CSV and omits them from the PDF
   expect(result.messages).toContainEqual(expect.stringContaining('[N-SEQUON]'));
   const report = readBatchTable(batchResultsCsv([result]), ',');
   expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).toContain('NGT 2-4');
+  expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).not.toContain('[N-SEQUON]');
+  expect(report.rows[0]?.[report.headers.indexOf('Diagnostic Codes')]?.split('\n')).toContain('N-SEQUON');
   expect(batchReportHtml([result])).not.toContain('NGT 2-4');
 });
 
@@ -411,6 +417,10 @@ test('checks the enhanced ADCC goal against bound, unambiguous IgG2 evidence', a
 test.each([
   ['TM (L234F/L235E/P331S)', { 234: 'F', 235: 'E', 331: 'S' }],
   ['LALAGA', { 234: 'A', 235: 'A', 237: 'A' }],
+  ['AEASS', { 234: 'A', 235: 'E', 237: 'A', 330: 'S', 331: 'S' }],
+  ['DAPA', { 265: 'A', 329: 'A' }],
+  ['FEA', { 234: 'F', 235: 'E', 265: 'A' }],
+  ['LALAPA', { 234: 'A', 235: 'A', 329: 'A' }],
   ['D265A', { 265: 'A' }],
   ['G236R/L328R', { 236: 'R', 328: 'R' }],
   ['N297D', { 297: 'D' }],
@@ -665,4 +675,47 @@ ASEQ(3)=${CH2.sequence};
 ASEQ(4)=${editEu(CH3.sequence,342,{434:'A'})};`;
   expect(await reviews(source, 'FCRN-CONFLICT')).toEqual([]);
   expect(await reviews(source.replace('CH3(2)', 'L-CH3(2)'), 'FCRN-DESIGN')).not.toContainEqual(expect.objectContaining({ message: expect.stringContaining('IHH-AAA') }));
+});
+
+test('Phase 4 compares paired Fc signatures and keeps partial LPLIL local', async () => {
+  const wt = HEAVY_REFERENCES.IgG1.CH2.sequence;
+  const ch3 = HEAVY_REFERENCES.IgG1.CH3.sequence;
+  const pair = (a: string, b = wt, right = ch3) =>
+    `CH2(1)-CH3(2:4)|CH2(3)-CH3(4:2)\nASEQ(1)=${a};ASEQ(2)=${right};ASEQ(3)=${b};ASEQ(4)=${ch3};`;
+  const n297a = editEu(wt, 232, { 297: 'A' });
+  const lala = editEu(wt, 232, { 234: 'A', 235: 'A', 329: 'G' });
+  const gaalie = editEu(wt, 232, { 236: 'A', 330: 'L', 332: 'E' });
+  const lplil = editEu(wt, 232, { 243: 'L', 292: 'P', 300: 'L', 305: 'I' });
+  const p396l = editEu(ch3, 342, { 396: 'L' });
+  expect(await reviews(pair(gaalie, lala), 'EFFECTOR-CONFLICT')).toHaveLength(1);
+  expect(await reviews(pair(lplil, n297a, p396l), 'EFFECTOR-CONFLICT')).toHaveLength(1);
+  expect(await reviews(pair(lplil, n297a), 'EFFECTOR-CONFLICT')).toHaveLength(0);
+  expect(await reviews(pair(n297a, lplil, p396l), 'EFFECTOR-CONFLICT')).toHaveLength(0);
+  for (const source of [pair(lala), pair(n297a), pair(lala, n297a), pair(gaalie)]) {
+    expect(await reviews(source, 'EFFECTOR-ASYMMETRIC')).toMatchObject([{ severity: 'warning', chains: [1, 2] }]);
+  }
+  expect(await reviews(pair(lala, lala), 'EFFECTOR-ASYMMETRIC')).toHaveLength(0);
+  expect(await reviews(pair(lala), 'EFFECTOR-ASYMMETRIC', [])).toHaveLength(0);
+  const ihh = pair(editEu(wt, 232, { 253: 'A', 310: 'A' }), wt, editEu(ch3, 342, { 435: 'A' }));
+  expect((await reviews(ihh, 'FCRN-ASYMMETRIC'))[0]?.message).toContain('IHH-AAA');
+  expect((await reviews(pair(gaalie, lala).replace(':4', '').replace(':2', ''), 'EFFECTOR-CONFLICT'))).toEqual([]);
+  const igg4 = editEu(HEAVY_REFERENCES.IgG4.CH2.sequence, 232, { 236: 'A', 330: 'L', 332: 'E' });
+  expect(await reviews(`CH2(1)\nASEQ(1)=${igg4};`, 'EFFECTOR-CONFLICT', undefined, refs([1], 'IgG4'))).toHaveLength(1);
+  const yte = editEu(gaalie, 232, { 252: 'Y', 254: 'T', 256: 'E' });
+  expect((await reviews(pair(yte), 'FCRN-DESIGN'))[0]?.message).toContain('effector activity');
+  expect((await reviews(pair(yte).replace('CH2(1)', 'CH2(1)[MOD:ENHANCEFCGR]'), 'FCRN-DESIGN'))[0]?.message).toContain('effector activity');
+});
+
+test('groups only identical single-chain evidence and keeps distinct positions and sources', () => {
+  const first = { code: 'ASN-MOTIF', chains: [3], message: 'Chain 3. NG 2-3', sourceUrl: 'a' };
+  const second = { ...first, chains: [1], message: 'Chain 1. NG 2-3' };
+  const warning = { ...first, severity: 'warning' as const };
+  const grouped = groupEngineeringReviews([first, second, warning, { ...first, sourceUrl: 'b' },
+    { ...first, message: 'Chain 3. NG 4-5' }]);
+  expect(grouped).toHaveLength(4);
+  expect(grouped[0]).toEqual(warning);
+  expect(grouped[1]).toMatchObject({ chains: [1, 3], message: 'Chains 1, 3 · NG 2-3' });
+  expect(first.chains).toEqual([3]);
+  expect(groupEngineeringReviews([{ ...first, message: '链 3。相同' }, { ...second, message: '链 1。相同' }])[0]?.message)
+    .toBe('链 1、3 · 相同');
 });

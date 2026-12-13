@@ -1,4 +1,4 @@
-import { exchangeEvidence } from "./crossmab.js";
+import { exchangeEvidence, restoreFabBoundary } from "./crossmab.js";
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, findFvUnits, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
@@ -314,4 +314,21 @@ test('restores exchanged evidence per residue while respecting subsequent edits 
   expect(restore([edited, competing, other])).toEqual([edited, competing, other]);
   expect(restore(swapped)).toEqual([pair, other, hinge]);
   expect(restore(swapped)).toEqual([pair, other, hinge]);
+});
+
+test('restores a documented CH1 suffix to its adjacent hinge and rebases cysteine endpoints atomically', () => {
+  const { molecule, arm } = annotateCrossMabArm(parseAbml(source.replace("CH1(2:7)", "CH1(2:7){1}").replace("CL(7:2)", "CL(7:2){1}")).molecule, 2, 'EPKSC', 'Reviewed sample');
+  const evidence: StructureAnnotations = { version: 1, arms: [arm], disulfides: [{
+    left: { domainId: 2, position: 9, sequence: arm.ch1Sequence, chain: 'HC', chainPosition: 13 },
+    right: { domainId: 7, position: 3, sequence: 'GEC', chain: 'LC', chainPosition: 7 },
+    evidence: 'predicted', source: 'fixture',
+  }] };
+  const result = restoreFabBoundary(molecule, arm, evidence);
+  expect(assembleChains(result.molecule).map(chain => chain.sequence)).toEqual(assembleChains(molecule).map(chain => chain.sequence));
+  expect(serializeAbml(result.molecule)).toContain('H(3:7){1}[LENGTH:8]');
+  expect(serializeAbml(result.molecule)).toContain('ASEQ(2)=DKKV;');
+  expect(result.annotations.arms).toEqual([]);
+  expect(result.annotations.disulfides?.[0]?.left).toMatchObject({ domainId: 3, position: 5, sequence: 'EPKSCDKT', chainPosition: 13 });
+  expect(() => restoreFabBoundary(molecule, { ...arm, upper: 'DKT' }, evidence)).toThrow();
+  expect(() => restoreFabBoundary(parseAbml(source).molecule, arm, evidence)).toThrow();
 });

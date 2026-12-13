@@ -306,7 +306,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.doesNotMatch(results, /ASEQ\(/);
   assert.match(results, /错误样本","error","",/);
   assert.match(results, /Unsupported domain type: VG/);
-  assert.match(results, /\[N-SEQUON\].*NGT 2-4/);
+  assert.match(header, /Diagnostic Codes,Diagnostics/);
+  assert.match(results, /N-SEQUON/);
+  assert.match(results, /NGT 2-4/);
+  assert.doesNotMatch(results, /\[N-SEQUON\]/);
   await click('AbML ZIP');
   await download('multiab-abml.zip');
   const abmlArchive = join(directory, 'multiab-abml.zip');
@@ -364,8 +367,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.match(pdfText, /\/ToUnicode/);
   const reportPages = pdfStreams(pdf).map(([, stream]) => stream);
   const content = reportPages.join('\n');
-  assert.match(content, /Engineering information[\s\S]*\[N-SEQUON\]/);
-  assert.equal(content.match(/\[N-SEQUON\]/g)?.length, 1);
+  assert.match(content, /Engineering information[\s\S]*Potential N-linked glycosylation/);
+  assert.equal(content.match(/Potential N-linked glycosylation/g)?.length, 1);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
 
@@ -676,7 +679,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert.match(singlePdf.toString('latin1'), /\/Title \(Latest construct\)/);
     const singleContents = pdfStreams(singlePdf).map(([, stream]) => stream);
     assert.match(singleContents.join('\n'), /\(FGHI\) Tj/);
-    assert.doesNotMatch(singleContents.join('\n'), /Diagnostics|Stoichiometry/);
+    assert.doesNotMatch(singleContents.join('\n'), /Stoichiometry|\[N-SEQUON\]/);
     if (process.env.MULTIAB_TEST_ROW_PDF) await writeFile(process.env.MULTIAB_TEST_ROW_PDF, singlePdf);
     await click('Download all sequence PDFs (ZIP)');
     const zip = 'multiab-chain-reports.zip';

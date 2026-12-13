@@ -301,9 +301,9 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
     assert.equal(await evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')].every(line => {
       const group = line.closest('[data-disulfide]');
-      const engineered = group.dataset.disulfide !== 'declared' && group.querySelector('title').textContent.startsWith('CH3 to CH3');
+      const engineered = group.dataset.disulfide === 'predicted';
       return line.getAttribute('stroke-dasharray') === (engineered ? '4 3' : null);
-    })`), true, `${name} distinguishes engineered Fc bridges from ordinary bonds`);
+    })`), true, `${name} uses dashed lines only for predicted bridges`);
     const bonds = await editorBonds();
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {
@@ -321,7 +321,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         return bond.querySelector('[data-bond-line]').getAttribute('stroke-dasharray');
       })()`);
       assert.equal(evidence, null, `${name} canonical bonds are solid`);
-      await until(() => evaluate(`document.querySelector('.annotations')?.textContent.includes('Canonical · confirmed')`), `${name} confirmed domain evidence`);
+      await until(() => evaluate(`!!document.querySelector('.diagram [data-hint*="canonical bond"]') && !document.querySelector('.annotations')?.textContent.includes('Canonical · confirmed')`), `${name} confirmed domain evidence`);
       await button('Gallery');
     }
     if (name === 'Sonelokimab') assert.equal((await source()).split('\n')[0].match(/VHH/g)?.length, 3);
@@ -442,7 +442,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         await clickPreset('KiH disulfide', 'Revert pair');
         assert.equal((await editorBonds()).flat().length, bonds.flat().length - 1);
         await clickPreset('KiH disulfide', 'Apply pair');
-        assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line][stroke-dasharray]').length`), 1);
+        assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide="declared"] [data-bond-line][stroke-dasharray]').length`), 0);
         assert.deepEqual(await aseq(), baseline);
         await button('Undo');
         await button('Undo');
@@ -582,6 +582,10 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     window.annotationMode = 'single';
     window.fetch = async (url, options) => {
       if (String(url) !== location.origin + '/v1/annotate') return fallback(url, options);
+      if (window.annotationMode === 'hold') return new Promise(resolve => {
+        window.heldSignal = options.signal;
+        window.releaseHeld = () => resolve(Response.json(fixture));
+      });
       window.annotationCalls.push(JSON.parse(options.body));
       if (window.annotationMode === 'network-error') throw new TypeError('Network error');
       if (window.annotationMode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
@@ -597,6 +601,26 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       return Response.json(fixture);
     };
   })()`);
+  await button('Start from sequences');
+  const paste = text => evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ${quote(text)});
+    document.querySelector('.sequence-import-dialog textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await paste('>A\nACDE\n>B\nFGHI');
+  await until(() => evaluate("document.querySelector('.sequence-import-dialog textarea[aria-label=\"Chain 2 sequence\"]')?.value === 'FGHI'"), 'split pasted FASTA');
+  await paste('>A\nACDE\n>A\nFGHI');
+  assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"), 'ACDE');
+  await evaluate("window.annotationMode = 'hold'");
+  await button('Annotate sequences');
+  await until(() => evaluate('!!window.heldSignal'), 'annotation request started');
+  await button('Stop annotation');
+  assert.equal(await evaluate('window.heldSignal.aborted'), true);
+  await evaluate("window.releaseHeld(); window.annotationMode = 'single'");
+  await waitForAlert('Stopped waiting');
+  assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"), 'ACDE');
+  await button('Cancel');
+  await until(() => evaluate("!document.querySelector('.sequence-import-dialog')"), "closed after stopping");
   await button('Start from sequences');
   await button('Annotate sequences');
   await waitForAlert('Enter an amino-acid sequence');

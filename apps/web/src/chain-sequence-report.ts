@@ -1,5 +1,5 @@
 import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
-  describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
+  describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupEngineeringReviews, reviewAntibodyEngineering, groupChainSequences, hasAbmlPreset,
   haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { SpecificityDisplay, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DiagramLayout, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
@@ -7,6 +7,7 @@ import type { BatchDisplayRow } from './batch-worker';
 import type { PdfDomainMutation, SequenceReport, SequenceTextRun } from './chain-sequence-pdf';
 import { pinLayout } from './editor-state';
 import { moleculeFilename } from './export';
+import { reviewCategory, engineeringReviewText, evidenceText, sequenceImportText } from './sequence-import-language';
 import { ambiguousResidues } from './sequence-request';
 import { storeZip } from './zip';
 
@@ -229,7 +230,8 @@ export function sequenceReportDiagram(molecule: AbmlMolecule, layout: DiagramLay
   });
 }
 
-export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, annotations, bindings, unique = false, scheme = 'IMGT', diagnostics = [] }: {
+export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, annotations, bindings, unique = false, scheme = 'IMGT', diagnostics = [], t = sequenceImportText('en') }: {
+  t?: ReturnType<typeof sequenceImportText>;
   molecule?: AbmlMolecule | undefined;
   moleculeName?: string | undefined;
   formatSvg?: string | undefined;
@@ -245,6 +247,11 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
     return { moleculeName, formatCaption: 'Structure and sequences unavailable.', chains: [], legend, cdrScheme: scheme, diagnostics };
   }
   const chains = assembleChains(molecule, bindings);
+  const reviews = groupEngineeringReviews(reviewAntibodyEngineering(molecule, annotations, chains, engineeringReviewText(t)));
+  const notes = diagnostics.map(note => evidenceText(t, note)).filter(note => !reviews.some(review => review.message === note));
+  for (const { code, severity, message, sourceUrl } of reviews) {
+    notes.push(t(severity === 'warning' ? 'reviewWarning' : 'reviewInfo') + ' · ' + reviewCategory(t, code) + ' · ' + message + (sourceUrl ? ' ' + sourceUrl : ''));
+  }
   const euByDomain = bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
   const lightWarnings = lightTypeWarnings(chains, molecule, annotations);
   const selections = unique ? groupChainSequences(chains).map((group, index) => ({
@@ -289,7 +296,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
   return {
     moleculeName, formatSvg, formatCaption: unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains,
-    chains: pdfChains, legend, cdrScheme: scheme, diagnostics,
+    chains: pdfChains, legend, cdrScheme: scheme, diagnostics: notes,
   };
 }
 
@@ -309,10 +316,10 @@ export function batchPdfCaution(row: BatchDisplayRow): boolean {
     .some(chain => chain.isTemplate || Boolean(ambiguousResidues(chain.sequence)));
 }
 
-export async function batchRowSequencePdf(row: BatchDisplayRow): Promise<Blob> {
+export async function batchRowSequencePdf(row: BatchDisplayRow, t = sequenceImportText('en')): Promise<Blob> {
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
   return chainSequencePdf(buildChainSequenceReport({
-    ...batchRowPdfStructure(row), moleculeName: row.moleculeName ?? row.id, annotations: row.annotations, diagnostics: row.warnings,
+    ...batchRowPdfStructure(row), t, moleculeName: row.moleculeName ?? row.id, annotations: row.annotations, diagnostics: row.warnings,
   }));
 }
 
@@ -320,14 +327,14 @@ export function batchRowPdfFilename(row: Pick<BatchDisplayRow, 'id' | 'moleculeN
   return moleculeFilename(row.moleculeName ?? row.id, 'molecule', '.pdf');
 }
 
-export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void): Promise<Blob> {
+export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void, t = sequenceImportText('en')): Promise<Blob> {
   const names = rows.map(batchRowPdfFilename);
   const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
   const counts = new Map<string, number>();
   for (const name of names) counts.set(nameKey(name), (counts.get(nameKey(name)) ?? 0) + 1);
   const files = [];
   for (const [index, row] of rows.entries()) {
-    const data = await batchRowSequencePdf(row);
+    const data = await batchRowSequencePdf(row, t);
     const name = names[index]!;
     files.push({ name: counts.get(nameKey(name)) === 1 ? name : `row-${row.index + 1}/${name}`, data });
     progress(index + 1);

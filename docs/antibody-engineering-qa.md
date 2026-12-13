@@ -181,7 +181,7 @@ NbALFA 是公开结构中的羊驼 VHH；此处的 Vincke-like 指软件的 42/5
 
 ### Fc 突变目录与编号证据
 
-**Editor → Modification → 预设详情** 覆盖工作簿 `MultiAb-toolkit_Fc突变审校与增补完整对比表.xlsx` 的「现有 Fc 突变审校」第 5–25 行和「建议增补 Fc 突变」第 5–27 行。界面按当前预设规则列出 EU 位点、结构域、参考亚类和工程用途。临床数量是原表估算，专利状态、编号和日期来自 2026-12 快照，需核验。两者均为参考字段。IgG1 与 IgG4 cFAE 分别保留来源记录。PAA-PG 来自规则页的组合提示，在系统中定义为 IgG4 S228P 加 F234A/L235A/P329G，临床使用与专利范围待查。[目录及出处](../apps/web/src/fc-preset-catalog.json) · [目录测试](../apps/web/src/sequence-import-language.test.ts)
+**Editor → Modification → 预设详情** 覆盖工作簿 `MultiAb-toolkit_Fc突变审校与增补完整对比表.xlsx` 的「现有 Fc 突变审校」第 5–25 行和「建议增补 Fc 突变」第 5–27 行。界面按当前预设规则列出 EU 位点、结构域、参考亚类和工程用途。工作簿行号、原文、审计状态和估算数量仅用于内部溯源。详情卡的临床示例和期限参考分别按可核对的来源展示。IgG1 与 IgG4 cFAE 分别保留来源记录。PAA-PG 来自规则页的组合提示，在系统中定义为 IgG4 S228P 加 F234A/L235A/P329G，临床使用与专利范围待查。[目录及出处](../apps/web/src/fc-preset-catalog.json) · [目录测试](../apps/web/src/sequence-import-language.test.ts)
 
 | 规则 | 操作与验收 |
 | --- | --- |
@@ -224,7 +224,9 @@ CrossMab 优先使用已有有效臂记录。常规 Fab 或 CH1–CL 交叉臂�
 
 ### 突变资料的口径
 
-临床数量保留原表估算及单用限制。专利日期只摘取期限信息，例如 DE 取 2023-09-21，排除 2002 优先权年。DAPA 只给申请年份，不填到期日。原文可展开查看。IHH-AAA 两个范围依次为基础和特定组合，ART-S3 分基础和衍生专利。专利数据库日期需按司法辖区复核，不用于直接作出 FTO 结论。[逐行与日期测试](../apps/web/src/sequence-import-language.test.ts)
+2026-12-13 核对目录。EU 位点、组合与允许的亚型由[预设规则](../packages/core/src/fc-preset-rules.ts)和[编辑测试](../packages/core/src/fc-engineering.test.ts)约束。示例只代表文献中的相应设计，可能同时包含其他改动。没有足够证据的字段显示未明确。参见[多特异性分子综述表 1 和表 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/)、[Fc 变体对照](https://pmc.ncbi.nlm.nih.gov/articles/PMC11262234/)和[Faricimab 审评资料](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2022/761235Orig1s000PharmR.pdf#page=18)。LPLIL 和 VLPLL 在文献中的实例归属需区分，目录不将 margetuximab 作为已核实的 LPLIL 案例。
+
+专利链接按公开号定位，US、EP、IL 分别指美国、欧洲及以色列，WO 为国际公布。仅显示对应文献页面明列的期限参考，不从优先权日、申请年或其他同族成员推算。例如 [US8367805B2](https://patents.google.com/patent/US8367805B2/en) 的日期只对应该美国文献。排除与用途不符的 [EP0689549](https://patents.google.com/patent/EP0689549A1/en) 和缺乏 FES 归属依据的 [US7704497](https://patents.google.com/patent/US7704497B2/en)。链接是检索线索，未对各国权利要求、法律状态和有效期进行法律鉴定，不构成 FTO 意见。[目录和日期测试](../apps/web/src/sequence-import-language.test.ts)
 
 下列信息来自公开来源，和工作簿的 44 条记录分别标注。临床计数只给出本轮可追溯的下限，按分子去重，不将链数、试验数或专利实施例当成分子数。暂时无法确认的字段不填 0。
 
@@ -268,6 +270,8 @@ CrossMab 优先使用已有有效臂记录。常规 Fab 或 CH1–CL 交叉臂�
 
 ### CrossMab 交换与恢复
 
+恢复常规 Fab 时，只有来源明确、CH1 与 H 紧邻且两段 ASEQ 与记录匹配，才把上铰链从 CH1 末尾移回 H 起点。例如 DKKVEPKSC 与 DKT 恢复为 DKKV 与 EPKSCDKT，连接后的序列不变。域内位点随边界重算，原 H 位点加转移长度，转移片段上的位置减去剩余 CH1 长度。链位置按恢复后域顺序重新定位。同步调整 LENGTH、配对及 S–S 端点，清除受影响的旧编号并重新请求。缺域、重复后缀、序列不匹配或关联 DSEQ 时取消整笔操作。IgG4 无转移的情形保留原边界。
+
 编辑器在本次会话内按每次交换的臂对象保留原始证据。两端都移动的键降为预测，仅一端移动的键暂时移除，其余键保留。恢复时按两端的域 ID 和域内残基位置匹配，端点顺序不影响结果。只有仍为预测且来源相同的双端移动键才恢复原证据。单端移动键仅在两端均空闲时补回。例如 H–CL 的 CL 位点已另行配对时，保留新键。快照不写入项目文件。
 
 [残基匹配与独立编辑测试](../packages/core/src/crossmab.test.ts) · [交换和撤销验收](../scripts/verify-crossmab-browser.mjs)
@@ -289,3 +293,10 @@ CrossMab 优先使用已有有效臂记录。常规 Fab 或 CH1–CL 交叉臂�
 分段 CH2 需要各段长度和非空序列一致。按分段编号拼接并累计前段长度，定位 EU N297 所在段，再对完整序列检查跨段基序。信息缺失时退回首段默认图标，不标为已定位，显式禁用仍优先。[分段糖链测试](../packages/core/src/abml-render.test.ts)
 
 冲突声明的键数不计入总数，独立结构证据仍有效。逐链 PDF 对 unknown 段在 250 aa 时显示占位残基，251 aa 起显示声明长度。[计数测试](../packages/core/src/abml-summary.test.ts) · [PDF 边界](../apps/web/src/chain-sequence-pdf.test.ts)
+
+## Phase 4 局部 Fc 复核
+
+- 先按 CH3 配对分单元，同链紧邻的 CH2 才参加组合判定。串联 Fc 需要明确的配对关系。GAALIE 与 DE、DLE、GASDALIE 复用完整签名。LPLIL 需要两个相邻域分别完整命中。单独的 ENHANCEADCC、ENHANCEFCGR 仅说明目标，不能据此报告已测活性。
+- 完整 AEASS、FEA、DAPA、LALAPA 优先于被覆盖子项。沉默或 IgG4 背景和增强目标冲突时提示复核，YTE 或 LS 与增强并存时同时提示。配对比较使用实际签名，即使方向相同，只要两侧设计不同也提示。IHH-AAA 比较含 EU 253、310、435 的局部状态。缺失证据不能解释为 WT。提示只说明签名差异，功能差异尚未证实。
+- IgG2/3 仍不参与 Fc 工程判定。同链 VHH 的候选额外 Cys 与已标注键分开。详见[判定和反例](../packages/core/src/engineering-review.test.ts)及[序列风险判定](../packages/core/src/sequence-liabilities.ts)。
+- 变更前按链号及即将覆盖的 EU 位点反查现有签名。例如 LALAPG 改 FES 时提示 EU 234/235 冲突，保留 P329G。无法归属时展示起始残基。Swap 要求角色完整，RF 和 IgG4 cFAE 按各自的单侧设计规则检查。所有变更先生成完整预览，确认后作为一次历史记录写入。[编辑测试](../packages/core/src/fc-engineering.test.ts)

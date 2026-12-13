@@ -235,8 +235,7 @@ test.each(['KiH', 'KiH disulfide', 'Charge pair (DD–KK)', 'Charge pair (ART-S3
   const single = removeDomainFcMutation(restored, address, active(restored, 0, 2, id)!, 'single');
   if (before.partner) {
     expect(active(single, 0, 2, id)).toMatchObject({ local: undefined, partner: before.partner });
-    const moved = swapDomainFcMutation(single, address, active(single, 0, 2, id)!);
-    expect(active(moved, 0, 2, id)).toMatchObject({ local: before.partner, partner: undefined });
+    expect(() => swapDomainFcMutation(single, address, active(single, 0, 2, id)!)).toThrow(/complementary chain/);
   } else expect(active(single, 0, 2, id)).toBeUndefined();
   const removed = removeDomainFcMutation(swapped, address, active(swapped, 0, 2, id)!, 'pair');
   expect(serializeAbml(removed)).toBe(serializeAbml(original));
@@ -499,6 +498,11 @@ test('preserves imported subsets during LALAPG completion and requires review wh
     [[1, 'CH2', 'IgG1', { 234: 'A', 235: 'A', 297: 'Q', 329: 'G' }]]);
   const address = { chain: 0, index: 0 };
   expect(listDomainFcMutations(allImported.original, address, allImported.maps).map(item => item.entry.id)).toEqual(['LALAPG', 'N297Q']);
+  const fes = planFcMutationAction(allImported.original, 'FES', address, allImported.maps);
+  expect(fes.overrideNote).toContain('LALAPG');
+  expect(fes.overrideNote).toContain('234/235');
+  expect(fes.warnings).toContainEqual(expect.stringMatching(/FES conflicts with LALAPG · EU 234\/235/));
+  expect(fes.molecule?.sequences[0]?.value[97]).toBe('G');
   for (const fixture of [allImported, verified]) {
     const result = planFcMutationAction(fixture.original, 'P329G', address, fixture.maps);
     expect(result).toMatchObject({ state: 'none', warnings: [expect.stringMatching(/LALAPG.*removes L234A\/L235A/)] });

@@ -5,7 +5,7 @@ import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactEleme
 import {
   inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, shiftedCysteinePosition, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, copyAbmlChain, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
-  automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
+  automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, restoreFabBoundary, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
   bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
@@ -59,6 +59,7 @@ const legendKeys: Readonly<Record<string, WorkbenchKey>> = {
   'Hinge (H)': 'legendHinge',
   'Linker (L)': 'legendLinker',
   Disulfide: 'disulfides',
+  'predicted bond': 'crossMabBondPredicted',
   'Fc N-glycan (CH2 ! hides)': 'legendGlycan',
   'Charge pair (+ / _)': 'legendCharges',
   'Knob (>) / Hole (@)': 'legendKnobHole',
@@ -159,6 +160,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const [dragging, setDragging] = useState<{ key: string; offset: Offset }>();
   const [specificityDraft, setSpecificityDraft] = useState<string>();
   const [commentError, setCommentError] = useState<string>();
+  const [saveFailed, setSaveFailed] = useState(false);
   const [notice, setNotice] = useState('');
   const announcedNotice = useRef('');
   const [partner, setPartner] = useState('');
@@ -197,9 +199,21 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   useEffect(() => {
     if (batch) return;
     const { actionLabel: _, ...project } = history.present;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(project)); }
-    catch { console.warn('Could not save the Editor document to browser storage.'); }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+      setSaveFailed(false);
+    } catch { setSaveFailed(true); }
   }, [batch, history.present]);
+
+  useEffect(() => {
+    if (!saveFailed) return;
+    const protect = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [saveFailed]);
 
   useEffect(() => {
     try { localStorage.setItem(PANEL_KEY, JSON.stringify(panels)); }
@@ -742,13 +756,23 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       bond: details.arm.bond === 'annotated' ? 'unknown' as const : details.arm.bond };
     if (!details.crossed) exchangeSnapshots.current.set(exchangedArm, { arm: details.arm,
       disulfides: bonds.filter(bond => moved.has(bond.left.domainId) || moved.has(bond.right.domainId)) });
-    const changed: StructureAnnotations = { version: 1,
+    let changed: StructureAnnotations = { version: 1,
       arms: (structure?.arms ?? []).map(arm => arm === details.arm ? exchangedArm : arm),
       disulfides: exchangeEvidence(bonds, moved, snapshot?.disulfides) };
-    const model = assess(next, domainSequences, domainMetadata).molecule;
+    let model = assess(next, domainSequences, domainMetadata).molecule;
+    const restore = details.crossed && details.arm.upper;
+    if (restore) {
+      try {
+        ({ molecule: model, annotations: changed } = restoreFabBoundary(model, details.arm, changed));
+      } catch (error) {
+        setNotice(error instanceof Error ? evidenceText(t, error.message) : t('diagramUpdateFailed'));
+        return;
+      }
+    }
     const retained = domainAnnotations?.filter(record => !affected.has(record.domain_id)
       && !record.eu?.dependencies?.some(dependency => affected.has(dependency.domain_id)));
-    commitText(next, true, false, changed, retained ?? null, { sequences: domainSequences, domainMetadata }, 'historyCrossMab');
+    commitText(restore ? serializeStructureAbml(model) : next, true, false, changed, retained ?? null,
+      { sequences: restore ? extractDomainSequences(model) : domainSequences, domainMetadata }, 'historyCrossMab');
     const targets = model.chains.flatMap(({ domains }, chain) => domains.flatMap(({ id }, index) =>
       id !== undefined && (affected.has(id) || domainAnnotations?.some(record => record.domain_id === id && !retained?.includes(record))) ? [{ chain, index }] : []));
     if (targets.length) void autoNumberDomains(model, targets);
@@ -1305,10 +1329,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     '--source-editor-height': `${layout.sourceEditorHeight}px`,
     '--sequence-drawer-height': `${layout.sequenceDrawerHeight}px`,
   };
-  const selectedMutations = active ? describeDomainMutations(displayModel, active.chain, active.index, euByDomain).map(item => ({ ...item, ...presetText(t, item) })) : [];
   const subclasses = [...new Set(displayModel.chains.flatMap(chain => chain.domains.flatMap(domain =>
     ['CH1', 'H', 'CH2', 'CH3'].includes(domain.type) ? [inferredDomainSubclass(domain, euByDomain) ?? t('notSpecified')] : [])))];
-  const groups = chosen ? groupNotes(visibleAbmlComments(chosen)) : [];
   const armNote = chosen?.id === undefined ? undefined : arms.find(({ arm }) => [arm.ch1, arm.cl, arm.hinge].includes(chosen.id!));
   const declaredNotes = chosen?.id === undefined ? [] : [...declaredDisulfidesForDomain(displayModel, chosen.id)];
   const segment = active && selectedChain?.segments[active.index];
@@ -1333,7 +1355,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       summary: bond.source,
     })),
   ];
-  const locked = <small className="annotation-lock" tabIndex={0} data-hint={t('managedByModification')}>{t('noteLocked')}</small>;
+  const groups = chosen ? groupNotes(visibleAbmlComments(chosen).filter(comment => !comment.managed)) : [];
+
 
   return <div className="app editor-app" ref={rootRef}
     data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'} data-resizing={resizing}>
@@ -1588,6 +1611,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               onClick={() => setDrawer(open => open === 'sequences' ? undefined : 'sequences')}><Icon name="sequences"/>{t('sequencesDrawer')}</button>
             <button type="button" id={`${panelId}-palette-toggle`} aria-label={t('historyInsert')} aria-expanded={paletteOpen} aria-controls={`${panelId}-palette`}
               onClick={() => setDrawer(open => open === 'palette' ? undefined : 'palette')}><Icon name="addDomain"/>{t('historyInsert')}</button>
+            {saveFailed && <strong role="alert">{t('projectSaveFailed')}</strong>}
             <p role="status" aria-live={notice && notice === announcedNotice.current ? 'off' : undefined} title={status} data-tone={hasErrors ? 'error' : undefined}>{status}</p>
             <IconButton icon="help" label={t('editorHelp')} aria-haspopup="dialog"
               aria-controls={helpOpen ? `${panelId}-help` : undefined} onClick={() => setHelpOpen(true)}/>
@@ -1612,7 +1636,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
           <div className="inspector-body">
             <div role="tabpanel" id={`${panelId}-info-panel`} aria-labelledby={`${panelId}-info-tab`} hidden={inspectorTab !== 'info'}>
               {active && chosen ? <fieldset disabled={!canEdit}>
-                <Panel title={t('domain')}>
+                <section className="panel-section">
+                  <InspectorReference domain={chosen} binding={numberingBinding} euByDomain={euByDomain} t={t}/>
+                  <div className="specificity-line">
                   {supportsDomainSpecificity(chosen.type) && <label className="field">{t('specificity')}<input aria-label={t('specificity')} placeholder="a, b…"
                     value={specificityDraft ?? chosen.specificity ?? ''} aria-invalid={specificityDraft !== undefined}
                     aria-describedby={specificityDraft !== undefined ? `${panelId}-specificity-error` : undefined} onChange={event => {
@@ -1625,6 +1651,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                   {selectedAntigen && supportsDomainSpecificity(chosen.type) &&
                     <AntigenField key={selectedAntigen.specificity} item={selectedAntigen} t={t} disabled={!canEdit}
                       onSave={value => edit(molecule => setSpecificityAntigen(molecule, selectedAntigen.specificity, value), true, false, 'historyAntigen')}/>}
+                  </div>
                   {!batch && chosen.type === 'CL' && chosen.metadata?.libraryCL && chosen.split === undefined &&
                     chosen.metadata.lightType && current.molecule.sequences.some(r => r.kind === 'ASEQ' && r.id === chosen.id &&
                       r.value === LIGHT_REFERENCES[chosen.metadata!.lightType!].sequence) &&
@@ -1633,47 +1660,29 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                       disabled={refreshingDomain !== undefined} onChange={value => void setLightType(active.chain, active.index, value)}/>
                       <small>{t('chainNumber', { number: active.chain + 1 })} · {t('onlyCL')}</small>
                       {pairedVl && <button type="button" onClick={() => select(`c${pairedVl.chain}d${pairedVl.index}`)}>{t('goToPairedVl')}</button>}</div>}
-                  <InspectorReference domain={chosen} binding={numberingBinding} euByDomain={euByDomain} t={t}/>
-                  {numberingTarget && <button type="button" disabled={refreshingDomain === numberingTarget.domain_id}
+
+                  {numberingTarget && (!numberingBinding || numberingBinding.stale.length > 0 || numberingBinding.status === 'unavailable') && <button type="button" disabled={refreshingDomain === numberingTarget.domain_id}
                     onClick={() => void refreshNumbering(active.chain, active.index)}>
-                    {refreshingDomain === numberingTarget.domain_id ? t('annotating') : numberingBinding ? t('reannotate') : t('annotateDomain')}
+                    {refreshingDomain === numberingTarget.domain_id ? t('annotating') : t('retryNumbering')}
                   </button>}
-                </Panel>
+                </section>
                 <Panel key={active.chain + '-' + active.index} title={t('notes')} help={panels.inspector && inspectorTab === 'info' && <dl className="notes-help">{NOTE_HELP.map(([key, label]) =>
                   <div key={key}><dt>{key}</dt><dd>{t(label)}</dd></div>)}</dl>}>
-                  {(groups.length > 0 || selectedMutations.length > 0 || changes.length > 0) && <ul className="annotations">
+                  {(groups.length > 0) && <ul className="annotations">
                     {groups.map(group => {
                       const [first, ...paired] = group;
-                      const { key, value, groupIndex, commentIndex, managed } = first;
-                      const modLabel = key === 'MOD' ? MOD_TERM_LABELS[value.toUpperCase()] : undefined;
-                      const related = (key === 'NOTE' ? group : paired).map(comment =>
-                        managed ? selectedMutations.find(mutation => mutation.id === comment.value.trim()) : undefined);
-                      const hint = (modLabel && evidenceText(t, modLabel)) || (related[0] || undefined)?.summary;
+                      const { key, groupIndex, commentIndex } = first;
+
                       const indices = new Set(group.map(comment => comment.commentIndex));
                       return <li className="annotation" key={`${groupIndex}.${commentIndex}`}>
-                        <div tabIndex={hint ? 0 : undefined} data-hint={hint}>
-                          <b>{key}</b>{key === 'NOTE' && related[0] ? related[0].name : value}
-                          {paired.map((comment, index) => {
-                            const mutation = related[index];
-                            return <small className="annotation-sites" key={comment.commentIndex}><b>{comment.key}</b>
-                              {mutation?.name ?? comment.value}{mutation?.sites ? ` · ${mutation.sites}` : ''}</small>;
-                          })}
-                          {key === 'NOTE' && related[0] && related[0].sites && <small className="annotation-sites">{related[0].sites}</small>}
-                        </div>
-                        {managed ? locked : <HintButton className="icon-button" aria-label={t('removeComment', { key })}
+                        <div>{group.map(comment => <span key={comment.commentIndex}><b>{comment.key}</b>{comment.value} </span>)}</div>
+                        <HintButton className="icon-button" aria-label={t('removeComment', { key })}
                           onClick={() => editSelected(domain => ({
                             ...domain, commentGroups: domain.commentGroups.map((entry, index) =>
                               index === groupIndex ? entry.filter((_, i) => !indices.has(i)) : entry).filter(entry => entry.length),
-                          }), false, 'historyComment')}><Icon name="close"/></HintButton>}
+                          }), false, 'historyComment')}><Icon name="close"/></HintButton>
                       </li>;
                     })}
-                    {[...selectedMutations.filter(({ id }) => !groups.some(group =>
-                      group.some(comment => comment.managed && comment.key === 'NOTE' && comment.value.trim() === id))), ...changes]
-                      .map(({ id, name, sites, summary: detail }) => <li className="annotation" key={id}>
-                        <div>{name}{sites && <small className="annotation-sites">{sites}</small>}
-                          {detail && <small className="annotation-sites">{detail}</small>}</div>
-                        {locked}
-                      </li>)}
                   </ul>}
                   <form className="annotation-form" onSubmit={(event) => {
                     event.preventDefault();
@@ -1717,7 +1726,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               </Panel>}</>}
             </div>
             <div role="tabpanel" id={`${panelId}-modification-panel`} aria-labelledby={`${panelId}-modification-tab`} hidden={inspectorTab !== 'modification'}>
-              {inspectorTab === 'modification' && <FcMutationPanel molecule={displayModel} selection={active} euByDomain={euByDomain}
+              {inspectorTab === 'modification' && <FcMutationPanel onLocate={({ chain, index }) => select(`c${chain}d${index}`)} molecule={displayModel} selection={active} euByDomain={euByDomain}
                 annotations={annotations} bindings={bindings} onFrEdit={(next, structure) => {
                   commitText(serializeStructureAbml(next), true, false, structure ?? null, 'carry', { sequences: extractDomainSequences(next), domainMetadata: extractDomainMetadata(next) }, 'historyFr');
                   const previous = new Map(current.molecule.sequences.filter(record => record.kind === 'ASEQ').map(record => [record.id, record.value]));
@@ -1736,6 +1745,9 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
                   : <p className="hint">{t('chooseJunction')}</p>}
                 disulfide={<>
+                  {!!changes.length && <details className="domain-evidence"><summary>{t('sequenceEvidenceLegend')}</summary>
+                    {changes.map(change => <p key={change.id}>{change.name} · {change.sites} {change.summary}</p>)}
+                  </details>}
                   {bondTargets.length ? <fieldset disabled={!canEdit}>
                     <label className="field">{t('otherDomain')}<select value={bondTarget?.key ?? ''} onChange={(event) => { setPartner(event.target.value); setBondCount(''); }}>
                       <option value="">{t('differentDomain')}</option>

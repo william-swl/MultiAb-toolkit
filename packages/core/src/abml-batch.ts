@@ -10,7 +10,7 @@ import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
-import { formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
+import { groupEngineeringReviews, formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
 import type { DiagramRenderOptions } from './abml-svg.js';
 
 export const MAX_BATCH_BYTES = 10_000_000;
@@ -20,8 +20,9 @@ export interface BatchTable { headers: string[]; rows: string[][] }
 export interface BatchMapping { id: number; abml: number }
 export interface BatchInput { index: number; id: string; source: string; original: string }
 export interface BatchResult extends BatchInput {
-  status: 'pass' | 'warning' | 'error';
+  status: 'pass' | 'warning' | 'error' | 'unfinished';
   messages: string[];
+  diagnostics?: { code: string; message: string; review?: boolean }[];
   warnings: string[];
   information?: string[];
   normalized?: string;
@@ -129,24 +130,28 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const molecule = withDomainMetadata(withDomainSequences(parsed, options?.sequences), options?.domainMetadata);
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
+    const diagnosticsForExport = issues.map(({ code, message }) => ({ code, message }));
     const errors = issues.filter(({ severity }) => severity === 'error').map(({ message }) => message);
     const warnings = issues.filter(({ severity }) => severity === 'warning').map(({ message }) => message);
-    if (errors.length) return { ...input, status: 'error', messages, warnings: [...errors, ...warnings] };
+    if (errors.length) return { ...input, status: 'error', messages, diagnostics: diagnosticsForExport, warnings: [...errors, ...warnings] };
     const bindings = boundNumbering ?? options?.bindings ?? bindDomainAnnotationsSync(molecule, options?.domainAnnotations);
     const reviews = reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings));
-    messages.push(...reviews.map(formatEngineeringReview));
-    warnings.push(...reviews.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
-    const information = reviews.filter(review => review.severity === 'info').map(formatEngineeringReview);
-    return { ...input, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
+    const grouped = groupEngineeringReviews(reviews);
+    messages.push(...grouped.map(formatEngineeringReview));
+    diagnosticsForExport.push(...grouped.map(({ code, message, sourceUrl }) =>
+      ({ code, review: true, message: sourceUrl ? message + ' ' + sourceUrl : message })));
+    warnings.push(...grouped.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
+    const information = grouped.filter(review => review.severity === 'info').map(({ message, sourceUrl }) => sourceUrl ? message + ' ' + sourceUrl : message);
+    return { ...input, diagnostics: diagnosticsForExport, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };
   }
 }
 
-function csv(value: unknown): string {
+function csv(value: unknown, column: number): string {
   let text = String(value ?? '');
-  if (/^[\t\r\n]|^\s*[=+@-]/.test(text)) text = `'${text}`;
+  if ((column !== 7 && /^[\t\r\n]/.test(text)) || /^\s*[=+@-]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -171,12 +176,14 @@ export interface BatchExportOptions {
 }
 
 export function batchResultsCsv(rows: readonly BatchResult[], options: BatchExportOptions = {}): string {
-  const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostics'];
+  const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes', 'Diagnostics'];
   headers.push(...batchSummaryFields().map(([name]) => name));
   return '﻿' + [headers.join(','), ...rows.map((row) => {
     const summary = row.summary;
+    const entries = row.messages.map((message, i) => row.diagnostics?.[i] ?? { code: '', message });
     return [row.id, row.status, options.includeSequences ? row.fullAbml ?? row.normalized : row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
-      summary?.disulfideCount, row.messages.join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
+      summary?.disulfideCount, entries.map(item => item.code).join('\n'),
+      entries.map(item => item.message.replace(/[\r\n]+/g, ' ')).join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
   })].join('\r\n') + '\r\n';
 }
 

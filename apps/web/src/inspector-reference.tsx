@@ -11,7 +11,7 @@ function Genotype({ evidence, t }: { evidence: GermlineEvidence; t: Text }) {
     : evidence.hmm_species !== evidence.v_species ? 'selectionSpeciesMismatch' : undefined;
   const j = evidence.j_species === evidence.v_species ? '' : evidence.j_species + ' ';
   return <><strong>{evidence.v_species} {evidence.v_gene}{evidence.j_gene && ', ' + j + evidence.j_gene}</strong>
-    {review && <button type="button" className="reference-review" aria-label={t(review)} data-hint={t(review)} data-hint-on-tap>⚠</button>}</>;
+    {review && <span role="img" tabIndex={0} className="reference-review" aria-label={t(review)} data-hint={t(review)} data-hint-on-tap>⚠</span>}</>;
 }
 
 export function InspectorReference({ domain, binding, euByDomain, t }: {

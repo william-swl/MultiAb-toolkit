@@ -155,7 +155,8 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv wit
   const bond = svg.match(/<g data-interaction="c0d0:c0d2"[^\n]+/)?.[0];
   expect(bond).toContain(`data-disulfide="${evidence}"`);
   expect(bond).toContain('<line data-bond-line="true" x1="59" y1="78" x2="163" y2="78"');
-  expect(bond).not.toContain('stroke-dasharray');
+  expect(bond?.includes('stroke-dasharray')).toBe(evidence === 'predicted');
+  expect(/data-bond-label="S–S"[^>]*><rect[^>]*stroke-dasharray/.test(svg)).toBe(evidence === 'predicted');
   expect(svg).toContain('data-linker="c0d0:c0d2"');
 });
 
@@ -652,7 +653,8 @@ test.each(['+_', '_+'])('faces both signs inward at the Fc interface (%s)', sign
   const svg = renderAbmlSvg(molecule, { layout });
   const [left, right] = layout.nodes.filter(({ domain }) => domain.type === 'CH3');
   const badges = [...svg.matchAll(/<g data-glyph="charge"><title>[^<]+<\/title><circle cx="([^"]+)"/g)];
-  expect(badges.map(match => Number(match[1]))).toEqual([left!.x + left!.width - 6, right!.x + 6]);
+  expect(svg.match(/r="11" fill="#fff(?:fff)?"\/><path d="[^"]+h10[^"]*"[^>]+stroke-width="2.2"/gi)).toHaveLength(2);
+  expect(badges.map(match => Number(match[1]))).toEqual([left!.x + left!.width - 12, right!.x + 12]);
 });
 
 test.each([['VH', 'VL', 28], ['VHH', 'VHH', 45], ['CH2', 'VH', 28]] as const)(
@@ -688,7 +690,7 @@ test('changes neither layout nor comment-free SVG when AbML sequences and notes 
   const baseline = renderAbmlSvg(molecules[0]!, render);
   expect(baseline).toContain('>YTE</text>');
   expect(baseline).toMatch(/data-disulfide="predicted"[^\n]+data-bond-line="true"/);
-  expect(baseline).not.toMatch(/data-bond-line="true"[^>]*stroke-dasharray/);
+  expect(baseline).toMatch(/data-bond-line="true"[^>]*stroke-dasharray/);
   expect(renderAbmlSvg(molecules[1]!, { comments: false })).not.toMatch(/data-disulfide|>YTE<|upper-hinge/);
   for (const molecule of molecules.slice(1)) {
     expect(JSON.stringify(layoutAbml(molecule, false))).toBe(JSON.stringify(layoutAbml(molecules[0]!, false)));
@@ -995,4 +997,19 @@ test.each([1, 2, 4, 11])('keeps %i explicit hinge bonds distinct and consistent 
   expect(new Set(paths).size).toBe(count);
   expect(svg).toContain(`data-bond-count="${count}"`);
   expect(summarizeAbml(model)).toMatchObject({ disulfideCount: count, conflictingDisulfidePairs: 0 });
+});
+
+test('keeps mixed disulfides distinct without one misleading aggregate badge', () => {
+  const { molecule } = parseAbml('VH(1:3){3}-L[LENGTH:15]-VL(3:1){3}');
+  const bonds = (['annotated', 'predicted', 'canonical'] as const).map((evidence, index) => ({
+    left: { domainId: 1, position: 44 + index, chainPosition: 44 + index, chain: 'A', sequence: 'C' },
+    right: { domainId: 3, position: 100 + index, chainPosition: 232 + index, chain: 'A', sequence: 'C' },
+    evidence, source: 'Fixture',
+  }));
+  const svg = renderAbmlSvg(molecule, { annotations: { version: 1, arms: [], disulfides: bonds }, interactive: true });
+  expect(svg).toContain('data-disulfide="mixed"');
+  expect(svg.match(/data-bond-line="true"[^>]*stroke-dasharray/g)).toHaveLength(1);
+  expect(svg).not.toContain('data-bond-label="S–S×3"');
+  expect(svg).toContain('predicted bond');
+  expect(svg).toContain('canonical bond');
 });

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
-import { ambiguousResidues, annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { ambiguousResidues, annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, parseFasta, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { domainNumberingMessages, evidenceText, sequenceImportText } from './sequence-import-language';
 import type { LanguagePreference } from './sequence-import-language';
@@ -144,12 +144,21 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
       }
       setMessage(detail);
     } finally {
-      request.current = undefined;
+      if (request.current === controller) request.current = undefined;
       if (!controller.signal.aborted) setBusy(false);
     }
   }
 
-  return <dialog className="sequence-dialog sequence-import-dialog" lang={language} ref={dialog} aria-labelledby={title} onClose={onClose} data-dropping={dropping || undefined}
+  function stop() {
+    request.current?.abort();
+    request.current = undefined;
+    setBusy(false);
+    setMessage(t('annotationStopped'));
+  }
+
+  return <dialog onCancel={event => {
+    if (request.current) { event.preventDefault(); stop(); }
+  }} className="sequence-dialog sequence-import-dialog" lang={language} ref={dialog} aria-labelledby={title} onClose={onClose} data-dropping={dropping || undefined}
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -185,7 +194,19 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
                 data-hint={chains.length === 1 ? t('keepChain') : t('removeHint', { number: index + 1 })}
                 onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>{t('remove')}</button>
             </div>
-            <label className="field stacked">{t('sequence')}<textarea ref={key === addedKey.current ? newChain : undefined} aria-label={t('chainSequence', { number: index + 1 })} rows={4} value={sequence} spellCheck={false} placeholder={t('sequencePlaceholder')} onChange={(event) => {
+            <label className="field stacked">{t('sequence')}<textarea onPaste={event => {
+              const text = event.clipboardData.getData('text');
+              if (!/^\s*>/m.test(text)) return;
+              event.preventDefault();
+              try {
+                const records = parseFasta(text);
+                if (chains.some(chain => chain.sequence.trim() || chain.name !== 'Chain ' + chain.key)
+                  && !window.confirm(t('replacePaste'))) return;
+                updateChains(records.map(chain => ({ ...chain, key: nextKey.current++ })));
+              } catch (error) {
+                setMessage(error instanceof Error ? error.message : t('uploadError'));
+              }
+            }} ref={key === addedKey.current ? newChain : undefined} aria-label={t('chainSequence', { number: index + 1 })} rows={4} value={sequence} spellCheck={false} placeholder={t('sequencePlaceholder')} onChange={(event) => {
               const next = event.currentTarget.value;
               updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
             }}/></label>
@@ -221,7 +242,8 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
         </section>}
       </div>
       <footer className="row wrap end">
-        <button type="button" data-hint={t('cancelHint')} onClick={() => dialog.current?.close()}>{t('cancel')}</button>
+        {busy && request.current ? <button type="button" onClick={stop}>{t('stopAnnotation')}</button>
+          : <button type="button" data-hint={t('cancelHint')} onClick={() => dialog.current?.close()}>{t('cancel')}</button>}
         <button type="submit" className={result ? undefined : 'primary'} disabled={busy}
           data-hint={t('annotateHint')}>{t(busy ? 'working' : 'annotate')}</button>
         {result && <button type="button" disabled={busy} className="primary" data-hint={t('loadHint')} onClick={() => {

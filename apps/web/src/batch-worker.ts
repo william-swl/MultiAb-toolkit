@@ -23,10 +23,11 @@ export interface BatchDisplayRow extends BatchResult, EditorProject {
 }
 
 export type BatchRequest =
+  | { kind: 'stop' }
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
   | { kind: 'annotate'; autoPair?: boolean; table: BatchTable; columns: readonly number[]; endpoint: string; language: SequenceImportLanguage }
-  | { kind: 'fasta'; files: File[]; mode: BatchUploadMode; autoPair: boolean; endpoint: string; language: SequenceImportLanguage }
+  | { kind: 'fasta'; retry?: boolean; files: File[]; mode: BatchUploadMode; autoPair: boolean; endpoint: string; language: SequenceImportLanguage }
   | { kind: 'rename'; index: number; name: string }
   | { kind: 'reclassifyVhh'; index: number; domainId: number; action: 'keep' | 'switch' }
   | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
@@ -105,7 +106,12 @@ async function renderProjectRow(input: BatchInput, project: EditorProject,
     ...(pins ? { pins } : {}), ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}) };
 }
 
-function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage) {
+async function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage): Promise<BatchDisplayRow> {
+  if (molecule.unfinished) {
+    const note = sequenceImportText(language)('unfinished');
+    return { id: molecule.id, index, source: '', original: '', status: 'unfinished', messages: [note],
+      warnings: [note], statusReasons: [], classificationReviews: [], annotationEndpoint: endpoint };
+  }
   const { id, abml, sequences, annotations, domainAnnotations, domainMetadata, domainNumberingIssues, autoPaired, warnings } = molecule;
   const notes = { warnings: warnings ?? [], numbering: domainNumberingIssues ?? [],
     language, reviewIds: domainAnnotations?.filter(record => record.classification_review).map(record => record.domain_id) ?? [] };
@@ -117,7 +123,7 @@ function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoin
     .then(row => ({ ...row, annotationEndpoint: endpoint, ...(autoPaired ? { autoPaired } : {}) }));
 }
 
-async function handleRequest(data: BatchRequest): Promise<void> {
+async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, signal?: AbortSignal): Promise<void> {
   try {
     if (data.kind === 'read') {
       if (data.file.size > MAX_BATCH_BYTES) throw new Error('Choose a table file no larger than 10 MB.');
@@ -142,18 +148,20 @@ async function handleRequest(data: BatchRequest): Promise<void> {
       });
     } else if (data.kind === 'annotate') {
       const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
-        (done, total) => reply({ kind: 'annotating', done, total }), data.autoPair);
+        (done, total) => reply({ kind: 'annotating', done, total }), data.autoPair, signal);
       await renderRows(molecules, (molecule, index) => renderAnnotatedRow(molecule, index, data.endpoint, data.language));
     } else if (data.kind === 'fasta') {
-      const inputs = await readBatchFasta(data.files, rendered.map(row => row.id), data.mode);
+      const retry = new Map(rendered.filter(row => data.retry && row.status === 'unfinished').map(row => [row.id, row.index]));
+      const inputs = await readBatchFasta(data.files, rendered.filter(row => !retry.has(row.id)).map(row => row.id), data.mode);
       const molecules = await annotateBatchFasta(inputs, data.endpoint, data.autoPair,
-        (done, total) => reply({ kind: 'annotating', done, total }));
+        (done, total) => reply({ kind: 'annotating', done, total }), signal);
       const start = data.mode === 'append' ? rendered.length : 0;
       const rows: BatchDisplayRow[] = [];
       for (const [index, molecule] of molecules.entries()) {
-        rows.push(await renderAnnotatedRow(molecule, start + index, data.endpoint, data.language));
+        rows.push(await renderAnnotatedRow(molecule, retry.get(molecule.id) ?? start + index, data.endpoint, data.language));
       }
-      rendered = data.mode === 'append' ? [...rendered, ...rows] : rows;
+      if (data.mode === 'replace') rendered = rows;
+      else for (const row of rows) rendered[row.index] = row;
       reply({ kind: 'fastaRows', mode: data.mode, rows });
     } else if (data.kind === 'edit' || data.kind === 'rename' || data.kind === 'reclassifyVhh') {
       const index = data.kind === 'edit' ? data.row.index : data.index;
@@ -201,6 +209,12 @@ async function handleRequest(data: BatchRequest): Promise<void> {
 
 // Keep exports and edits behind earlier renders even while numbering hashes are in flight.
 let requests = Promise.resolve();
+let active: AbortController | undefined;
 self.addEventListener('message', ({ data }: MessageEvent<BatchRequest>) => {
-  requests = requests.then(() => handleRequest(data));
+  if (data.kind === 'stop') { active?.abort(); return; }
+  requests = requests.then(async () => {
+    active = data.kind === 'annotate' || data.kind === 'fasta' ? new AbortController() : undefined;
+    try { await handleRequest(data, active?.signal); }
+    finally { active = undefined; }
+  });
 });

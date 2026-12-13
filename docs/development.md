@@ -16,7 +16,7 @@ npm run dev
 
 首次按 [README](../README.md#本地运行) 安装。开发用 `just dev`，它并行执行 `just web` 和 `just api`。Vite 在 5173 将 /v1 和 /healthz 转给 127.0.0.1:8274。Uvicorn 监视 apps/sequence_service 下的 Python 源码。用 `just dev-check` 分别检查两端。
 
-日常运行用 `just start`。FastAPI 优先匹配 API，再从 apps/web/dist 提供首页和静态资源。缺少首页时独立 API 仍可用。用 `just check` 检查 8274 首页与 /healthz。两种运行方式均限本机，切换前按 Ctrl+C 停止。
+日常运行用 `just start`。FastAPI 优先匹配 API，再从 apps/web/dist 提供首页和静态资源。缺少首页时独立 API 仍可用。用 `just check` 检查 8274 首页与 /healthz。两种运行方式均限本机，切换前按 Ctrl+C 停止。独立 Uvicorn 默认使用 `MULTIAB_SERVE_WEB=1`。运行 `just api` 或 `just dev` 时设置为 0，即使已有 dist，8274 首页也返回 404。默认允许 localhost 和 127.0.0.1 的 HTTP 5173、8274 来源。设置 `MULTIAB_WEB_ORIGINS` 后以逗号分隔的明确来源替换默认列表，忽略通配符。
 
 [启动脚本](../scripts/ensure-web-build.sh) 仅在首页存在、dist/.build-version 等于当前 HEAD、apps/web 和 packages/core 以及根 package.json、package-lock.json、tsconfig.base.json 均无 Git 可见变更时复用。已暂存、未暂存和未跟踪的源码都参与判断。任意新提交（包括纯文档提交）会触发一次构建。源码有修改或无法获取 Git 状态时，每次启动都构建，成功后标记 dirty，撤销修改后仍会重建一次。构建失败不启动。单独运行 npm run build 不写启动标记，下次 start 会重新验证并构建。依赖变化需先运行 just setup。
 

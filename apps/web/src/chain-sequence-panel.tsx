@@ -1,10 +1,10 @@
-import { engineeringReviewText, evidenceText, mutationCategoryText, presetText, useWorkbenchText } from './sequence-import-language';
+import { reviewCategory, engineeringReviewText, evidenceText, mutationCategoryText, presetText, useWorkbenchText } from './sequence-import-language';
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent } from 'react';
 import { assembleChains, DEFAULT_LINKER_SEQUENCE, describeDomainMutations,
   describePreset, exportChainsFasta, exportUniqueChainsFasta, fabTruncationWarnings, getDomainLightType, groupChainSequences,
   haveMatchingChainDomainStructure,
-  inferredDomainSubclass, MUTATION_CATEGORIES, normalizeDomainAseq, reviewAntibodyEngineering } from '@multiab/core';
+  inferredDomainSubclass, MUTATION_CATEGORIES, normalizeDomainAseq, groupEngineeringReviews, reviewAntibodyEngineering } from '@multiab/core';
 import type { AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DomainAddress, DomainAnnotationBinding, StructureAnnotations, VariableNumberingScheme } from '@multiab/core';
 import { buildChainSequenceReport, changeSignature, hingeDifference, lightTypeWarnings,
@@ -231,7 +231,14 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
   const euByDomain = useMemo(() => bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])), [bindings]);
   const domainDetails = useMemo(() => chains.map(chain => chain.segments.map(segment => domainHintDetails(t, molecule, chain.chainIndex,
     segment, euByDomain))), [t, chains, molecule, euByDomain]);
-  const engineeringReview = useMemo(() => reviewAntibodyEngineering(molecule, annotations, chains, engineeringReviewText(t)), [molecule, annotations, chains, t]);
+  const engineeringReview = useMemo(() => groupEngineeringReviews(reviewAntibodyEngineering(molecule, annotations, chains, engineeringReviewText(t))), [molecule, annotations, chains, t]);
+  const warnings = engineeringReview.filter(item => item.severity === 'warning');
+  const information = engineeringReview.filter(item => item.severity !== 'warning');
+  function reviewList(items: typeof engineeringReview) {
+    return <ul>{items.map(({ code, message, sourceUrl }, index) => <li key={code + index}>
+      <strong>{reviewCategory(t, code)}</strong> · {message}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">{t('source')}</a></>}
+    </li>)}</ul>;
+  }
   const truncationWarnings = useMemo(() => chains.flatMap(chain => fabTruncationWarnings(molecule, chain.chainIndex)), [chains, molecule]);
   const lightWarnings = useMemo(() => lightTypeWarnings(chains, molecule, annotations), [chains, molecule, annotations]);
   const [scheme, setScheme] = useState<VariableNumberingScheme>('IMGT');
@@ -328,7 +335,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
       } else {
         const { chainSequencePdf } = await import('./chain-sequence-pdf');
         const pdf = await chainSequencePdf(buildChainSequenceReport({
-          molecule, annotations, bindings, moleculeName, formatSvg: getFormatSvg(), unique, scheme,
+          molecule, annotations, bindings, moleculeName, t, formatSvg: getFormatSvg(), unique, scheme,
         }));
         downloadBlob(pdf, filename);
       }
@@ -425,10 +432,10 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     {!!unresolved.length && <p className="cs-warning">{t('exportUnresolved', { domains: unresolved.join('; ') })}</p>}
     {unique && groups.some(group => !group.aligned) && <p className="cs-warning">{t('uniqueBoundariesDiffer')}</p>}
     {truncationWarnings.map(message => <p className="cs-warning" key={message}>{evidenceText(t, message)}</p>)}
-    {!!engineeringReview.length && <details className="cs-legend"><summary>{t('engineeringReview', { count: engineeringReview.length })}</summary>
-      <ul>{engineeringReview.map(({ code, message, sourceUrl }, index) => <li key={`${code}:${index}`}>
-        <strong>{code}</strong> · {message}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">{t('source')}</a></>}
-      </li>)}</ul>
+    {!!engineeringReview.length && <details className="cs-legend" open={warnings.length > 0}>
+      <summary>{t('engineeringReview', { count: engineeringReview.length })}</summary>
+      {!!warnings.length && <div className="cs-warning"><b>{t('reviewWarnings')} ({warnings.length})</b>{reviewList(warnings)}</div>}
+      {!!information.length && <details><summary>{t('reviewInfo')} ({information.length})</summary>{reviewList(information)}</details>}
     </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
     {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}

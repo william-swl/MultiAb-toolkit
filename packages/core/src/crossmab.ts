@@ -3,6 +3,7 @@ import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { adjustAbmlLength, numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import { extractDomainSequences, withDomainSequences } from './abml-model.js';
+import { extractDomainMetadata, withDomainMetadata } from './project-domain-metadata.js';
 import { parseAbml } from './abml-parser.js';
 import { serializeStructureAbml } from './abml-serializer.js';
 import type { BackendEuNumbering, DomainAnnotationBinding } from './domain-annotations.js';
@@ -408,6 +409,44 @@ export function annotateCrossMabArm(molecule: AbmlMolecule, selected: number, up
   return { molecule: next, arm, ...(disulfides?.length ? { disulfides } : {}) };
 }
 
+/** Restore only after the constants have returned to their conventional chains. */
+export function restoreFabBoundary(molecule: AbmlMolecule, arm: CrossMabArm, annotations: StructureAnnotations) {
+  const { ch1, cl, hinge, upper, ch1Sequence, hingeSequence } = arm;
+  if (!upper) return { molecule, annotations };
+  const sites = molecule.chains.flatMap(({ domains }) => domains.filter(domain => domain.id === ch1 || domain.id === hinge));
+  const [constant] = sites.filter(domain => domain.id === ch1);
+  const adjacent = molecule.chains.some(({ domains }) => domains.some((domain, i) =>
+    domain === constant && domains[i + 1]?.id === hinge && domains[i + 1]?.type === 'H'));
+  const records = molecule.sequences.filter(record => record.id === ch1 || record.id === hinge);
+  const core = ch1Sequence.slice(0, -upper.length);
+  if (!arm.source.trim() || !adjacent || constant?.type !== 'CH1' || sites.length !== 2 || sites.some(domain => domain.split !== undefined)
+    || !core || !ch1Sequence.endsWith(upper) || core.endsWith(upper) || hingeSequence.startsWith(upper)
+    || records.length !== 2 || !records.some(r => r.kind === 'ASEQ' && r.id === ch1 && r.value === ch1Sequence)
+    || !records.some(r => r.kind === 'ASEQ' && r.id === hinge && r.value === hingeSequence)) {
+    throw new Error('The fragment must be at the end of CH1 or at the beginning of its adjacent hinge.');
+  }
+  const full = upper + hingeSequence;
+  const adjusted = updateAbmlDomains(molecule, domain => domain.id === ch1
+    ? adjustAbmlLength(domain, ch1Sequence.length, core.length) : domain.id === hinge
+      ? adjustAbmlLength(domain, hingeSequence.length, full.length) : domain);
+  let next = { ...adjusted, sequences: adjusted.sequences.map(record => record.id === ch1 ? { ...record, value: core }
+    : record.id === hinge ? { ...record, value: full } : record) } as AbmlMolecule;
+  const count = constant.disulfides[constant.partners.indexOf(cl)] ?? 0;
+  if (count && (arm.endpoints?.ch1 ?? ch1Sequence.length) > core.length) {
+    next = setAbmlPair(setAbmlPair(next, ch1, cl, 0), hinge, cl, count);
+  }
+  function rebase(site: DisulfideEndpoint, chainPosition: number): DisulfideEndpoint {
+    if (site.domainId === hinge) return { ...site, chainPosition, sequence: full, position: upper!.length + site.position };
+    if (site.domainId !== ch1) return site.domainId === cl ? { ...site, chainPosition } : site;
+    return site.position <= core.length ? { ...site, chainPosition, sequence: core }
+      : { ...site, chainPosition, domainId: hinge, sequence: full, position: site.position - core.length };
+  }
+  const disulfides = residueDisulfideDetails(molecule, annotations).map(({ bond, leftPosition, rightPosition }) => ({
+    ...bond, left: rebase(bond.left, leftPosition), right: rebase(bond.right, rightPosition),
+  }));
+  return { molecule: next, annotations: { ...annotations, arms: annotations.arms.filter(item => item.ch1 !== ch1), disulfides } };
+}
+
 /** Swap the two supported Fab constants; the upper-hinge suffix travels in the CH1 record. */
 export function exchangeCrossMabArm(source: string, details: CrossMabDetails): string {
   if (!details.canExchange) return source;
@@ -482,11 +521,20 @@ export function automaticFabExchanges(molecule: AbmlMolecule, existing: Structur
       const prepared = annotateCrossMabArm(molecule, id, upper, ch1Eu.reference, {
         boundaryOnly: true, ch1Eu, ...(existing ? { annotations: existing } : {}),
       });
-      const annotations: StructureAnnotations = { version: 1, arms: [...(existing?.arms ?? []), prepared.arm],
+      const sites = prepared.disulfides?.flatMap(bond => [bond.left, bond.right]) ?? [];
+      const ch1Site = sites.find(site => site.domainId === id && site.position === prepared.arm.endpoints?.ch1);
+      const clSite = sites.find(site => site.domainId === prepared.arm.cl && site.position === prepared.arm.endpoints?.cl);
+      const eu = hinge.id === undefined ? undefined : bindings?.get(hinge.id)?.eu?.residues.find(row =>
+        row.domain_position === upper.length && row.observed === 'C')?.eu;
+      const arm = { ...prepared.arm, ...(ch1Site && clSite ? {
+        longName: clSite.chain,
+        shortName: ch1Site.chain,
+      } : {}), ...(eu ? { eu } : {}) };
+      const annotations: StructureAnnotations = { version: 1, arms: [...(existing?.arms ?? []), arm],
         ...(prepared.disulfides ? { disulfides: prepared.disulfides } : {}) };
       const source = serializeStructureAbml(prepared.molecule);
       const sequences = extractDomainSequences(prepared.molecule);
-      const model = withDomainSequences(parseAbml(source).molecule, sequences);
+      const model = withDomainMetadata(withDomainSequences(parseAbml(source).molecule, sequences), extractDomainMetadata(prepared.molecule));
       const details = crossMabDetails(model, annotations).find(a => a.arm.ch1 === id);
       return details?.canExchange ? [{ details, source, sequences, annotations }] : [];
     } catch (error) {

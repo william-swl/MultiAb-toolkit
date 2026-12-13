@@ -102,11 +102,12 @@ function bondLabel(text: string, [x, y]: DiagramPoint, engineered = false): stri
 
 type BondStatus = ResidueDisulfide['evidence'] | 'declared';
 
-function bondPaths(points: readonly DiagramPoint[], count: number, stroke: string, include: (point: DiagramPoint) => void): string {
+function bondPaths(points: readonly DiagramPoint[], count: number, style: string | ((i: number) => string), include: (point: DiagramPoint) => void): string {
   // Keep pathological AbML counts renderable. The label still reports the full count.
   const tracks = Math.min(count, 64);
   const step = Math.min(5, 22 / Math.max(tracks - 1, 1));
   return Array.from({ length: tracks }, (_, i) => {
+    const stroke = typeof style === 'string' ? style : style(i);
     const offset = (i - (tracks - 1) / 2) * step;
     const path = offsetRoute(points, offset);
     path.forEach(include);
@@ -185,14 +186,14 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     bottom += 20;
   }
   const drawingBounds = { x: left, y: top, width: right - left, height: bottom - top };
-  const label = (text: string, points: readonly DiagramPoint[]): string => {
+  const label = (text: string, points: readonly DiagramPoint[], predicted = false): string => {
     if (!labels) return '';
     const position = placeBondLabel(text, points, labelObstacles, drawingBounds);
     if (!position) return '';
     const box = bondLabelBox(text, ...position);
     labelObstacles.push(box);
     include(box, 2);
-    return bondLabel(text, position);
+    return bondLabel(text, position, predicted);
   };
   const nodesById = new Map<number, DiagramNode[]>();
   for (const node of layout.nodes) {
@@ -347,14 +348,19 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const points = route(start, end);
     avoidRoute(points);
     const trackEvidence: readonly BondStatus[] = evidence.length ? evidence.map(bond => bond.evidence) : fab ? ['annotated'] : [];
-    const status = trackEvidence.length === count && trackEvidence.every(item => item === trackEvidence[0]) ? trackEvidence[0] : 'declared';
+    const uniform = trackEvidence.length === count && trackEvidence.every(item => item === trackEvidence[0]);
+    const status = !trackEvidence.length ? 'declared' : uniform ? trackEvidence[0]! : 'mixed';
     const description = `${a.domain.type} to ${b.domain.type} · ${count} disulfide bond${count === 1 ? '' : 's'} · ${status}`;
     const armId = fab ? ` data-bond="${fab.arm.ch1}"` : '';
     const stroke = `fill="none" stroke="${diagramColors.bond}" stroke-width="${count > 4 ? 1.5 : 4.5}" stroke-linecap="round" stroke-linejoin="round"`;
+    const predicted = (i: number) => trackEvidence[i] === 'predicted';
+    const lineStyle = (i: number) => predicted(i) ? stroke + ' stroke-dasharray="4 3"' : stroke;
+    const mixed = status === 'mixed';
     const bondAttributes = (site?: ResidueDisulfide) => {
       const detail = site ? [siteText(site.left), siteText(site.right)].join(' – ') : `${a.domain.type} – ${b.domain.type} · S–S × ${count}`;
-      const kindText = { declared: 'Declared in AbML', annotated: 'annotated bond', canonical: 'canonical bond', predicted: 'predicted bond' }[site?.evidence ?? status ?? 'declared'];
-      const hint = multilineAttribute(`${detail} · ${formatHover(kindText)}`);
+      const kinds = { declared: 'Declared in AbML', annotated: 'annotated bond', canonical: 'canonical bond', predicted: 'predicted bond' };
+      const kindsPresent = site ? [site.evidence] : new Set([...trackEvidence, ...trackEvidence.length < count ? ['declared' as const] : []]);
+      const hint = multilineAttribute(detail + ' · ' + [...kindsPresent].map(kind => formatHover(kinds[kind])).join(' / '));
       return options.interactive ? ` tabindex="0" data-hint="${hint}" data-hint-on-tap="true" aria-label="${hint}"` : '';
     };
     const hingePair = a.domain.type === 'H' && b.domain.type === 'H';
@@ -362,7 +368,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const cl = a.domain.type === 'CL' ? a : b.domain.type === 'CL' ? b : undefined;
     const partner = cl === a ? b : a;
     const mappedFab = cl && (partner.domain.type === 'H' || bondOnUpper);
-    if ((hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab && count === 1 && layout.scaffold === 'fc-dimer') && a.chain !== b.chain) {
+    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab && count === 1 && layout.scaffold === 'fc-dimer') && a.chain !== b.chain) {
       const tracks: string[] = [];
       const lanes = count > 3 ? 1 : count;
       for (let i = 0; i < lanes; i++) {
@@ -379,22 +385,27 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         const site = evidence[i];
         const attrs = bondAttributes(count > 3 ? undefined : site);
         const elbow = mappedFab && track.length === 2 ? fabElbow(cl === a ? u : v, cl === a ? v : u, Boolean(bondOnUpper), partner.height === 24) : undefined;
-        const line = fcPair ? stroke + ' stroke-dasharray="4 3"' : stroke;
+        const line = lineStyle(i);
         tracks.push(elbow ? `<path data-bond-line="true" d="${elbow.path}" ${line}/>`
           : bondPaths(track, 1, line, ([x,y]) => include({ x, y, width: 0, height: 0 }, 5)));
         const dots = [u,v].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/>`).join('');
         const middle = elbow?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
         const hit = options.interactive ? `<path d="${elbow?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
-        const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, fcPair) : '';
+        const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, predicted(i)) : '';
         bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${dots}${badge}</g>`);
       }
       svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"><title>${description}</title>${tracks.join('')}</g>`);
       continue;
     }
-    const paths = bondPaths(points, count, stroke, ([x, y]) => include({ x, y, width: 0, height: 0 }, 3));
+    const paths = bondPaths(points, count, lineStyle, ([x, y]) => include({ x, y, width: 0, height: 0 }, 3));
     svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}"${options.interactive ? ` data-bond-ends="${from} ${to}"${bondAttributes(count === 1 ? evidence[0] : undefined)}` : ''}><title>${description}</title>${paths}</g>`);
     if (a.chain !== b.chain || fab || trackEvidence.includes('predicted') || count > 4 || Math.hypot(end[0] - start[0], end[1] - start[1]) >= 90) {
-      bondLabels.push(label(count === 1 ? 'S–S' : `S–S×${count}`, points));
+      if (mixed) {
+        const dashed = trackEvidence.filter(value => value === 'predicted').length;
+        for (const [n, predicted] of [[dashed, true], [count - dashed, false]] as const) {
+          if (n) bondLabels.push(label(n === 1 ? 'S–S' : `S–S×${n}`, points, predicted));
+        }
+      } else bondLabels.push(label(count === 1 ? 'S–S' : `S–S×${count}`, points, status === 'predicted'));
     }
   }
   const slots = specificitySlots(layout.nodes.flatMap(({ domain }) => domain.specificity ? [domain.specificity] : []));
@@ -535,9 +546,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       }
     }
     if (indexed) svg.push(`<text x="${x + w - 3}" y="${y + 13}" text-anchor="end" font-size="13" font-weight="700" fill="${diagramColors.text}">[${mutationKey.length}]</text>`);
-    const innerChargeX = fcInward === undefined ? undefined : fcInward === 1 ? x + w - 6 : x + 6;
-    if (modifiers.includes('+')) svg.push(glyphCharge(innerChargeX ?? x + 6, y + h - 6, '+', !options.interactive));
-    if (modifiers.includes('_')) svg.push(glyphCharge(innerChargeX ?? x + w - 6, y + h - 6, '_', !options.interactive));
+    const innerChargeX = fcInward === undefined ? undefined : fcInward === 1 ? x + w - 12 : x + 12;
+    if (modifiers.includes('+')) svg.push(glyphCharge(innerChargeX ?? x + 12, y + h - 12, '+', !options.interactive));
+    if (modifiers.includes('_')) svg.push(glyphCharge(innerChargeX ?? x + w - 12, y + h - 12, '_', !options.interactive));
     if (glycan && glycanDirection !== undefined) {
       svg.push(glyphGlycan(...attachedGlycan(node, glycanDirection).anchor,
         { direction: glycanDirection, site: type === 'CH3' ? 'CH3' : 'CH2', ...(node.glycanAtN297 ? { n297: true } : {}) }, !options.interactive));
