@@ -8,6 +8,8 @@
 
 ## 1. VH / VHH 分类决策树
 
+<ScienceDiagram name="vh-vhh-tree" />
+
 针对高置信、完整、且无已解析 VL 伙伴的 `VH` 候选域，识别器结合 HMM、IMGT hallmark 位点（`42 F/Y`、`49 E/Q`、`50 R/C`、`52 G/F/L/S`、`118 R`）与链拓扑执行分级判定（已配对的常规 `VH–VL` 保持不变）：
 
 | 规则层级 | 触发条件 | 判定结果 | 是否要求人工复核 |
@@ -31,6 +33,9 @@
 - **人 IgG4**：上铰链 `EU 220` 为 Gly，轻重链二硫键连接 **CH1 `EU C131`** 与 **轻链 `C214`**；两条重链间默认仍为 **2 条铰链 H–H 桥**（`S228P` 稳定铰链构象、减少 Fab 臂交换，**不会**新增一条二硫键）。
 
 ### Faricimab Ang-2 交叉臂（CH1–CL）逐链实证
+
+<ScienceDiagram name="crossmab-hinge" />
+
 以公开专利 `WO2025128706A1`（SEQ ID NO 1 & 3）的 Faricimab Ang-2 臂为例，上铰链 `EPKSC`（5 aa）并非“按长度对半切”，而是完整随 `CH1` 转移至短链：
 
 | 交叉臂链（N→C） | 可变区 → 恒定区接点 | 恒定区尾部去向 | 臂内链间 S–S 端点 |

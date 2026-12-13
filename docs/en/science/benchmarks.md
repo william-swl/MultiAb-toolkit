@@ -12,6 +12,8 @@ Distributed offline in `reference/default/` (~2.2 MB in Git: `reference.hmm`, `p
 
 ## Key Benchmark Results
 
+<BenchmarkBars />
+
 | Validation Cohort | Scope | Observed Result |
 | --- | --- | --- |
 | **Independent Full-Chain Evaluation (v4 Frozen Cohort)** | 32 molecules, 61 distinct full chains (IgG, fusions, receptor-Fc, bispecifics) | First-pass 58/61 chains (29/32 molecules); after fixing receptor-Fc hinge and κ VL–CL boundaries and re-running on the rebuilt 23-model antibody library: **61/61 chains, 32/32 molecules**, **19/19 exact annotated boundaries**, **29/29 Fab pairs**, and 0 false split calls across 61 negative chains |

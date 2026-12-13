@@ -16,6 +16,8 @@
 
 ## 重链恒定区参考背景（EU 编号）
 
+<ScienceDiagram name="disulfide-endpoints" />
+
 内置恒定区序列定义于 `packages/core/src/sequence-references.ts`（采用连续装配分段：`H` 覆盖 CH1 与 CH2 间完整残基，`CH3` 含分泌型末端 `GK`）：
 
 | 重链亚型 | 参考来源 | 坐标体系 | 工程编辑范围 | 关键核对位点与特征 |
@@ -73,6 +75,8 @@ Library 的 34 套离线构型采用公开结构（RCSB PDB / 专利）的可变
    - 一致度仅反映与 ANARCI 随包参考的序列相似性，不能单独确证天然物种来源。
 
 ## 前端 SHA-256 指纹与四态编号绑定
+
+<ScienceDiagram name="binding-states" />
 
 前端 `bindDomainAnnotations(molecule, records)` 通过 Web Crypto 计算各域规范化 `ASEQ` 的 **SHA-256 指纹**，逐项校验域 ID、域类型、序列指纹、残基坐标、观察值与未编号数；EU 映射额外要求依赖域（`dependencies`）在同一条链上且指纹一致。绑定结果严格落入四种状态：
 

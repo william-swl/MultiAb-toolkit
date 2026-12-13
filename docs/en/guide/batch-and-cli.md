@@ -5,6 +5,17 @@
 
 ## Web Batch Workbench
 
+<AnnotatedShot
+  src="/screenshots/batch-workbench.png"
+  alt="Batch Workbench showing table import, rendered thumbnails and export bar"
+  caption="Batch Workbench: multi-FASTA / table upload, live SVG thumbnails & multi-format exports"
+  :pins="[
+    { n: 1, x: 24, y: 22, label: 'Multi-FASTA upload with Replace / Append mode & auto-pair symmetric Fc option' },
+    { n: 2, x: 72, y: 22, label: 'Table import (CSV / TSV / XLSX) with ID and AbML / sequence column mapping' },
+    { n: 3, x: 50, y: 55, label: 'Row previews & batch exports: per-molecule PDF ZIP, summary PDF, CSV, AbML ZIP & PNG ZIP' }
+  ]"
+/>
+
 Switch to **Batch** in the top bar to process multiple molecules at once from two input sources:
 
 ### 1. Tabular Import (CSV / TSV / XLSX)

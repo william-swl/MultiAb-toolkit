@@ -5,6 +5,8 @@
 
 ## 仓库架构
 
+<ScienceDiagram name="architecture-flow" />
+
 ```text
 MultiAb-toolkit/
 ├── packages/core/             # 纯 TypeScript 核心包（零 React/DOM 依赖）：AbML 解析/校验/序列化、布局、SVG 渲染、Fc/CrossMab 工程规则

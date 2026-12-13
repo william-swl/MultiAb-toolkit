@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { withChromium } from '../bin/chromium.mjs';
+import { parseAbml, renderAbmlSvg, setSpecificityAntigen } from '../packages/core/dist/index.js';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const WEB_DIST = join(ROOT, 'apps/web/dist');
+const PUBLIC_DIR = join(ROOT, 'docs/public');
+const SHOTS_DIR = join(PUBLIC_DIR, 'screenshots');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.gzip': 'application/octet-stream',
+};
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROMIUM_BIN,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/usr/bin/chromium',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error('Chrome/Chromium not found. Set CHROMIUM_BIN.');
+}
+
+async function generateHeroSvg() {
+  const raw =
+    'VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}[LENGTH:16]-CH2(4)-CH3>*(5:12){1}[NOTE:KIH-knob][MOD:DISULFIDE,NOTE:KIH-S354C]' +
+    '|VL.a(6:1)-CL(7:2,3){0,1}' +
+    '|VH.b(8:13)-CL(9:15){1}-H(10:3){2}[LENGTH:11]-CH2(11)-CH3@*(12:5){1}[NOTE:KIH-hole][MOD:DISULFIDE,NOTE:KIH-Y349C]' +
+    '|VL.b(13:8)-L(14)[LENGTH:2]-CH1(15:9){1}';
+  let { molecule } = parseAbml(raw);
+  molecule = setSpecificityAntigen(molecule, 'a', 'Target A');
+  molecule = setSpecificityAntigen(molecule, 'b', 'Target B');
+  const svg = renderAbmlSvg(molecule, {
+    labels: true,
+    chainLabels: true,
+    glycans: true,
+    specificityDisplay: 'antigen',
+  });
+  await mkdir(PUBLIC_DIR, { recursive: true });
+  await writeFile(join(PUBLIC_DIR, 'hero-antibody.svg'), svg, 'utf8');
+  console.log('Generated docs/public/hero-antibody.svg');
+}
+
+function startStaticServer() {
+  return new Promise((resolvePromise) => {
+    const server = createServer(async (req, res) => {
+      const reqPath = (req.url || '/').split('?')[0];
+      const filePath = join(WEB_DIST, reqPath === '/' ? 'index.html' : reqPath);
+      try {
+        const data = await readFile(filePath);
+        res.writeHead(200, { 'Content-Type': MIME[extname(filePath)] || 'application/octet-stream' });
+        res.end(data);
+      } catch {
+        res.writeHead(404);
+        res.end('Not found');
+      }
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      resolvePromise({ server, url: `http://127.0.0.1:${port}/` });
+    });
+  });
+}
+
+async function captureScreenshots() {
+  await mkdir(SHOTS_DIR, { recursive: true });
+  const { server, url } = await startStaticServer();
+  const chrome = findChrome();
+
+  try {
+    await withChromium(chrome, async ({ request, evaluate, until }) => {
+      await request('Network.enable');
+      await request('Network.setBlockedURLs', {
+        urls: ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*'],
+      });
+      await request('Emulation.setDeviceMetricsOverride', {
+        width: 1440,
+        height: 900,
+        deviceScaleFactor: 2,
+        mobile: false,
+      });
+
+      const waitFrame = () =>
+        evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
+
+      const clickButtonByText = async (pattern) => {
+        const regexSource = pattern instanceof RegExp ? pattern.source : null;
+        await until(
+          () =>
+            evaluate(`(() => {
+              const items = [...document.querySelectorAll('button, [role="tab"]')];
+              const match = items.find((el) => {
+                if (!el.getClientRects().length || el.disabled) return false;
+                const txt = (el.textContent || '').trim();
+                const aria = (el.getAttribute('aria-label') || '').trim();
+                ${
+                  regexSource
+                    ? `const re = new RegExp(${JSON.stringify(regexSource)}, 'i'); return re.test(txt) || re.test(aria);`
+                    : `return txt === ${JSON.stringify(pattern)} || aria === ${JSON.stringify(pattern)};`
+                }
+              });
+              if (!match) return false;
+              match.click();
+              return true;
+            })()`),
+          `click ${pattern}`,
+        );
+        await waitFrame();
+      };
+
+      const savePng = async (filename) => {
+        const { data } = await request('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(SHOTS_DIR, filename), Buffer.from(data, 'base64'));
+        console.log(`Captured docs/public/screenshots/${filename}`);
+      };
+
+      // 1. Navigate & load Faricimab from Gallery for a rich real-world schematic
+      await request('Page.navigate', { url });
+      await until(
+        () => evaluate('Boolean(document.querySelector(\'[aria-label="AbML source"]\'))'),
+        'editor mount',
+      );
+      await waitFrame();
+
+      await clickButtonByText(/^Gallery$/);
+      await until(
+        () =>
+          evaluate(`(() => {
+            const card = [...document.querySelectorAll('button')].find((b) => /Faricimab/i.test(b.textContent || ''));
+            if (!card) return false;
+            card.click();
+            return true;
+          })()`),
+        'select Faricimab',
+      );
+      await waitFrame();
+      await clickButtonByText(/^Chains$/);
+      await evaluate(`(() => {
+        const vp = document.querySelector('.viewport');
+        if (vp) {
+          vp.focus();
+          vp.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+        }
+      })()`);
+      await new Promise((r) => setTimeout(r, 400));
+      await waitFrame();
+      await savePng('editor-overview.png');
+
+      // 2. Open Sequences drawer (shows CDR highlights + mutations + engineering review)
+      await clickButtonByText(/^Sequences/);
+      await new Promise((r) => setTimeout(r, 400));
+      await waitFrame();
+      await savePng('sequence-drawer.png');
+
+      // 3. Switch to Batch and load a real 3-molecule CSV table
+      await clickButtonByText(/^Batch$/);
+      await until(
+        () => evaluate('Boolean(document.querySelector(\'input[type="file"][accept*=".csv"]\'))'),
+        'batch mount',
+      );
+      const csv = [
+        'ID,AbML',
+        'Human_IgG1,"VH.a(1:6)[ANTI:HER2]-CH1(2:7)-H(3:7,10){1,2}[LENGTH:16]-CH2(4)-CH3(5:12)|VL.a(6:1)[ANTI:HER2]-CL(7:2,3){0,1}|VH.a(8:13)[ANTI:HER2]-CH1(9:14)-H(10:14,3){1,2}[LENGTH:16]-CH2(11)-CH3(12:5)|VL.a(13:8)[ANTI:HER2]-CL(14:9,10){0,1}"',
+        'KiH_CrossMab,"VH.a(1:6)[ANTI:VEGF]-CH1(2:7)-H(3:7,10){1,2}[LENGTH:16]-CH2(4)-CH3>*(5:12){1}[NOTE:KIH-knob][MOD:DISULFIDE,NOTE:KIH-S354C]|VL.a(6:1)[ANTI:VEGF]-CL(7:2,3){0,1}|VH.b(8:13)[ANTI:Ang-2]-CL(9:15){1}-H(10:3){2}[LENGTH:11]-CH2(11)-CH3@*(12:5){1}[NOTE:KIH-hole][MOD:DISULFIDE,NOTE:KIH-Y349C]|VL.b(13:8)[ANTI:Ang-2]-L(14)[LENGTH:2]-CH1(15:9){1}"',
+        'VHH_Fc_IgG1,"VHH.a(1)[ANTI:PD-L1]-H*(2:6){2}[LENGTH:16][MOD:OTHER,NOTE:C220S]-CH2(3)-CH3(4:8)|VHH.a(5)[ANTI:PD-L1]-H*(6:2){2}[LENGTH:16][MOD:OTHER,NOTE:C220S]-CH2(7)-CH3(8:4)"',
+        'BiTE_CD3xCD19,"VH.a(1:3)[ANTI:CD19]-L(2)[LENGTH:15]-VL.a(3:1)[ANTI:CD19]-L(4)[LENGTH:5]-VH.b(5:7)[ANTI:CD3]-L(6)[LENGTH:15]-VL.b(7:5)[ANTI:CD3]"',
+      ].join('\n');
+      await evaluate(`(() => {
+        const input = document.querySelector('input[type="file"][accept*=".csv"]');
+        const file = new File([${JSON.stringify(csv)}], 'demo-batch.csv', { type: 'text/csv' });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await clickButtonByText(/^Render rows$/);
+      await until(
+        () => evaluate('document.querySelectorAll("tbody tr, .batch-row, .batch-table svg").length >= 4'),
+        'batch rendered',
+      );
+      await new Promise((r) => setTimeout(r, 400));
+      await waitFrame();
+      await savePng('batch-workbench.png');
+    });
+  } finally {
+    server.close();
+  }
+}
+
+await generateHeroSvg();
+await captureScreenshots();

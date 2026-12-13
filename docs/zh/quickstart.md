@@ -27,6 +27,12 @@ just dev-check  # 检查开发模式（5173 + 8274）
 
 打开 [http://127.0.0.1:8274/](http://127.0.0.1:8274/) 后，网页和本地序列服务共用 8274 端口，约 2.2 MB 的默认 HMMER/EU 参考库随 Git 分发，无需外网即可离线注释。
 
+<AnnotatedShot
+  src="/screenshots/editor-overview.png"
+  alt="MultiAb Toolkit 编辑器实景（以 Faricimab 为例）"
+  caption="MultiAb Toolkit 本地工作台实景（载入 Gallery 内置 Faricimab 双特异性 CrossMab）"
+/>
+
 ## 第 2 步：认识真实的 AbML 1.3 构型
 
 MultiAb Toolkit 采用 **AbML 1.3** 表示分子拓扑：用 `|` 分隔物理链、`-` 连接结构域、`.a`/`.b` 标抗原特异性、`(id:partners){disulfides}` 标域编号与二硫键数、`>`/`@`/`!`/`*` 标工程修饰。

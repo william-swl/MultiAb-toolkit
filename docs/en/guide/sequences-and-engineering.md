@@ -17,6 +17,17 @@
 
 ## Sequence Drawer & Re-Annotation
 
+<AnnotatedShot
+  src="/screenshots/sequence-drawer.png"
+  alt="Sequence Drawer with CDR highlights and Engineering Review"
+  caption="Bottom Sequences drawer: light-amber CDR shading, category-colored mutations & Engineering Review"
+  :pins="[
+    { n: 1, x: 34, y: 62, label: 'All chains / Unique & IMGT / Kabat toggles plus one-click FASTA / PDF download' },
+    { n: 2, x: 27, y: 68, label: 'Engineering review: Fc effector, FcRn, Protein A/L & structural notices' },
+    { n: 3, x: 56, y: 78, label: 'Per-domain sequences: amber CDR highlights & category-colored bold mutations' }
+  ]"
+/>
+
 Open the bottom **Sequences** drawer to inspect sequences and numbering:
 
 - **View Controls**:

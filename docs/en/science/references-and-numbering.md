@@ -16,6 +16,8 @@ In antibody engineering, **physical chain coordinates, domain-local positions, a
 
 ## Heavy-Chain Constant References (EU Numbering)
 
+<ScienceDiagram name="disulfide-endpoints" />
+
 Defined in `packages/core/src/sequence-references.ts` as contiguous assembly segments (`H` spans all residues between CH1 and CH2; `CH3` includes the secreted `GK` terminus):
 
 | Subclass | Reference Source | Coordinate Scheme | Engineering Scope | Key Reference Landmarks |
@@ -73,6 +75,8 @@ The local service runs pinned **ANARCI** + **HMMER 3.4** to produce both **Kabat
    - Identity reflects similarity to ANARCI's bundled references and does not independently prove biological species origin.
 
 ## Frontend SHA-256 Fingerprinting & Four-State Binding
+
+<ScienceDiagram name="binding-states" />
 
 `bindDomainAnnotations(molecule, records)` hashes each normalized domain `ASEQ` via Web Crypto **SHA-256**, verifying domain ID, domain type, sequence digest, residue coordinates, observed residues, and unnumbered counts. EU mappings additionally verify that every dependency domain (`dependencies`) resides on the same chain with a matching digest:
 

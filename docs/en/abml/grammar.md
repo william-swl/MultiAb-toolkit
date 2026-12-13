@@ -7,6 +7,8 @@ Reference specification: [AbML V1.3 Format Description (PDF)](http://www.bioinf.
 
 ## Syntax Cheat Sheet
 
+<ScienceDiagram name="abml-anatomy" />
+
 Keywords (excluding comment values) are case-insensitive; whitespace and newlines outside comment values are ignored. Canonical serialization emits uppercase domain/keyword names, lowercase specificity letters, and ASCII apostrophes `'`.
 
 | Element | Example | Meaning |

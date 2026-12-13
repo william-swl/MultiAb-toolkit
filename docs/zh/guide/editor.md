@@ -5,6 +5,18 @@
 
 ## 工作区布局
 
+<AnnotatedShot
+  src="/screenshots/editor-overview.png"
+  alt="MultiAb Toolkit 三栏编辑器标注导览图"
+  caption="Editor 三栏工作台实景导览"
+  :pins="[
+    { n: 1, x: 11, y: 26, label: '左侧面板：Chains 链大纲、Library / Gallery 模板与同步 AbML 源码区' },
+    { n: 2, x: 48, y: 42, label: '中央画布：交互式 SVG 构型图、二硫键、糖链与 Fc 突变标签' },
+    { n: 3, x: 87, y: 26, label: '右侧检查器：Info 摘要/抗原名映射与 Modification 工程预设' },
+    { n: 4, x: 30, y: 96, label: '底部抽屉入口：Sequences 序列与审查抽屉、Add domains 结构域面板' }
+  ]"
+/>
+
 打开编辑器后，界面分为顶栏、可折叠可拖拽的三栏主体和底部互斥抽屉：
 
 - **顶部栏**：
@@ -32,7 +44,23 @@
 - 在 AbML 编辑器中移动光标或拖选跨链文本时，画布实时高亮重叠的全部结构域；点选画布或链大纲会自动滚动展开的 AbML 源码区露出对应文本。
 - 存在 Error 级语法错误时，画布自动保留最近一次有效构型，点击状态徽标可逐条定位原文区间；修复错误后同步恢复。
 
+## 画布图元与配色图例
+
+文档与软件画布共用同一套视觉语言：
+
+| 视觉元素 | 配色标记 | 含义说明 |
+| --- | --- | --- |
+| 抗原特异性 A / B | <span class="glyph-pill"><span class="glyph-swatch" style="background:#2563eb" /> `.a` 蓝</span> <span class="glyph-pill"><span class="glyph-swatch" style="background:#ea580c" /> `.b` 橙</span> | 区分不同抗原结合位点；可在画布顶栏一键切换为抗原名称 |
+| 链间二硫键（S–S） | <span class="glyph-pill"><span class="glyph-swatch" style="background:#d97706" /> 金色实线</span> | 表示声明或残基证据支持的二硫键（Fab、H–H 铰链、KiH CH3 等） |
+| 肽段接头（`L`） | <span class="glyph-pill"><span class="glyph-swatch" style="background:#7c3aed" /> 紫色连线</span> | 标示显式或识别出的柔性/肘部接头，可单独选中检查长度 |
+| N297 糖链图标 | <span class="glyph-pill"><span class="glyph-swatch" style="background:#059669" /> 绿色糖链</span> | CH2 糖基化位点示意（`N297A/Q/D`、`T299A` 或 `!` 修饰符自动隐藏） |
+| 序列抽屉 CDR 底色 | <span class="glyph-pill"><span class="glyph-swatch" style="background:#fde68a;border:1px solid #d97706" /> 浅琥珀底色</span> | 标出当前所选 IMGT 或 Kabat 体系下的 CDR1 / CDR2 / CDR3 |
+
 ## Library（34 个离线构型）
+
+点击下方任意构型卡片，可直接展开并复制对应的真实 AbML 1.3 代码：
+
+<TopologyShowcase />
 
 Library 按 6 大分组归集为 **34 个条目（19 张亚型切换卡片）**，所有快照均通过本地 `POST /v1/annotate` 预生成，包含完整 AbML 拓扑、框架 ASEQ、EU/Kabat/IMGT 编号及二硫键证据：
 

@@ -5,6 +5,9 @@ hero:
   name: MultiAb Toolkit
   text: 多特异性抗体设计、序列注释与构型文档
   tagline: 基于真实 AbML 1.3 语法、离线 HMMER + ANARCI 编号绑定、Fc / CrossMab 工程审查与批量出图工作台。
+  image:
+    src: /hero-antibody.svg
+    alt: MultiAb Toolkit 双特异性 CrossMab 构型示意图
   actions:
     - theme: brand
       text: 5 分钟快速上手

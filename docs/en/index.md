@@ -5,6 +5,9 @@ hero:
   name: MultiAb Toolkit
   text: Multispecific Antibody Design, Annotation & Schematic Docs
   tagline: True AbML 1.3 grammar, offline HMMER + ANARCI numbering binding, Fc / CrossMab engineering review, and batch workflows.
+  image:
+    src: /hero-antibody.svg
+    alt: MultiAb Toolkit Bispecific CrossMab Schematic
   actions:
     - theme: brand
       text: 5-Minute Quickstart

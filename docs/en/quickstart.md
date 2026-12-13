@@ -27,6 +27,12 @@ just dev-check  # Verify dev mode (5173 + 8274)
 
 Open [http://127.0.0.1:8274/](http://127.0.0.1:8274/). Both the web editor and local sequence service share port 8274; the ~2.2 MB default HMMER/EU reference bundle ships in Git for fully offline annotation.
 
+<AnnotatedShot
+  src="/screenshots/editor-overview.png"
+  alt="MultiAb Toolkit Editor with Faricimab loaded"
+  caption="MultiAb Toolkit local workbench displaying the bundled Faricimab CrossMab molecule from Gallery"
+/>
+
 ## Step 2 — Meet Real AbML 1.3 Syntax
 
 MultiAb Toolkit uses **AbML 1.3** to represent topologies: `|` separates chains, `-` links N→C domains, `.a`/`.b` denotes antigen specificity, `(id:partners){disulfides}` declares domain IDs, pairings, and disulfide counts, and `>`/`@`/`!`/`*` marks engineering modifiers.

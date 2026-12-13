@@ -8,6 +8,8 @@
 
 ## 1. VH / VHH Classification Decision Tree
 
+<ScienceDiagram name="vh-vhh-tree" />
+
 For high-confidence, complete `VH` candidates lacking a resolved `VL` partner, the recognizer combines HMM hits, IMGT hallmark residues (`42 F/Y`, `49 E/Q`, `50 R/C`, `52 G/F/L/S`, `118 R`), and chain topology (resolved conventional `VH–VL` pairs are preserved):
 
 | Tier | Trigger Condition | Outcome | Human Review Required |
@@ -31,6 +33,9 @@ For high-confidence, complete `VH` candidates lacking a resolved `VL` partner, t
 - **Human IgG4**: Upper hinge `EU 220` is Gly; heavy-light Fab disulfide links **CH1 `EU C131`** to **light `C214`**. Both subclasses carry **2 canonical H–H hinge bridges** (`S228P` stabilizes hinge conformation and suppresses Fab-arm exchange without adding a third disulfide).
 
 ### Faricimab Ang-2 Crossed Arm (CH1–CL) Evidence
+
+<ScienceDiagram name="crossmab-hinge" />
+
 From `WO2025128706A1` (SEQ ID NO 1 & 3), the 5-residue IgG1 upper hinge `EPKSC` transfers intact with `CH1` onto the short chain rather than splitting the hinge by length:
 
 | Crossed Arm Chain (N→C) | Variable → Constant Seam | Constant C-Terminus | Intra-Arm S–S Endpoint |

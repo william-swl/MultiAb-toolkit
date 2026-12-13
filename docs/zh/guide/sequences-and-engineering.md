@@ -17,6 +17,17 @@
 
 ## 序列抽屉（Sequences）与编号刷新
 
+<AnnotatedShot
+  src="/screenshots/sequence-drawer.png"
+  alt="Sequences 序列抽屉与工程审查实景"
+  caption="底部 Sequences 抽屉：浅琥珀底色 CDR 高亮、分类色突变与工程审查"
+  :pins="[
+    { n: 1, x: 34, y: 62, label: 'All chains / Unique 与 IMGT / Kabat 分段切换，一键下载 FASTA / PDF' },
+    { n: 2, x: 27, y: 68, label: 'Engineering review：汇总 Fc 效应、FcRn、Protein A/L 与结构审查提示' },
+    { n: 3, x: 56, y: 78, label: '逐域序列：浅琥珀底色标出 CDR，分类色粗体标出 LALAPG / IHH-AAA 等突变' }
+  ]"
+/>
+
 打开底部 **Sequences** 抽屉即可逐链检视序列和编号：
 
 - **视图切换**：

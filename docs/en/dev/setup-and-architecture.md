@@ -5,6 +5,8 @@
 
 ## Repository Layout
 
+<ScienceDiagram name="architecture-flow" />
+
 ```text
 MultiAb-toolkit/
 ├── packages/core/             # Pure TypeScript (zero React/DOM deps): AbML parser/validator/serializer, layout, SVG renderer, Fc/CrossMab rules

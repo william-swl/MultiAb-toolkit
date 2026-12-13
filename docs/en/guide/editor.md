@@ -5,6 +5,18 @@
 
 ## Workspace Layout
 
+<AnnotatedShot
+  src="/screenshots/editor-overview.png"
+  alt="Annotated three-pane tour of MultiAb Toolkit Editor"
+  caption="Interactive tour of the three-pane Editor workbench"
+  :pins="[
+    { n: 1, x: 11, y: 26, label: 'Left Pane: Chains outline, Library / Gallery templates & synchronized AbML editor' },
+    { n: 2, x: 48, y: 42, label: 'Center Canvas: Interactive SVG schematic, disulfides, glycans & Fc mutation labels' },
+    { n: 3, x: 87, y: 26, label: 'Right Inspector: Info summary / antigen mapping & Modification presets' },
+    { n: 4, x: 30, y: 96, label: 'Bottom Drawers: Sequences & Engineering Review drawer, Add domains palette' }
+  ]"
+/>
+
 The editor consists of a shared top bar, three collapsible/resizable panes, and mutually exclusive bottom drawers:
 
 - **Top Bar**:
@@ -32,7 +44,23 @@ The **Standard** editor, **Mini** view, **Chains** outline, and **Canvas** stay 
 - Moving the caret or selecting across chains in AbML highlights all overlapping domains on canvas; clicking a domain scrolls the expanded AbML text into view without stealing focus.
 - While an error-level diagnostic exists, the canvas retains the last valid schematic and clicking **Error** jumps straight to the offending span.
 
+## Canvas Visual Glyph & Color Legend
+
+The documentation shares the exact visual vocabulary rendered on the canvas:
+
+| Visual Element | Color Swatch | Meaning |
+| --- | --- | --- |
+| Antigen Specificity A / B | <span class="glyph-pill"><span class="glyph-swatch" style="background:#2563eb" /> `.a` Blue</span> <span class="glyph-pill"><span class="glyph-swatch" style="background:#ea580c" /> `.b` Orange</span> | Distinguishes antigen binding sites; toggleable to antigen names in the canvas toolbar |
+| Inter-Chain Disulfide (S–S) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#d97706" /> Gold Line</span> | Declared or residue-evidenced disulfide bridge (Fab, hinge H–H, KiH CH3, etc.) |
+| Peptide Linker (`L`) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#7c3aed" /> Purple Link</span> | Explicit or detected flexible/elbow linker; selectable to inspect length |
+| N297 Glycan Glyph | <span class="glyph-pill"><span class="glyph-swatch" style="background:#059669" /> Green Glycan</span> | CH2 glycosylation icon (auto-hidden on `N297A/Q/D`, `T299A`, or explicit `!`) |
+| Sequence Drawer CDRs | <span class="glyph-pill"><span class="glyph-swatch" style="background:#fde68a;border:1px solid #d97706" /> Light Amber</span> | Highlights CDR1 / CDR2 / CDR3 under the active IMGT or Kabat scheme |
+
 ## Library (34 Offline Topologies)
+
+Click any topology card below to inspect and copy its verified AbML 1.3 code:
+
+<TopologyShowcase />
 
 The Library organizes **34 pre-annotated entries into 19 subtype cards** across 6 groups. Every snapshot is precomputed via local `POST /v1/annotate` with full AbML topology, framework ASEQ, EU/Kabat/IMGT numbering, and disulfide evidence:
 

@@ -5,6 +5,17 @@
 
 ## Web 批量工作台（Batch）
 
+<AnnotatedShot
+  src="/screenshots/batch-workbench.png"
+  alt="Batch 批量工作台实景图"
+  caption="Batch 批量工作台：多 FASTA / 表格导入、实时缩略图渲染与一键多格式导出"
+  :pins="[
+    { n: 1, x: 24, y: 22, label: '多 FASTA 文件上传：支持 Replace / Append 与对称 Fc 自动配对开关' },
+    { n: 2, x: 72, y: 22, label: '表格导入（CSV / TSV / XLSX）：自由映射 ID 与 AbML / 序列列' },
+    { n: 3, x: 50, y: 55, label: '逐行预览与导出：支持逐分子 PDF ZIP、汇总 PDF、CSV、AbML ZIP 与 PNG ZIP' }
+  ]"
+/>
+
 点击顶栏 **Batch** 进入批量模式，支持两类输入源：
 
 ### 1. 表格导入（CSV / TSV / XLSX）

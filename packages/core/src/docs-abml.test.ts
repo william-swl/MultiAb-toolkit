@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseAbml } from './abml-parser.js';
@@ -8,7 +8,9 @@ import { validateAbml } from './abml-validation.js';
 const ROOT = resolve(import.meta.dirname, '../../..');
 const DOCS_EN = join(ROOT, 'docs/en');
 const DOCS_ZH = join(ROOT, 'docs/zh');
+const DOCS_PUBLIC = join(ROOT, 'docs/public');
 const PREVIEW_COMPONENT = join(ROOT, 'docs/.vitepress/theme/components/AbmlPreview.vue');
+const SHOWCASE_COMPONENT = join(ROOT, 'docs/.vitepress/theme/components/TopologyShowcase.vue');
 
 function walkMarkdown(dir: string, base: string = dir): string[] {
   const results: string[] = [];
@@ -28,13 +30,25 @@ function extractAbmlPreviewCodes(source: string): string[] {
   return [...matches].map(m => m[1]!.trim());
 }
 
-function extractDefaultPresetCodes(vueSource: string): string[] {
-  const block = vueSource.match(/const DEFAULT_PRESETS:[\s\S]*?=\s*\[([\s\S]*?)\n\]/);
+function extractArrayCodeProps(vueSource: string, constName: string): string[] {
+  const pattern = new RegExp(`const ${constName}:[\\s\\S]*?=\\s*\\[([\\s\\S]*?)\\n\\]`);
+  const block = vueSource.match(pattern);
   if (!block) return [];
   return [...block[1]!.matchAll(/\bcode:\s*'([^']+)'/g)].map(m => m[1]!.trim());
 }
 
-describe('VitePress docs parity and AbML previews', () => {
+function extractPublicAssetPaths(markdown: string): string[] {
+  const paths = new Set<string>();
+  for (const m of markdown.matchAll(/\bsrc="(\/[^"]+\.(?:png|svg|webp|jpg))"/g)) {
+    paths.add(m[1]!);
+  }
+  for (const m of markdown.matchAll(/^\s*src:\s*(\/[^\s]+\.(?:png|svg|webp|jpg))\s*$/gm)) {
+    paths.add(m[1]!);
+  }
+  return [...paths];
+}
+
+describe('VitePress docs parity, AbML previews, and visual assets', () => {
   it('keeps docs/en and docs/zh file trees 100% symmetric', () => {
     const enFiles = walkMarkdown(DOCS_EN);
     const zhFiles = walkMarkdown(DOCS_ZH);
@@ -42,14 +56,19 @@ describe('VitePress docs parity and AbML previews', () => {
     expect(enFiles).toEqual(zhFiles);
   });
 
-  it('parses, validates, and renders every AbmlPreview code block and preset without errors', () => {
+  it('parses, validates, and renders every AbmlPreview and TopologyShowcase AbML cleanly', () => {
     const samples: Array<{ source: string; abml: string }> = [];
 
-    const vueSource = readFileSync(PREVIEW_COMPONENT, 'utf8');
-    const presetCodes = extractDefaultPresetCodes(vueSource);
-    expect(presetCodes.length).toBeGreaterThanOrEqual(4);
-    for (const abml of presetCodes) {
+    const previewPresetCodes = extractArrayCodeProps(readFileSync(PREVIEW_COMPONENT, 'utf8'), 'DEFAULT_PRESETS');
+    expect(previewPresetCodes.length).toBeGreaterThanOrEqual(4);
+    for (const abml of previewPresetCodes) {
       samples.push({ source: 'AbmlPreview.vue DEFAULT_PRESETS', abml });
+    }
+
+    const showcaseCodes = extractArrayCodeProps(readFileSync(SHOWCASE_COMPONENT, 'utf8'), 'SHOWCASE_ITEMS');
+    expect(showcaseCodes.length).toBeGreaterThanOrEqual(8);
+    for (const abml of showcaseCodes) {
+      samples.push({ source: 'TopologyShowcase.vue SHOWCASE_ITEMS', abml });
     }
 
     for (const [label, dir] of [['docs/en', DOCS_EN], ['docs/zh', DOCS_ZH]] as const) {
@@ -61,7 +80,7 @@ describe('VitePress docs parity and AbML previews', () => {
       }
     }
 
-    expect(samples.length).toBeGreaterThanOrEqual(12);
+    expect(samples.length).toBeGreaterThanOrEqual(20);
 
     for (const { source, abml } of samples) {
       const parsed = parseAbml(abml);
@@ -74,6 +93,23 @@ describe('VitePress docs parity and AbML previews', () => {
       const svg = renderAbmlSvg(parsed.molecule, { labels: true, chainLabels: true, glycans: true });
       expect(svg, `${source} failed to render SVG`).toContain('<svg');
       expect(svg).toContain('</svg>');
+    }
+  });
+
+  it('ensures all static visual assets referenced by docs exist in docs/public', () => {
+    const referenced = new Set<string>();
+    for (const dir of [DOCS_EN, DOCS_ZH]) {
+      for (const file of walkMarkdown(dir)) {
+        const content = readFileSync(join(dir, file), 'utf8');
+        for (const asset of extractPublicAssetPaths(content)) {
+          referenced.add(asset);
+        }
+      }
+    }
+    expect(referenced.size).toBeGreaterThanOrEqual(4);
+    for (const asset of referenced) {
+      const fullPath = join(DOCS_PUBLIC, asset.replace(/^\//, ''));
+      expect(existsSync(fullPath), `Missing docs public asset: ${asset}`).toBe(true);
     }
   });
 });
