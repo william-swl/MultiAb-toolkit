@@ -59,7 +59,7 @@ test('keeps engineering evidence and source links stable when switching review l
       return entry;
     })).toEqual(original.map(({ message: _message, ...entry }) => entry));
   }
-  expect([...codes]).toEqual(expect.arrayContaining(['PROTEIN-A', 'PROTEIN-L', 'SCFV-LINKER', 'N-TERMINUS', 'ASP-PRO']));
+  expect([...codes]).toEqual(expect.arrayContaining(['PROTEIN-A', 'PROTEIN-L']));
 });
 
 test('connects all workbook rows to a supported Fc catalog entry with bilingual evidence notes', () => {

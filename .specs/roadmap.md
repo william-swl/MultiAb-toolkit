@@ -36,6 +36,16 @@
 
 ## 里程碑
 
+### Phase 10 · 离线 Gallery、Library 掩码与序列面板精简（已完成）
+
+[已确认双语原型](prototype/phase10.html) · [操作与验收](../docs/feature-map.md#phase-10-操作与验收)。9 个 Gallery 快照和 34 个 Library 模板均通过真实模型复算。载入基线保存在本地项目和会话 JSON 中。
+
+- [x] P10.1 **P0** Gallery 全目录预注释入库，浏览、详情和载入均不请求注释服务。脚本可复算并校验快照。
+- [x] P10.2 **P0** Library 可变区恢复 X 掩码，保留框架、特异性标签及必要工程设计。Unique 按整链序列合并，含 X 时还需特异性标签一致。ANARCI 失败局限于相应域，仅 IMGT 对精确匹配模板提供静态分区，Kabat 无结果时不高亮 CDR。Sequence 与 PDF 明示模板，保留既有导出规则。
+- [x] P10.3 **P1** Engineering review 与 Inspector 的 Disulfide 各只需展开一次，直接显示审查信息与证据。
+- [x] P10.4 **P1** Sequence 域按钮以绿点及双语文字标识载入后的变化。初始携带工程标记不亮，恢复基线后熄灭，重开沿用保存的基线。覆盖 Unique 与撤销重做。
+- [x] P10.5 **P0** 移除纯序列基序扫描及相关提示，取代 P3.4 中的 CDR 基序提示约定。保留结构校验、N297 糖链图元、工程审查与操作警告。
+
 ### Phase 9 · 突变提示、单域范围、连接区表单与 Fab 二硫键同步（已完成）
 
 [已确认双语原型](prototype/phase9.html) · [操作与验收](../docs/feature-map.md#phase-9-操作与验收)。单独回退上铰链编辑时按会话记录核验配对，缺少证据或端点冲突时提示复核。
@@ -165,7 +175,7 @@
 - [x] P3.1 单端口运行。FastAPI 在 API 路由之后提供前端构建产物。缺少产物时保留独立 API。验收首页、静态资源、Worker、健康检查和序列注释。
 - [x] P3.2 仅本机页面默认同源，其他站点继续默认连接本机 API。Vite 代理注释和健康检查。保留用户设置的合法服务地址，核对 Editor、Batch 和局部刷新。
 - [x] P3.3 拆分启动命令并验证首次启动、更新与退出。具体入口见 §1.3。
-- [x] P3.4 恢复 IgG2/3 同链独立的 CDR、dsFv 和有胚系证据的 IGHV3 结合风险提示，不据此推断整分子纯化行为。覆盖整链过滤和最终结果过滤，维持上表的亚型专项限制。
+- [x] P3.4 恢复 IgG2/3 同链独立的 dsFv 和有胚系证据的 IGHV3 结合风险提示，不据此推断整分子纯化行为。覆盖整链过滤和最终结果过滤，维持上表的亚型专项限制。
 - [x] P3.5 验证分段 CH2 证据不完整时的 N297 绘图回退，避免以零长度代替未知长度。
 - [x] P3.6 修正 IgG4 下铰链 234/235 取代合并 ΔG236 时的编号，保留其他亚型的约定。
 - [x] P3.7 复核批量导出开关与 CSV、AbML ZIP 的视觉归属和窄屏排版。中英文标签已指明作用范围。
@@ -281,8 +291,8 @@
   - 仅在 `ASEQ` 有效且编号通过校验时展示 EU/Kabat/IMGT 坐标及依赖位点的工程审查结论；上游插入残基时，前端仅动态重算当前展示用的物理链位置，不令下游未改域的编号失效。
 - **编号隔离与 SVG 一致性。** 读取注释列表时隔离损坏域。重复 ID 的记录全部隔离，依赖这些记录的证据失效。导入预览用中英文列出损坏域 ID、冲突 ID 或无有效 ID 的记录位置，结构和独立编号仍可载入。项目恢复与批量诊断沿用序列导入的语言设置，批量警告写入结果 CSV。画布、工程审查与导出共用当前 AbML 的已校验映射，原始记录保留作恢复和复验。Cλ 的 Kabat 校验共用 IGLC1/2/3/7 参考表。[注释回归](../packages/core/src/variable-numbering.test.ts) · [真实服务与浏览器验收](../scripts/verify-editor-import-browser.mjs)
 - **模板和价态。** 手工或旧 AbML 的 IgA、IgM、IgE 域标签仍阻止 IgG 参考投影，Editor 提供双语提醒和一次可撤销清除。拆分域仅在片段完整时贡献价态。N297 图元、图形空间和审查共用同一位点规则，CDC 替换按已确认的参考和观测残基判断。[工程规则与对照](../docs/antibody-engineering-qa.md) · [拆分语法](../docs/abml-grammar.md)
-- **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`sequence-liabilities.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF/Protein L/dsFv/化学风险位点提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
-- **Library 离线构型。** 内置 34 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。19 张卡按构型分组，卡内选择完整亚类模板。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。IgG 卡只提供 IgG1 与 IgG4 (S228P)，导入时仍可识别 IgG1(REM)，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为同属 IgG1 或同属 IgG4 的两条 F(ab′)₂ 重链标注两条 H–H 键，条件是两臂各有独立 Fab 配对，且两链均具备 EU Cys226 和 Cys229。混合亚类或缺关键 Cys 的构型进入复核。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
+- **工程审查与序列导出**（`engineering-review.ts`、`dsfv-review.ts`、`fc-sequence.ts`、`chain-sequence-pdf.ts`）：基于有效后端编号与显式元数据生成 RF、Protein L、dsFv 和 Fc 工程提示，支持逐链 FASTA 和带配色的序列 PDF 导出。
+- **Library 离线构型。** 内置 34 个参考序列构型，分为常规、1+1、2+1、1+1+1、2+2 和元件六组。19 张卡按构型分组，卡内选择完整亚类模板。可变区采用 X 掩码框架。默认 IgG1、卡片及加载项目共用真实 `/v1/annotate` 生成的快照。CI 用默认 HMMER 和 ANARCI 逐项复算。IgG 卡只提供 IgG1 与 IgG4 (S228P)，导入时仍可识别 IgG1(REM)，按整链证据锁定；Fc 预设沿用已绑定的 EU 坐标。后端可为同属 IgG1 或同属 IgG4 的两条 F(ab′)₂ 重链标注两条 H–H 键，条件是两臂各有独立 Fab 配对，且两链均具备 EU Cys226 和 Cys229。混合亚类或缺关键 Cys 的构型进入复核。 [原型](prototype/library-redesign.html) · [规则、序列来源和验收](../docs/antibody-engineering-qa.md#library-固定参考序列)
 
 - **固定模型验收。** CI 直接读取 Git 中的默认模型，服务测试和真实 Chromium 验收共用同一目录。默认模型缺失或整组用例跳过时门禁失败。覆盖 λ2/λ3 各 7 个域、损坏记录隔离、双语窄屏提示、会话恢复及批量导出。[本地质量门禁](../docs/development.md#ci-验收) · [浏览器导入验收](../scripts/verify-editor-import-browser.mjs) · [批量诊断回归](../apps/web/src/batch-worker.test.ts)
 
@@ -340,7 +350,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
   - `domain_metadata`（按域 ID 索引的参考亚类、轻链类型、交界观察和预设标记归属）
   - `domain_annotations`（数组，按 `domain_id` 索引，包含 `eu`、`variable_numbering`、`unavailable` 和可选的 `classification_review`）
   - `structure_annotations`（可选）包含局部证据支持的 Fab 转移记录，以及 `disulfides` 中的逐残基链间二硫键。每个端点保留输入链坐标和最终 `ASEQ` 坐标。AbML 同时记录域配对及其二硫键数量，例如 `H(3:10){2}`。已解析、符合经典位点表且两端均为半胱氨酸的键可标记为 `canonical`，符合局部工程位点或 CrossMab 拓扑的候选键标记为 `predicted`。存在配对或位点歧义时写入 `pending`；纯序列输入不会被标记为有来源确认的 `annotated`。CH3 配对本身不产生二硫键。
-- **Gallery**：有完整参考序列的条目通过与 Start from sequences 共用的 FASTA 请求和服务地址生成预览与编辑器内容。9 个条目均使用完整序列，含 CVL006 研究构建体。
+- **Gallery**：预览和载入使用随应用发布的预注释快照。9 个条目均使用完整序列，含 CVL006 研究构建体。
 - **前端保留**：[`sequence-request.ts`](../apps/web/src/sequence-request.ts#L122-L130) 经 `readDomainAnnotations()` 和 `readStructureAnnotations()` 校验后，将结构和编号证据一并写入快照及历史。无效附加证据呈现为导入警告，拓扑仍可载入。缺少有效结构或编号证据的导入不锁定 Fc 参考选择。
 
 ### 2.3 单域刷新（`format: "domain"`）

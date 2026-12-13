@@ -120,7 +120,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Info');
   const selectedReference = () => evaluate("document.querySelector('.inspector-reference')?.textContent ?? ''");
   await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(1)');
-  assert.match(await selectedReference(), /human IGHV3-23, IGHJ5/);
+  assert.match(await selectedReference(), /human IGHV3-9, IGHJ5/);
   await click('.chain-list > li:nth-child(2) .domain-chip:nth-child(2)');
   assert.match(await selectedReference(), /Constant region.*IGKC.*P01834/);
   assert.match(await evaluate("document.querySelector('[aria-label=\"Light chain type\"]').textContent"), /IGKC.*IGLC1/);
@@ -128,8 +128,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await selectedReference(), /Subclass.*IgG1/);
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector-reference select'))"), false);
   await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(1)');
-  assert.match(await selectedReference(), /human IGHV3-23/);
-  assert.doesNotMatch(await text(), /IGHV3-23/);
+  assert.match(await selectedReference(), /human IGHV3-9/);
+  assert.doesNotMatch(await text(), /IGHV3-9/);
   const original = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
   assert.equal(await paste(original), true);
   const inwardGlycans = (scope) => evaluate(`(() => {
@@ -1797,6 +1797,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       return Promise.resolve(new Response(JSON.stringify({ domain_annotation: evidence }), { headers: { 'Content-Type': 'application/json' } }));
     };
   })()`);
+  const modifiedDomain = () => evaluate(`document.querySelector("${firstUnique} .cs-domain-select")?.getAttribute('data-modified')`);
+  assert.equal(await modifiedDomain(), null);
   await panelControl(firstUnique, 'Edit');
   const editorField = '.cs-inline-edit textarea';
   await insert(editorField, 'g qv');
@@ -1808,9 +1810,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await text(), /ASEQ\(/);
   assert.equal((await seqMap()).get(1), 'GQV');
   assert.equal((await seqMap()).get(2), 'GQV');
+  assert.equal(await modifiedDomain(), 'true');
   await button('Undo');
   assert.equal(await text(), 'VH(1)|VH(2)|VL(3)');
   assert.equal((await seqMap()).get(1), 'GAV');
+  assert.equal(await modifiedDomain(), null);
   assert.equal((await snapshot()).domainAnnotations, undefined);
   await button('Redo');
   assert.deepEqual((await snapshot()).domainAnnotations.map(entry => entry.domain_id), [1, 2]);
@@ -1852,10 +1856,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       const input = JSON.parse(options.body);
       if (input.format !== 'domain') {
         if (window.fcResponseMode === 'import-failed') return Promise.reject(new TypeError('Service unavailable'));
-        if (window.galleryAttempts && input.text.includes('GHFSNLAVN')) {
-          window.galleryAttempts.push(String(url));
-          if (window.galleryAttempts.length <= 2) return Promise.reject(new TypeError('Service unavailable'));
-        }
         return Promise.resolve(Response.json(${JSON.stringify(importResult)}));
       }
       if (window.fcResponseMode === 'failed') return Promise.resolve(new Response(null, { status: 503 }));
@@ -1948,25 +1948,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert('.gallery-panel input[type=search]', 'Dupilumab');
   await until(() => evaluate('document.querySelectorAll(".gallery-pick").length === 1'), 'one matching card');
   await button('Library');
-  await evaluate('window.galleryAttempts = []');
+  await evaluate("window.beforeGallery = window.fetch; window.galleryAttempts = []; window.fetch = url => { window.galleryAttempts.push(String(url)); return Promise.reject(new TypeError('Offline')); }");
   await button('Gallery');
   await insert('.gallery-panel input[type=search]', 'CVL006');
   await until(() => evaluate("document.querySelector('.gallery-pick')?.textContent.includes('CVL006')"), 'CVL006 card');
   await click('.gallery-panel .format-card > .icon-button');
-  await until(() => evaluate("Boolean(document.querySelector('.gallery-service-error'))"), 'Gallery network error');
-  await button('Retry annotation');
-  await until(() => evaluate("window.galleryAttempts.length === 2 && !!document.querySelector('.gallery-service-error')"), 'retry with the same URL');
-  await insert('.gallery-service-error input', 'https://retry.invalid/v1/annotate');
-  await button('Retry annotation');
   await until(() => evaluate("document.querySelector('.gallery-detail button.primary')?.disabled === false"), 'Gallery result');
-  const [first, second, third] = await evaluate('window.galleryAttempts');
-  assert.equal(second, first);
-  assert.equal(third, 'https://retry.invalid/v1/annotate');
-  assert.equal(await evaluate("localStorage.getItem('multiab.annotation-endpoint.v1')"), third);
   await button('Open in Editor');
   assert.equal(await subclassLocked(), true);
-  assert.deepEqual((await snapshot()).provenance, { source: 'gallery' });
-  console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and online/offline Gallery.');
+  assert.deepEqual(await evaluate('window.galleryAttempts'), []);
+  await evaluate("window.fetch = window.beforeGallery; true");
+  assert.deepEqual((await snapshot()).provenance, { source: 'gallery', backendAnnotation: 'whole-chain' });
+  console.log('Fc source acceptance passed: full and partial paste, Library, local and SVG recovery, failed and late domain results, manual and FASTA imports, and offline Gallery.');
   const springFixture = 'VH(1)-L(2)-L(3)-VL(4)\nASEQ(1)=AC;\nASEQ(2)=GG;\nASEQ(3)=GS;\nASEQ(4)=VS;';
   const spring = '.diagram path[data-linker]';
   const glyph = '.diagram [data-node="c0d0"] [data-glyph="variable"]';

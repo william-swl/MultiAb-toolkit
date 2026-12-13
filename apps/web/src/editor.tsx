@@ -638,7 +638,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
         ...(name ? { moleculeName: name } : {}),
         ...(mode ? { specificityDisplay: mode } : {}),
         ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}),
-        ...(source ? { provenance: source } : {}) }, merge, actionLabel);
+        ...(source ? { provenance: source } : {}) }, merge, unrelated || (isValid && !typing && actionLabel === 'historySource' && hasExplicitSequences) ? 'historyLoad' : actionLabel);
     });
   }
 
@@ -1476,7 +1476,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               onPick={pickLibrary}/>}
           </div>
           <div className="side-body" role="tabpanel" id={`${panelId}-gallery-panel`} aria-labelledby={`${panelId}-gallery-tab`} hidden={tab !== 'gallery'}>
-            <GalleryPanel active={tab === 'gallery' && panels.source} endpoint={annotationEndpoint} onEndpointChange={changeAnnotationEndpoint} onPick={loadText}/>
+            {tab === 'gallery' && panels.source && <GalleryPanel onPick={loadText}/>}
           </div>
         </div>
       </section>
@@ -1568,7 +1568,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
           <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label={t('sequenceWorkspace')} hidden={!chainsOpen}>
             {chainsOpen && <>
               {resizeHandle('sequenceDrawerHeight', t('resizeSequenceDrawer'), 'horizontal', -1)}
-              <div className="sequence-drawer-scroll"><ChainSequencePanel view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
+              <div className="sequence-drawer-scroll"><ChainSequencePanel baselineSequences={history.present.baselineSequences} view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
                 getFormatSvg={sequenceFormatSvg} moleculeName={moleculeName} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence} onConfirm={confirmCurrent}
                 onSelect={(chain, index) => select(`c${chain}d${index}`)}/></div>
             </>}
@@ -1729,12 +1729,12 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
                   : <p className="hint">{t('chooseJunction')}</p>}
                 disulfide={(bondTargets.length > 0 || !active && frame.nodes.filter(node => node.domain.type !== 'L' && node.domain.split === undefined).length > 1) && <>
-                  {(changes.length > 0 || bondNotes.length > 0) && <details className="domain-evidence"><summary>{t('sequenceEvidenceLegend')}</summary>
+                  {(changes.length > 0 || bondNotes.length > 0) && <div className="domain-evidence">
                     {changes.length > 0 && <strong>{t('domainChanges')}</strong>}
                     {changes.map(change => <p key={change.id}>{[change.name, change.sites].filter(Boolean).join(' · ')}</p>)}
                     {bondNotes.length > 0 && <strong>{t('disulfides')}</strong>}
                     {bondNotes.map(note => <p key={note.id}>{'name' in note ? note.name + ' · ' : ''}{note.sites}</p>)}
-                  </details>}
+                  </div>}
                   {bondTargets.length ? <fieldset disabled={!canEdit}>
                     <label className="field">{t('otherDomain')}<select value={bondTarget?.key ?? ''} onChange={(event) => { setPartner(event.target.value); setBondCount(''); }}>
                       <option value="">{t('differentDomain')}</option>

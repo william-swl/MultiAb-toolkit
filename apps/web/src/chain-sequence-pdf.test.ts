@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { annotateCrossMabArm, crossMabDetails, exchangeCrossMabArm, applyFcPreset, assembleChains, parseAbml, serializeAbml, withDomainMetadata } from '@multiab/core';
+import { FRAMEWORK_REFERENCES, annotateCrossMabArm, crossMabDetails, exchangeCrossMabArm, applyFcPreset, assembleChains, parseAbml, serializeAbml, withDomainMetadata } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
 import { batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, hingeDifference, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
 import type { BatchDisplayRow } from './batch-worker';
@@ -314,4 +314,15 @@ test.each([250, 251, 300])('preserves real residues beside a %i aa internal LENG
   const runs = chain!.segments.map((part, i) => pdfRuns(part, projections[i]!));
   expect(runs).toEqual([[{ text: seq }], [length > 250 ? { text: '', placeholderLength: length } : { text: 'X'.repeat(length) }], [{ text: 'EF' }]]);
   expect(chain!.sequence).toBe(seq + 'X'.repeat(length) + 'EF');
+});
+
+test.each(['VH', 'VHH', 'kappa', 'lambda'] as const)('projects static IMGT regions only for an exact %s mask', key => {
+  const { sequence } = FRAMEWORK_REFERENCES[key];
+  const domain = key === 'VH' || key === 'VHH' ? key : 'VL';
+  const chain = (value: string) => assembleChains(parseAbml(`${domain}(1)\nASEQ(1)=${value};`).molecule)[0]!;
+  const sample = chain(sequence);
+  const regions = projectResidues(sample, 'IMGT')[0]!.regions;
+  expect(regions.map((region, i) => region?.startsWith('CDR') ? sequence[i] : '').join('')).toBe(sequence.replace(/[^X]/g, ''));
+  expect(projectResidues(sample, 'Kabat')[0]!.regions).toEqual([]);
+  expect(projectResidues(chain(sequence.slice(1)), 'IMGT')[0]!.regions).toEqual([]);
 });

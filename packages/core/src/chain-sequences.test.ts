@@ -216,14 +216,15 @@ test.each(ABML_LIBRARY)('$id exports the original full chains and binds every ap
       .toEqual(['VH', 'CH1', 'H', 'L', 'VH', 'CL', 'H']);
   }
   const fasta = exportChainsFasta(assembled);
-  expect(fasta).not.toContain('TEMPLATE');
+  expect(fasta.match(/ TEMPLATE/g)?.length ?? 0).toBe(entry.chains.filter(ch => ch.sequence.includes('X')).length);
   expect(fasta.split(/^>[^\n]*\n/m).slice(1).map(record => record.replaceAll(/\s/g, ''))).toEqual(entry.chains.map(chain => chain.sequence));
   for (const segment of assembled.flatMap(chain => chain.segments)) {
     const { type, id } = segment.domain;
     expect(segment.origin).toBe('aseq');
     expect(type).not.toBe('X');
     if (type === 'VH' || type === 'VL' || type === 'VHH') {
-      expect(bindings.get(id!)?.variable_numbering.map(map => map.scheme).sort()).toEqual(['IMGT', 'Kabat']);
+      expect(segment.sequence?.match(/X+/g)).toHaveLength(3);
+      expect(bindings.get(id!)?.status).not.toBe('stale');
     } else if (['CH1', 'CH2', 'CH3', 'H', 'CL'].includes(type)) {
       expect(bindings.get(id!)?.eu).toBeDefined();
     }
@@ -344,4 +345,20 @@ test('asks for review of cross-region disulfides but not ordinary Fab or hinge p
   const source = 'CH1(1)-CH3(2)-CL(3)\nASEQ(1)=ACAA;ASEQ(2)=ACAA;ASEQ(3)=ACAA;';
   expect(warnings(source, 0, 1)).toEqual(['Review the unusual CH1–CH3 disulfide.']);
   expect(warnings(source, 0, 2)).toEqual([]);
+});
+
+test('Unique uses ordered specificities only while an X remains', () => {
+  const source = 'VH.a(1)-VL.b(2)|VH.b(3)-VL.a(4)|VH.a(5)-VL.b(6)\n'
+    + Array.from({length: 6}, (_, i) => `ASEQ(${i + 1})=ACX;`).join('\n');
+  const grouped = groupChainSequences(chains(source));
+  expect(grouped.map(g => g.chains.map(c => c.chainIndex))).toEqual([[0, 2], [1]]);
+  expect(exportUniqueChainsFasta(grouped)).toContain('copies=2 chains=1,3');
+  expect(groupChainSequences(chains(source.replaceAll('ACX', 'ACD')))).toHaveLength(1);
+});
+
+test('Library retains distinct arm labels even where the masks are identical', () => {
+  for (const entry of ABML_LIBRARY.filter(e => /^(common-light|tandem-vhh)/.test(e.id))) {
+    const labels = molecule(entry.abml).chains.flatMap(chain => chain.domains.flatMap(d => d.specificity ?? []));
+    expect(labels).toEqual(entry.id.startsWith('common-light') ? ['a','a','b','b'] : entry.group === '1+1' ? ['a','b'] : ['a','b','c']);
+  }
 });

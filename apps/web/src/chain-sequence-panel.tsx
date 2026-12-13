@@ -14,12 +14,14 @@ import { downloadBlob, moleculeFilename } from './export';
 import { domainDisplayName, HintButton, Icon, SegmentedControl } from './ui';
 import type { ConfirmRequest } from './ui';
 import { ambiguousResidues } from './sequence-request';
+import { baselineKey, domainState, type BaselineSequences } from './editor-state';
 import './chain-sequence-panel.css';
 
 export type ChainView = 'all' | 'unique';
 export interface ChainSequencePanelProps {
   view: ChainView;
   onViewChange: (view: ChainView) => void;
+  baselineSequences?: BaselineSequences | undefined;
   molecule: AbmlMolecule;
   moleculeName?: string | undefined;
   annotations?: StructureAnnotations | undefined;
@@ -216,7 +218,7 @@ function SequenceEdit({ segment, label, count, onConfirm, onCancel }: {
 
 type PanelAction = { molecule: AbmlMolecule; view: ChainView; chain: number; index: number; targets: readonly DomainAddress[] };
 
-export function ChainSequencePanel({ molecule, moleculeName, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
+export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
   onEditSequence, onHoverChains, onConfirm }: ChainSequencePanelProps) {
   const t = useWorkbenchText();
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
@@ -374,7 +376,13 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
           locations.push(`${t('chainNumber', { number: member.chainIndex + 1 })} · ${localizedDomainName(t, member.segments[index]!)}`);
           mappedDomains.set(details, locations);
         }
-        const domainHint = [domainDisplayName(t, segment.domain.type), ...Array.from(mappedDomains, ([details, locations]) =>
+        const modified = representedChains.some(member => {
+          const part = member.segments[index]!;
+          const initial = baselineSequences?.[baselineKey(part, member.chainIndex)];
+          return initial !== undefined && initial !== domainState(part);
+        });
+        const suffix = modified ? ' · ' + t('domainModified') : '';
+        const domainHint = [domainDisplayName(t, segment.domain.type) + suffix, ...Array.from(mappedDomains, ([details, locations]) =>
           `${locations.join('\n')}\n${details}`)].join('\n\n');
         const reason = draftReason ?? (!aligned ? structureWarning : segment.domain.split !== undefined ? t('splitSequenceEditBlocked') : undefined);
         const blocked = !!reason;
@@ -382,7 +390,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
         const rowAction = draft?.index === index ? draft : undefined;
         const notes = (aligned ? members : [chain]).flatMap(member => sequenceWarnings(lightWarnings, member, member.segments[index]!));
         return <div key={index} className="cs-domain" data-selected={active} ref={active ? selectedRow : undefined}>
-          <button type="button" className="cs-domain-select" aria-pressed={active} aria-label={t('selectDomainInChain', { name, number: chainIndex + 1 })}
+          <button type="button" className="cs-domain-select" data-modified={modified || undefined} aria-pressed={active} aria-label={t('selectDomainInChain', { name, number: chainIndex + 1 }) + suffix}
             data-hint={domainHint} data-hint-multiline onClick={() => onSelect(chainIndex, index)}>{label}</button>
           <div className="cs-detail">
             {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans chain={chainIndex} segment={segment}
@@ -427,8 +435,8 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     {truncationWarnings.map(message => <p className="cs-warning" key={message}>{evidenceText(t, message)}</p>)}
     {!!engineeringReview.length && <details className="cs-legend" open={warnings.length > 0}>
       <summary>{t('engineeringReview', { count: engineeringReview.length })}</summary>
-      {!!warnings.length && <div className="cs-warning"><b>{t('reviewWarnings')} ({warnings.length})</b>{reviewList(warnings)}</div>}
-      {!!information.length && <details><summary>{t('reviewInfo')} ({information.length})</summary>{reviewList(information)}</details>}
+      {!!warnings.length && <div className="cs-warning">{!!information.length && <b>{t('reviewWarnings')} ({warnings.length})</b>}{reviewList(warnings)}</div>}
+      {!!information.length && <div>{!!warnings.length && <b>{t('reviewInfo')} ({information.length})</b>}{reviewList(information)}</div>}
     </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
     {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}

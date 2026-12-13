@@ -93,7 +93,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   const sourceField = '[aria-label="AbML source"]';
   const sourceValue = () => evaluate(`document.querySelector(${JSON.stringify(sourceField)}).value`);
-  const row = label => `document.querySelector(${JSON.stringify(`.cs-domain-select[aria-label="${label}"]`)})?.closest('.cs-domain')`;
+  const row = label => `document.querySelector(${JSON.stringify(`.cs-domain-select[aria-label^="${label}"]`)})?.closest('.cs-domain')`;
   const residue = (domainRow, index) => `${domainRow}?.querySelector('.cs-residue[data-residue="${index}"]')`;
   const tooltipText = `document.querySelector('.cs-residue-tooltip[role="tooltip"]')?.textContent`;
   const hover = (expression, expected = /./) => until(async () => {
@@ -373,12 +373,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
   assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
   const templateReview = await evaluate(`${engineering}?.textContent ?? ''`);
-  assert.match(templateReview, /Engineering information.*EU P228/);
-  assert.match(templateReview, /Engineering information.*YTE/);
+  assert.equal(await evaluate(`${engineering}.querySelectorAll('details').length`), 0);
+  assert.match(templateReview, /EU P228/);
+  assert.match(templateReview, /YTE/);
   const deletion = preset('K447del');
   await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
-  const terminal = await hover(`${row('Select CH3(3) in chain 1')}.querySelector('.cs-residue:last-child')`);
+  const terminal = await hover(`${row('Select CH3(3) in chain 1 · Modified')}.querySelector('.cs-residue:last-child')`);
   assert.match(terminal, /EU 446.*Others.*K447del.*K → — · engineered · deletion/);
   await verifyReadOnly();
   await click('Download FASTA');

@@ -4,7 +4,7 @@ import type { AbmlDomain } from './abml-model.js';
 import { ABML_PRESETS, hasAbmlPreset } from './abml-presets.js';
 import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
 import { findFvUnits } from './fr-sequence.js';
-import type { EngineeringReview } from './sequence-liabilities.js';
+import type { EngineeringReview } from './engineering-review.js';
 
 const presetFor = (domain: AbmlDomain) => ABML_PRESETS.find(preset => preset.domain === domain.type && preset.id.startsWith('DSFV-'));
 const hasManagedDesign = (domain: AbmlDomain): boolean => {

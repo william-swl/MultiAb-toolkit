@@ -5,7 +5,7 @@ import type { DiagramBox, HorizontalDirection } from './abml-geometry.js';
 import { assembleChains } from './chain-sequences.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 import { isNonIggConstant } from './sequence-metadata.js';
-import { fcN297Site, n297Sequon } from './sequence-liabilities.js';
+import { fcN297Site, n297Sequon } from './fc-sequence.js';
 
 export type { DiagramBox } from './abml-geometry.js';
 export type ChainRole = 'fc' | 'light' | 'fab' | 'scfv' | 'vhh' | 'fusion' | 'other';

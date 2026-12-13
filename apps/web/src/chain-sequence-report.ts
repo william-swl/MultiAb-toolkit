@@ -1,6 +1,6 @@
 import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
   describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
-  haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, variableRegionsForScheme, withDomainMetadata, withDomainSequences } from '@multiab/core';
+  haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, maskedFrameworkRegions, variableRegionsForScheme, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { SpecificityDisplay, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
   DiagramLayout, DomainAnnotationBinding, StructureAnnotations, VariableNumbering, VariableNumberingScheme } from '@multiab/core';
 import type { BatchDisplayRow } from './batch-worker';
@@ -43,7 +43,11 @@ export function projectResidues(chain: Chain, scheme?: VariableNumberingScheme) 
       if (entries) entries.push(change);
       else changes.set(index, [change]);
     }
-    const projection = { chainOffset, partOffset, maps, regions: [] as Regions, changes };
+    const parts = split === undefined ? [segment] : chain.segments.filter(part => part.domain.id === id)
+      .sort((a, b) => a.domain.split! - b.domain.split!);
+    const full = parts.every(part => part.sequence !== null) ? parts.map(part => part.sequence).join('') : null;
+    const templateRegions = maskedFrameworkRegions(segment.domain.type, full).slice(partOffset, partOffset + length);
+    const projection = { chainOffset, partOffset, maps, templateRegions, regions: [] as Regions, changes };
     chainOffset = chainOffset === null || segment.length === null ? null : chainOffset + segment.length;
     return scheme ? projectNumbering(segment, projection, scheme) : projection;
   });
@@ -52,13 +56,14 @@ export interface Projection {
   readonly chainOffset: number | null;
   readonly partOffset: number;
   readonly maps: ReadonlyMap<VariableNumberingScheme, VariableNumbering>;
+  readonly templateRegions?: Regions;
   readonly regions: Regions;
   readonly changes: ReadonlyMap<number, Change[]>;
 }
 
 export function projectNumbering(segment: Segment, projection: Projection, scheme: VariableNumberingScheme): Projection {
   const map = projection.maps.get(scheme);
-  if (!map) return projection;
+  if (!map) return { ...projection, regions: scheme === 'IMGT' ? projection.templateRegions ?? [] : [] };
   const { partOffset } = projection;
   // Numbering describes the full domain even when AbML splits it into physical parts.
   const localMap = partOffset ? { ...map, residues: map.residues.map(site => ({ ...site, domainPosition: site.domainPosition - partOffset })) } : map;

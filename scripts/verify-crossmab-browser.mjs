@@ -146,6 +146,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Modification');
   const evidence = '.domain-evidence';
   await waitText(evidence, 'C232');
+  assert.equal(await evaluate(`document.querySelector('.domain-evidence').matches('details')`), false);
   const hingeEvidence = await evaluate(`document.querySelector(${q(evidence)}).textContent`);
   for (const position of [232, 242, 235, 245]) assert.match(hingeEvidence, new RegExp(`C${position}`));
   await selectDomain('c3d4');

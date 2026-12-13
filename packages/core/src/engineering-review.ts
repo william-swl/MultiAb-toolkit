@@ -7,16 +7,50 @@ import type { ChainSequence, ChainSequenceSegment } from './chain-sequences.js';
 import { constantReferenceSite } from './constant-numbering.js';
 import { crossMabDetails, diagramCrossMabArms, residueDisulfideDetails } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
-import { fcN297Site, reviewChainLiabilities } from './sequence-liabilities.js';
+import { fcN297Site } from './fc-sequence.js';
 import { reviewDsFv } from './dsfv-review.js';
 import { fcHingeGuardrails, findFcUnits } from './fc-engineering.js';
 import { hasFcPresetEdit } from './fc-sequence.js';
 import { adjacentFcSite, fcRules, newFcPairs } from './fc-preset-rules.js';
 import { HEAVY_REFERENCES } from './sequence-references.js';
 import { isNonIggConstant, isImportOnly } from './sequence-metadata.js';
-import type { EngineeringReview } from './sequence-liabilities.js';
 
-export type { EngineeringReview } from './sequence-liabilities.js';
+export interface EngineeringReview {
+  readonly severity?: 'info' | 'warning';
+  readonly code: string;
+  /** One-based chain numbers in AbML order. */
+  readonly chains: readonly number[];
+  readonly message: string;
+  readonly sourceUrl?: string;
+}
+
+function reviewConstantDomains(chain: ChainSequence, text: EngineeringReviewText): EngineeringReview[] {
+  const chainNumber = chain.chainIndex + 1;
+  const notes: EngineeringReview[] = [];
+  function add(code: string, message: string, sourceUrl?: string): void {
+    notes.push({ code, chains: [chainNumber], message: text('reviewChainLead', "Chain {{0}}. {{1}}", chainNumber, message), ...(sourceUrl ? { sourceUrl } : {}) });
+  }
+  for (const [index, segment] of chain.segments.entries()) {
+    const { domain, origin, sequence, length, eu } = segment;
+    const terminal = index === chain.segments.length - 1;
+    if (domain.type === 'CH3' && eu?.evidence && eu.residues.length) {
+      const lys = eu.residues.find(site => site.eu === 447 && site.observed === 'K');
+      const evidence = text('reviewEvidence', "{{0}} against {{1}}", origin === 'aseq' ? text('reviewSuppliedSequence', 'supplied sequence') : text('reviewTemplate', 'template'), eu.reference.accession);
+      if (lys && lys.domainPosition === length) {
+        const position = Number.isSafeInteger(lys.chainPosition) ? text('reviewAtChainResidue', " at chain residue {{0}}", lys.chainPosition!) : '';
+        add('FC-K447', text('reviewK447', "EU K447{{0}} is {{1}} ({{2}}).", position, terminal ? text('reviewK447Terminal', 'at the C terminus and may be processed') : text('reviewK447Internal', 'internal to the chain'), evidence), eu.reference.sourceUrl);
+      } else if (terminal && eu.evidence.deletions.some(site => site.eu === 447 && site.reference === 'K')) {
+        add('FC-K447', text('reviewK447Absent', "EU K447 is absent from the supplied C terminus ({{0}}).", evidence), eu.reference.sourceUrl);
+      }
+    }
+    if (sequence && domain.type === 'CH4' && origin === 'aseq' && domain.split === undefined && /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence)) {
+      const cysteines = [...sequence].filter(aa => aa === 'C').length;
+      // Every Ig constant domain folds around a conserved intradomain Cys pair (IMGT 23/104).
+      if (cysteines < 2) add('CH4-DISULFIDE', text('reviewCh4Disulfide', "CH4 has {{0}} Cys. The conserved intradomain disulfide (IMGT 23/104) needs two. Check for truncation or a Cys substitution.", cysteines));
+    }
+  }
+  return notes;
+}
 
 export function formatEngineeringReview({ code, message, sourceUrl }: EngineeringReview): string {
   return `[${code}] ${message}${sourceUrl ? ` ${sourceUrl}` : ''}`;
@@ -601,23 +635,7 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
     const goal = goals.includes('ENHANCEADCC') ? 'ENHANCEADCC' : goals.includes('ENHANCEFCGR') ? 'ENHANCEFCGR' : '';
     return effectorReview(molecule, seconds, local, byKind('H'), goal, ihh.filter(site => local.includes(site)), text);
   });
-  const bonded = new Map<number, Set<number>>();
-  function addBondEndpoint(chain: number, position: number): void {
-    const positions = bonded.get(chain) ?? new Set<number>();
-    positions.add(position);
-    bonded.set(chain, positions);
-  }
-  for (const { arm, ch1, cl, bondPositions } of crossMabDetails(molecule, annotations)) {
-    if (arm.bond !== 'annotated' || !bondPositions) continue;
-    addBondEndpoint(ch1.chain, bondPositions.ch1);
-    addBondEndpoint(cl.chain, bondPositions.cl);
-  }
   const bonds = residueDisulfideDetails(molecule, annotations);
-  for (const { bond, leftChain, leftPosition, rightChain, rightPosition } of bonds) {
-    if (bond.evidence === 'predicted' || bond.left.sequence[bond.left.position - 1] !== 'C' || bond.right.sequence[bond.right.position - 1] !== 'C') continue;
-    addBondEndpoint(leftChain, leftPosition);
-    addBondEndpoint(rightChain, rightPosition);
-  }
   const maps = new Map(sites.flatMap(({ segment }) => segment.domain.id !== undefined && segment.eu?.evidence
     ? [[segment.domain.id, segment.eu.evidence] as const] : []));
   const hingeGuardrails = fcHingeGuardrails(molecule, maps).map(({ chain, hinge }) => ({
@@ -636,7 +654,7 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
     const variable = chain.segments.filter(({ domain }) => domain.split === undefined && ['VH', 'VHH'].includes(domain.type))
       .map(segment => ({ chain: number, segment }));
     scoped.push(...vh3Review(variable, text));
-    scoped.push(...reviewChainLiabilities(chain, bonded.get(chain.chainIndex), text, excludedIds.has(number)));
+    if (!excludedIds.has(number)) scoped.push(...reviewConstantDomains(chain, text));
   }
   for (const chain of excludedIds) scoped.push({ code: 'OUT-OF-SCOPE', chains: [chain],
     message: text('reviewOutsideScope', 'Chain {{0}} · IgG2/3 constant region outside engineering scope. Original sequence and declarations retained.', chain) });

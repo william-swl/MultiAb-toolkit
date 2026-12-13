@@ -1,3 +1,5 @@
+import type { ChainSequenceSegment } from './chain-sequences.js';
+import { constantReferenceSite } from './constant-numbering.js';
 import { setDomainMetadata } from './project-domain-metadata.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
 import { getJunctionEdit, resetJunctionEdit } from './junction-annotations.js';
@@ -579,4 +581,24 @@ export function reviewFcSubclass(molecule: AbmlMolecule, chainIndex: number, sub
     for (const rule of keep) m = applyFcPreset(m, chainIndex, i, rule.id, true);
   }
   return { molecule: m, conflicts };
+}
+
+const aminoAcid = /^[ACDEFGHIKLMNPQRSTVWY]$/;
+const sequonPattern = /^N[ACDEFGHIKLMNQRSTVWY][ST]$/;
+
+export function fcN297Site(segment: ChainSequenceSegment): {
+  readonly position: number; readonly present: boolean;
+} | undefined {
+  const { domain, eu, sequence } = segment;
+  if (domain.type !== 'CH2' || domain.split !== undefined || !eu || !sequence
+    || constantReferenceSite(eu.reference.accession, 'CH2', 297)?.reference !== 'N') return undefined;
+  const index = eu.residues.find(site => site.eu === 297 && site.reference === 'N')?.domainPosition;
+  if (index === undefined) return undefined;
+  return n297Sequon(sequence, index);
+}
+
+export function n297Sequon(sequence: string, index: number) {
+  const motif = sequence.slice(index - 1, index + 2);
+  if (motif.length !== 3 || [...motif].some(residue => !aminoAcid.test(residue))) return undefined;
+  return { position: index, present: sequonPattern.test(motif) };
 }

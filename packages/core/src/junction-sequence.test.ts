@@ -2,7 +2,7 @@ import { projectFixture as mol, reopenProject } from './project-fixture.js';
 import { extractDomainMetadata } from './project-domain-metadata.js';
 import type { JunctionObservation } from './project-domain-metadata.js';
 import { expect,test } from 'vitest';
-import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, reviewAntibodyEngineering, rebaseJunctionStructure, residueDisulfideDetails, serializeAbml, reviewFcSubclass } from './index.js';
+import { annotateCrossMabArm, aseqSha256, bindDomainAnnotations, carryForwardDomainAnnotations, crossMabDetails, exchangeCrossMabArm, applyJunctionEdit, assembleChains, canEditJunction, exportChainsFasta, getJunctionEdit, HEAVY_REFERENCES, rebaseJunctionStructure, residueDisulfideDetails, serializeAbml, reviewFcSubclass } from './index.js';
 function observed(placement: JunctionObservation['placement'], note: string): JunctionObservation {
   const [operation, reference, observed] = note.split(':');
   if ((operation !== 'substitute' && operation !== 'insert') || reference === undefined || !observed) throw Error('Invalid fixture');
@@ -148,7 +148,6 @@ test.each([
       });
     }
   }
-  expect(reviewAntibodyEngineering(edited, undefined, after).some(note => note.code === 'EXTRA-CYS')).toBe(false);
 });
 
 test('two-residue CL edits preserve the Fab cysteine and reset its chain coordinate', () => {

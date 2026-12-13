@@ -487,6 +487,21 @@ class EvidenceContractTests(EvidenceAssertions):
         self.assertNotIn('variable_numbering', record)
         self.assertTrue(all('runtime failed' in reason for reason in record['unavailable']))
 
+    def test_masked_timeout_preserves_unmasked_domains_in_input_order(self) -> None:
+        def delayed_mask(input_path: Path, output_path: Path) -> str:
+            queries = json.loads(input_path.read_text())
+            with output_path.open('w') as output:
+                for index, (_, sequence) in enumerate(queries):
+                    if 'X' in sequence:
+                        return variable_numbering.TIMEOUT
+                    output.write(json.dumps([index, {'completed': sequence}]) + '\n')
+            return variable_numbering.RUNTIME_ERROR
+
+        with mock.patch.object(variable_numbering, '_run_worker', side_effect=delayed_mask):
+            masked, other = variable_numbering.number_variable_domains([('VH', 'AXXX'), ('VL', 'ACDE')])
+        self.assertEqual(masked, variable_numbering.unavailable_maps(variable_numbering.TIMEOUT))
+        self.assertEqual(other, {'completed': 'ACDE'})
+
     def test_worker_timeout_preserves_completed_batch_members(self) -> None:
         completed = variable_numbering.unavailable_maps('completed domain has no hit.')
 
@@ -614,6 +629,35 @@ class DefaultLibraryTests(EvidenceAssertions):
         for suffix in ('h3f', 'h3i', 'h3m', 'h3p'):
             self.assertGreater((RELEASE_MODELS / f'reference.hmm.{suffix}').stat().st_size, 0)
 
+
+    def test_gallery_snapshots_match_real_annotation_route(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        subprocess.run([sys.executable, str(root / 'scripts/generate-gallery-snapshots.py'), '--check',
+                        '--models', RELEASE_MODELS], cwd=root, check=True)
+
+    def test_masked_library_maintains_constant_evidence_without_anarci(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        template = json.loads((root / 'packages/core/src/abml-library-snapshots.json').read_text())['igg1']
+        sequences = template['domainSequences']
+        chains = [''.join(sequences[str(i)] for i in ids) for ids in (range(1, 6), (6, 7), range(8, 13), (13, 14))]
+        self.assertTrue(all('X' in chain for chain in chains))
+        fasta = '\n'.join(f'>Chain-{i}\n{chain}' for i, chain in enumerate(chains, 1))
+        scanner = self.scanner()
+        for reason in (variable_numbering.RUNTIME_ERROR, variable_numbering.TIMEOUT, 'ANARCI found no variable-domain hit.'):
+            with self.subTest(reason=reason), mock.patch.object(api, 'local_scanner', return_value=scanner), \
+                    mock.patch.object(variable_numbering, '_run_worker', return_value=reason):
+                status, body = asyncio.run(_http_post({'format': 'fasta', 'text': fasta}))
+                self.assertEqual(status, 200)
+                result, = body['molecules']
+                self.assertEqual(result['abml'], template['abml'])
+                self.assertEqual(len(result['structure_annotations']['disulfides']), 4)
+                self.assertEqual(len(result['domain_annotations']), len(template['domainAnnotations']))
+                for actual, expected in zip(result['domain_annotations'], template['domainAnnotations']):
+                    if 'eu' in expected:
+                        self.assertEqual(actual['eu']['residues'], expected['eu']['residues'])
+                    else:
+                        self.assertTrue(any(reason in warning for warning in actual['unavailable']))
+                        self.assertNotIn('variable_numbering', actual)
 
     def test_library_snapshots_match_real_annotation_route(self) -> None:
         root = Path(__file__).resolve().parents[2]

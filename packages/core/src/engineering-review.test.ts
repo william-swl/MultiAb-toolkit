@@ -58,8 +58,7 @@ test('distinguishes the native IgG4 S331 from IgG1 CDC engineering', async () =>
 test.each(['IgA', 'IgM', 'IgE'] as const)('keeps %s supplied sequence separate from IgG EU evidence', async isotype => {
   const ch2 = editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 331: 'S', 252: 'Y', 254: 'T', 256: 'E' });
   const source = `CH2(1)\nASEQ(1)=${ch2};`;
-  for (const code of ['CDC-DESIGN', 'FC-N297-GLYCAN', 'FCRN-DESIGN']) expect(await reviews(source, code, undefined, { 1: { subclass: isotype } })).toEqual([]);
-  expect((await reviews(source, 'N-SEQUON', undefined, { 1: { subclass: isotype } })).length).toBe(1);
+  for (const code of ['CDC-DESIGN', 'FCRN-DESIGN']) expect(await reviews(source, code, undefined, { 1: { subclass: isotype } })).toEqual([]);
 });
 
 test('distinguishes single-site H435R from native IgG3 during Protein A review', async () => {
@@ -123,7 +122,6 @@ test('reviews extra KiH cysteines only for a selected design and requires distin
   expect((await reviews(`CH3(1)|CH3(2)\nASEQ(1)=${knob};ASEQ(2)=${hole};`, 'KIH-DISULFIDE'))).toEqual([]);
   const marked = 'CH3*(1:2)[MOD:DISULFIDE,NOTE:KIH-S354C]';
   const knobCys = knob.replace('TLPPSR', 'TLPPCR');
-  expect((await reviews(`CH3(1)\nASEQ(1)=${knobCys};`, 'EXTRA-CYS'))[0]?.message).toContain('CH3 EU 354');
   const holeCys = hole.replace('PQVYT', 'PQVCT');
   const seqs = `\nASEQ(1)=${knobCys};ASEQ(2)=${holeCys};`;
   const [paired] = await reviews(`${marked}|CH3(2:1)${seqs}`, 'KIH-DISULFIDE');
@@ -154,125 +152,6 @@ test('reads terminal, missing and internal K447 using the supplied sequence', as
   expect((await reviews(terminal, 'FC-K447'))[0]?.message).toContain('at the C terminus and may be processed');
   expect((await reviews(terminal.replace(humanCh3, humanCh3.slice(0, -1)), 'FC-K447'))[0]?.message).toContain('absent from the supplied C terminus');
   expect((await reviews(terminal.replace('\n', '-L(2)\n') + 'ASEQ(2)=GS;', 'FC-K447'))[0]?.message).toContain('internal to the chain');
-});
-
-test('scans resolved supplied sequence within one physical chain and leaves FASTA intact', () => {
-  const source = 'VH(1)-L(2)-VL(3)|VL(4)-L(5)[LENGTH:15]-VH(6)|X(7)|X(8)|X(9)-X(10)\n' +
-    'ASEQ(1)=QAN;ASEQ(2)=GT;ASEQ(3)=NPTNXSE;ASEQ(4)=ANGT;ASEQ(6)=EN;ASEQ(7)=N;ASEQ(8)=AT;ASEQ(9)=ADS;ASEQ(10)=DP;';
-  const { molecule } = parseAbml(source);
-  const before = exportChainsFasta(assembleChains(molecule));
-  const notes = reviewAntibodyEngineering(molecule);
-  expect(notes.filter(note => note.code === 'N-SEQUON').map(note => note.message)).toEqual([
-    'Chain 1. Potential N-linked glycosylation sequons in supplied sequence or at its junctions. NGT 3-5 (junction).',
-    'Chain 2. Potential N-linked glycosylation sequons in supplied sequence or at its junctions. NGT 2-4 (VL).',
-  ]);
-  expect(notes.filter(note => note.code === 'N-TERMINUS').map(note => note.chains)).toEqual([[1]]);
-  expect(notes.filter(note => note.code === 'SCFV-LINKER').map(note => note.message)).toEqual([
-    expect.stringContaining('VH-VL order with 2 aa linker (supplied)'),
-    expect.stringContaining('VL-VH order with 15 aa linker (declared length)'),
-  ]);
-  expect(notes.find(note => note.code === 'ASP-MOTIF')?.message).toContain('DS 2-3 (X)');
-  expect(notes.find(note => note.code === 'ASP-PRO')?.message).toContain('DP 4-5 (X)');
-  expect(exportChainsFasta(assembleChains(molecule))).toBe(before);
-});
-
-test('reports unresolved interchain and unnumbered cysteines from supplied residues', async () => {
-  const source = `H(1)[LENGTH:5]-X(2)\nASEQ(1)=EPKSC;ASEQ(2)=AC;`;
-  const [finding] = await reviews(source, 'EXTRA-CYS');
-  expect(finding?.message).toContain('H EU 220) [Constant] (unresolved interchain Cys)');
-  expect(finding?.message).toContain('7 (X)');
-});
-
-test('checks IgG4 hinge, CH1 and Kabat CL interchain cysteines and honors reference bond endpoints', async () => {
-  const { H, CH1 } = HEAVY_REFERENCES.IgG4;
-  const cl = LIGHT_REFERENCES.lambda.sequence;
-  const source = `CH1(1:3){1}-H(2)|CL(3:1){1}\nASEQ(1)=${CH1.sequence};ASEQ(2)=${H.sequence};ASEQ(3)=${cl};`;
-  const fixtureMetadata = refs([1, 2], 'IgG4');
-  const model = projectFixture(source, fixtureMetadata);
-  const chains = assembleChains(model, await bindDomainAnnotations(model, euFixture(source, fixtureMetadata)));
-  const cys = (annotations?: StructureAnnotations) => reviewAntibodyEngineering(model, annotations, chains)
-    .filter(note => note.code === 'EXTRA-CYS').map(note => note.message).join('\n');
-  const left = { domainId: 1, chain: 'chain1', position: 14, chainPosition: 14, sequence: CH1.sequence };
-  const right = { domainId: 3, chain: 'chain2', position: cl.length - 1, chainPosition: cl.length - 1, sequence: cl };
-  expect(cys()).toMatch(/CH1 EU 131.*unresolved interchain Cys/);
-  expect(cys()).toMatch(/CL Kabat 214.*unresolved interchain Cys/);
-  const bonded = cys({ version: 1, arms: [], disulfides: [{ left, right, evidence: 'canonical', source: 'fixture' }] });
-  expect(bonded).toMatch(/H EU 226.*H EU 229/);
-  expect(bonded).not.toMatch(/CH1 EU 131|CL Kabat 214/);
-});
-
-test('reports cysteines outside a supplied domain’s numbering map', async () => {
-  const sequence = 'ACA';
-  const numbering: DomainAnnotation[] = [{ domain_id: 1, domain_type: 'VH', variable_numbering: [{ scheme: 'IMGT',
-    source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(sequence), unnumbered: 1,
-    residues: [1, 3].map(i => ({ position: i, domain_position: i, insertion: '', observed: 'A' })),
-  }] }];
-  expect((await reviews(`VH(1)\nASEQ(1)=${sequence};`, 'EXTRA-CYS', numbering))[0]?.message).toContain('2 (VH)');
-  const afterUnknown = `X-VH(1)-X(2)\nASEQ(1)=${sequence};ASEQ(2)=AC;`;
-  expect((await reviews(afterUnknown, 'EXTRA-CYS', numbering))[0]?.message)
-    .toContain('segment 2 residue 2 (VH), segment 3 residue 2 (X)');
-});
-
-test('reports moderate CDR motifs and new constant-region hotspots while suppressing reference matches', async () => {
-  const variable = 'NHDD';
-  const reference = HEAVY_REFERENCES.IgG1.CH2.sequence;
-  const mutant = editEu(reference, 232, { 315: 'D' });
-  const source = `VH(1)|CH2(2)|CH2(3)\nASEQ(1)=${variable};ASEQ(2)=${reference};ASEQ(3)=${mutant};`;
-  const numbering: DomainAnnotation[] = [...euFixture(source), { domain_id: 1, domain_type: 'VH', variable_numbering: [{
-    scheme: 'IMGT', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(variable), unnumbered: 0,
-    residues: [...variable].map((observed, i) => ({ position: 27 + i, domain_position: i + 1, insertion: '', observed })),
-  }] }];
-  const asn = await reviews(source, 'ASN-MOTIF', numbering);
-  expect(asn.map(note => note.chains)).toEqual([[1], [2]]);
-  expect(asn[0]?.message).toContain('NH 1-2 (VH) [CDR] (moderate motif)');
-  expect(asn[1]?.message).toContain('conserved Fc hotspot');
-  const asp = await reviews(source, 'ASP-MOTIF', numbering);
-  expect(asp[0]?.message).toContain('DD 3-4 (VH) [CDR] (moderate motif)');
-  expect(asp.find(note => note.chains[0] === 3)?.message).toContain('DG 84-85 (CH2) [Constant]');
-});
-
-test('reports moderate motifs in linkers and conditional mature N-terminal chemistry', () => {
-  const leader = 'M' + 'A'.repeat(18);
-  const source = `X(1)-VH(2)-L(3)\nASEQ(1)=${leader};ASEQ(2)=QA;ASEQ(3)=NHDD;`;
-  const findings = reviewAntibodyEngineering(parseAbml(source).molecule);
-  expect(findings.find(note => note.code === 'N-TERMINUS')?.message).toContain('If the leading segment is a signal peptide');
-  expect(findings.find(note => note.code === 'N-TERMINUS')?.message).toContain('supplied residue 20');
-  expect(findings.find(note => note.code === 'ASN-MOTIF')?.message).toContain('NH 22-23 (L) (moderate motif)');
-  expect(findings.find(note => note.code === 'ASP-MOTIF')?.message).toContain('DD 24-25 (L) (moderate motif)');
-});
-
-test('reviews numbered VHH noncanonical cysteines as putative pairs only with balanced local evidence', async () => {
-  for (const positions of [[23, 42, 104, 110], [23, 42, 50, 104, 110]]) {
-    const sequence = 'C'.repeat(positions.length);
-    const source = `VHH(1)\nASEQ(1)=${sequence};`;
-    const numbering: DomainAnnotation[] = [{ domain_id: 1, domain_type: 'VHH', variable_numbering: [{
-      scheme: 'IMGT', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(sequence), unnumbered: 0,
-      residues: positions.map((position, index) => ({ position, domain_position: index + 1, insertion: '', observed: 'C' })),
-    }] }];
-    for (const subclass of ['IgG2', 'IgG3'] as const) {
-      expect(await reviews(source.replace('VHH(1)', 'VHH(1)-CH2(2)'), 'VHH-CYS-CANDIDATE', numbering,
-        refs([2], subclass))).toHaveLength(positions.length === 4 ? 1 : 0);
-    }
-    expect(await reviews(source, 'VHH-CYS-CANDIDATE', numbering)).toHaveLength(positions.length === 4 ? 1 : 0);
-    expect(await reviews(source, 'EXTRA-CYS', numbering)).toHaveLength(positions.length === 5 ? 1 : 0);
-  }
-});
-
-test('labels Fc N297 where EU coordinates are resolved and skips inferred sequence chemistry', async () => {
-  const source = `CH2(1)\nASEQ(1)=${HEAVY_REFERENCES.IgG1.CH2.sequence};`;
-  expect(await reviews(source, 'N-SEQUON')).toEqual([]);
-  expect((await reviews(source, 'FC-N297-GLYCAN'))[0]?.message).toContain('Fc EU N297');
-  const nat = source.replace('NST', 'NAT');
-  expect((await reviews(nat, 'FC-N297-GLYCAN'))[0]?.message).toContain('NAT');
-  expect(await reviews(nat, 'N-SEQUON')).toEqual([]);
-  expect(await reviews(source.replace('NST', 'NPT'), 'FC-N297-GLYCAN')).toEqual([]);
-  const plusThreeProline = source.replace('NSTY', 'NATP');
-  expect((await reviews(plusThreeProline, 'FC-N297-GLYCAN'))[0]?.message).toContain('following Pro');
-  expect(await reviews(plusThreeProline, 'N-SEQUON')).toEqual([]);
-  expect((await reviews(source, 'ASN-MOTIF')).map(note => note.message).join()).not.toContain('NS 66-67');
-  expect((await reviews('CH2(1)', 'N-SEQUON', undefined, refs([1], 'IgG1')))).toEqual([]);
-  expect((await reviews('X-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))[0]?.message).toContain('X(2) residues 1-3');
-  expect((await reviews('X[LENGTH:9007199254740991]-X(2)\nASEQ(2)=NGT;', 'N-SEQUON'))[0]?.message).toContain('X(2) residues 1-3');
 });
 
 const dsFvNote = '[MOD:DISULFIDE,NOTE:DSFV-H44C]';
@@ -324,49 +203,19 @@ test('does not assume a stale mapping or unambiguous light-chain assignment', as
   expect((await reviews(source.replace(/(\|VL[^\n]+)\n/, '$1|VH(3:2)\n'), 'DSFV-SITES', annotations))[0]?.message).toContain('uniquely');
 });
 
-test('keeps informational engineering reviews in CSV and omits them from the PDF report HTML', () => {
+test('omits sequence motif findings from Batch and PDF', () => {
   const source = 'X(1)\nASEQ(1)=QNGT;';
   const result = renderBatchRow({ id: 'review', index: 0, source, original: source });
   expect(result.status).toBe('pass');
-  expect(result.messages).toContainEqual(expect.stringContaining('[N-SEQUON]'));
+  expect(result.messages).toEqual([]);
   const report = readBatchTable(batchResultsCsv([result]), ',');
-  expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).toContain('NGT 2-4');
-  expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).not.toContain('[N-SEQUON]');
-  expect(report.rows[0]?.[report.headers.indexOf('Diagnostic Codes')]?.split('\n')).toContain('N-SEQUON');
+  expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).not.toContain('NGT 2-4');
   expect(batchReportHtml([result])).not.toContain('NGT 2-4');
 });
 
 
 const editEu = (seq: string, first: number, edits: Readonly<Record<number, string>>): string =>
   [...seq].map((residue, index) => edits[first + index] ?? residue).join('');
-
-test('qualifies proline at +3 and scans motifs across supplied/reference junctions', () => {
-  const model = projectFixture('X(1)|X(2)-X(3)|X(4)-CH2(5)|X(6)\nASEQ(1)=NGTP;ASEQ(2)=NGT;ASEQ(3)=P;ASEQ(4)=NG;ASEQ(6)=NGT;', refs([5], 'IgG1'));
-  expect(reviewAntibodyEngineering(model).filter(note => note.code === 'N-SEQUON').map(note => note.chains)).toEqual([[1], [2], [4]]);
-  const template = projectFixture('X(1)-VL(2)\nASEQ(1)=NA;', { 2: { lightType: 'lambda' } });
-  expect(reviewAntibodyEngineering(template).find(note => note.code === 'N-SEQUON')?.message).toContain('NAS 1-3 (junction)');
-});
-
-test('reports numbered CDR chemistry, noncanonical Cys and an isolated canonical Cys', async () => {
-  const sequence = 'ACMWNGT';
-  const source = `VH(1)-L(2)\nASEQ(1)=${sequence};ASEQ(2)=GC;`;
-  const numbering: DomainAnnotation[] = [{ domain_id: 1, domain_type: 'VH', variable_numbering: [{ scheme: 'IMGT',
-    source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(sequence), unnumbered: 0,
-    residues: [23, 27, 28, 29, 30, 31, 104].map((position, i) => ({ position, domain_position: i + 1, insertion: '', observed: sequence[i]! })),
-  }] }];
-  const cys = (await reviews(source, 'EXTRA-CYS', numbering))[0]?.message;
-  expect(cys).toContain('2 (VH IMGT 27) [CDR]');
-  expect(cys).toContain('9 (L)');
-  const model = parseAbml(source).molecule;
-  const bound = assembleChains(model, await bindDomainAnnotations(model, numbering));
-  expect(reviewAntibodyEngineering(model, undefined, bound).find(note => note.code === 'OXIDATION')?.message)
-    .toContain('M3 (VH IMGT 28) [CDR], W4 (VH IMGT 29) [CDR]');
-  expect((await reviews(source, 'N-SEQUON', numbering))[0]?.message).toContain('[CDR]');
-  const isolated = `CH2(1)\nASEQ(1)=${editEu(HEAVY_REFERENCES.IgG1.CH2.sequence, 232, { 261: 'A' })};`;
-  expect((await reviews(isolated, 'EXTRA-CYS'))[0]?.message).toContain('CH2 EU 321) [Constant] (isolated canonical Cys)');
-  const lambda = `CL(1)\nASEQ(1)=${editEu(LIGHT_REFERENCES.lambda.sequence, 107, { 135: 'C' })};`;
-  expect((await reviews(lambda, 'EXTRA-CYS'))[0]?.message).toContain('CL Kabat 135');
-});
 
 test.each([
   ['reverse KiH', { 366: 'W', 349: 'C' }, { 366: 'S', 368: 'A', 407: 'V', 354: 'C' }, 349, 354],
@@ -382,8 +231,6 @@ test.each([
   const findings = reviewAntibodyEngineering(model, annotations, chains);
   expect(findings.find(note => note.code === 'KIH-DISULFIDE')?.message).toContain(`${design} design`);
   expect(findings.find(note => note.code === 'KIH-DISULFIDE')?.message).toContain('connectivity is annotated');
-  expect(findings.some(note => note.code === 'EXTRA-CYS')).toBe(false);
-  expect(reviewAntibodyEngineering(model, undefined, chains).filter(note => note.code === 'EXTRA-CYS')).toHaveLength(2);
 });
 
 test('reviews IHH-AAA, VHH, template IgG4, and ADCC conflicts', async () => {
@@ -526,16 +373,6 @@ test('warns about all-crossed Fab arms and missing complementary Fc designs inde
 });
 
 
-test('grades direct and intermediate scFv linkers and reports known Fc oxidation sites', () => {
-  const source = 'VH-VL|VL-L[LENGTH:9]-VH|VH-L[LENGTH:13]-VL|CH2(1)-CH3(2)';
-  const notes = reviewAntibodyEngineering(projectFixture(source, refs([1, 2], 'IgG1')));
-  expect(notes.filter(note => note.code === 'SCFV-LINKER').map(note => note.message)).toEqual([
-    expect.stringMatching(/VH-VL.*0 aa.*diabody/), expect.stringMatching(/VL-VH.*9 aa.*transition/),
-    expect.stringMatching(/VH-VL.*13 aa.*intermediate/),
-  ]);
-  expect(notes.find(note => note.code === 'OXIDATION')?.message).toMatch(/CH2 EU 252.*CH3 EU 428/);
-});
-
 test('reports IgG4 hinge asymmetry, R409K, and an IgG1/IgG4 reference boundary', async () => {
   const { H, CH3 } = HEAVY_REFERENCES.IgG4;
   const p228 = editEu(H.sequence, 219, { 228: 'P' });
@@ -553,24 +390,6 @@ test('warns about an annotated IgG1 CrossMab that retains C220 on the long chain
   const annotations: StructureAnnotations = { version: 1, arms: [{ ch1: 5, cl: 2, hinge: 3, longName: 'long', shortName: 'short',
     upper: '', ch1Sequence: 'AST', clSequence: 'GAC', hingeSequence: 'EPKSCDKTHTCPPCPA', source: 'fixture', bond: 'unknown' }] };
   expect(reviewAntibodyEngineering(model, annotations).find(note => note.code === 'CROSSMAB-UPPER-HINGE')?.message).toContain('retains EPKSC');
-});
-
-test('does not grade the spacer between tandem scFv units as an scFv linker', () => {
-  const bite = 'VH(1:2)-L[LENGTH:15]-VL(2:1)-L[LENGTH:5]-VH(3:4)-L[LENGTH:15]-VL(4:3)';
-  const notes = reviewAntibodyEngineering(projectFixture(bite, {}));
-  expect(notes.filter(note => note.code === 'SCFV-LINKER').map(note => note.message)).toEqual([
-    expect.stringContaining('VH-VL order with 15 aa linker'), expect.stringContaining('VH-VL order with 15 aa linker'),
-  ]);
-  const diagnostics = validateAbml(parseAbml('VH(1:2)-VL(2:1)-VH(3:4)-VL(4:3)').molecule);
-  expect(diagnostics.filter(({ code }) => code === 'zero-length-fv-linker')).toHaveLength(2);
-});
-
-test.each(['IgG1', 'IgG4'] as const)('flags conserved %s Fc deamidation hotspots N315-G316 and N384-G385', async subclass => {
-  const source = `CH2(1)-CH3(2)\nASEQ(1)=${HEAVY_REFERENCES[subclass].CH2.sequence};ASEQ(2)=${HEAVY_REFERENCES[subclass].CH3.sequence};`;
-  const [note] = await reviews(source, 'ASN-MOTIF', undefined, refs([1, 2], subclass));
-  expect(note?.message).toContain('conserved Fc hotspot');
-  expect(note?.message).toMatch(/NG .*CH2.*conserved Fc hotspot/);
-  expect(note?.message).toMatch(/NG .*CH3.*conserved Fc hotspot/);
 });
 
 test('flags HexaBody and SELF against complement and effector silencing, and unequal FcRn designs', async () => {
@@ -615,16 +434,7 @@ test.each([
 });
 
 test.each(['IgG1', 'IgG2', 'IgG3'] as const)('retains independent variable findings on %s chains', async subclass => {
-  const variable = 'NHDD';
-  const source = `VH(1)-CH2(3)\nASEQ(1)=${variable};ASEQ(3)=NGCC;`;
   const metadata = refs([3], subclass);
-  const annotations: DomainAnnotation[] = [{ domain_id: 1, domain_type: 'VH', variable_numbering: [{
-    scheme: 'IMGT', source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(variable), unnumbered: 0,
-    residues: [...variable].map((observed, i) => ({ position: 27 + i, domain_position: i + 1, insertion: '', observed })),
-  }] }];
-  const [note] = await reviews(source, 'ASN-MOTIF', annotations, metadata);
-  expect(note?.message).toContain('NH 1-2 (VH) [CDR]');
-  if (subclass !== 'IgG1') expect(note?.message).not.toContain('NG');
   const ds = dsFvDocument();
   expect(await reviews(ds.source.replace('|VL', '-CH2(3)|VL'), 'DSFV-SITES', ds.annotations, metadata)).toHaveLength(1);
 });
@@ -635,15 +445,6 @@ test.each(['IgG1', 'IgG2', 'IgG3'] as const)('notes a possible VH3 Protein A con
     v_species: 'human', v_identity: 0.9, j_gene: 'IGHJ4', j_allele: 'IGHJ4*01', j_species: 'human', j_identity: 1 } as const;
   const [note] = await reviews(`VH(1)-CH2(2)\nASEQ(1)=${sequence};`, 'PROTEIN-A', [{ domain_id: 1, domain_type: 'VH', germline }], refs([2], subclass));
   expect(note?.message).toContain('VH3');
-});
-
-test.each([
-  ['classic five-exon', 'ELKTPLGDTTHTCPRCP' + 'EPKSCDTPPPCPRCP'.repeat(3) + 'A'],
-  ['short single-exon', 'ELKTPLGDTTHTCPRCPEPKSCDTPPPCPRCPA'],
-])('does not flag legitimate IgG3 %s hinge cysteines as EXTRA-CYS', async (_name, hinge) => {
-  const source = `H(1)\nASEQ(1)=${hinge};`;
-  expect(await reviews(source, 'EXTRA-CYS', [], {1:{subclass:'IgG3'}})).toEqual([]);
-  expect(await reviews(source, 'OUT-OF-SCOPE', [], {1:{subclass:'IgG3'}})).toHaveLength(1);
 });
 
 test('checks the conserved CH4 intradomain Cys pair', async () => {
@@ -707,7 +508,7 @@ test('Phase 4 compares paired Fc signatures and keeps partial LPLIL local', asyn
 });
 
 test('groups only identical single-chain evidence and keeps distinct positions and sources', () => {
-  const first = { code: 'ASN-MOTIF', chains: [3], message: 'Chain 3. NG 2-3', sourceUrl: 'a' };
+  const first = { code: 'FC-K447', chains: [3], message: 'Chain 3. NG 2-3', sourceUrl: 'a' };
   const second = { ...first, chains: [1], message: 'Chain 1. NG 2-3' };
   const warning = { ...first, severity: 'warning' as const };
   const grouped = groupEngineeringReviews([first, second, warning, { ...first, sourceUrl: 'b' },

@@ -374,17 +374,20 @@ export function haveMatchingChainDomainStructure(chains: readonly ChainSequence[
   }));
 }
 
-/** Group resolved chains by their complete sequence, in first-occurrence order. */
+/** Masked templates also require matching specificity labels in physical domain order. */
 export function groupChainSequences(chains: readonly ChainSequence[]): ChainSequenceGroup[] {
   const groups: ChainSequence[][] = [];
   const bySequence = new Map<string, ChainSequence[]>();
   for (const chain of chains) {
-    const group = chain.sequence ? bySequence.get(chain.sequence) : undefined;
+    const key = chain.sequence?.includes('X')
+      ? JSON.stringify([chain.sequence, chain.segments.flatMap(({ domain }) => domain.specificity ?? [])])
+      : chain.sequence;
+    const group = key ? bySequence.get(key) : undefined;
     if (group) group.push(chain);
     else {
       const next = [chain];
       groups.push(next);
-      if (chain.sequence) bySequence.set(chain.sequence, next);
+      if (key) bySequence.set(key, next);
     }
   }
   return groups.map(members => ({ chains: members, representative: members[0]!, isTemplate: members.some(chain => chain.isTemplate) }));

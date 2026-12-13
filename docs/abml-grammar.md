@@ -99,6 +99,7 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 | `draft` | （可选）当前存在语法错误时的待修正草稿文本 |
 | `sequences` | 逐域 `ASEQ` / `DSEQ` 序列列表 |
 | `annotations` | 残基级二硫键（`disulfides`）与 CrossMab 交叉臂（`arms`）结构证据 |
+| `baselineSequences` | 可选的载入基线。按域 ID 记录序列与初始工程变化，分段域加分段号，无 ID 时用链和域位置。只用于显示修改绿点。旧会话从打开时开始比较。[会话测试](../apps/web/src/editor-state.test.ts) |
 | `domainMetadata` | 按域 ID 索引的参考亚类、交界编辑与受管预设所有权 |
 | `domainAnnotations` | 逐域 EU / Kabat / IMGT 编号映射、SHA-256 指纹与跨域依赖 |
 | `moleculeName` | 分子名称（最多 80 个 UTF-16 代码单元） |

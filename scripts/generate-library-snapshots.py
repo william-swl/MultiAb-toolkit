@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
 """Regenerate the Library from the local default model via the /v1/annotate ASGI route."""
 
-import argparse
-import asyncio
-import csv
-import io
 import json
-import os
+import re
 import subprocess
-import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from catalog_snapshots import ROOT, generate
+
 SNAPSHOTS = ROOT / 'packages/core/src/abml-library-snapshots.json'
 
 
@@ -30,71 +25,20 @@ def library_entries() -> list[dict]:
     return json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=ROOT))
 
 
-async def annotate(entries: list[dict]) -> list[dict]:
-    from apps.sequence_service.api import app
-
-    table = io.StringIO()
-    writer = csv.writer(table, lineterminator='\n')
-    writer.writerow(['ID', 'Chain', 'Sequence'])
-    writer.writerows((entry['id'], chain['name'], chain['sequence']) for entry in entries for chain in entry['chains'])
-    payload = json.dumps({'format': 'csv', 'text': table.getvalue()}).encode()
-    sent = []
-
-    async def receive() -> dict:
-        return {'type': 'http.request', 'body': payload, 'more_body': False}
-
-    async def send(message: dict) -> None:
-        sent.append(message)
-
-    await app({
-        'type': 'http', 'method': 'POST', 'scheme': 'http', 'path': '/v1/annotate', 'root_path': '',
-        'headers': [(b'content-type', b'application/json')], 'query_string': b'',
-    }, receive, send)
-    status = sent[0]['status']
-    body = json.loads(b''.join(message.get('body', b'') for message in sent))
-    if status != 200:
-        raise RuntimeError(f'POST /v1/annotate returned {status}: {body}')
-    return body['molecules']
-
-
-def snapshots(entries: list[dict], molecules: list[dict]) -> dict[str, dict]:
-    if [item['id'] for item in molecules] != [item['id'] for item in entries]:
-        raise ValueError('The annotation service returned unexpected Library molecule IDs')
-    return {
-        item['id']: {
-            'abml': item['abml'],
-            'domainSequences': item['domain_sequences'],
-            'domainMetadata': item['domain_metadata'],
-            'annotations': item.get('structure_annotations'),
-            'domainAnnotations': item['domain_annotations'],
-        }
-        for item in molecules
-    }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--models', type=Path, default=os.environ.get('MULTIAB_NUMBERING_TEST_MODELS') or ROOT / 'reference/default',
-                        help='Prepared default reference model, or set MULTIAB_NUMBERING_TEST_MODELS')
-    parser.add_argument('--check', action='store_true', help='Compare every snapshot to a fresh annotation')
-    args = parser.parse_args()
-    os.environ.update(MULTIAB_HMM_DATABASE=str(args.models / 'reference.hmm'),
-                      MULTIAB_HMM_PROFILES=str(args.models / 'profiles.json'),
-                      MULTIAB_EU_REFERENCE=str(args.models / 'eu-references.json'))
-    sys.path.insert(0, str(ROOT))
-    entries = library_entries()
-    generated = snapshots(entries, asyncio.run(annotate(entries)))
-    if args.check:
-        existing = json.loads(SNAPSHOTS.read_text(encoding='utf8'))
-        changed = [key for key in sorted(generated.keys() | existing.keys()) if generated.get(key) != existing.get(key)]
-        if changed:
-            raise SystemExit(f'Library snapshots differ for: {", ".join(changed)}')
-        print(f'{len(generated)} Library snapshots match fresh annotation.')
-        return
-    lines = [f'  {json.dumps(key)}: {json.dumps(value, ensure_ascii=False, separators=(",", ":"))}'
-             for key, value in generated.items()]
-    SNAPSHOTS.write_text('{\n' + ',\n'.join(lines) + '\n}\n', encoding='utf8')
+def apply_specificities(snapshots: dict) -> dict:
+    # Identical masked sequences cannot encode the intended specificity of these arms.
+    for identifier, labels in {
+        'common-light-igg1-kih': 'aabb', 'common-light-igg4-kih': 'aabb',
+        'tandem-vhh-1-1': 'ab', 'tandem-vhh-1-1-1': 'abc',
+    }.items():
+        snapshot = snapshots[identifier]
+        pattern = re.compile(r'\b(VHH?|VL)\.[a-z]+')
+        if len(pattern.findall(snapshot['abml'])) != len(labels):
+            raise ValueError(f'Unexpected variable domain count in {identifier}')
+        roles = iter(labels)
+        snapshot['abml'] = pattern.sub(lambda match, roles=roles: f'{match[1]}.{next(roles)}', snapshot['abml'])
+    return snapshots
 
 
 if __name__ == '__main__':
-    main()
+    generate('Library', SNAPSHOTS, library_entries, apply_specificities)

@@ -90,7 +90,7 @@
 
 ## Editor 的抗体 Gallery 和序列导入
 
-- 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。Gallery 按需加载可见卡片，点击就绪卡片载入，右上角 ⓘ 仅打开详情。注释失败时仍可查阅来源、修改服务地址并重试。可查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。九个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
+- 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。Gallery 读取预注释快照，点击卡片载入，右上角 ⓘ 打开详情。可查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。九个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
 - 什么结果算通过：九个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。所有键均用实线，悬浮提示区分证据。缺失预期半胱氨酸时提示复核。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
 
@@ -153,7 +153,7 @@
 
 - 入口：**Editor → Sequences → Engineering review**，以及带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
 - 验证命令：`engineering-review`。浏览器运行 `scripts/verify-chain-downloads.mjs` 和 `scripts/verify-batch-browser.mjs`，检查面板、FASTA 和下载报告。
-- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链和已验证位点解读。Protein L 提示轻链类型及家族证据的限制。dsFv 预设只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。候选化学基序按单条供给链扫描，未知残基断开扫描，FASTA 保持一致。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
+- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链和已验证位点解读。Protein L 提示轻链类型及家族证据的限制。dsFv 预设只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
 
 ## 可变域与恒定域交界编辑
 
@@ -201,6 +201,12 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - 多记录 FASTA 粘贴与文件共用解析器。重名、格式错误、超限或取消替换均保留草稿。注释中按 Esc 或停止按钮取消本次等待，空闲时可以关闭。客户端停止不保证服务端立即终止计算。[导入验收](../scripts/verify-editor-import-browser.mjs)
 - 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
 - 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)
+
+## Phase 10 操作与验收
+
+- [Gallery 快照](../scripts/generate-gallery-snapshots.py)与[Library 快照](../scripts/generate-library-snapshots.py)用本地默认模型生成。在仓库根目录分别用 `.venv/bin/python` 运行脚本，追加 `--check` 仅比较。Gallery 按名称关联条目，生成时写入来源支持的抗原标签。核对[快照覆盖与逐链序列](../apps/web/src/gallery.test.ts)、[离线载入](../scripts/verify-editor-browser.mjs)与[真实导入对照](../scripts/verify-editor-import-browser.mjs)。
+- [模板和降级规则](antibody-engineering-qa.md#library-固定参考序列)对应[服务回归](../apps/sequence_service/test_api.py)、[Unique 分组](../packages/core/src/chain-sequences.test.ts)和[PDF 分区](../apps/web/src/chain-sequence-pdf.test.ts)。
+- [域修改与单层展开](user-guide.md#逐链序列编号与工程审查sequences-抽屉)对应[会话回归](../apps/web/src/editor-state.test.ts)、[下载验收](../scripts/verify-chain-downloads.mjs)与[右侧检查器](../scripts/verify-crossmab-browser.mjs)。[工程审查](../packages/core/src/engineering-review.test.ts)仅保留构型和工程相关判断。
 
 ## Phase 9 操作与验收
 

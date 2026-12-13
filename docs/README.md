@@ -7,7 +7,7 @@
 | 文档 | 内容定位 |
 |---|---|
 | [使用手册（`user-guide.md`）](user-guide.md) | 界面导览、快捷键、Library / Gallery、FASTA 序列导入、Fc 与 CrossMab 编辑、序列抽屉、Batch 批量工作台、会话 JSON 与常见问题。 |
-| [抗体工程与算法详解（`antibody-engineering-qa.md`）](antibody-engineering-qa.md) | 参考序列与同种异型（IgG1 / IgG1(REM) / IgG4 / Cκ / Cλ1–3,7）、EU/Kabat/IMGT 编号绑定、VH/VHH 分类决策树、CrossMab 边界与二硫键证据、Fc 突变目录与冲突规则、工程审查与成药性基序扫描细则。 |
+| [抗体工程与算法详解（`antibody-engineering-qa.md`）](antibody-engineering-qa.md) | 参考序列与同种异型（IgG1 / IgG1(REM) / IgG4 / Cκ / Cλ1–3,7）、EU/Kabat/IMGT 编号绑定、VH/VHH 分类决策树、CrossMab 边界与二硫键证据、Fc 突变目录与冲突规则、工程审查与模板编号降级规则。 |
 | [AbML 1.3 语法与数据规范（`abml-grammar.md`）](abml-grammar.md) | AbML 1.3 速查表与完整 EBNF、解析与序列化规则、二硫键校验、Standard/Mini 视图、退役语法、预设标识符映射、特异性抗原标注与 Session JSON v1 结构。 |
 | [开发者与运维指南（`development.md`）](development.md) | Monorepo 目录结构、单端口 `just start` 与开发模式 `just dev` 原理、环境变量清单、序列服务 HTTP API（`/healthz`、`/v1/annotate`）、自动化测试、Benchmark 评估与参考库维护。 |
 

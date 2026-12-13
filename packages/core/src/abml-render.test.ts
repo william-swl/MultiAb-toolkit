@@ -3,7 +3,7 @@ import { projectFixture } from './project-fixture.js';
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
-import { ABML_LIBRARY, boxesOverlap, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, listDomainFcMutations, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewAntibodyEngineering, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import { ABML_LIBRARY, boxesOverlap, appendAbmlMolecule, assembleChains, bindDomainAnnotationsSync, autoPairAbml, exportChainsFasta, checkDiagramGeometry, diagramNodeBoxes, fabSubclassBondWarnings, fabTruncationWarnings, FRAMEWORK_REFERENCES, HEAVY_REFERENCES, layoutAbml, listDomainFcMutations, parseAbml, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlSvg, residueDisulfideDetails, reviewFcSubclass, serializeAbml, summarizeAbml, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import { antigenWidth } from './abml-antigen-label.js';
 
 const defaultIgG = 'VH.a(1:6)-CH1(2:7)-H(3:10)-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2)|VH.a(8:13)-CH1(9:14)-H(10:3)-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9)';
@@ -968,9 +968,6 @@ test.each([
   const molecule = withDomainSequences(parseAbml(entry.abml).molecule, entry.sequences);
   const bindings = bindDomainAnnotationsSync(molecule, entry.domainAnnotations);
   const maps = new Map([...bindings].flatMap(([key, binding]) => binding.eu ? [[key, binding.eu] as const] : []));
-  const notes = reviewAntibodyEngineering(molecule, validatedStructureAnnotations(molecule, entry.annotations),
-    assembleChains(molecule, bindings));
-  expect(notes.filter(note => note.code === 'EXTRA-CYS' && note.message.includes('EU 220'))).toEqual([]);
   expect(molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain, index) =>
     domain.type === 'H' ? listDomainFcMutations(molecule, { chain, index }, maps)
       .filter(item => item.localState === 'imported').map(item => `${chain + 1}:${item.local}`) : []))).toEqual(expected);

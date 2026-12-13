@@ -1,6 +1,6 @@
 import type { HistoryAction } from './sequence-import-language';
-import { shiftedCysteinePosition, ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, reclassifyHeavyVariableDomains, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
-import type { AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, ResidueDisulfide, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
+import { assembleChains, shiftedCysteinePosition, ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, reclassifyHeavyVariableDomains, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import type { ChainSequenceSegment, AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, ResidueDisulfide, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
 export interface Offset { readonly x: number; readonly y: number }
@@ -11,7 +11,28 @@ export interface EditorProvenance {
   readonly source: (typeof EDITOR_SOURCES)[number];
   readonly backendAnnotation?: (typeof BACKEND_ANNOTATIONS)[number];
 }
+export type BaselineSequences = Readonly<Record<string, string>>;
+
+export function baselineKey({ domain, domainIndex }: ChainSequenceSegment, chain: number): string {
+  const id = domain.id ?? `c${chain}d${domainIndex}`;
+  return domain.split === undefined ? String(id) : `${id}.${domain.split}`;
+}
+
+export function domainState(segment: ChainSequenceSegment): string {
+  const edits = segment.changes.filter(item => item.origin === 'engineered')
+    .map(item => [item.presetId, item.index, item.from, item.to]);
+  return (segment.sequence ?? '') + (edits.length ? '|' + JSON.stringify(edits) : '');
+}
+
+function readBaseline(data: object): BaselineSequences | undefined {
+  const value = 'baselineSequences' in data && data.baselineSequences;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return Object.entries(value).every(([key, item]) => /^(?:[0-9]+|c[0-9]+d[0-9]+)(?:[.][0-9]+)?$/.test(key)
+    && typeof item === 'string') ? value as BaselineSequences : undefined;
+}
+
 export interface EditorProject {
+  readonly baselineSequences?: BaselineSequences | undefined;
   readonly moleculeName?: string;
   readonly specificityDisplay?: SpecificityDisplay | undefined;
   readonly pins?: Pins;
@@ -236,6 +257,18 @@ export interface EditorSnapshot extends EditorProject { readonly text: string; r
 export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
 export const STORAGE_KEY = 'multiab.editor.v1';
 
+function baselineFor(snapshot: EditorSnapshot, previous?: BaselineSequences, assigningIds = false): BaselineSequences {
+  const model = assess(snapshot.validText, snapshot.sequences, snapshot.domainMetadata).molecule;
+  const bindings = bindDomainAnnotationsSync(model, snapshot.domainAnnotations ?? []);
+  const result: Record<string, string> = {};
+  for (const chain of assembleChains(model, bindings)) for (const segment of chain.segments) {
+    const key = baselineKey(segment, chain.chainIndex);
+    const unnumbered = assigningIds ? previous?.[`c${chain.chainIndex}d${segment.domainIndex}`] : undefined;
+    result[key] = previous?.[key] ?? unnumbered ?? domainState(segment);
+  }
+  return result;
+}
+
 function initialHistory(text?: string): History {
   const entry = ABML_LIBRARY[0]!;
   return { past: [], present: { text: text ?? entry.abml, validText: entry.abml, pins: {}, ...libraryProject(entry) }, future: [] };
@@ -272,7 +305,7 @@ export function loadHistory(): History {
     const provenance = readProvenance('provenance' in data ? data.provenance : undefined, annotations, domainAnnotations);
     const moleculeName = normalizeMoleculeName('moleculeName' in data ? data.moleculeName : undefined);
     const specificityDisplay = readSpecificityDisplay(data);
-    return { past: [], present: restoreClassification(valid.molecule, { text, validText: splitValid.abml, pins: positions,
+    return { past: [], present: restoreClassification(valid.molecule, { text, validText: splitValid.abml, pins: positions, baselineSequences: readBaseline(data),
       ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}),
       ...(moleculeName ? { moleculeName } : {}),
       ...(specificityDisplay ? { specificityDisplay } : {}),
@@ -311,12 +344,12 @@ export class EditorSessionError extends Error {
 }
 
 export function serializeEditorSession(
-  { text, validText, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, pins, specificityDisplay, provenance }: EditorSnapshot,
+  { text, validText, sequences, baselineSequences, annotations, domainAnnotations, domainMetadata, moleculeName, pins, specificityDisplay, provenance }: EditorSnapshot,
 ): string {
   return JSON.stringify({
     format: SESSION_FORMAT, version: SESSION_VERSION, abml: validText,
     draft: text === validText ? undefined : text,
-    sequences, annotations, domainAnnotations, domainMetadata, moleculeName, pins: readPins(pins, assess(validText).molecule), specificityDisplay, provenance,
+    sequences, baselineSequences, annotations, domainAnnotations, domainMetadata, moleculeName, pins: readPins(pins, assess(validText).molecule), specificityDisplay, provenance,
   }, null, 2);
 }
 
@@ -357,7 +390,7 @@ export function readEditorSession(content: string): EditorSnapshot {
   if (data.moleculeName !== undefined && typeof data.moleculeName !== 'string') throw new EditorSessionError('field', 'moleculeName');
   const specificityDisplay = readSpecificityDisplay(data);
   if (data.specificityDisplay !== undefined && !specificityDisplay) throw new EditorSessionError('field', 'specificityDisplay');
-  return restoreClassification(parsed.molecule, { text: draft ?? abml, validText: abml, pins,
+  return restoreClassification(parsed.molecule, { text: draft ?? abml, validText: abml, pins, baselineSequences: readBaseline(data),
     ...(sequences?.length ? { sequences } : {}), ...(domainMetadata ? { domainMetadata } : {}),
     ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}),
@@ -367,6 +400,7 @@ export function readEditorSession(content: string): EditorSnapshot {
 export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boolean {
   if (left.text !== right.text || left.validText !== right.validText) return false;
   if ((left.specificityDisplay ?? 'code') !== (right.specificityDisplay ?? 'code')) return false;
+  if (left.baselineSequences !== right.baselineSequences && JSON.stringify(left.baselineSequences) !== JSON.stringify(right.baselineSequences)) return false;
   if (left.moleculeName !== right.moleculeName) return false;
   if (left.provenance?.source !== right.provenance?.source || left.provenance?.backendAnnotation !== right.provenance?.backendAnnotation) return false;
   if (left.sequences !== right.sequences && JSON.stringify(left.sequences) !== JSON.stringify(right.sequences)) return false;
@@ -384,6 +418,14 @@ export function sameSnapshot(left: EditorSnapshot, right: EditorSnapshot): boole
 export function record(history: History, present: EditorSnapshot, merge = false, actionLabel?: HistoryAction): History {
   if (Object.keys(present.pins).length && present.validText !== history.present.validText) {
     present = { ...present, pins: readPins(present.pins, assess(present.validText).molecule) };
+  }
+  const prior = history.present;
+  const replace = actionLabel === 'historyLoad' || actionLabel === 'historyClear';
+  if (replace || present.validText !== prior.validText || present.sequences !== prior.sequences || present.domainMetadata !== prior.domainMetadata) {
+    const base = replace ? present.baselineSequences : prior.baselineSequences ?? baselineFor(prior);
+    present = { ...present, baselineSequences: present.validText ? baselineFor(present, base, actionLabel === 'historySequence') : undefined };
+  } else if (prior.baselineSequences && !present.baselineSequences) {
+    present = { ...present, baselineSequences: prior.baselineSequences };
   }
   if (sameSnapshot(history.present, present)) return history;
   if (actionLabel) present = { ...present, actionLabel };

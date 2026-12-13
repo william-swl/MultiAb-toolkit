@@ -1,7 +1,12 @@
 import { isDomainModifierAllowed, isPossibleGlycanDomain, supportsDomainSpecificity } from './abml-model.js';
 import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDiagnostic, AbmlDomain, AbmlMolecule, AbmlSpan } from './abml-model.js';
-import { isSameFv } from './sequence-liabilities.js';
+
+/** Adjacent VH/VL that declared pairing partners belong to one Fv only when they point at each other. */
+function isSameFv(left: Pick<AbmlDomain, 'id' | 'partners'>, right: Pick<AbmlDomain, 'id' | 'partners'>): boolean {
+  if (!left.partners.length || !right.partners.length) return true;
+  return left.id !== undefined && right.partners.includes(left.id) || right.id !== undefined && left.partners.includes(right.id);
+}
 
 const domainTypes = new Set<string>([...ABML_DOMAIN_TYPES, 'CH5']);
 const commentKeys = new Set<string>([...ABML_COMMENT_KEYS, 'CLASS']);

@@ -47,7 +47,8 @@ def number_variable_domains(queries: list[tuple[str, str]]) -> list[dict]:
     if os.name != 'posix':
         # Killing the worker must also stop any hmmscan child on timeout.
         return [unavailable_maps('ANARCI requires a POSIX runtime.') for _ in queries]
-    unique = list(dict.fromkeys(queries))
+    # Finish unmasked queries before a masked query can exhaust the shared worker deadline.
+    unique = sorted(dict.fromkeys(queries), key=lambda query: 'X' in query[1])
     try:
         with tempfile.TemporaryDirectory(prefix='multiab-anarci-') as folder:
             work = Path(folder).resolve()
@@ -234,11 +235,13 @@ def _main(input_path: Path, output_path: Path) -> None:
     engine = check_numbering_runtime()
     queries = json.loads(input_path.read_text(encoding='ascii'))
     with output_path.open('w', encoding='ascii') as output:
-        for offset in range(0, len(queries), BATCH_SIZE):
-            results = _batch_results(engine, queries[offset:offset + BATCH_SIZE], offset)
-            for index, result in enumerate(results, offset):
-                output.write(json.dumps([index, result]) + '\n')
-                output.flush()
+        boundary = next((i for i, (_, sequence) in enumerate(queries) if 'X' in sequence), len(queries))
+        for start, stop in ((0, boundary), (boundary, len(queries))):
+            for offset in range(start, stop, BATCH_SIZE):
+                results = _batch_results(engine, queries[offset:min(stop, offset + BATCH_SIZE)], offset)
+                for index, result in enumerate(results, offset):
+                    output.write(json.dumps([index, result]) + '\n')
+                    output.flush()
 
 
 if __name__ == '__main__':

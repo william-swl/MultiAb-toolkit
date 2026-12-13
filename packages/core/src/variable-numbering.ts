@@ -36,6 +36,15 @@ export interface VariableNumbering {
 }
 
 const regionNames = ['FR1', 'CDR1', 'FR2', 'CDR2', 'FR3', 'CDR3', 'FR4'] as const;
+/** IMGT reference regions carry no per-residue numbering evidence. */
+export function maskedFrameworkRegions(type: string, sequence: string | null) {
+  if (!sequence?.includes('X')) return [];
+  const refs = type === 'VL' ? [FRAMEWORK_REFERENCES.kappa, FRAMEWORK_REFERENCES.lambda]
+    : type === 'VH' || type === 'VHH' ? [FRAMEWORK_REFERENCES[type]] : [];
+  return refs.find(ref => ref.sequence === sequence)?.regions.flatMap(region =>
+    Array<SequenceRegionName>(region.end - region.start).fill(region.name)) ?? [];
+}
+
 const imgtEnds = [26, 38, 55, 65, 104, 117, 128];
 const kabatHeavyEnds = [30, 35, 49, 65, 94, 102, 113];
 const kabatLightEnds = [23, 34, 49, 56, 88, 97, 108];

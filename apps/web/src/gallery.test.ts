@@ -1,3 +1,6 @@
+import snapshots from "./gallery-snapshots.json";
+import { galleryProject } from "./gallery-project";
+import { assembleChains } from "@multiab/core";
 import catalog from './fc-preset-catalog.json';
 import { collectSpecificityAntigens, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
 import type { DiagramLayout } from '@multiab/core';
@@ -98,4 +101,16 @@ test('assigns clinical examples to the matching Fc catalog entries', () => {
   expect(clinical('cFAE-IgG1')).not.toMatch(/teclistamab|talquetamab/i);
   expect(clinical('N297G')).toMatch(/runimotamab/i);
   expect(clinical('LALAPG')).not.toMatch(/runimotamab/i);
+});
+
+test('loads every Gallery snapshot without a service and preserves physical chain sequences', () => {
+  expect(Object.keys(snapshots)).toEqual(GALLERY.map(entry => entry.name));
+  for (const entry of GALLERY) {
+    const project = galleryProject(entry);
+    const { molecule, diagnostics } = assess(project.abml, project.sequences, project.domainMetadata);
+    expect(diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    expect(assembleChains(molecule).map(chain => chain.sequence)).toEqual(entry.chains.map(chain => chain.sequence));
+    expect(annotateGalleryAntigens(project.abml, entry)).toBe(project.abml);
+    expect(project.domainAnnotations?.length).toBeGreaterThan(0);
+  }
 });

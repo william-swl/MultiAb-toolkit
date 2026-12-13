@@ -430,3 +430,19 @@ test.each(['C220S', 'H-upper-del'])('%s retains other bonds and restores only a 
   expect(restored.structure?.disulfides).toEqual(expect.arrayContaining([...originalBonds]));
   expect(declaredDisulfidesForDomain(restored.molecule, 3).get(7)).toBe(1);
 });
+
+test('tracks sequence edits relative to the initial project through Undo and session reopen', () => {
+  const start = roundTrip('VH(1)', { sequences: [{ kind: 'ASEQ', id: 1, value: 'AAAA' }] });
+  const changed = record({ past: [], present: start, future: [] },
+    { ...start, sequences: [{ kind: 'ASEQ', id: 1, value: 'AAAC' }] });
+  const opened = readEditorSession(serializeEditorSession(changed.present));
+  expect(opened.baselineSequences?.['1']).toBe('AAAA');
+  expect(travel(changed, 'undo').present.sequences).toEqual(start.sequences);
+});
+
+test('the first manual edit retains the baseline of an initially unnumbered domain', () => {
+  const present = roundTrip('VH');
+  const next = roundTrip('VH(1)', { sequences: [{ kind: 'ASEQ', id: 1, value: 'AAAA' }] });
+  const edited = record({ past: [], future: [], present }, next, false, 'historySequence');
+  expect(edited.present.baselineSequences?.['1']).toContain('XXXXXXXX');
+});
