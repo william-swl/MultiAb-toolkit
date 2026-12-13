@@ -1,5 +1,44 @@
 # 抗体工程问答：怎样判断结构图画对了？
 
+## 参考序列与编号速查
+
+对照[参考模块](../packages/core/src/sequence-references.ts)与[默认模型](../reference/default/README.md)核对参考背景。表中为参考序列，模板可能已经引入工程替换。IgG2/3 的识别证据不授权专项工程编辑、二硫键预测或效应和纯化推断。
+
+| 重链 | 参考 | 坐标 | 工具范围 | 核对位点 |
+|---|---|---|---|---|
+| **IgG1** | `P01857` | EU | 按证据与预设条件编辑 | CH1 K214；CH3 D356 / L358；上铰链 `EPKSC`（Cys220） |
+| **IgG1(REM)** | `Y14737`（`IGHG1*03`） | EU | 按证据与预设条件编辑 | CH1 R214；CH3 E356 / M358（原生差异不误报为突变） |
+| **IgG4** | `P01861` | EU | 按证据与预设条件编辑 | 轻重链键在 CH1 Cys131；铰链 EU 220 为 Gly、原生 Ser228；CH3 Arg409 |
+| **IgG2** | `P01859` | EU | 识别并提示超范围，保留输入 | 铰链天然缺失 EU G236（与工程删除 `PVA-ΔG236` 严格区分） |
+| **IgG3** | `P01860` | EU | 识别并提示超范围，保留输入 | 支持 1–3 段完整侧翼 IgG3 重复铰链识别 |
+
+IgG1 同种异型的判定还依赖相邻域和编号证据，单个位点不足以选用 REM。非 IgG 恒定区保留供给序列，不套用 IgG 工程预设。详见[工程提示](#如何使用工程提示)。
+
+| 参考名 | UniProt | 成熟长度 | 编号体系 | 常规 Fab 键轻链端点 |
+|---|---|---|---|---|
+| **Cκ** | `P01834` | 107 aa | EU | 末端 Cys214（`…FNRGEC`） |
+| **Cλ1** | `P0CG04` | 106 aa | Kabat（含 `107A`） | 倒数第二位 Cys214（`…APTECS`，保留尾部 Ser215） |
+| **Cλ2** | `P0DOY2` | 106 aa | Kabat（含 `107A`） | Cys214（不以链末端作为硬编码锚点，兼容截短或融合） |
+| **Cλ3** | `P0DOY3` | 106 aa | Kabat（含 `107A`） | Cys214 |
+| **Cλ7** | `A0M8Q6` (v3) | 106 aa | Kabat（含 `107A`） | Cys214（`…VAPAECS`） |
+
+可变域用 Kabat 和 IMGT 两套坐标，保留插入码。恒定域按表中参考核对。域内位置、全链位置与参考编号不能直接互换。编辑前先验证当前 ASEQ 的 SHA-256、参考背景和相邻域依赖，歧义处保留原序列，缺失编号不自动补写。[编号与刷新](stage-5-status.md#域编号与刷新) · [识别测试](../apps/sequence_service/test_api.py)
+
+## 从工程问题查规则
+
+| 需要核对的内容 | 在工作台中检查 | 规则与复核 |
+|---|---|---|
+| 结构域归属 | 先查 VH/VHH 分类，再看连接区与拆分域 | [分类与复核](#vhvhh-分类与复核) · [边界](#可变域-n-端与接头边界) |
+| 链间连接 | 区分 CL–H、CL–CH1、H–H 和工程键，复核 CrossMab 交换前后的实际端点 | [固定参考与成键](#library-固定参考序列) · [图形证据](#构型图的证据边界) |
+| Fc 与 Fv 预设 | 从二硫键、FcRn、效应功能、异源二聚和其他类别进入，查看适用亚类和冲突 | [预设与位点](#fc-突变目录与编号证据) · [局部配对](#phase-4-局部-fc-复核) |
+| 纯化与序列风险 | 逐链检查 Protein A/L、糖基化候选、脱酰胺、异构化、氧化与额外 Cys，区分警告与信息项 | [工程提示](#如何使用工程提示) · [审查测试](../packages/core/src/engineering-review.test.ts) |
+| 模板与实测差异 | 区分初始携带与编辑记录，核对 S228P、K447del 及非融合侧 | [模板规则](#phase-5-工程规则) |
+
+[序列风险扫描](../packages/core/src/sequence-liabilities.ts)按位置给出复核线索。遇到 `N-SEQUON` 时检查 N-X-S/T 中的 X 是否为 Pro，并与单独归类的 Fc N297 区分。`ASN-MOTIF`、`ASP-MOTIF` 和 `OXIDATION` 分别提示脱酰胺、异构化和氧化风险。`VHH-CYS-CANDIDATE` 表示候选域内连接。请结合原始序列和区域注释复核。
+
+图中的键、糖链和突变标志只表达声明或推断。具体成键、糖型、结合和细胞功能均需相应实验支持。详情中的专利与临床案例用于追溯来源，不能据此判断自由实施。
+
+
 本文给出人 IgG1 / IgG4 的参考规则和当前软件覆盖。读图时先确定物理链、构建体及线条所代表的证据。下面的对照表记录了首轮审计发现的缺口。
 
 ## 当前测试能发现什么？
@@ -85,7 +124,9 @@ Editor 的 Library 按常规构型、1+1 双抗、2+1 双抗、1+1+1 三抗、2+
 
 当另一物理链具有高置信度互补 Fab 模块时，优先保留邻接的 VH–CH1 与 VL–CL 锚点，再解析链内 scFv。单臂构型的通用布局与对称 Fc 布局均沿 Fab 配对对齐，融合前缀保留在相应链上。对称 2H+2L 需比较 Fab 前缀的全部域类型和序列，再按等价拷贝显示配对。以 `VHH–L–VL–CL + VH–CH1–H–CH2–CH3` 为例，VL 与 VH 共享标签 `a`，融合域标 `b`。CH1 和 CL 保留互配引用，IgG1 残基级 Fab 键落在重链铰链 EU Cys220 与成熟轻链 Cys214。[识别测试](../apps/sequence_service/test_recognize.py) · [真实序列 API 回归](../apps/sequence_service/test_api.py)
 
-**先看同一 ASEQ 的有效 ANARCI 证据。** 对 VH 或 VHH，仅当 HMM、V 和 J 三个物种字段全为 alpaca 时，优先采用 VHH，免除该域的类型确认。三项全中是本工具的分类约定，不能据此推断天然物种来源。保留其他警告。原为 VH 时重新推断受影响的配对。例子包括 NbALFA 与 Pumitamig。ozoralizumab 仅 HMM 命中，仍走后续规则。证据缺失、过期或物种不一致同样沿用后续规则。[组合测试](../apps/sequence_service/test_recognize.py) · [会话与刷新](../apps/web/src/editor-state.test.ts) · [真实导入](../scripts/verify-editor-import-browser.mjs)
+**先区分全链识别和单域刷新。** [全链服务](../apps/sequence_service/recognize.py)对符合下述条件且不紧邻 CH1 或 CL 的 VH，检查 `hmm_species` 和 `v_species` 是否均为 alpaca。两项满足即可支持 VHH，J 的物种可以不同。若紧邻恒定域，优先检查 `constant_junction`。仅 HMM 命中时还需看其他证据。
+
+[编辑器刷新编号](../apps/web/src/editor-state.ts)对同一 ASEQ 的新证据另有条件。HMM、V、J 三项均为 alpaca 才触发自动采用 VHH 并清除该类型复核标记。两条规则都不能确定天然物种来源。[全链回归](../apps/sequence_service/test_api.py) · [会话与刷新](../apps/web/src/editor-state.test.ts) · [真实导入](../scripts/verify-editor-import-browser.mjs)
 
 以下规则适用于高置信、完整且没有已解析 VL 伙伴的 VH。现有 VH–VL 配对保留。存在未配对 VL 时，保留 DVD-Ig 或 Fv 的可能性。包含未知间隔或过长接头的链缺少单域融合拓扑证据。
 
@@ -94,7 +135,7 @@ Editor 的 Library 按常规构型、1+1 双抗、2+1 双抗、1+1+1 三抗、2+
 | 确定 VHH | VHH profile 或严格 IMGT 证据。严格证据在 42 F/Y、49 E/Q、50 R/C、52 G/F/L/S 中至少命中三处。 |
 | `contextual` | 独立单域或已识别单域融合中，四个 FR2 位点均有无插入码的明确残基，且同时命中 42 和 50，或无插入码的 118 位为 R。标为 VHH 并待复核。 |
 | `topology` | 较弱或无 hallmark 时，已识别的 3–40 aa 接头连接单域与 Fab／Fc 等模块，或变量域位于已识别 Fc 的铰链之前。标为 VHH 并待复核。 |
-| `constant_junction` | 有严格或较宽 IMGT 证据，且相邻 CH1 或 CL 与可变域之间最多隔三个残基。保留 VH 并待复核。 |
+| `constant_junction` | 与相邻 CH1 或 CL 最多隔三个残基，且满足任一条件（严格或较宽 IMGT 证据，或 HMM 与 V 均为 alpaca）。保留 VH 并待复核。 |
 
 域级 `classification` 保存规则、可用位点和证据来源。严格规则保留检测置信度，`contextual` 与 `topology` 的分类标为暂定。分类表达序列及拓扑推断。来源归属与自主抗原结合仍需独立证据。[VHH 与其他单域的区别，Evers 等](https://pmc.ncbi.nlm.nih.gov/articles/PMC12591594/)
 

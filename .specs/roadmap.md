@@ -1,5 +1,7 @@
 # MultiAb Toolkit 路线图
 
+[文档中心](../docs/README.md)按使用、工程复核、格式与开发分流。[使用手册](../docs/user-guide.md)记录操作步骤，[功能地图](../docs/feature-map.md)保留验收与测试追溯。
+
 ## 目标（Goal）
 
 让用户用 AbML 或抗体序列建立可编辑的构型图，复核结构与编号依据，并导出单个分子或批量结果。
@@ -157,7 +159,7 @@
 - [x] 2026-12-12 按[已确认原型](prototype/modification-scope-and-labels.html)区分单域、同链组合、单对及多对操作，支持逐对换向和混合亚型筛选。[操作范围与回归](../docs/antibody-engineering-qa.md#突变操作范围) · [示例命名、外置标注及导出](../docs/feature-map.md#示例命名与可读标注)。Gallery 图标独立留位，Editor 与 Batch 的 Format 图高均限制在可用页高的 30%。CI 10/10 及五组浏览器验收通过。
 
 - [x] 2026-12-12 按[双语原型](prototype/modification-and-recognition.html)更新 Modification。保留五组原色，VH–VL 并入 [Disulfide](../docs/feature-map.md#editor-二硫键预设)，跨域连接置底。补充[突变资料与证据范围](../docs/antibody-engineering-qa.md#突变资料的口径)。
-- [x] HMM、V、J 均为 alpaca 时[自动判为 VHH](../docs/antibody-engineering-qa.md#vhvhh-分类与复核)。保留末尾单残基并统一 Ivonescimab 与 Library 的折叠布局。CrossMab 仅保留[自动识别、交换与还原](../docs/antibody-engineering-qa.md#scfv-末端与自动-fab-交换)。
+- [x] 编辑器刷新编号时，HMM、V、J 均为 alpaca 时[自动判为 VHH](../docs/antibody-engineering-qa.md#vhvhh-分类与复核)。保留末尾单残基并统一 Ivonescimab 与 Library 的折叠布局。CrossMab 仅保留[自动识别、交换与还原](../docs/antibody-engineering-qa.md#scfv-末端与自动-fab-交换)。
 
 - [x] Editor 抗体图采用白底、倾斜 Fab、独立 H 和等宽 CH2/CH3。KiH 轮廓与二硫键证据分开显示，CrossMab 及融合接头按物理链定位。域轮廓、字号、二硫键转角与接头波形按已确认原型做比例回归。[基础原型](prototype/editor-antibody.svg) · [扩展构型](prototype/editor-antibody-variants.html) · [渲染验收](../docs/stage-2-acceptance.md#editor-抗体图)
 

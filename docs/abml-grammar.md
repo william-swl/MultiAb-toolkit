@@ -4,6 +4,32 @@
 
 [AbML V1.3 格式说明](http://www.bioinf.org.uk/abs/abml/specification/AbMLFormatDescription_V1.3.pdf)
 
+## AbML 1.3 速查表
+
+表内可单独引用语法片段。要在编辑器里试用，请将下方示例逐行分别粘贴。
+
+| 语法元素 | 写法示例 | 含义说明 |
+|---|---|---|
+| 链分隔 / 域连接 | `VH-CH1 \| VL-CL` | `\|` 分隔物理链，`-` 按 N→C 连接链内结构域 |
+| 合法结构域 | `VL` `CL` `VH` `VHH` `CH1` `H` `CH2` `CH3` `CH4` `CHS` `J` `L` `X` `C` | 兼容模式另接受 `CH5` 并给出扩展提示 |
+| 修饰符 | `>` `@` `+` `_` `!` `*` | 依次表示 Knob、Hole、正电荷、负电荷、去糖基化（CH2 / 含 CH4 链的 CH3）、其他工程修饰 |
+| 拆分域 | `VH'1(1)-X(2)-VH'2(1)` | `'n` 表示同一逻辑域的第 `n` 段，同链同类型共享域 ID，段号须连续覆盖 `1…n` |
+| 特异性 | `VH.a`、`VL.ab` | 支持 `VH`、`VL`、`VHH`、`X`；多字母表示共享特异性（如共轻链） |
+| 编号与配对 | `H(1:2){2}` | 括号内冒号前为本域 ID，冒号后为逗号分隔的伙伴 ID；花括号 `{…}` 与伙伴逐一对应二硫键数 |
+| 域注释 | `[ANTI:VEGF]`、`[MOD:NOFCGR,NOTE:LALAPG]` | 支持 `ANTI`、`MOD`、`TYPE`、`LENGTH`、`NOTE`；同组中 `NOTE` 必须放最后 |
+| 内联序列 | `ASEQ(1)=ACD; DSEQ(1)=GCTTGTGAT;` | 位于构型末尾，按域 ID 绑定氨基酸或 DNA 序列（`C` 化学交联剂不接受序列） |
+
+```abml
+VH.a(1:3)[ANTI:VEGF]-CH1(2:4)|VL.a(3:1)-CL(4:2)
+H(1:2){2}|H(2:1){2}
+VH'1(1)-X(2)-VH'2(1)
+X(1) ASEQ(1)=ACD; DSEQ(1)=GCTTGTGAT;
+```
+
+第一行的 1 和 3 互为伙伴，第二行两端声明同一组两条键。第三行的两段 VH 共用编号 1。第四行仅演示两种序列记录如何关联到同一域。要保留编号证据和布局，请使用[会话 JSON](#会话-json)。
+
+## 正式语法
+
 ```ebnf
 molecule        = chain, { "|", chain }, { sequence } ;
 chain           = domain, { "-", domain } ;
@@ -54,7 +80,7 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 
 - `{…}` 每一项与同位置的伙伴 ID 对应。`J(81:8,80){1,1}` 有两个伙伴，各声明一条键。`VH(1){2}` 缺少伙伴，`H(3:7,10){1}` 少一个计数。两种错误均在语法校验中拦截，序列化同样拒绝输出。[语法回归](../packages/core/src/abml.test.ts)
 - 已列出的伙伴省略 `{…}` 时，该项计数为 0。`H(3:7,10){1,2}` 与 `CL(7:2,3)` 对域 3 和域 7 的声明冲突，校验报告 `conflicting-disulfides`，摘要标记一组冲突。对 `CH1(2:7)` 与 `CL(7:2,3){0,1}`，两端对域 2 和域 7 均声明 0。单向引用仍可显示并报告 `one-way-pair`。摘要对同一域对取一致的声明计数与结构证据数的较大值，冲突时由结构证据提供计数。[规范回归](../packages/core/src/abml-spec.test.ts) · [摘要回归](../packages/core/src/abml-summary.test.ts) · [注释证据回归](../packages/core/src/crossmab.test.ts)
-- 删除域或复制链时，编辑器去掉操作后只剩零的计数列表。改域类型时可以保留 `CH2:CH2` 配对，两条链都含 `CH4` 时才保留其共价计数。编辑已有二硫键可把 `{2}` 和 `{1}` 同步为两端各 `{2}`。编辑 ASEQ 移除有证据的 Cys 时，用两端声明的最大计数减去失去的键数，保留仍有残基证据支持的计数。[域编辑回归](../packages/core/src/abml-edit.test.ts) · [键编辑回归](../packages/core/src/crossmab.test.ts) · [ASEQ 编辑回归](../apps/web/src/editor-state.test.ts)
+- 核心库删除域或复制链时去掉操作后只剩零的计数列表。改域类型时可以保留 `CH2:CH2` 配对，两条链都含 `CH4` 时才保留其共价计数。编辑已有二硫键可把 `{2}` 和 `{1}` 同步为两端各 `{2}`。编辑 ASEQ 移除有证据的 Cys 时，用两端声明的最大计数减去失去的键数，保留仍有残基证据支持的计数。[域编辑回归](../packages/core/src/abml-edit.test.ts) · [键编辑回归](../packages/core/src/crossmab.test.ts) · [ASEQ 编辑回归](../apps/web/src/editor-state.test.ts)
 
 ## Standard 与 Mini
 
@@ -64,7 +90,23 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 ## 会话 JSON
 
 - 顶栏 **Export session** 下载 `<名称>.multiab.json`。**Import session** 或将 `.json` 拖入画布可离线恢复。版本标识为 `format: "MultiAb session"` 和 `version: 1`。两种入口也可读取普通 AbML 文本。
-- `abml` 保存最近一次有效的标准 AbML。当前文本有语法错误时，`draft` 保存待修正的文本。其余字段包括 `sequences`（ASEQ/DSEQ）、`annotations`（结构证据）、`domainMetadata`（按域 ID 存放的参考类型、交界与编辑所有权）、`domainAnnotations`（逐域编号及其依赖）、`moleculeName`、`pins`、`specificityDisplay` 和 `provenance`。浏览器缩放、平移、面板布局和撤销历史保存在各自的工作区状态。
+
+下表列出主要字段。可选数据依项目内容保存，具体见[编辑器状态定义](../apps/web/src/editor-state.ts)。
+
+| 字段 | 说明 |
+|---|---|
+| `abml` | 最近一次校验通过的标准 AbML 文本 |
+| `draft` | （可选）当前存在语法错误时的待修正草稿文本 |
+| `sequences` | 逐域 `ASEQ` / `DSEQ` 序列列表 |
+| `annotations` | 残基级二硫键（`disulfides`）与 CrossMab 交叉臂（`arms`）结构证据 |
+| `domainMetadata` | 按域 ID 索引的参考亚类、交界编辑与受管预设所有权 |
+| `domainAnnotations` | 逐域 EU / Kabat / IMGT 编号映射、SHA-256 指纹与跨域依赖 |
+| `moleculeName` | 分子名称（最多 80 个 UTF-16 代码单元） |
+| `pins` | 手动拖拽固定的结构域坐标偏移 |
+| `specificityDisplay` | 显示模式：`'code'` 或 `'antigen'` |
+| `provenance` | 来源与注释状态。source 支持 `abml-paste`、`abml-file`、`library`、`gallery`、`sequences`、`batch-abml`、`batch-sequences`、`unknown` |
+
+- 浏览器缩放、平移、面板布局和撤销历史保存在各自的工作区状态。
 - 导入先校验版本、各字段、AbML 及固定位置，再以一次可撤销操作恢复。编号列表内的损坏或重复记录会单独隔离并提示，其他记录仍可恢复。有效编号继续由序列指纹和上下文依赖校验。旧 SVG 只作图片使用。[会话单测](../apps/web/src/editor-state.test.ts) · [文件选择与拖放验收](../scripts/verify-editor-browser.mjs) · [编号隔离验收](../scripts/verify-editor-import-browser.mjs)
 
 ## Notes 显示规则
