@@ -136,7 +136,7 @@ test('equal pins in a new object do not add an Undo step, while a moved pin does
   expect(record(before, { ...before.present, pins: {} }).past).toHaveLength(1);
 });
 
-// docs/feature-map.md#分子名称与单分子导出
+// .specs/feature-map.md#分子名称与单分子导出
 test('records the molecule name independently of AbML and restores it from storage and session JSON', () => {
   const before: History = { past: [], future: [], present: { text: abml, validText: abml, sequences, pins: {} } };
   const moleculeName = '候选分子 <A&B>';
@@ -359,7 +359,7 @@ test('labels recorded changes and preserves snapshots through undo and redo', ()
   expect(travel(travel(oldest, 'redo'), 'redo')).toEqual(pinned);
 });
 
-// docs/feature-map.md#特异性抗原标注和导出
+// .specs/feature-map.md#特异性抗原标注和导出
 test('restores specificity display from session JSON and local storage and tracks undo', () => {
   const text = 'VHH.a[ANTI:抗原A]';
   expect(roundTrip(text, { specificityDisplay: 'antigen' }).specificityDisplay).toBe('antigen');

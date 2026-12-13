@@ -2,7 +2,7 @@ import { parseAbml, serializeMinimalAbml } from '@multiab/core';
 import { expect, test } from 'vitest';
 import { abmlDomainTokens, abmlSelectionKeys, abmlSourceParts } from './abml-sync';
 
-// docs/feature-map.md#abml-域级同步高亮
+// .specs/feature-map.md#abml-域级同步高亮
 test('preserves UTF-16 offsets, spacing, chain order, independent split parts and linker tokens', () => {
   const source = "\tVH.a(7)[NOTE: 🧬 A-B|C] - L[LENGTH:5] - X’1(9)\n |  X'2(9)-VL(12)\nASEQ(12)=ACDE;\n";
   const tokens = abmlDomainTokens(source);

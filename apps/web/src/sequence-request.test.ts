@@ -228,7 +228,7 @@ test('uses a confirmed endpoint across reloads and falls back from an invalid st
   expect(loadAnnotationEndpoint()).toBe(DEFAULT_ANNOTATION_URL);
 });
 
-// docs/feature-map.md#对称-fc-序列导入
+// .specs/feature-map.md#对称-fc-序列导入
 test.each([
   ['IgG', 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)'],
   ['IgG-scFv', 'VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)-L(8)-VH(9:11)-L(10)-VL(11:9)|VL(6:1)-CL(7:2)'],

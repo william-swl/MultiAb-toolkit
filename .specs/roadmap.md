@@ -512,3 +512,10 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 - 评审规则、后端识别、批量导出与前端确认均按“只提示、不拦截”实现，规则与测试索引见 [antibody-engineering-qa.md](../docs/antibody-engineering-qa.md)。
 - 原型：`.specs/prototype/guardrail-dialogs-and-warnings.html`。
+
+## 文档站（VitePress + GitHub Pages）
+
+- 依据前后端、核心库与 CLI 代码完成全量重构：移除早期阶段验收与开发过程文档（`stage-1~5`），将 `feature-map.md` 迁移至 `.specs/feature-map.md` 并同步更新 `engine.toml` 与测试引用；在 `docs/en/`（默认根路径 `/`）与 `docs/zh/`（`/zh/`）下建立 100% 镜像对称的 11 篇专题页（`index`、`quickstart`、`guide/*`、`abml/grammar`、`science/*`、`dev/*`），并在 `science/` 完整展开参考序列、编号四态绑定、工程规则与基准局限。
+- 轻量动态体验：`docs/.vitepress/theme/custom.css` 提供纯 CSS 微动效（遵循 `prefers-reduced-motion`）；`AbmlPreview.vue` 修复并接入 `parseAbml().diagnostics` + `validateAbml()` + `renderAbmlSvg()`，通过 `IntersectionObserver` 视口懒渲染（绕开 4.4MB 快照文件），内置真实 AbML 1.3 预设切换、Standard/Mini 视图、Error/Warning 分级提示及报错时保留最近一次有效 SVG。
+- 自动化校验：新增 `packages/core/src/docs-abml.test.ts` 接入 `npm test`，检验中英文文档树 100% 对称，并解析、校验、渲染文档中全部 `<AbmlPreview>` 与内置预设（0 error / 0 warning）。
+- 根目录提供 `just docs` / `just docs-build` / `just docs-preview`（以及 `npm run docs:*`）；`.github/workflows/deploy-docs.yml` 在 `main` 分支 `docs/**` 变更时自动构建并部署至 GitHub Pages。

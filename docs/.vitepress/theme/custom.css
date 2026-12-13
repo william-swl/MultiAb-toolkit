@@ -1,0 +1,275 @@
+/* Pure CSS micro-interactions & polish (GPU-composited only, zero JS cost) */
+
+:root {
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #1e40af 20%, #0ea5e9 80%);
+}
+
+/* Feature cards: subtle hover lift */
+.VPFeature {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.VPFeature:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.1);
+  border-color: var(--vp-c-brand-1);
+}
+
+/* Action buttons: smooth tactile transition */
+.VPButton {
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.VPButton:hover {
+  transform: translateY(-1px);
+}
+
+.VPButton:active {
+  transform: translateY(0);
+}
+
+/* Tables: subtle row hover for readability */
+.vp-doc tr {
+  transition: background-color 0.12s ease;
+}
+
+.vp-doc tbody tr:hover {
+  background-color: var(--vp-c-bg-soft);
+}
+
+/* Collapsible details: clean spacing & smooth focus */
+.vp-doc details.details {
+  transition: border-color 0.18s ease;
+}
+
+.vp-doc details.details[open] {
+  border-color: var(--vp-c-brand-soft);
+}
+
+/* AbmlPreview card */
+.abml-preview-card {
+  margin: 1.25rem 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.abml-preview-card:hover {
+  border-color: var(--vp-c-brand-soft);
+  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+}
+
+.abml-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.9rem;
+  background: var(--vp-c-bg-soft);
+  border-bottom: 1px solid var(--vp-c-divider);
+  font-size: 0.85rem;
+}
+
+.abml-preview-title {
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.abml-preview-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.abml-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.abml-status-badge.is-valid {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.abml-status-badge.is-warn {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.abml-status-badge.is-error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.abml-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  background: var(--vp-c-bg);
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.abml-preset-chip {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.abml-preset-chip:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.abml-preset-chip.active {
+  background: var(--vp-c-brand-soft);
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.abml-preview-stage.is-stale {
+  opacity: 0.75;
+}
+
+.abml-preview-svg {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.abml-diagnostics {
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 0.55rem 0.9rem;
+  background: var(--vp-c-bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.abml-diag-item {
+  font-size: 0.78rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 6px;
+}
+
+.abml-diag-item.is-error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.abml-diag-item.is-warn {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.abml-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.abml-preview-btn {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.abml-preview-btn:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.abml-preview-btn.active {
+  background: var(--vp-c-brand-soft);
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.abml-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  padding: 1rem;
+  background: #ffffff;
+  overflow-x: auto;
+}
+
+.abml-preview-stage svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.abml-preview-placeholder {
+  color: var(--vp-c-text-3);
+  font-size: 0.85rem;
+}
+
+.abml-preview-editor {
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  padding: 0.75rem;
+}
+
+.abml-preview-textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.abml-preview-error {
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  background: var(--vp-c-danger-soft);
+  color: var(--vp-c-danger-1);
+  font-size: 0.8rem;
+}
+
+/* Respect user motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .VPFeature,
+  .VPButton,
+  .vp-doc tr,
+  .vp-doc details.details,
+  .abml-preview-card,
+  .abml-preview-btn {
+    transition: none !important;
+  }
+
+  .VPFeature:hover,
+  .VPButton:hover {
+    transform: none !important;
+  }
+}

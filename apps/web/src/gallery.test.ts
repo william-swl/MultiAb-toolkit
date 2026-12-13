@@ -69,7 +69,7 @@ test('labels the curated Pumitamig IMGT substitutions and Faricimab KiH sequence
   expect(faricimab.modifications.join(' ')).toMatch(/Vλ.*Cκ.*T366W.*T366S\/L368A\/Y407V/);
 });
 
-// docs/feature-map.md#editor-的抗体-gallery-和序列导入
+// .specs/feature-map.md#editor-的抗体-gallery-和序列导入
 test.each([
   ['CVL006', 'VH.a|VHH.b-L-VL.a|VH.a|VHH.b-L-VL.a', { a: 'VEGF', b: 'PD-L1' }],
   ['Dupilumab', 'VH.z|VL.z|VH.z|VL.z', { z: 'IL-4Rα' }],

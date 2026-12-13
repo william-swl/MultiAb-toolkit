@@ -1,0 +1,83 @@
+# 本地开发、架构与维护指南
+
+> [!TIP]
+> **TL;DR**：本页涵盖 Monorepo 目录结构、`just` 命令全集、完整环境变量清单、测试与 CI 质量门禁、以及参考库与快照维护流程。
+
+## 仓库架构
+
+```text
+MultiAb-toolkit/
+├── packages/core/             # 纯 TypeScript 核心包（零 React/DOM 依赖）：AbML 解析/校验/序列化、布局、SVG 渲染、Fc/CrossMab 工程规则
+├── apps/web/                  # React 19 + Vite 8 单页编辑器、Library/Gallery、序列抽屉与 Batch 批量工作台
+├── apps/sequence_service/     # Python FastAPI + HMMER 3.4 + ANARCI 本地序列注释服务
+├── bin/                       # 独立命令行工具 multiab（基于无头 Chromium 的批量 PDF 导出）
+├── reference/default/         # 随 Git 分发的默认 23 模型 HMM 库与 EU 参考包（约 2.2 MB）
+├── docs/                      # 独立依赖的 VitePress 双语文档站（默认英文 / + 中文 /zh/）
+├── scripts/                   # 构建、快照生成与真实浏览器端到端验收脚本
+└── .specs/                    # 路线图、UI 原型与内部功能验收地图（feature-map.md）
+```
+
+> [!NOTE]
+> **架构边界约束**（由 `engine.toml` 强制检查）：`packages/core` 禁止导入 `apps/web`、`react` 或 `react-dom`，确保核心解析、布局与 SVG 渲染可在浏览器、Web Worker、Node CLI 及 VitePress 文档站中直接复用。
+
+## 环境要求与 `just` 命令全集
+
+- **Node.js / npm**：按 `.nvmrc` 与 `package.json` 锁定为 `Node 26.6.0` / `npm 11.18.0`。
+- **Python / 工具**：`Python 3.12`、`HMMER 3.4`（`hmmscan`）、支持 `[parallel]` 的 `just`。
+
+| 命令 | 作用 |
+| --- | --- |
+| `just setup` | 检查 `hmmscan`，运行 `npm ci` 并初始化 `.venv` Python 序列服务环境 |
+| `just start` | 若前端提交有变化则自动重建 `apps/web/dist`，单端口 `127.0.0.1:8274` 同时托管前端与 API |
+| `just check` | 校验单端口服务 `8274` 的首页与 `/healthz` |
+| `just dev` | 并行启动 Vite 前端（`5173`）与热重载 Uvicorn 序列服务（`8274`，`MULTIAB_SERVE_WEB=0`） |
+| `just dev-check` | 同时校验 `5173` 前端与 `8274` `/healthz` |
+| `just web` / `just api` | 分别单独启动前端或后端服务 |
+| `just docs` | 启动 VitePress 文档站热更新开发服务器 |
+| `just docs-build` | 构建静态文档站至 `docs/.vitepress/dist` |
+| `just docs-preview` | 构建并在本地启动文档站预览服务 |
+
+## 环境变量清单
+
+| 变量名 | 默认值 | 说明 |
+| --- | --- | --- |
+| `MULTIAB_MODEL_DIR` | `reference/default` | 自定义参考模型目录（内含 `reference.hmm`、`profiles.json`、`eu-references.json`） |
+| `MULTIAB_HMM_DATABASE` | `<MODEL_DIR>/reference.hmm` | 显式覆盖压制后的 HMM 数据库路径（优先级高于 `MULTIAB_MODEL_DIR`） |
+| `MULTIAB_HMM_PROFILES` | `<MODEL_DIR>/profiles.json` | 显式覆盖 HMM 名称到 AbML 域类型的映射 JSON |
+| `MULTIAB_EU_REFERENCE` | `<MODEL_DIR>/eu-references.json` | 显式覆盖恒定区 EU/Kabat 参考包（启动时校验与 HMM 的 SHA-256 一致性） |
+| `MULTIAB_HMMSCAN` | `hmmscan` | 指定 HMMER `hmmscan` 可执行文件路径 |
+| `MULTIAB_WEB_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:8274,http://127.0.0.1:8274` | 允许跨域访问序列服务的浏览器 Origin 白名单（逗号分隔，禁止 `*`） |
+| `MULTIAB_SERVE_WEB` | `1` | 设为 `1` 且 `apps/web/dist/index.html` 存在时由 FastAPI 根路径托管静态前端；`just dev` 下为 `0` |
+| `CHROMIUM_BIN` | 自动探测 | 指定 `multiab` CLI 及浏览器验收脚本使用的 Chrome/Chromium 可执行文件路径 |
+
+## 测试与质量门禁
+
+::: code-group
+```bash [TypeScript 核心与前端测试]
+npm test              # 运行 Vitest 全量单测（含文档双语对称与 AbML 示例校验）
+npm run typecheck     # 全 workspace TypeScript 类型检查
+npm run build         # 构建 @multiab/core 与 @multiab/web
+```
+
+```bash [Python 序列服务测试与静态检查]
+sh scripts/test-sequence-service.sh -v   # 真实默认模型 + ANARCI 端到端回归
+.venv/bin/ruff check .                   # Python 静态检查
+```
+
+```bash [文档站构建验证]
+just docs-build       # VitePress 构建与死链校验
+```
+:::
+
+## 快照与参考库维护
+
+1. **刷新 Library 快照**：当模板序列或 `reference/default/` 更新后，运行以下命令重算快照并逐链审阅差异（CI 使用 `--check` 做只读一致性比对）：
+   ```bash
+   .venv/bin/python scripts/generate-library-snapshots.py
+   .venv/bin/python scripts/generate-library-snapshots.py --check
+   ```
+2. **Mock HTTP 联调**：不需要真实模型时，可用内置合成夹具启动临时 FastAPI 联调服务：
+   ```bash
+   .venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001
+   ```
+3. **GitHub Pages 自动部署**：推送到 `main` 分支且改动涉及 `docs/**`（或手动触发工作流）时，`.github/workflows/deploy-docs.yml` 会自动执行 `npm ci && npm run build` 并将 `docs/.vitepress/dist` 部署至 GitHub Pages。

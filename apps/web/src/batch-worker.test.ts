@@ -117,7 +117,7 @@ test('clears resolved VH/VHH warnings from current Batch diagnostics and CSV', a
   expect(replies.find(reply => reply.kind === 'edited')?.row).toMatchObject({ status: 'warning' });
 });
 
-// docs/feature-map.md#批量预览及导出
+// .specs/feature-map.md#批量预览及导出
 test('commits FASTA replace and append atomically and exports the latest renamed and edited rows', async () => {
   vi.resetModules();
   const worker = new EventTarget();
@@ -176,7 +176,7 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   expect(csv).not.toContain('"Renamed"');
 });
 
-// docs/feature-map.md#特异性抗原标注和导出
+// .specs/feature-map.md#特异性抗原标注和导出
 test('keeps the edited specificity display through Batch rendering, rename and the PDF diagram', async () => {
   vi.resetModules();
   const worker = new EventTarget();

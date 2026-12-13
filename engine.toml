@@ -72,7 +72,7 @@ feature = "抗体工程提示"
 run = "npm test -- packages/core/src/engineering-review.test.ts"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["packages/core/src/**", "apps/web/src/chain-sequence-panel.tsx", "scripts/verify-chain-downloads.mjs", "scripts/verify-batch-browser.mjs", "docs/feature-map.md", "docs/antibody-engineering-qa.md"]
+files = ["packages/core/src/**", "apps/web/src/chain-sequence-panel.tsx", "scripts/verify-chain-downloads.mjs", "scripts/verify-batch-browser.mjs", ".specs/feature-map.md", "docs/zh/science/engineering-rules.md", "docs/en/science/engineering-rules.md"]
 verify = true
 
 [[command]]
@@ -81,7 +81,7 @@ feature = "可变区 Kabat / IMGT 编号声明"
 run = "npm test -- packages/core/src/variable-numbering.test.ts"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["packages/core/src/**", "apps/web/src/variable-numbering-controls.tsx", "apps/web/src/editor.tsx", "apps/web/src/chain-sequence-panel.tsx", "apps/web/src/chain-sequence-panel.css", "scripts/verify-chain-downloads.mjs", "docs/feature-map.md", "docs/antibody-engineering-qa.md"]
+files = ["packages/core/src/**", "apps/web/src/variable-numbering-controls.tsx", "apps/web/src/editor.tsx", "apps/web/src/chain-sequence-panel.tsx", "apps/web/src/chain-sequence-panel.css", "scripts/verify-chain-downloads.mjs", ".specs/feature-map.md", "docs/zh/science/references-and-numbering.md", "docs/en/science/references-and-numbering.md"]
 verify = true
 
 [[command]]
@@ -90,7 +90,7 @@ feature = "IgG1(REM) 参考识别"
 run = "python3 -m unittest apps.sequence_service.test_eu_numbering -v && npm test -- packages/core/src/fc-sequence.test.ts"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["apps/sequence_service/eu_numbering.py", "apps/sequence_service/recognize.py", "apps/sequence_service/test_eu_numbering.py", "packages/core/src/**", "scripts/verify-chain-downloads.mjs", "docs/feature-map.md", "docs/stage-5-status.md"]
+files = ["apps/sequence_service/eu_numbering.py", "apps/sequence_service/recognize.py", "apps/sequence_service/test_eu_numbering.py", "packages/core/src/**", "scripts/verify-chain-downloads.mjs", ".specs/feature-map.md", "docs/zh/science/references-and-numbering.md", "docs/en/science/references-and-numbering.md"]
 verify = true
 
 [[command]]
@@ -99,7 +99,7 @@ feature = "Editor Fc 突变工作流"
 run = "node scripts/verify-fc-workflow.mjs"
 gates = ["hook", "commit", "ci"]
 timeout = 180
-files = ["apps/web/**", "packages/core/src/**", "scripts/verify-fc-workflow.mjs", "scripts/verify-editor-browser.mjs", "scripts/local-browser.mjs", "bin/chromium.mjs", "docs/feature-map.md", "package-lock.json"]
+files = ["apps/web/**", "packages/core/src/**", "scripts/verify-fc-workflow.mjs", "scripts/verify-editor-browser.mjs", "scripts/local-browser.mjs", "bin/chromium.mjs", ".specs/feature-map.md", "package-lock.json"]
 verify = true
 
 [[command]]
@@ -108,5 +108,5 @@ feature = "对称 Fc 序列导入"
 run = "node scripts/verify-fc-workflow.mjs --symmetric-igg-only"
 gates = ["hook", "commit", "ci"]
 timeout = 60
-files = ["apps/web/src/sequence-import.tsx", "apps/web/src/sequence-import-language.ts", "apps/web/src/sequence-request.ts", "apps/web/src/sequence-request.test.ts", "packages/core/src/fc-sequence.ts", "scripts/verify-editor-import-browser.mjs", "scripts/verify-fc-workflow.mjs", "docs/feature-map.md", "package-lock.json"]
+files = ["apps/web/src/sequence-import.tsx", "apps/web/src/sequence-import-language.ts", "apps/web/src/sequence-request.ts", "apps/web/src/sequence-request.test.ts", "packages/core/src/fc-sequence.ts", "scripts/verify-editor-import-browser.mjs", "scripts/verify-fc-workflow.mjs", ".specs/feature-map.md", "package-lock.json"]
 verify = true

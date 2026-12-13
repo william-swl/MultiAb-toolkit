@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
-// Regression tests for CLI fixes in d6a4bfe and 981263e. docs/stage-4-acceptance.md describes the behavior.
+// Regression tests for CLI fixes in d6a4bfe and 981263e. See docs/en/guide/batch-and-cli.md for CLI behavior.
 // None of these cases reach Chromium: every error is raised before the browser is located.
 const root = fileURLToPath(new URL('..', import.meta.url));
 const cli = join(root, 'bin/multiab.mjs');

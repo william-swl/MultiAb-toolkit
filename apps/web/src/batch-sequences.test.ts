@@ -63,7 +63,7 @@ describe('Batch sequence tables', () => {
   });
 });
 
-// docs/feature-map.md#批量预览及导出
+// .specs/feature-map.md#批量预览及导出
 describe('Batch FASTA inputs', () => {
   it('uses one molecule per file, normalizes residues and ignores prior names in Replace mode', async () => {
     const first = new File(['>H\na c de*\n>L\nFGHI\n'], 'Candidate.FASTA');

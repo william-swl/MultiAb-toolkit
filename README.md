@@ -2,7 +2,7 @@
 
 用 AbML 1.3 或氨基酸序列绘制抗体构型，复核结构域、编号和工程改动，再导出图片、逐链序列或批量报告。界面支持中英文。默认配置在本机处理序列，改用自定义注释地址时请先确认数据的接收方。
 
-[使用手册](docs/user-guide.md) · [文档中心](docs/README.md) · [路线图](.specs/roadmap.md)
+[文档站（GitHub Pages）](https://william-swl.github.io/MultiAb-toolkit/zh/) · [5 分钟快速上手](docs/zh/quickstart.md) · [使用指南](docs/zh/guide/editor.md) · [路线图](.specs/roadmap.md)
 
 ## 本地运行
 
@@ -21,7 +21,7 @@ just start   # 日常启动
 
 ## 开发调试
 
-`just dev` 同时启动 Vite 和支持热重载的序列服务。打开 [开发页面](http://127.0.0.1:5173/)，用 `just dev-check` 检查两端。分开调试可运行 `just web` 和 `just api`。切换模式前停止原服务。只编辑 AbML 时可单独使用 `npm ci` 和 `npm run dev`。[构建复用与地址规则](docs/development.md#本地启动)
+`just dev` 同时启动 Vite 和支持热重载的序列服务。打开 [开发页面](http://127.0.0.1:5173/)，用 `just dev-check` 检查两端。分开调试可运行 `just web` 和 `just api`。切换模式前停止原服务。只编辑 AbML 时可单独使用 `npm ci` 和 `npm run dev`。[本地启动与架构](docs/zh/dev/setup-and-architecture.md)
 
 ## 使用编辑器
 
@@ -31,7 +31,7 @@ just start   # 日常启动
 
 ### 从序列复核构型
 
-在 **Start from sequences** 中粘贴多链 FASTA，点 **Annotate sequences**。核对链数、未识别片段与待确认项后点 **Load into Editor**。在 **Modification** 预览突变范围，在 **Sequences** 对照编号、模板来源及工程提示。用 **Export session** 保存可继续编辑的项目。[操作示例](docs/user-guide.md#从序列开始)
+在 **Start from sequences** 中粘贴多链 FASTA，点 **Annotate sequences**。核对链数、未识别片段与待确认项后点 **Load into Editor**。在 **Modification** 预览突变范围，在 **Sequences** 对照编号、模板来源及工程提示。用 **Export session** 保存可继续编辑的项目。[序列与工程指南](docs/zh/guide/sequences-and-engineering.md)
 
 ### 批量生成报告
 
@@ -60,11 +60,12 @@ npm run multiab -- render input.csv -o out.pdf
 
 | 任务 | 入口 |
 |---|---|
-| 查阅操作步骤、快捷键和保存方式 | [使用手册](docs/user-guide.md) |
-| 核对参考序列、二硫键及预设证据 | [抗体工程问答](docs/antibody-engineering-qa.md) |
-| 编写 AbML 或处理会话 JSON | [语法与数据规范](docs/abml-grammar.md) |
-| 配置注释服务、运行测试和更新参考库 | [开发指南](docs/development.md) · [序列服务](docs/stage-5-status.md) |
-| 按功能定位实现和验收用例 | [功能地图](docs/feature-map.md) |
+| 5 分钟端到端入门与本地启动 | [快速上手](docs/zh/quickstart.md)（[EN](docs/en/quickstart.md)） |
+| 编辑器界面、Library / Gallery、序列抽屉与批量/CLI | [编辑器指南](docs/zh/guide/editor.md) · [序列与工程](docs/zh/guide/sequences-and-engineering.md) · [批量与 CLI](docs/zh/guide/batch-and-cli.md) |
+| 编写 AbML 1.3、修饰符与二硫键校验 | [AbML 1.3 语法规范](docs/zh/abml/grammar.md) |
+| 核对参考序列、编号绑定、CrossMab/Fc 规则与基准 | [参考与编号](docs/zh/science/references-and-numbering.md) · [工程规则](docs/zh/science/engineering-rules.md) · [基准与局限](docs/zh/science/benchmarks.md) |
+| 配置序列服务、HTTP API、测试与文档站 | [开发与架构](docs/zh/dev/setup-and-architecture.md) · [序列服务 API](docs/zh/dev/sequence-api.md) |
+| 内部功能与门禁验收索引 | [功能地图](.specs/feature-map.md) |
 
 ## 许可
 

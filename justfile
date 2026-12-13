@@ -28,3 +28,16 @@ start:
 check:
     @curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8274/ -o /dev/null
     @curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8274/healthz
+
+# Run the VitePress docs dev server.
+docs:
+    npm run docs:dev -- --host 127.0.0.1
+
+# Build the VitePress docs site.
+docs-build:
+    npm run docs:build
+
+# Build and preview the VitePress docs site locally.
+docs-preview:
+    npm run docs:build
+    npm run docs:preview -- --host 127.0.0.1

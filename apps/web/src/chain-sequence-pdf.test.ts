@@ -122,7 +122,7 @@ async function pdfStreams(pdf: Blob) {
   return { raw, streams };
 }
 
-// docs/feature-map.md#分子名称与单分子导出
+// .specs/feature-map.md#分子名称与单分子导出
 test('writes the molecule name in PDF metadata and the Format page before the diagram', async () => {
   const drawnAt: number[] = [];
   vi.stubGlobal('DOMParser', class {
@@ -194,7 +194,7 @@ test('writes CDR fills before selectable text in both sequence sections and pagi
   expect(titles).toEqual(['Format', 'Full-length sequence', 'VH(1)', 'X(2)', 'Domain details', 'Chain 1', 'Sequence guide']);
 });
 
-// docs/feature-map.md#editor-逐链序列与下载
+// .specs/feature-map.md#editor-逐链序列与下载
 test('marks template headings in physical and unique reports while leaving residues selectable', async () => {
   vi.stubGlobal('DOMParser', class {
     parseFromString() {
@@ -225,7 +225,7 @@ test('marks template headings in physical and unique reports while leaving resid
   }
 });
 
-// docs/feature-map.md#批量预览及导出
+// .specs/feature-map.md#批量预览及导出
 test('builds chain reports from the current row and writes one PDF per row, including unresolved rows', async () => {
   vi.stubGlobal('DOMParser', class {
     parseFromString() {
