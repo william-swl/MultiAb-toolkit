@@ -142,7 +142,7 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
       ({ code, review: true, message: sourceUrl ? message + ' ' + sourceUrl : message })));
     warnings.push(...grouped.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
     const information = grouped.filter(review => review.severity === 'info').map(({ message, sourceUrl }) => sourceUrl ? message + ' ' + sourceUrl : message);
-    return { ...input, diagnostics: diagnosticsForExport, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, comments: false, ...options, bindings }) };
+    return { ...input, diagnostics: diagnosticsForExport, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };

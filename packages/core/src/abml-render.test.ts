@@ -923,9 +923,22 @@ test.each(ABML_LIBRARY.map(entry => [entry.id]))('%s keeps long antigen names cl
     domain.commentGroups = [[{ key: 'ANTI', value: `Antigen ${code} with a deliberately long full name`, span: { start: 0, end: 0 } }], ...domain.commentGroups];
   }
   const layout = layoutAbml(molecule, false);
-  const svg = renderAbmlSvg(molecule, { comments: false, specificityDisplay: 'antigen', layout });
+  const svg = renderAbmlSvg(molecule, { comments: false, chainLabels: true, specificityDisplay: 'antigen', layout });
   const boxes = layout.nodes.filter(node => node.domain.type !== 'L').flatMap(node => diagramNodeBoxes(node));
   const [, vx, vy, vw, vh] = svg.match(/viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"/)!.map(Number) as number[];
+  const headings = [...svg.matchAll(/<text data-chain-label="(\d+)" x="([^"]+)" y="([^"]+)"[^>]*>Chain (\d+)</g)];
+  expect(headings).toHaveLength(molecule.chains.length);
+  for (const [, id, x, y, label] of headings) {
+    expect(id).toBe(label);
+    const width = antigenWidth('Chain ' + label, 18);
+    const box = { x: Number(x) - width / 2, y: Number(y) - 17, width, height: 22 };
+    expect(boxes.filter(other => boxesOverlap(box, other))).toEqual([]);
+    expect(box.x).toBeGreaterThanOrEqual(vx!);
+    expect(box.x + width).toBeLessThanOrEqual(vx! + vw!);
+    expect(box.y).toBeGreaterThanOrEqual(vy!);
+    expect(box.y + box.height).toBeLessThanOrEqual(vy! + vh!);
+    boxes.push(box);
+  }
   for (const [, x, y, text] of svg.matchAll(/<tspan x="([^"]+)" y="([^"]+)">([^<]+)<\/tspan>/g)) {
     const width = antigenWidth(text!, 18);
     const box = { x: Number(x) - width / 2, y: Number(y) - 15, width, height: 18 };
@@ -1072,4 +1085,29 @@ test('P5.10 preserves mixed evidence with a single solid badge', () => {
   expect(svg).toContain('data-bond-count="3"');
   expect(svg).toContain('predicted bond');
   expect(svg).toContain('canonical bond');
+});
+
+test('P7 keeps evidence on bonds and names each chain once', () => {
+  const entry = ABML_LIBRARY.find(item => item.id === 'igg1')!;
+  const svg = renderAbmlSvg(libraryMolecule(entry.id), { interactive: true, chainLabels: true,
+    annotations: entry.annotations!, domainAnnotations: entry.domainAnnotations });
+  expect(svg).not.toMatch(/data-domain-comments="[^"]*C(214|220|226|229) /);
+  expect(svg).toMatch(/data-hint="[^"]*C220 /);
+  expect(svg.match(/font-size="18"[^>]*>Chain \d+<\/text>/g)).toHaveLength(4);
+});
+
+test('P7 separates chain headings for two-digit numbers', () => {
+  const svg = renderAbmlSvg(parseAbml(Array(12).fill('VHH').join('|')).molecule, { chainLabels: true });
+  expect(svg).toMatch(/font-size="18"[^>]*>Chain 12<\/text>/);
+});
+
+test.each(['VH','VL','VHH'])('P7 shows the %s antigen once and keeps the note', type => {
+  const svg = renderAbmlSvg(parseAbml(`${type}.a(1)[ANTI:CD3,NOTE:Manual]`).molecule, { interactive: true, specificityDisplay: 'antigen' });
+  expect(svg).toMatch(/data-domain-hint="[^"]*CD3"/);
+  expect(svg).toContain('data-domain-comments="NOTE: Manual"');
+});
+
+test.each([['[LENGTH:10]', '', '10'], ['', ' ASEQ(2)=GGGG;', '4'], ['', '', '?']])('P7 linker %s %s', (length, sequence, size) => {
+  const svg = renderAbmlSvg(parseAbml(`H(1)-L(2)${length}-VL(3)${sequence}`).molecule, { interactive: true });
+  expect(svg).toContain(`data-domain-comments="H → VL · ${size} aa"`);
 });

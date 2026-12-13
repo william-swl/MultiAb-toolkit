@@ -176,12 +176,6 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const labelObstacles: DiagramBox[] = footprints.flatMap(({ boxes }) => boxes);
   for (const { boxes } of footprints) for (const box of boxes) include(box, 4);
   for (const node of layout.nodes) {
-    if (options.chainLabels && node.index === 0) {
-      const width = `Chain ${node.chain + 1}`.length * 6;
-      const heading = { x: center(node)[0] - width / 2, y: node.y - 20, width, height: 13 };
-      labelObstacles.push(heading);
-      include(heading, 4);
-    }
     if (node.domain.type === 'CH1' && node.domain.id !== undefined && arms.get(node.domain.id)?.arm.upper) {
       include({ x: node.x, y: node.y + node.height, width: node.width, height: 15 }, 4);
     }
@@ -262,14 +256,6 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const type = firstNode(site.domainId)?.domain.type ?? '';
     return eu ? `${type} C${eu} (EU)` : `${type} C${site.position} (${formatHover('Domain position')})`;
   };
-  const siteHints = new Map<number, Set<string>>();
-  for (const bonds of evidenceByPair.values()) for (const bond of bonds) {
-    for (const site of [bond.left, bond.right]) {
-      const hints = siteHints.get(site.domainId) ?? new Set<string>();
-      hints.add(siteText(site));
-      siteHints.set(site.domainId, hints);
-    }
-  }
   const chainTag = (chain: number) => options.interactive ? ` data-chain="${chain}"` : '';
   const hasLinkers = layout.nodes.some(node => node.domain.type === 'L');
   const reference = options.automaticLayout ?? (options.layout && hasLinkers ? layoutAbml(molecule, false, bindings) : layout);
@@ -409,6 +395,24 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const antigens = new Map(options.specificityDisplay === 'antigen' ? collectSpecificityAntigens(molecule)
     .map(({ specificity, antigen, inferred }) => [specificity, antigen ?? inferred]) : []);
   if (callouts) labelObstacles.push(...layout.labels);
+  if (options.chainLabels) for (const node of layout.nodes) {
+    if (node.index !== 0) continue;
+    const label = `Chain ${node.chain + 1}`;
+    const width = Math.ceil(antigenWidth(label, 18) * 1.12) + 4;
+    const topEdge = diagramNodeBoxes(node, false)[0]!.y;
+    const box = { x: center(node)[0] - width / 2, y: topEdge - 28, width, height: 22 };
+    const obstacles = [...labelObstacles, ...routeObstacles];
+    // A small horizontal shift keeps light-chain headings near their rotated domains.
+    const shift = [0, -12, 12, -20, 20].find(dx =>
+      !obstacles.some(item => boxesOverlap({ ...box, x: box.x + dx }, item, 3)));
+    if (shift !== undefined) box.x += shift;
+    else for (const obstacle of obstacles.sort((a, b) => b.y - a.y)) {
+      if (boxesOverlap(box, obstacle, 3)) box.y = obstacle.y - box.height - 4;
+    }
+    labelObstacles.push(box);
+    include(box, 4);
+    svg.push(`<text data-chain-label="${node.chain + 1}" x="${box.x + width / 2}" y="${box.y + 17}" text-anchor="middle" font-size="18" font-weight="700" fill="${diagramColors.text}" pointer-events="none">${label}</text>`);
+  }
   const mutationKey: { domain: string; rows: MutationRow[] }[] = [];
   type MutationRow = { name: string; color: string; declared: boolean };
   function drawMutation(row: MutationRow, x: number, y: number, anchor: 'start' | 'end'): void {
@@ -469,17 +473,16 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const hoverComments = options.interactive && source ? [...new Set(visibleAbmlComments(source).flatMap(({ key, value, managed }) => {
       const text = value.trim();
       const term = text.toUpperCase();
-      if (!text || key === 'LENGTH' || (key === 'NOTE' && [...activeIds].some(id => id.toLowerCase() === text.toLowerCase()))) return [];
+      if (!text || (key === 'ANTI' && text === antigen) || key === 'LENGTH' || (key === 'NOTE' && [...activeIds].some(id => id.toLowerCase() === text.toLowerCase()))) return [];
       if (key === 'MOD' && activePresets.some(preset => preset.term === term) && (managed || Object.hasOwn(MOD_TERM_LABELS, term))) return [];
       const label = key === 'MOD' && Object.hasOwn(MOD_TERM_LABELS, term) ? MOD_TERM_LABELS[term] : undefined;
       return [`${key}: ${label ? formatHover(label) : text}`];
     }))] : [];
-    if (domain.id !== undefined) hoverComments.push(...siteHints.get(domain.id) ?? []);
     if (type === 'L') {
       const chain = molecule.chains[node.chain]!.domains;
       const length = molecule.sequences.find(record => record.id === domain.id && record.kind === 'ASEQ')?.value.length;
       const declared = chain[node.index]?.commentGroups.flat().find(c => c.key === 'LENGTH')?.value;
-      const size = length ? `ASEQ · ${length} aa` : declared ? `LENGTH · ${declared} aa` : '? aa';
+      const size = length ? `${length} aa` : declared ? `${declared} aa` : '? aa';
       hoverComments.push(`${chain[node.index-1]?.type ?? 'N'} → ${chain[node.index+1]?.type ?? 'C'} · ${size}`);
     }
     const inspectable = type === 'H' || type === 'L' ? ' tabindex="0" data-hint-on-tap="true"' : '';
@@ -550,9 +553,6 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         { direction: glycanDirection, site: type === 'CH3' ? 'CH3' : 'CH2', ...(node.glycanAtN297 ? { n297: true } : {}) }, !options.interactive));
     }
     svg.push('</g>');
-    if (options.chainLabels && node.index === 0) {
-      svg.push(`<text x="${cx}" y="${y - 8}" text-anchor="middle" font-size="10" font-weight="700" fill="${diagramColors.text}">Chain ${node.chain + 1}</text>`);
-    }
   }
   svg.push(...bondLabels);
   if (callouts) for (const { x, y, width: w, height: h, lines } of layout.labels) {

@@ -1100,7 +1100,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     return [...svg.querySelectorAll('[data-glyph=glycan] circle')].map(circle => {
       const transform = circle.closest('[data-glyph=glycan]').transform.baseVal.consolidate().matrix;
       const point = new DOMPoint(circle.cx.baseVal.value, circle.cy.baseVal.value).matrixTransform(transform);
-      return [...context.getImageData(Math.round(point.x * scale), Math.round(point.y * scale), 1, 1).data];
+      return [...context.getImageData(Math.round((point.x - svg.viewBox.baseVal.x) * scale), Math.round((point.y - svg.viewBox.baseVal.y) * scale), 1, 1).data];
     });
   })()`);
   // Capture the real PNG written by the UI without replacing the system clipboard.

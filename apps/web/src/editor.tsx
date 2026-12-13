@@ -310,7 +310,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   const bondStatus = referenceBond === 'annotated' ? t('annotated') : declaredBond ? t('declaredAbml') : '';
   const hingeBond = active?.domain.type === 'H' && bondTarget?.domain.type === 'H';
   const [bondCount, setBondCount] = useState('');
-  const options = useMemo(() => ({ specificityDisplay, layout: frame, automaticLayout: automatic,
+  const options = useMemo(() => ({ chainLabels: true, specificityDisplay, layout: frame, automaticLayout: automatic,
     interactive: true, formatHoverText: (value: string) => evidenceText(t, value), ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
     ...(selected === undefined ? {} : { selected }) }), [specificityDisplay, frame, automatic, selected, annotations, bindings, t]);
   const legend = useMemo(() => renderAbmlLegend(language === 'en' ? undefined : label => {
@@ -1175,7 +1175,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   }
 
   function exportSvg() {
-    return renderAbmlSvg(displayModel, { layout: committedLayout, automaticLayout: automatic,
+    return renderAbmlSvg(displayModel, { chainLabels: true, layout: committedLayout, automaticLayout: automatic,
       comments: false, specificityDisplay,
       ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}), ...(moleculeName ? { moleculeName } : {}) });
   }
