@@ -335,20 +335,24 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   await download('multiab-abml.zip');
   assert.match(execFileSync('unzip', ['-p', abmlArchive], { encoding: 'utf8' }), /ASEQ\(1\)=FGHI/);
   await evaluate(sequenceToggle + '.click()');
-  await click('SVG ZIP');
-  await download('multiab-svg.zip');
-  const svgListing = execFileSync('unzip', ['-t', join(directory, 'multiab-svg.zip')], { encoding: 'utf8' });
-  assert.match(svgListing, /No errors detected/);
+  assert.equal(await evaluate("document.body.innerText.includes('SVG ZIP')"), false);
+  const thumbnail = index => evaluate(`decodeURIComponent(document.querySelectorAll('.batch-thumb img')[${index}].src.split(',', 2)[1])`);
   await click('PNG ZIP');
   await download('multiab-png.zip');
   assert.match(execFileSync('unzip', ['-t', join(directory, 'multiab-png.zip')], { encoding: 'utf8' }), /No errors detected/);
-  for (const format of ['svg', 'png']) {
-    const entries = execFileSync('unzip', ['-Z1', join(directory, `multiab-${format}.zip`)], { encoding: 'utf8' });
-    assert.deepEqual(entries.trim().split('\n').map(entry => entry.split('-', 1)[0]), ['1', '3']);
-  }
+  const entries = execFileSync('python3', ['-c', 'import json, sys, zipfile; print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))',
+    join(directory, 'multiab-png.zip')], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(entries), ['1-中文样本甲.png', '3-中文样本丙.png']);
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
-  const lastSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '3-*.svg'], { encoding: 'utf8' });
+  const lastSvg = await thumbnail(1);
+  assert.doesNotMatch(lastSvg, /<title/);
+  assert.ok(await evaluate(`(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${firstPng.toString('base64')}';
+    await img.decode();
+    return img.width > 0 && img.height > 0;
+  })()`));
   assert.doesNotMatch(lastSvg, /NOTE: demo/);
   assert.match(lastSvg, /font-size="18"[^>]*>Chain 1</);
   await click('Download sequence PDF for row 2: 错误样本');
@@ -489,10 +493,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     }
     assert.doesNotMatch(sequenceResults, /ASEQ\(/);
     assert.doesNotMatch(sequenceResults, /Stoichiometry is not inferred|specificity is unconfirmed/i);
-    await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
-    await click('SVG ZIP');
-    await download('multiab-svg.zip');
-    const annotatedSvg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-*.svg'], { encoding: 'utf8' });
+    const annotatedSvg = await thumbnail(0);
     assert.match(annotatedSvg, /<svg/);
     assert.doesNotMatch(annotatedSvg, /<metadata>/);
 
@@ -547,10 +548,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
       source.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await click('Back to Batch');
-    await rename(join(directory, 'multiab-svg.zip'), join(directory, 'mixed-svg.zip'));
-    await click('SVG ZIP');
-    await download('multiab-svg.zip');
-    const svg = execFileSync('unzip', ['-p', join(directory, 'multiab-svg.zip'), '1-trastuzumab.svg'], { encoding: 'utf8' });
+    const svg = await thumbnail(0);
     assert.doesNotMatch(svg, /<metadata>/);
     await rename(join(directory, 'trastuzumab.multiab.json'), join(directory, 'before-trastuzumab.multiab.json'));
     await click('trastuzumab');
@@ -559,7 +557,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert.equal(saved.abml, updated);
     assert.deepEqual(saved.domainAnnotations, before.domainAnnotations);
     await click('Back to Batch');
-    console.log('Batch numbering acceptance passed: real EU, Kabat and IMGT, exact ASEQ binding, row session and SVG ZIP.');
+    console.log('Batch numbering acceptance passed: real EU, Kabat and IMGT, exact ASEQ binding, row session and thumbnails.');
 
   }
 
@@ -750,6 +748,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
     assert.match(await evaluate(exportLabel + '.textContent'), /CSV 和 AbML ZIP/);
+    assert.doesNotMatch(await evaluate("document.querySelector('.batch-results').innerText"), /SVG/);
     assert.ok(await evaluate(exportLabel + '.getBoundingClientRect().right <= innerWidth'));
     assert.equal(await evaluate("[...document.querySelectorAll('.batch-results button')].some(button => button.textContent === 'AbML 压缩包' && !button.disabled)"), true);
     assert.equal(await evaluate(`(() => {
@@ -815,7 +814,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
       [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
-        .filter((button) => !['Batch summary PDF', 'Download all sequence PDFs (ZIP)', 'AbML ZIP', 'SVG ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
+        .filter((button) => !['Batch summary PDF', 'Download all sequence PDFs (ZIP)', 'AbML ZIP', 'PNG ZIP'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and four-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);

@@ -59,7 +59,7 @@ function kihArms(subclass: HumanSubclass) {
     knob: vhA + ch1 + hinge + knob,
     holeA: vhA + ch1 + hinge + hole,
     holeB: vhB + ch1 + hinge + hole,
-    scfv: sfB + (subclass === 'IgG4' ? hinge : hingeNoCys220) + hole,
+    scfv: sfB + (subclass === 'IgG4' ? hinge : hingeNoC220) + hole,
     cross: crossArm(subclass, hole, 'CH1–CL'),
     crossFab: crossArm(subclass, hole, 'Fab'),
     crossVhVl: crossArm(subclass, hole, 'VH–VL'),
@@ -74,8 +74,8 @@ const hc1 = vhA + igg1.ch1 + igg1.fc;
 const hc4 = vhA + igg4.ch1 + igg4.fc;
 // EU C220S. An IgG1 chain with no light chain at EU 220 would otherwise carry a free upper-hinge
 // cysteine. IgG4 needs no equivalent: it has G220 and pairs its light chain at CH1 C131.
-const hingeNoCys220 = igg1.hinge.replace(upperFor('IgG1'), 'EPKSS');
-const fcNoCys220 = hingeNoCys220 + igg1.fc.slice(igg1.hinge.length);
+const hingeNoC220 = igg1.hinge.replace(upperFor('IgG1'), 'EPKSS');
+const fcNoC220 = hingeNoC220 + igg1.fc.slice(igg1.hinge.length);
 const sfLinker = 'GGGGS'.repeat(3);
 const sfA = vhA + sfLinker + vlA;
 const sfB = vhB + sfLinker + vlB;
@@ -104,7 +104,7 @@ function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSu
 export const ABML_LIBRARY_SEQUENCES = [
   entry('igg1', 'core', 'IgG1', 'IgG1', 'Human IgG1', hc1, lcA, hc1, lcA),
   entry('igg4', 'core', 'IgG4 (S228P)', 'IgG4', 'Human IgG4', hc4, lcA, hc4, lcA),
-  entry('vhh-fc-igg1', 'core', 'VHH–Fc', 'IgG1', 'VHH fused N-terminal to IgG1 Fc, C220S', vhhA + fcNoCys220, vhhA + fcNoCys220),
+  entry('vhh-fc-igg1', 'core', 'VHH–Fc', 'IgG1', 'VHH fused N-terminal to IgG1 Fc, C220S', vhhA + fcNoC220, vhhA + fcNoC220),
   entry('vhh-fc-igg4', 'core', 'VHH–Fc', 'IgG4', 'VHH fused N-terminal to IgG4 Fc', vhhA + igg4.fc, vhhA + igg4.fc),
   entry('igg1-kih-crossmab-ch1-cl', '1+1', 'IgG1 KiH CrossMab (CH1–CL)', 'IgG1', 'Constant-domain crossover', kih1.knob, lcA, ...kih1.cross),
   entry('igg4-kih-crossmab-ch1-cl', '1+1', 'IgG4 KiH CrossMab (CH1–CL)', 'IgG4', 'Constant-domain crossover', kih4.knob, lcA, ...kih4.cross),
@@ -136,7 +136,7 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('fab-igg4', 'blocks', 'Fab', 'IgG4', 'IgG4 Fab', fabArm('IgG4', vhA), lcA),
   entry('fab2-igg1', 'blocks', "F(ab')₂", 'IgG1', 'Two Fab arms retained through EU C229', fab2Arm('IgG1'), lcA, fab2Arm('IgG1'), lcA),
   entry('fab2-igg4', 'blocks', "F(ab')₂", 'IgG4', 'Two Fab arms retained through EU C229', fab2Arm('IgG4'), lcA, fab2Arm('IgG4'), lcA),
-  entry('fc-igg1', 'blocks', 'Fc', 'IgG1', 'IgG1 hinge and Fc, C220S', fcNoCys220, fcNoCys220),
+  entry('fc-igg1', 'blocks', 'Fc', 'IgG1', 'IgG1 hinge and Fc, C220S', fcNoC220, fcNoC220),
   entry('fc-igg4', 'blocks', 'Fc', 'IgG4', 'IgG4 hinge and Fc', igg4.fc, igg4.fc),
   entry('scfv', 'blocks', 'scFv', null, 'Single-chain variable fragment', sfA),
 ] as const;

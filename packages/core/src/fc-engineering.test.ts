@@ -571,8 +571,9 @@ for (const { name, family, roles: rolesFor, positive, negative } of chargeDesign
     const roles = rolesFor(subclass);
     const original = typed(pair, subclass);
     const applied = toggle(original, name, 'none');
-    expect(renderAbmlSvg(applied)).toMatch(/Positive charge pair/);
-    expect(renderAbmlSvg(applied)).toMatch(/Negative charge pair/);
+    const charges = renderAbmlSvg(applied).match(/<g data-glyph="charge">.*?<\/g>/g);
+    expect(charges?.some(mark => mark.includes('h10m-5,-5v10'))).toBe(true);
+    expect(charges?.some(mark => mark.includes('h10"'))).toBe(true);
     const positiveReference = subclass === 'IgG1' ? 'D' : 'E';
     const negativeReference = subclass === 'IgG4' ? 'R' : 'K';
     const signature = (m: AbmlMolecule) => assembleChains(m).slice(0, 2).map(chain => chain.segments[2]?.changes.map(change =>

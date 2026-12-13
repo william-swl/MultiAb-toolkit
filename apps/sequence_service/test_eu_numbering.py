@@ -367,7 +367,7 @@ class EuNumberingTests(unittest.TestCase):
                 self.assertEqual('[MOD:STABILIZATION,NOTE:S228P]' in result['abml'], bool(expected))
 
     def test_igg1_upper_hinge_presets_use_eu_numbering(self) -> None:
-        """C220S and the upper-hinge deletion both remove the free EU Cys220 of an IgG1 chain."""
+        """C220S and the upper-hinge deletion both remove the free EU C220 of an IgG1 chain."""
         constant = ('ACDEFGHIKLMNPQRSTVWY' * 6)[:109]
         model = 'P01857_CH2'
         for hinge, expected in (

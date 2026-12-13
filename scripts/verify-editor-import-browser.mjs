@@ -281,7 +281,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(loadingHeight, 156);
   await evaluate('window.releaseGallery()');
   const svgBonds = `(svg) => ['[data-disulfide=annotated]', '[data-disulfide=predicted]', '[data-disulfide=canonical]']
-    .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.querySelector('title').textContent)))`;
+    .map(selector => [...svg.querySelectorAll(selector)].flatMap(group => [...group.querySelectorAll('[data-bond-line]')].map(() => group.dataset.interaction)))`;
   const editorBonds = () => evaluate(`(${svgBonds})(document.querySelector('.diagram svg'))`);
   const originalSnapshot = await evaluate(`localStorage.getItem('multiab.editor.v1')`);
   for (const [name, reference] of Object.entries(galleryReferences)) {
@@ -301,7 +301,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.notEqual(await evaluate(`localStorage.getItem('multiab.editor.v1')`), originalSnapshot);
     assert.doesNotMatch(await evaluate(`document.querySelector('.diagram svg').textContent`), /Cys\d+/);
     assert.equal(await evaluate("document.querySelectorAll('.diagram [data-bond-line][stroke-dasharray]').length"), 0, name);
-    const bonds = await editorBonds();
+    assert.equal(await evaluate("document.querySelectorAll('.diagram svg title').length"), 0);    const bonds = await editorBonds();
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {
       const image = document.querySelector('.gallery-detail img');

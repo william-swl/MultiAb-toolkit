@@ -1007,6 +1007,10 @@ button.fc-details-button, button.fc-details-button:hover { box-shadow: none; dis
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;
   padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
 }
+.fc-arm-list li { display: grid; justify-content: stretch; overflow-wrap: anywhere; }
+.fc-arm-list li + li { margin-top: 4px; }
+.fc-arm-list li > span { font-weight: 600; }
+.fc-arm-list li button { justify-self: start; }
 .bond-toggle { inline-size: 8.2em; }
 .crossmab-exchange { inline-size: 14.4em; max-inline-size: 100%; white-space: normal; }
 .applied-mutations li small:not(.fc-badge) { color: var(--muted); }

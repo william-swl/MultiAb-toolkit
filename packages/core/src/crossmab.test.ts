@@ -1,4 +1,4 @@
-import { exchangeEvidence, restoreFabBoundary } from "./crossmab.js";
+import { describeCrossMabBond, exchangeEvidence, restoreFabBoundary } from "./crossmab.js";
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, findFvUnits, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
@@ -29,6 +29,7 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the b
   const [conventional] = crossMabDetails(parsed, annotations);
   expect(conventional).toMatchObject({ crossed: false, upperEnd: 13, clEnd: 7 });
   if (!conventional) throw new Error('Missing conventional annotation');
+  expect(describeCrossMabBond(conventional)).toMatch(/C13 ↔ .* C7 · [^·]+$/);
   const swappedText = exchangeCrossMabArm(abml, conventional);
   expect(swappedText.split('\n')[0]).toBe('VH(1)-CL(7:2)-H(3)[LENGTH:3]-CH2(4)-CH3(5)|VL(6)-CH1(2:7)|VHH(8)');
   expect(swappedText.split('\n').slice(1)).toEqual(abml.split('\n').slice(1));
@@ -38,8 +39,12 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the b
   const svg = renderAbmlSvg(next, { annotations, layout });
   expect(svg).toContain('data-node="c1d1"');
   expect(svg).toContain('data-part="upper-hinge"');
+  for (const diagram of [svg, renderAbmlSvg(next, { annotations, interactive: true })]) {
+    expect(diagram).not.toContain('<title');
+    expect(diagram).toMatch(/aria-label="[^"]+"[^>]*>\s*<desc>[^<]+/);
+  }
   expect(svg).not.toMatch(/Cys\d+/);
-  const bond = svg.match(/<g data-bond="2"[^>]*><title>[^<]*<\/title><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)?.slice(1).map(Number);
+  const bond = svg.match(/<g data-bond="2"[^>]*><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)?.slice(1).map(Number);
   const cl = layout.nodes.find(({ key }) => key === 'c0d1')!;
   const ch1 = layout.nodes.find(({ key }) => key === 'c1d1')!;
   expect(bond).toEqual([cl.x + cl.width / 2, cl.y + cl.height / 2, ch1.x + ch1.width / 2, ch1.y + ch1.height + 24]);
@@ -73,6 +78,7 @@ test('holds a known IgG4 CH1–CL-only transfer apart from any disulfide evidenc
   expect(exchangeCrossMabArm(swapped, crossMabDetails(back, annotations)[0]!)).toBe(igg4Boundary);
   const unknown = annotateCrossMabArm(raw, 7, null, 'Topology only');
   const [unresolved] = crossMabDetails(unknown.molecule, { version: 1, arms: [unknown.arm] });
+  expect(describeCrossMabBond(unresolved!)).toBe('Bond positions unknown');
   expect(unresolved?.canExchange).toBe(false);
   expect(exchangeCrossMabArm(igg4Boundary, unresolved!)).toBe(igg4Boundary);
 });
@@ -89,6 +95,10 @@ test('keeps individually declared IgG4/λ cysteines in evidence while drawing a 
   const linker = svg.match(/<path data-linker="c0d1:c0d3"[^>]+>/)?.[0];
   expect(linker).toMatch(/d="M[^Q]+Q[^"]+"/);
   expect(linker).not.toContain('stroke-dasharray');
+  for (const diagram of [svg, renderAbmlSvg(raw, { annotations, interactive: true })]) {
+    expect(diagram).not.toContain('<title');
+    expect(diagram).toMatch(/aria-label="[^"]+"[^>]*>\s*<desc>[^<]+/);
+  }
   expect(svg).not.toMatch(/Cys\d+/);
   expect(() => annotateCrossMabArm(base.molecule, 7, '', 'Swapped position', { endpoints: { ch1: 6, cl: 6 } })).toThrow(/cysteine/);
 });

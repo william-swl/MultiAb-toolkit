@@ -187,7 +187,7 @@ export function batchResultsCsv(rows: readonly BatchResult[], options: BatchExpo
   })].join('\r\n') + '\r\n';
 }
 
-export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'index'>, format: 'abml' | 'svg' | 'png'): string {
+export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'index'>, format: 'abml' | 'png'): string {
   const safeId = id.replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80);
   return `${index + 1}-${safeId}.${format}`;
 }

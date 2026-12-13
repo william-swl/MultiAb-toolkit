@@ -142,9 +142,8 @@ export function glyphShape(type: AbmlDomainType, box: DiagramBox, options: {
   return `<rect data-glyph="constant" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" ${stroke}/>`;
 }
 
-export function glyphGlycan(x: number, y: number, attached?: { direction: HorizontalDirection; site: 'CH2' | 'CH3'; n297?: true }, nativeTitle = true): string {
+export function glyphGlycan(x: number, y: number, attached?: { direction: HorizontalDirection; n297?: true }, interactive = false): string {
   const transform = `translate(${x} ${y})${attached ? ` scale(${attached.direction * GLYCAN_SCALE} ${GLYCAN_SCALE})` : ''}`;
-  const title = attached?.n297 ? 'CH2 · EU N297 · N-X-S/T' : attached ? `${attached.site} N-glycan` : 'Fc N-glycan';
   const core = `<path d="M0 0 H12 V-23 M7 -34 L12 -23 L17 -34" fill="none" stroke="#387d70" stroke-width="2.4"/>
       <g fill="#438dcc" stroke="#25567f" stroke-width="1.4">
         <rect x="8.3" y="-3.7" width="7.4" height="7.4" rx="1"/>
@@ -153,7 +152,7 @@ export function glyphGlycan(x: number, y: number, attached?: { direction: Horizo
       <g fill="#51bc8e" stroke="#22674f" stroke-width="1.4">
         <circle cx="12" cy="-23" r="3.7"/><circle cx="7" cy="-34" r="3.7"/><circle cx="17" cy="-34" r="3.7"/>
       </g>`;
-  return `<g data-glyph="glycan" transform="${transform}"${!nativeTitle && attached?.n297 ? ` data-hint="${title}"` : ''}>${nativeTitle ? `<title>${title}</title>` : ''}${core}</g>`;
+  return `<g data-glyph="glycan" transform="${transform}"${interactive && attached?.n297 ? ' tabindex="0" data-hint="CH2 · EU N297 · N-X-S/T"' : ''}>${core}</g>`;
 }
 
 export function renderAbmlDomainIcon(type: AbmlDomainType): string {
@@ -161,8 +160,8 @@ export function renderAbmlDomainIcon(type: AbmlDomainType): string {
   return `<svg viewBox="0 0 36 26" width="22" height="16" aria-hidden="true" focusable="false">${shape}</svg>`;
 }
 
-export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier, '+' | '_'>, nativeTitle = true): string {
-  return `<g data-glyph="charge">${nativeTitle ? `<title>${modifier === '+' ? 'Positive' : 'Negative'} charge pair</title>` : ''}<circle cx="${x}" cy="${y}" r="11" fill="#fff"/><path d="M${x - 5},${y}h10${modifier === '+' ? `m-5,-5v10` : ''}" fill="none" stroke="${diagramColors.text}" stroke-width="2.2"/></g>`;
+export function glyphCharge(x: number, y: number, modifier: Extract<AbmlModifier, '+' | '_'>): string {
+  return `<g data-glyph="charge"><circle cx="${x}" cy="${y}" r="11" fill="#fff"/><path d="M${x - 5},${y}h10${modifier === '+' ? `m-5,-5v10` : ''}" fill="none" stroke="${diagramColors.text}" stroke-width="2.2"/></g>`;
 }
 
 export function renderAbmlLegend(text?: (label: string) => string): string {

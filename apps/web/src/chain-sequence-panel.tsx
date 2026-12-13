@@ -51,10 +51,6 @@ function localizedDomainName(t: Text, { domain }: Segment, numbered = true): str
   return domain.type + (numbered && domain.id !== undefined ? `(${domain.id})` : '')
     + (domain.split === undefined ? '' : t('domainPart', { part: domain.split }));
 }
-function chainSource(t: Text, isTemplate: boolean): string {
-  return t(isTemplate ? 'sequenceTemplate' : 'sequenceSupplied');
-}
-
 function groupMembers(t: Text, group: ChainSequenceGroup): string {
   return t('groupMembers', { chains: group.chains.map(chain => chain.chainIndex + 1).join(', '), count: group.chains.length });
 }
@@ -69,10 +65,6 @@ function domainHintDetails(t: ReturnType<typeof useWorkbenchText>, molecule: Abm
   ].join('\n');
 }
 
-function groupHeading(t: ReturnType<typeof useWorkbenchText>, group: ChainSequenceGroup, index: number): string {
-  const { length, sequence } = group.representative;
-  return `${sequence ? t('uniqueNumber', { number: index + 1 }) : t('unresolved')} / ${groupMembers(t, group)} / ${length === null ? t('lengthUnknown') : `${length} aa`} / ${chainSource(t, group.isTemplate)}`;
-}
 const schemes = ['IMGT', 'Kabat'] as const;
 const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: { chain: number; segment: Segment; projection: Projection }) {
   // A LENGTH-only placeholder can contain up to a million Xs and has no individual annotation.
@@ -355,13 +347,14 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     };
     const base = { molecule, view, chain: chainIndex };
     const draftReason = disabled ? t('fixAbmlFirst') : undefined;
+    const subtitle = [length === null ? t('lengthUnknown') : `${length} aa`, group && groupMembers(t, group)].filter(Boolean).join(' / ');
     const representedChains = aligned ? members : [chain];
-    return <section className={group ? 'cs-chain cs-unique-chain' : 'cs-chain'} key={chainIndex} aria-label={group ? groupHeading(t, group, groupIndex) : title}
+    return <section className={group ? 'cs-chain cs-unique-chain' : 'cs-chain'} key={chainIndex} aria-label={group ? [title, subtitle, isTemplate && t('sequenceTemplate')].filter(Boolean).join(' / ') : title}
       onMouseEnter={group ? () => setHoveredGroup(chainIndex) : undefined} onMouseLeave={group ? () => setHoveredGroup(undefined) : undefined}>
       <header><div><h3>{isTemplate && <span className="cs-template-warning" role="img" aria-label={t('templateAssemblyWarning')}
         tabIndex={0} data-hint={t('templateAssemblyWarning')} data-hint-multiline=""><Icon name="warning" size={14}/></span>}{title}</h3>
-        <span>{group && <>{groupMembers(t, group)} · </>}{length === null ? t('lengthUnknown') : `${length} aa`} · </span>
-        <span className={isTemplate ? 'cs-template-label' : undefined}>{chainSource(t, isTemplate)}</span></div>
+        <span>{subtitle}</span>
+        {isTemplate && <> / <span className="cs-template-label">{t('sequenceTemplate')}</span></>}</div>
         <div className="cs-domain-actions">
           {copyable && <button type="button" className="cs-copy-sequence" disabled={disabled} aria-label={t('copyUniqueSequence', { number: groupIndex + 1 })}
             onClick={() => void copySequence(sequence, groupIndex)}>{t('copySequence')}</button>}
@@ -444,7 +437,7 @@ export function ChainSequencePanel({ molecule, moleculeName, annotations, bindin
     {hover && hoveredSegment && hoveredProjection && <ResidueTooltip hover={hover} segment={hoveredSegment} projection={hoveredProjection} />}
     <details className="cs-legend cs-sequence-legend">
       <summary>{t('sequenceEvidenceLegend')}</summary>
-      <p>{t('suppliedAseqEvidence')}</p><p>{t('unknownResidue')}</p>
+      <p>{t('templateEvidence')}</p><p>{t('unknownResidue')}</p>
     </details>
   </section>;
 }

@@ -22,6 +22,7 @@ from .recognize import (
     Chain,
     Hit,
     ProfileScanner,
+    _review_igg4_fc,
     annotate,
     annotate_chains,
     gap_parts,
@@ -272,7 +273,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 bond, = bonds
                 self.assertEqual(bond['evidence'], 'predicted')
                 self.assertIn(f'Complementary {label}', bond['source'])
-                self.assertIn('Cys349 / Cys354', bond['source'])
+                self.assertIn('C349 / C354', bond['source'])
 
     def test_hallmark_positive_constant_junction_requires_review_after_reannotation(self) -> None:
         for kind in ('CH1', 'CL'):
@@ -533,6 +534,18 @@ class SequenceAnnotationTests(unittest.TestCase):
                 if not paired:
                     self.assertTrue(any('review' in item for item in result['pending']))
 
+    def test_igg4_review_messages_use_numbered_single_letter_sites(self) -> None:
+        domains = [
+            {'id': 1, 'type': 'H', 'eu': {'reference': 'P01861', 'residues': [{'eu': 228, 'observed': 'S'}]}},
+            {'id': 2, 'type': 'CH2'},
+            {'id': 3, 'type': 'CH3', 'eu': {'pairing_role': 'KIH-hole', 'residues': [{'eu': 409, 'observed': 'R'}]}},
+        ]
+        pending, warnings = [], []
+        _review_igg4_fc('example', domains, 2, set(), pending, warnings, cfae_pair=False)
+        self.assertIn('EU R409.', pending[0])
+        self.assertIn('EU S228.', pending[1])
+        self.assertEqual([warning['message'] for warning in warnings], pending)
+
     def test_fc_hinge_bonds_require_compatible_local_evidence(self) -> None:
         for accession, ch2_ref, present, expected in (
             ('P01857', 'P01861', True, ['predicted', 'predicted']),
@@ -566,6 +579,9 @@ class SequenceAnnotationTests(unittest.TestCase):
                                            infer_fc_pairs(list(chains.values())), {}, numbering, pending)
                 self.assertEqual(any('mixed-subclass Fc requires review' in note for note in pending), accession != ch2_ref)
                 self.assertEqual([bond['evidence'] for bond in bonds], expected)
+                if bonds:
+                    self.assertEqual([bond['source'] for bond in bonds],
+                                     [f'Paired Fc hinge modules · {accession} EU C{site}' for site in (226, 229)])
                 if accession in {'P01859', 'P01860'}:
                     subclass = 'IgG2' if accession == 'P01859' else 'IgG3'
                     self.assertTrue(any(f'{subclass} Fc hinge disulfides require review' in note for note in pending))
@@ -595,7 +611,10 @@ class SequenceAnnotationTests(unittest.TestCase):
                 light_bonds = [bond for bond in bonds if bond['right']['chain'] == 'light']
                 if shared:
                     self.assertEqual(light_bonds, [])
-                    self.assertEqual(len([note for note in result['pending'] if 'CL record is shared' in note]), 2)
+                    shared_notes = [note for note in result['pending'] if 'CL record is shared' in note]
+                    self.assertEqual(len(shared_notes), 2)
+                    for note in shared_notes:
+                        self.assertRegex(note, r'candidate at C\d+ / C\d+ requires review')
                     self.assertEqual(len(result['common_light_pair_candidates']), 1)
                 else:
                     bond, = light_bonds
@@ -1169,6 +1188,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         for roles, left, right, expected in (
             (('', ''), 'SC', 'CY', 'Paired CH3 domains with complementary cysteines'),
             (('KIH-hole', 'KIH-knob'), 'SC', 'CY', 'Complementary KiH CH3 roles'),
+            (('KIH-hole', 'KIH-knob'), 'CC', 'CC', None),
             (('', ''), 'CC', 'CY', None),
             (('', ''), 'C', 'CY', None),
         ):
@@ -1200,11 +1220,17 @@ class SequenceAnnotationTests(unittest.TestCase):
                     }
                     final[index] = sequence
                 pairs = [{'chains': ['first', 'second']}]
-                bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, {}, [])
+                pending = []
+                bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, {}, pending)
+                if roles[0] and not expected:
+                    self.assertIn('EU C354 and C349 not uniquely resolved', pending[0])
                 if expected:
+                    conflicts = []
+                    self.assertEqual(resolve_disulfides(sequences, chains, final, {}, pairs * 2, {}, {}, conflicts), [])
+                    self.assertEqual(conflicts, ['Disulfide endpoints require review: first C2 / second C1.'] * 2)
                     bond, = bonds
                     self.assertEqual(bond['evidence'], 'predicted')
-                    self.assertEqual(bond['source'], f'{expected} · EU Cys354 / Cys349')
+                    self.assertEqual(bond['source'], f'{expected} · EU C354 / C349')
                     self.assertEqual((bond['left']['chainPosition'], bond['right']['chainPosition']), (2, 1))
                 else:
                     self.assertEqual(bonds, [])
@@ -1264,7 +1290,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         self.assertEqual([pair['evidence'] for pair in pairs], ['complementary_cfae_eu_signatures'])
         bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, hinges, [])
         generic, = [bond for bond in bonds if bond['evidence'] == 'predicted']
-        self.assertEqual(generic['source'], 'Paired CH3 domains with complementary cysteines · EU Cys354 / Cys349')
+        self.assertEqual(generic['source'], 'Paired CH3 domains with complementary cysteines · EU C354 / C349')
 
     def test_common_light_accepts_an_n_terminal_scfv_and_a_c_terminal_tag(self) -> None:
         linker = 'GGGGS' * 3

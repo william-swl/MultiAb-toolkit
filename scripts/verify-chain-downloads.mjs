@@ -317,7 +317,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const firstDomains = /VH\(1\) \/ Residues 1-9 \/ 9 aa\s+([A-Z\s]+?)\s+CH1\(2\) \/ Residues 10-107 \/ 98 aa\s+([A-Z\s]+?)\s+Chain 2/.exec(text);
   assert.ok(firstDomains, 'Domain headings are followed directly by their sequences');
   assert.deepEqual(firstDomains.slice(1).map(sequence => sequence.replace(/\s/g, '')), [chains[0].slice(0, 9), chains[0].slice(9)]);
-  assert.match(text, /Chain 2\s+4 aa \/ Supplied sequence/);
+  assert.match(text, /Chain 2\s+4 aa/);
+  assert.doesNotMatch(text, /Supplied sequence|ASEQ:|\(continued\)/);
   const { contents: allContent } = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
   const content = allContent.join('\n');
   const secondTitle = content.lastIndexOf('(Chain 2) Tj');
@@ -388,7 +389,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Download PDF');
   await until(async () => (await readdir(directory)).includes('multiab-chains.pdf'), 'colored PDF download');
   const editedPath = join(directory, 'multiab-chains.pdf');
-  const edited = pdfText(editedPath).replace(/\s+/g, ' ').replace(/MultiAb \/ Chain sequences \d+ Chain \d+ \(continued\) /g, '');
+  const edited = pdfText(editedPath).replace(/\s+/g, ' ').replace(/MultiAb \/ Chain sequences \d+ /g, '');
   assert.match(edited, /Bold colored text marks mutated residues: Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
   const { contents, outline: editedOutline } = pdfStructure(await readFile(editedPath));
   assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
@@ -418,7 +419,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await wait(`document.querySelectorAll('.cs-chain').length === 5`);
   await click('Unique');
   await wait(`document.querySelectorAll('.cs-unique-chain').length === 4`);
-  assert.match(await evaluate(`document.querySelector('.cs-unique-chain').textContent`), /Chains 1, 3 \/ 2 copies/);
+  for (const field of ['textContent', 'ariaLabel']) {
+    const heading = await evaluate(`document.querySelector('.cs-unique-chain').${field}`);
+    assert.match(heading, /4 aa \/ Chains 1, 3 \/ 2 copies/);
+    assert.doesNotMatch(heading, /Supplied sequence/);
+  }
   assert.equal(await evaluate(`document.querySelectorAll('.cs-unique-chain button[aria-label^="Copy unique sequence"]').length`), 3);
   const uniqueBadges = await templateBadges();
   assert.deepEqual(uniqueBadges.slice(0, 3), Array.from({ length: 3 }, () => [null, null, false]));
@@ -686,7 +691,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const fullSection = multipage.split('Full-length sequence')[1].split('Domain details')[0];
   const residues = fullSection.split(/\r?\n/).map(line => line.replace(/\s/g, '')).filter(line => /^[A-Z]+$/.test(line));
   assert.equal(residues.join(''), `${long}GSGTTQA`);
-  assert.match(fullSection, /Chain 1 \(continued\)/);
+  assert.doesNotMatch(multipage, /\(continued\)/);
   assert.match(multipage, /L\(2\) \/ Residues 4961-4963 \/ 3 aa/);
   assert.match(multipage, /VHH\(3\) \/ Residues 4964-4967 \/ 4 aa/);
   const { format, outline } = pdfStructure(multipagePdf);

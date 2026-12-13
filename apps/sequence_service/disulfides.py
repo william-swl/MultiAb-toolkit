@@ -128,8 +128,8 @@ def _fab_candidates(chains: dict[str, Region], sequences: dict[str, str], partne
         ch1_site = _fab_ch1_site(name, ch1, after, upper, accession, hinges)
         if len(partners[cl_id]) > 1:
             if ch1_site and cl_site:
-                pending.append(f'{name} / {cl_name}: Fab disulfide candidate at Cys{ch1_site.position} / '
-                               f'Cys{cl_site.position} requires review; the CL record is shared by multiple arms.')
+                pending.append(f'{name} / {cl_name}: Fab disulfide candidate at C{ch1_site.position} / '
+                               f'C{cl_site.position} requires review; the CL record is shared by multiple arms.')
             else:
                 pending.append(f'{name} / {cl_name}: shared CL Fab disulfide requires review; local cysteine evidence is incomplete.')
         elif ch1_site and cl_site:
@@ -213,9 +213,9 @@ def _paired_hinge_sites(arms: list[tuple[str, int, Region, Region, str]], light_
              for position in _HINGE_EU[accession]]
     if any(a is None or b is None for a, b, _ in sites):
         if any(a and b for a, b, _ in sites):
-            pending.append(f"{first} / {second}: F(ab')₂ hinge disulfides require both EU Cys226 and Cys229.")
+            pending.append(f"{first} / {second}: F(ab')₂ hinge disulfides require both EU C226 and C229.")
         return []
-    return [Candidate(a, b, 'predicted', f"Paired F(ab')₂ hinges · {accession} EU Cys{position}")
+    return [Candidate(a, b, 'predicted', f"Paired F(ab')₂ hinges · {accession} EU C{position}")
             for a, b, position in sites if a and b]
 
 
@@ -255,7 +255,7 @@ def _fc_hinge_candidates(first: str, second: str, left: tuple[Region, Region, Re
     for x, y, position in sites:
         if x and y and (not mixed or complete):
             result.append(Candidate(x, y, 'predicted' if mixed else 'canonical',
-                                    f'Paired Fc hinge modules · {accession} EU Cys{position}'))
+                                    f'Paired Fc hinge modules · {accession} EU C{position}'))
         elif not x or not y:
             pending.append(f'{first} / {second}: Fc hinge EU {position} disulfide requires review.')
     return result
@@ -342,12 +342,12 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
                 source = 'Paired CH3 domains with complementary cysteines'
             else:
                 continue
-            result.append(Candidate(x, y, 'predicted', f'{source} · EU Cys{p} / Cys{q}'))
+            result.append(Candidate(x, y, 'predicted', f'{source} · EU C{p} / C{q}'))
         elif design and (any(x or y for x, y, _, _ in sites) or any(
             eu.get('alternate_reference') and any(cysteine_chain_positions(eu, position) for position in (349, 354))
             for eu in (a, b)
         )):
-            pending.append(f'{first} / {second}: {design} CH3 disulfide requires review; EU Cys354 and Cys349 not uniquely resolved.')
+            pending.append(f'{first} / {second}: {design} CH3 disulfide requires review; EU C354 and C349 not uniquely resolved.')
     return result
 
 
@@ -364,7 +364,7 @@ def resolve_disulfides(sequences: dict[str, str], chains: dict[str, Region], fin
         a, b = _endpoint(first, chains, sequences, final), _endpoint(second, chains, sequences, final)
         if (not a or not b or first.domain == second.domain or occupied[first.chain, first.position] != 1
                 or occupied[second.chain, second.position] != 1):
-            pending.append(f'Disulfide endpoints require review: {first.chain} Cys{first.position} / {second.chain} Cys{second.position}.')
+            pending.append(f'Disulfide endpoints require review: {first.chain} C{first.position} / {second.chain} C{second.position}.')
             continue
         # AbML uses shared partner references for drawing, but the original variable and constant
         # pairings are computed separately; a residue bond does not establish a Fab pairing.

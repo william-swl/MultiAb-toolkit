@@ -311,7 +311,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
     finally { setBusy(undefined); setProgress(undefined); setPdfRowName(undefined); }
   }
 
-  async function archive(format: 'abml' | 'svg' | 'png') {
+  async function archive(format: 'abml' | 'png') {
     setBusy('batchPreparingZip');
     setError('');
     try {
@@ -323,7 +323,7 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
         for (const [index, row] of diagrams.entries()) {
           files.push({
             name: batchArchiveFilename(row, format),
-            data: format === 'png' ? await diagramPng(row.svg) : new Blob([row.svg], { type: 'image/svg+xml' }),
+            data: await diagramPng(row.svg),
           });
           setProgress({ done: index + 1, total: diagrams.length });
         }
@@ -453,8 +453,8 @@ export function Batch({ active, editingActive, onEditingChange, toolbar, notify,
                 <button type="button" disabled={!!busy || !rows.length} onClick={() => void downloadPdf('summary')}>{t('batchSummaryPdf')}</button>
                 <button type="button" disabled={unavailable || !rows.length} onClick={() => run('batchPreparingCsv', { kind: 'export', format: 'csv', includeSequences })}>{t('batchResultsCsv')}</button>
                 <button type="button" disabled={!!busy || !rows.length} onClick={() => void archive('abml')}>{t('batchAbmlZip')}</button>
-                {(['svg', 'png'] as const).map(format => <button type="button" key={format} disabled={!!busy || !rows.some(({ svg }) => svg)}
-                  onClick={() => void archive(format)}>{t('batchArchiveFormat', { format: format.toUpperCase() })}</button>)}
+                <button type="button" disabled={!!busy || !rows.some(({ svg }) => svg)}
+                  onClick={() => void archive('png')}>{t('batchPngZip')}</button>
                 <label className="check" title={t('batchIncludeSequencesHint')}>
                   <input type="checkbox" checked={includeSequences} onChange={event => setIncludeSequences(event.target.checked)}/>
                   {t('batchIncludeSequences')}

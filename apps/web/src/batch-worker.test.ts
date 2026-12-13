@@ -158,7 +158,7 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   await send({ kind: 'edit', row: { ...renamed, id: 'Batch', source }, pins: { c0d0: { x: 15, y: 5 } }, sequences, moleculeName: 'Batch' });
   const edited = replies.find(reply => reply.kind === 'edited')?.row;
   expect(edited).toMatchObject({ id: 'Batch', importedId: 'Batch', source, sequences, pins: { c0d0: { x: 15, y: 5 } } });
-  expect(edited?.svg).toContain('<title>Batch</title>');
+  expect(edited?.svg).toContain('aria-label="Batch"');
   expect(edited?.svg).not.toContain('<metadata>');
 
   await send({ ...input, files: [...input.files], mode: 'append', autoPair: false, language: 'zh' }, 'error');

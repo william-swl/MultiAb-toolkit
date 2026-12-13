@@ -397,6 +397,11 @@ test.each(ABML_LIBRARY)('$id renders all annotated bonds without overlap and pre
   expect(summarizeAbml(molecule, annotations)).toMatchObject({ valency, domainCount, disulfideCount: bonds, unresolvedVariableDomains: [] });
   const options = { title, ...(annotations ? { annotations } : {}), domainAnnotations };
   const svg = renderAbmlSvg(molecule, options);
+  for (const diagram of [svg, renderAbmlSvg(molecule, { ...options, interactive: true })]) {
+    expect(diagram).not.toContain('<title');
+    expect(diagram).toMatch(/^<svg [^>]*aria-label="[^"]+"[^>]*>\s*<desc>[^<]+<\/desc>/);
+    expect(diagram).toMatch(/<\/defs>\s*<rect [^>]*fill="#ffffff"\/>/);
+  }
   expect([...svg.matchAll(/data-bond-count="(\d+)"/g)].reduce((sum, match) => sum + Number(match[1]), 0)).toBe(bonds);
   expect(svg).toBe(renderAbmlSvg(withDomainSequences(parseAbml(abml).molecule, sequences), options));
 });
@@ -483,9 +488,12 @@ test('keeps the accessible SVG name and domain hover details in interactive mode
   const { molecule } = parseAbml('VH[NOTE:Example]-CH1');
   const interactive = renderAbmlSvg(molecule, { interactive: true });
   expect(interactive).toMatch(/^<svg [^>]*aria-label="AbML domain schematic"[^>]*>\s*<desc>/);
-  expect(interactive).toMatch(/data-node="c0d0" data-chain="0" data-domain-hint="Chain 1, VH" data-domain-comments="NOTE: Example">\s*<path/);
-  expect(interactive).toMatch(/data-node="c0d1" data-chain="0" data-domain-hint="Chain 1, CH1">\s*<rect/);
-  expect(renderAbmlSvg(molecule)).toMatch(/^<svg [^>]*>\s*<title>AbML domain schematic<\/title>/);
+  expect(interactive).toMatch(/data-node="c0d0" data-chain="0" tabindex="0" data-domain-hint="Chain 1, VH" data-domain-comments="NOTE: Example">\s*<path/);
+  expect(interactive).toMatch(/data-node="c0d1" data-chain="0" tabindex="0" data-domain-hint="Chain 1, CH1">\s*<rect/);
+  for (const svg of [interactive, renderAbmlSvg(molecule)]) {
+    expect(svg).toMatch(/^<svg [^>]*aria-label="[^"]+"[^>]*>\s*<desc>[^<]+<\/desc>/);
+    expect(svg).not.toContain('<title');
+  }
 });
 
 test('keeps mutation descriptions independent of comments and preserves full domain identity', () => {
@@ -558,7 +566,7 @@ test.each([
 
 test('escapes user title and comments as text', () => {
   const input = 'VHH[NOTE:<script>alert(1)</script>]';
-  const svg = renderAbmlSvg(parseAbml(input).molecule, { title: '"<title>' });
+  const svg = renderAbmlSvg(parseAbml(input).molecule, { interactive: true, title: '"<title>' });
   expect(svg).not.toContain('<script>');
   expect(svg).toContain('&lt;script&gt;');
   expect(svg).toContain('&quot;&lt;title&gt;');
@@ -571,11 +579,10 @@ test.each([[defaultIgG, 'CH2'], ['VH-CH1-CH2-CH3-CH4|VH-CH1-CH2-CH3-CH4', 'CH3']
     expect(checkDiagramGeometry(layout)).toEqual([]);
     const [left, right] = layout.nodes.filter(({ domain }) => domain.type === site);
     const svg = renderAbmlSvg(molecule, { layout });
-    const marks = [...svg.matchAll(/<g data-glyph="glycan" transform="translate\(([^ ]+) ([^)]+)\) scale\(([^ ]+) [^)]+\)"><title>(CH[23]) N-glycan<\/title>/g)];
+    const marks = [...svg.matchAll(/<g data-glyph="glycan" transform="translate\(([^ ]+) ([^)]+)\) scale\(([^ ]+) [^)]+\)">/g)];
     expect(marks).toHaveLength(2);
     for (const [index, node] of [left!, right!].entries()) {
-      const [, x, y, sx, title] = marks[index]!;
-      expect(title).toBe(site);
+      const [, x, y, sx] = marks[index]!;
       expect(Number(x)).toBe((index === 0) !== (site === 'CH2') ? node.x : node.x + node.width);
       expect(Number(y)).toBe(node.y + node.height / 2 + 18);
       expect(Math.sign(Number(sx))).toBe((index === 0) !== (site === 'CH2') ? -1 : 1);
@@ -711,7 +718,7 @@ test.each(['+_', '_+'])('faces both signs inward at the Fc interface (%s)', sign
   const layout = layoutAbml(molecule);
   const svg = renderAbmlSvg(molecule, { layout });
   const [left, right] = layout.nodes.filter(({ domain }) => domain.type === 'CH3');
-  const badges = [...svg.matchAll(/<g data-glyph="charge"><title>[^<]+<\/title><circle cx="([^"]+)"/g)];
+  const badges = [...svg.matchAll(/<g data-glyph="charge"><circle cx="([^"]+)"/g)];
   expect(svg.match(/r="11" fill="#fff(?:fff)?"\/><path d="[^"]+h10[^"]*"[^>]+stroke-width="2.2"/gi)).toHaveLength(2);
   expect(badges.map(match => Number(match[1]))).toEqual([left!.x + left!.width - 12, right!.x + 12]);
 });

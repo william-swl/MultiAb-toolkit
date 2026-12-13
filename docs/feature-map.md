@@ -69,7 +69,7 @@
 
 ## 构型导出的备注与突变标签
 
-- 画布的 **Copy diagram image** 使用已保存的结构域位置。顶栏 **Import session / Export session** 和画布拖放用于恢复 AbML、项目注释及固定位置。Batch 单行编辑也提供会话导入和导出，批量 SVG/PNG ZIP 保存构型图。[会话字段及验收](abml-grammar.md#会话-json)
+- 画布的 **Copy diagram image** 使用已保存的结构域位置。顶栏 **Import session / Export session** 和画布拖放用于恢复 AbML、项目注释及固定位置。Batch 单行编辑也提供会话导入和导出，批量 PNG ZIP 保存构型图。[会话字段及验收](abml-grammar.md#会话-json)
 - Editor、复制 PNG、Gallery、Batch 与链序列 PDF 使用同一套 Fc 标签。逐域读取当前编辑及绑定编号证据，包括 H、CH2、CH3。只有模板声明的名称用斜体表示；已有 ASEQ 时不把缺少证据的备注当成已验证突变。单独的形状符号不产生突变记录。
 - [构型渲染单测](../packages/core/src/abml-render.test.ts)核对分行、颜色与证据失效。[Chromium 下载验收](../scripts/verify-chain-downloads.mjs)核对剪贴板 PNG、会话 JSON 往返及链序列 PDF。
 
@@ -142,7 +142,7 @@
 - 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，Info 只读显示 CH1、H、CH2、CH3 的参考亚类。摘要汇总参考值，缺失时可导入序列。域类型由选区标题显示，保留 VH/VHH 专项复核。只有来自 Library 且仍匹配模板的独立 CL 可切换 κ / λ，替换范围限选中域。
 - CH3 在验证的 EU 445 锚点之后补编 EU 446/447。在可信尾部锚点下识别 `K447del` 或 `GKdel`，Revert 恢复各自缺失的参考残基。融合链中的编辑保留下游连接肽和结构域的序列。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1、Cλ2、Cλ3 和 Cλ7 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export session** 保存可离线恢复的项目及编号证据。
-- 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、会话 JSON 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的 SVG ZIP。
+- 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、会话 JSON 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的缩略图。
 
 ## IgG1(REM) 参考识别
 
@@ -165,7 +165,7 @@
 
 Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未保存或地址无效时，本机 localhost、127.0.0.1 和 [::1] 的 HTTP(S) 页面默认请求同源 /v1/annotate。其他站点默认使用 http://localhost:8274/v1/annotate，避免自动向网页托管方发送序列。自定义服务只允许本机 HTTP 或 HTTPS，不允许 URL 内含凭据。跨域仍需服务端允许来源。[地址测试](../apps/web/src/sequence-request.test.ts)
 
-批量结果中的“CSV 和 AbML ZIP 包含序列”默认关闭。开启后两种格式包含已有的 ASEQ 和 DSEQ，PDF、SVG、PNG 沿用各自规则。[导出测试](../packages/core/src/abml-batch.test.ts) · [中英文、键盘和窄屏验收](../scripts/verify-batch-browser.mjs)
+批量结果中的“CSV 和 AbML ZIP 包含序列”默认关闭。开启后两种格式包含已有的 ASEQ 和 DSEQ，PDF、PNG 沿用各自规则。[导出测试](../packages/core/src/abml-batch.test.ts) · [中英文、键盘和窄屏验收](../scripts/verify-batch-browser.mjs)
 
 - 入口：**Editor → Start from sequences**，或在 **Batch** 上传 FASTA 文件、上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`、`rem-reference`。在 `MULTIAB_SEQUENCE_TEST_URL` 指向本机合成模型服务时，`node scripts/verify-batch-browser.mjs` 验证 CSV 分组、HTTP 错误、生成的图和 ASEQ、逐分子编辑及 CSV/PDF 导出。服务配置、冻结评估和缺口见 [阶段 5](stage-5-status.md)。
@@ -201,6 +201,14 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - 多记录 FASTA 粘贴与文件共用解析器。重名、格式错误、超限或取消替换均保留草稿。注释中按 Esc 或停止按钮取消本次等待，空闲时可以关闭。客户端停止不保证服务端立即终止计算。[导入验收](../scripts/verify-editor-import-browser.mjs)
 - 表格和 FASTA 按请求批次保留已完成分子，等待自动组装的候选也属于未完成。未完成行按原顺序保留，在 CSV 中为 `unfinished`，不计为错误或通过。表格可按原列重新运行，FASTA 重试仅替换未完成行。替换与追加保持原有语义。[分批测试](../apps/web/src/batch-sequences.test.ts) · [停止、重试与导出](../apps/web/src/batch-worker.test.ts)
 - 本地项目写入失败时持续显示一条 Session JSON 备份提示并保护离开。下次写入成功后自动解除。面板偏好与 Batch 各自独立。[保存失败验收](../scripts/verify-editor-browser.mjs)
+
+## Phase 8 操作与验收
+
+- [构型图测试](../packages/core/src/abml-render.test.ts)逐一检查 34 个模板的静态图和交互图。根级 `aria-label` 与 `desc` 提供无障碍说明。所有图元移除原生 `title`，背景先于连线绘制。[Editor 验收](../scripts/verify-editor-browser.mjs)检查复制 PNG 中的接头像素。
+- [CrossMab 验收](../scripts/verify-crossmab-browser.mjs)检查 Faricimab 臂卡、上铰链键盘与悬停提示、物理位点和窄屏布局。[配对测试](../packages/core/src/crossmab.test.ts)区分未知位置和已有证据。转移和配对分别展示，内部来源保留在会话中。
+- [序列报告测试](../apps/web/src/chain-sequence-pdf.test.ts)和[下载验收](../scripts/verify-chain-downloads.mjs)核对正常链、含模板成员的去重组、跨页序列和书签。链长度后按需追加成员、拷贝数与模板警示，跳过空字段。
+- [Batch 验收](../scripts/verify-batch-browser.mjs)检查 PNG ZIP 文件名、行序、解码和错误行排除。内部 SVG 继续用于缩略图、PNG 和 PDF。[缓存测试](../apps/web/src/batch-pdf.test.ts)验证仅行名不同的同构图共享缓存。
+- [接口测试](../apps/sequence_service/test_api.py)和[识别测试](../apps/sequence_service/test_recognize.py)检查单字母残基编号、候选来源和复核消息。执行 `.venv/bin/python scripts/generate-library-snapshots.py --check` 复算模板。
 
 ## Phase 7 操作与验收
 

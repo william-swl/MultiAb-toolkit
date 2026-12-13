@@ -12,6 +12,9 @@ test('identical structures in rows with different IDs share one PDF diagram cach
   const svg = (id: string, source: string): string => {
     const markup = renderBatchRow({ index: 0, id, source, original: source }).svg;
     if (!markup) throw new Error(`Expected a diagram for ${id}`);
+    expect(markup).not.toContain('<title');
+    expect(markup).toContain('aria-label="' + id + '"');
+    expect(markup).toMatch(/<desc>[^<]+<\/desc>/);
     return markup;
   };
   const first = svg('Row A', 'VH-CH1|VL-CL');

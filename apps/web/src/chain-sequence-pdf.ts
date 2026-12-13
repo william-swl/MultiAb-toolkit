@@ -62,20 +62,16 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const bottom = pageHeight - 38;
   const ink = '#1e2933', muted = '#526477', rule = '#d4dde5';
   const bookmarks: PdfBookmark[] = [];
-  let y = 0, context = '';
+  let y = 0;
 
-  function page(continued = false): void {
-    if (continued) doc.addPage();
+  function page(addPage = false): void {
+    if (addPage) doc.addPage();
     doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(ink);
     doc.text('MultiAb / Chain sequences', margin, 37);
     doc.setFont('helvetica', 'normal').setTextColor(muted);
     doc.text(`${doc.getNumberOfPages()}`, right, 37, { align: 'right' });
     doc.setDrawColor(rule).line(margin, 48, right, 48);
     y = 67;
-    if (continued && context) {
-      const heading = context.length > 90 ? `${context.slice(0, 87)}...` : context;
-      paragraph(`${heading} (continued)`, 9, true, muted);
-    }
   }
   function space(height: number): void {
     if (y + height > bottom) page(true);
@@ -187,7 +183,6 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   for (const [index, chain] of report.chains.entries()) {
     if (!index) space(111);
     if (index) {
-      context = '';
       space(111);
       if (y > 67) {
         y += 12;
@@ -195,10 +190,9 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
         y += 13;
       }
     }
-    context = chain.name;
     const chapter = bookmark(chain.name);
     paragraph(chain.name, 18, true, ink, chain.isTemplate);
-    paragraph(`${chain.sequenceLength === null ? 'Length unresolved' : `${chain.sequenceLength} aa`} / ${chain.source}`, 10, false, muted);
+    paragraph([chain.sequenceLength === null ? 'Length unresolved' : `${chain.sequenceLength} aa`, chain.source].filter(Boolean).join(' / '), 10, false, muted);
     for (const note of chain.notes) paragraph(note);
     y += 8;
     space(32);
@@ -220,10 +214,8 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const details = bookmark('Domain details', chapter);
     paragraph('Domain details', 12, true);
     for (const domain of chain.domains) {
-      context = chain.name;
       space(domainLeadHeight(domain));
       bookmark(domain.name, details);
-      context = `${chain.name} / ${domain.name}`;
       paragraph(`${domain.name} / ${domain.range}`, 10, true);
       if (domain.source) paragraph(domain.source, 9, false, muted);
       residues(domain.runs);
@@ -233,12 +225,10 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     }
   }
 
-  context = '';
   space(72);
   y += 12;
-  context = 'Sequence guide';
-  bookmark(context);
-  paragraph(context, 15, true);
+  bookmark('Sequence guide');
+  paragraph('Sequence guide', 15, true);
   for (const note of report.legend) paragraph(note);
   space(13);
   doc.setFillColor(cdrBackground).rect(margin, y + 1, 7, 7, 'F');

@@ -1689,7 +1689,7 @@ def _review_igg4_fc(name: str, domains: list[dict], index: int, presets: set[str
     if role.startswith(('KIH-', 'ARTS3-')) and any(site['eu'] == 409 and site['observed'] == 'R'
                                                           for site in ch3['eu']['residues']):
         _warn(pending, warnings, 'fc_igg4_ch3',
-              f'{name}: IgG4 CH3 retains EU Arg409. Review CH3 stability and the IgG4-R409K option.', ch3['id'])
+              f'{name}: IgG4 CH3 retains EU R409. Review CH3 stability and the IgG4-R409K option.', ch3['id'])
     if not (cfae_pair or silencing or role.startswith(('KIH-', 'ARTS3-', 'cFAE-')) or presets & {'DDKK-pos-E', 'DDKK-neg-R'}):
         return
     hinge = domains[index - 2] if ch2 and index >= 2 and domains[index - 2]['type'] == 'H' else {}
@@ -1700,7 +1700,7 @@ def _review_igg4_fc(name: str, domains: list[dict], index: int, presets: set[str
               f'{name}: IgG4 hinge EU 228 requires verified numbering before applying S228P.', ch3['id'])
     elif site == 'S':
         _warn(pending, warnings, 'fc_igg4_hinge',
-              f'{name}: IgG4 hinge retains EU Ser228. Consider S228P for hinge stabilization.', hinge['id'])
+              f'{name}: IgG4 hinge retains EU S228. Consider S228P for hinge stabilization.', hinge['id'])
 
 
 def _warn(pending: list[str], warnings: list[dict], code: str, message: str, domain_id: int | None = None) -> None:

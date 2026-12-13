@@ -11,9 +11,9 @@ import { sequenceImportText } from './sequence-import-language';
 import { ambiguousResidues } from './sequence-request';
 import { storeZip } from './zip';
 
-export const aseqKey = 'ASEQ: supplied residues. Reference and framework templates are not molecule-specific evidence.';
+const templateEvidence = 'Reference and framework templates are not molecule-specific evidence.';
 export const domainName = (s: Segment) => `${s.domain.type}${s.domain.id === undefined ? '' : `(${s.domain.id})`}${s.domain.split === undefined ? '' : ` part ${s.domain.split}`}`;
-export const chainSource = (isTemplate: boolean): string => isTemplate ? 'Template assembly' : 'Supplied sequence';
+const chainSource = (isTemplate: boolean): string => isTemplate ? 'Template assembly' : '';
 export function groupMembers(group: ChainSequenceGroup): string {
   return `Chains ${group.chains.map(chain => chain.chainIndex + 1).join(', ')} / ${group.chains.length} ${group.chains.length === 1 ? 'copy' : 'copies'}`;
 }
@@ -240,7 +240,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   scheme?: VariableNumberingScheme;
   status?: string | undefined;
 }): SequenceReport {
-  const legend = [aseqKey, 'X: unknown residue, not a predicted amino acid.'];
+  const legend = [templateEvidence, 'X: unknown residue, not a predicted amino acid.'];
   if (unique) legend.push('Each group shows its first physical chain and sequence notes from all members.');
   if (!molecule || !formatSvg) {
     return { moleculeName, formatCaption: status || 'Structure and sequences unavailable.', chains: [], legend, cdrScheme: scheme };
@@ -249,7 +249,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   const euByDomain = bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
   const selections = unique ? groupChainSequences(chains).map((group, index) => ({
     chain: group.representative, members: group.chains, aligned: haveMatchingChainDomainStructure(group.chains),
-    name: `Unique ${index + 1}`, source: `${groupMembers(group)} / ${chainSource(group.isTemplate)}`, isTemplate: group.isTemplate,
+    name: `Unique ${index + 1}`, source: [groupMembers(group), chainSource(group.isTemplate)].filter(Boolean).join(' / '), isTemplate: group.isTemplate,
   })) : chains.map(chain => ({
     chain, members: [chain], aligned: true, name: `Chain ${chain.chainIndex + 1}`, source: chainSource(chain.isTemplate), isTemplate: chain.isTemplate,
   }));

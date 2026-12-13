@@ -6,8 +6,8 @@ import type { BatchDisplayRow } from './batch-worker';
 import { batchRowPdfStructure } from './chain-sequence-report';
 import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
-// The root title and label hold the row ID, which would otherwise make identical diagrams distinct.
-export const diagramKey = (svg: string): string => svg.replace(/aria-label="[^"]*"/, '').replace(/<title>[^<]*<\/title>/, '');
+// The root label holds the row ID, which would otherwise make identical diagrams distinct.
+export const diagramKey = (svg: string): string => svg.replace(/aria-label="[^"]*"/, '');
 const margin = 34;
 const width = 527;
 const bottom = 808;

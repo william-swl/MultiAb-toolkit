@@ -167,7 +167,7 @@ test('writes CDR fills before selectable text in both sequence sections and pagi
   const mutations = [{ label: 'VH H44C (Kabat)', category: 'disulfide' as const }, { label: 'Unclassified edit' },
     ...Array.from({ length: 170 }, (_, index) => ({ label: `Junction insertion +${String(index).padStart(3, '0')}ABCDEFGHIJKLMNOPQRSTVWY`, category: 'other' as const }))];
   const blob = await chainSequencePdf({ formatSvg: '<svg/>', formatCaption: '1 physical chain', cdrScheme: 'Kabat', legend: [], chains: [{
-    name: 'Chain 1', source: 'Supplied sequence', sequenceLength: 4, notes: ['Chain warning'], fullRuns: runs,
+    name: 'Chain 1', source: '', sequenceLength: 4, notes: ['Chain warning'], fullRuns: runs,
     domains: [{ name: 'VH(1)', range: '4 aa', notes: ['Domain warning'], runs, mutations },
       { name: 'X(2)', range: '1 aa', notes: [], runs: [{ text: 'Z' }], mutations: [] }],
   }] });
@@ -219,6 +219,7 @@ test('marks template headings in physical and unique reports while leaving resid
     const [beforeFullLength, residues] = templateSection!.split('(Full-length sequence) Tj');
     expect(beforeFullLength!.match(warningTriangle)).toHaveLength(1);
     expect(residues!.match(warningTriangle)).toBeNull();
+    expect(suppliedSection).not.toMatch(/Supplied sequence|ASEQ:|aa \/ \)/);
     expect(suppliedSection!.match(warningTriangle)).toBeNull();
     expect(suppliedSection).toContain('(ACDE) Tj');
   }

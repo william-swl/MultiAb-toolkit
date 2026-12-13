@@ -1,4 +1,3 @@
-import { displayResidueSites } from './sequence-references.js';
 import { englishReviewText } from './engineering-review-text.js';
 import type { EngineeringReviewText } from './engineering-review-text.js';
 import type { AbmlDomain, AbmlMolecule } from './abml-model.js';
@@ -486,7 +485,7 @@ export function fabCrossoverTopology(molecule: AbmlMolecule) {
 }
 
 export function describeCrossMabBond({ arm, crossed, bondPositions, residueBond }: CrossMabDetails, text: EngineeringReviewText = englishReviewText): string {
-  if (!bondPositions) return text('crossMabBondUnknown', 'Residue-level disulfide unknown · {{0}}', displayResidueSites(arm.source));
+  if (!bondPositions) return text('crossMabBondUnknown', 'Bond positions unknown');
   const ch1Chain = crossed ? arm.shortName : arm.longName;
   const clChain = crossed ? arm.longName : arm.shortName;
   const evidence = residueBond?.evidence ?? arm.bond;
@@ -497,7 +496,7 @@ export function describeCrossMabBond({ arm, crossed, bondPositions, residueBond 
     removed: () => text('crossMabBondRemoved', 'bond removed from this design'),
     unknown: () => text('crossMabBondUnknownEvidence', 'bond evidence unknown'),
   }[evidence]();
-  return `${ch1Chain} C${bondPositions.ch1} ↔ ${clChain} C${bondPositions.cl} · ${status} · ${displayResidueSites(residueBond?.source ?? arm.source)}${arm.eu === undefined ? '' : text('crossMabBondSource', ' (source notation: EU C{{0}})', arm.eu)}`;
+  return `${ch1Chain} C${bondPositions.ch1} ↔ ${clChain} C${bondPositions.cl} · ${status}`;
 }
 
 /** Prepare each arm independently. No boundary changes are committed until exchange. */

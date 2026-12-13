@@ -13,7 +13,7 @@ import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMol
 import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
-import { CrossMabArmList } from './crossmab-panel';
+import { CrossMabArmList, upperHingeRange } from './crossmab-panel';
 import { FcMutationPanel, type MutationDisclosureOverrides } from './fc-mutation-panel';
 import { InspectorReference } from './inspector-reference';
 import { JunctionControls } from './junction-controls';
@@ -1174,7 +1174,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     updatePins(next, 'historyUnpin');
   }
 
-  function exportSvg() {
+  function renderStaticDiagramSvg() {
     return renderAbmlSvg(displayModel, { chainLabels: true, layout: committedLayout, automaticLayout: automatic,
       comments: false, specificityDisplay,
       ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}), ...(moleculeName ? { moleculeName } : {}) });
@@ -1197,7 +1197,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
 
   async function copyImage() {
     try {
-      const png = await diagramPng(exportSvg());
+      const png = await diagramPng(renderStaticDiagramSvg());
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       notify(t('diagramCopied'), 'success');
     } catch { notify(t('diagramCopyFailed'), 'error'); }
@@ -1326,20 +1326,22 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (offset === 2 && nearby[1]?.domain.type !== 'L') return [];
     return item.changes.filter(change => change.junction && change.origin === 'engineered');
   });
-  const changes: { id: string; name: string; sites?: string | undefined; summary?: string }[] = [
+  const changes: { id: string; name: string; sites?: string | undefined }[] = [
     ...(chosen?.metadata?.subclass && (chosen.split !== undefined || !getDomainSubclass(chosen) || !['CH1', 'H', 'CH2', 'CH3'].includes(chosen.type)) ? [{ id: 'subclass', name: t('referenceSubclass'), sites: chosen.metadata.subclass }] : []),
     ...(selectedFab && selectedFab.kind !== 'Conventional Fab' ? [{ id: 'crossover', name: evidenceText(t, selectedFab.kind) }] : []),
-    ...(armNote ? [{ id: 'hinge-transfer', name: t('fabHingeTransfer'),
-      sites: describeCrossMabBond(armNote, engineeringReviewText(t)) }] : []),
+    ...(armNote?.arm.upper ? [{ id: 'hinge-transfer', name: t('fabHingeTransfer'),
+      sites: upperHingeRange(armNote) }] : []),
     ...(junctionNotes?.length || chosen && getJunctionEdit(chosen) ? [{
       id: 'junction', name: t('junctionEdit'), sites: junctionNotes?.map(({ from, to }) => `${from || '∅'} → ${to || '∅'}`).join(' · '),
     }] : []),
+  ];
+  const bondNotes = [
+    ...(armNote ? [{ id: 'fab', sites: describeCrossMabBond(armNote, engineeringReviewText(t)) }] : []),
     ...declaredNotes.map(([id, count]) => ({ id: `declared-${id}`, name: t('declaredAbml'), sites: t('noteDeclaredBond', { id, count }) })),
     ...selectedResidueBonds.map(({ bond, leftChain, rightChain, leftPosition, rightPosition }) => ({
       id: `bond-${bond.left.domainId}-${bond.left.position}-${bond.right.domainId}-${bond.right.position}`,
       name: { annotated: t('referenceAnnotation'), canonical: t('canonicalConfirmed'), predicted: t('predicted') }[bond.evidence],
       sites: t('residueBondDescription', { leftChain: leftChain + 1, rightChain: rightChain + 1, leftPosition, rightPosition }),
-      summary: evidenceText(t, bond.source),
     })),
   ];
   const groups = chosen ? groupNotes(visibleAbmlComments(chosen).filter(comment => !comment.managed)) : [];
@@ -1726,8 +1728,11 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     selectNeighbor={() => select(`c${junctionChain.chainIndex}d${active?.index === junctionNeighbor.domainIndex ? junctionConstant.domainIndex : junctionNeighbor.domainIndex}`)}/>
                   : <p className="hint">{t('chooseJunction')}</p>}
                 disulfide={(bondTargets.length > 0 || !active && frame.nodes.filter(node => node.domain.split === undefined).length > 1) && <>
-                  {!!changes.length && <details className="domain-evidence"><summary>{t('sequenceEvidenceLegend')}</summary>
-                    {changes.map(change => <p key={change.id}>{change.name} · {change.sites} {change.summary}</p>)}
+                  {(changes.length > 0 || bondNotes.length > 0) && <details className="domain-evidence"><summary>{t('sequenceEvidenceLegend')}</summary>
+                    {changes.length > 0 && <strong>{t('domainChanges')}</strong>}
+                    {changes.map(change => <p key={change.id}>{[change.name, change.sites].filter(Boolean).join(' · ')}</p>)}
+                    {bondNotes.length > 0 && <strong>{t('disulfides')}</strong>}
+                    {bondNotes.map(note => <p key={note.id}>{'name' in note ? note.name + ' · ' : ''}{note.sites}</p>)}
                   </details>}
                   {bondTargets.length ? <fieldset disabled={!canEdit}>
                     <label className="field">{t('otherDomain')}<select value={bondTarget?.key ?? ''} onChange={(event) => { setPartner(event.target.value); setBondCount(''); }}>

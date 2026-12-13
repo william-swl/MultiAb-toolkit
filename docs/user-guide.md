@@ -18,7 +18,7 @@
   - **Info**：查看或编辑选中结构域的基因型/亚类参考依据、特异性与抗原名称、以及手工 **Notes**；未选中任何结构域时显示整分子摘要。
   - **Modification**：集中管理已应用突变（**Applied mutations**）、IgG4 铰链护栏、Fv/Fc 突变目录、二硫键编辑、连接区编辑与 **CrossMab** 臂交换。
 
-**先试一次导出。** 在 Library 载入 IgG1，切到 Chains，点击 Chain 1 下的 `1 VH`，在 Info 查看特异性。拖动该域后按 `F`，导出 SVG 或 PNG。保留会话 JSON 以便下次继续编辑。
+**先试一次导出。** 在 Library 载入 IgG1，切到 Chains，点击 Chain 1 下的 `1 VH`，在 Info 查看特异性。拖动该域后按 `F`，点击 **Copy diagram image** 复制 PNG。保留会话 JSON 以便下次继续编辑。
 
 ## 画布交互与快捷键
 
@@ -53,7 +53,7 @@
 
 ### 查看构型图
 
-画布和导出图均以 18 个 SVG 单位标出物理链号。切换中文后仍显示 `Chain 1`、`Chain 2` 等。悬停金色二硫键可查看两端位点和证据。悬停接头可查看方向和长度，如 `H → VL · 10 aa`。问号表示长度未知。抗原名已在首行显示时，备注区省略同名标注。
+画布和导出图均以 18 个 SVG 单位标出物理链号。切换中文后仍显示 `Chain 1`、`Chain 2` 等。悬停或用 Tab 聚焦金色二硫键可查看两端位点和证据。上铰链、域、糖基化位点和接头沿用同一提示框。按 Esc 关闭提示。悬停接头可查看方向和长度，如 `H → VL · 10 aa`。问号表示长度未知。抗原名已在首行显示时，备注区省略同名标注。
 
 ## 突变编辑与 CrossMab（Modification 面板）
 
@@ -82,9 +82,11 @@ dsFv 的还原菜单可选 VH、VL 或双侧。若导入记录缺少原残基，
 - 在 **Modification → CrossMab** 中，可对已识别的常规 Fab 执行 CH1–CL 交叉交换，或对已交叉的 CrossMab 臂点击 **Restore conventional Fab** 还原。
 - 对 IgG1 交叉臂，交换时会将上铰链片段（如 `EPKSC`）随 CH1 一起转移，还原时自动将其合并回相邻铰链 `H` 并同步更新二硫键坐标。
 
+- 臂卡列出物理链号、构型、配对与状态。检查器的变更区只列上铰链片段和物理链范围，如 `EPKSC (209–213)`。二硫键区显示配对，位置未知时不推算坐标。来源记录仍保存在会话中。
+
 ## 逐链序列、编号与工程审查（Sequences 抽屉）
 
-点击底部 **Sequences** 展开序列面板：
+点击底部 **Sequences** 展开序列面板。正常链显示长度。Unique 组依次显示长度、链号与拷贝数，例如 `453 aa / Chains 1, 3 / 2 copies`。长度无法确定时会明确提示。任一成员含模板片段时，整组保留警示三角和 **Template assembly**。
 
 - **All chains / Unique**：按物理链逐条查看，或按全长序列去重合并（悬停 Unique 卡片会在画布与链大纲同步高亮对应物理链）。
 - **IMGT / Kabat 切换**：一键切换可变区编号体系；悬停已编号残基可查看编号（含插入码如 `44A`）与来源；浅琥珀色底色标出 CDR，分类色粗体标出突变残基。
@@ -92,7 +94,7 @@ dsFv 的还原菜单可选 VH、VL 或双侧。若导入记录缺少原残基，
 - **Engineering review（工程审查）**：自动合并跨链重复发现，按**警告（默认展开）**与**工程说明（折叠）**分层展示，覆盖 FcRn、效应功能冲突、不对称设计、Protein A/L、IgG4 铰链与序列成药性基序，可按提示复核来源和证据。
 - **导出序列与报告**：
   - **Download FASTA**：导出全链或去重链 FASTA（含模板标识与分子名）。
-  - **Download PDF**：生成带矢量构型图、可复制彩色序列、CDR 和突变标注的报告。链与域只列影响序列解读的提示。完整审查见 Engineering review。
+  - **Download PDF**：生成带矢量构型图、可复制彩色序列、CDR 和突变标注的报告。链与域只列影响序列解读的提示。跨页时固定页眉、页码和分隔线下直接接续正文，可通过书签跳转到链、域和图例。完整审查见 Engineering review。
 
 ## 批量工作台（Batch）与命令行导出
 
@@ -101,7 +103,7 @@ dsFv 的还原菜单可选 VH、VL 或双侧。若导入记录缺少原残基，
    - **多 FASTA 导入**：一次选择或拖入多个 `.fasta` 文件（每个文件为一个分子，文件名为分子名），支持 **Replace（替换）** 与 **Append（追加）** 模式，并可勾选 **Auto-pair symmetric Fc**。
 2. 注释进行中可点击 **Stop annotation** 停止，已完成的分子会保留，未完成行单独标为 `Unfinished` 并支持一键重试。
 3. 结果列表支持按 `All / Pass / Warning / Error / Unfinished` 筛选；点击可编辑行的分子名或缩略图可进入编辑器微调，返回后自动刷新该行结果。
-4. 支持批量导出 **Download all sequence PDFs (ZIP)**、**Batch summary PDF**、**Results CSV**（分列导出 `Diagnostic Codes` 与 `Diagnostics`）、**AbML ZIP**、**SVG ZIP** 与 **PNG ZIP**。需要随 CSV 和 AbML ZIP 导出序列时，勾选 **Include sequences in CSV and AbML ZIP**。
+4. 支持批量导出 **Download all sequence PDFs (ZIP)**、**Batch summary PDF**、**Results CSV**（分列导出 `Diagnostic Codes` 与 `Diagnostics`）、**AbML ZIP** 与 **PNG ZIP**。需要随 CSV 和 AbML ZIP 导出序列时，勾选 **Include sequences in CSV and AbML ZIP**。
 5. 逐行 PDF 与 ZIP 内报告使用相同内容。解析失败或 VH/VHH 分类待确认时，首页只列一行状态或原因。**Batch summary PDF** 保留总览、行状态、构型和 AbML。警告与工程信息请在 Batch 表格或 Results CSV 查看。
 
 也可在仓库根目录执行 `npm run multiab -- render input.csv -o out.pdf`。输入表需有 ID 和 AbML 列，已有输出不会覆盖。参阅[命令行选项](../README.md#命令行批量-pdf)。

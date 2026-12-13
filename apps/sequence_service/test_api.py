@@ -668,7 +668,7 @@ class DefaultLibraryTests(EvidenceAssertions):
             ('tagged', igg4 + 'HHHHHH', 2, ''),
             ('leader', 'MKWVTFISLLFLFSSAYS' + igg4, 2, ''),
             ('unknown', igg4 + 'QQQQQQ', 0, 'requires review'),
-            ('missing Cys229', igg4[:-1] + 'S', 0, 'require both EU Cys226 and Cys229'),
+            ('missing C229', igg4[:-1] + 'S', 0, 'require both EU C226 and C229'),
             ('mixed subclass', igg1, 0, "mixed-subclass F(ab')₂ requires review (P01861 / P01857)"),
         )
         with mock.patch.object(api, 'local_scanner', return_value=scanner):
@@ -687,7 +687,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                         self.assertEqual([tuple(bond[side]['chainPosition'] for side in ('left', 'right')) for bond in hh],
                                          [(p, p + second.index(igg4)) for p in (len(igg4_fd) + 8, len(igg4))])
                         self.assertEqual([bond['source'] for bond in hh], [
-                            "Paired F(ab')₂ hinges · P01861 EU Cys226", "Paired F(ab')₂ hinges · P01861 EU Cys229",
+                            "Paired F(ab')₂ hinges · P01861 EU C226", "Paired F(ab')₂ hinges · P01861 EU C229",
                         ])
                     if case != 'mixed subclass':
                         self.assertEqual(len(bonds) - len(hh), 2, 'Retain both Fab H–L bonds')
@@ -799,7 +799,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                                      [kind for kind, _ in expected])
                     if name == 'envafolimab':
                         # The published VHH-Fc hinge is EPKSSDKTHTCPPCPA: C220S, because the chain
-                        # has no light chain to pair with EU Cys220.
+                        # has no light chain to pair with EU C220.
                         hinge, = (r for r in molecule['domain_annotations'] if r['domain_type'] == 'H')
                         self.assertEqual(hinge['eu']['presets'], ['C220S'])
                         self.assertIn('[MOD:OTHER,NOTE:C220S]', abml_chain)
@@ -1009,7 +1009,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                           if record['domain_type'] in {'CH2', 'CH3'}], expected)
         self.assertIn('[MOD:ENHANCEFCGR,NOTE:GASDALIE]', molecule['abml'])
         self.assertTrue({'fc_rf_fcrn', 'fc_rf_pair'} <= {warning['code'] for warning in molecule['warnings']})
-        self.assertTrue(any(bond['evidence'] == 'predicted' and 'Cys349 / Cys354' in bond['source']
+        self.assertTrue(any(bond['evidence'] == 'predicted' and 'C349 / C354' in bond['source']
                             for bond in molecule['structure_annotations']['disulfides']))
 
     def test_faricimab_refresh_treats_fc_presets_as_contextual_but_preserves_local_numbering(self) -> None:

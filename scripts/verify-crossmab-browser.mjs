@@ -13,7 +13,7 @@ const sequences = new Map(truth.split(/\r?\n/).filter((line) => line.startsWith(
 const names = ['VEGF-LC', 'ANG2-LC', 'VEGF-HC', 'ANG2-HC'];
 assert.equal(sequences.size, names.length);
 const fasta = names.map((name, index) => `>Reference ${index + 1}\n${sequences.get(name)}`).join('\n');
-const bondWithSource = /Reference 2 C213 ↔ Reference 4 C236 · predicted bond · [^<"]+ \(source notation: EU C220\)/;
+const bondSummary = /Reference 2 C213 ↔ Reference 4 C236 · predicted bond/;
 
 await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const q = JSON.stringify;
@@ -99,7 +99,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Modification');
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
   await assertUnselected();
-  await click('Restore conventional Fab', 'Chains 2 and 4');
+  await click('Restore conventional Fab', 'Chains 2 & 4');
   const restoredTopology = await source();
   const restored = restoredTopology.split('|');
   assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), conventionalSequences);
@@ -109,7 +109,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.match(restored[3], /-L\(\d+\)\[LENGTH:2\]-CH1.*?-H\(/);
   await evaluate(`document.querySelector('.viewport').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await assertUnselected();
-  await click('Create CrossMab arm', 'Chains 4 and 2');
+  await click('Create CrossMab arm', 'Chains 4 & 2');
   assert.equal(await source(), original);
   await click('Undo');
   assert.equal(await source(), restoredTopology);
@@ -119,15 +119,15 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Info');
 
   const fcBonds = () => evaluate(`[...document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-disulfide]')]
-    .map(group => ({ title: group.querySelector('title').textContent, lines: group.querySelectorAll('[data-bond-line]').length }))
-    .filter(({ title }) => /^(H to H|CH3 to CH3) /.test(title))`);
+    .map(group => ({ status: group.dataset.disulfide, ends: group.dataset.interaction, lines: group.querySelectorAll('[data-bond-line]').length }))
+    .filter(({ ends }) => ends.split(':').every(key => /, (H|CH3) /.test(document.querySelector('.diagram [data-node="' + key + '"]').dataset.domainHint)))`);
   const assertBondStyles = async () => assert.ok(await evaluate(`[...document.querySelectorAll('.diagram [data-bond-line]')]
     .every(line => !line.hasAttribute('stroke-dasharray'))`));
   const originalFcBonds = await fcBonds();
   await assertBondStyles();
   assert.deepEqual(originalFcBonds.map(({ lines }) => lines).sort(), [1, 2]);
-  assert.ok(originalFcBonds.some(({ title, lines }) => lines === 2 && title.endsWith('canonical')));
-  assert.ok(originalFcBonds.some(({ title, lines }) => lines === 1 && title.endsWith('predicted')));
+  assert.ok(originalFcBonds.some(({ status, lines }) => lines === 2 && status.endsWith('canonical')));
+  assert.ok(originalFcBonds.some(({ status, lines }) => lines === 1 && status.endsWith('predicted')));
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-disulfide=canonical]').length`), 2);
   assert.equal(await evaluate(`Boolean(document.querySelector('.annotations'))`), false);
   const selectDomain = (key) => evaluate(`(() => {
@@ -153,11 +153,30 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.match(await evaluate(`document.querySelector(${q(evidence)}).textContent`), /C360/);
   assert.deepEqual(chainText.map((line) => [...line.matchAll(/\((\d+)/g)].map((match) => records.get(match[1])).join('')), names.map((name) => sequences.get(name)));
 
-  const crossArm = '.workspace-view[data-active=true] > .editor-app [aria-label="Fab transfer details"]';
+  const crossArm = '.workspace-view[data-active=true] > .editor-app .fc-arm-list li';
   await selectDomain('c1d2');
-  await waitText(crossArm, '209–213 · chain end');
-  assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondWithSource);
-  assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').textContent.includes('EPKSC')`), true);
+  await waitText(crossArm, 'EPKSC (209–213) · chain end');
+  assert.match(await evaluate(`document.querySelector(${q(crossArm)}).textContent`), bondSummary);
+  assert.equal(await evaluate(`document.querySelector('.diagram [data-node="c1d2"] [data-part]').dataset.hint.includes('EPKSC')`), true);
+  assert.equal(await evaluate("document.querySelectorAll('.diagram svg title, .fc-arm-list details').length"), 0);
+  const inspector = await evaluate("document.querySelector('.domain-evidence').textContent");
+  assert.equal(inspector.match(/C213/g)?.length, 1);
+  assert.doesNotMatch(inspector, /source notation|P01857/);
+  await request("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", windowsVirtualKeyCode: 9 });
+  await request("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", windowsVirtualKeyCode: 9 });
+  await evaluate("document.querySelector('.diagram [data-part=upper-hinge]').focus()");
+  await until(() => evaluate("document.querySelectorAll('.button-hint:popover-open').length === 1 && document.querySelector('.button-hint:popover-open').textContent.includes('EPKSC')"), 'single upper hinge hint');
+  await evaluate('document.activeElement.blur()');
+  const hingePoint = await evaluate(`(() => {
+    const { x, y, width, height } = document.querySelector('.diagram [data-part=upper-hinge] rect').getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  })()`);
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hingePoint });
+  await until(() => evaluate("document.querySelector('.button-hint:popover-open')?.textContent.includes('EPKSC')"), 'hover upper hinge');
+  await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 });
+  await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', windowsVirtualKeyCode: 27 });
+  assert.equal(await evaluate("document.querySelectorAll('.button-hint:popover-open').length"), 0);
+  await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   const crossedLayout = await evaluate(`(() => {
     const svg = document.querySelector('.diagram svg');
     const glyphBox = (key, glyph) => svg.querySelector('[data-node="' + key + '"] [data-glyph="' + glyph + '"]').getBBox();
@@ -188,6 +207,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await evaluate('document.activeElement.blur()');
     await until(() => evaluate("!document.querySelector('.diagram [data-node][data-domain-highlight]')"), 'bridge blur clears highlight');
   }
+  await selectDomain('c1d2');
   await waitText('.cs-junction', 'Observed insertion (SS) is already included in the Linker ASEQ.');
   await click('Fit diagram');
   if (process.env.MULTIAB_CROSSMAB_SCREENSHOT) {
@@ -208,7 +228,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.deepEqual((await source()).split('\n')[0].split('|'), conventional);
   await selectDomain('c3d2');
   await click('Create CrossMab arm');
-  await waitText(crossArm, '209–213 · chain end');
+  await waitText(crossArm, 'EPKSC (209–213) · chain end');
   assert.equal(await source(), original);
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
   await request('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
