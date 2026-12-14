@@ -1,10 +1,9 @@
 # Antibody Engineering Rules & Review Logic
 
-> [!TIP]
-> **TL;DR**: Details the core scientific rules implemented across `@multiab/core` and `apps/sequence_service`: VH/VHH decision tree, variable N-terminal and linker boundary recovery, CrossMab upper-hinge transfer and disulfide evidence, the 44+4 Fc preset catalog and conflict matrix, and all non-blocking engineering review checks.
+This page explains the rules behind each judgement the toolkit makes: how VH and VHH are told apart, how variable-domain boundaries are recovered, how the CrossMab upper hinge transfers, how Fc presets pair up and conflict, and what triggers each engineering review note. For how to operate these features, see [Sequences & Engineering](/guide/sequences-and-engineering).
 
 > [!IMPORTANT]
-> **Scientific Scope**: Disulfides, glycans, and mutation markers on schematics represent input declarations or sequence/reference inferences. Actual bonding, glycoform occupancy, binding affinity, ADCC/CDC, and chromatography behavior require experimental verification. Clinical examples and patent IDs in preset detail cards are literature traceability pointers only and **do not constitute FTO legal advice**.
+> **Scientific Scope**: Disulfides, glycans, and mutation markers on schematics represent input declarations or sequence/reference inferences. Actual bonding, glycoform occupancy, binding affinity, ADCC/CDC, and chromatography behavior require experimental verification. Clinical examples and patent IDs in preset details are literature traceability pointers only and **do not constitute FTO legal advice**.
 
 ## 1. VH / VHH Classification Decision Tree
 
@@ -60,15 +59,39 @@ Built around **44 catalog presets + 4 supplemental presets** (`apps/web/src/fc-p
 - **cFAE**: `cFAE-IgG1` (`F405L` / `K409R`) and `cFAE-IgG4` (writes `F405L+R409K` on the selected chain while requiring partner `F405/R409`, without auto-inserting `S228P`).
 - **Additional Platforms**: `ZW1` and `EW-RVT` drive automatic Fc pairing only when complete complementary roles match (unilateral hits emit `fc_pairing` review warnings).
 
-### Engineering Review Rules (Inform Without Blocking)
+### Engineering Review Rules
 
-| Review Topic | Trigger & Scientific Basis |
-| --- | --- |
-| **Same-Chain EU 435 Exclusion** | `RF` (`H435R/Y436F`) and `IHH-AAA` (CH3 `H435A`) conflict at EU 435 on the same chain; direct edits are blocked, and imports combining `RF` with CH2 `I253A/H310A` preserve observed residues while flagging an incomplete combination. |
-| **Protein A & Protein L Inference** | Bilateral `RF` predicts loss of Fc-mediated Protein A binding; unilateral `RF` shows partner `H435/Y436`. ANARCI germline calls flag **`IGHV3` VH/VHH** (potential variable-domain Protein A binding, ligand-dependent) and **`IGKV1/3/4`** (expected Protein L binding; `IGKV2` and `IGLV` excluded). `IgG3` is excluded from Protein A inference. |
-| **FcRn Synergy & Asymmetry** | Explains `YTE`, `LS`, `QL`, `N434A`, `LPLIL` (half-life extension) and `IHH-AAA` (reduction) only when complete EU signatures verify. Mismatched FcRn designs across paired Fc chains trigger `FCRN-ASYMMETRIC`; co-occurring `RF` + `N434S/A` or `YTE/LS` + `IHH` raise review warnings. |
-| **Effector Goal Conflicts** | `MOD:ENHANCEADCC` or `DE`/`DLE`/`SDIE`/`GAALIE`/`GASDALIE` co-occurring with silencing features (`LALA`, `LALAPG`, `TM`, `PVA-ΔG236`, `LALAGA`, `D265A`, `G236R/L328R`, `IgG1σ`, `L235E`, `P329A/S/R`, non-Asn `N297`, `S298P`, non-Ser/Thr `T299`, or IgG4 Fc) reports an effector conflict. `S267E/L328F` (`SELF`) with silencing reports `SELF-EFFECTOR-CONFLICT`. |
-| **HexaBody & C1q/CDC Conflict** | `E430G` or `E345R` combined with C1q-reducing sites (`K322A`, `P329G`, or IgG1 `P331S`—noting IgG4 natively carries `S331`) or IgG4 triggers `HEXABODY-CDC-CONFLICT`. |
-| **N297 Glycan Glyph Logic** | Reads the verified EU 297 triplet (`N-X-S/T`, excluding `X=P` such as `NPT`, retaining `NGTP`): WT renders 1 glycan, whereas `N297A/D/Q` and `T299A` automatically suppress it to 0; explicit `!` always hides the glycan. |
-| **dsFv / ds-scFv Sites** | Checks uniquely paired bidirectional `VH/VL` domains for exact Kabat coordinates (`44/100` or `105/43`; `44A` or IMGT `44` cannot substitute) and reports observed residues and proposed bond state. |
-| **IgG4 Hinge & Terminus** | Flags unilateral `S228P` across paired IgG4 hinges; suggests evaluating `R409K` on KiH/ART-S3 IgG4 CH3; distinguishes terminal `K447`, internal fusion `K447`, observed absence, and recorded deletions (`K447del` / `GKdel`). |
+Every review rule is advisory: it informs and never blocks, and is classed as a **Warning** or **Info**.
+
+#### Same-chain EU 435 exclusion
+`RF` (`H435R/Y436F`) and `IHH-AAA` (CH3 `H435A`) both claim EU 435 on the same chain, so direct edits are blocked. When an import combines `RF` with CH2 `I253A/H310A`, the measured residues are kept and the combination is flagged as incomplete.
+
+#### Protein A and Protein L binding
+- Bilateral `RF` predicts loss of Fc-mediated Protein A binding; unilateral `RF` shows the partner's `H435/Y436`.
+- ANARCI germline calls matter too: an `IGHV3` VH / VHH may contribute its own variable-domain Protein A binding (depending on the ligand).
+- `IGKV1 / 3 / 4` light chains are expected to bind Protein L; `IGKV2` and `IGLV` are not.
+- `IgG3` is excluded from Protein A inference.
+
+#### FcRn
+- `YTE`, `LS`, `QL`, `N434A`, `LPLIL` (half-life extension) and `IHH-AAA` (reduction) are explained only when the full EU signature is confirmed.
+- Different FcRn designs on the two chains of a paired Fc trigger `FCRN-ASYMMETRIC`.
+- `RF` together with `N434S/A` on one chain, or `YTE` / `LS` together with `IHH`, raises a review warning.
+
+#### Effector-function goal conflicts
+- An **enhancing** feature (`MOD:ENHANCEADCC`, or `DE`, `DLE`, `SDIE`, `GAALIE`, `GASDALIE`) together with any **silencing** feature reports a conflict.
+- Silencing features: `LALA`, `LALAPG`, `TM`, `PVA-ΔG236`, `LALAGA`, `D265A`, `G236R/L328R`, `IgG1σ`, `L235E`, `P329A/S/R`, a non-Asn `N297`, `S298P`, a non-Ser/Thr `T299`, or an IgG4 Fc.
+- `S267E/L328F` (`SELF`) combined with a silencing design reports `SELF-EFFECTOR-CONFLICT`.
+
+#### HexaBody and C1q / CDC
+`E430G` or `E345R` combined with a C1q-reducing site (`K322A`, `P329G`, or `P331S` on IgG1) or with an IgG4 background triggers `HEXABODY-CDC-CONFLICT`. Note that the IgG4 reference natively carries `S331`.
+
+#### N297 glycan glyph
+The verified EU 297 triplet (`N-X-S/T`, excluding `X=P` such as `NPT`, keeping `NGTP`) is read from the CH2: wild type draws 1 glycan, `N297A/D/Q` and `T299A` hide it (0), and an explicit `!` always hides it.
+
+#### dsFv / ds-scFv sites
+Only for a uniquely paired VH / VL, the exact Kabat positions (`44/100` or `105/43`; `44A` or IMGT `44` cannot stand in) are checked, and the residues actually found and the proposed bond state are reported.
+
+#### IgG4 hinge and C-terminus
+- Flags a unilateral `S228P` across a paired IgG4 hinge.
+- In a KiH / ART-S3 IgG4 CH3, a `R409` suggests evaluating `R409K`.
+- Distinguishes a terminal `K447`, an internal `K447` in a fusion chain, a measured absence, and recorded deletions (`K447del` / `GKdel`).

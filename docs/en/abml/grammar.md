@@ -1,11 +1,12 @@
 # AbML 1.3 Grammar & Data Specification
 
-> [!TIP]
-> **TL;DR**: MultiAb Toolkit implements Andrew C. R. Martin's June 14, 2024 **AbML V1.3** specification with separated syntax parsing and semantic validation. Includes cheat sheet, interactive live previews, full EBNF, disulfide rules, and `@multiab/core` API.
+AbML is the text format MultiAb Toolkit uses to describe antibody topologies, implementing Andrew C. R. Martin's AbML V1.3 specification. The first half of this page is a cheat sheet with examples for writing AbML; the second half is the formal specification for developers and anyone who needs to check the details. When you edit on the canvas you rarely need to type AbML yourself.
 
 Reference specification: [AbML V1.3 Format Description (PDF)](http://www.bioinf.org.uk/abs/abml/specification/AbMLFormatDescription_V1.3.pdf)
 
 ## Syntax Cheat Sheet
+
+The simplest AbML lists only domain order, for example `VH-CH1-H-CH2-CH3|VL-CL`; pairing, disulfides, specificity and modifications can be layered on afterwards.
 
 <ScienceDiagram name="abml-anatomy" />
 
@@ -52,7 +53,13 @@ All examples below are taken from verified repository snapshots and continuously
 | Retired syntax | `[ADC]`, `CH2^`, `VA`, `CB` | Standard antibody domains + `[MOD:…]` | `[ADC]`, `^`, and TCR domains are retired errors |
 :::
 
-## Formal EBNF Grammar
+---
+
+## Formal Specification
+
+The rest of this page is for developers and readers who need to verify rule details.
+
+### EBNF Grammar
 
 ::: details Expand Full EBNF Production Rules
 ```ebnf
@@ -80,51 +87,23 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 ```
 :::
 
-## Parsing, Validation & Serialization Rules
+### Parsing, Validation & Serialization Rules
 
-### 1. Modifier & Domain Constraints
+#### 1. Modifier & Domain Constraints
 - Qualifiers may appear in any order during input; canonical serialization emits `domain-type → modifiers (> @ + _ ! *) → 'n → .specificity`.
 - `>` / `@` (Knob / Hole) are allowed only on `CH3`; `+` / `_` on `CH3`, `CH1`, `CL`; `!` (aglycosylation) on `CH2` and on `H` / `CH1` / `CH3` / `CH4` of `CH4`-bearing chains; `*` on any domain.
 - Molecule-level `[ADC]` emits `retired-adc`, domain-level `^` emits `retired-conjugation`, and retired TCR domain names (`VA`/`CA`/`VB`/`CB`/`VG`/`CG`/`VD`/`CD`) emit `unknown-domain`.
 
-### 2. Split Domains & Shared Specificity
+#### 2. Split Domains & Shared Specificity
 - Split domains require at least 2 segments covering `1…n` contiguously, sharing one explicit domain ID on the same chain; when `ASEQ` and per-segment `LENGTH` are present, segment lengths must sum to `ASEQ.length`.
 - Common light chain Fv valency computes the **letter intersection** when both VH and VL declare specificity (`VH.a` + `VL.ab` yields 1 `a` site; `VH.b` + `VL.ab` yields 1 `b` site).
 
-### 3. Comment Keys & Reserved Terms
+#### 3. Comment Keys & Reserved Terms
 - `TYPE` accepts `ZIPPER`, `FUSION`, `OTHER` on `X`, and `OPDM`, `SPDP`, `SMCC`, `OTHER` on `C`.
 - `MOD` reserved terms follow §14.2 (`DISULFIDE`, `REMDISULFIDE`/`REMDISULPHIDE`, `NOFCGR`, `NOPROTEINA`, `ENHANCEADCC`, `ENHANCEFCGR`, `ENHANCEFCGR2B`, `ENHANCECDC`, `REDUCEFCRN`, `OTHER`); retired `CONJUGATION` produces an `unknown-mod-term` warning.
 - `NOTE` must appear last inside a bracket group so internal commas remain literal text; multiple `NOTE` entries serialize into separate bracket groups.
 
-### 4. Disulfide Declarations & Conflict Detection
+#### 4. Disulfide Declarations & Conflict Detection
 - Omitting `{…}` on a listed partner defaults its bond count to `0`.
 - Disagreement between two domains (e.g., `H(3:7,10){1,2}` vs. `CL(7:2,3)`) raises `conflicting-disulfides`; asymmetric references raise `one-way-pair`.
 - Summaries take `max(consistent declared count, residue-level structural evidence)` per pair rather than summing; when declarations conflict, structural evidence supplies the count.
-
-## `@multiab/core` Programmatic API
-
-```ts
-import {
-  parseAbml,
-  validateAbml,
-  serializeAbml,
-  renderAbmlSvg,
-} from '@multiab/core'
-
-const { molecule, diagnostics: syntaxDiagnostics } = parseAbml(abmlText)
-const semanticDiagnostics = validateAbml(molecule)
-const allDiagnostics = [...syntaxDiagnostics, ...semanticDiagnostics]
-
-// Canonical serialization (optional sequential renumbering of IDs, partners & sequences)
-const normalized = serializeAbml(molecule, { numbering: 'sequential' })
-
-// Render SVG (zero React/DOM dependency; runs in browsers, Workers, and Node)
-const svg = renderAbmlSvg(molecule, {
-  labels: true,
-  chainLabels: true,
-  glycans: true,
-})
-```
-
-> [!NOTE]
-> Every diagnostic `span` is a UTF-16 half-open offset `{ start, end }` compatible with `abmlText.slice(start, end)`.

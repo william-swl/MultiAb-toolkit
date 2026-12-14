@@ -33,8 +33,19 @@
 - Web 和核心包使用 TypeScript、React、Vite、SVG 和 npm workspaces。
 - 序列服务使用 Python、FastAPI、HMMER 和 ANARCI。
 - 测试和质量门禁使用 Vitest、Python unittest、vibe-engine、Chromium 和 GitHub Actions。[本地开发与质量门禁](../docs/development.md)
+- 双语文档站使用 VitePress，经 GitHub Pages 发布，源文件在 `docs/en` 与 `docs/zh`。
 
 ## 里程碑
+
+### 文档站（已完成）
+
+面向抗体工程师的任务导向双语文档，部署在 GitHub Pages。
+
+- [x] 首页与快速上手：以用户收益开篇，说明本地工作台与文档内演练场的边界，补齐 `git clone`、macOS / Linux / WSL2 与 nvm 指引，AbML 示例由最简 IgG1 逐层递进。
+- [x] 新增「典型工作流与常见问题」：从双抗 FASTA 到汇报图和逐链 PDF 的完整流程，以及安装、ANARCI、端口、剪贴板、`stale` 状态等排障。
+- [x] 界面截图中英各一套，由 `scripts/capture-docs-screenshots.mjs` 自动截取，已关闭 Toast 并展开工程审查；移除已下线的 SVG 导出文案，补入 Phase 10 的序列修改绿点与 `generate-gallery-snapshots.py`。
+- [x] 用户指南去除开发黑话与 TL;DR 模板，效应突变按用途分组，`engineering-rules` 的长表格拆为分节；`abml/grammar` 分为速查与正式规范两部分，TypeScript 接口移至开发页；中文术语统一（构型、序列抽屉、工程审查、HMM 索引库、1-based 闭区间、实测替换）。
+- [x] `docs-abml.test.ts` 校验中英页面对称、各语言使用本语言截图、AbML 示例零诊断，并禁止 `SVG ZIP`、TL;DR 与不统一术语回流。
 
 ### [v0.1.0](https://github.com/william-swl/MultiAb-toolkit/releases/tag/v0.1.0) · 首个正式版本
 

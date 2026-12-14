@@ -3,42 +3,45 @@ layout: home
 
 hero:
   name: MultiAb Toolkit
-  text: Multispecific Antibody Design, Annotation & Schematic Docs
-  tagline: True AbML 1.3 grammar, offline HMMER + ANARCI numbering binding, Fc / CrossMab engineering review, and batch workflows.
+  text: Turn multispecific antibody sequences into presentation-ready schematics
+  tagline: A local, offline workbench. Import heavy and light chains, get domains and numbering annotated automatically, then export diagrams (PNG), per-chain sequence PDFs and batch reports.
   image:
     src: /hero-antibody.svg
-    alt: MultiAb Toolkit Bispecific CrossMab Schematic
+    alt: MultiAb Toolkit bispecific CrossMab schematic
   actions:
     - theme: brand
       text: 5-Minute Quickstart
       link: /quickstart
     - theme: alt
-      text: Antibody Science Rules
-      link: /science/references-and-numbering
+      text: Workflow & FAQ
+      link: /guide/workflow-and-faq
     - theme: alt
-      text: AbML 1.3 Grammar
+      text: AbML 1.3 Cheat Sheet
       link: /abml/grammar
 
 features:
-  - title: Visual Editor & 34 Offline Topologies
-    details: Two-way synchronized SVG canvas and AbML 1.3 editor, 34 offline Library templates (Core, 1+1, 2+1, 1+1+1, 2+2, Building Blocks) and 9 sourced Gallery molecules.
+  - title: Canvas and source, edited both ways
+    details: 34 built-in topology templates and 9 sourced reference antibodies. Editing the canvas edits the AbML source and vice versa; export PNG straight into slides.
     link: /guide/editor
-  - title: Offline Sequence Annotation & Numbering
-    details: Local FastAPI + HMMER 3.4 + ANARCI service for domain recognition and EU / Kabat / IMGT numbering with SHA-256 four-state binding and zero-network canvas edits.
-    link: /science/references-and-numbering
-  - title: Fc / CrossMab / VHH Engineering Review
-    details: 44+4 curated Fc & disulfide presets, CrossMab upper-hinge transfer boundary checks, VH/VHH decision tree, and non-blocking engineering review notices.
+  - title: Sequence import with automatic numbering
+    details: Paste or upload multi-chain FASTA to get domains, pairing, disulfides and EU / Kabat / IMGT numbering. Sequences are processed on your machine and never leave it.
+    link: /guide/sequences-and-engineering
+  - title: Fc / CrossMab engineering and review
+    details: Apply KiH, LALAPG, YTE and other Fc mutations or CrossMab swaps in one click, with advisory notes on Protein A, FcRn and effector function (advice only, never blocking).
     link: /science/engineering-rules
-  - title: Batch Workbench, CLI & HTTP API
-    details: Process CSV/TSV/XLSX tables and multi-FASTA files, export per-chain PDFs, summary PDFs, PNG ZIPs, and Session JSON v1, plus standalone CLI and local HTTP API.
+  - title: Batch rendering and CLI
+    details: Import CSV / XLSX or several FASTA files and export diagram PNGs, per-molecule PDFs and a summary PDF. A command-line tool is available for scripts.
     link: /guide/batch-and-cli
 ---
 
-## Live AbML 1.3 Schematic Playground
+## In-page playground: see what AbML looks like
 
-Switch real canonical presets, compare **Standard / Mini** views, or click **Edit AbML** to test real-time syntax validation and SVG rendering directly in your browser (powered by `@multiab/core`):
+> [!NOTE]
+> This is only a **syntax rendering demo** embedded in the docs. Sequence import, automatic numbering, engineering review and batch export need the full workbench running on your machine; see the [5-Minute Quickstart](/quickstart).
+
+Switch between preset topologies, compare **Standard / Mini** views, or click **Edit AbML** to change the source and see live validation and rendering:
 
 <AbmlPreview
-  title="AbML 1.3 Live Playground"
+  title="AbML 1.3 Playground"
   :playground="true"
 />

@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: MultiAb Toolkit
-  text: 多特异性抗体设计、序列注释与构型文档
-  tagline: 基于真实 AbML 1.3 语法、离线 HMMER + ANARCI 编号绑定、Fc / CrossMab 工程审查与批量出图工作台。
+  text: 把多特异性抗体序列变成可汇报的构型图
+  tagline: 本地离线工作台：导入重链/轻链序列，自动标注结构域与编号，一键导出构型图（PNG）、逐链序列 PDF 和批量报告。
   image:
     src: /hero-antibody.svg
     alt: MultiAb Toolkit 双特异性 CrossMab 构型示意图
@@ -13,32 +13,35 @@ hero:
       text: 5 分钟快速上手
       link: /zh/quickstart
     - theme: alt
-      text: 抗体科学规则
-      link: /zh/science/references-and-numbering
+      text: 典型工作流与常见问题
+      link: /zh/guide/workflow-and-faq
     - theme: alt
-      text: AbML 1.3 规范
+      text: AbML 1.3 语法速查
       link: /zh/abml/grammar
 
 features:
-  - title: 可视化编辑器与 34 套内置构型
-    details: 双向同步的 SVG 构型画布与 AbML 1.3 源码区，内置 34 个离线模板（常规、1+1、2+1、1+1+1、2+2、常用元件）与 9 个可溯源参考分子。
+  - title: 画布与源码双向编辑
+    details: 34 个内置构型模板和 9 个带公开来源的参考抗体；改画布即改 AbML 源码，反之亦然，随时导出 PNG 贴进 PPT。
     link: /zh/guide/editor
-  - title: 离线序列注释与编号绑定
-    details: 本地 FastAPI + HMMER 3.4 + ANARCI 服务完成域识别与 EU / Kabat / IMGT 编号，通过 SHA-256 指纹实现四态校验，纯画布编辑零网络请求。
-    link: /zh/science/references-and-numbering
-  - title: Fc / CrossMab / VHH 工程审查
-    details: 内置 44+4 项 Fc 突变与二硫键预设目录、CrossMab 上铰链转移边界校验、VH/VHH 分类决策树，以及只提示不拦截的生物学工程审查。
+  - title: 序列导入与自动编号
+    details: 粘贴或上传多链 FASTA，自动识别结构域、配对与二硫键，给出 EU / Kabat / IMGT 编号；序列在本机处理，不上传外网。
+    link: /zh/guide/sequences-and-engineering
+  - title: Fc / CrossMab 工程与审查
+    details: 一键应用 KiH、LALAPG、YTE 等 Fc 突变和 CrossMab 交换，并给出 Protein A、FcRn、效应功能等风险提示（只提示，不拦截）。
     link: /zh/science/engineering-rules
-  - title: 批量工作台、CLI 与 HTTP API
-    details: 支持 CSV/TSV/XLSX 与多 FASTA 批量处理，导出逐链序列 PDF、汇总 PDF、PNG ZIP 与 Session JSON v1，并提供独立 CLI 与本地 HTTP API。
+  - title: 批量出图与命令行
+    details: 导入 CSV / XLSX 或多个 FASTA，批量导出构型图 PNG、逐分子 PDF、汇总 PDF；也可用命令行在脚本中调用。
     link: /zh/guide/batch-and-cli
 ---
 
-## 在线 AbML 1.3 构型演练场
+## 文档内演练场：先看看 AbML 长什么样
 
-无需启动本地服务，直接切换真实预设构型、对比 **Standard / Mini** 视图，或点击 **试改 AbML** 实时校验语法与 SVG 渲染（由仓库核心库 `@multiab/core` 驱动）：
+> [!NOTE]
+> 这里只是文档页面里的**语法渲染演示**，用来熟悉 AbML。序列导入、自动编号、工程审查和批量导出需要在本机运行完整工作台，参见 [5 分钟快速上手](/zh/quickstart)。
+
+切换预设构型，对比 **Standard / Mini** 视图，或点击 **试改 AbML** 修改源码并实时查看校验与渲染：
 
 <AbmlPreview
-  title="AbML 1.3 实时演练场"
+  title="AbML 1.3 演练场"
   :playground="true"
 />

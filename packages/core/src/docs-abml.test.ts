@@ -112,4 +112,48 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
       expect(existsSync(fullPath), `Missing docs public asset: ${asset}`).toBe(true);
     }
   });
+
+  it('serves each locale its own screenshots and ships the workflow page in both languages', () => {
+    for (const locale of ['en', 'zh'] as const) {
+      const dir = locale === 'en' ? DOCS_EN : DOCS_ZH;
+      const shots = new Set<string>();
+      for (const file of walkMarkdown(dir)) {
+        const content = readFileSync(join(dir, file), 'utf8');
+        for (const asset of extractPublicAssetPaths(content)) {
+          if (asset.startsWith('/screenshots/')) shots.add(asset);
+        }
+      }
+      for (const asset of shots) {
+        expect(asset.startsWith(`/screenshots/${locale}/`), `${locale} docs use ${asset}`).toBe(true);
+      }
+      for (const name of ['editor-overview', 'sequence-drawer', 'batch-workbench']) {
+        expect(existsSync(join(DOCS_PUBLIC, 'screenshots', locale, `${name}.png`)), `${locale}/${name}.png`).toBe(true);
+      }
+      expect(existsSync(join(dir, 'guide/workflow-and-faq.md'))).toBe(true);
+    }
+    const config = readFileSync(join(ROOT, 'docs/.vitepress/config.mts'), 'utf8');
+    expect(config).toContain("'/guide/workflow-and-faq'");
+    expect(config).toContain("'/zh/guide/workflow-and-faq'");
+  });
+
+  it('keeps removed features and boilerplate out of the docs', () => {
+    const banned: Array<[RegExp, string]> = [
+      [/SVG ZIP/, 'SVG export was removed'],
+      [/TL;DR/, 'mechanical TL;DR boilerplate'],
+      [/观测替换|一基闭区间|压制后的|序列面板|工程发现|工程说明/, 'inconsistent Chinese terminology'],
+    ];
+    const components = join(ROOT, 'docs/.vitepress/theme/components');
+    const files = [
+      ...walkMarkdown(DOCS_EN).map(f => join(DOCS_EN, f)),
+      ...walkMarkdown(DOCS_ZH).map(f => join(DOCS_ZH, f)),
+      join(components, 'ScienceDiagram.vue'),
+      join(components, 'BenchmarkBars.vue'),
+    ];
+    for (const file of files) {
+      const content = readFileSync(file, 'utf8');
+      for (const [pattern, reason] of banned) {
+        expect(pattern.test(content), `${relative(ROOT, file)}: ${reason}`).toBe(false);
+      }
+    }
+  });
 });

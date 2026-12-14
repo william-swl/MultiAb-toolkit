@@ -1,7 +1,6 @@
 # Development, Architecture & Maintenance
 
-> [!TIP]
-> **TL;DR**: Covers the monorepo architecture, all `just` commands, environment variables, testing and CI quality gates, snapshot maintenance, and GitHub Pages docs deployment.
+For anyone developing, maintaining or deploying the project locally: repository layout, `just` commands, environment variables, tests and CI gates, reference and snapshot maintenance, and using `@multiab/core` in code.
 
 ## Repository Layout
 
@@ -44,7 +43,7 @@ MultiAb-toolkit/
 | Variable | Default | Description |
 | --- | --- | --- |
 | `MULTIAB_MODEL_DIR` | `reference/default` | Directory containing `reference.hmm`, `profiles.json`, and `eu-references.json` |
-| `MULTIAB_HMM_DATABASE` | `<MODEL_DIR>/reference.hmm` | Explicit path to the pressed HMM database (overrides `MULTIAB_MODEL_DIR`) |
+| `MULTIAB_HMM_DATABASE` | `<MODEL_DIR>/reference.hmm` | Explicit path to the HMM index (built by `hmmpress`) (overrides `MULTIAB_MODEL_DIR`) |
 | `MULTIAB_HMM_PROFILES` | `<MODEL_DIR>/profiles.json` | Explicit path to HMM-name → AbML domain-type mapping JSON |
 | `MULTIAB_EU_REFERENCE` | `<MODEL_DIR>/eu-references.json` | Explicit path to constant-region EU/Kabat reference bundle (SHA-256 verified against HMM DB) |
 | `MULTIAB_HMMSCAN` | `hmmscan` | Executable path for HMMER `hmmscan` |
@@ -73,13 +72,46 @@ just docs-build       # VitePress static build & dead-link check
 
 ## Snapshot & Reference Library Maintenance
 
-1. **Regenerate Library Snapshots**: Whenever template sequences or `reference/default/` change, recompute snapshots and review per-chain diffs (CI runs `--check` in read-only mode):
+1. **Regenerate Library and Gallery snapshots**: sequences and numbering for Library templates and Gallery molecules are precomputed and shipped with the code, so loading them never calls the sequence service. When template sequences or `reference/default/` change, recompute them and review the per-chain diffs (`--check` only compares, and is what CI runs):
    ```bash
    .venv/bin/python scripts/generate-library-snapshots.py
    .venv/bin/python scripts/generate-library-snapshots.py --check
+   .venv/bin/python scripts/generate-gallery-snapshots.py
+   .venv/bin/python scripts/generate-gallery-snapshots.py --check
    ```
+   To refresh the UI screenshots run `node scripts/capture-docs-screenshots.mjs` (after `npm run build`); it regenerates both the English and Chinese sets.
 2. **Mock HTTP Integration Server**: Run a temporary FastAPI server backed by synthetic HMM fixtures without real models:
    ```bash
    .venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001
    ```
 3. **GitHub Pages Deployment**: Pushes to `main` touching `docs/**` (or manual workflow dispatch) trigger `.github/workflows/deploy-docs.yml` to run `npm ci && npm run build` and deploy `docs/.vitepress/dist` to GitHub Pages.
+
+## Using `@multiab/core` in Code
+
+The core library parses, validates, serializes and renders AbML, and runs in browsers, Workers and Node. For the syntax and rules, see the [AbML 1.3 cheat sheet and specification](/abml/grammar).
+
+```ts
+import {
+  parseAbml,
+  validateAbml,
+  serializeAbml,
+  renderAbmlSvg,
+} from '@multiab/core'
+
+const { molecule, diagnostics: syntaxDiagnostics } = parseAbml(abmlText)
+const semanticDiagnostics = validateAbml(molecule)
+const allDiagnostics = [...syntaxDiagnostics, ...semanticDiagnostics]
+
+// Canonical serialization (optional sequential renumbering of IDs, partners & sequences)
+const normalized = serializeAbml(molecule, { numbering: 'sequential' })
+
+// Render SVG (zero React/DOM dependency; runs in browsers, Workers, and Node)
+const svg = renderAbmlSvg(molecule, {
+  labels: true,
+  chainLabels: true,
+  glycans: true,
+})
+```
+
+> [!NOTE]
+> Every diagnostic `span` is a half-open range `{ start, end }` in JavaScript string indices, so it can be passed straight to `abmlText.slice(start, end)`.

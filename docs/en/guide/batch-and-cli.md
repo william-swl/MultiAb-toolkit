@@ -1,18 +1,17 @@
 # Batch Workbench, CLI & Session JSON
 
-> [!TIP]
-> **TL;DR**: Covers the web **Batch** workbench (tabular and multi-FASTA import, row-level editing, and exports), the headless Chromium **`multiab` CLI**, and the portable offline **Session JSON v1** format.
+Process many molecules at once: import and export in the browser, produce PDFs from scripts with the command line, and save or share projects as session files.
 
 ## Web Batch Workbench
 
 <AnnotatedShot
-  src="/screenshots/batch-workbench.png"
-  alt="Batch Workbench showing table import, rendered thumbnails and export bar"
-  caption="Batch Workbench: multi-FASTA / table upload, live SVG thumbnails & multi-format exports"
+  src="/screenshots/en/batch-workbench.png"
+  alt="Batch workbench with table import, rendered thumbnails and export bar"
+  caption="Batch workbench: import several FASTA files or a table, preview each molecule, export in one click"
   :pins="[
-    { n: 1, x: 24, y: 22, label: 'Multi-FASTA upload with Replace / Append mode & auto-pair symmetric Fc option' },
-    { n: 2, x: 72, y: 22, label: 'Table import (CSV / TSV / XLSX) with ID and AbML / sequence column mapping' },
-    { n: 3, x: 50, y: 55, label: 'Row previews & batch exports: per-molecule PDF ZIP, summary PDF, CSV, AbML ZIP & PNG ZIP' }
+    { n: 1, x: 24, y: 22, label: 'Multi-FASTA upload: replace or append, with optional symmetric Fc auto-pairing' },
+    { n: 2, x: 72, y: 22, label: 'Table import (CSV / TSV / XLSX): choose the ID and AbML / sequence columns' },
+    { n: 3, x: 50, y: 55, label: 'Row previews and exports: per-molecule PDFs, summary PDF, results CSV, AbML files and PNG diagrams' }
   ]"
 />
 
@@ -20,7 +19,7 @@ Switch to **Batch** in the top bar to process multiple molecules at once from tw
 
 ### 1. Tabular Import (CSV / TSV / XLSX)
 - **AbML Tables**: Drop a CSV, TSV, or XLSX file (first worksheet), map the **ID** and **AbML** columns, and click **Render rows**.
-- **Sequence Tables**: Upload a table with `ID,Chain,Sequence` columns, confirm the **Sequence service URL**, and click **Annotate and render**. The browser groups chains by `ID` (preserving molecule order and intra-molecule chain order) in chunks of up to 128 chains per request without splitting any molecule across requests.
+- **Sequence Tables**: Upload a table with `ID,Chain,Sequence` columns, confirm the **Sequence service URL** (the default is the service on your machine), and click **Annotate and render**. Chains are grouped by `ID` (keeping molecule order and chain order), and large tables are sent in several batches without ever splitting one molecule across batches.
 - Tables containing both AbML and sequence columns allow switching column mappings freely.
 
 ### 2. Multi-FASTA Upload
@@ -28,18 +27,18 @@ Switch to **Batch** in the top bar to process multiple molecules at once from tw
 - Duplicate molecule names within the upload—or colliding with existing rows on **Append**—reject the entire batch to prevent silent overwrites.
 
 ### Row Inspection & Statuses
-- **Error**: AbML parsing, validation, or rendering failure (preserves original text and diagnostics without aborting other rows).
-- **Warning**: Active validation warnings, actionable engineering findings, applicable import warnings, corrupt numbering records, or pending VH/VHH classifications.
-- Click any molecule name to edit that row inside **Editor** (with its own Undo history and synchronized molecule name); returning to Batch updates row status and all exports immediately.
+- **Error**: AbML parsing, validation or rendering failed (the original text and diagnostics are kept, and other rows are not affected).
+- **Warning**: validation warnings, engineering review notes worth attention, import warnings, damaged numbering records or VH / VHH calls awaiting confirmation. The status bar shows the first 2 and can expand to show all.
+- Click a molecule name to edit that row in the **Editor** (with its own undo history); when you return to Batch, row status and all exports are updated.
 
 ### Batch Exports
 
 | Export | Contents |
 | --- | --- |
-| **Results CSV** | Per-row status, canonical AbML, diagnostics, engineering notices, and active import reviews; defaults to portable AbML (toggle **Include sequences** for inline sequences) |
+| **Results CSV** | Per-row status, canonical AbML, diagnostics, engineering notices, and active import reviews; defaults to portable AbML (tick **Include sequences in CSV and AbML ZIP** to add sequences) |
 | **Batch summary PDF** | Clickable overview table linking to per-row schematic details (omits verbose warning text for clean layout) |
 | **Per-molecule PDF ZIP** | One `<molecule>.pdf` per row with schematic and assembled chain sequences (shows single-line notice only for parse errors or pending VH/VHH review) |
-| **PNG ZIP / SVG ZIP** | Batch schematic exports honoring the row's specificity display mode and Fc mutation tags |
+| **PNG ZIP** | A PNG diagram per molecule, with the same antigen-name / code display and Fc tags as the editor |
 | **AbML ZIP** | Individual `.abml` files per row (optionally including inline sequences) |
 
 ## Standalone CLI Batch PDF (`multiab`)
@@ -71,7 +70,7 @@ CHROMIUM_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
   - Uses `CHROMIUM_BIN` if set; otherwise searches `PATH` and standard macOS Chrome/Chromium paths.
   - Allocates 120-second budgets each for content load, render evaluation, and PDF printing.
 
-## Session JSON v1 (Offline Project File)
+## Session File (`.multiab.json`)
 
 Plain AbML carries topology and optional sequences; to preserve **molecule name, manual layout pins, specificity display mode, backend numbering evidence, and engineering metadata**, use **Export session** to save `<name>.multiab.json`.
 
@@ -89,4 +88,4 @@ Plain AbML carries topology and optional sequences; to preserve **molecule name,
 ```
 
 - **Offline Reload**: Use **Import session** or drag-and-drop `.multiab.json` directly onto the canvas (plain AbML text is accepted at the same drop target).
-- **Safe Filenames**: Path separators and OS-reserved characters in molecule names are normalized to hyphens, with leading underscores added for Windows reserved device names.
+- **File names**: images and PDFs named after a molecule have path separators and reserved characters replaced with hyphens.

@@ -1,77 +1,99 @@
 # 5 分钟快速上手
 
-> [!TIP]
-> **目标**：在 5 分钟内完成「本地启动 → 从模板或 FASTA 载入双抗 → 应用 Fc / CrossMab 工程编辑 → 核对编号与工程审查 → 导出图片与逐链序列 PDF」完整闭环。
+MultiAb Toolkit 是一个**在本机运行**的工作台：下载代码、装好依赖后，在浏览器里打开 `http://127.0.0.1:8274/` 使用。序列只发送到你自己电脑上的服务，不需要联网。
 
-## 第 1 步：准备环境并启动
+本页带你完成：安装 → 载入一个双抗 → 看懂 AbML → 导出图片。已经装好的读者可直接跳到[第 2 步](#第-2-步载入一个分子并导出图片)。
 
-需要 `.nvmrc` 指定的 Node.js 26.6.0 与 npm 11.18.0，以及支持 `[parallel]` 的 `just`、Python 3.12 与 HMMER 3.4（macOS 可用 `brew install just python@3.12 hmmer` 安装后三项）。
+## 第 1 步：安装并启动
 
-::: code-group
-```bash [首次安装与日常启动（推荐）]
-just setup   # 首次安装前端与 Python 序列服务依赖
-just start   # 单端口启动前端与序列服务：http://127.0.0.1:8274/
+### 1.1 准备依赖
+
+| 依赖 | 版本 | macOS | Linux（Debian / Ubuntu） | Windows |
+| --- | --- | --- | --- | --- |
+| Git | 任意 | `xcode-select --install` | `sudo apt install git` | 在 WSL2 中安装 |
+| Node.js + npm | 26.6.0 / 11.18.0 | 用 [nvm](https://github.com/nvm-sh/nvm)，见下 | 同左 | 在 WSL2 中用 nvm |
+| just | 支持 `[parallel]` 的新版 | `brew install just` | 见 [just 安装文档](https://github.com/casey/just#installation) | 在 WSL2 中安装 |
+| Python | 3.12 | `brew install python@3.12` | `sudo apt install python3.12 python3.12-venv` | 在 WSL2 中安装 |
+| HMMER | 3.4 | `brew install hmmer` | `sudo apt install hmmer`（需确认版本为 3.4，否则用 conda：`conda install -c bioconda hmmer`） | 在 WSL2 中安装 |
+
+> [!NOTE]
+> **Windows 用户**：请先安装 [WSL2](https://learn.microsoft.com/windows/wsl/install)，然后在 WSL2 的 Ubuntu 终端里完成下面所有步骤；浏览器仍可使用 Windows 上的 Chrome / Edge 访问 `http://127.0.0.1:8274/`。
+
+Node 版本由仓库根目录的 `.nvmrc` 固定，用 nvm 一条命令即可切换：
+
+```bash
+nvm install   # 在项目目录内执行，自动读取 .nvmrc
 ```
 
-```bash [开发调试模式（热更新）]
-just dev
-# 前端 Vite：http://127.0.0.1:5173/
-# 序列服务：http://127.0.0.1:8274/
+### 1.2 获取代码并启动
+
+```bash
+git clone https://github.com/william-swl/MultiAb-toolkit.git
+cd MultiAb-toolkit
+just setup   # 首次运行：安装前端与 Python 序列服务依赖（需联网，只需一次）
+just start   # 启动工作台
 ```
 
-```bash [运行健康检查]
-just check      # 检查单端口模式（8274）
-just dev-check  # 检查开发模式（5173 + 8274）
-```
-:::
+浏览器打开 [http://127.0.0.1:8274/](http://127.0.0.1:8274/)。之后每次使用只需在项目目录运行 `just start`。参考库（约 2.2 MB）随代码一起提供，使用时无需联网。
 
-打开 [http://127.0.0.1:8274/](http://127.0.0.1:8274/) 后，网页和本地序列服务共用 8274 端口，约 2.2 MB 的默认 HMMER/EU 参考库随 Git 分发，无需外网即可离线注释。
+遇到 `hmmscan` 找不到、端口被占用等问题，见[常见问题](/zh/guide/workflow-and-faq#常见问题)。
+
+## 第 2 步：载入一个分子并导出图片
 
 <AnnotatedShot
-  src="/screenshots/editor-overview.png"
-  alt="MultiAb Toolkit 编辑器实景（以 Faricimab 为例）"
-  caption="MultiAb Toolkit 本地工作台实景（载入 Gallery 内置 Faricimab 双特异性 CrossMab）"
+  src="/screenshots/zh/editor-overview.png"
+  alt="MultiAb Toolkit 编辑器界面（以 Faricimab 为例）"
+  caption="编辑器界面：左侧链大纲与 AbML 源码，中间画布，右侧信息与修饰"
+  :pins="[
+    { n: 1, x: 11, y: 26, label: '左侧：链大纲与 AbML 源码；模板库和参考抗体在顶部标签页' },
+    { n: 2, x: 48, y: 42, label: '中间画布：点击结构域选中，拖动可调整位置' },
+    { n: 3, x: 87, y: 26, label: '右侧：信息（抗原名等）和修饰（Fc 突变、CrossMab 交换）' },
+    { n: 4, x: 24, y: 97, label: '底部：序列抽屉和添加结构域' }
+  ]"
 />
 
-## 第 2 步：认识真实的 AbML 1.3 构型
+1. 在左侧点开 **参考抗体** 标签页，选择 **Faricimab**（一个 CrossMab 双抗），画布会立即显示它的构型。
+2. 点击画布顶栏的图片图标（**复制构型图**），即可粘贴到 PPT。
+3. 点击底部 **序列** 打开序列抽屉，查看每条链的序列和编号，点击 **下载 PDF** 获得逐链序列 PDF。
 
-MultiAb Toolkit 采用 **AbML 1.3** 表示分子拓扑：用 `|` 分隔物理链、`-` 连接结构域、`.a`/`.b` 标抗原特异性、`(id:partners){disulfides}` 标域编号与二硫键数、`>`/`@`/`!`/`*` 标工程修饰。
+这就是最短的完整流程。要导入你自己的序列，请看[典型工作流](/zh/guide/workflow-and-faq)。
 
-下面是一个真实的 **IgG1 KiH CrossMab (CH1–CL)** 双抗示例，点击 **试改 AbML** 可直接编辑并查看实时诊断与渲染：
+## 第 3 步：看懂 AbML（构型的文字描述）
+
+编辑器左侧的源码用 **AbML** 书写：每条物理链用 `|` 分隔，链内结构域用 `-` 连接。下面从最简单的开始。
+
+### 3.1 最简 IgG1：只写结构域顺序
+
+一条重链 `VH-CH1-H-CH2-CH3` 加一条轻链 `VL-CL`：
 
 <AbmlPreview
-  title="示例：IgG1 KiH CrossMab (CH1–CL)"
+  title="最简 IgG1（单链示意）"
+  code="VH-CH1-H-CH2-CH3|VL-CL"
+/>
+
+### 3.2 加上配对：形成完整的对称 IgG1
+
+用括号里的编号说明谁和谁配对（`(自身编号:配对编号)`），`{n}` 表示链间二硫键数，`.a` 表示抗原特异性 a：
+
+<AbmlPreview
+  title="对称 IgG1（两条重链 + 两条轻链）"
+  code="VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2,3){0,1}|VH.a(8:13)-CH1(9:14)-H(10:14,3){1,2}-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9,10){0,1}"
+/>
+
+### 3.3 再叠加修饰：KiH CrossMab
+
+在此基础上加上 `.b` 第二个特异性、`>`/`@` 标记的 Knob-into-Hole、`[MOD:…]` 修饰注释，就得到真实的双抗（点击 **试改 AbML** 可以改动并实时查看）：
+
+<AbmlPreview
+  title="IgG1 KiH CrossMab (CH1–CL)"
   code="VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}[LENGTH:16]-CH2(4)-CH3>*(5:12){1}[NOTE:KIH-knob][MOD:DISULFIDE,NOTE:KIH-S354C]|VL.a(6:1)-CL(7:2,3){0,1}|VH.b(8:13)-CL(9:15){1}-H(10:3){2}[LENGTH:11]-CH2(11)-CH3@*(12:5){1}[NOTE:KIH-hole][MOD:DISULFIDE,NOTE:KIH-Y349C]|VL.b(13:8)-L(14)[LENGTH:2]-CH1(15:9){1}"
 />
 
-## 第 3 步：三种快速起手路径
+日常使用时你几乎不用手写 AbML：从模板或序列载入后用画布和修饰面板编辑即可。需要精确语法时看 [AbML 语法速查](/zh/abml/grammar)。
 
-### 路径 A：从 Library 或 Gallery 模板出发
-1. 在左侧 **Library** 从 34 个离线构型（19 张分组卡片）中选择目标构型，或通过 **Building Blocks** 追加元件到当前画布。
-2. 在 **Gallery** 打开 9 个带公开序列来源的参考分子（如 Dupilumab、Faricimab、Glofitamab、Ivonescimab 等）对照成熟序列与成键注释。
-3. 在右侧 **Info** 填写抗原名称，在画布顶栏切换 `.a / .b` 与抗原名显示。
+## 下一步
 
-### 路径 B：从多链 FASTA 序列出发
-1. 点击 **Start from sequences**，粘贴或上传多链 FASTA（每条记录对应一个物理链拷贝）。
-2. 点击 **Annotate sequences**，本地服务 `/v1/annotate` 将完成域切分、配对推断、EU / Kabat / IMGT 编号与 IgV 胚系比对。
-3. 核对链数、结构化警告（`warnings`）与待确认项（如 VH/VHH 分类复核），确认后点击 **Load into Editor**。
-
-### 路径 C：从表格或 CLI 批量出图
-在顶栏切换到 **Batch**，拖入 CSV/TSV/XLSX 或多个 FASTA 文件，一键渲染并导出结果 CSV、PNG ZIP 与汇总/逐分子 PDF；或使用命令行：
-
-```bash
-npm run build
-npm run multiab -- render input.csv -o out.pdf
-```
-
-## 第 4 步：核查工程审查与导出
-
-1. 在 **Modification** 面板预览 Fc 突变作用范围（单域、配对、组合或全局），应用前支持查看逐链残基变化预览。
-2. 打开底部 **Sequences** 抽屉查看全长与逐域序列（浅琥珀底色标出当前 IMGT 或 Kabat CDR，分类色粗体标出突变）与 **Engineering review** 工程审查提示。
-3. 导出 **PNG 图像**、**逐链序列 PDF**、**FASTA** 或 **Session JSON v1（`.multiab.json`）** 以便离线复现和分享。
-
-## 下一步阅读
-
-- 深入了解工作台操作与快捷键：[编辑器与工作台](/zh/guide/editor)
-- 掌握序列导入、Fc / CrossMab 编辑与审查：[序列导入与工程编辑](/zh/guide/sequences-and-engineering)
-- 深入核对参考序列、编号绑定与科学边界：[参考序列与编号体系](/zh/science/references-and-numbering) · [抗体工程规则详解](/zh/science/engineering-rules)
+- 手里有一对双抗序列？→ [典型工作流与常见问题](/zh/guide/workflow-and-faq)
+- 熟悉界面与快捷键 → [编辑器与工作台](/zh/guide/editor)
+- Fc 突变、CrossMab 交换与审查 → [序列导入与工程编辑](/zh/guide/sequences-and-engineering)
+- 一次处理很多分子 → [批量工作台与命令行](/zh/guide/batch-and-cli)

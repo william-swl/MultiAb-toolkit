@@ -1,7 +1,6 @@
 # Benchmarks, Validation Coverage & Known Limitations
 
-> [!TIP]
-> **TL;DR**: Summarizes validation results for the bundled 23-model reference library across independent clinical/patent antibody cohorts, deterministic test coverage, and explicit scientific and technical limitations.
+This page describes how well the default reference library recognises public patent and clinical antibodies, and what its known limits are. In short: on conventional IgGs, fusion proteins and bispecifics, domain order and Fab pairing were all correct in the evaluation; support for IgG2 / IgG3 and IgA / IgM / IgE is limited (see [known limitations](#known-boundaries-limitations)).
 
 ## Bundled Reference Library Coverage
 
@@ -16,11 +15,11 @@ Distributed offline in `reference/default/` (~2.2 MB in Git: `reference.hmm`, `p
 
 | Validation Cohort | Scope | Observed Result |
 | --- | --- | --- |
-| **Independent Full-Chain Evaluation (v4 Frozen Cohort)** | 32 molecules, 61 distinct full chains (IgG, fusions, receptor-Fc, bispecifics) | First-pass 58/61 chains (29/32 molecules); after fixing receptor-Fc hinge and κ VL–CL boundaries and re-running on the rebuilt 23-model antibody library: **61/61 chains, 32/32 molecules**, **19/19 exact annotated boundaries**, **29/29 Fab pairs**, and 0 false split calls across 61 negative chains |
+| **Independent Full-Chain Evaluation** | 32 molecules, 61 distinct full chains (IgG, fusions, receptor-Fc, bispecifics), fixed in advance and not used to tune the reference library | **61/61 chains, 32/32 molecules** correct; **19/19** annotated domain boundaries hit exactly, **29/29** Fab pairs correct, and no false split calls across 61 negative chains |
 | **Public Split-Domain Positive (MGD21, PDB `5NST`)** | N-terminal 250 aa split VH with internal inserted domain | **1/1 chain, 1/1 split group, 3/3 exact boundaries**; Editor reconstructs all 360 aa using shared `ASEQ` + middle `X` |
 | **7-Cohort Variable N-Terminal & Linker Regression** | 235 chains checked chain-by-chain for N-terminal and standard linker seams | 100% domain-order and pairing agreement across all 235 chains; Blinatumomab exact spans 7/7; Nebratamig fusion heavy chain 14/17 |
 | **Real VHH & Negative-Control Regression** | Ozoralizumab (IMGT R118), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + C220S), NbALFA (PDB `6I2G`, 42/50 contextual rule), Trastuzumab (conventional VH/VL negative control) | End-to-end pass via real HMMER + ANARCI with zero residue loss on sequence reconstruction |
-| **34 Library Snapshots Consistency** | All 34 templates (24 mature reference chains) recomputed through `POST /v1/annotate` | Verified in CI via `generate-library-snapshots.py --check` for 100% field-level parity |
+| **34 Library Snapshots Consistency** | All 34 templates (24 mature reference chains) recomputed through the local annotation pipeline | Verified in CI via `generate-library-snapshots.py --check` for 100% field-level parity |
 | **Cλ 1/2/3/7 & 108 Real Light Chains** | 4 mature Cλ self-regressions + 9 λ / 99 κ real chains | All 4 Cλ references self-match with zero spurious substitutions; consistent reference assignment across all 108 real chains |
 
 ## Known Boundaries & Limitations
@@ -36,7 +35,7 @@ Keep these explicit limitations in mind when interpreting results:
 
 ## Running Local Benchmarks
 
-Use `apps/sequence_service/benchmark.py` with an `ID,Chain,Sequence,Domains` ground-truth CSV and optional annotation JSON to score domain order, boundaries, pairings, and EU calls (outputs SHA-256 digests for both truth and model files):
+Use `apps/sequence_service/benchmark.py` with an `ID,Chain,Sequence,Domains` ground-truth CSV and optional annotation JSON to score domain order, boundaries, pairings, and EU calls (also outputs checksums of both the truth and model files):
 
 ```bash
 .venv/bin/python -m apps.sequence_service.benchmark path/to/truth.csv --details

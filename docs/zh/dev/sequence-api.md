@@ -1,7 +1,6 @@
 # 序列服务 HTTP API 参考
 
-> [!TIP]
-> **TL;DR**：本页依据 [apps/sequence_service/api.py](https://github.com/william-swl/MultiAb-toolkit/blob/main/apps/sequence_service/api.py) 完整记录本地 FastAPI 序列注释服务的端点、三种 `format` 请求体（`fasta` / `csv` / `domain`）、响应模型、并发限流与错误码。
+本地序列服务的 HTTP 接口说明（依据 [apps/sequence_service/api.py](https://github.com/william-swl/MultiAb-toolkit/blob/main/apps/sequence_service/api.py)）：端点、三种请求格式（`fasta` / `csv` / `domain`）、响应结构、并发限制与错误码。
 
 默认监听地址：`http://127.0.0.1:8274`（由 `just start` 或 `just dev` 启动）。
 
@@ -16,14 +15,14 @@
 
 ## `GET /healthz`
 
-检查 HMMER `hmmscan` 可执行文件、已压制数据库索引（`.h3f` / `.h3i` / `.h3m` / `.h3p`）以及 ANARCI 运行时是否就绪。
+检查 HMMER `hmmscan` 可执行文件、HMM 索引库（`hmmpress` 生成）（`.h3f` / `.h3i` / `.h3m` / `.h3p`）以及 ANARCI 运行时是否就绪。
 
 ```bash
 curl -s http://127.0.0.1:8274/healthz
 ```
 
 - **`200 OK`**：`{ "status": "ready" }`
-- **`503 Service Unavailable`**：缺少 `hmmscan`、未压制索引、参考库含已退役域映射或 ANARCI 不可用。
+- **`503 Service Unavailable`**：缺少 `hmmscan`、缺少 HMM 索引、参考库含已退役域映射或 ANARCI 不可用。
 
 ---
 
@@ -164,4 +163,4 @@ curl -s http://127.0.0.1:8274/healthz
 | `200` | 注释或健康检查成功 |
 | `413` | `POST /v1/annotate` 请求体超过 `2,004,096` 字节 |
 | `422` | 字段校验失败、非法 FASTA/CSV 格式、未知字段、链上下文不含目标域或残基数超限 |
-| `503` | 服务并发已满（带 `Retry-After: 2`），或本机 `hmmscan` / 压制索引 / ANARCI 不可用 |
+| `503` | 服务并发已满（带 `Retry-After: 2`），或本机 `hmmscan` / HMM 索引 / ANARCI 不可用 |

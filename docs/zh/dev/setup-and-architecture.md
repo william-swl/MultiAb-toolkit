@@ -1,7 +1,6 @@
 # 本地开发、架构与维护指南
 
-> [!TIP]
-> **TL;DR**：本页涵盖 Monorepo 目录结构、`just` 命令全集、完整环境变量清单、测试与 CI 质量门禁、以及参考库与快照维护流程。
+面向要在本机开发、维护或部署本项目的读者：目录结构、`just` 命令、环境变量、测试与 CI 质量门禁、参考库与快照维护，以及在代码中使用 `@multiab/core`。
 
 ## 仓库架构
 
@@ -44,7 +43,7 @@ MultiAb-toolkit/
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
 | `MULTIAB_MODEL_DIR` | `reference/default` | 自定义参考模型目录（内含 `reference.hmm`、`profiles.json`、`eu-references.json`） |
-| `MULTIAB_HMM_DATABASE` | `<MODEL_DIR>/reference.hmm` | 显式覆盖压制后的 HMM 数据库路径（优先级高于 `MULTIAB_MODEL_DIR`） |
+| `MULTIAB_HMM_DATABASE` | `<MODEL_DIR>/reference.hmm` | 显式覆盖 HMM 索引库（`hmmpress` 生成）路径（优先级高于 `MULTIAB_MODEL_DIR`） |
 | `MULTIAB_HMM_PROFILES` | `<MODEL_DIR>/profiles.json` | 显式覆盖 HMM 名称到 AbML 域类型的映射 JSON |
 | `MULTIAB_EU_REFERENCE` | `<MODEL_DIR>/eu-references.json` | 显式覆盖恒定区 EU/Kabat 参考包（启动时校验与 HMM 的 SHA-256 一致性） |
 | `MULTIAB_HMMSCAN` | `hmmscan` | 指定 HMMER `hmmscan` 可执行文件路径 |
@@ -73,13 +72,46 @@ just docs-build       # VitePress 构建与死链校验
 
 ## 快照与参考库维护
 
-1. **刷新 Library 快照**：当模板序列或 `reference/default/` 更新后，运行以下命令重算快照并逐链审阅差异（CI 使用 `--check` 做只读一致性比对）：
+1. **刷新 Library 与 Gallery 快照**：构型库和参考抗体的序列、编号都已预先算好并随代码提供，载入时不再请求序列服务。当模板序列或 `reference/default/` 更新后，请分别重算并逐链审阅差异（加 `--check` 仅做只读一致性比对，CI 使用该模式）：
    ```bash
    .venv/bin/python scripts/generate-library-snapshots.py
    .venv/bin/python scripts/generate-library-snapshots.py --check
+   .venv/bin/python scripts/generate-gallery-snapshots.py
+   .venv/bin/python scripts/generate-gallery-snapshots.py --check
    ```
+   更新界面截图用 `node scripts/capture-docs-screenshots.mjs`（需先 `npm run build`），会重新生成中英文两套图。
 2. **Mock HTTP 联调**：不需要真实模型时，可用内置合成夹具启动临时 FastAPI 联调服务：
    ```bash
    .venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001
    ```
 3. **GitHub Pages 自动部署**：推送到 `main` 分支且改动涉及 `docs/**`（或手动触发工作流）时，`.github/workflows/deploy-docs.yml` 会自动执行 `npm ci && npm run build` 并将 `docs/.vitepress/dist` 部署至 GitHub Pages。
+
+## 在代码中使用 `@multiab/core`
+
+核心库负责 AbML 的解析、校验、序列化与 SVG 渲染，可在浏览器、Worker 与 Node 中运行。语法与规则见 [AbML 1.3 语法速查与规范](/zh/abml/grammar)。
+
+```ts
+import {
+  parseAbml,
+  validateAbml,
+  serializeAbml,
+  renderAbmlSvg,
+} from '@multiab/core'
+
+const { molecule, diagnostics: syntaxDiagnostics } = parseAbml(abmlText)
+const semanticDiagnostics = validateAbml(molecule)
+const allDiagnostics = [...syntaxDiagnostics, ...semanticDiagnostics]
+
+// 规范化输出（可选 sequential 顺序重编 ID 并同步映射伙伴与序列）
+const normalized = serializeAbml(molecule, { numbering: 'sequential' })
+
+// 渲染 SVG（零 React / DOM 依赖，可在浏览器、Worker 与 Node 中运行）
+const svg = renderAbmlSvg(molecule, {
+  labels: true,
+  chainLabels: true,
+  glycans: true,
+})
+```
+
+> [!NOTE]
+> 每条诊断的 `span` 是相对于原文的半开区间 `{ start, end }`（按 JavaScript 字符串下标计），可直接传给 `abmlText.slice(start, end)` 做高亮定位。

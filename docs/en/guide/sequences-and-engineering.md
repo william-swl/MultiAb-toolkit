@@ -1,59 +1,81 @@
 # Sequences & Engineering Editing Guide
 
-> [!TIP]
-> **TL;DR**: Covers multi-chain FASTA import, the Sequence Drawer and single-domain re-annotation, Fc mutation presets and target-scope preview, CrossMab swaps/reversion, VH/VHH review, and non-blocking engineering review notices.
+Import sequences, inspect numbering, apply Fc mutations and CrossMab swaps, and understand the engineering review. For a step-by-step example, see the [workflow](/guide/workflow-and-faq).
 
 ## Starting from Sequences
 
-1. Open **Start from sequences** in the left pane to paste chains individually or upload a multi-chain FASTA (each entry represents one physical chain copy).
-2. Click **Annotate sequences** to post to the local service (`http://127.0.0.1:8274/v1/annotate`).
-3. Inspect the preview before clicking **Load into Editor**:
-   - **Detected chains & domains**: Domain types, 1-based inclusive coordinates, tentative linkers `L`, and unrecognized regions `X`.
-   - **Structured `warnings` & `pending` items**: Putative signal peptides (`signal_peptide`—raw residues are preserved without auto-clipping), unrecognized gaps, competing pairings, IgG2/IgG3 out-of-scope notices, ambiguous residues (`B/Z/J/U/O/X`), and pending VH/VHH classification reviews.
-   - **Bonding & subclass evidence**: Conventional Fab, CrossMab arms, hinge H–H, KiH disulfides, and matched reference subclasses (`IgG1`, `IgG1(REM)`, `IgG4`, `Cκ`, `Cλ1–3,7`).
+1. Click **Start from sequences** in the canvas toolbar, then paste chains one by one or upload a multi-chain FASTA (each entry is one physical chain).
+2. Click **Annotate sequences**. The sequences go to the service on your own machine (default `http://127.0.0.1:8274`).
+3. Check the following in the import preview, then click **Load into Editor**:
+   - **Detected chains and domains**: domain types, start and end positions (1-based, inclusive), tentative linkers `L` and unrecognized regions `X`.
+   - **Warnings and items to review**: for example a possible signal peptide (residues are kept, never trimmed automatically), unrecognized gaps, competing pairings, IgG2 / IgG3 outside the supported range, ambiguous residues (`B/Z/J/U/O/X`) and VH / VHH calls awaiting confirmation.
+   - **Bonds and reference subclass**: conventional Fab, CrossMab crossed arms, hinge H–H, KiH disulfides and the reference subclass (`IgG1`, `IgG1(REM)`, `IgG4`, `Cκ`, `Cλ1–3,7`).
 
 > [!WARNING]
-> **Data Privacy**: By default, sequences are processed strictly on `127.0.0.1:8274`. If you point the client to a custom annotation URL, verify the security posture of that endpoint first.
+> **Privacy**: by default, sequences are only sent to `127.0.0.1:8274` on your own machine. If you change the sequence service URL, first make sure you trust whoever runs that service.
 
-## Sequence Drawer & Re-Annotation
+## Sequence Drawer and Re-Annotation
 
 <AnnotatedShot
-  src="/screenshots/sequence-drawer.png"
-  alt="Sequence Drawer with CDR highlights and Engineering Review"
-  caption="Bottom Sequences drawer: light-amber CDR shading, category-colored mutations & Engineering Review"
+  src="/screenshots/en/sequence-drawer.png"
+  alt="Sequence drawer with CDR shading and Engineering review"
+  caption="Bottom Sequences drawer: CDR shading, mutation colors and Engineering review"
   :pins="[
-    { n: 1, x: 34, y: 62, label: 'All chains / Unique & IMGT / Kabat toggles plus one-click FASTA / PDF download' },
-    { n: 2, x: 27, y: 68, label: 'Engineering review: Fc effector, FcRn, Protein A/L & structural notices' },
-    { n: 3, x: 56, y: 78, label: 'Per-domain sequences: amber CDR highlights & category-colored bold mutations' }
+    { n: 1, x: 34, y: 62, label: 'All chains / Unique and IMGT / Kabat toggles; download FASTA / PDF' },
+    { n: 2, x: 27, y: 68, label: 'Engineering review: Fc effector, FcRn, Protein A/L and structural notes' },
+    { n: 3, x: 50, y: 94, label: 'Per-domain sequences: amber CDR shading, colored bold mutations such as LALAPG / IHH-AAA' }
   ]"
 />
 
-Open the bottom **Sequences** drawer to inspect sequences and numbering:
+Click **Sequences** at the bottom to open the drawer and inspect sequences and numbering:
+
+- **Change markers**: a domain edited after loading gets a **green dot and "Modified"** on its button in the drawer. The dot goes away if you restore the loaded state, and reopening a saved project keeps the same baseline. Engineering marks that were already present at load do not light the dot.
 
 - **View Controls**:
-  - **All chains / Unique**: Toggle between every physical chain and sequence-deduplicated unique chains (any boundary differences within a Unique group are flagged in the UI and FASTA header).
-  - **IMGT / Kabat**: Switch variable-domain numbering and light-amber CDR highlights while reusing cached constant-domain projections.
-- **Residue Hover**: Hover any residue to view physical chain position, domain position, and reference **EU / Kabat / IMGT** coordinate (preserving insertion codes such as Kabat `44A` or Cλ `107A`).
-- **Single-Domain Edit & Re-Annotate**:
-  - Editing a domain's ASEQ invalidates its SHA-256 fingerprint (`stale`). Click **Re-annotate** in **Info → Domain** to refresh that single domain (`format: "domain"`) with its required chain context.
-  - Edits to `VH`/`VHH` within 30% sequence divergence retain existing sequence/numbering metadata; larger edits prompt confirmation before reset.
-  - **Disulfide Shift Tracking**: Inserting or deleting non-Cys residues shifts disulfide endpoints via prefix/suffix matching; bonds are removed only when a bonded Cys itself is mutated or deleted.
+  - **All chains / Unique**: switch between every physical chain and chains deduplicated by full sequence (if copies in one group have different domain boundaries, the UI and FASTA header say so).
+  - **IMGT / Kabat**: switch the variable-domain numbering scheme and the amber CDR shading.
+- **Residue hover**: point at any residue to see its position in the chain and in its domain, plus its **EU / Kabat / IMGT** coordinates (with insertion codes such as Kabat `44A` or Cλ `107A`).
+- **Editing one domain and re-annotating**:
+  - You can edit a domain's sequence right in the drawer. After an edit the old numbering no longer applies (status `stale`); click **Re-annotate** under **Info → Domain** to refresh just that domain.
+  - If an edited `VH` / `VHH` differs from the imported sequence by no more than 30%, sequence and numbering are kept; beyond that you are asked to confirm a reset.
+  - **Disulfides follow the sequence**: inserting or deleting a non-Cys residue inside a domain shifts the disulfide positions accordingly; a bond is removed only when its Cys itself is replaced or deleted.
 
 ## Fc Mutation Presets & Scope Preview
 
-**Inspector → Modification** organizes **44 catalog presets + 4 supplemental presets** into five engineering categories:
+The **Modification** panel on the right groups Fc presets into five categories (**44 core presets + 4 supplemental**). Preset names keep the abbreviations used in the literature.
 
-- **Disulfide**: `S228P` (IgG4 hinge stabilization), `KiH disulfide` (S354C/Y349C), `C220S`, `H-upper-del` (IgG1 EU 216–220 `EPKSC` deletion), `VH–VL disulfide` (dsFv, Kabat 44/100 or 105/43)
-- **Heterodimerization**: `KiH`, `cFAE-IgG1`, `cFAE-IgG4`, `Charge pair (DD–KK)`, `Charge pair (ART-S3)`, `ZW1`, `EW-RVT`, `IgG4-R409K`
-- **Effector**: `LALA`, `LALAPG`, `P329G`, `FALA`, `FES`, `FEA`, `DAPA`, `LALAPA`, `LALAGA`, `AEASS`, `D265A`, `N297A/Q/G`, `L235E`, `IgG4-PE`, `IgG4-PAA`, `SPLE-PG`, `PAA-PG`, `DE`, `DLE`, `GAALIE`, `GASDALIE`, `SELF`, `HEXABODY-E430G`, `HEXABODY-E345R`
-- **FcRn**: `YTE`, `LS`, `QL`, `N434A`, `IHH-AAA`, `LPLIL`
-- **Purification & Terminus**: `RF` (H435R/Y436F), `K447del`, `GKdel`
+### Disulfide
 
-### Precise Scope & Guardrail Confirmations
-- **Target Semantics**:
-  - Single-domain presets apply to the selected domain (symmetric presets offer both chains when editable); multi-domain combinations (`IgG4-PE`, `IHH-AAA`) target adjacent domains on the same chain; heterodimeric pair presets (`KiH`, `DD–KK`, `cFAE`, etc.) apply per pair with per-pair role **Swap** before or after application.
-  - **Atomic Preview**: Expand the mutation preview to see exact chain-by-chain residue changes (EU/Kabat coordinates) prior to applying. Incompatible presets are hidden for homogeneous subclasses and labeled/disabled for mixed subclasses; failed targets are never silently skipped.
-  - **Non-Blocking Confirmations**: Applying `C220S` / `H-upper-del` on a Fab-bonded IgG1 chain, overwriting a non-reference starting residue (tracked permanently as `PRESET-NON-WT`), removing `S228P` on one side, or breaking an engineered KiH bond requests confirmation and remains fully reversible via a single `Undo`.
+- `S228P` (IgG4 hinge stabilization), `KiH disulfide` (S354C/Y349C), `C220S`, `H-upper-del` (IgG1 EU 216–220 `EPKSC` deletion), `VH–VL disulfide` (dsFv, Kabat 44/100 or 105/43)
+### Heterodimerization
+
+- `KiH`, `cFAE-IgG1`, `cFAE-IgG4`, `Charge pair (DD–KK)`, `Charge pair (ART-S3)`, `ZW1`, `EW-RVT`, `IgG4-R409K`
+### Effector function
+
+| Goal | Presets |
+| --- | --- |
+| Reduce or abolish effector function (silencing) | `LALA`, `LALAPG`, `LALAPA`, `LALAGA`, `P329G`, `FALA`, `FES`, `FEA`, `DAPA`, `AEASS`, `D265A`, `N297A/Q/G`, `L235E`, `IgG4-PE`, `IgG4-PAA`, `SPLE-PG`, `PAA-PG` |
+| Enhance ADCC / ADCP (activating FcγR) | `DE`, `DLE`, `GAALIE`, `GASDALIE` |
+| Enhance inhibitory FcγRIIb | `SELF` |
+| Enhance CDC (Fc hexamerization) | `HEXABODY-E430G`, `HEXABODY-E345R` |
+
+Verify the real activity of enhancing presets in your own assay. Combining them with silencing presets triggers a goal-conflict note in the [engineering review](/science/engineering-rules).
+
+### FcRn
+
+- `YTE`, `LS`, `QL`, `N434A`, `IHH-AAA`, `LPLIL`
+### Purification & Terminus
+
+- `RF` (H435R/Y436F), `K447del`, `GKdel`
+
+### Scope and Confirmation
+
+- **Where a preset applies**:
+  - A normal preset applies to the **selected domain**; symmetric presets can be applied to both chains.
+  - Combinations spanning adjacent domains (such as `IgG4-PE`, `IHH-AAA`) apply only to adjacent targets on the same chain.
+  - Heterodimeric pair presets (`KiH`, `DD–KK`, `cFAE`, etc.) apply per pair, and you can **Swap** the roles (knob / hole) of each pair before or after applying.
+- **Preview first**: expand the preview to see residue changes chain by chain (original → new residue, with EU / Kabat coordinates). With a single reference subclass, incompatible presets are hidden; with mixed subclasses each preset is labeled with the subclasses it fits; a target that fails is never skipped silently.
+- **Asks first, never forces**: you are asked to confirm before an action that breaks an existing Fab bond (for example `C220S` / `H-upper-del` on an IgG1 with a paired light chain), overwrites a non-reference residue, removes `S228P` on one side only, or breaks an engineered KiH bond. One undo restores everything.
 
 ## CrossMab Swaps & Reversion
 
@@ -63,5 +85,5 @@ In **Modification → Fab / CrossMab**, eligible conventional or crossed arms su
 
 ## VH / VHH Review & Engineering Review
 
-- **VH / VHH Review**: Shown only for uncertain calls (`contextual`, `topology`, `constant_junction`). Copies sharing identical sequence, type, and rule can be confirmed or toggled together while keeping ASEQ and Kabat/IMGT numbering intact.
-- **Engineering Review**: Consolidates Protein A/L, asymmetric FcRn, effector conflicts (e.g., ADCC enhancement vs. silencing, HexaBody vs. low CDC), unilateral IgG4 `S228P`, and CH4 disulfide checks. Every rule distinguishes `Warning` vs. `Info` and informs without blocking. See [Antibody Engineering Rules](/science/engineering-rules) for full scientific criteria.
+- **VH / VHH review**: confirm / switch buttons appear only for domains whose classification is uncertain. Copies with the same sequence, type and trigger can be confirmed or switched together; the sequence and numbering stay the same, and pairings that no longer apply are cleaned up.
+- **Engineering review**: collects Protein A/L, asymmetric FcRn, effector conflicts (e.g., ADCC enhancement vs. silencing, HexaBody vs. low CDC), unilateral IgG4 `S228P`, and CH4 disulfide checks. Each note is either a **Warning** or **Info**, and none of them blocks anything. The basis for each rule is in [Antibody Engineering Rules](/science/engineering-rules).

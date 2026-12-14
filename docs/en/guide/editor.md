@@ -1,68 +1,67 @@
 # Editor & Workbench Guide
 
-> [!TIP]
-> **TL;DR**: Complete reference for the three-pane Editor layout, 34 offline Library templates, 9 sourced Gallery molecules, canvas controls, domain-level AbML sync highlighting, keyboard shortcuts, and single-molecule exports.
+Get to know the layout, the Library, the Gallery, shortcuts and exports. For a complete task from start to finish, read the [workflow](/guide/workflow-and-faq) first.
 
 ## Workspace Layout
 
 <AnnotatedShot
-  src="/screenshots/editor-overview.png"
-  alt="Annotated three-pane tour of MultiAb Toolkit Editor"
-  caption="Interactive tour of the three-pane Editor workbench"
+  src="/screenshots/en/editor-overview.png"
+  alt="Annotated tour of the MultiAb Toolkit editor"
+  caption="Tour of the three-pane editor"
   :pins="[
-    { n: 1, x: 11, y: 26, label: 'Left Pane: Chains outline, Library / Gallery templates & synchronized AbML editor' },
-    { n: 2, x: 48, y: 42, label: 'Center Canvas: Interactive SVG schematic, disulfides, glycans & Fc mutation labels' },
-    { n: 3, x: 87, y: 26, label: 'Right Inspector: Info summary / antigen mapping & Modification presets' },
-    { n: 4, x: 30, y: 96, label: 'Bottom Drawers: Sequences & Engineering Review drawer, Add domains palette' }
+    { n: 1, x: 11, y: 26, label: 'Left: chain outline, Library / Gallery tabs and the synchronized AbML source' },
+    { n: 2, x: 48, y: 42, label: 'Center: the schematic with disulfides, glycans and Fc mutation labels' },
+    { n: 3, x: 87, y: 26, label: 'Right: Info (summary, antigen names) and Modification (engineering presets)' },
+    { n: 4, x: 24, y: 97, label: 'Bottom: Sequences drawer (with Engineering review) and Add domains' }
   ]"
 />
 
-The editor consists of a shared top bar, three collapsible/resizable panes, and mutually exclusive bottom drawers:
+The editor has a top bar, three collapsible and resizable panes, and bottom drawers (only one open at a time):
 
 - **Top Bar**:
-  - Switch between **Editor** (single molecule) and **Batch** (table workflow); switching preserves Editor canvas zoom, pan, and state.
-  - Provides **Undo / Redo**, **Import session / Export session** (`.multiab.json`), and **EN / 中文** language switcher (English by default, persisted locally).
+  - Switch between **Editor** (single molecule) and **Batch** (table workflow); switching keeps the editor's canvas, zoom and content.
+  - Provides **Undo / Redo**, **Import session / Export session** (`.multiab.json`), and an **EN / 中文** language switch (English by default; your choice is remembered).
 - **Left Pane**:
   - **Chains**: Physical chain outline with domain chips and one-click whole-chain sequence copy; below it sits the **AbML editor** with **Standard** (editable, preserves IDs & annotations) and **Mini** (read-only, sequential IDs, omits bracket annotations & inline sequences) views.
   - **Library**: 34 offline topologies and building blocks.
   - **Gallery**: 9 reference molecules with full literature/patent citations.
 - **Center Canvas**:
-  - Toolbar includes **Molecule name (up to 80 UTF-16 code units)**, **Fit to canvas (`F`)**, **Reset layout**, **Specificity display (`.a/.b` ↔ antigen names)**, **Copy PNG image**, and **Clear**.
+  - Toolbar includes **Molecule name (up to 80 characters)**, **Fit to canvas (`F`)**, **Reset layout**, **Specificity display (`.a/.b` ↔ antigen names)**, **Copy diagram image**, and **Clear**.
   - Supports wheel/pinch zoom, dragging domains to pin coordinates (double-click to unpin), and full **Undo / Redo** layout history.
 - **Right Inspector**:
-  - **Info**: Shows molecule summary, reference subclass, and specificity-to-antigen mapping (`[ANTI:name]`) when idle; shows domain type, read-only reference subclass, IgV germline evidence (`V/J` genes & species), antigen name, and **Notes** (displayed on canvas hover) when a domain is selected.
+  - **Info**: with nothing selected, shows the molecule summary, reference subclass, and specificity and antigen names (the `[ANTI:name]` in the source); with a domain selected, shows its type, reference subclass (read-only), IgV germline genes (`V/J` genes and species), antigen name and notes (shown when hovering the domain on the canvas).
   - **Modification**: Manages Fab / CrossMab swaps, inter-domain disulfides, and Fc mutation presets.
 - **Bottom Bar & Exclusive Drawers**:
   - **Sequences**: Inspect full-length/per-domain sequences, toggle **All chains / Unique** and **IMGT / Kabat**, read **Engineering review**, and export FASTA or per-chain PDF.
   - **Add domains**: Insert domains grouped into Heavy, Light, Single-domain, and Other; select a domain on canvas and press `Delete` to remove it.
   - **Status badge (`Valid` / `Error`)** and **Help & Legend (`?`)**: Keyboard shortcuts, domain glyphs, connector legend, and mutation color key.
 
-## Domain-Level AbML Sync Highlighting
+## AbML and Canvas Stay in Sync
 
-The **Standard** editor, **Mini** view, **Chains** outline, and **Canvas** stay tightly synchronized using exact UTF-16 offsets from `parseAbml`:
-- Hovering a domain highlights it simultaneously across the canvas, chain outline, and AbML text.
-- Moving the caret or selecting across chains in AbML highlights all overlapping domains on canvas; clicking a domain scrolls the expanded AbML text into view without stealing focus.
-- While an error-level diagnostic exists, the canvas retains the last valid schematic and clicking **Error** jumps straight to the offending span.
+The **Standard** source, **Mini** view, **Chains** outline and the canvas are linked domain by domain:
+- Hovering a domain highlights it in the canvas, chain outline and AbML text at once.
+- Moving the caret or selecting text across chains in the AbML highlights every overlapping domain on the canvas; clicking a domain scrolls the AbML to the matching text.
+- While the source has an error, the canvas keeps the last valid schematic, and clicking the **Error** badge jumps to the offending text.
 
-## Canvas Visual Glyph & Color Legend
+## Canvas Legend
 
-The documentation shares the exact visual vocabulary rendered on the canvas:
+The docs use the same visual language as the canvas:
 
 | Visual Element | Color Swatch | Meaning |
 | --- | --- | --- |
 | Antigen Specificity A / B | <span class="glyph-pill"><span class="glyph-swatch" style="background:#2563eb" /> `.a` Blue</span> <span class="glyph-pill"><span class="glyph-swatch" style="background:#ea580c" /> `.b` Orange</span> | Distinguishes antigen binding sites; toggleable to antigen names in the canvas toolbar |
-| Inter-Chain Disulfide (S–S) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#d97706" /> Gold Line</span> | Declared or residue-evidenced disulfide bridge (Fab, hinge H–H, KiH CH3, etc.) |
-| Peptide Linker (`L`) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#7c3aed" /> Purple Link</span> | Explicit or detected flexible/elbow linker; selectable to inspect length |
-| N297 Glycan Glyph | <span class="glyph-pill"><span class="glyph-swatch" style="background:#059669" /> Green Glycan</span> | CH2 glycosylation icon (auto-hidden on `N297A/Q/D`, `T299A`, or explicit `!`) |
-| Sequence Drawer CDRs | <span class="glyph-pill"><span class="glyph-swatch" style="background:#fde68a;border:1px solid #d97706" /> Light Amber</span> | Highlights CDR1 / CDR2 / CDR3 under the active IMGT or Kabat scheme |
+| Inter-Chain Disulfide (S–S) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#d97706" /> Gold Line</span> | A declared disulfide, or one supported by the residues (Fab, hinge H–H, KiH CH3, etc.) |
+| Peptide Linker (`L`) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#7c3aed" /> Purple Link</span> | An explicit or detected flexible or elbow linker; select it to see its length |
+| N297 Glycan Glyph | <span class="glyph-pill"><span class="glyph-swatch" style="background:#059669" /> Green Glycan</span> | CH2 glycosylation site (hidden automatically for `N297A/Q/D`, `T299A` or the `!` modifier) |
+| Sequence Drawer CDRs | <span class="glyph-pill"><span class="glyph-swatch" style="background:#fde68a;border:1px solid #d97706" /> Light Amber</span> | Marks CDR1 / CDR2 / CDR3 under the selected IMGT or Kabat scheme |
 
 ## Library (34 Offline Topologies)
 
-Click any topology card below to inspect and copy its verified AbML 1.3 code:
+Click a card below to see and copy its AbML 1.3 code:
 
 <TopologyShowcase />
 
-The Library organizes **34 pre-annotated entries into 19 subtype cards** across 6 groups. Every snapshot is precomputed via local `POST /v1/annotate` with full AbML topology, framework ASEQ, EU/Kabat/IMGT numbering, and disulfide evidence:
+The Library has **34 entries in 6 groups** (19 cards; some cards switch between IgG1 and IgG4). Each entry ships with its framework sequence, numbering and disulfide information, so loading one **needs no network and does not rerun annotation**:
 
 | Group | Included Formats | Notes |
 | --- | --- | --- |
@@ -74,11 +73,12 @@ The Library organizes **34 pre-annotated entries into 19 subtype cards** across 
 | **Building Blocks** | Fab, F(ab′)₂, Fc, scFv | **Appends** to the active canvas, renumbering domain IDs, pairings, and sequences without overwriting existing layout |
 
 > [!NOTE]
-> Library variable domains mask the three IMGT CDRs with `X` placeholders. Replace them with real project sequences via **Sequences** or **Start from sequences** before exporting production FASTA/PDF. Standalone unmodified Library `CL` domains also support one-click `IGKC` (Cκ) ↔ `IGLC1` (Cλ1) switching in the Inspector.
+> In Library variable domains the three IMGT CDRs are `X` placeholders. Replace them with real sequences in the sequence drawer, or use **Start from sequences**, before exporting. A standalone `CL` that came from the Library and has not been edited can be switched between `IGKC` (Cκ) and `IGLC1` (Cλ1) with one click in the Info panel.
 
 ## Gallery (9 Sourced Reference Molecules)
 
-Gallery provides 9 real molecules with published mature sequences and primary sources for benchmarking recognition, CrossMab junctions, disulfides, and engineering review:
+The Gallery has 9 real molecules with published sequences and primary sources, useful as references for domain recognition, CrossMab junctions, disulfides and engineering review. Loading them needs no network either:
+
 
 | Molecule | Target | Format & Subclass | Key Engineering Features |
 | --- | --- | --- | --- |
@@ -96,11 +96,11 @@ Gallery provides 9 real molecules with published mature sequences and primary so
 
 - **Keyboard Shortcuts**:
   - `F`: Fit schematic to viewport
-  - `?`: Toggle **Help & Legend** modal (`Esc` closes and restores focus)
-  - `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z`: Undo / Redo (name, AbML, annotations, and pins)
+  - `?`: Open or close **Help & Legend** (`Esc` closes it)
+  - `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z`: Undo / Redo (name, AbML, annotations and manual layout)
   - `Delete` / `Backspace`: Delete the selected canvas domain
 - **Single-Molecule Exports**:
-  - **Copy diagram image (PNG)**: Includes molecule title and Fc mutation tags ready for slides.
-  - **FASTA (All chains / Unique)**: Header appends `copies`, `chains`, `TEMPLATE` marker, and `molecule=<name>`; prompts confirmation if template `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) are present.
-  - **Per-Chain Sequence PDF**: Cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus per-domain presets, observed substitutions, internal deletions, and junction edits.
-  - **Session JSON v1 (`.multiab.json`)**: Preserves AbML, molecule name, pinned layout, specificity display mode, sequences, and numbering evidence for offline reload.
+  - **Copy diagram image** (PNG): includes the molecule name and Fc mutation tags, ready to paste into slides.
+  - **FASTA** (All chains / Unique): headers include copy count, chain numbers, a template marker and the molecule name; you are asked to confirm if `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) are present.
+  - **Per-Chain Sequence PDF**: Cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus, after each domain, the presets used, measured substitutions, internal deletions and junction edits.
+  - **Session file** (`.multiab.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.

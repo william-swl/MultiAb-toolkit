@@ -418,7 +418,7 @@ const isZh = computed(() => lang.value.startsWith('zh'))
         {{ isZh ? '• Editor / Batch Web Worker' : '• Editor / Batch Web Worker' }}
       </text>
       <text x="131" y="178" text-anchor="middle" fill="#334155" font-size="11">
-        {{ isZh ? '• SVG / PNG / PDF / Session JSON' : '• SVG / PNG / PDF / Session JSON' }}
+        {{ isZh ? '• PNG / FASTA / PDF / 会话 JSON' : '• PNG / FASTA / PDF / Session JSON' }}
       </text>
 
       <!-- Arrow Web <-> FastAPI -->

@@ -1,7 +1,6 @@
 # Sequence Service HTTP API Reference
 
-> [!TIP]
-> **TL;DR**: Complete contract derived from [apps/sequence_service/api.py](https://github.com/william-swl/MultiAb-toolkit/blob/main/apps/sequence_service/api.py): `/healthz`, `/v1/annotate` (`fasta`, `csv`, and `domain` formats), response models, concurrency limits, and status codes.
+HTTP contract of the local sequence service (derived from [apps/sequence_service/api.py](https://github.com/william-swl/MultiAb-toolkit/blob/main/apps/sequence_service/api.py)): endpoints, the three request formats (`fasta`, `csv`, `domain`), response models, concurrency limits and status codes.
 
 Default local URL: `http://127.0.0.1:8274` (started via `just start` or `just dev`).
 

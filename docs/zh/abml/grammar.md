@@ -1,11 +1,12 @@
 # AbML 1.3 语法与数据规范
 
-> [!TIP]
-> **TL;DR**：MultiAb Toolkit 完整实现了 Andrew C. R. Martin 2024 年 6 月 14 日版 **AbML V1.3** 规范（并分离了语法解析与语义校验）。本页提供语法速查、交互式实时构型预览、完整 EBNF、二硫键规则与核心库 API。
+AbML 是 MultiAb Toolkit 描述抗体构型的文字格式，实现了 Andrew C. R. Martin 的 AbML V1.3 规范。前半页是写 AbML 时的速查和示例，后半页是给开发者和需要核对细节的读者看的正式规范。在编辑器里用画布编辑时，通常不需要手写 AbML。
 
 参考原规范：[AbML V1.3 Format Description (PDF)](http://www.bioinf.org.uk/abs/abml/specification/AbMLFormatDescription_V1.3.pdf)
 
 ## 语法速查表
+
+最简单的 AbML 只写结构域顺序，例如 `VH-CH1-H-CH2-CH3|VL-CL`；配对、二硫键、特异性和修饰都可以之后逐层叠加。
 
 <ScienceDiagram name="abml-anatomy" />
 
@@ -52,7 +53,13 @@
 | 退役语法 | `[ADC]`、`CH2^`、`VA`、`CB` | 使用标准抗体域与 `[MOD:…]` | `[ADC]`、`^` 与 TCR 域已退役，解析器报错 |
 :::
 
-## 正式 EBNF 语法
+---
+
+## 正式规范
+
+以下内容面向开发者和需要核对规则细节的读者。
+
+### EBNF 语法
 
 ::: details 展开查看完整 EBNF 产生式
 ```ebnf
@@ -80,51 +87,23 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 ```
 :::
 
-## 解析、校验与序列化规则
+### 解析、校验与序列化规则
 
-### 1. 修饰符与域类型约束
+#### 1. 修饰符与域类型约束
 - 输入时修饰符、split 序号与特异性可按任意顺序出现；序列化固定输出顺序为 `域类型 → 修饰符 (> @ + _ ! *) → 'n → .特异性`。
 - `>` / `@`（Knob / Hole）仅允许用于 `CH3`；`+` / `_` 允许用于 `CH3`、`CH1`、`CL`；`!`（去糖基化）允许用于 `CH2`，以及含 `CH4` 重链的 `H` / `CH1` / `CH3` / `CH4`；`*` 允许用于任意域。
 - 分子级伪链 `[ADC]` 返回 `retired-adc` 错误，域级修饰符 `^` 返回 `retired-conjugation` 错误，已退役的 TCR 域（`VA`/`CA`/`VB`/`CB`/`VG`/`CG`/`VD`/`CD`）返回 `unknown-domain` 错误。
 
-### 2. 拆分域与共享特异性
+#### 2. 拆分域与共享特异性
 - 拆分域至少包含两段，段号连续覆盖 `1…n`，同链同类型共享同一域 ID；若给出 `ASEQ` 与每段 `LENGTH`，各段长度之和须等于 `ASEQ` 长度。
 - 共轻链 Fv 当 VH 与 VL 均声明特异性时按**字母交集**计价态：例如 `VH.a` 与 `VH.b` 分别配 `VL.ab`，各计 1 个 `a` 位点与 1 个 `b` 位点。
 
-### 3. 注释键与保留词
+#### 3. 注释键与保留词
 - `TYPE` 在 `X` 上接受 `ZIPPER`、`FUSION`、`OTHER`；在 `C` 上接受 `OPDM`、`SPDP`、`SMCC`、`OTHER`。
 - `MOD` 保留词遵循原规范 §14.2，包括 `DISULFIDE`、`REMDISULFIDE`/`REMDISULPHIDE`、`NOFCGR`、`NOPROTEINA`、`ENHANCEADCC`、`ENHANCEFCGR`、`ENHANCEFCGR2B`、`ENHANCECDC`、`REDUCEFCRN`、`OTHER` 等；退役词 `CONJUGATION` 触发 `unknown-mod-term` 警告。
 - 同组注释中 `NOTE` 必须位于最后，其内部逗号保留为正文；同组出现多条 `NOTE` 时序列化为独立方括号组。
 
-### 4. 二硫键声明与冲突判定
+#### 4. 二硫键声明与冲突判定
 - 已列出的伙伴若省略 `{…}`，默认该伙伴计数为 `0`。
 - 两端对同一域对声明不一致时（如 `H(3:7,10){1,2}` 与 `CL(7:2,3)` 对 3–7 分别为 1 和 0），语义校验报告 `conflicting-disulfides`，摘要标记冲突；单向引用报告 `one-way-pair`。
 - 摘要对同一域对取「一致声明计数」与「残基结构证据数」的较大值（避免重复相加）；冲突时优先由残基结构证据提供计数。
-
-## `@multiab/core` 编程接口
-
-```ts
-import {
-  parseAbml,
-  validateAbml,
-  serializeAbml,
-  renderAbmlSvg,
-} from '@multiab/core'
-
-const { molecule, diagnostics: syntaxDiagnostics } = parseAbml(abmlText)
-const semanticDiagnostics = validateAbml(molecule)
-const allDiagnostics = [...syntaxDiagnostics, ...semanticDiagnostics]
-
-// 规范化输出（可选 sequential 顺序重编 ID 并同步映射伙伴与序列）
-const normalized = serializeAbml(molecule, { numbering: 'sequential' })
-
-// 渲染 SVG（零 React / DOM 依赖，可在浏览器、Worker 与 Node 中运行）
-const svg = renderAbmlSvg(molecule, {
-  labels: true,
-  chainLabels: true,
-  glycans: true,
-})
-```
-
-> [!NOTE]
-> 所有诊断项的 `span` 均为相对于原文的 UTF-16 半开区间 `{ start, end }`，可直接传给 `abmlText.slice(start, end)` 做高亮定位。

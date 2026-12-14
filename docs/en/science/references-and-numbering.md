@@ -1,7 +1,6 @@
 # Reference Sequences & Numbering Schemes
 
-> [!TIP]
-> **TL;DR**: Details the bundled human constant and variable references (`IgG1`, `IgG1(REM)`, `IgG4`, `IgG2`, `IgG3`, `Cκ`, `Cλ1–3,7`), the strict separation between physical chain coordinates and EU/Kabat/IMGT numbering, frontend SHA-256 four-state annotation binding, and IgV germline genotype evidence.
+This page covers the bundled human reference sequences (`IgG1`, `IgG1(REM)`, `IgG4`, `IgG2`, `IgG3`, `Cκ`, `Cλ1–3,7`), why a position along the chain is not an EU / Kabat / IMGT number, what happens to numbering when a sequence is edited, and how IgV germline genes are judged.
 
 ## Physical Chain vs. Domain vs. Reference Numbering
 
@@ -74,11 +73,11 @@ The local service runs pinned **ANARCI** + **HMMER 3.4** to produce both **Kabat
    - Otherwise, any `hmm_species ≠ v_species` mismatch triggers a review notice;
    - Identity reflects similarity to ANARCI's bundled references and does not independently prove biological species origin.
 
-## Frontend SHA-256 Fingerprinting & Four-State Binding
+## How Numbering Stays Consistent with the Sequence (Four States)
 
 <ScienceDiagram name="binding-states" />
 
-`bindDomainAnnotations(molecule, records)` hashes each normalized domain `ASEQ` via Web Crypto **SHA-256**, verifying domain ID, domain type, sequence digest, residue coordinates, observed residues, and unnumbered counts. EU mappings additionally verify that every dependency domain (`dependencies`) resides on the same chain with a matching digest:
+A domain's numbering is tied to the **sequence it was computed from**: the workbench takes a SHA-256 fingerprint of each domain's sequence and checks the domain ID, type, sequence, residue coordinates, measured residues and unnumbered count. EU mappings also require the domains they depend on to be on the same chain with unchanged sequences. The result is always one of four states:
 
 | State | Condition | Editor & Review Behavior |
 | --- | --- | --- |
@@ -87,4 +86,4 @@ The local service runs pinned **ANARCI** + **HMMER 3.4** to produce both **Kabat
 | **`unavailable`** | Backend returned a record with no usable/stale mappings (e.g., restricted runtime or non-numbered domain type) | Displays reason without fabricating coordinates |
 | **`not-annotated`** | No backend record exists (e.g., hand-authored pure topology AbML) | Displays schematic and topology-only review |
 
-Moving layout pins, editing non-sequence notes, or updating antigen names never alters `ASEQ` fingerprints—keeping `valid` bindings intact with **zero network requests**.
+Moving layout pins, editing non-sequence notes, or updating antigen names never changes a sequence fingerprint, so the state stays `valid` and **no network request is made**.
