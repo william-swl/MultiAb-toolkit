@@ -19,11 +19,11 @@
 <AnnotatedShot
   src="/screenshots/zh/sequence-drawer.png"
   alt="序列抽屉与工程审查界面"
-  caption="底部序列抽屉：CDR 底色高亮、突变分类色与工程审查"
+  caption="底部序列抽屉：展开工程审查与逐域 CDR 高亮"
   :pins="[
     { n: 1, x: 34, y: 62, label: '全部链 / 唯一序列、IMGT / Kabat 切换，下载 FASTA / PDF' },
     { n: 2, x: 27, y: 68, label: '工程审查：Fc 效应、FcRn、Protein A/L 与结构方面的提示' },
-    { n: 3, x: 50, y: 94, label: '逐域序列：浅琥珀底色标出 CDR，分类色粗体标出 LALAPG / IHH-AAA 等突变' }
+    { n: 3, x: 50, y: 94, label: '逐域序列：浅琥珀底色标出 CDR（向下滚动可查看 CH2 / CH3 的分类色突变）' }
   ]"
 />
 
@@ -46,10 +46,12 @@
 
 ### 二硫键
 
-- `S228P`（IgG4 铰链稳定）、`KiH disulfide`（S354C/Y349C）、`C220S`、`H-upper-del`（删除 IgG1 上铰链 EU 216–220 `EPKSC`）、`VH–VL disulfide`（dsFv，Kabat 44/100 或 105/43）
+- `S228P`（IgG4 铰链稳定）、`KiH disulfide`（S354C/Y349C）、`C220S`、`H-upper-del`（删除 IgG1 上铰链 EU 216–220 `EPKSC`）、`VH–VL disulfide`（dsFv，Kabat VH44 / VL100）
+
 ### 异源二聚
 
 - `KiH`、`cFAE-IgG1`、`cFAE-IgG4`、`Charge pair (DD–KK)`、`Charge pair (ART-S3)`、`ZW1`、`EW-RVT`、`IgG4-R409K`
+
 ### 效应功能
 
 | 目的 | 预设 |
@@ -63,7 +65,8 @@
 
 ### FcRn（半衰期）
 
-`YTE`、`LS`、`QL`、`N434A`、`IHH-AAA`、`LPLIL`
+- `YTE`、`LS`、`QL`、`N434A`、`IHH-AAA`、`LPLIL`
+
 ### 纯化与末端
 
 - `RF`（H435R/Y436F）、`K447del`、`GKdel`

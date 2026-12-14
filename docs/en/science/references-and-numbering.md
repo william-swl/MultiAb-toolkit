@@ -1,5 +1,7 @@
 # Reference Sequences & Numbering Schemes
 
+**Use this page for reference data**: where the reference sequences come from, how allotypes are judged and how numbering stays consistent with the sequence. **For the engineering rules and conflict logic you meet in practice** (junction edits, disulfides and CrossMab, heterodimerization, dsFv, review notes, VH / VHH calls) see [Engineering Rules](/science/engineering-rules).
+
 This page covers the bundled human reference sequences (`IgG1`, `IgG1(REM)`, `IgG4`, `IgG2`, `IgG3`, `Cκ`, `Cλ1–3,7`), why a position along the chain is not an EU / Kabat / IMGT number, what happens to numbering when a sequence is edited, and how IgV germline genes are judged.
 
 ## Physical Chain vs. Domain vs. Reference Numbering

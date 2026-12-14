@@ -49,6 +49,7 @@ async function generateHeroSvg() {
   const svg = renderAbmlSvg(molecule, {
     labels: true,
     chainLabels: true,
+    comments: false,
     glycans: true,
     specificityDisplay: 'antigen',
   });

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="636" viewBox="-82 -8 1040 636" role="img" aria-label="AbML domain schematic" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="813" height="636" viewBox="-82 -8 813 636" role="img" aria-label="AbML domain schematic" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">
 <desc>Solid lines trace chain backbones. Solid curves indicate linkers. Each gold S–S line represents a bond between domains. Direct labels identify domains independently of color.</desc>
 <defs><linearGradient id="abml-aqua" x2=".7" y2="1"><stop stop-color="#e2f6f2"/><stop offset="1" stop-color="#bce1da"/></linearGradient><linearGradient id="abml-ice" x2=".85" y2="1"><stop stop-color="#edf5fc"/><stop offset=".54" stop-color="#e0ebf4"/><stop offset="1" stop-color="#ccdcea"/></linearGradient><linearGradient id="abml-blue" x2=".85" y2="1"><stop stop-color="#3072cb"/><stop offset=".52" stop-color="#2b6ec9"/><stop offset="1" stop-color="#205bb3"/></linearGradient><linearGradient id="abml-sky" x2=".85" y2="1"><stop stop-color="#c2e5ff"/><stop offset="1" stop-color="#92c7ec"/></linearGradient><linearGradient id="abml-orange" x2=".85" y2="1"><stop stop-color="#ffa55c"/><stop offset=".52" stop-color="#ff8a45"/><stop offset="1" stop-color="#f77835"/></linearGradient><linearGradient id="abml-peach" x2=".85" y2="1"><stop stop-color="#ffe4d2"/><stop offset="1" stop-color="#ffc7a4"/></linearGradient><linearGradient id="abml-gold" x2=".3" y2="1"><stop stop-color="#ffe69b"/><stop offset="1" stop-color="#f6c856"/></linearGradient></defs>
-<rect x="-82" y="-8" width="1040" height="636" fill="#ffffff"/>
+<rect x="-82" y="-8" width="813" height="636" fill="#ffffff"/>
 <path data-linker="c3d0:c3d2" d="M543.4635388991111 165.73701460968837Q545.2401877353705 175.1759509328457 536.4214654573227 178.98122850257226Q527.602743179275 182.78650607229883 529.3793920155343 192.22544239545616" data-glyph="L" fill="none" stroke="#7d52c6" stroke-width="6" stroke-linecap="round"></path>
 <line x1="186.83727307395995" y1="135.7898447262703" x2="193.8793465157483" y2="149.0340586191542" stroke="#526c83" stroke-width="8" stroke-linecap="round"></line>
 <line x1="244.58227529662452" y1="244.39239864791833" x2="261.0137799941307" y2="268.2955643979808" stroke="#526c83" stroke-width="8" stroke-linecap="round"></line>
@@ -126,7 +126,7 @@
 <text x="568.8150032895492" y="121.0578445953063" text-anchor="middle" font-size="28" font-weight="700" fill="#482619">VL</text>
 <text x="568.8150032895492" y="149.0578445953063" text-anchor="middle" font-size="25" font-weight="700" fill="#482619">.b</text>
 </g>
-<g data-antigen-label="Target B" pointer-events="none"><line x1="608.8150032895492" y1="182.16851930719454" x2="608.8150032895492" y2="218.16851930719454" stroke="#526c83" stroke-width="1.5"/><text text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a" data-specificity-antigen="Target B"><tspan x="608.8150032895492" y="234.16851930719454">Target B</tspan></text></g>
+<g data-antigen-label="Target B" pointer-events="none"><line x1="625.0696334300496" y1="182.16851930719454" x2="651.1650032895492" y2="196.16851930719454" stroke="#526c83" stroke-width="1.5"/><text text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a" data-specificity-antigen="Target B"><tspan x="688.8150032895492" y="212.16851930719454">Target B</tspan></text></g>
 </g>
 <g data-node="c3d1">
 </g>
@@ -143,16 +143,4 @@
 <g data-bond-ends="c0d2 c2d2"><circle cx="275.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="367.0137799941307" cy="314.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="304.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="321.0137799941307" y="319.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
 <g data-bond-ends="c0d4 c2d4"><circle cx="300.0137799941307" cy="502.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><circle cx="342.0137799941307" cy="502.2955643979808" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/><g data-bond-label="S–S" pointer-events="none"><rect x="306.0137799941307" y="492.7955643979808" width="30" height="19" rx="5" fill="url(#abml-gold)" stroke="#b5750c" stroke-width="1.6"/><text x="321.0137799941307" y="507.4955643979808" text-anchor="middle" font-size="15" font-weight="700" fill="#583601">S–S</text></g></g>
 
-<rect x="649.0696334300496" y="24" width="284" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
-<text x="661.0696334300496" y="41" font-size="12" fill="#0f172a">1.1 VH</text>
-<text x="661.0696334300496" y="57" font-size="12" fill="#52657a">ANTI: Target A</text>
-<rect x="649.0696334300496" y="76" width="284" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
-<text x="661.0696334300496" y="93" font-size="12" fill="#0f172a">2.1 VL</text>
-<text x="661.0696334300496" y="109" font-size="12" fill="#52657a">ANTI: Target A</text>
-<rect x="649.0696334300496" y="128" width="284" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
-<text x="661.0696334300496" y="145" font-size="12" fill="#0f172a">3.1 VH</text>
-<text x="661.0696334300496" y="161" font-size="12" fill="#52657a">ANTI: Target B</text>
-<rect x="649.0696334300496" y="180" width="284" height="44" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
-<text x="661.0696334300496" y="197" font-size="12" fill="#0f172a">4.1 VL</text>
-<text x="661.0696334300496" y="213" font-size="12" fill="#52657a">ANTI: Target B</text>
 </svg>

@@ -1,11 +1,192 @@
 # 抗体工程规则与审查详解
 
-本页说明 MultiAb Toolkit 做出各项判断所依据的规则：VH / VHH 如何区分、可变域边界如何恢复、CrossMab 上铰链如何转移、Fc 预设如何配对和冲突，以及工程审查各条提示的触发条件。操作步骤见[序列导入与工程编辑](/zh/guide/sequences-and-engineering)。
+本页按抗体工程中常见的实际问题，说明 MultiAb Toolkit 的处理逻辑。每个主题先讲**为什么容易出错**，再讲**工作台怎么处理**，最后用**真实分子**对照。操作步骤见[序列导入与工程编辑](/zh/guide/sequences-and-engineering)；参考序列来源与编号绑定见[参考序列与编号体系](/zh/science/references-and-numbering)。
 
 > [!IMPORTANT]
 > **科学边界声明**：构型图中的二硫键、糖链与突变标记仅表示输入声明或序列/参考推断。具体成键、糖型占有率、结合亲和力、ADCC/CDC 与层析纯化表现均需实验验证。预设详情中的临床实例与专利公开号仅作检索溯源，**不构成 FTO（自由实施）法律意见**。
 
-## 1. VH / VHH 分类决策树
+**按问题找章节**
+
+| 你遇到的问题 | 章节 |
+| --- | --- |
+| 链上第几位、EU 编号、交界处改 1–2 个残基 | [1](#position-and-junction) |
+| IgG1 / IgG4 的 Fab 键、CrossMab、游离 C220、F(ab′)₂ | [2](#disulfides-and-crossmab) |
+| KiH、电荷对、cFAE 的配对与错配 | [3](#heterodimerization) |
+| dsFv 二硫键 | [4](#dsfv) |
+| Protein A / L、FcRn、ADCC / CDC、C 端 K447 | [5](#joint-review) |
+| VH 还是 VHH、可变域边界被切错 | [6](#vh-vhh) |
+
+## 1. 「链上第几位」不等于「参考编号」：位置、编号与交界编辑 {#position-and-junction}
+
+**为什么容易出错**
+同一个半胱氨酸，在融合链里是第 213 位，在 EU 编号里却是 C220。换一个信号肽、改一个 CDR 的长度、加一段融合前缀，物理位置都会变，而参考编号不变。把两者混用，突变位点、二硫键和 CDR 高亮都会错位。
+
+**工作台怎么处理**
+
+- 物理链位置、域内位置与 EU / Kabat / IMGT 参考编号分开保存和显示，定义见[参考序列与编号体系](/zh/science/references-and-numbering)。
+- 序列被改动后，原编号是否仍然适用，由「编号与序列是否一致」的四种状态判断（同页说明）。
+- **可变域—恒定域（V–C）交界编辑**。真实构建体常在 `VL–CL`、`VH–CH1` 或 CrossMab 的 `VL–CH1` 交界处改 1–2 个残基，例如 CH1 起点是 `ASTKGPS` 还是 `STKGPS`。选中交界后，在右侧 **修饰 → 其他** 的 **可变域与恒定域连接处** 中可以：
+  - **替换恒定域起始残基**；
+  - **在恒定域之前插入**；
+  - **删除恒定域起始残基**。
+
+  每次操作 1–2 个标准氨基酸。需要相邻、未拆分的 VH / VL 与 CH1 / CL，恒定域基准能确定，且序列证据没有冲突，否则该区域不可编辑并提示原因。
+- 编辑后，恒定域里的参考半胱氨酸仍落在各自的 EU 编号行上（物理位置随之位移），Fab 与 CrossMab 臂的二硫键端点会自动重算。**重置**可还原到编辑前的序列。
+- 插入未配对的 Cys 或 Pro 时会给出警告：前者可能形成意外二硫键，后者可能改变肘部柔性。
+
+**真实分子对照**
+Faricimab 的 Ang-2 短链：上铰链 `EPKSC` 转移到链尾，末端半胱氨酸的物理位置是 **C213**，对应 **EU C220**（详见下一节）。
+
+> 依据与测试：`packages/core/src/junction-sequence.test.ts`（插入 / 替换 / 删除、重开项目、还原、二硫键端点重算）。
+
+## 2. 二硫键与 CrossMab：IgG1、IgG4 与 F(ab′)₂ 的真实差异 {#disulfides-and-crossmab}
+
+**为什么容易出错**
+不同亚型的 Fab 键位置不同，CrossMab 又把 CH1 与 CL 互换。按「长度对半切」或「照搬 IgG1 的位置」去推断，会把二硫键连错，或把铰链残基误判成缺失。
+
+**工作台怎么处理**
+
+### IgG1、IgG4 与轻链的 Fab 键
+
+| 重链 | 重链上的 Fab 键位 |
+| --- | --- |
+| **人 IgG1 / IgG1(REM)** | 上铰链 `EU C220`（`EPKSC`） |
+| **人 IgG4** | `CH1 EU C131`（上铰链 `EU 220` 为 Gly） |
+
+轻链一侧与重链亚型无关，只取决于轻链类型，二硫键位点都是 `C214`：**Cκ** 的 `C214` 是末端残基（`…FNRGEC`）；**Cλ1–3,7** 的 `C214` 是倒数第二位（`…VAPTECS` / `…VAPAECS`，其后还有 `S215`）。
+
+两种亚型的重链之间默认都是 **2 条铰链 H–H 桥**。IgG4 的 `S228P` 稳定铰链构象，**不会**新增第三条二硫键。
+
+### CrossMab 上铰链转移（以 Faricimab Ang-2 臂为例）
+
+<ScienceDiagram name="crossmab-hinge" />
+
+以公开专利 `WO2025128706A1`（SEQ ID NO 1 & 3）的 Faricimab Ang-2 臂为例，上铰链 `EPKSC`（5 aa）并不是「按长度对半切」，而是完整随 `CH1` 转移到短链：
+
+| 交叉臂链（N→C） | 可变区 → 恒定区接点 | 恒定区尾部去向 | 臂内链间 S–S 端点 |
+| --- | --- | --- | --- |
+| **长链 `ANG2-HC`**（463 aa） | `…VTVSS│ASVAAP…`（VH 1–129 接 κ CL 130） | `…FNRGEC│DKTHTCPPC…`（237 起经剩余核心铰链接 Fc） | κ CL 末端 Cys（链位置 **236**） |
+| **短链 `ANG2-LC`**（213 aa） | `…LTVL│SS│ASTKGPS…`（VL 1–108、肘部短接头 `SS` 109–110、CH1 111 起） | `…DKKV│EPKSC`（CH1 至 208，转移上铰链 **209–213**，链止） | 转移片段末端 Cys（链位置 **213** = **EU C220**） |
+
+- **短肘部接头规则**：在 `VL–CH1` 交叉臂中，VL 止于 FR4 末端（如 IMGT 127 的 K/L），交界处的 1–2 个 Gly/Ser 残基单列为 `L`。后接 `ASTKGPSVFPLA` 记为插入（CH1 从 EU 118 编号），后接 `STKGPSVFPLA` 记为对 A118 的替换（CH1 从 EU 119 编号）。
+- **IgG4 CrossMab**：铰链保留在 Fc 长链（`ESKYG…`），无需转移 `EPKSC`（如 `US20220227876A1` 抗 RANK 交叉臂，短链止于 CH1 `…DKKV`）。
+- **序列抽屉去重展示**：当 `H` 的局部缺口与已验证的 CrossMab 上铰链转移记录一致时，序列抽屉与 PDF 按「上铰链转移」说明一次，不把 `EU 216–220` 误报成五处独立删除。
+
+### 没有轻链的臂：游离 C220 与 Fab 键同步
+
+`VHH-Fc`、`Fc`、`Fab-scFv-Fc` 的 scFv 臂等没有轻链伙伴的 IgG1 链，如果保留 `EPKSC`，会暴露一个游离的 `C220`。工作台提供两个仅对 `IgG1 / IgG1(REM)` 开放的预设：
+
+- `C220S`：把 `EU C220` 换成 Ser（如 Envafolimab 的 `EPKSSDKTHTCPPCPA`、Zanidatamab B 链）。
+- `H-upper-del`：删除 `EU 216–220`（`EPKSC`）。
+
+如果把这两个预设用在**已经与轻链配对的 Fab 臂**上，工作台会先提示「移除 `EU C220` 将同时移除受影响的 H–CL Fab 二硫键」，确认后同步清除失效的 H–CL 键记录。再次移除该预设时，原来的 H–CL 键会被恢复（前提是原轻链序列和二硫键位点没有变化）。
+
+### 没有 Fc 的双臂分子：F(ab′)₂ 铰链二硫键
+
+由 4 条链（2 条 `VH–CH1–铰链` + 2 条 `VL–CL`）组成、不含 CH2 / CH3 的 F(ab′)₂，两条重链之间的铰链二硫键同样会被推断：在两条重链铰链的 **EU C226** 与 **C229** 各给出一条**预测**的 H–H 键，来源标注为 `Paired F(ab′)₂ hinges`。
+
+只有同时满足以下条件才会给出：两臂是同一参考亚型（IgG1 或 IgG4）、Fab 配对唯一、两处半胱氨酸都存在。混合亚型、缺少 C226 / C229，或末端片段无法识别时，只提示复核，不会猜测。
+
+**真实分子对照**
+Faricimab（IgG1 KiH CrossMab，CH1–CL）、`US20220227876A1` 抗 RANK 交叉臂（IgG4）、Envafolimab（VHH-Fc + `C220S`）。
+
+> 依据与测试：`packages/core/src/fc-engineering.test.ts`（上铰链预设与 Fab 键同步、再次移除时恢复）、`apps/sequence_service/test_api.py`（F(ab′)₂ 铰链二硫键与复核提示）、`apps/sequence_service/test_eu_numbering.py`（`C220S` / `H-upper-del` 识别）。
+
+## 3. 异源二聚化平台与隐蔽的错配陷阱 {#heterodimerization}
+
+**为什么容易出错**
+KiH 的工程二硫键只有一对 Cys，放错链或缺一侧，Fc 就不能可靠配对。电荷对依赖背景残基，而同一个 EU 位点在不同同种异型和亚型里的原生残基并不相同，用单一起点字母去写突变，容易把原生差异误当成突变，或漏掉配对。
+
+**工作台怎么处理**
+
+- **Knobs-into-Holes（KiH）**：Knob `T366W`（可选工程键 `S354C`）配 Hole `T366S/L368A/Y407V`（可选工程键 `Y349C`）。导入序列时同时兼容**反向**二硫键（`Y349C` 在 knob 侧、`S354C` 在 hole 侧），以及搭配 `DD–KK`、`ART-S3`、`ZW1`、`EW-RVT` 的 `S354C/Y349C` 互补对。
+- **KiH 二硫键审查**：只在你选择了该设计时检查。要求 `S354C` 与 `Y349C` 能唯一对应到**不同的两条链**，并且两条链带有互补的 KiH 或电荷设计。如果一侧缺少 Cys，或两个 Cys 落在同一条链上，会提示「未能唯一确认配对」；找到唯一配对时会注明正向或反向设计，并说明连接尚未确认（除非有残基证据支持）。
+- **电荷对按背景显式分型**：EU 356 在 G1m1 是 `D356`、在 nG1m1 / IgG4 是 `E356`；EU 409 在 IgG1 是 `K409`、在 IgG4 是 `R409`。因此 `DD–KK` 被拆成 `DDKK-pos-D/E` 与 `DDKK-neg-K/R`，`ART-S3` 被拆成 `ARTS3-pos-D/E` 与 `ARTS3-neg`，不再使用含糊的 `D/E356K` 记法。完整的 `DD–KK` 签名优先于同号的 `ART-S3` 子集。
+- **cFAE（控制性 Fab 臂交换）**：`cFAE-IgG1` 为 `F405L` / `K409R`；`cFAE-IgG4` 在被选的一侧写入 `F405L+R409K`，**对侧必须保留参考的 `F405 / R409`**，工作台不会自动写入 `S228P`。KiH / ART-S3 背景下的 IgG4 CH3 若仍是 `R409`，会提示评估 `R409K`。
+- **CrossMab 的 Fc 必须能异源配对**：两条 Fab 臂都做了交叉会提示 `CROSSMAB-SYMMETRY`；存在交叉臂，但 Fc 没有互补的异源二聚设计时提示 `CROSSMAB-FC-PAIRING`。互补的定义是：IgG1 一侧 `F405L`、另一侧 `K409R`；IgG4 一侧 `F405L+R409K`、另一侧野生型。两侧都是野生型、两侧都是双突变，或混用 IgG1 与 IgG4 的角色，都会提示。
+- **其他平台**：`ZW1`、`EW-RVT` 仅在完整的互补角色都命中时才用于自动 Fc 配对；只命中一侧时给出 `fc_pairing` 复核提示。
+
+**真实分子对照**
+Faricimab（Gallery）：KiH + 工程二硫键（`S354C` / `Y349C`），Fc 带 `LALAPG` 与 `IHH-AAA`，是 CrossMab 的 Fc 需要异源配对的典型例子。
+
+> 依据与测试：`packages/core/src/engineering-review.test.ts`（KiH 二硫键审查、cFAE 互补角色、ZW1 + `S354C/Y349C`）、`packages/core/src/fc-sequence.test.ts` 与 `apps/sequence_service/test_eu_numbering.py`（电荷对分型）。
+
+## 4. dsFv：稳定 Fv 的二硫键设计 {#dsfv}
+
+**为什么容易出错**
+dsFv（以及 ds-scFv）依赖 VH 与 VL 之间引入的一对 Cys，位置必须落在精确的 Kabat 位点上。一个插入码（如 `44A`）、一个换了体系的编号（IMGT `44`），都会让「第 44 位」指向另一个残基。
+
+**工作台怎么处理**
+
+- **序列导入时的识别**：后端会识别 VH44–VL100 与 VH105–VL43 两对位点，以「预测」证据记录；scFv 内部为链内键，Fv 分链时为链间键。
+- **网页里的 dsFv 预设与审查只管理 VH44 / VL100 这一对**：预设为 `VH H44C (Kabat)` 与 `VL L100C (Kabat)`。
+- **只认精确的 Kabat 位点**：只在序列已有「已验证的 Kabat 编号」时才允许编辑。编号过期、缺失、只有插入码位点，或只有 IMGT 编号，都会被拒绝，并且不会留下半截编辑。
+- **审查只针对唯一配对的 VH / VL**：报告后端定位到的实际残基和建议的二硫键状态。
+- **移除时还原框架残基**：
+  - 由工作台应用的编辑，移除后恢复为所选参考框架的残基；切换 κ / λ 时，已应用的 VL 框架编辑会跟着重映射。
+  - 导入的序列里**本来就带 Cys** 时，工作台并不知道原来是什么残基，因此移除时要你**从短列表里选一个还原残基**：VH 为 `G / A / E / R / S`，κ 型 VL 为 `Q / P / G`，λ 型 VL 为 `G / T / S`。
+
+> 依据与测试：`packages/core/src/fr-sequence.test.ts`（精确 Kabat 位点、拒绝过期 / 插入码 / 仅 IMGT 证据、导入 Cys 的还原、κ ↔ λ 切换）、`packages/core/src/engineering-review.test.ts`（dsFv 位点审查）、`apps/sequence_service/test_recognize.py`（两对位点的识别）。
+
+## 5. 效应功能、纯化、半衰期与 C 端加工的联合审查 {#joint-review}
+
+**为什么容易出错**
+一个 Fc 上的突变常常同时影响几件事：同一位点既关系 Protein A 纯化，又关系 FcRn 半衰期；想增强 ADCC 的设计里又混进了静音突变；C 端的 `K447` 是否会被切掉，取决于它是不是链的末端。这些联动单看序列很难发现。
+
+**工作台怎么处理**
+所有审查规则都遵循**只提示、不拦截**的原则，并分为 **警告** 与 **信息** 两级。
+
+### 同链 EU 435 互斥
+`RF`（`H435R/Y436F`）与 `IHH-AAA`（CH3 含 `H435A`）在同一条链上争用 EU 435，直接编辑时会被阻止。导入时若 `RF` 与 CH2 的 `I253A/H310A` 并存，保留实测位点，并警告该组合不完整。
+
+### Protein A 与 Protein L 结合
+- 双侧 `RF`：提示 Fc 介导的 Protein A 结合预计丧失；单侧 `RF`：显示对侧的 `H435/Y436`。
+- 读取 ANARCI 胚系：`IGHV3` 家族的 VH / VHH 可能贡献独立的可变区 Protein A 结合（实际取决于所用配基）。
+- `IGKV1 / 3 / 4` 轻链预期结合 Protein L；`IGKV2` 与 `IGLV` 不在其内。
+- `IgG3` 不做 Protein A 推断。
+
+### FcRn
+- 只有 EU 签名完整确认时，才说明 `YTE`、`LS`、`QL`、`N434A`、`LPLIL`（延长半衰期）或 `IHH-AAA`（缩短半衰期）的用途。
+- 成对 Fc 两条链的 FcRn 设计不一致时，报 `FCRN-ASYMMETRIC`。
+- 同链 `RF` 与 `N434S/A` 并存，提示复核 FcRn 结合；`YTE` / `LS` 与 `IHH` 共存，提示风险。
+
+### 效应功能目标冲突
+- **增强类**（`MOD:ENHANCEADCC`，或 `DE`、`DLE`、`SDIE`、`GAALIE`、`GASDALIE`）与任一**低效应特征**并存时报冲突。
+- 低效应特征包括：`LALA`、`LALAPG`、`TM`、`PVA-ΔG236`、`LALAGA`、`D265A`、`G236R/L328R`、`IgG1σ`、`L235E`、`P329A/S/R`、非 Asn 的 `N297`、`S298P`、非 Ser/Thr 的 `T299`，以及明确的 IgG4 Fc。
+- `S267E/L328F`（`SELF`）与静音设计并存时，报 `SELF-EFFECTOR-CONFLICT`。
+
+### HexaBody 与 C1q / CDC
+`E430G` / `E345R` 与 C1q 降低位点（`K322A`、`P329G`，或 IgG1 上的 `P331S`）或 IgG4 背景并存时，报 `HEXABODY-CDC-CONFLICT`。注意 IgG4 参考序列本身就是 `S331`。
+
+### N297 糖链图元
+通过可靠的 EU 297 映射读取 CH2 实际的连续三联体（`N-X-S/T`，排除 `X=P`，如 `NPT`；保留 `NGTP`）：野生型显示 1 个糖链图标；`N297A/D/Q` 与 `T299A` 自动隐藏为 0；显式的 `!` 修饰符优先。
+
+### IgG4 铰链
+核查成对 IgG4 铰链是否出现单侧 `S228P`，并提示复核二硫键连接与 Fab 臂交换。
+
+### C 端 `K447`：链末端与融合链内部不同
+常规 IgG 的重链止于 CH3，末端 `K447` 常被羧肽酶切除，所以工作台提示「`K447` 位于 C 端，可能被加工」。但当重链 C 端还接着接头与 scFv 等融合模块时，`K447` 是**链内部**的残基，不存在被切除的问题。因此工作台严格区分四种情况：
+
+| 情况 | 说明 |
+| --- | --- |
+| 链末端 | 提示可能被加工 |
+| 融合链内部 | 提示该位点位于链内部 |
+| 实测缺失 | 说明所给序列的 C 端没有 `K447` |
+| 已记录的删除 | 来自 `K447del` / `GKdel` 预设 |
+
+**真实分子对照**
+Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录为 `K447del`；Ivonescimab 的重链在 CH3 之后还接着接头和 scFv，`K447` 位于链内部，而不是链末端。
+
+> 依据与测试：`packages/core/src/engineering-review.test.ts`（K447 的末端 / 缺失 / 内部三种读取、IgG4 铰链与 FcRn 签名、KiH 与 cFAE），`packages/core/src/fc-engineering.test.ts`（预设组合与冲突）。
+
+## 6. VH / VHH 分类与融合边界恢复 {#vh-vhh}
+
+**为什么容易出错**
+一个没有轻链伙伴的可变域，既可能是 VH，也可能是骆驼科的 VHH，序列上的差别很小。边界上也有坑：如果直接按 HMM 比对的起点去切，可能丢掉可变域开头的 1–3 个残基，也可能把接头最后的 `S` 误当成下一个域的一部分。
+
+**工作台怎么处理**
+
+### VH / VHH 决策树
 
 <ScienceDiagram name="vh-vhh-tree" />
 
@@ -19,82 +200,11 @@
 | **`topology`** | 较弱或无 hallmark，但通过已识别的 3–40 aa 接头连接至 Fab/Fc，或可变域直接位于已识别 Fc 铰链之前 | `VHH`（暂定） | **是** |
 | **`constant_junction`** | 与相邻 `CH1` 或 `CL` 间隔 ≤3 aa，同时满足严格/宽松 IMGT 证据或 HMM+V 均为 alpaca | 保留 `VH` | **是** |
 
-## 2. 可变域 N 端与标准接头边界恢复
+### 可变域 N 端与标准接头的边界恢复
 
-1. **N 端包络恢复**：对高置信（`E-value ≤ 1e-8` 且模型覆盖率 `≥ 0.8`）的非拆分 `VH`、`VL`、`VHH`，若 HMM 比对起点跳过模型前段，可在 `max(上游命中终点, HMM 包络起点)` 范围内向 N 端恢复 `1–3` 个残基（不超过跳过的模型位点数），原始比对坐标保存在 `junction_adjustment`。
-2. **标准接头优先保护**：若已精确匹配仓库标准接头（G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、Bird、DVD 接头），优先保留最长标准接头切点（例如标准接头后的 `IQLTQ`/`QVLTQ` 缺少 IMGT 第 1 位时，接头末端的 `S` 仍归属接头）。
-3. **CH3 尾段保护与末端接头**：参考支持的 CH3 尾段（`SLSPGK` / `SLSLGK`）在下游接头前受保护；类似 Ivonescimab 重链 C 端 scFv 后的长度 1 游离接头（`R`）独立保留为 `L` 且不影响模块数与布局。
+1. **N 端包络恢复**：对高置信（`E-value ≤ 1e-8` 且模型覆盖率 `≥ 0.8`）的非拆分 `VH`、`VL`、`VHH`，若 HMM 比对起点跳过了模型的前段，可在 `max(上游命中终点, HMM 包络起点)` 范围内向 N 端恢复 `1–3` 个残基（不超过跳过的模型位点数），原始比对坐标保存在 `junction_adjustment`。
+2. **标准接头优先保护**：若已精确匹配仓库中的标准接头（G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、Bird、DVD 接头），优先保留最长的标准接头切点。例如标准接头后的 `IQLTQ` / `QVLTQ` 缺少 IMGT 第 1 位时，接头末端的 `S` 仍归属接头。
+3. **CH3 尾段保护与末端接头**：参考支持的 CH3 尾段（`SLSPGK` / `SLSLGK`）在下游接头前受保护；类似 Ivonescimab 重链 C 端 scFv 后的长度 1 游离接头（`R`）会独立保留为 `L`，不影响模块数与布局。
 
-## 3. CrossMab 边界、上铰链转移与二硫键证据
-
-### 经典对照：IgG1 vs IgG4 常规 Fab 键与 CrossMab
-- **人 IgG1 / IgG1(REM)**：常规 Fab 轻重链二硫键连接**重链上铰链 `EU C220`（`EPKSC`）** 与 **轻链 `C214`**（Cκ 末端 `…FNRGEC` 或 Cλ 倒数第二位 `…APTECS` / `…VAPAECS`）。
-- **人 IgG4**：上铰链 `EU 220` 为 Gly，轻重链二硫键连接 **CH1 `EU C131`** 与 **轻链 `C214`**；两条重链间默认仍为 **2 条铰链 H–H 桥**（`S228P` 稳定铰链构象、减少 Fab 臂交换，**不会**新增一条二硫键）。
-
-### Faricimab Ang-2 交叉臂（CH1–CL）逐链实证
-
-<ScienceDiagram name="crossmab-hinge" />
-
-以公开专利 `WO2025128706A1`（SEQ ID NO 1 & 3）的 Faricimab Ang-2 臂为例，上铰链 `EPKSC`（5 aa）并非“按长度对半切”，而是完整随 `CH1` 转移至短链：
-
-| 交叉臂链（N→C） | 可变区 → 恒定区接点 | 恒定区尾部去向 | 臂内链间 S–S 端点 |
-| --- | --- | --- | --- |
-| **长链 `ANG2-HC`**（463 aa） | `…VTVSS│ASVAAP…`（VH 1–129 接 κ CL 130） | `…FNRGEC│DKTHTCPPC…`（237 起经剩余核心铰链接 Fc） | κ CL 末端 Cys（链位置 **236**） |
-| **短链 `ANG2-LC`**（213 aa） | `…LTVL│SS│ASTKGPS…`（VL 1–108、肘部短接头 `SS` 109–110、CH1 111 起） | `…DKKV│EPKSC`（CH1 至 208，转移上铰链 **209–213**，链止） | 转移片段末端 Cys（链位置 **213** = **EU C220**） |
-
-- **短肘部接头规则**：在 `VL–CH1` 交叉臂中，VL 止于 FR4 末端（如 IMGT 127 的 K/L），交界处的 1–2 个 Gly/Ser 残基单列为 `L`；后接 `ASTKGPSVFPLA` 记为插入（CH1 从 EU 118 编号），后接 `STKGPSVFPLA` 记为对 A118 的替换（CH1 从 EU 119 编号）。
-- **IgG4 CrossMab**：铰链保留在 Fc 长链（`ESKYG…`），无需转移 `EPKSC`（如 `US20220227876A1` 抗 RANK 交叉臂短链止于 CH1 `…DKKV`）。
-- **序列抽屉去重展示**：当 `H` 的局部缺口与已验证的 CrossMab 上铰链转移记录一致时，序列抽屉与 PDF 按「上铰链转移」说明一次，不把 `EU 216–220` 误报成五处独立删除。
-
-### 上铰链游离半胱氨酸处理（`C220S` 与 `H-upper-del`）
-无轻链伙伴的 IgG1 链（如 `VHH-Fc`、`Fc`、`Fab-scFv-Fc` 的 scFv 臂）若保留 `EPKSC` 会暴露游离 `C220`。MultiAb 提供两种仅对 `IgG1 / IgG1(REM)` 开放的预设：
-- `C220S`：将 `EU C220` 替换为 Ser（参考 Envafolimab `EPKSSDKTHTCPPCPA`、Zanidatamab B 链）。
-- `H-upper-del`：删除 `EU 216–220`（`EPKSC`）。
-若目标链的 `EU 220` 已存在与 `CL` 的声明 Fab 键，应用前会触发确认对话框，并在确认后清理失效的 `H–CL` 键记录。
-
-## 4. Fc 突变目录、异源配对与冲突矩阵
-
-系统内置 **44 项目录预设 + 4 项补充预设**（来源见 `apps/web/src/fc-preset-catalog.json` 与 `packages/core/src/fc-preset-rules.ts`），所有规则均依据绑定 EU 坐标或参考背景精确校验：
-
-### 异源二聚化配对家族
-- **Knobs-into-Holes (KiH)**：经典 Knob `T366W`（可选工程键 `S354C`）配 Hole `T366S/L368A/Y407V`（可选工程键 `Y349C`）。序列导入同时兼容反向二硫键（`Y349C` knob / `S354C` hole）以及 `DD–KK`、`ART-S3`、`ZW1`、`EW-RVT` 伴随的 `S354C/Y349C` 互补对。
-- **电荷对（背景残基显式分型）**：因为 EU 356 在 G1m1 为 `D356`、在 nG1m1/IgG4 为 `E356`，EU 409 在 IgG1 为 `K409`、在 IgG4 为 `R409`，系统将 `DD–KK` 拆分为 `DDKK-pos-D/E` 与 `DDKK-neg-K/R`，将 `ART-S3` 拆分为 `ARTS3-pos-D/E` 与 `ARTS3-neg`，消除含糊记法；完整 `DD–KK` 签名优先于同号 `ART-S3` 子集。
-- **cFAE（控臂交换）**：`cFAE-IgG1`（F405L / K409R）与 `cFAE-IgG4`（单侧写入 `F405L+R409K`，对侧必须保留参考 `F405/R409`，不自动写入 `S228P`）。
-- **其他异源平台**：`ZW1`、`EW-RVT`（仅在完整互补角色命中时用于自动 Fc 配对，单侧命中报 `fc_pairing` 提醒）。
-
-### 工程审查规则
-
-所有审查规则都遵循**只提示、不拦截**的原则，并分为 **警告** 与 **信息** 两级。
-
-#### 同链 EU 435 互斥
-`RF`（`H435R/Y436F`）与 `IHH-AAA`（CH3 含 `H435A`）在同一条链上争用 EU 435，直接编辑时会被阻止。导入时若 `RF` 与 CH2 的 `I253A/H310A` 并存，保留实测位点，并警告该组合不完整。
-
-#### Protein A 与 Protein L 结合
-- 双侧 `RF`：提示 Fc 介导的 Protein A 结合预计丧失；单侧 `RF`：显示对侧的 `H435/Y436`。
-- 读取 ANARCI 胚系：`IGHV3` 家族的 VH / VHH 可能贡献独立的可变区 Protein A 结合（实际取决于所用配基）。
-- `IGKV1 / 3 / 4` 轻链预期结合 Protein L；`IGKV2` 与 `IGLV` 不在其内。
-- `IgG3` 不做 Protein A 推断。
-
-#### FcRn
-- 只有 EU 签名完整确认时，才说明 `YTE`、`LS`、`QL`、`N434A`、`LPLIL`（延长半衰期）或 `IHH-AAA`（缩短半衰期）的用途。
-- 成对 Fc 两条链的 FcRn 设计不一致时，报 `FCRN-ASYMMETRIC`。
-- 同链 `RF` 与 `N434S/A` 并存，提示复核 FcRn 结合；`YTE` / `LS` 与 `IHH` 共存，提示风险。
-
-#### 效应功能目标冲突
-- **增强类**（`MOD:ENHANCEADCC`，或 `DE`、`DLE`、`SDIE`、`GAALIE`、`GASDALIE`）与任一**低效应特征**并存时报冲突。
-- 低效应特征包括：`LALA`、`LALAPG`、`TM`、`PVA-ΔG236`、`LALAGA`、`D265A`、`G236R/L328R`、`IgG1σ`、`L235E`、`P329A/S/R`、非 Asn 的 `N297`、`S298P`、非 Ser/Thr 的 `T299`，以及明确的 IgG4 Fc。
-- `S267E/L328F`（`SELF`）与静音设计并存时，报 `SELF-EFFECTOR-CONFLICT`。
-
-#### HexaBody 与 C1q / CDC
-`E430G` / `E345R` 与 C1q 降低位点（`K322A`、`P329G`，或 IgG1 上的 `P331S`）或 IgG4 背景并存时，报 `HEXABODY-CDC-CONFLICT`。注意 IgG4 参考序列本身就是 `S331`。
-
-#### N297 糖链图元
-通过可靠的 EU 297 映射读取 CH2 实际的连续三联体（`N-X-S/T`，排除 `X=P`，如 `NPT`；保留 `NGTP`）：野生型显示 1 个糖链图标；`N297A/D/Q` 与 `T299A` 自动隐藏为 0；显式的 `!` 修饰符优先。
-
-#### dsFv / ds-scFv 位点
-只对一对唯一互相配对的 VH / VL 检查精确的 Kabat 位点（`44/100` 或 `105/43`；`44A` 或 IMGT `44` 不能替代），并报告后端定位到的实际残基和建议的二硫键状态。
-
-#### IgG4 铰链与 C 端状态
-- 核查成对 IgG4 铰链是否出现单侧 `S228P`。
-- KiH / ART-S3 背景的 IgG4 CH3 中，`R409` 提示可评估 `R409K`。
-- 区分 `K447` 位于链末端、位于融合链内部、实测缺失，以及已记录的删除（`K447del` / `GKdel`）。
+**真实分子对照**
+NbALFA（`contextual`）、Ozoralizumab（IMGT `R118`）、Caplacizumab（严格位点）、Envafolimab（VHH-Fc + `C220S`）、Sonelokimab（三段串联 VHH）。评测结果见[识别基准与已知局限](/zh/science/benchmarks)。

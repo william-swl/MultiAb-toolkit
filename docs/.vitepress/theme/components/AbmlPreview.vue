@@ -4,6 +4,7 @@ import { useData } from 'vitepress'
 import { parseAbml } from '../../../../packages/core/src/abml-parser'
 import { validateAbml } from '../../../../packages/core/src/abml-validation'
 import { renderAbmlSvg } from '../../../../packages/core/src/abml-svg'
+import { serializeMinimalAbml } from '../../../../packages/core/src/abml-serializer'
 import type { AbmlDiagnostic } from '../../../../packages/core/src/abml-model'
 
 export interface AbmlPresetOption {
@@ -81,6 +82,7 @@ const miniMode = ref(false)
 const draft = ref(initialCode())
 const baseline = ref(initialCode())
 const lastValidSvg = ref('')
+const lastMinimal = ref('')
 
 let observer: IntersectionObserver | null = null
 
@@ -116,10 +118,17 @@ function resetCode() {
   draft.value = baseline.value
 }
 
+// Standard / Mini switch the AbML source view only (as in the editor); the canvas is unaffected.
+function selectView(mini: boolean) {
+  miniMode.value = mini
+  if (mini) showEditor.value = true
+}
+
 const evaluated = computed(() => {
   if (!isVisible.value) {
     return {
       svg: '',
+      minimal: '',
       errors: [] as AbmlDiagnostic[],
       warnings: [] as AbmlDiagnostic[],
       runtimeError: '',
@@ -132,18 +141,19 @@ const evaluated = computed(() => {
     const errors = all.filter((d) => d.severity === 'error')
     const warnings = all.filter((d) => d.severity === 'warning')
     if (errors.length > 0) {
-      return { svg: '', errors, warnings, runtimeError: '' }
+      return { svg: '', minimal: '', errors, warnings, runtimeError: '' }
     }
     const svg = renderAbmlSvg(parsed.molecule, {
-      labels: !miniMode.value,
-      chainLabels: !miniMode.value,
-      comments: !miniMode.value,
+      labels: true,
+      chainLabels: true,
+      comments: false,
       glycans: true,
     })
-    return { svg, errors, warnings, runtimeError: '' }
+    return { svg, minimal: serializeMinimalAbml(parsed.molecule), errors, warnings, runtimeError: '' }
   } catch (err) {
     return {
       svg: '',
+      minimal: '',
       errors: [] as AbmlDiagnostic[],
       warnings: [] as AbmlDiagnostic[],
       runtimeError: err instanceof Error ? err.message : String(err),
@@ -159,6 +169,15 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => evaluated.value.minimal,
+  (minimal) => {
+    if (minimal) lastMinimal.value = minimal
+  },
+  { immediate: true },
+)
+
+const displayMinimal = computed(() => evaluated.value.minimal || lastMinimal.value)
 const displaySvg = computed(() => evaluated.value.svg || lastValidSvg.value)
 const hasErrors = computed(
   () => evaluated.value.errors.length > 0 || Boolean(evaluated.value.runtimeError),
@@ -190,17 +209,17 @@ const hasErrors = computed(
           type="button"
           class="abml-preview-btn"
           :class="{ active: !miniMode }"
-          @click="miniMode = false"
+          @click="selectView(false)"
         >
-          {{ isZh ? 'Standard' : 'Standard' }}
+          {{ isZh ? '标准 AbML' : 'Standard' }}
         </button>
         <button
           type="button"
           class="abml-preview-btn"
           :class="{ active: miniMode }"
-          @click="miniMode = true"
+          @click="selectView(true)"
         >
-          {{ isZh ? 'Mini' : 'Mini' }}
+          {{ isZh ? '最简 AbML' : 'Mini' }}
         </button>
         <button
           type="button"
@@ -211,7 +230,7 @@ const hasErrors = computed(
           {{ showEditor ? (isZh ? '收起 AbML' : 'Hide AbML') : (isZh ? '试改 AbML' : 'Edit AbML') }}
         </button>
         <button
-          v-if="showEditor && draft !== baseline"
+          v-if="showEditor && !miniMode && draft !== baseline"
           type="button"
           class="abml-preview-btn"
           @click="resetCode"
@@ -246,6 +265,15 @@ const hasErrors = computed(
 
     <div v-if="showEditor" class="abml-preview-editor">
       <textarea
+        v-if="miniMode"
+        :value="displayMinimal"
+        class="abml-preview-textarea"
+        readonly
+        spellcheck="false"
+        :aria-label="isZh ? '最简 AbML 1.3（只读）' : 'Mini AbML 1.3 (read-only)'"
+      />
+      <textarea
+        v-else
         v-model="draft"
         class="abml-preview-textarea"
         spellcheck="false"

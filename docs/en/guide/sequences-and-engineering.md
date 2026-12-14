@@ -19,11 +19,11 @@ Import sequences, inspect numbering, apply Fc mutations and CrossMab swaps, and 
 <AnnotatedShot
   src="/screenshots/en/sequence-drawer.png"
   alt="Sequence drawer with CDR shading and Engineering review"
-  caption="Bottom Sequences drawer: CDR shading, mutation colors and Engineering review"
+  caption="Bottom Sequences drawer: Engineering review expanded and per-domain CDR shading"
   :pins="[
     { n: 1, x: 34, y: 62, label: 'All chains / Unique and IMGT / Kabat toggles; download FASTA / PDF' },
     { n: 2, x: 27, y: 68, label: 'Engineering review: Fc effector, FcRn, Protein A/L and structural notes' },
-    { n: 3, x: 50, y: 94, label: 'Per-domain sequences: amber CDR shading, colored bold mutations such as LALAPG / IHH-AAA' }
+    { n: 3, x: 50, y: 94, label: 'Per-domain sequences: amber CDR shading (scroll down to see colored CH2 / CH3 mutations)' }
   ]"
 />
 
@@ -46,10 +46,12 @@ The **Modification** panel on the right groups Fc presets into five categories (
 
 ### Disulfide
 
-- `S228P` (IgG4 hinge stabilization), `KiH disulfide` (S354C/Y349C), `C220S`, `H-upper-del` (IgG1 EU 216–220 `EPKSC` deletion), `VH–VL disulfide` (dsFv, Kabat 44/100 or 105/43)
+- `S228P` (IgG4 hinge stabilization), `KiH disulfide` (S354C/Y349C), `C220S`, `H-upper-del` (IgG1 EU 216–220 `EPKSC` deletion), `VH–VL disulfide` (dsFv, Kabat VH44 / VL100)
+
 ### Heterodimerization
 
 - `KiH`, `cFAE-IgG1`, `cFAE-IgG4`, `Charge pair (DD–KK)`, `Charge pair (ART-S3)`, `ZW1`, `EW-RVT`, `IgG4-R409K`
+
 ### Effector function
 
 | Goal | Presets |
@@ -64,6 +66,7 @@ Verify the real activity of enhancing presets in your own assay. Combining them 
 ### FcRn
 
 - `YTE`, `LS`, `QL`, `N434A`, `IHH-AAA`, `LPLIL`
+
 ### Purification & Terminus
 
 - `RF` (H435R/Y436F), `K447del`, `GKdel`

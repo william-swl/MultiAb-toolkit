@@ -45,6 +45,8 @@
 - [x] 新增「典型工作流与常见问题」：从双抗 FASTA 到汇报图和逐链 PDF 的完整流程，以及安装、ANARCI、端口、剪贴板、`stale` 状态等排障。
 - [x] 界面截图中英各一套，由 `scripts/capture-docs-screenshots.mjs` 自动截取，已关闭 Toast 并展开工程审查；移除已下线的 SVG 导出文案，补入 Phase 10 的序列修改绿点与 `generate-gallery-snapshots.py`。
 - [x] 用户指南去除开发黑话与 TL;DR 模板，效应突变按用途分组，`engineering-rules` 的长表格拆为分节；`abml/grammar` 分为速查与正式规范两部分，TypeScript 接口移至开发页；中文术语统一（构型、序列抽屉、工程审查、HMM 索引库、1-based 闭区间、实测替换）。
+- [x] 定位收口为「面向多特异性抗体工程的本地工作台」，全站去除汇报 / PPT 措辞；首页图重新生成并关闭侧边注释灰框，移除会引起悬停抖动的 `translateY`；演练场 `标准 / 最简` 改为只切换 AbML 源码视图，画布标签保持不变。
+- [x] 「抗体工程规则」按六个实战场景重写（位置与交界编辑、二硫键与 CrossMab、异源二聚化、dsFv、联合审查、VH / VHH），每节附对应测试文件。dsFv 一节区分后端识别（VH44–VL100 与 VH105–VL43）与网页预设 / 审查（仅 VH44 / VL100）。`PRESET-NON-WT` 暂无测试覆盖，未写入文档。
 - [x] `docs-abml.test.ts` 校验中英页面对称、各语言使用本语言截图、AbML 示例零诊断，并禁止 `SVG ZIP`、TL;DR 与不统一术语回流。
 
 ### [v0.1.0](https://github.com/william-swl/MultiAb-toolkit/releases/tag/v0.1.0) · 首个正式版本

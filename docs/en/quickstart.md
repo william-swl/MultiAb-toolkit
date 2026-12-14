@@ -53,7 +53,7 @@ If `hmmscan` is not found or the port is taken, see the [FAQ](/guide/workflow-an
 />
 
 1. Open the **Gallery** tab on the left and pick **Faricimab** (a CrossMab bispecific). Its topology appears on the canvas immediately.
-2. Click the image icon in the canvas toolbar (**Copy diagram image**) and paste into PowerPoint.
+2. Click the image icon in the canvas toolbar (**Copy diagram image**) to copy the schematic to the clipboard for lab notes or documents.
 3. Click **Sequences** at the bottom to open the sequence drawer, look at each chain's sequence and numbering, and click **Download PDF** for a per-chain sequence PDF.
 
 That is the shortest complete loop. To import your own sequences, see the [workflow](/guide/workflow-and-faq).

@@ -1,8 +1,8 @@
 # Workflow & FAQ
 
-## Typical workflow: from bispecific FASTA to a slide-ready diagram and per-chain PDF
+## Typical workflow: from bispecific FASTA to an engineered design and per-chain PDF
 
-**Scenario**: you have four sequences of a bispecific antibody (heavy chain A, light chain A, heavy chain B, light chain B). You want to add KiH and LALAPG and end up with a diagram for your slides and a per-chain sequence PDF.
+**Scenario**: you have four sequences of a bispecific antibody (heavy chain A, light chain A, heavy chain B, light chain B). You want to add KiH and LALAPG and finish with a checked schematic, an engineering review and a per-chain sequence PDF.
 
 > [!TIP]
 > Make sure the workbench is running (`just start`). The language switch **EN / 中文** is at the top right. Not installed yet? See the [Quickstart](/quickstart).
@@ -62,7 +62,7 @@ A green dot and **Modified** on a domain button in the sequence drawer means tha
 
 | Goal | How |
 | --- | --- |
-| Slide diagram | Click **Copy diagram image** in the canvas toolbar and paste into PowerPoint |
+| Schematic (PNG) | Click **Copy diagram image** in the canvas toolbar to copy it to the clipboard |
 | Per-chain PDF | **Download PDF** in the sequence drawer (diagram, full-length and per-domain sequences, CDR and mutation marks) |
 | Sequence file | **Download FASTA** in the sequence drawer |
 | Save progress | **Export session** in the top bar gives a `.multiab.json`; restore it later with **Import session** |

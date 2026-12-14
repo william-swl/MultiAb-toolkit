@@ -15,7 +15,7 @@
 
 ## `GET /healthz`
 
-检查 HMMER `hmmscan` 可执行文件、HMM 索引库（`hmmpress` 生成）（`.h3f` / `.h3i` / `.h3m` / `.h3p`）以及 ANARCI 运行时是否就绪。
+检查 HMMER `hmmscan` 可执行文件、HMM 索引库（由 `hmmpress` 生成的 `.h3f` / `.h3i` / `.h3m` / `.h3p`）以及 ANARCI 运行时是否就绪。
 
 ```bash
 curl -s http://127.0.0.1:8274/healthz

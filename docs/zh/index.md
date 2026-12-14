@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: MultiAb Toolkit
-  text: 把多特异性抗体序列变成可汇报的构型图
-  tagline: 本地离线工作台：导入重链/轻链序列，自动标注结构域与编号，一键导出构型图（PNG）、逐链序列 PDF 和批量报告。
+  text: 面向多特异性抗体工程的设计与序列工作台
+  tagline: 本地离线工作台：从多链序列自动识别结构域、配对与 EU / Kabat / IMGT 编号，在同一界面完成 Fc / CrossMab 工程编辑、审查与批量处理。
   image:
     src: /hero-antibody.svg
     alt: MultiAb Toolkit 双特异性 CrossMab 构型示意图
@@ -21,13 +21,13 @@ hero:
 
 features:
   - title: 画布与源码双向编辑
-    details: 34 个内置构型模板和 9 个带公开来源的参考抗体；改画布即改 AbML 源码，反之亦然，随时导出 PNG 贴进 PPT。
+    details: 34 个内置构型模板和 9 个带公开来源的参考抗体；画布与 AbML 源码双向同步，支持导出 PNG 构型图与逐链序列 PDF。
     link: /zh/guide/editor
   - title: 序列导入与自动编号
     details: 粘贴或上传多链 FASTA，自动识别结构域、配对与二硫键，给出 EU / Kabat / IMGT 编号；序列在本机处理，不上传外网。
     link: /zh/guide/sequences-and-engineering
   - title: Fc / CrossMab 工程与审查
-    details: 一键应用 KiH、LALAPG、YTE 等 Fc 突变和 CrossMab 交换，并给出 Protein A、FcRn、效应功能等风险提示（只提示，不拦截）。
+    details: 一键应用 KiH、LALAPG、YTE 等 Fc 突变和 CrossMab 交换，并给出 Protein A、FcRn、效应功能等工程审查提示（只提示，不拦截）。
     link: /zh/science/engineering-rules
   - title: 批量出图与命令行
     details: 导入 CSV / XLSX 或多个 FASTA，批量导出构型图 PNG、逐分子 PDF、汇总 PDF；也可用命令行在脚本中调用。
@@ -39,7 +39,7 @@ features:
 > [!NOTE]
 > 这里只是文档页面里的**语法渲染演示**，用来熟悉 AbML。序列导入、自动编号、工程审查和批量导出需要在本机运行完整工作台，参见 [5 分钟快速上手](/zh/quickstart)。
 
-切换预设构型，对比 **Standard / Mini** 视图，或点击 **试改 AbML** 修改源码并实时查看校验与渲染：
+切换预设构型，点击 **标准 AbML / 最简 AbML** 对比源码写法，或点击 **试改 AbML** 直接修改源码，实时查看校验与渲染：
 
 <AbmlPreview
   title="AbML 1.3 演练场"

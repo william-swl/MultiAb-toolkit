@@ -1,97 +1,210 @@
 # Antibody Engineering Rules & Review Logic
 
-This page explains the rules behind each judgement the toolkit makes: how VH and VHH are told apart, how variable-domain boundaries are recovered, how the CrossMab upper hinge transfers, how Fc presets pair up and conflict, and what triggers each engineering review note. For how to operate these features, see [Sequences & Engineering](/guide/sequences-and-engineering).
+This page is organized around the practical problems antibody engineers run into. Each topic first explains **why it goes wrong**, then **what the workbench does**, then compares against a **real molecule**. For how to operate these features, see [Sequences & Engineering](/guide/sequences-and-engineering); for where the references come from and how numbering is bound, see [References & Numbering](/science/references-and-numbering).
 
 > [!IMPORTANT]
 > **Scientific Scope**: Disulfides, glycans, and mutation markers on schematics represent input declarations or sequence/reference inferences. Actual bonding, glycoform occupancy, binding affinity, ADCC/CDC, and chromatography behavior require experimental verification. Clinical examples and patent IDs in preset details are literature traceability pointers only and **do not constitute FTO legal advice**.
 
-## 1. VH / VHH Classification Decision Tree
+**Find your problem**
 
-<ScienceDiagram name="vh-vhh-tree" />
+| Your problem | Section |
+| --- | --- |
+| Position along the chain, EU numbering, changing 1–2 residues at a junction | [1](#position-and-junction) |
+| IgG1 / IgG4 Fab bonds, CrossMab, free C220, F(ab′)₂ | [2](#disulfides-and-crossmab) |
+| KiH, charge pairs and cFAE pairing and mispairing | [3](#heterodimerization) |
+| dsFv disulfides | [4](#dsfv) |
+| Protein A / L, FcRn, ADCC / CDC, C-terminal K447 | [5](#joint-review) |
+| VH or VHH, variable-domain boundaries cut in the wrong place | [6](#vh-vhh) |
 
-For high-confidence, complete `VH` candidates lacking a resolved `VL` partner, the recognizer combines HMM hits, IMGT hallmark residues (`42 F/Y`, `49 E/Q`, `50 R/C`, `52 G/F/L/S`, `118 R`), and chain topology (resolved conventional `VH–VL` pairs are preserved):
+## 1. A Chain Position Is Not a Reference Number: Positions, Numbering and Junction Edits {#position-and-junction}
 
-| Tier | Trigger Condition | Outcome | Human Review Required |
-| --- | --- | --- | --- |
-| **Definite VHH** | VHH HMM profile hit, or strict IMGT hallmark evidence (≥3 of the four FR2 positions 42/49/50/52) | `VHH` | No (retains detection confidence) |
-| **Alpaca Germline Support** | Not adjacent to `CH1`/`CL` and context-eligible; both `hmm_species` and `v_species` are `alpaca` on full-chain import (single-domain editor refresh requires HMM, V, and J all `alpaca` to clear review automatically) | `VHH` | Depends on trigger path |
-| **`contextual`** | Standalone or single-domain fusion where all 4 FR2 sites lack insertion codes and both `42` and `50` match (e.g., NbALFA PDB `6I2G`: `Y42/R49/R50/M52/W118`), or non-inserted IMGT `118` is `R` (e.g., Ozoralizumab) | `VHH` (tentative) | **Yes** (`classification_review`) |
-| **`topology`** | Weak/absent hallmarks, tethered via a recognized 3–40 aa linker to Fab/Fc, or placed directly N-terminal to an Fc hinge | `VHH` (tentative) | **Yes** |
-| **`constant_junction`** | Within ≤3 aa of adjacent `CH1` or `CL` while meeting strict/relaxed IMGT criteria or alpaca HMM+V | Keep `VH` | **Yes** |
+**Why it goes wrong**
+The same cysteine can be residue 213 of a fusion chain and EU C220. A different signal peptide, a longer CDR or a fusion prefix all change the physical position while the reference number stays put. Mixing the two misplaces mutations, disulfides and CDR highlights.
 
-## 2. Variable N-Terminal & Standard Linker Boundary Recovery
+**What the workbench does**
 
-1. **N-Terminal Envelope Recovery**: For high-confidence (`E-value ≤ 1e-8`, model coverage `≥ 0.8`), non-split `VH`, `VL`, and `VHH` domains, up to `1–3` skipped N-terminal model residues within `max(upstream end, HMM envelope start)` are recovered into `domain_sequences` (`ASEQ`) while preserving original alignment coordinates in `junction_adjustment`.
-2. **Standard Linker Protection**: Exact matches to bundled standard linkers (G/S or GKPGS repeats, EAAAK repeats, single G3–5S, Whitlow 218, Bird, and DVD linkers) take precedence so terminal linker residues (e.g., trailing `S` before `IQLTQ`/`QVLTQ`) are not absorbed into the downstream variable domain.
-3. **CH3 Tail & Trailing scFv Linker Protection**: Reference-supported CH3 tails (`SLSPGK`/`SLSLGK`) are protected before downstream linkers, and a single-residue trailing linker after a terminal scFv (such as `R` at position 719 in Ivonescimab) is kept as an independent length-1 `L` without distorting module count or layout.
+- Physical chain position, in-domain position and EU / Kabat / IMGT reference numbers are stored and shown separately; see [References & Numbering](/science/references-and-numbering) for the definitions.
+- After a sequence edit, whether the old numbering still applies is decided by the four states described on the same page.
+- **Variable–constant (V–C) junction edits.** Real constructs often change 1–2 residues at the `VL–CL`, `VH–CH1` or CrossMab `VL–CH1` junction, for example whether CH1 starts with `ASTKGPS` or `STKGPS`. With a junction selected, **Modification → Other → Variable–constant junction** offers:
+  - **Replace at start of constant domain**;
+  - **Insert before constant domain**;
+  - **Delete from start of constant domain**.
 
-## 3. CrossMab Boundaries, Upper-Hinge Transfer & Disulfides
+  Each operation takes 1–2 standard amino acids. It needs an adjacent, unsplit VH / VL and CH1 / CL, a resolvable constant-domain baseline and no conflicting sequence evidence; otherwise the boundary is not editable and the reason is shown.
+- After an edit, the reference cysteines in the constant domain stay on their own EU numbering rows (their physical positions move), and the disulfide endpoints of Fab and CrossMab arms are recomputed automatically. **Reset** returns to the pre-edit sequence.
+- Inserting an unpaired Cys or a Pro raises a warning: the former may form unintended disulfides, the latter may change elbow flexibility.
 
-### Conventional Fab Disulfides: IgG1 vs. IgG4
-- **Human IgG1 / IgG1(REM)**: Heavy-light Fab disulfide links **heavy upper-hinge `EU C220` (`EPKSC`)** to **light `C214`** (`…FNRGEC` on Cκ, or penultimate `…APTECS` / `…VAPAECS` on Cλ).
-- **Human IgG4**: Upper hinge `EU 220` is Gly; heavy-light Fab disulfide links **CH1 `EU C131`** to **light `C214`**. Both subclasses carry **2 canonical H–H hinge bridges** (`S228P` stabilizes hinge conformation and suppresses Fab-arm exchange without adding a third disulfide).
+**Real molecule**
+The Faricimab Ang-2 short chain: the upper hinge `EPKSC` is transferred to the chain end, and the terminal cysteine sits at physical position **C213**, which is **EU C220** (next section).
 
-### Faricimab Ang-2 Crossed Arm (CH1–CL) Evidence
+> Basis and tests: `packages/core/src/junction-sequence.test.ts` (insert / replace / delete, reopening a project, restore, disulfide endpoint recomputation).
+
+## 2. Disulfides and CrossMab: How IgG1, IgG4 and F(ab′)₂ Really Differ {#disulfides-and-crossmab}
+
+**Why it goes wrong**
+Subclasses place the Fab bond differently, and a CrossMab swaps CH1 and CL on top of that. Inferring bonds by "cut at half the length" or by copying the IgG1 positions connects the wrong cysteines or reports hinge residues as missing.
+
+**What the workbench does**
+
+### Fab bonds for IgG1, IgG4 and light chains
+
+| Heavy chain | Fab bond on the heavy chain |
+| --- | --- |
+| **Human IgG1 / IgG1(REM)** | Upper hinge `EU C220` (`EPKSC`) |
+| **Human IgG4** | `CH1 EU C131` (upper hinge `EU 220` is Gly) |
+
+The light-chain side does not depend on the heavy-chain subclass, only on the light-chain type, and the bonded site is always `C214`: in **Cκ** `C214` is the terminal residue (`…FNRGEC`); in **Cλ1–3,7** it is the penultimate residue (`…VAPTECS` / `…VAPAECS`, followed by `S215`).
+
+Both subclasses carry **2 canonical H–H hinge bridges** by default. IgG4 `S228P` stabilizes the hinge conformation and does **not** add a third disulfide.
+
+### CrossMab upper-hinge transfer (Faricimab Ang-2 arm)
 
 <ScienceDiagram name="crossmab-hinge" />
 
-From `WO2025128706A1` (SEQ ID NO 1 & 3), the 5-residue IgG1 upper hinge `EPKSC` transfers intact with `CH1` onto the short chain rather than splitting the hinge by length:
+In the Faricimab Ang-2 arm of public patent `WO2025128706A1` (SEQ ID NO 1 & 3), the upper hinge `EPKSC` (5 aa) is not "cut at half the length"; it moves as a whole with `CH1` onto the short chain:
 
-| Crossed Arm Chain (N→C) | Variable → Constant Seam | Constant C-Terminus | Intra-Arm S–S Endpoint |
+| Crossed-arm chain (N→C) | V → constant seam | Where the constant-domain tail goes | In-arm interchain S–S endpoint |
 | --- | --- | --- | --- |
-| **Long `ANG2-HC`** (463 aa) | `…VTVSS│ASVAAP…` (VH 1–129 → κ CL 130) | `…FNRGEC│DKTHTCPPC…` (237+ core hinge → Fc) | Terminal κ CL Cys (chain **236**) |
-| **Short `ANG2-LC`** (213 aa) | `…LTVL│SS│ASTKGPS…` (VL 1–108, elbow `SS` 109–110, CH1 111+) | `…DKKV│EPKSC` (CH1 → 208, transferred upper hinge **209–213**) | Terminal Cys (chain **213** = **EU C220**) |
+| **Long chain `ANG2-HC`** (463 aa) | `…VTVSS│ASVAAP…` (VH 1–129 joined to κ CL 130) | `…FNRGEC│DKTHTCPPC…` (from 237, remaining core hinge into Fc) | κ CL terminal Cys (chain position **236**) |
+| **Short chain `ANG2-LC`** (213 aa) | `…LTVL│SS│ASTKGPS…` (VL 1–108, short elbow linker `SS` 109–110, CH1 from 111) | `…DKKV│EPKSC` (CH1 to 208, transferred upper hinge **209–213**, chain ends) | Terminal Cys of the transferred segment (chain position **213** = **EU C220**) |
 
-- **Elbow Short-Linker Rule**: On `VL–CH1` crossed arms, VL ends at FR4 (e.g., IMGT 127 K/L) and 1–2 intervening Gly/Ser residues become an explicit `L` domain (`ASTKGPSVFPLA` starts CH1 at EU 118; `STKGPSVFPLA` marks an A118 substitution and starts CH1 at EU 119).
-- **IgG4 CrossMab**: The hinge stays on the Fc long chain (`ESKYG…`) with no `EPKSC` transfer (consistent with `US20220227876A1` anti-RANK crossed arm).
-- **Deduplicated Reporting**: When an `H` gap matches a verified CrossMab upper-hinge transfer, the Sequence Drawer and PDF summarize the transfer once instead of listing EU 216–220 as five independent deletions.
+- **Short elbow linker rule**: in a `VL–CH1` crossed arm, VL ends at the FR4 end (for example K/L at IMGT 127), and 1–2 Gly/Ser residues at the seam are listed as `L`. A following `ASTKGPSVFPLA` is recorded as an insertion (CH1 numbered from EU 118); a following `STKGPSVFPLA` is recorded as a replacement of A118 (CH1 numbered from EU 119).
+- **IgG4 CrossMab**: the hinge stays on the Fc long chain (`ESKYG…`), so `EPKSC` does not move (for example the `US20220227876A1` anti-RANK crossed arm, whose short chain ends at CH1 `…DKKV`).
+- **De-duplicated display in the drawer**: when a local gap in `H` matches a verified CrossMab upper-hinge transfer record, the sequence drawer and PDF explain it once as an "upper-hinge transfer" instead of reporting `EU 216–220` as five separate deletions.
 
-### Unpaired Upper-Hinge Cysteine (`C220S` & `H-upper-del`)
-Light-chain-less IgG1 chains (`VHH-Fc`, `Fc`, scFv arm of `Fab-scFv-Fc`) would expose an unpaired `C220`. MultiAb provides two `IgG1 / IgG1(REM)`-only presets: `C220S` (cf. Envafolimab `EPKSSDKTHTCPPCPA`, Zanidatamab chain B) and `H-upper-del` (removes EU 216–220 `EPKSC`). Applying either to a Fab-bonded IgG1 chain prompts confirmation and cleans up stale `H–CL` bond records.
+### Arms without a light chain: free C220 and Fab bond sync
 
-## 4. Fc Preset Catalog, Heterodimerization & Conflict Matrix
+An IgG1 chain with no light-chain partner (the scFv arm of a `VHH-Fc`, `Fc` or `Fab-scFv-Fc`) exposes a free `C220` if it keeps `EPKSC`. The workbench offers two presets, only for `IgG1 / IgG1(REM)`:
 
-Built around **44 catalog presets + 4 supplemental presets** (`apps/web/src/fc-preset-catalog.json` and `packages/core/src/fc-preset-rules.ts`), every rule validates against bound EU coordinates and reference backgrounds:
+- `C220S`: replaces `EU C220` with Ser (as in Envafolimab `EPKSSDKTHTCPPCPA` and Zanidatamab chain B).
+- `H-upper-del`: deletes `EU 216–220` (`EPKSC`).
 
-### Heterodimerization Families
-- **Knobs-into-Holes (KiH)**: Knob `T366W` (optional `S354C`) paired with Hole `T366S/L368A/Y407V` (optional `Y349C`). Import also recognizes reversed engineered disulfides (`Y349C` knob / `S354C` hole) and `S354C/Y349C` paired with `DD–KK`, `ART-S3`, `ZW1`, or `EW-RVT`.
-- **Explicit Background-Typed Charge Pairs**: Because EU 356 is `D356` in G1m1 vs. `E356` in nG1m1/IgG4, and EU 409 is `K409` in IgG1 vs. `R409` in IgG4, `DD–KK` splits explicitly into `DDKK-pos-D/E` and `DDKK-neg-K/R`, and `ART-S3` into `ARTS3-pos-D/E` and `ARTS3-neg`—eliminating ambiguous `D/E356K` labels. Full `DD–KK` signatures supersede same-sign `ART-S3` subsets.
-- **cFAE**: `cFAE-IgG1` (`F405L` / `K409R`) and `cFAE-IgG4` (writes `F405L+R409K` on the selected chain while requiring partner `F405/R409`, without auto-inserting `S228P`).
-- **Additional Platforms**: `ZW1` and `EW-RVT` drive automatic Fc pairing only when complete complementary roles match (unilateral hits emit `fc_pairing` review warnings).
+If you apply either one to an arm that is **already paired with a light chain**, the workbench first warns that "removing `EU C220` will also remove the affected H–CL Fab disulfide" and, once you confirm, clears the stale H–CL bond record. Removing the preset again restores the original H–CL bond (provided the original light-chain sequence and bond sites have not changed).
 
-### Engineering Review Rules
+### Molecules without an Fc: F(ab′)₂ hinge disulfides
 
+For an F(ab′)₂ made of 4 chains (2 × `VH–CH1–hinge` plus 2 × `VL–CL`) with no CH2 / CH3, the disulfides between the two heavy-chain hinges are also inferred: one **predicted** H–H bond at each of **EU C226** and **C229**, with the source shown as `Paired F(ab′)₂ hinges`.
+
+They are given only when all of these hold: both arms share one reference subclass (IgG1 or IgG4), the Fab pairing is unique and both cysteines are present. A mixed subclass, a missing C226 / C229 or an unrecognized terminal segment only produces a review note; nothing is guessed.
+
+**Real molecules**
+Faricimab (IgG1 KiH CrossMab, CH1–CL), the `US20220227876A1` anti-RANK crossed arm (IgG4), Envafolimab (VHH-Fc + `C220S`).
+
+> Basis and tests: `packages/core/src/fc-engineering.test.ts` (upper-hinge presets and Fab bond sync, restore on removal), `apps/sequence_service/test_api.py` (F(ab′)₂ hinge disulfides and review notes), `apps/sequence_service/test_eu_numbering.py` (`C220S` / `H-upper-del` recognition).
+
+## 3. Heterodimerization Platforms and Hidden Mispairing Traps {#heterodimerization}
+
+**Why it goes wrong**
+A KiH engineered disulfide is a single Cys pair; put it on the wrong chains or miss one side and the Fc no longer pairs reliably. Charge pairs depend on the background residue, and the native residue at a given EU site differs between allotypes and subclasses, so writing a mutation from a single assumed start letter can mistake a native difference for a mutation or miss a pairing.
+
+**What the workbench does**
+
+- **Knobs-into-Holes (KiH)**: Knob `T366W` (optional `S354C`) paired with Hole `T366S/L368A/Y407V` (optional `Y349C`). Import also recognizes the **reversed** engineered disulfide (`Y349C` on the knob, `S354C` on the hole) and `S354C/Y349C` combined with `DD–KK`, `ART-S3`, `ZW1` or `EW-RVT`.
+- **KiH disulfide review**: only runs when you selected that design. `S354C` and `Y349C` must resolve uniquely to **two different chains** that carry complementary KiH or charge designs. If one side lacks the Cys, or both land on the same chain, you get "no uniquely resolved pair"; when a unique pair is found the note names the forward or reverse design and says connectivity is unconfirmed unless residue evidence supports it.
+- **Charge pairs are typed by background**: EU 356 is `D356` in G1m1 and `E356` in nG1m1 / IgG4; EU 409 is `K409` in IgG1 and `R409` in IgG4. So `DD–KK` is split into `DDKK-pos-D/E` and `DDKK-neg-K/R`, and `ART-S3` into `ARTS3-pos-D/E` and `ARTS3-neg`, replacing the ambiguous `D/E356K` notation. A full `DD–KK` signature supersedes a same-sign `ART-S3` subset.
+- **cFAE (controlled Fab-arm exchange)**: `cFAE-IgG1` is `F405L` / `K409R`; `cFAE-IgG4` writes `F405L+R409K` on the chosen side while the **partner must keep the reference `F405 / R409`**, and the workbench never inserts `S228P` automatically. In a KiH / ART-S3 IgG4 CH3, a remaining `R409` suggests evaluating `R409K`.
+- **A CrossMab Fc must pair heterodimerically**: crossing both Fab arms triggers `CROSSMAB-SYMMETRY`; a crossed arm with no complementary heterodimerization design on the Fc triggers `CROSSMAB-FC-PAIRING`. Complementary means: IgG1 `F405L` on one side and `K409R` on the other; IgG4 `F405L+R409K` on one side and wild type on the other. Wild type on both sides, the double mutant on both sides, or mixing IgG1 and IgG4 roles all raise the note.
+- **Other platforms**: `ZW1` and `EW-RVT` drive automatic Fc pairing only when the full complementary roles match; a one-sided hit raises an `fc_pairing` review note.
+
+**Real molecule**
+Faricimab (Gallery): KiH with an engineered disulfide (`S354C` / `Y349C`) and an Fc carrying `LALAPG` and `IHH-AAA`, a typical case of a CrossMab Fc that has to pair heterodimerically.
+
+> Basis and tests: `packages/core/src/engineering-review.test.ts` (KiH disulfide review, cFAE complementary roles, ZW1 with `S354C/Y349C`), `packages/core/src/fc-sequence.test.ts` and `apps/sequence_service/test_eu_numbering.py` (charge-pair typing).
+
+## 4. dsFv: Disulfide Design for a Stabilized Fv {#dsfv}
+
+**Why it goes wrong**
+A dsFv (or ds-scFv) relies on an engineered Cys pair between VH and VL that must sit at exact Kabat positions. An insertion code (such as `44A`) or a different scheme (IMGT `44`) makes "position 44" point at a different residue.
+
+**What the workbench does**
+
+- **Recognition on sequence import**: the backend recognizes two pairs, VH44–VL100 and VH105–VL43, and records them as "predicted" evidence; inside an scFv the bond is intrachain, with separate chains it is interchain.
+- **The web presets and review manage only the VH44 / VL100 pair**: the presets are `VH H44C (Kabat)` and `VL L100C (Kabat)`.
+- **Exact Kabat sites only**: editing is allowed only when the sequence has verified Kabat numbering. Stale or missing numbering, insertion-code sites, or IMGT-only numbering are rejected, and no half-finished edit is left behind.
+- **The review covers a uniquely paired VH / VL only**: it reports the residues actually found at the sites and the proposed bond state.
+- **Restoring the framework residue on removal**:
+  - For an edit applied by the workbench, removal returns to the residue of the selected reference framework; an applied VL framework edit is remapped when you switch between κ and λ.
+  - If the imported sequence **already contained the Cys**, the workbench does not know what the original residue was, so on removal you **choose a restoration residue from a short list**: `G / A / E / R / S` for VH, `Q / P / G` for a κ VL and `G / T / S` for a λ VL.
+
+> Basis and tests: `packages/core/src/fr-sequence.test.ts` (exact Kabat sites, rejection of stale / insertion-code / IMGT-only evidence, restoring imported Cys, κ ↔ λ switching), `packages/core/src/engineering-review.test.ts` (dsFv site review), `apps/sequence_service/test_recognize.py` (recognition of both pairs).
+
+## 5. Joint Review of Effector Function, Purification, Half-Life and C-Terminal Processing {#joint-review}
+
+**Why it goes wrong**
+One Fc mutation often affects several things at once: the same site matters for Protein A purification and for FcRn half-life; a design meant to enhance ADCC may carry a silencing mutation; and whether C-terminal `K447` can be clipped depends on whether it is the end of the chain. These links are hard to see from the sequence alone.
+
+**What the workbench does**
 Every review rule is advisory: it informs and never blocks, and is classed as a **Warning** or **Info**.
 
-#### Same-chain EU 435 exclusion
+### Same-chain EU 435 exclusion
 `RF` (`H435R/Y436F`) and `IHH-AAA` (CH3 `H435A`) both claim EU 435 on the same chain, so direct edits are blocked. When an import combines `RF` with CH2 `I253A/H310A`, the measured residues are kept and the combination is flagged as incomplete.
 
-#### Protein A and Protein L binding
+### Protein A and Protein L binding
 - Bilateral `RF` predicts loss of Fc-mediated Protein A binding; unilateral `RF` shows the partner's `H435/Y436`.
 - ANARCI germline calls matter too: an `IGHV3` VH / VHH may contribute its own variable-domain Protein A binding (depending on the ligand).
 - `IGKV1 / 3 / 4` light chains are expected to bind Protein L; `IGKV2` and `IGLV` are not.
 - `IgG3` is excluded from Protein A inference.
 
-#### FcRn
+### FcRn
 - `YTE`, `LS`, `QL`, `N434A`, `LPLIL` (half-life extension) and `IHH-AAA` (reduction) are explained only when the full EU signature is confirmed.
 - Different FcRn designs on the two chains of a paired Fc trigger `FCRN-ASYMMETRIC`.
 - `RF` together with `N434S/A` on one chain, or `YTE` / `LS` together with `IHH`, raises a review warning.
 
-#### Effector-function goal conflicts
+### Effector-function goal conflicts
 - An **enhancing** feature (`MOD:ENHANCEADCC`, or `DE`, `DLE`, `SDIE`, `GAALIE`, `GASDALIE`) together with any **silencing** feature reports a conflict.
 - Silencing features: `LALA`, `LALAPG`, `TM`, `PVA-ΔG236`, `LALAGA`, `D265A`, `G236R/L328R`, `IgG1σ`, `L235E`, `P329A/S/R`, a non-Asn `N297`, `S298P`, a non-Ser/Thr `T299`, or an IgG4 Fc.
 - `S267E/L328F` (`SELF`) combined with a silencing design reports `SELF-EFFECTOR-CONFLICT`.
 
-#### HexaBody and C1q / CDC
+### HexaBody and C1q / CDC
 `E430G` or `E345R` combined with a C1q-reducing site (`K322A`, `P329G`, or `P331S` on IgG1) or with an IgG4 background triggers `HEXABODY-CDC-CONFLICT`. Note that the IgG4 reference natively carries `S331`.
 
-#### N297 glycan glyph
+### N297 glycan glyph
 The verified EU 297 triplet (`N-X-S/T`, excluding `X=P` such as `NPT`, keeping `NGTP`) is read from the CH2: wild type draws 1 glycan, `N297A/D/Q` and `T299A` hide it (0), and an explicit `!` always hides it.
 
-#### dsFv / ds-scFv sites
-Only for a uniquely paired VH / VL, the exact Kabat positions (`44/100` or `105/43`; `44A` or IMGT `44` cannot stand in) are checked, and the residues actually found and the proposed bond state are reported.
+### IgG4 hinge
+Flags a unilateral `S228P` across a paired IgG4 hinge and suggests reviewing disulfide connectivity and Fab-arm exchange.
 
-#### IgG4 hinge and C-terminus
-- Flags a unilateral `S228P` across a paired IgG4 hinge.
-- In a KiH / ART-S3 IgG4 CH3, a `R409` suggests evaluating `R409K`.
-- Distinguishes a terminal `K447`, an internal `K447` in a fusion chain, a measured absence, and recorded deletions (`K447del` / `GKdel`).
+### C-terminal `K447`: chain end versus inside a fusion chain
+A conventional IgG heavy chain ends at CH3, and its terminal `K447` is often removed by carboxypeptidase, so the workbench notes that "`K447` is at the C terminus and may be processed". When the heavy chain continues into a linker and an scFv or another fusion module, however, `K447` is an **internal** residue and cannot be clipped. The workbench therefore tells four cases apart:
+
+| Case | Meaning |
+| --- | --- |
+| Chain end | Notes it may be processed |
+| Inside a fusion chain | Notes the site is internal to the chain |
+| Measured absence | The supplied sequence has no `K447` at its C terminus |
+| Recorded deletion | From the `K447del` / `GKdel` presets |
+
+**Real molecules**
+Dupilumab (Gallery) uses the lysine-clipped heavy-chain reference and records it as `K447del`. In Ivonescimab the heavy chain continues after CH3 into a linker and an scFv, so `K447` is internal rather than at the chain end.
+
+> Basis and tests: `packages/core/src/engineering-review.test.ts` (terminal / missing / internal K447, IgG4 hinge and FcRn signatures, KiH and cFAE), `packages/core/src/fc-engineering.test.ts` (preset combinations and conflicts).
+
+## 6. VH / VHH Classification and Fusion Boundary Recovery {#vh-vhh}
+
+**Why it goes wrong**
+A variable domain with no light-chain partner may be a VH or a camelid VHH, and the sequences differ only slightly. Boundaries are tricky too: cutting at the HMM alignment start can drop the first 1–3 residues of the variable domain, or let the last `S` of a linker be read as part of the next domain.
+
+**What the workbench does**
+
+### VH / VHH decision tree
+
+<ScienceDiagram name="vh-vhh-tree" />
+
+For a high-confidence, complete `VH` candidate with no resolved VL partner, the recognizer combines the HMM, IMGT hallmark positions (`42 F/Y`, `49 E/Q`, `50 R/C`, `52 G/F/L/S`, `118 R`) and chain context into graded calls (a paired conventional `VH–VL` is left unchanged):
+
+| Rule tier | Trigger | Call | Review required |
+| --- | --- | --- | --- |
+| **Definite VHH** | Hits a VHH HMM profile, or meets strict IMGT evidence (at least 3 of the 4 FR2 positions 42/49/50/52) | `VHH` | No (confidence kept) |
+| **Alpaca germline support** | Not adjacent to `CH1`/`CL`, context satisfied, and `hmm_species` and `v_species` both `alpaca` in full-chain import (the editor's single-domain refresh needs HMM, V and J all `alpaca` before clearing the review flag) | `VHH` | Depends on trigger path |
+| **`contextual`** | Standalone or recognized single-domain fusion, with all 4 FR2 sites free of insertion codes and both `42` and `50` hit (e.g. NbALFA PDB `6I2G`: `Y42/R49/R50/M52/W118`), or IMGT `118` is `R` without an insertion code (e.g. Ozoralizumab) | `VHH` (provisional) | **Yes** (with `classification_review`) |
+| **`topology`** | Weak or no hallmarks, but linked to a Fab/Fc through a recognized 3–40 aa linker, or sitting directly before a recognized Fc hinge | `VHH` (provisional) | **Yes** |
+| **`constant_junction`** | Within ≤3 aa of an adjacent `CH1` or `CL` with strict/relaxed IMGT evidence or HMM+V both alpaca | Keeps `VH` | **Yes** |
+
+### N-terminal and standard-linker boundary recovery
+
+1. **N-terminal envelope recovery**: for a high-confidence (`E-value ≤ 1e-8`, model coverage `≥ 0.8`) unsplit `VH`, `VL` or `VHH`, if the HMM alignment start skips the front of the model, up to `1–3` residues (never more than the skipped model positions) can be recovered toward the N terminus within `max(upstream hit end, HMM envelope start)`; the original alignment coordinates are kept in `junction_adjustment`.
+2. **Standard linkers win**: when an exact standard linker is matched (G/S or GKPGS repeats, EAAAK repeats, single G3–5S, Whitlow 218, Bird, DVD linkers), the longest standard-linker cut is preferred. For example, when `IQLTQ` / `QVLTQ` after a standard linker lacks IMGT position 1, the linker-terminal `S` still belongs to the linker.
+3. **CH3 tail protection and terminal linkers**: reference-supported CH3 tails (`SLSPGK` / `SLSLGK`) are protected ahead of a downstream linker; a length-1 trailing free linker (`R`), as after the C-terminal scFv of the Ivonescimab heavy chain, is kept as its own `L` without affecting module count or layout.
+
+**Real molecules**
+NbALFA (`contextual`), Ozoralizumab (IMGT `R118`), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + `C220S`), Sonelokimab (three tandem VHHs). Evaluation results are in [Benchmarks & Known Limitations](/science/benchmarks).

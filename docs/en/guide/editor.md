@@ -100,7 +100,7 @@ The Gallery has 9 real molecules with published sequences and primary sources, u
   - `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z`: Undo / Redo (name, AbML, annotations and manual layout)
   - `Delete` / `Backspace`: Delete the selected canvas domain
 - **Single-Molecule Exports**:
-  - **Copy diagram image** (PNG): includes the molecule name and Fc mutation tags, ready to paste into slides.
+  - **Copy diagram image** (PNG): includes the molecule name and Fc mutation tags, ready to copy to the clipboard.
   - **FASTA** (All chains / Unique): headers include copy count, chain numbers, a template marker and the molecule name; you are asked to confirm if `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) are present.
   - **Per-Chain Sequence PDF**: Cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus, after each domain, the presets used, measured substitutions, internal deletions and junction edits.
   - **Session file** (`.multiab.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.

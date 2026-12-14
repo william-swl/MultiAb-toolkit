@@ -15,7 +15,7 @@ Default local URL: `http://127.0.0.1:8274` (started via `just start` or `just de
 
 ## `GET /healthz`
 
-Verifies that `hmmscan`, all four pressed HMM database index files (`.h3f`, `.h3i`, `.h3m`, `.h3p`), and the ANARCI numbering runtime are operational.
+Verifies that `hmmscan`, the HMM index files built by `hmmpress` (`.h3f`, `.h3i`, `.h3m`, `.h3p`), and the ANARCI numbering runtime are operational.
 
 ```bash
 curl -s http://127.0.0.1:8274/healthz

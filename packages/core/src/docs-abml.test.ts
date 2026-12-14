@@ -140,6 +140,7 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
     const banned: Array<[RegExp, string]> = [
       [/SVG ZIP/, 'SVG export was removed'],
       [/TL;DR/, 'mechanical TL;DR boilerplate'],
+      [/\bPPT\b|汇报|幻灯片|\bslides?\b|PowerPoint|presentation-ready/i, 'reporting / slide positioning was dropped'],
       [/观测替换|一基闭区间|压制后的|序列面板|工程发现|工程说明/, 'inconsistent Chinese terminology'],
     ];
     const components = join(ROOT, 'docs/.vitepress/theme/components');
@@ -154,6 +155,40 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
       for (const [pattern, reason] of banned) {
         expect(pattern.test(content), `${relative(ROOT, file)}: ${reason}`).toBe(false);
       }
+    }
+  });
+
+  it('keeps the hero schematic free of side comment boxes and the playground canvas fixed', () => {
+    const hero = readFileSync(join(DOCS_PUBLIC, 'hero-antibody.svg'), 'utf8');
+    expect(hero).not.toContain('ANTI:');
+    expect(hero).not.toContain('fill="#f1f5f9"');
+
+    const preview = readFileSync(PREVIEW_COMPONENT, 'utf8');
+    const call = preview.match(/renderAbmlSvg\(parsed\.molecule, \{([\s\S]*?)\}\)/);
+    expect(call, 'renderAbmlSvg call in AbmlPreview.vue').not.toBeNull();
+    expect(call![1]).toContain('labels: true');
+    expect(call![1]).toContain('chainLabels: true');
+    expect(call![1]).toContain('comments: false');
+    expect(call![1]).not.toContain('miniMode');
+    // Standard / Mini switch the AbML source view, not the canvas.
+    expect(preview).toContain('serializeMinimalAbml');
+  });
+
+  it('does not move hover targets: no translate transforms in the docs theme CSS', () => {
+    const css = readFileSync(join(ROOT, 'docs/.vitepress/theme/custom.css'), 'utf8');
+    expect(css).not.toMatch(/translateY\(/);
+  });
+
+  it('keeps engineering-rules sections aligned across languages with working in-page anchors', () => {
+    const read = (dir: string) => readFileSync(join(dir, 'science/engineering-rules.md'), 'utf8');
+    const headings = (text: string) => [...text.matchAll(/^## .+$/gm)].length;
+    const [en, zh] = [read(DOCS_EN), read(DOCS_ZH)];
+    expect(headings(en)).toBe(6);
+    expect(headings(zh)).toBe(headings(en));
+    for (const text of [en, zh]) {
+      const targets = [...text.matchAll(/\]\(#([a-z-]+)\)/g)].map(m => m[1]!);
+      expect(targets.length).toBe(6);
+      for (const id of targets) expect(text, `missing anchor {#${id}}`).toContain(`{#${id}}`);
     }
   });
 });
