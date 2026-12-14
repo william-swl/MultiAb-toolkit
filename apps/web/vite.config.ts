@@ -1,17 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
+import { version } from './package.json';
 
 function releaseTag() {
-  if (process.env.GITHUB_EVENT_NAME !== 'release') return '';
+  const packageTag = 'v' + version;
+  if (process.env.GITHUB_EVENT_NAME !== 'release') return packageTag;
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, 'utf8'));
-  if (event.action !== 'published' || event.release?.draft) return '';
+  if (event.action !== 'published' || event.release?.draft) return packageTag;
   const tag = event.release?.tag_name;
-  if (!tag || process.env.GITHUB_REF !== 'refs/tags/' + tag ||
+  if (tag !== packageTag || process.env.GITHUB_REF !== 'refs/tags/' + tag ||
       execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim() !== process.env.GITHUB_SHA) {
-    throw new Error('Release tag or checked-out commit mismatch');
+    throw new Error('Release tag, package version or checked-out commit mismatch');
   }
-  return tag;
+  return packageTag;
 }
 
 export default defineConfig({

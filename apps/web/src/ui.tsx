@@ -472,7 +472,7 @@ export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef }:
         </svg>
       </div>
       <div className="brand-copy">
-        <h1>MultiAb{releaseTag && <small> {releaseTag}</small>}</h1>
+        <h1>MultiAb-toolkit{releaseTag && <small> {releaseTag}</small>}</h1>
       </div>
     </div>
     <SegmentedControl label={t('workspace')} value={mode} onChange={onMode} navigation
