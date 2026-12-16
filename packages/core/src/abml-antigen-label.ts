@@ -1,5 +1,5 @@
 import { boxesOverlap } from './abml-geometry.js';
-import type { DiagramBox, DiagramPoint } from './abml-geometry.js';
+import type { DiagramBox, DiagramPoint, HorizontalDirection } from './abml-geometry.js';
 
 // Antigen names are horizontal and at least 16 units tall (approved prototype: 18 preferred).
 export const ANTIGEN_SIZE = 18;
@@ -72,11 +72,11 @@ function union(boxes: readonly DiagramBox[]): DiagramBox {
 }
 
 /**
- * Places a full-size antigen name beside its domain (or scFv pair): below first, then outward to
+ * Places a full-size antigen name beside its domain or pair. Try the specified Fab side first, then below, to
  * the sides and above, always clear of `obstacles`. A thin leader links the label to the nearest
  * owner domain. Returns the text anchor (centre, first baseline) and the occupied box.
  */
-export function placeAntigenLabel(text: string, owners: readonly DiagramBox[], obstacles: readonly DiagramBox[]): ExternalAntigenLabel {
+export function placeAntigenLabel(text: string, owners: readonly DiagramBox[], obstacles: readonly DiagramBox[], side?: HorizontalDirection): ExternalAntigenLabel {
   const lines = wrapAntigen(text);
   const width = Math.max(...lines.map(line => antigenWidth(line, ANTIGEN_SIZE))) + 4;
   const height = lines.length * LINE_HEIGHT;
@@ -85,6 +85,8 @@ export function placeAntigenLabel(text: string, owners: readonly DiagramBox[], o
   const middleY = group.y + group.height / 2;
   const free = (box: DiagramBox): boolean => !obstacles.some(other => boxesOverlap(box, other, 2));
   const spots: DiagramBox[] = [];
+  if (side) spots.push({ x: side === 1 ? group.x + group.width + GAP : group.x - GAP - width,
+    y: middleY - height / 2, width, height });
   for (const drop of [0, 1, 2, 3, 4, 6, 8]) {
     const y = group.y + group.height + GAP + drop * LINE_HEIGHT;
     for (const shift of [0, 1, -1, 2, -2, 3, -3]) spots.push({ x: centreX - width / 2 + shift * 40, y, width, height });

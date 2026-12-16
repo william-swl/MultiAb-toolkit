@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useData } from 'vitepress'
 import { parseAbml } from '../../../../packages/core/src/abml-parser'
 import { validateAbml } from '../../../../packages/core/src/abml-validation'
@@ -79,6 +79,7 @@ const containerRef = ref<HTMLElement | null>(null)
 const isVisible = ref(false)
 const showEditor = ref(false)
 const miniMode = ref(false)
+const standardEditor = ref<HTMLTextAreaElement | null>(null)
 const draft = ref(initialCode())
 const baseline = ref(initialCode())
 const lastValidSvg = ref('')
@@ -114,6 +115,15 @@ function selectPreset(preset: AbmlPresetOption) {
   baseline.value = preset.code.trim()
 }
 
+async function pasteMini(event: ClipboardEvent) {
+  if (!event.clipboardData?.types.includes('text/plain')) return
+  event.preventDefault()
+  draft.value = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+  miniMode.value = false
+  await nextTick()
+  standardEditor.value?.focus({ preventScroll: true })
+}
+
 function resetCode() {
   draft.value = baseline.value
 }
@@ -140,6 +150,10 @@ const evaluated = computed(() => {
     const all = [...parsed.diagnostics, ...semantic]
     const errors = all.filter((d) => d.severity === 'error')
     const warnings = all.filter((d) => d.severity === 'warning')
+    if (!parsed.molecule.chains.length && !errors.length) {
+      errors.push({ severity: 'error', code: 'empty-chain', span: { start: 0, end: draft.value.length },
+        message: isZh.value ? '未找到 AbML 链。' : 'No AbML chains found.' })
+    }
     if (errors.length > 0) {
       return { svg: '', minimal: '', errors, warnings, runtimeError: '' }
     }
@@ -269,11 +283,13 @@ const hasErrors = computed(
         :value="displayMinimal"
         class="abml-preview-textarea"
         readonly
+        @paste="pasteMini"
         spellcheck="false"
         :aria-label="isZh ? '最简 AbML 1.3（只读）' : 'Mini AbML 1.3 (read-only)'"
       />
       <textarea
         v-else
+        ref="standardEditor"
         v-model="draft"
         class="abml-preview-textarea"
         spellcheck="false"
@@ -281,9 +297,10 @@ const hasErrors = computed(
       />
     </div>
 
-    <div v-if="isVisible && (hasErrors || evaluated.warnings.length > 0)" class="abml-diagnostics">
+    <div v-if="isVisible && (hasErrors || evaluated.warnings.length > 0)" class="abml-diagnostics" aria-live="polite">
+      <div v-if="hasErrors && lastValidSvg" class="abml-diag-item">{{ isZh ? '当前显示上次有效构型。' : 'Showing the last valid structure.' }}</div>
       <div v-if="evaluated.runtimeError" class="abml-diag-item is-error">
-        <strong>Error:</strong> {{ evaluated.runtimeError }}
+        <strong>{{ isZh ? '错误' : 'Error' }}</strong> {{ evaluated.runtimeError }}
       </div>
       <div
         v-for="(diag, idx) in evaluated.errors"

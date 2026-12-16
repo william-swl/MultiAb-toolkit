@@ -516,7 +516,7 @@ test('keeps mutation descriptions independent of comments and preserves full dom
   }
   expect(withComments).toContain('data-domain-comments="NOTE: Unrelated retained text"');
   expect(withComments).toContain('data-domain-comments="MOD: No Protein A binding (NOPROTEINA)"');
-  expect(withoutComments).not.toMatch(/data-domain-comments|Unrelated retained text/);
+  expect(withoutComments).toBe(withComments);
   expect(renderAbmlSvg(molecule, { domainAnnotations })).not.toMatch(/data-domain-(?:hint|comments|mutations)=/);
 });
 
@@ -658,7 +658,7 @@ test.each([
   expect(armRow(layout.nodes.find(node => node.chain !== ch1.chain && node.domain.type === 'VH')!,layout)).toBeCloseTo(armRow(vl!,layout));
   if (scaffold === 'fc-dimer') {
     expect(armRow(layout.nodes.find(node => node.domain.id === 10)!,layout)).toBeCloseTo(armRow(cl,layout));
-    expect(renderAbmlSvg(molecule, { layout })).toContain('>NOTE: Crossed arm</text>');
+    expect(renderAbmlSvg(molecule, { layout, comments: true })).toContain('>NOTE: Crossed arm</text>');
   }
   expect(checkDiagramGeometry(layout)).toEqual([]);
 });
@@ -1114,4 +1114,134 @@ test.each(['VH','VL','VHH'])('P7 shows the %s antigen once and keeps the note', 
 test.each([['[LENGTH:10]', '', '10'], ['', ' ASEQ(2)=GGGG;', '4'], ['', '', '?']])('P7 linker %s %s', (length, sequence, size) => {
   const svg = renderAbmlSvg(parseAbml(`H(1)-L(2)${length}-VL(3)${sequence}`).molecule, { interactive: true });
   expect(svg).toContain(`data-domain-comments="H → VL · ${size} aa"`);
+});
+
+test.each([
+  ['igg1-kih-crossmab-ch1-cl', 'c2d1', 'c3d2', 5],
+  ['igg1-kih-crossmab-2-1', 'c2d5', 'c4d2', 6],
+  ['igg4', 'c0d1', 'c1d1', 4],
+] as const)('%s draws the declared constant-domain bridge without site annotations', (id, a, b, total) => {
+  const molecule = parseAbml(ABML_LIBRARY.find(entry => entry.id === id)!.abml).molecule;
+  const layout = layoutAbml(molecule, false);
+  const reversed = { ...layout, edges: layout.edges.map(edge =>
+    edge.from === a && edge.to === b ? { ...edge, from: b, to: a } : edge) };
+  for (const options of [{}, { interactive: true }, { layout: reversed }]) {
+    const svg = renderAbmlSvg(molecule, { ...options, labels: true });
+    const pair = (sep: string) => `(?:${a}${sep}${b}|${b}${sep}${a})`;
+    expect(svg).toMatch(new RegExp(`data-interaction="${pair(':')}" data-disulfide="declared"[^>]*><path data-bond-line="true"`));
+    const front = svg.match(new RegExp(`<g data-bond-ends="${pair(' ')}"[^>]*>(.*?)</g>`, 's'))?.[1];
+    expect(front?.match(/fill="#ffdf83"/g)).toHaveLength(2);
+    expect(front?.match(/data-bond-label="S–S"/g)).toHaveLength(1);
+    expect(svg.match(/data-bond-label="S–S"/g)).toHaveLength(total);
+    expect(svg).not.toContain('data-part="upper-hinge"');
+  }
+  expect(renderAbmlSvg(molecule, { labels: false })).not.toContain('data-bond-label=');
+});
+
+test.each([
+  ['fab-igg1', ['c0d2 c1d1'], 1],
+  ['fab2-igg1', ['c0d2 c1d1', 'c2d2 c3d1'], 4],
+  ['VH.a(1:2){1}|VL.a(2:1){1}', ['c0d0 c1d0'], 1],
+  ['VL.a(2:1){1}|VH.a(1:2){1}', ['c0d0 c1d0'], 1],
+] as const)('%s gives each interchain bridge two visible endpoints', (sample, pairs, count) => {
+  const { molecule } = parseAbml(ABML_LIBRARY.find(item => item.id === sample)?.abml ?? sample);
+  for (const interactive of [true, false]) {
+    const svg = renderAbmlSvg(molecule, { interactive });
+    for (const pair of pairs) {
+      const front = svg.match(new RegExp(`<g data-bond-ends="${pair}"[^>]*>(.*?)</g>`, 's'))?.[1];
+      expect(front?.match(/fill="#ffdf83"/g)).toHaveLength(2);
+      expect(front).toContain('data-bond-label="S–S"');
+      if (interactive) expect(front).toContain('pointer-events="stroke"');
+      expect(svg).toContain(`data-interaction="${pair.replace(' ', ':')}"`);
+    }
+    expect(svg.match(/data-bond-label=/g)).toHaveLength(count);
+  }
+  const plain = renderAbmlSvg(molecule, { labels: false });
+  expect(plain).not.toContain('data-bond-label=');
+  expect(plain.match(/fill="#ffdf83"/g)).toHaveLength(count * 2);
+});
+
+test('does not add bridges for a pairing alone or change single-chain and multi-bond Fv paths', () => {
+  for (const code of ['VH(1:2)|VL(2:1)', 'VH(1:2){1}-L-VL(2:1){1}', 'VH(1:2){2}|VL(2:1){2}']) {
+    expect(renderAbmlSvg(parseAbml(code).molecule)).not.toContain('data-bond-ends=');
+  }
+});
+
+test.each([
+  [defaultIgG, 2],
+  ['VL.a(2:1)|VH.a(1:2)', 1],
+  ['VH.a(1)|VL.a(2)', 2],
+  ['VH.a(1:2,3)|VL.a(2:1)|VL.a(3:1)', 3],
+  ['VHH.a|VHH.a', 2],
+  ['VL.a-L-VH.a-L-VL.a-L-VH.a', 2],
+] as const)('external labels only merge unambiguous pairs in %s', (code, count) => {
+  const { molecule } = parseAbml(code.replace(/^[^|-]+/, '$&[ANTI:Claudin 18.2]'));
+  const svg = renderAbmlSvg(molecule, { specificityDisplay: 'antigen' });
+  expect(svg.match(/data-antigen-label="Claudin 18.2"/g)).toHaveLength(count);
+  expect(renderAbmlSvg(molecule)).not.toContain('data-antigen-label=');
+});
+
+test('only static opt-in renders callouts, interactive notes remain accessible', () => {
+  const { molecule } = parseAbml('CH2(1)[NOTE:Review & verify]-CH3(2)[MOD:NOPROTEINA]');
+  for (const options of [{}, { comments: false }, { comments: true }]) {
+    const svg = renderAbmlSvg(molecule, options);
+    expect(svg.includes('fill="#f1f5f9"')).toBe('comments' in options && options.comments);
+    expect(svg).not.toContain('data-domain-comments');
+    const canvas = renderAbmlSvg(molecule, { ...options, interactive: true });
+    expect(canvas).not.toContain('fill="#f1f5f9"');
+    expect(canvas).toContain('data-domain-comments="NOTE: Review &amp; verify"');
+    expect(canvas).toContain('MOD: No Protein A binding');
+  }
+});
+
+test.each([[214, undefined], [107, 'A']] as const)('formats Kabat C%s with its insertion and preserves domain fallback', (eu, insertion) => {
+  const { molecule } = parseAbml('CH1(1:2){1}|CL(2:1){1}\nASEQ(1)=C;ASEQ(2)=C;');
+  const annotations: StructureAnnotations = { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 1, sequence: 'C', chain: 'A', chainPosition: 1 },
+    right: { domainId: 2, position: 1, sequence: 'C', chain: 'B', chainPosition: 1 }, evidence: 'annotated', source: 'fixture',
+  }] };
+  const domainAnnotations: DomainAnnotation[] = [{ domain_id: 2, domain_type: 'CL', eu: {
+    scheme: 'EU', coordinate_system: 'Kabat', reference: 'P0CG04', reference_sha256: digest('C'), aseq_sha256: digest('C'),
+    residues: [{ domain_position: 1, eu, ...(insertion ? { insertion } : {}), observed: 'C', reference: 'C' }],
+    substitutions: [], deletions: [], unnumbered: 0,
+  } }];
+  const site = `CL C${eu}${insertion ?? ''} (Kabat)`;
+  const svg = renderAbmlSvg(molecule, { interactive: true, annotations, domainAnnotations });
+  expect(svg).toContain(`CH1 C1 (Domain position) – ${site}`);
+  const heavy: DomainAnnotation = { domain_id: 1, domain_type: 'CH1', eu: {
+    scheme: 'EU', reference: 'P01857', reference_sha256: digest('C'), aseq_sha256: digest('C'),
+    residues: [{ domain_position: 1, eu: 131, observed: 'C', reference: 'C' }],
+    substitutions: [], deletions: [], unnumbered: 0,
+  } };
+  const both = renderAbmlSvg(molecule, { interactive: true, annotations, domainAnnotations: [heavy, ...domainAnnotations] });
+  expect(both).toContain(`aria-label="CH1 C131 (EU) – ${site}`);
+  const stale = { ...domainAnnotations[0]!, eu: { ...domainAnnotations[0]!.eu!, aseq_sha256: digest('A') } };
+  const fallback = renderAbmlSvg(molecule, { interactive: true, annotations, domainAnnotations: [heavy, stale],
+    formatHoverText: text => text === 'Domain position' ? '域内位置' : text });
+  expect(fallback).toContain('CH1 C131 (EU) – CL C1 (域内位置)');
+  expect(fallback).not.toContain('(Kabat)');
+});
+
+test('moves a tight dsFv badge clear of both domains and keeps it inside the exported view', () => {
+  const { molecule } = parseAbml('VH(1:2){1}|VL(2:1){1}');
+  const frame = layoutAbml(molecule, false);
+  const nodes = frame.nodes.map(node => node.chain === 1 ? { ...node, x: 108 } : node);
+  const svg = renderAbmlSvg(molecule, { layout: { ...frame, nodes } });
+  const [, x, y] = svg.match(/data-bond-label="S–S"[^>]*><rect x="([^"]+)" y="([^"]+)"/) ?? [];
+  expect(x).toBeDefined();
+  const box = { x: Number(x), y: Number(y), width: 30, height: 19 };
+  for (const node of nodes) expect(boxesOverlap(box, node)).toBe(false);
+  const edges = svg.match(/viewBox="([^"]+)"/)![1]!.split(' ').map(Number);
+  expect(box.y).toBeGreaterThanOrEqual(edges[1]!);
+  expect(box.y + box.height).toBeLessThanOrEqual(edges[1]! + edges[3]!);
+});
+
+test('places the two external Fab labels on opposite sides at variable-domain height', () => {
+  const { molecule } = parseAbml(defaultIgG.replace('VH.a(1:6)', 'VH.a(1:6)[ANTI:Target A]'));
+  const layout = layoutAbml(molecule, false);
+  const svg = renderAbmlSvg(molecule, { layout, specificityDisplay: 'antigen' });
+  const labels = [...svg.matchAll(/data-antigen-label="Target A"[^>]*><line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)];
+  expect(labels).toHaveLength(2);
+  expect(labels.map(m => Math.sign(Number(m[3]) - Number(m[1]))).sort()).toEqual([-1, 1]);
+  for (const m of labels) expect(Number(m[2])).toBeCloseTo(Number(m[4]));
 });

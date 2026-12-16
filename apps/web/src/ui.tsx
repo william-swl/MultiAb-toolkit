@@ -256,7 +256,7 @@ export function Panel({ title, actions, children, className = '', help }: {
   </section>;
 }
 
-const HINT_TARGET = 'button, summary, [data-hint], [data-domain-hint], [data-node][data-domain-mutations], [data-node][data-domain-comments]';
+const HINT_TARGET = '[data-hint], [data-domain-hint], [data-node][data-domain-mutations], [data-node][data-domain-comments]';
 
 function multilineHint(element: Element): boolean {
   return element.hasAttribute('data-hint-multiline') || element.hasAttribute('data-domain-hint') ||
@@ -267,11 +267,10 @@ function hintText(element: Element): string {
   const domainText = ['data-domain-hint', 'data-domain-mutations', 'data-domain-comments']
     .map(attribute => element.getAttribute(attribute)?.trim()).filter(Boolean).join('\n');
   if (domainText) return domainText;
-  return (element.getAttribute('data-hint') || element.getAttribute('title') ||
-    element.getAttribute('aria-label') || element.textContent || '').trim();
+  return element.getAttribute('data-hint')?.trim() ?? '';
 }
 
-/** Shows shared hover and keyboard hints and keeps keyboard hints for controls with a native title. */
+/** Shared hover and keyboard hints for explicitly described controls. */
 export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): ReactElement {
   const hintRef = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -306,7 +305,8 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
       const { left, right, top, bottom } = button.getBoundingClientRect();
       const { width, height } = hint.getBoundingClientRect();
       hint.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, (left + right - width) / 2))}px`;
-      hint.style.top = `${bottom + height + 8 > window.innerHeight ? Math.max(8, top - height - 6) : bottom + 6}px`;
+      const above = button.closest('.source-head') && top >= height + 14;
+      hint.style.top = `${above || bottom + height + 8 > window.innerHeight ? Math.max(8, top - height - 6) : bottom + 6}px`;
       const describedBy = button.getAttribute('aria-describedby')?.trim();
       button.setAttribute('aria-describedby', describedBy ? `${describedBy} ${id}` : id);
     }
@@ -342,6 +342,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
     editor.addEventListener('pointerover', over, options);
     editor.addEventListener('pointerout', out, options);
     editor.addEventListener('pointerdown', dismiss, options);
+    editor.addEventListener('paste', dismiss, options);
     editor.addEventListener('pointerup', tap, options);
     editor.addEventListener('focusin', focus, options);
     editor.addEventListener('focusout', dismiss, options);

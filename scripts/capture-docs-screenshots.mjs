@@ -5,7 +5,10 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withChromium } from '../bin/chromium.mjs';
-import { parseAbml, renderAbmlSvg, setSpecificityAntigen } from '../packages/core/dist/index.js';
+import {
+  bindDomainAnnotationsSync, parseAbml, readDomainAnnotations, readDomainMetadata,
+  readDomainSequences, readStructureAnnotations, renderAbmlSvg, withDomainMetadata, withDomainSequences,
+} from '../packages/core/dist/index.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const WEB_DIST = join(ROOT, 'apps/web/dist');
@@ -38,21 +41,34 @@ function findChrome() {
 }
 
 async function generateHeroSvg() {
-  const raw =
-    'VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}[LENGTH:16]-CH2(4)-CH3>*(5:12){1}[NOTE:KIH-knob][MOD:DISULFIDE,NOTE:KIH-S354C]' +
-    '|VL.a(6:1)-CL(7:2,3){0,1}' +
-    '|VH.b(8:13)-CL(9:15){1}-H(10:3){2}[LENGTH:11]-CH2(11)-CH3@*(12:5){1}[NOTE:KIH-hole][MOD:DISULFIDE,NOTE:KIH-Y349C]' +
-    '|VL.b(13:8)-L(14)[LENGTH:2]-CH1(15:9){1}';
-  let { molecule } = parseAbml(raw);
-  molecule = setSpecificityAntigen(molecule, 'a', 'Target A');
-  molecule = setSpecificityAntigen(molecule, 'b', 'Target B');
+  const gallery = JSON.parse(await readFile(join(ROOT, 'apps/web/src/gallery-snapshots.json'), 'utf8'));
+  const snapshot = gallery.Ivonescimab;
+  if (!snapshot?.abml) throw new Error('Missing Ivonescimab Gallery snapshot');
+  const parsed = parseAbml(snapshot.abml);
+  if (parsed.diagnostics.length) throw new Error(`Invalid Ivonescimab AbML: ${JSON.stringify(parsed.diagnostics)}`);
+  const sequences = readDomainSequences(snapshot.sequences);
+  const metadata = readDomainMetadata(snapshot.domainMetadata);
+  const annotations = readStructureAnnotations(snapshot.annotations);
+  const numbering = readDomainAnnotations(snapshot.domainAnnotations);
+  if (!sequences || !metadata || !annotations || !numbering) throw new Error('Incomplete Ivonescimab snapshot');
+  const molecule = withDomainMetadata(withDomainSequences(parsed.molecule, sequences), metadata);
   const svg = renderAbmlSvg(molecule, {
+    annotations,
+    bindings: bindDomainAnnotationsSync(molecule, numbering),
     labels: true,
     chainLabels: true,
     comments: false,
     glycans: true,
     specificityDisplay: 'antigen',
   });
+  if (svg.match(/data-disulfide="canonical"/g)?.length !== 3 ||
+      svg.match(/data-bond-label="S–S"/g)?.length !== 4 ||
+      svg.match(/data-mutation-label="LALA"/g)?.length !== 2 ||
+      svg.match(/data-specificity-antigen="PD-1"/g)?.length !== 4 ||
+      svg.match(/data-specificity-antigen="VEGF-A"/g)?.length !== 4 ||
+      svg.includes('data-declared="true"')) {
+    throw new Error('Ivonescimab snapshot lost canonical bonds, verified LALA or antigen labels');
+  }
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(join(PUBLIC_DIR, 'hero-antibody.svg'), svg, 'utf8');
   console.log('Generated docs/public/hero-antibody.svg');
@@ -78,6 +94,8 @@ function startStaticServer() {
     });
   });
 }
+
+const { version } = JSON.parse(await readFile(join(ROOT, 'apps/web/package.json'), 'utf8'));
 
 async function captureLocale(chrome, url, locale) {
   const outDir = join(SHOTS_DIR, locale);
@@ -132,6 +150,10 @@ async function captureLocale(chrome, url, locale) {
     };
 
     const savePng = async (filename) => {
+      const [lang, title] = await evaluate(`[document.documentElement.lang, document.querySelector('.brand-copy h1')?.textContent]`);
+      if (lang !== locale || title !== `MultiAb-toolkit v${version}`) {
+        throw new Error(`Unexpected header for ${locale}/${filename}: ${lang} / ${title}`);
+      }
       const { data } = await request('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(outDir, filename), Buffer.from(data, 'base64'));
       console.log(`Captured docs/public/screenshots/${locale}/${filename}`);

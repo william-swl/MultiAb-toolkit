@@ -113,5 +113,7 @@ const svg = renderAbmlSvg(molecule, {
 })
 ```
 
+`renderAbmlSvg` 和 `renderAbmlDiagram` 现在默认省略静态批注框。需要显示时，在静态图选项中设置 `comments: true`。交互 SVG 的悬停属性始终包含可见备注，即使设置 `comments: false` 也不再隐藏这些信息。分享交互 SVG 前请检查备注内容。
+
 > [!NOTE]
 > 每条诊断的 `span` 是相对于原文的半开区间 `{ start, end }`（按 JavaScript 字符串下标计），可直接传给 `abmlText.slice(start, end)` 做高亮定位。

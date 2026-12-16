@@ -348,7 +348,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 138px;
+  height: 244px;
   padding: 0.4rem;
   border-radius: 8px;
   background: #f8fafc;
@@ -366,7 +366,7 @@
 
 .topology-svg svg {
   max-width: 100%;
-  max-height: 126px;
+  max-height: 228px;
   width: auto;
   height: auto;
 }

@@ -104,7 +104,7 @@ function PresetDetails({ entry, siteDetail }: { entry?: CatalogEntry; siteDetail
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
       }}
       onCancel={event => { event.preventDefault(); close(); }}>
-      <header><h2 id={title}>{name}</h2><button type="button" autoFocus aria-label={t('fcCloseDetails')} onClick={close}>×</button></header>
+      <header><h2 id={title}>{name}</h2><button type="button" autoFocus aria-label={t('fcCloseDetails')} data-hint={t('fcCloseDetails')} onClick={close}>×</button></header>
       <div className="sequence-dialog-body">
         <dl>
           <dt>{entry ? t('fcEuSites') : 'Kabat'}</dt><dd>{sites}</dd>

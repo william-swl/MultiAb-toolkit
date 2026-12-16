@@ -198,6 +198,21 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing English one/);
   const currentName = "document.querySelector('.workspace-view[data-active=true] > .editor-app .toolbar-name-input')";
   assert.equal(await evaluate(`${currentName}.value`), 'English one');
+  const rowSource = "document.querySelector('.workspace-view[data-active=true] > .editor-app textarea.source')";
+  const priorSource = await evaluate(`${rowSource}.value`);
+  await click('Mini');
+  assert.equal(await evaluate(`(() => {
+    const field = ${rowSource};
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'VHH-L-VHH');
+    field.focus();
+    field.setSelectionRange(0, 0);
+    return !field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  })()`), true);
+  await until(() => evaluate(`!${rowSource}.readOnly && ${rowSource}.value === 'VHH-L-VHH'`), 'row Mini replacement');
+  assert.equal(await evaluate(`${currentName}.value`), 'English one');
+  await click('Undo');
+  assert.equal(await evaluate(`${rowSource}.value`), priorSource);
   await evaluate(`${currentName}.focus()`);
   await evaluate(`${currentName}.select()`);
   await request('Input.insertText', { text: 'Row-only title' });
@@ -220,17 +235,19 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.ok(englishPdf.length < 300000, `English-only PDF is ${englishPdf.length} bytes`);
   const streams = pdfStreams(englishPdf).map(([, stream]) => stream);
   assert.match(streams.join('\n'), /Row-only title/);
-  // PDF operators use intrinsic diagram coordinates. The two Fab notes must not add a bond.
-  const igg1Path = /59(?:\.0*)? 301(?:\.0*)? m\s+167(?:\.0*)? 200(?:\.0*)? l\s+S/;
-  const igg4Path = /59(?:\.0*)? 200(?:\.0*)? m\s+167(?:\.0*)? 200(?:\.0*)? l\s+S/;
+  // Intrinsic PDF coordinates: the Fv spans facing edges, the CL–CH1 arc joins the lower edges.
+  const fvPath = /94(?:\.0*)? 78(?:\.0*)? m\s+132(?:\.0*)? 78(?:\.0*)? l\s+S/;
+  const constantPath = /167(?:\.0*)? 254(?:\.0*)? m\s+(?:[\d.]+ ){4}59(?:\.0*)? 254(?:\.0*)? c\s+S/;
+  const goldStroke = /4\.5 w\s+0\.75 0\.48 0\.06 RG/g;
   const igg1Page = streams.find(stream => stream.includes('(IgG1) Tj') && stream.includes('(Row 2 - pass) Tj'));
   const igg4Page = streams.find(stream => stream.includes('(IgG4) Tj') && stream.includes('(Row 3 - pass) Tj'));
   const declaredPage = streams.find(stream => stream.includes('(Row-only title) Tj') && stream.includes('(Row 1 - pass) Tj'));
-  assert.match(declaredPage ?? '', igg4Path, 'Declared CH1 to CL disulfide is drawn in the detail PDF');
+  assert.equal(declaredPage?.match(goldStroke)?.length, 2);
+  assert.match(declaredPage ?? '', fvPath, 'Declared VH to VL disulfide is drawn in the detail PDF');
+  assert.match(declaredPage ?? '', constantPath, 'Declared CH1 to CL disulfide is drawn in the detail PDF');
   for (const page of [igg1Page, igg4Page]) {
     assert.ok(page, 'Expected an exported row for the subclass fixture');
-    assert.doesNotMatch(page, igg1Path);
-    assert.doesNotMatch(page, igg4Path);
+    assert.doesNotMatch(page, goldStroke, 'Subclass notes alone must not draw any disulfide');
   }
   assert.doesNotMatch(streams.join('\n'), /Payload sites|Nonspecific ADC|\bADC\b/);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'english.pdf'));

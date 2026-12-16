@@ -113,5 +113,7 @@ const svg = renderAbmlSvg(molecule, {
 })
 ```
 
+`renderAbmlSvg` and `renderAbmlDiagram` now omit static comment boxes by default. Set `comments: true` to include them in a static figure. Interactive SVG always carries visible notes in hover attributes, even with `comments: false`. This option no longer suppresses interactive notes. Review annotations before sharing an interactive SVG.
+
 > [!NOTE]
 > Every diagnostic `span` is a half-open range `{ start, end }` in JavaScript string indices, so it can be passed straight to `abmlText.slice(start, end)`.

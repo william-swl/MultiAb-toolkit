@@ -37,6 +37,36 @@
 
 ## 里程碑
 
+### 工作台提示、Mini 粘贴与突变详情（已完成）
+
+[双语原型](prototype/ux-and-catalog-fixes.html) · [操作指南](../docs/zh/guide/editor.md#在最简视图粘贴)
+
+- [x] 普通按钮与折叠标题不再重复提示自身文字。保留图标说明、禁用原因和结构域证据，补充 Standard / Mini 的鼠标与键盘提示。
+- [x] 工作台与文档演练场从 Mini 整份粘贴后切回 Standard。有效输入直接替换，工作台一次撤销恢复原项目。错误或空白输入保留原文、诊断和上次有效图。
+- [x] C220S 与 H-upper-del 双语备注去除数量描述，保留实例、适用范围、来源和估算数据。
+- [x] 同步中英文文档与回归测试，覆盖桌面和窄屏、撤销重做、演练场与突变详情。
+
+### 构型图渲染与悬停修正（已完成）
+
+[已确认双语原型](prototype/abml-svg-review.html) · 延续下方已完成的文档站修复。共用渲染器只呈现已知结构关系与编号证据，不修改配对、序列或会话数据。
+
+- [x] 基线复核。常规 IgG4 与裸 CrossMab 的 CL–CH1 单键已补前景。编辑器交互画布默认可见备注，PNG 导出单独关闭批注。
+- [x] P0 补齐独立 Fab、F(ab′)₂ 的 H–CL 和链间 dsFv 单键端点与徽章。间距不足时将 dsFv 徽章移至外侧并用引线关联，保护已定位的上铰链、已有证据及命中区。
+- [x] P0 长抗原名按明确配对的 Fab 臂合并外标。同名不同臂各自保留，短名称与 scFv 维持原显示。
+- [x] P1 静态图默认关闭侧边批注，交互 SVG 即使设置 `comments: false` 也会携带可见备注。二硫键提示逐端保留 EU、Kabat、插入码和无映射回退。
+- [x] P2 按转移短柱实际尺寸、旋转与描边计算边界，验证画布和导出不裁切。
+- [x] 已制作双语对照原型，覆盖 6 个页面及 24 个状态。
+- [x] 已验证核心、工作台、双语文档、PNG 和 PDF。1,175 项自动化测试与 CI 10 项检查通过，批量 PDF 同时核对了两条声明键和无键对照。
+
+### 文档站构型展示修复（已完成）
+
+[已确认双语原型](prototype/docs-visual-fix.html) · 首页从本地快照离线生成，写入前校验抗原、二硫键和突变证据。截图时逐张核对语言和 Web 包版本。已在 1280px 与 375px 下检查中英文首页、演练场、快速上手、语法和编辑器指南。
+
+- [x] V1 **P0** 首页从 Gallery 完整快照生成 Ivonescimab（PD-1 × VEGF-A）2+2 IgG1-scFv。显示四枚金色 S–S、域内抗原、正体 LALA 和 C 端接头。同步双语替代文本，移除外置引线与注释灰框。同步重拍编辑器概览、序列抽屉和批量工作台的中英文截图，共六张，左上角完整显示 `MultiAb-toolkit v0.1.0`。
+- [x] V2 **P0** 让无上铰链转移定位的跨链 CL–CH1 单键清晰可见。保留已定位转移段与原有证据等级，不推断新位点。四链和五链 CrossMab 示例分别显示 5 和 6 枚 S–S。
+- [x] V3 **P1** 构型展柜八张卡片开启域标签，保留糖链、隐藏链号和注释框，保证窄屏可读。
+- [x] V4 **P1** 核心与文档测试按域对验证前景端点、徽章和标签，配合双语桌面及窄屏预览验收。
+
 ### 文档站（已完成）
 
 面向抗体工程师的任务导向双语文档，部署在 GitHub Pages。
@@ -247,7 +277,7 @@
 - [x] 精简序列导入与 PDF 复核项，支持 Batch 逐行下载与 ZIP 同格式的 PDF。汇总报告使用当前异常原因，并在详情大图列出密集突变。AbML ZIP 为每个有效结果导出一个标准 AbML 文件。[原型](prototype/batch-row-pdf-and-clean-review.html) · [导出验收](../docs/feature-map.md#批量预览及导出)
 - [x] Library 使用六组及五链 2+1 CrossMab 快照。常用元件一键追加，保留原 Fc 支架和配对证据。[界面与验收](../docs/feature-map.md#library-固定参考序列)
 - [x] Editor 与 Batch 精简工作台。顶栏语言按钮统一切换，i18next 资源校验中英文键及插值变量一致。AbML ANTI 注释支持按特异性批量编辑，画布、复制图像、Batch 构型图与链序列 PDF 共用显示模式。[原型](prototype/workbench-streamline-and-antigen.html) · [功能和验收](../docs/feature-map.md#特异性抗原标注和导出)
-- [x] Mini 只读查看和复制。Sequences 专注序列检视、编辑和导出，四处二元切换共享滑块。纯拓扑导入提示域级二硫键精度。[原型](prototype/abml-purity-mini-and-sequences-ux.html) · [规则与验收](../docs/abml-grammar.md#standard-与-mini)
+- [x] Mini 支持查看、复制与整份粘贴，逐字编辑在 Standard 中进行。Sequences 专注序列检视、编辑和导出，四处二元切换共享滑块。纯拓扑导入提示域级二硫键精度。[原型](prototype/abml-purity-mini-and-sequences-ux.html) · [规则与验收](../docs/zh/guide/editor.md#在最简视图粘贴)
 - [x] Editor 顶栏导入和导出会话 JSON。AbML 使用 Standard / Mini 与可定位的 Valid / Error 诊断。Notes 合并 MOD 和 NOTE，也展示当前改动和证据。移除 Inspector 的 Domain actions 与重复的编辑入口，保留拆分结构的解析与渲染。[双语原型](prototype/editor-cleanup-and-session-json.html) · [语法与验收](../docs/abml-grammar.md#notes-显示规则)
 - [x] AbML（含 Mini）、画布和链大纲同步域级悬停与选中，支持跨域选区。模板组装链在 Sequences 和逐分子链序列 PDF 中显示警告。[双语原型](prototype/abml-sync-highlight-and-template-warning.html) · [同步规则与验收](../docs/feature-map.md#abml-域级同步高亮) · [警告规则与验收](../docs/feature-map.md#editor-逐链序列与下载)
 - [x] 工作台采用浅色单主题，Help 弹窗整合快捷键和图例。Reset 清除固定位置并适应画布，等宽选择控件稳定布局。Gallery 默认展示来源支持的抗原名，Gallery 与 Library 构型自动填充分子名。批量 FASTA 拒绝重名，逐分子 PDF 使用分子名。突变、CrossMab、序列警告及工程复核支持中英文。[原型](prototype/ui-polish-and-help-legend.html) · [工作台与验收](../docs/feature-map.md#确定性渲染与工作台)

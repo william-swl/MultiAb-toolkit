@@ -88,7 +88,7 @@ export function LibraryPanel({ active, language, onPick }: {
         const title = [entry.title, entry.subclass].filter(Boolean).join(' · ');
         const action = t(group === 'blocks' ? 'libraryAddAction' : 'libraryReplaceAction', { title });
         return <div className="format-card" key={name}><button type="button" data-library-id={entry.id}
-          className="library-card" aria-label={action} data-hint={action} onClick={() => onPick(entry)}>
+          className="library-card" aria-label={action} onClick={() => onPick(entry)}>
           {active && <img src={thumbnail(entry)} alt="" loading="lazy"/>}
           {group === 'blocks' && <span className="library-add-mark" aria-hidden="true">+</span>}
           <span className="library-card-foot">

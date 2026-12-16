@@ -1,3 +1,4 @@
+import { findFvUnits } from './fr-sequence.js';
 import { collectSpecificityAntigens } from './abml-edit.js';
 import type { AbmlMolecule } from './abml-model.js';
 import { diagramNodeBoxes, domainAnchor, layoutAbml } from './abml-layout.js';
@@ -25,6 +26,7 @@ export interface DiagramRenderOptions {
   readonly specificityDisplay?: SpecificityDisplay;
   readonly labels?: boolean;
   readonly chainLabels?: boolean;
+  /** Opt in to static callouts. Interactive notes are always available on hover. */
   readonly comments?: boolean;
   readonly glycans?: boolean;
   readonly title?: string;
@@ -68,6 +70,21 @@ function mutationHover(mutations: readonly DomainMutationDescription[], modifier
     ...[...new Set(modifiers)].flatMap(flag => Object.hasOwn(symbolLabels, flag) && !covered.has(flag)
       ? [format(`${symbolLabels[flag as keyof typeof symbolLabels]} · no sequence edit`)] : []),
   ];
+}
+
+const upperWidth = 12;
+const upperHeight = 24;
+
+function facingEdge(node: DiagramNode, target: DiagramNode): DiagramPoint {
+  const [x, y] = center(node);
+  const [tx, ty] = center(target);
+  const angle = (node.angle ?? 0) * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const dx = (tx - x) * cos + (ty - y) * sin;
+  const dy = (ty - y) * cos - (tx - x) * sin;
+  const u = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) * node.width / 2 : 0;
+  const v = u ? 0 : Math.sign(dy) * node.height / 2;
+  return [x + u * cos - v * sin, y + u * sin + v * cos];
 }
 
 const center = (node: DiagramNode) => [node.x + node.width / 2, node.y + node.height / 2] as const;
@@ -128,8 +145,7 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
 
 export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRenderOptions = {}): { svg: string; bounds: DiagramBox } {
   const bindings = options.bindings ?? bindDomainAnnotationsSync(molecule, options.domainAnnotations);
-  const comments = options.comments ?? true;
-  const callouts = comments && !options.interactive;
+  const callouts = options.comments === true && !options.interactive;
   const layout = options.layout ?? layoutAbml(molecule, callouts, bindings);
   const labels = options.labels ?? true;
   const glycan = options.glycans ?? true;
@@ -177,7 +193,12 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   for (const { boxes } of footprints) for (const box of boxes) include(box, 4);
   for (const node of layout.nodes) {
     if (node.domain.type === 'CH1' && node.domain.id !== undefined && arms.get(node.domain.id)?.arm.upper) {
-      include({ x: node.x, y: node.y + node.height, width: node.width, height: 15 }, 4);
+      const [x, y] = domainAnchor(node, 'end');
+      const angle = (node.angle ?? 0) * Math.PI / 180;
+      for (const dx of [-upperWidth / 2, upperWidth / 2]) for (const dy of [0, upperHeight]) {
+        include({ x: x + dx * Math.cos(angle) - dy * Math.sin(angle),
+          y: y + dx * Math.sin(angle) + dy * Math.cos(angle), width: 0, height: 0 }, 4);
+      }
     }
   }
   if (layout.labels.length && !callouts) {
@@ -252,9 +273,10 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const euByDomain: EuByDomain = new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []));
   const formatHover = options.formatHoverText ?? ((text: string) => text);
   const siteText = (site: ResidueDisulfide['left']) => {
-    const eu = euByDomain.get(site.domainId)?.residues.find(r => r.domain_position === site.position)?.eu;
+    const numbering = euByDomain.get(site.domainId);
+    const residue = numbering?.residues.find(r => r.domain_position === site.position);
     const type = firstNode(site.domainId)?.domain.type ?? '';
-    return eu ? `${type} C${eu} (EU)` : `${type} C${site.position} (${formatHover('Domain position')})`;
+    return residue ? `${type} C${residue.eu}${residue.insertion ?? ''} (${numbering?.coordinate_system ?? 'EU'})` : `${type} C${site.position} (${formatHover('Domain position')})`;
   };
   const chainTag = (chain: number) => options.interactive ? ` data-chain="${chain}"` : '';
   const hasLinkers = layout.nodes.some(node => node.domain.type === 'L');
@@ -355,14 +377,17 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const fcPair = a.domain.type === 'CH3' && b.domain.type === 'CH3';
     const cl = a.domain.type === 'CL' ? a : b.domain.type === 'CL' ? b : undefined;
     const partner = cl === a ? b : a;
-    const mappedFab = cl && (partner.domain.type === 'H' || bondOnUpper);
-    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab && count === 1 && layout.scaffold === 'fc-dimer') && a.chain !== b.chain) {
+    const constantPair = cl && partner.domain.type === 'CH1' && !bondOnUpper && count === 1;
+    const mappedFab = constantPair || cl && count === 1 && (partner.domain.type === 'H' || bondOnUpper && layout.scaffold === 'fc-dimer');
+    const fvPair = count === 1 && ((a.domain.type === 'VH' && b.domain.type === 'VL') || (a.domain.type === 'VL' && b.domain.type === 'VH'));
+    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab || fvPair) && a.chain !== b.chain) {
       const tracks: string[] = [];
       const lanes = count > 3 ? 1 : count;
       for (let i = 0; i < lanes; i++) {
         const side = center(a)[0] < center(b)[0] ? 1 : -1;
         const anchor = (node: DiagramNode, direction: number): DiagramPoint => {
-          if (node === cl || node.domain.type === 'H' && node.height === 24 && count <= 2) return domainAnchor(node, 'end');
+          if (fvPair) return facingEdge(node, node === a ? b : a);
+          if (node === cl || constantPair && node === partner || node.domain.type === 'H' && node.height === 24 && count <= 2) return domainAnchor(node, 'end');
           if (bondOnUpper && node === partner) return domainAnchor(node, 'upper-hinge');
           const y = mappedFab && node === partner && node.domain.type === 'H' ? center(node)[1] - 22 : fcPair ? node.y + 23 : center(node)[1] + (i - (lanes - 1) / 2) * (lanes === 3 ? 5 : 26);
           return [center(node)[0] + direction * node.width / 2, y];
@@ -376,10 +401,28 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         tracks.push(armBond ? `<path data-bond-line="true" d="${armBond.path}" ${stroke}/>`
           : bondPaths(track, 1, stroke, ([x,y]) => include({ x, y, width: 0, height: 0 }, 5)));
         const dots = [u,v].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/>`).join('');
-        const middle = armBond?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
+        let middle: DiagramPoint | undefined = armBond?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
+        let leader = '';
+        if (fvPair && labels) {
+          const box = middle && bondLabelBox('S–S', ...middle);
+          if (!box || labelObstacles.some(other => boxesOverlap(box, other, 2))) {
+            const leg = Math.floor((track.length - 1) / 2);
+            const [x, y] = track[leg]!, [tx, ty] = track[leg + 1]!;
+            const outside = placeAntigenLabel('S–S', [a, b].flatMap(node => diagramNodeBoxes(node, false)), labelObstacles);
+            middle = [outside.x, outside.y];
+            const pointer = routeInteraction([(x + tx) / 2, (y + ty) / 2], [outside.x, outside.y - 5.2],
+              labelObstacles, drawingBounds, false);
+            leader = `<path d="${pathData(pointer)}" fill="none" stroke="${diagramColors.bond}" stroke-width="1.5"/>`;
+          }
+          if (middle) {
+            const badgeBox = bondLabelBox('S–S', ...middle);
+            include(badgeBox, 2);
+            labelObstacles.push(badgeBox);
+          }
+        }
         const hit = options.interactive ? `<path d="${armBond?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
         const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, armBond?.tilt) : '';
-        bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${dots}${badge}</g>`);
+        bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${leader}${dots}${badge}</g>`);
       }
       svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}">${tracks.join('')}</g>`);
       continue;
@@ -439,12 +482,22 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     mutationKey.push({ domain: `Chain ${node.chain + 1}, ${node.domain.type} (ID ${id})`, rows });
   }
   function externalLabel(text: string, owners: DiagramNode[], groupAttr: string, textAttr: string): void {
-    const label = placeAntigenLabel(text, owners.flatMap(owner => diagramNodeBoxes(owner, false)), [...labelObstacles, ...routeObstacles]);
+    const [first, second] = owners;
+    const side = first && second && first.chain !== second.chain
+      ? (center(first)[0] + center(second)[0]) / 2 < initialX + layout.width / 2 ? -1 : 1
+      : undefined;
+    const label = placeAntigenLabel(text, owners.flatMap(owner => diagramNodeBoxes(owner, false)), [...labelObstacles, ...routeObstacles], side);
     labelObstacles.push(label.box);
     include(label.box, 4);
     svg.push(`<g${groupAttr} pointer-events="none"><line x1="${label.leader[0][0]}" y1="${label.leader[0][1]}" x2="${label.leader[1][0]}" y2="${label.leader[1][1]}" stroke="#526c83" stroke-width="1.5"/>`
       + `<text text-anchor="middle" font-size="${ANTIGEN_SIZE}" font-weight="700" fill="${diagramColors.text}"${textAttr}>`
       + label.lines.map((line, row) => `<tspan x="${label.x}" y="${label.y + row * 22}">${xml(line)}</tspan>`).join('') + '</text></g>');
+  }
+  const paired = new Map<number, number>();
+  if (antigens.size) for (const { vh, vl } of findFvUnits(molecule)) {
+    if (vh.chain === vl.chain) continue;
+    paired.set(vh.id, vl.id);
+    paired.set(vl.id, vh.id);
   }
   const externalDone = new Set<string>();
   for (const node of layout.nodes) {
@@ -455,7 +508,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const identity = `Chain ${node.chain + 1}, ${type}${domain.id === undefined ? '' : ` (ID ${domain.id})`}`;
     const antigen = specificity === undefined ? undefined : antigens.get(specificity);
     const description = specificity === undefined ? identity : `${identity} · specificity ${specificity}${antigen ? ` · ${antigen}` : ''}`;
-    const source = comments ? molecule.chains[node.chain]?.domains[node.index] : undefined;
+    const source = molecule.chains[node.chain]?.domains[node.index];
     const described = describeDomainMutations(molecule, node.chain, node.index, euByDomain);
     const rows: MutationRow[] = [];
     if (labels && (domain.id === undefined || firstNode(domain.id) === node)) {
@@ -505,7 +558,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       const interactive = options.interactive ? ` tabindex="0" role="button" aria-label="${xml(formatHover(description))}"` : '';
       const hint = xml(arm.arm.upper + ' · ' + formatHover(description));
       svg.push(`<g data-part="upper-hinge"${interactive}${options.interactive ? ` data-hint="${hint}" data-hint-on-tap="true"` : ''}>`
-        + `<rect x="${cx - 6}" y="${y + h}" width="12" height="24" rx="5" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>`);
+        + `<rect x="${cx - upperWidth / 2}" y="${y + h}" width="${upperWidth}" height="${upperHeight}" rx="5" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>`);
       svg.push('</g>');
     }
     if (node.angle && section === undefined) svg.push('</g>');
@@ -534,9 +587,13 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       if (node.angle) svg.push('</g>');
 
       if (antigen && !fittedAntigen && !externalDone.has(node.key)) {
-        // The whole name moves beside the domain. A scFv pair (VH–L–VL, same specificity) shares one label.
-        const partner = layout.nodes.find(other => other.chain === node.chain && other.index === node.index + 2
-          && other.domain.specificity === specificity && other.domain.type !== type && ['VH', 'VL'].includes(other.domain.type) && ['VH', 'VL'].includes(type));
+        const id = domain.id === undefined ? undefined : paired.get(domain.id);
+        const candidate = id !== undefined ? firstNode(id) : layout.nodes.find(other =>
+          other.chain === node.chain && other.index === node.index + 2 && other.domain.type !== type
+          && ['VH', 'VL'].includes(other.domain.type) && ['VH', 'VL'].includes(type));
+        const partner = candidate && candidate.domain.specificity === specificity && !externalDone.has(candidate.key)
+          && (candidate.height < 60 || !fitAntigenInside(antigen, candidate.width - 10)) ? candidate : undefined;
+        externalDone.add(node.key);
         if (partner) externalDone.add(partner.key);
         const owners = [node, ...(partner ? [partner] : [])];
         externalLabel(antigen, owners, ` data-antigen-label="${xml(antigen)}"`, ` data-specificity-antigen="${xml(antigen)}"`);

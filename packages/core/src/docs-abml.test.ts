@@ -158,8 +158,45 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
     }
   });
 
+  it('shows the declared crossed arm in the actual presets, showcase and bilingual examples', () => {
+    const showcase = readFileSync(SHOWCASE_COMPONENT, 'utf8');
+    const options = showcase.match(/renderAbmlSvg\(molecule, \{([\s\S]*?)\}\)/)?.[1];
+    const settings = { labels: true, chainLabels: false, comments: false, glycans: true };
+    for (const [key, value] of Object.entries(settings)) expect(options).toContain(`${key}: ${value}`);
+    const cards = extractArrayCodeProps(showcase, 'SHOWCASE_ITEMS');
+    expect(cards).toHaveLength(8);
+    for (const code of cards) {
+      const svg = renderAbmlSvg(parseAbml(code).molecule, settings);
+      expect(svg).toMatch(/>VHH?<\/text>/);
+      expect(svg).not.toContain('data-chain-label=');
+    }
+    const check = (code: string, five: boolean, chainLabels = true) => {
+      const svg = renderAbmlSvg(parseAbml(code).molecule, { ...settings, chainLabels });
+      const pair = five ? 'c2d5 c4d2|c4d2 c2d5' : 'c2d1 c3d2|c3d2 c2d1';
+      expect(svg).toMatch(new RegExp(`data-bond-ends="(?:${pair})"[^>]*><circle [^>]+/><circle [^>]+/><g data-bond-label="S–S"`));
+      expect(svg.match(/data-bond-label="S–S"/g)).toHaveLength(five ? 6 : 5);
+    };
+    check(cards[2]!, false, false);
+    check(cards[5]!, true, false);
+    check(extractArrayCodeProps(readFileSync(PREVIEW_COMPONENT, 'utf8'), 'DEFAULT_PRESETS')[1]!, false);
+    for (const dir of [DOCS_EN, DOCS_ZH]) {
+      check(extractAbmlPreviewCodes(readFileSync(join(dir, 'quickstart.md'), 'utf8'))[2]!, false);
+      check(extractAbmlPreviewCodes(readFileSync(join(dir, 'abml/grammar.md'), 'utf8'))[2]!, true);
+    }
+  });
+
   it('keeps the hero schematic free of side comment boxes and the playground canvas fixed', () => {
     const hero = readFileSync(join(DOCS_PUBLIC, 'hero-antibody.svg'), 'utf8');
+    for (const antigen of ['VEGF-A', 'PD-1']) {
+      expect(hero.match(new RegExp(`data-specificity-antigen="${antigen}"`, 'g'))).toHaveLength(4);
+    }
+    expect(hero.match(/data-bond-label="S–S"/g)).toHaveLength(4);
+    const mutations = hero.match(/<text [^>]*data-mutation-label="LALA"[^>]*>LALA<\/text>/g);
+    expect(mutations).toHaveLength(2);
+    expect(mutations?.join('')).not.toContain('italic');
+    expect(hero).not.toMatch(/data-antigen-label|data-declared="true"/);
+    expect(readFileSync(join(DOCS_EN, 'index.md'), 'utf8')).toContain('alt: Ivonescimab (PD-1 × VEGF-A) bispecific IgG1-scFv schematic');
+    expect(readFileSync(join(DOCS_ZH, 'index.md'), 'utf8')).toContain('alt: Ivonescimab（PD-1 × VEGF-A）双特异性 IgG1-scFv 构型示意图');
     expect(hero).not.toContain('ANTI:');
     expect(hero).not.toContain('fill="#f1f5f9"');
 
@@ -172,6 +209,17 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
     expect(call![1]).not.toContain('miniMode');
     // Standard / Mini switch the AbML source view, not the canvas.
     expect(preview).toContain('serializeMinimalAbml');
+  });
+
+  it('keeps Mini read-only with an explicit paste path and bilingual recovery instructions', () => {
+    const preview = readFileSync(PREVIEW_COMPONENT, 'utf8');
+    const mini = preview.match(/<textarea\s+v-if="miniMode"[\s\S]*?\/>/)?.[0];
+    expect(mini).toContain('readonly');
+    expect(mini).toContain('@paste="pasteMini"');
+    for (const [dir, paste, undo] of [[DOCS_EN, 'Paste anywhere', 'restore the project'], [DOCS_ZH, '任意位置粘贴', '恢复原项目']] as const) {
+      expect(readFileSync(join(dir, 'index.md'), 'utf8')).toContain(paste);
+      expect(readFileSync(join(dir, 'guide/editor.md'), 'utf8')).toContain(undo);
+    }
   });
 
   it('does not move hover targets: no translate transforms in the docs theme CSS', () => {

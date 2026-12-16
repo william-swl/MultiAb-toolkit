@@ -43,6 +43,12 @@ The **Standard** source, **Mini** view, **Chains** outline and the canvas are li
 - Moving the caret or selecting text across chains in the AbML highlights every overlapping domain on the canvas; clicking a domain scrolls the AbML to the matching text.
 - While the source has an error, the canvas keeps the last valid schematic, and clicking the **Error** badge jumps to the offending text.
 
+### Pasting in Mini
+
+Mini is read-only for typing. Paste anywhere in its source box to replace the whole project and return to Standard. The selection does not limit the replacement. A valid paste loads only the supplied data, so pasting Mini text can drop existing sequences and annotations. Use **Ctrl/Cmd+Z** once to restore the project. **Ctrl/Cmd+Shift+Z** or **Ctrl+Y** redoes the change. These shortcuts also work with focus in Mini.
+
+If the input is invalid or blank, Standard shows the pasted text and diagnostics while the canvas keeps the last valid structure. Correct the source or undo the paste. Warnings alone allow loading. In Standard, selecting part of the text still replaces just that selection.
+
 ## Canvas Legend
 
 The docs use the same visual language as the canvas:
@@ -54,6 +60,13 @@ The docs use the same visual language as the canvas:
 | Peptide Linker (`L`) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#7c3aed" /> Purple Link</span> | An explicit or detected flexible or elbow linker; select it to see its length |
 | N297 Glycan Glyph | <span class="glyph-pill"><span class="glyph-swatch" style="background:#059669" /> Green Glycan</span> | CH2 glycosylation site (hidden automatically for `N297A/Q/D`, `T299A` or the `!` modifier) |
 | Sequence Drawer CDRs | <span class="glyph-pill"><span class="glyph-swatch" style="background:#fde68a;border:1px solid #d97706" /> Light Amber</span> | Marks CDR1 / CDR2 / CDR3 under the selected IMGT or Kabat scheme |
+
+**Reading the diagram**
+
+- A gold dot marks each end of a single H–CL bridge in an isolated Fab or F(ab′)₂, or a declared interchain VH–VL bridge in a dsFv. Pairing alone does not create a bond. When the gap is too narrow, a leader connects the dsFv badge to its bridge.
+- Hover over a bond to read each endpoint in its own numbering system. A λ constant domain can show `CL C214 (Kabat)` alongside a heavy-chain EU coordinate. Insertion letters are preserved. An unmapped site shows its domain position.
+- When a long antigen name needs an external label on both VH and VL, an unambiguous reciprocal Fab pair shares one label. Two arms with the same name retain one label each. Short names remain inside the domains.
+- Hover over a domain to read its notes and additional modifications. The canvas and static exports omit side comment boxes by default.
 
 ## Library (34 Offline Topologies)
 

@@ -1,7 +1,7 @@
 import { describeCrossMabBond, exchangeEvidence, restoreFabBoundary } from "./crossmab.js";
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
-import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, findFvUnits, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
+import { annotateCrossMabArm, assembleChains, crossMabDetails, editAbmlDisulfide, exchangeCrossMabArm, findFvUnits, layoutAbml, parseAbml, readStructureAnnotations, residueDisulfideDetails, fabCrossoverTopology, reviewAntibodyEngineering, renderAbmlDiagram, renderAbmlSvg, renderBatchRow, serializeAbml, summarizeAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { StructureAnnotations } from '@multiab/core';
 
 const source = ['VH(1)-CH1(2:7)-H(3)[LENGTH:8]-CH2(4)-CH3(5)|VL(6)-CL(7:2)|VHH(8)',
@@ -47,6 +47,19 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the b
   const bond = svg.match(/<g data-bond="2"[^>]*><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)?.slice(1).map(Number);
   const cl = layout.nodes.find(({ key }) => key === 'c0d1')!;
   const ch1 = layout.nodes.find(({ key }) => key === 'c1d1')!;
+  for (const angle of [0, -28, 28]) {
+    const node = { ...ch1, angle, x: 750, y: 900 };
+    const isolated = { ...layout, nodes: [node], edges: [], labels: [], width: 1, height: 1 };
+    const { bounds, svg: detail } = renderAbmlDiagram(next, { layout: isolated, annotations });
+    expect(detail).toContain(`viewBox="${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}"`);
+    const theta = angle * Math.PI / 180;
+    for (const dx of [-6, 6]) for (const dy of [node.height / 2, node.height / 2 + 24]) {
+      const x = node.x + node.width / 2 + dx * Math.cos(theta) - dy * Math.sin(theta);
+      const y = node.y + node.height / 2 + dx * Math.sin(theta) + dy * Math.cos(theta);
+      expect(bounds.x + bounds.width).toBeGreaterThanOrEqual(x + 4);
+      expect(bounds.y + bounds.height).toBeGreaterThanOrEqual(y + 4);
+    }
+  }
   expect(bond).toEqual([cl.x + cl.width / 2, cl.y + cl.height / 2, ch1.x + ch1.width / 2, ch1.y + ch1.height + 24]);
   expect(bond?.[1]).not.toBe(bond?.[3]);
   expect(renderAbmlSvg(next)).not.toContain('data-bond');

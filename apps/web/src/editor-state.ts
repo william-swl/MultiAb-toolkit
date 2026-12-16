@@ -281,6 +281,15 @@ export function assess(input: string, sequences?: readonly DomainSequence[], dom
   return { molecule, diagnostics: [...result.diagnostics, ...validateAbml(molecule)] };
 }
 
+export function assessDraft(input: string) {
+  const result = assess(input);
+  if (!result.molecule.chains.length && !result.diagnostics.some(d => d.severity === 'error')) {
+    return { ...result, diagnostics: [{ severity: 'error' as const, code: 'empty-chain', message: 'A chain must contain a domain',
+      span: { start: 0, end: input.length } }] };
+  }
+  return result;
+}
+
 export function loadHistory(): History {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -296,7 +305,7 @@ export function loadHistory(): History {
     if (!valid || splitValid === undefined || valid.diagnostics.some(({ severity }) => severity === 'error')) {
       return initialHistory(data.text);
     }
-    const text = data.text === validText ? splitValid.abml : splitAbmlSequences(data.text, sequences).abml;
+    const text = data.text === validText ? splitValid.abml : data.text;
     const domainMetadata = extractDomainMetadata(valid.molecule);
     const positions = readPins('pins' in data ? data.pins : undefined, valid.molecule);
     const annotations = readStructureAnnotations('annotations' in data ? data.annotations : undefined);
@@ -373,7 +382,8 @@ export function readEditorSession(content: string): EditorSnapshot {
   if (supplied && abml !== rawAbml && sequences !== supplied) throw new EditorSessionError('field', 'sequences');
   const parsed = assess(abml, sequences, domainMetadata);
   if (!parsed.molecule.chains.length || parsed.diagnostics.some(({ severity }) => severity === 'error')) throw new EditorSessionError('field', 'abml');
-  if (draft !== undefined && !assess(draft, sequences, domainMetadata).diagnostics.some(({ severity }) => severity === 'error')) {
+  if (draft !== undefined && !assessDraft(draft).diagnostics.some(({ severity }) => severity === 'error')
+    && !assess(draft, sequences, domainMetadata).diagnostics.some(({ severity }) => severity === 'error')) {
     throw new EditorSessionError('field', 'draft');
   }
   const annotations = readStructureAnnotations(data.annotations);

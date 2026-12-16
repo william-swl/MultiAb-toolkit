@@ -902,8 +902,8 @@
     "C220S": {
       "ref": "FDA · Zanidatamab · p. 33",
       "link": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2024/761416Orig1s000ChemR.pdf#page=33",
-      "en": "Chain B only for zanidatamab. Envafolimab assignment by sequence (KEGG D13233). Count is a lower bound.",
-      "zh": "Zanidatamab 仅 B 链。Envafolimab 依据 KEGG D13233 序列比对。数量为已查实例下限。",
+      "en": "Chain B only for zanidatamab. Envafolimab assignment by sequence (KEGG D13233).",
+      "zh": "Zanidatamab 仅 B 链。Envafolimab 依据 KEGG D13233 序列比对。",
       "pat": "US20240132562A1",
       "estimate": "≥2",
       "examples": "Zanidatamab · B / Envafolimab",
@@ -912,8 +912,8 @@
     "H-upper-del": {
       "ref": "KEGG D10522 · Eftrenonacog alfa",
       "link": "https://www.kegg.jp/entry/D10522",
-      "en": "EU 221 start in a factor IX fusion. Boundary example only, excluded from antibody counts.",
-      "zh": "凝血因子 IX 融合蛋白的 Fc 从 EU 221 开始，仅供边界对照，不计入抗体数量。",
+      "en": "EU 221 start in a factor IX fusion. Boundary example only.",
+      "zh": "凝血因子 IX 融合蛋白的 Fc 从 EU 221 开始，仅供边界对照。",
       "pat": "IL284368B2",
       "estimate": "",
       "examples": "",

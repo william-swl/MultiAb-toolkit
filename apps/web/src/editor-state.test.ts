@@ -446,3 +446,14 @@ test('the first manual edit retains the baseline of an initially unnumbered doma
   const edited = record({ past: [], future: [], present }, next, false, 'historySequence');
   expect(edited.present.baselineSequences?.['1']).toContain('XXXXXXXX');
 });
+
+test.each(['', '   \n', 'VH--CH1', 'VH(1:99)\nASEQ(1)=AC;'])('restores the exact rejected Mini draft %j beside the valid project', text => {
+  const original = { text: abml, validText: abml, sequences, pins: { c0d0: { x: 3, y: 4 } }, moleculeName: 'Original' };
+  const edited = record({ past: [], present: original, future: [] }, { ...original, text }, false, 'historySource');
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(edited.present) });
+  expect(loadHistory().present.text).toBe(text);
+  const restored = readEditorSession(serializeEditorSession(edited.present));
+  expect(restored).toMatchObject({ ...original, text });
+  expect(travel(edited, 'undo').present).toEqual(original);
+  expect(travel(travel(edited, 'undo'), 'redo').present.text).toBe(text);
+});

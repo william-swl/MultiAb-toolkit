@@ -94,6 +94,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await button('3H');
     assert.equal(await fabLine(), true);
     const target = '[data-fc-action="' + name + '"]';
+    await click(`.preset:has(${target}) .fc-details-button`);
+    const details = await evaluate("document.querySelector('.fc-detail-dialog[open]').textContent");
+    assert.doesNotMatch(details, /\bcounts?\b|Workbook estimate/i);
+    assert.match(details, name === 'C220S' ? /Chain B only.*KEGG D13233/ : /Boundary example only/);
+    await click('.fc-detail-dialog[open] header button');
     await selectFirstScope(target);
     await mutationWarning(/Chain 1: EU C220 removal.*H–CL/, 'Cancel');
     assert.deepEqual(await snapshot(), defaultProject);
@@ -708,6 +713,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await hoverDomain();
   await until(async () => (await tooltip()).includes('NOTE: Unrelated retained text'), 'domain comment tooltip');
   await leaveDomain();
+  assert.equal(await tooltip(), '');
+  await layoutKey('Tab', 9);
+  await evaluate(`document.querySelector(${JSON.stringify(commentTarget)}).closest('[data-node]').focus()`);
+  await until(async () => (await tooltip()).includes('NOTE: Unrelated retained text'), 'keyboard domain comment');
+  await evaluate('document.activeElement.blur()');
   assert.equal(await tooltip(), '');
   assert.equal(await viewBox(), commentViewBox);
 
@@ -1385,6 +1395,51 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Copy Mini');
   assert.equal(await evaluate('window.copiedAbml'), miniText);
   assert.match(await evaluate("document.querySelector('.toast-action')?.textContent"), /Export session/);
+  const miniPaste = async (value, selection) => {
+    const handled = await evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(miniField)});
+      field.focus();
+      field.setSelectionRange(...${JSON.stringify(selection)});
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', ${JSON.stringify(value)});
+      return !field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    })()`);
+    assert.equal(handled, true);
+    await until(() => evaluate(`document.activeElement.matches('${source}')`), 'paste returns focus to Standard');
+  };
+  const historyKey = async (key, modifiers = 2) => {
+    for (const type of ['keyDown', 'keyUp']) await request('Input.dispatchKeyEvent', { type, key, code: 'Key' + key.toUpperCase(), modifiers, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
+  };
+  await hoverHint('.source-head [aria-pressed=true]', 'Paste to replace');
+  assert.equal(await evaluate("document.querySelectorAll('.side [role=tab][data-hint]').length"), 0);
+  await evaluate("document.querySelector('.topbar nav button').focus()");
+  assert.equal(await evaluate("!!document.querySelector('.button-hint:popover-open')"), false);
+  for (const bad of ['VH--CH1', '  \n', 'VH(1:99)\r\nASEQ(1)=AC;']) {
+    await miniPaste(bad, [1, 2]);
+    assert.equal(await text(), bad.replaceAll('\r\n', '\n'));
+    assert.equal((await snapshot()).validText, beforeMini.validText);
+    assert.ok(await evaluate("document.querySelector('.diagnostics').getBoundingClientRect().bottom <= document.querySelector('.source-editor').getBoundingClientRect().top"));
+    assert.equal(await evaluate("!!document.querySelector('.diagnostics:not([hidden]) [data-severity=error]')"), true);
+    await historyKey('z');
+    assert.deepEqual(await snapshot(), beforeMini);
+    await button('Mini');
+  }
+  await miniPaste('VH(1:2)|VL(2)', [0, 0]);
+  assert.equal(await text(), 'VH(1:2)|VL(2)');
+  await button('Mini');
+  await evaluate(`document.querySelector('${miniField}').focus()`);
+  await historyKey('z', 4);
+  assert.deepEqual(await snapshot(), beforeMini);
+  await historyKey('y');
+  assert.equal((await snapshot()).text, 'VH(1:2)|VL(2)');
+  await historyKey('z');
+  assert.deepEqual(await snapshot(), beforeMini);
+  await miniPaste('VHH(9)\nASEQ(9)=AC;', [0, 999]);
+  assert.equal(await text(), 'VHH(9)');
+  assert.deepEqual((await snapshot()).sequences, [{ kind: 'ASEQ', id: 9, value: 'AC' }]);
+  await historyKey('z');
+  assert.deepEqual(await snapshot(), beforeMini);
+  await button('Mini');
   await button('Standard');
   assert.deepEqual(await snapshot(), beforeMini);
   const bondFixture = 'VH.a(12:18)-CH1(14:20){1}|VL.a(18:12)-CL(20:14){1}';

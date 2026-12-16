@@ -114,3 +114,13 @@ test('loads every Gallery snapshot without a service and preserves physical chai
     expect(project.domainAnnotations?.length).toBeGreaterThan(0);
   }
 });
+
+test('supplement notes describe the examples without referring to hidden estimates', () => {
+  const { C220S: swap, 'H-upper-del': boundary } = catalog.supplement;
+  expect(swap.estimate).toBe('≥2');
+  expect(swap.en).toMatch(/Chain B only.*KEGG D13233/);
+  expect(swap.zh).toMatch(/仅 B 链.*KEGG D13233/);
+  expect(boundary.en).toMatch(/EU 221.*Boundary example only/);
+  expect(boundary.zh).toMatch(/EU 221.*仅供边界对照/);
+  for (const entry of [swap, boundary]) expect(entry.en + entry.zh).not.toMatch(/\bcounts?\b|数量/i);
+});

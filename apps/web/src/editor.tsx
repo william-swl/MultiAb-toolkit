@@ -1,4 +1,4 @@
-import { engineeringReviewText, evidenceText, presetText, useWorkbenchText, type WorkbenchKey } from './sequence-import-language';
+import { engineeringReviewText, evidenceText, presetText, type WorkbenchKey } from './sequence-import-language';
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, PointerEvent, ReactElement } from 'react';
@@ -10,7 +10,7 @@ import {
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, reconcileSequenceBonds, reconcileFcEdit, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
+import { appendLibraryProject, assess, assessDraft, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, reconcileSequenceBonds, reconcileFcEdit, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, upperHingeRange } from './crossmab-panel';
@@ -252,7 +252,14 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
   }, []);
 
   const hasPins = Object.keys(pins).length > 0;
-  const current = useMemo(() => assess(text.replace(/\r\n?/g, '\n'), sequences, domainMetadata), [text, sequences, domainMetadata]);
+  const current = useMemo(() => {
+    const input = text.replace(/\r\n?/g, '\n');
+    if (text !== validText) {
+      const draft = assessDraft(input);
+      if (draft.diagnostics.some(d => d.severity === 'error')) return draft;
+    }
+    return assess(input, sequences, domainMetadata);
+  }, [text, validText, sequences, domainMetadata]);
   const hasErrors = current.diagnostics.some(({ severity }) => severity === 'error');
   const vhhReviews = useMemo(() => hasErrors ? [] : classificationReviewGroups(current.molecule, history.present.domainAnnotations),
     [current, hasErrors, history.present.domainAnnotations]);
@@ -697,11 +704,29 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
 
   function pasteAbml(event: ClipboardEvent<HTMLTextAreaElement>): void {
     const field = event.currentTarget;
-    if (field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return;
+    const fromMini = miniSource !== undefined;
+    if (!fromMini && (field.selectionStart !== 0 || field.selectionEnd !== field.value.length)) return;
+    if (!event.clipboardData.types.includes('text/plain')) return;
     const value = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-    const { molecule, diagnostics } = assess(value);
-    if (!molecule.chains.length || diagnostics.some(({ severity }) => severity === 'error')) return;
+    const { diagnostics } = assessDraft(value);
+    const invalid = diagnostics.some(({ severity }) => severity === 'error');
+    if (invalid && !fromMini) return;
     event.preventDefault();
+    if (fromMini) {
+      setSourceSelectedDomains(undefined);
+      setHoveredDomain(undefined);
+      setDiagnosticsOpen(diagnostics.length > 0);
+    }
+    if (invalid) {
+      // Preserve the pasted source verbatim, including invalid inline sequences.
+      setMini(false);
+      lastTyping.current = undefined;
+      cancelNumberingRefresh();
+      setNotice('');
+      publishToast();
+      setHistory(prior => record(prior, { ...prior.present, text: value }, false, 'historySource'));
+      return;
+    }
     loadText(value, t('pastedAbml'), { provenance: { source: 'abml-paste' } });
   }
 
@@ -991,6 +1016,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     lastTyping.current = undefined;
     publishToast();
     setNotice(message);
+    setDiagnosticsOpen(next.present.text !== next.present.validText);
     setHistory(transition);
     if (selected) {
       const target = assess(next.present.validText).molecule;
@@ -1052,7 +1078,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (sequenceOpen || confirmDialog || event.defaultPrevented || (event.target instanceof Element && event.target.closest('dialog'))) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
-      if ((event.target !== sourceRef.current || miniSource !== undefined) && editable(event.target)) return;
+      if (event.target !== sourceRef.current && editable(event.target)) return;
       if (key === 'z' || (event.ctrlKey && key === 'y')) {
         event.preventDefault();
         undo(key === 'y' || event.shiftKey ? 'redo' : 'undo');
@@ -1415,7 +1441,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               if (!event.currentTarget.contains(event.relatedTarget)) setDiagnosticsOpen(false);
             }}>
               <SegmentedControl compact label={t('abmlFormat')} value={miniSource === undefined ? 'standard' : 'mini'}
-                options={[{ value: 'standard', label: t('standardAbml') }, { value: 'mini', label: t('miniAbml') }]}
+                options={[{ value: 'standard', label: t('standardAbml'), hint: t('standardSourceHint') },
+                  { value: 'mini', label: t('miniAbml'), hint: t('miniSourceHint') }]}
                 disabled={!canEdit || !summary.domainCount} onChange={value => {
                   setSourceSelectedDomains(undefined);
                   setHoveredDomain(undefined);
@@ -1457,7 +1484,10 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               onKeyUp={event => {
                 if (/^(Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(event.key)) selectSource(event.currentTarget, true);
               }}
-              onPaste={miniSource === undefined ? pasteAbml : undefined}
+              onKeyDown={event => {
+                if (event.key === 'Escape' && diagnosticsOpen) setDiagnosticsOpen(false);
+              }}
+              onPaste={pasteAbml}
               onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
                 const inputType = (event.nativeEvent as InputEvent).inputType;
                 setNotice('');
@@ -1519,7 +1549,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                 setHistory(prior => record(prior, { ...prior.present, specificityDisplay: mode }, false, 'historySpecificityDisplay'));
               }}/>
             <span className="toolbar-divider" aria-hidden="true"/>
-            <IconButton icon="image" label={t('copyDiagram')} disabled={!displayModel.chains.length} onClick={() => void copyImage()}/>
+            <IconButton icon="image" label={t('copyDiagram')} disabled={hasErrors || !displayModel.chains.length} onClick={() => void copyImage()}/>
             <IconButton icon="trash" label={t('historyClear')} disabled={!text && !validText && !moleculeName}
               data-hint={t(text || validText || moleculeName ? 'clearCanvasHint' : 'canvasEmpty')} onClick={clearCanvas}/>
           </div>
@@ -1838,7 +1868,6 @@ function AntigenField({ item, t, disabled, onSave }: {
 function EditorTabs<T extends string>({ id, label, tabs, names, active, onSelect }: {
   id: string; label: string; tabs: readonly T[]; names: Record<T, string>; active: T; onSelect: (tab: T) => void;
 }) {
-  const t = useWorkbenchText();
   return <div className="tabs" role="tablist" aria-label={label} onKeyDown={(event) => {
     const current = tabs.indexOf(active);
     const last = tabs.length - 1;
@@ -1851,7 +1880,7 @@ function EditorTabs<T extends string>({ id, label, tabs, names, active, onSelect
     onSelect(next);
     event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus();
   }}>
-    {tabs.map((name) => <button type="button" key={name} role="tab" data-tab={name} data-hint={t('showTab', { name: names[name] })}
+    {tabs.map((name) => <button type="button" key={name} role="tab" data-tab={name}
       id={`${id}-${name}-tab`} aria-controls={`${id}-${name}-panel`} aria-selected={active === name}
       tabIndex={active === name ? 0 : -1} onClick={() => onSelect(name)}>{names[name]}</button>)}
   </div>;

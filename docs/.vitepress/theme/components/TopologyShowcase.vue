@@ -135,7 +135,7 @@ const cards = computed(() =>
     if (visible.value) {
       const { molecule } = parseAbml(item.code)
       svg = renderAbmlSvg(molecule, {
-        labels: false,
+        labels: true,
         chainLabels: false,
         comments: false,
         glycans: true,

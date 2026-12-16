@@ -7,7 +7,7 @@ hero:
   tagline: Runs offline on your machine. Recognize domains, pairing and EU / Kabat / IMGT numbering from multi-chain sequences, then edit, review and batch-process Fc / CrossMab designs in one place.
   image:
     src: /hero-antibody.svg
-    alt: MultiAb Toolkit bispecific CrossMab schematic
+    alt: Ivonescimab (PD-1 × VEGF-A) bispecific IgG1-scFv schematic
   actions:
     - theme: brand
       text: 5-Minute Quickstart
@@ -40,6 +40,8 @@ features:
 > This is only a **syntax rendering demo** embedded in the docs. Sequence import, automatic numbering, engineering review and batch export need the full workbench running on your machine; see the [5-Minute Quickstart](/quickstart).
 
 Switch between preset topologies, click **Standard / Mini** to compare the two source forms, or click **Edit AbML** to change the source and see live validation and rendering:
+
+Paste anywhere in **Mini** to replace this example and open **Standard**. Invalid input keeps the last valid diagram. Correct the text or click **Reset**.
 
 <AbmlPreview
   title="AbML 1.3 Playground"
