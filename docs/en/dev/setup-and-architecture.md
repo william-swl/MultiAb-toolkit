@@ -117,3 +117,11 @@ const svg = renderAbmlSvg(molecule, {
 
 > [!NOTE]
 > Every diagnostic `span` is a half-open range `{ start, end }` in JavaScript string indices, so it can be passed straight to `abmlText.slice(start, end)`.
+
+## Local scFv layout and format sketch
+
+A same-chain VH–L–VL or VL–L–VH folds only when the outer domains uniquely reference each other. For example, adding L–X to `VH(1:2)-L-VL(2:1)` keeps the pair 104 SVG units apart. The internal linker loops. In lanes, reserve that width before placing the next chain. Move downstream nodes with the second domain and center a lone terminal linker 12 units below it. Standard tandem pairs retain their alternating stack.
+
+Before the hinge, anchor the second domain and move the prefix with the first domain along the arm. After Fc, use offsets 64 and 168 from the Fc axis. For CH3–L followed by scFv, the vertical gap is 38 for KiH and 54 otherwise. These are drawing conventions and do not modify sequence or pairing.
+
+The sketch renders the committed layout with transparent background, glycans and no labels, chain numbers or callouts. The hover controls are outside the SVG. See `packages/core/src/abml-render.test.ts` for geometry and `scripts/verify-editor-browser.mjs` for pin timing, PNG transparency and clipboard parity.

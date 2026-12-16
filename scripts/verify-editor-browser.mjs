@@ -954,14 +954,18 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const fitZoom = await zoomLevel();
   const layoutPan = () => evaluate("document.querySelector('.viewport .diagram').style.transform");
   const fitPan = await layoutPan();
+  const sketchSrc = () => evaluate("document.querySelector('.sketch-image img').src");
+  const unpinnedSketch = await sketchSrc();
   const anchor = await evaluate(`(() => {
     const { x, y, width, height } = document.querySelector('.diagram [data-node="c0d0"] [data-glyph]').getBoundingClientRect();
     return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
   })()`);
   await request('Input.dispatchMouseEvent', { type: 'mousePressed', ...anchor, button: 'left', clickCount: 1 });
   await request('Input.dispatchMouseEvent', { type: 'mouseMoved', x: anchor.x + 10, y: anchor.y + 6, buttons: 1 });
+  assert.equal(await sketchSrc(), unpinnedSketch);
   await request('Input.dispatchMouseEvent', { type: 'mouseReleased', x: anchor.x + 10, y: anchor.y + 6, button: 'left', clickCount: 1 });
   await until(async () => (await snapshot()).pins.c0d0, 'drag records a pin');
+  assert.notEqual(await sketchSrc(), unpinnedSketch);
   await request('Input.dispatchMouseEvent', wheel);
   await until(async () => { const value = await zoomLevel(); return value > fitZoom && value; }, 'zoom after pinning');
   const viewPan = await layoutPan();
@@ -1194,6 +1198,37 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       return [...context.getImageData(Math.round((point.x - svg.viewBox.baseVal.x) * scale), Math.round((point.y - svg.viewBox.baseVal.y) * scale), 1, 1).data];
     });
   })()`);
+  // docs/en/guide/editor.md — Format sketch
+  assert.doesNotMatch(decodeURIComponent(await sketchSrc()), /<text|<\/defs>\s*<rect/);
+  await evaluate(`(() => {
+    window.sketchCopies = [];
+    Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
+      const blob = await item.getType('image/png');
+      const image = await createImageBitmap(blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      window.sketchCopies.push([image.width, image.height, pixels[3], pixels.some((v,i) => i%4 === 3 && v === 255),
+        [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))]]);
+    }});
+  })()`);
+  await click('.sketch-image');
+  await until(() => evaluate('window.sketchCopies.length === 1'), 'preview PNG');
+  await click('.sketch-toggle');
+  assert.equal(await evaluate("!!document.querySelector('.sketch-image')"), false);
+  await click('.canvas-toolbar button[aria-label="Copy format sketch"]');
+  await until(() => evaluate('window.sketchCopies.length === 2'), 'toolbar PNG');
+  await click('.sketch-toggle');
+  const copies = await evaluate('window.sketchCopies');
+  assert.deepEqual(copies[0], copies[1]);
+  assert.deepEqual(copies[0].slice(0,4), await evaluate(`(() => {
+    const img = document.querySelector('.sketch-image img');
+    return [img.naturalWidth * 2, img.naturalHeight * 2, 0, true];
+  })()`));
+  await evaluate('delete navigator.clipboard.write');
   // Capture the real PNG written by the UI without replacing the system clipboard.
   await evaluate(`(() => {
     const previous = Object.getOwnPropertyDescriptor(navigator.clipboard, 'write');

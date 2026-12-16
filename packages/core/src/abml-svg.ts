@@ -24,6 +24,7 @@ export type SpecificityDisplay = 'code' | 'antigen';
 export interface DiagramRenderOptions {
   readonly formatHoverText?: (text: string) => string;
   readonly specificityDisplay?: SpecificityDisplay;
+  readonly transparent?: boolean;
   readonly labels?: boolean;
   readonly chainLabels?: boolean;
   /** Opt in to static callouts. Interactive notes are always available on hover. */
@@ -162,6 +163,10 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   let left = initialX, top = initialY;
   let right = layout.labels.length && !callouts ? initialX + 48 : initialX + layout.width;
   let bottom = layout.labels.length && !callouts ? initialY + 48 : initialY + layout.height;
+  if (options.transparent && layout.nodes.some(n => n.domain.type !== 'L')) {
+    left = top = Infinity;
+    right = bottom = -Infinity;
+  }
   const include = (box: DiagramBox, margin: number): void => {
     left = Math.min(left, box.x - margin);
     top = Math.min(top, box.y - margin);
@@ -201,7 +206,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       }
     }
   }
-  if (layout.labels.length && !callouts) {
+  if (!options.transparent && layout.labels.length && !callouts) {
     right += 20;
     bottom += 20;
   }
@@ -644,7 +649,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const x = Math.floor(left), y = Math.floor(top);
   const bounds = { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
   const { width, height } = bounds;
-  svg.splice(backgroundIndex, 0, `<rect${x ? ` x="${x}"` : ''}${y ? ` y="${y}"` : ''} width="${width}" height="${height}" fill="${diagramColors.surface}"/>`);
+  if (!options.transparent) svg.splice(backgroundIndex, 0, `<rect${x ? ` x="${x}"` : ''}${y ? ` y="${y}"` : ''} width="${width}" height="${height}" fill="${diagramColors.surface}"/>`);
   svg.unshift(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}" role="${options.interactive ? 'group' : 'img'}" aria-label="${title}" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">`);
   return { svg: svg.join('\n'), bounds };
 }

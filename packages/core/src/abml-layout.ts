@@ -271,16 +271,31 @@ function arrangeHingeDimers(slots: number[], chains: readonly LayoutChain[], lin
 const FUSION_OFFSET = 64;
 const SCFV_SPAN = 104;
 
+function pairedScfvAt(domains: readonly AbmlDomain[], i: number): boolean {
+  const a = domains[i], b = domains[i + 2];
+  return a?.id !== undefined && b?.id !== undefined && domains[i + 1]?.type === 'L'
+    && ((a.type === 'VH' && b.type === 'VL') || (a.type === 'VL' && b.type === 'VH'))
+    && a.partners.length === 1 && a.partners[0] === b.id && b.partners.length === 1 && b.partners[0] === a.id;
+}
+
 function fcTailArms(domains: readonly AbmlDomain[], fcIndex: number): readonly number[] {
   let fcEnd = fcIndex;
   while (fcEnd + 1 < domains.length && (domains[fcEnd + 1]!.type === 'CH3' || domains[fcEnd + 1]!.type === 'CH4')) fcEnd++;
   if (!domains.slice(fcEnd + 1).some(({ type }) => type === 'VH' || type === 'VL' || type === 'VHH')) return domains.map(() => 0);
   const arms = domains.map(() => 0);
   const tail = domains.map((domain, j) => j > fcEnd && domain.type !== 'L' ? j : -1).filter(j => j >= 0);
-  const types = tail.map(j => domains[j]!.type).sort().join();
-  if (tail.length === 1 && ['VH', 'VL', 'VHH'].includes(types)) arms[tail[0]!] = FUSION_OFFSET;
-  else if (types === 'VH,VL' && tail.length === 2) tail.forEach((j, n) => { arms[j] = FUSION_OFFSET + n * SCFV_SPAN; });
-  else tail.forEach((j, n) => { arms[j] = Math.min(108, (n + 1) * 36); });
+  let offset = 0;
+  for (let n = 0; n < tail.length; n++) {
+    const j = tail[n]!;
+    if (pairedScfvAt(domains, j)) {
+      arms[j] = FUSION_OFFSET;
+      offset = arms[j + 2] = FUSION_OFFSET + SCFV_SPAN;
+      n++;
+    } else {
+      if (offset < FUSION_OFFSET + SCFV_SPAN) offset = tail.length === 1 ? FUSION_OFFSET : Math.min(108, offset + 36);
+      arms[j] = offset;
+    }
+  }
   for (let j = fcEnd + 1; j < domains.length; j++) {
     if (domains[j]!.type !== 'L') continue;
     const prev = j > fcEnd + 1 ? arms[j - 1]! : 0;
@@ -462,8 +477,16 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   // A lane next to a glycan needs more space than the nominal domain-only spacing.
   const pitch = !useFc && chains.some(({ domains, glycanDomain, i }) => domains.some((domain, j) => hasGlycan(domain, glycanDomain, i, j)))
     ? LANE + Math.ceil(GLYCAN_REACH) : LANE;
+  const laneCenters = slots.map(slot => slot * pitch);
+  if (!useFc && chains.length > 1) {
+    let extraWidth = 0;
+    for (const { i, domains } of [...chains].sort((a, b) => slots[a.i]! - slots[b.i]!)) {
+      laneCenters[i] = laneCenters[i]! + extraWidth;
+      domains.forEach((_, j) => { if (pairedScfvAt(domains, j)) extraWidth += SCFV_SPAN; });
+    }
+  }
   const rows = chains.flatMap(({ domains, i, role, glycanDomain }) => domains.map(({ span: _span, commentGroups: _comments, ...domain }, j) => {
-    let cx = (slots[i] ?? i) * pitch;
+    let cx = laneCenters[i]!;
     let fcInward: HorizontalDirection | undefined;
     const short = shortPositions.get(i);
     const side = useFc && role === 'fc' ? (i === first.i ? 0 : 1) : undefined;
@@ -567,26 +590,21 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
         y: origin + dx * Math.sin(rad) + dy * Math.cos(rad) - node.height / 2 };
     });
   }
-  // Fold a paired scFv in its own chain frame. Retain the lane layout for branched or bonded pairs.
   const terminalLinker = (node: DiagramNode | undefined) => node?.domain.type === 'L'
-    && !node.domain.partners.length && node.index === chains[node.chain]!.domains.length - 1
-    && chains[node.chain]!.domains[node.index]!.commentGroups.flat().some(c => c.key === 'LENGTH' && c.value === '1');
+    && !node.domain.partners.length && node.index === chains[node.chain]!.domains.length - 1;
   const body = terminalLinker(nodes.at(-1)) ? nodes.slice(0, -1) : nodes;
   const tandem = chains.length === 1 && body.length % 4 === 3 && body.every((node, index) =>
     index % 2 ? node.domain.type === 'L' : ['VH', 'VL'].includes(node.domain.type)
       && partners.get(node.key)?.[0] === nodes[index % 4 ? index - 2 : index + 2]?.key);
   nodes.forEach((a, i) => {
     const linker = nodes[i + 1], b = nodes[i + 2];
-    if (!b || a.chain !== b.chain || linker?.domain.type !== 'L'
-      || !['VH:VL', 'VL:VH'].includes(a.domain.type + ':' + b.domain.type)
-      || partners.get(a.key)?.length !== 1 || partners.get(a.key)?.[0] !== b.key
-      || partners.get(b.key)?.length !== 1) return;
-    const arm = useFc && a.index === 0 && nodes[i + 3]?.domain.type === 'H';
-    const end = nodes[i + 3];
-    const extra = end?.chain === a.chain && terminalLinker(end);
-    const tail = useFc && a.role === 'fc' && nodes[i - 2]?.chain === a.chain && nodes[i - 2]?.domain.type === 'CH3'
-      && (end?.chain !== a.chain || extra);
-    if (tail) {
+    const domains = chains[a.chain]!.domains;
+    if (!b || !linker || !pairedScfvAt(domains, a.index)
+      || partners.get(a.key)?.length !== 1 || partners.get(b.key)?.length !== 1) return;
+    const fcChain = useFc && a.role === 'fc';
+    const arm = fcChain && domains.findIndex(d => d.type === 'H') > b.index && a.angle === b.angle;
+    const tail = fcChain && domains.slice(0, a.index).some(d => d.type === 'CH3' || d.type === 'CH4');
+    if (tail && a.index >= 2 && nodes[i - 2]!.domain.type === 'CH3' && nodes[i - 1]!.domain.type === 'L') {
       const fcNode = nodes[i - 2]!;
       nodes[i] = { ...a, y: fcNode.y + fcNode.height + (fcNode.domain.modifiers.some(m => m === '>' || m === '@') ? 38 : 54) };
     }
@@ -600,10 +618,24 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
       const y = a.index / 4 * 221;
       nodes[i] = { ...a, x: offset - a.width / 2, y };
       nodes[i + 2] = { ...b, x: -offset - b.width / 2, y };
+    } else if (!useFc) {
+      nodes[i + 2] = { ...b, x: a.x + SCFV_SPAN, y: a.y };
     } else return;
-    if (extra && end) {
-      const last = nodes[i + 2]!;
-      nodes[i + 3] = { ...end, x: last.x + (last.width - end.width) / 2, y: last.y + last.height + 12 };
+    if (arm) {
+      const moved = nodes[i]!;
+      for (let j = i - 1; j >= i - a.index; j--) {
+        const previous = nodes[j]!;
+        nodes[j] = { ...previous, x: previous.x + moved.x - a.x, y: previous.y + moved.y - a.y };
+      }
+    }
+    const last = nodes[i + 2]!;
+    for (let j = i + 3; j < nodes.length && nodes[j]!.chain === a.chain; j++) {
+      const next = nodes[j]!;
+      if (j === i + 3 && terminalLinker(next)) {
+        nodes[j] = { ...next, x: last.x + (last.width - next.width) / 2, y: last.y + last.height + 12 };
+      } else if (!arm && !tandem) {
+        nodes[j] = { ...next, x: next.x + last.x - b.x, y: next.y + last.y - b.y };
+      }
     }
     nodes[i + 1] = { ...linker, loop: true, x: (nodes[i]!.x + nodes[i + 2]!.x + a.width - linker.width) / 2,
       y: (nodes[i]!.y + nodes[i + 2]!.y + a.height - linker.height) / 2 };

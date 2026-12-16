@@ -1245,3 +1245,45 @@ test('places the two external Fab labels on opposite sides at variable-domain he
   expect(labels.map(m => Math.sign(Number(m[3]) - Number(m[1]))).sort()).toEqual([-1, 1]);
   for (const m of labels) expect(Number(m[2])).toBeCloseTo(Number(m[4]));
 });
+
+// docs/en/dev/setup-and-architecture.md — Local scFv layout
+test.each(['-L', '-L[LENGTH:1]', '-L-VHH', '-L-X', '-L-VL(23:24)-L-VH(24:23)'])('folds extended Fc tail %s', suffix => {
+  const abml = ABML_LIBRARY.find(x => x.id === 'igg1-scfv-2-2')!.abml;
+  const molecule = parseAbml(abml.replace('|', suffix + '|')).molecule;
+  const layout = layoutAbml(molecule);
+  const [a, , b, next] = layout.nodes.slice(6);
+  expect(renderAbmlSvg(molecule, { layout }).match(/data-linker-loop/g)).toHaveLength(suffix.includes('VL') ? 3 : 2);
+  expect([a!.x - b!.x, a!.y - b!.y]).toEqual([104, 0]);
+  expect(next!.y).toBeGreaterThan(b!.y + b!.height);
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test.each(['VHH-L-VH(1:2)-L-VL(2:1)', 'VH(1:2)-L-VL(2:1)-L'])('folds extended arm %s', prefix => {
+  const layout = layoutAbml(parseAbml(prefix + '-H-CH2-CH3|H-CH2-CH3').molecule);
+  const a = layout.nodes.find(n => n.domain.id === 1)!;
+  const b = layout.nodes.find(n => n.domain.id === 2)!;
+  expect(layout.nodes.filter(n => n.loop)).toHaveLength(1);
+  expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(104);
+  const first = layout.nodes[0]!;
+  if (first.domain.type === 'VHH') expect(Math.hypot(a.x - first.x, a.y - first.y)).toBeLessThan(210);
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test.each(['-L', '-L-X', '-L-X|VHH', '-L-VH(3:4)-L-VL(4:3)-L-X'])('folds extended lane %s', tail => {
+  const layout = layoutAbml(parseAbml('VL(1:2)-L-VH(2:1)' + tail).molecule);
+  expect(layout.nodes.filter(n => n.loop)).toHaveLength(tail.includes('VL') ? 2 : 1);
+  expect(layout.nodes[2]!.y).toBe(layout.nodes[0]!.y);
+  expect(checkDiagramGeometry(layout)).toEqual([]);
+});
+
+test.each(['VH-L-VL', 'VH(1:2)-L-VL(2)', 'VH(1:2,3)-L-VL(2:1)-VL(3:1)', 'VH(1:2)-VL(2:1)', 'VH(1:2)-L|VL(2:1)'])('rejects ambiguous local fold %s', source => {
+  expect(layoutAbml(parseAbml(source).molecule).nodes.some(n => n.loop)).toBe(false);
+});
+
+test('transparent format sketch omits surface and label space', () => {
+  const draw = (name: string) => renderAbmlSvg(parseAbml('VH.' + name).molecule,
+    { transparent: true, labels: false, chainLabels: false, comments: false });
+  expect(draw('a')).not.toMatch(/<text|<\/defs>\s*<rect/);
+  expect(draw('a').match(/viewBox="[^"]+"/)?.[0]).toEqual(draw('LongTarget').match(/viewBox="[^"]+"/)?.[0]);
+  expect(renderAbmlSvg(parseAbml('VH').molecule)).toMatch(/<\/defs>\s*<rect/);
+});

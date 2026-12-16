@@ -225,6 +225,10 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     const viewport = viewportRef.current;
     if (!viewport) return;
     function wheel(event: WheelEvent) {
+      if (event.target instanceof Element && event.target.closest('.format-sketch')) {
+        event.preventDefault();
+        return;
+      }
       if (!viewport || !event.deltaY || drag.current || !viewport.querySelector('svg')) return;
       event.preventDefault();
       manualView.current = true;
@@ -1192,6 +1196,17 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     updatePins(next, 'historyUnpin');
   }
 
+  const [sketchOpen, setSketchOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 660);
+  const sketch = useMemo(() => {
+    if (!displayModel.chains.length) return;
+    const svg = renderAbmlSvg(displayModel, {
+      transparent: true, labels: false, chainLabels: false, comments: false, glycans: true,
+      layout: committedLayout, automaticLayout: automatic, specificityDisplay,
+      ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
+    });
+    return { svg, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) };
+  }, [displayModel, committedLayout, automatic, specificityDisplay, annotations, bindings]);
+
   function renderStaticDiagramSvg() {
     return renderAbmlSvg(displayModel, { chainLabels: true, layout: committedLayout, automaticLayout: automatic,
       comments: false, specificityDisplay,
@@ -1213,11 +1228,12 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     } catch { notify(t('exportFailed'), 'error'); }
   }
 
-  async function copyImage() {
+  async function copyImage(formatOnly = false) {
+    if (hasErrors || !sketch) return;
     try {
-      const png = await diagramPng(renderStaticDiagramSvg());
+      const png = diagramPng(formatOnly ? sketch.svg : renderStaticDiagramSvg());
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      notify(t('diagramCopied'), 'success');
+      notify(t(formatOnly ? 'formatSketchCopied' : 'diagramCopied'), 'success');
     } catch { notify(t('diagramCopyFailed'), 'error'); }
   }
 
@@ -1550,6 +1566,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
               }}/>
             <span className="toolbar-divider" aria-hidden="true"/>
             <IconButton icon="image" label={t('copyDiagram')} disabled={hasErrors || !displayModel.chains.length} onClick={() => void copyImage()}/>
+            <IconButton icon="copy" label={t('copyFormatSketch')} data-hint={t('copyFormatSketchHint')}
+              disabled={hasErrors || !sketch} onClick={() => void copyImage(true)}/>
             <IconButton icon="trash" label={t('historyClear')} disabled={!text && !validText && !moleculeName}
               data-hint={t(text || validText || moleculeName ? 'clearCanvasHint' : 'canvasEmpty')} onClick={clearCanvas}/>
           </div>
@@ -1592,6 +1610,18 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                 <button type="button" className="primary" onClick={() => { setDrawer('palette'); document.getElementById(`${panelId}-palette-toggle`)?.focus(); }}>{t('historyInsert')}</button>
                 <button type="button" onClick={() => { setPanels(value => ({ ...value, source: true })); openTab('library'); }}>{t('openLibrary')}</button>
               </div></div>}
+          {sketch && frame.nodes.length > 0 && <div className="format-sketch" data-open={sketchOpen}
+            onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+            {sketchOpen && <button type="button" className="sketch-image" aria-label={t('copyFormatSketch')}
+              disabled={hasErrors} onClick={() => void copyImage(true)}>
+              <img src={sketch.src} alt={t('formatSketch')} draggable={false}/>
+              <Icon name="copy"/>
+            </button>}
+            <button type="button" className="sketch-toggle" aria-expanded={sketchOpen}
+              aria-label={t(sketchOpen ? 'collapseSketch' : 'expandSketch')} onClick={() => setSketchOpen(open => !open)}>
+              <Icon name={sketchOpen ? 'expand' : 'collapse'}/>
+            </button>
+          </div>}
           {dropping && <div className="drop-hint">{t('dropAbml')}</div>}
         </div>
         <div className="bottom-panels">

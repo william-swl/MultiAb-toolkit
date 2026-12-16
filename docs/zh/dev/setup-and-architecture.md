@@ -117,3 +117,11 @@ const svg = renderAbmlSvg(molecule, {
 
 > [!NOTE]
 > 每条诊断的 `span` 是相对于原文的半开区间 `{ start, end }`（按 JavaScript 字符串下标计），可直接传给 `abmlText.slice(start, end)` 做高亮定位。
+
+## scFv 局部折叠与构型草图
+
+同链 VH–L–VL 或 VL–L–VH 仅在两端唯一互配时折叠。例如在 `VH(1:2)-L-VL(2:1)` 后添加 L–X，配对域仍相隔 104 个 SVG 单位，中间的 L 形成回环。并列布局为下一条链预留折叠宽度。后续节点跟随第二个域平移，紧接的独立末尾 L 在其下方 12 个单位居中。标准串联保留交替堆叠。
+
+铰链前以第二个域为锚，沿臂角度排布，前缀跟随首域平移。Fc 尾部两个域距 Fc 轴分别为 64 和 168。紧跟 CH3–L 的 scFv 纵向间隙在 KiH 时为 38，其余为 54。这些绘图约定不改变序列或配对。
+
+草图使用已提交的布局、透明背景与糖基，关闭文字、链号和批注。悬停控件位于 SVG 外。几何测试见 `packages/core/src/abml-render.test.ts`，拖拽同步时机、PNG 透明度与两个复制入口的一致性见 `scripts/verify-editor-browser.mjs`。

@@ -26,7 +26,7 @@ The editor has a top bar, three collapsible and resizable panes, and bottom draw
   - **Library**: 34 offline topologies and building blocks.
   - **Gallery**: 9 reference molecules with full literature/patent citations.
 - **Center Canvas**:
-  - Toolbar includes **Molecule name (up to 80 characters)**, **Fit to canvas (`F`)**, **Reset layout**, **Specificity display (`.a/.b` ↔ antigen names)**, **Copy diagram image**, and **Clear**.
+  - Toolbar includes **Molecule name (up to 80 characters)**, **Fit to canvas (`F`)**, **Reset layout**, **Specificity display (`.a/.b` ↔ antigen names)**, **Copy diagram image**, **Copy format sketch**, and **Clear**.
   - Supports wheel/pinch zoom, dragging domains to pin coordinates (double-click to unpin), and full **Undo / Redo** layout history.
 - **Right Inspector**:
   - **Info**: with nothing selected, shows the molecule summary, reference subclass, and specificity and antigen names (the `[ANTI:name]` in the source); with a domain selected, shows its type, reference subclass (read-only), IgV germline genes (`V/J` genes and species), antigen name and notes (shown when hovering the domain on the canvas).
@@ -114,6 +114,7 @@ The Gallery has 9 real molecules with published sequences and primary sources, u
   - `Delete` / `Backspace`: Delete the selected canvas domain
 - **Single-Molecule Exports**:
   - **Copy diagram image** (PNG): includes the molecule name and Fc mutation tags, ready to copy to the clipboard.
+  - **Copy format sketch** copies a transparent PNG without text. Click the bottom-right preview or use the toolbar even when the preview is collapsed. Hover or use Tab to reveal the top-left arrow. Narrow screens start collapsed. Edits update the sketch immediately and dragging updates it on release. Invalid input keeps the last valid image but disables copying. Paste with Ctrl+V or ⌘V. Images use 2× resolution up to 4096 px on the longer side. If copying fails, check clipboard permissions.
   - **FASTA** (All chains / Unique): headers include copy count, chain numbers, a template marker and the molecule name; you are asked to confirm if `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) are present.
   - **Per-Chain Sequence PDF**: Cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus, after each domain, the presets used, measured substitutions, internal deletions and junction edits.
   - **Session file** (`.multiab.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.
