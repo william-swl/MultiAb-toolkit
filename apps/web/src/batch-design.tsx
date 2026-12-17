@@ -18,11 +18,11 @@ import { scheduleAnnotations } from './batch-design-annotate';
 import {
   editUnit,
   conflictingSlots,
-  formatKey,
+  formatKey, formatName,
   generate,
   genes,
   info,
-  newUnit,
+  newUnit, undoDesign,
   pairs,
   parseUnits,
   preview,
@@ -216,6 +216,9 @@ interface Props {
 export function BatchDesign({ value: d, update, add, disabled, notify }: Props) {
   const t = useWorkbenchText();
   const { formats, units } = d;
+  const latestDesign = useRef(d);
+  latestDesign.current = d;
+  const [invalidField, setInvalidField] = useState('');
   const [modal, setModal] = useState('');
   const [warning, setWarning] = useState('');
   const [selected, setSelected] = useState<Format[]>([]);
@@ -243,13 +246,18 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
       tone: 'success',
       message,
       action: () => {
-        update(current => (current === next ? d : current));
+        if (!undoDesign(d, next, latestDesign.current)) {
+          notify({ tone: 'warning', message: t('bdUndoConflict') });
+          return;
+        }
+        update(current => undoDesign(d, next, current) ?? current);
         notify();
       },
     });
   }
   function open(name = '') {
     setWarning('');
+    setInvalidField('');
     csvRequest.current++;
     setModal(name);
   }
@@ -419,7 +427,7 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                 <article
                   className="bd-card"
                   key={f.id}
-                  title={f.moleculeName}
+                  title={formatName(f)}
                   id={'format-' + f.id}
                   tabIndex={0}
                   data-highlight={highlight === f.id}
@@ -448,7 +456,7 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                     ×
                   </button>
                   <Picture f={f} />
-                  <strong>{f.moleculeName || f.abml}</strong>
+                  <strong>{formatName(f)}</strong>
                   {!unique.includes(f) && <small className="bd-alert">⚠ {t('bdDuplicate')}</small>}
                   <div className="bd-bar">
                     <small>{t(f.origin === 'editor' ? 'editor' : 'bdLibrary')}</small>
@@ -541,6 +549,12 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
               {t('bdClearFr')}
             </button>
           </details>
+          {units.some(u => u.state === 'pending') && <button onClick={() => {
+            running.current.forEach(c => c.abort());
+            running.current.clear();
+            update(s => ({ ...s, units: s.units.map(u => u.state === 'pending'
+              ? { ...u, state: 'failed', failure: { code: 'annotationStopped' } } : u) }));
+          }}>{t('bdStopJobs')}</button>}
           {units.some(u => u.state === 'failed') && (
             <button
               onClick={() =>
@@ -591,6 +605,7 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                                 ? 'bdFailed'
                                 : 'bdReady'
                         )}
+                        {u.state === 'failed' && u.failure && <span className="bd-alert">{t(u.failure.code, u.failure.params)}</span>}
                         {conflict(u) && <span className="bd-alert">{t('bdConflict')}</span>}
                       </summary>
                       {expanded.has(u.id) && (
@@ -667,9 +682,10 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
         className="bd-trigger"
         tabIndex={reason ? 0 : undefined}
         data-reason={reason || undefined}
-        aria-label={reason || undefined}
+        aria-describedby={reason ? 'bd-blocker' : undefined}
       >
-        <button className="primary bd-generate" disabled={!!reason} onClick={() => generateBatch()}>
+        {reason && <span id="bd-blocker" hidden>{reason}</span>}
+        <button aria-describedby={reason ? 'bd-blocker' : undefined} className="primary bd-generate"  disabled={!!reason} onClick={() => generateBatch()}>
           {t('bdGenerate')}
         </button>
       </span>
@@ -873,11 +889,19 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
           )}
           {modal === 'edit' && (
             <form
-              id="bd-unit"
+              id="bd-unit" noValidate
+              onInput={event => {
+                setInvalidField('');
+                const form = event.currentTarget;
+                const gene = form.elements.namedItem('gene') as HTMLSelectElement;
+                gene.disabled = !(form.elements.namedItem('l') as HTMLTextAreaElement).value.trim();
+                if (gene.disabled) gene.value = '';
+              }}
               onSubmit={e => {
                 e.preventDefault();
                 try {
-                  const u = newUnit([...new FormData(e.currentTarget).values()].map(String));
+                  const form = new FormData(e.currentTarget);
+                  const u = newUnit(['group','name','h','l','gene','notes'].map(key => String(form.get(key) ?? '')));
                   if (edit) {
                     update(s => ({
                       ...s,
@@ -889,8 +913,11 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                     }));
                     open();
                   } else addUnits([u]);
-                } catch {
-                  setWarning(t('bdInvalid'));
+                } catch (error) {
+                  const field = (error as Error).message;
+                  setInvalidField(field);
+                  setWarning(field === 'name' ? t('bdRequiredName') : field === 'cl_override' ? t('bdGeneInvalid')
+                    : t('requestResidues', { label: field === 'vl' ? 'VL' : 'VH / VHH', limit: 2500 }));
                 }
               }}
             >
@@ -900,19 +927,19 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
               </label>
               <label>
                 {t('bdName')}
-                <input required name="name" defaultValue={edit?.name} />
+                <input required name="name" aria-invalid={invalidField === 'name'} defaultValue={edit?.name} />
               </label>
               <label>
                 VH / VHH
-                <textarea required name="h" defaultValue={edit?.rawH} />
+                <textarea required name="h" aria-invalid={invalidField === 'vh_or_vhh'} defaultValue={edit?.rawH} />
               </label>
               <label>
                 VL
-                <textarea name="l" defaultValue={edit?.rawL} />
+                <textarea name="l" aria-invalid={invalidField === 'vl'} defaultValue={edit?.rawL} />
               </label>
               <label>
                 CL
-                <select name="gene" defaultValue={edit?.clOverride}>
+                <select name="gene" aria-invalid={invalidField === 'cl_override'} ref={el => { if (el) el.disabled = !(el.form?.elements.namedItem('l') as HTMLTextAreaElement | null)?.value.trim(); }} defaultValue={edit?.clOverride}>
                   <option value="">{t('bdAuto')}</option>
                   {genes.map(g => (
                     <option key={g}>{g}</option>

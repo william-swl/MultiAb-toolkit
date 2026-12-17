@@ -344,3 +344,11 @@ test('lists distinct ambiguous residues for import warnings and copy confirmatio
 test('RF prevents automatic symmetric duplication', () => {
   expect(inspectSymmetricFcCandidate(parseAbml('CH2-CH3[NOTE:RF]').molecule)).toBe('heterodimer');
 });
+
+test('request validation keeps parameters for localized feedback', async () => {
+  const { sequenceImportText } = await import('./sequence-import-language');
+  const { SequenceRequestError } = await import('./sequence-request');
+  const error = await annotateSequences([chains[0]!, chains[0]!], DEFAULT_ANNOTATION_URL, signal()).catch(e => e);
+  expect(error).toBeInstanceOf(SequenceRequestError);
+  expect(sequenceImportText('zh')(error.code, error.params)).toBe('链名“HC 1”重复。');
+});

@@ -4,7 +4,13 @@ import type { useWorkbenchText } from './sequence-import-language';
 export function segmentChanges(segment: ChainSequenceSegment, next: string | null, local: string, swap = false) {
   const { sequence, domain, eu, variableNumbering } = segment;
   if (!sequence || next === null || sequence === next) return [];
-  if (sequence.length !== next.length) return [`${domain.type} · ${sequence.length} → ${next.length} aa`];
+  if (sequence.length !== next.length) {
+    let start = 0, end = sequence.length, target = next.length;
+    while (start < Math.min(end, target) && sequence[start] === next[start]) start++;
+    while (end > start && target > start && sequence[end - 1] === next[target - 1]) { end--; target--; }
+    const range = end > start + 1 ? '–' + end : '';
+    return [`${domain.type} · ${local} ${start + 1}${range} · ${sequence.slice(start, end) || '∅'} → ${next.slice(start, target) || '∅'}`];
+  }
   const variable = domain.type === 'VH' || domain.type === 'VL';
   const maps = variableNumbering?.maps.filter(map => map.scheme === 'Kabat') ?? [];
   const changes: string[] = [];

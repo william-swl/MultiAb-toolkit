@@ -1,3 +1,4 @@
+import { sessionDownload } from './local-browser.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -39,10 +40,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
     if (/Download (sequence PDF for row|all sequence PDFs)|下载第/.test(label)) {
       await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
-      const action = await evaluate("document.querySelector('.confirm-dialog[open] .primary')?.textContent");
+      const action = await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')?.textContent");
       if (action) {
         assert.match(action, /Download anyway|仍然下载/);
-        await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+        await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)').click()");
       }
     }
   };
@@ -66,9 +67,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   let sessionCount = 0;
   async function rowSession() {
-    const session = JSON.parse((await download('multiab-session.json')).toString());
+    const session = JSON.parse((await download(await sessionDownload(directory, until))).toString());
     assert.equal(session.version, 2);
-    await rename(join(directory, 'multiab-session.json'),join(directory, 'v2-'+(++sessionCount)+'.json'));
+    await rename(join(directory, await sessionDownload(directory, until)),join(directory, 'v2-'+(++sessionCount)+'.json'));
     const row = session.parseGroups[0].rows[0];
     return {...row, abml:row.source};
   }
@@ -120,8 +121,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     return rows.length === 1 && rows[0].querySelector('textarea').value === 'ACDE';
   })()`), 'dialog header drop replaces the entire chain list');
   await click('Cancel');
-
+  await evaluate("document.querySelector('.confirm-dialog[open] .danger').click()");
   await click('Clear canvas');
+  await evaluate("document.querySelector('.confirm-dialog[open] .danger').click()");
   await until(() => evaluate("Boolean(document.querySelector('.toast-action'))"), 'clear notification includes Undo');
   const toast = await evaluate(`(() => {
     const layer = document.querySelector('.toast-layer');
@@ -865,11 +867,11 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  const count=async(selector,n)=>until(()=>e(`document.querySelectorAll(${JSON.stringify(selector)}).length===${n}`),selector+' × '+n);
  const session=async n=>{
  await click('.session-actions button:last-child');
- const file=directory+'/multiab-session.json';
+ const file=directory+'/'+await sessionDownload(directory, until);
  const json=await until(()=>readFile(file,'utf8').catch(()=>false),'global session');
  await rename(file,file+n);return JSON.parse(json);
  };
- const restore=async s=>{await upload('.session-actions input','session.json',JSON.stringify(s));await click('.confirm-dialog[open] .primary')};
+ const restore=async s=>{await upload('.session-actions input','session.json',JSON.stringify(s));await click('.confirm-dialog[open] :is(.primary,.danger)')};
  const parse='nav.sliding-segmented button:nth-of-type(3)';
 
  try{
@@ -918,7 +920,7 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  const exportGroup='.workspace-view[data-active=true] > .batch-workspace .bd-group .bd-export';
  await click(exportGroup+' summary');
  await click(exportGroup+' button:nth-of-type(1)');
- if(await e('!!document.querySelector(".confirm-dialog[open]")'))await click('.confirm-dialog[open] .primary');
+ if(await e('!!document.querySelector(".confirm-dialog[open]")'))await click('.confirm-dialog[open] :is(.primary,.danger)');
  await until(()=>readFile(directory+'/multiab-fasta.zip').catch(()=>false),'restored FASTA');
  await restore(s.editor);
  const v=await session(2);assert.equal(v.parseGroups.length,2);assert.equal(v.designGroups.length,1);
@@ -938,4 +940,80 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  assert.equal(await e("document.querySelector('.bd-grid').scrollWidth<=innerWidth"),true);
  console.log('Global session v2, isolated v1 import, design and parse batches passed.');
  }catch(error){console.log((await e('document.body.innerText')).slice(-1200));throw error}
+});
+
+await withBrowser(async ({request, evaluate, until, base}) => {
+  await request('Page.navigate', {url: base.href});
+  const click = label => until(() => evaluate(`(() => {
+    const b = [...document.querySelectorAll('button')].find(el => !el.closest('[inert]') && el.offsetWidth && !el.disabled && el.textContent.trim() === ${JSON.stringify(label)});
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`), label);
+  await until(() => evaluate("!!document.querySelector('.chain-list .domain-chip')"), 'domain chip');
+  for (const width of [1440, 1024]) {
+    await request('Emulation.setDeviceMetricsOverride', {width, height: 850, mobile: false, deviceScaleFactor: 1});
+    assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    const ratios = await evaluate(`(() => {
+      const luminance = color => color.match(/[.\\d]+/g).slice(0,3).reduce((sum,v,i) => {
+        const x = Number(v)/255;
+        return sum + [0.2126,0.7152,0.0722][i]*(x <= 0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4);
+      },0);
+      return ['heavy','light','other'].map(family => {
+        const chip = document.querySelector('.chain-list .domain-chip[data-family='+family+']');
+        const copy = chip.cloneNode(true);
+        copy.setAttribute('aria-pressed','true');
+        copy.style.transition='none';
+        document.querySelector('.app').append(copy);
+        const style=getComputedStyle(copy);
+        const a=luminance(style.color), b=luminance(style.backgroundColor);
+        copy.remove();
+        return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+      });
+    })()`);
+    assert.ok(ratios.every(v => v >= 4.5), JSON.stringify(ratios));
+    console.log(width, 'selected domain contrast', ratios);
+  }
+  await request('Emulation.setEmulatedMedia', {features:[{name:'forced-colors',value:'active'}]});
+  assert.ok(await evaluate("matchMedia('(forced-colors: active)').matches"));
+  await request('Emulation.setEmulatedMedia', {features:[]});
+  await evaluate(`window.Worker = class extends Worker {
+    constructor(...args) { super(...args); window.qaWorker = this; }
+    postMessage(msg) {
+      if (msg.kind !== 'annotate') return super.postMessage(msg);
+      window.jobs = [...(window.jobs || []), msg];
+      const ids = [...new Set(msg.table.rows.map(r=>r[msg.columns[0]]))];
+      const rows = ids.map((id,index) => ({ id, index, status: window.jobs.length === 1 && id === 'B' ? 'unfinished' : 'pass',
+        source:'VH', original:'VH', messages:[], warnings:[], classificationReviews:[], statusReasons:[] }));
+      queueMicrotask(() => {
+        for (const data of [{kind:'rows',rows},{kind:'done'}])
+          this.dispatchEvent(new MessageEvent('message',{data}));
+      });
+    }
+  };true`);
+  await click('Batch Parse');
+  const upload = async data => {
+    await until(() => evaluate(`(() => {
+      const f=document.querySelector('.batch-main input[aria-label="Table file"]');
+      if (!f || f.disabled) return false;
+      const dt=new DataTransfer();
+      dt.items.add(new File([${JSON.stringify(data)}], 'rows.csv'));
+      f.files=dt.files;f.dispatchEvent(new Event('change',{bubbles:true}));return true;
+    })()`), 'table input');
+    await click('Annotate and render');
+  };
+  await upload('ID,Chain,Sequence\nB,H,AAA\nA,H,CCC\nB,L,GGG');
+  await until(()=>evaluate('window.jobs?.length===1'),'first run');
+  await upload('ID,Chain,Sequence\nC,H,DDD');
+  await until(()=>evaluate('window.jobs?.length===2'),'second run');
+  await click('Editor');
+  await click('Batch Parse');
+  await evaluate("document.querySelectorAll('.bd-group .bd-bar button[aria-expanded]')[1].click()");
+  await click('Retry annotation');
+  await until(()=>evaluate('window.jobs?.length===3'),'resume');
+  assert.deepEqual(await evaluate('window.jobs[2].table.rows'), [['B','H','AAA'],['B','L','GGG']]);
+  assert.equal(await evaluate("document.querySelectorAll('.bd-group').length"),2);
+  await evaluate("window.oldWorker=window.qaWorker; window.qaWorker.dispatchEvent(new ErrorEvent('error'))");
+  await click('Restart batch worker');
+  await until(()=>evaluate("window.oldWorker!==window.qaWorker && !document.querySelector('.batch-main .alert')"),'worker recovered');
 });

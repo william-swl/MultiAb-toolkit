@@ -3,15 +3,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
 import { FARICIMAB_CHAINS } from './gallery-faricimab';
-import { ambiguousResidues, annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, parseFasta, readFasta } from './sequence-request';
+import { SequenceRequestError, MAX_RESIDUES, ambiguousResidues, annotateSequences, duplicateSymmetricChains, FASTA_FILE_PATTERN, FASTA_FILE_TYPES, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, parseFasta, readFasta } from './sequence-request';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 import { domainNumberingMessages, evidenceText, sequenceImportText } from './sequence-import-language';
 import type { LanguagePreference } from './sequence-import-language';
 import { Icon } from './ui';
 import { StructurePreview } from './structure-preview';
 
-type DraftChain = SequenceChain & { key: number };
-const FIRST_CHAIN: DraftChain = { key: 1, name: 'Chain 1', sequence: '' };
+type DraftChain = SequenceChain & { key: number; automatic?: boolean };
+const FIRST_CHAIN: DraftChain = { key: 1, automatic: true, name: '', sequence: '' };
 
 export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointConfirmed, language }: LanguagePreference & {
   initialEndpoint: string; onClose: () => void; onLoad: (molecule: SequenceMolecule, name?: string) => void;
@@ -26,15 +26,32 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
   const title = useId();
   const nextKey = useRef(2);
   const request = useRef<AbortController | undefined>(undefined);
+  const t = sequenceImportText(language);
+  const [fileStem, setFileStem] = useState<string>();
   const [example, setExample] = useState(false);
-  const [chains, setChains] = useState<DraftChain[]>([FIRST_CHAIN]);
+  const [chains, setChains] = useState<DraftChain[]>([{ ...FIRST_CHAIN, name: t('chainNumber', { number: 1 }) }]);
   const [endpoint, setEndpoint] = useState(initialEndpoint);
   const [busy, setBusy] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const [message, setMessage] = useState<string | { count: number; expected: number }>('');
+  const [message, setMessage] = useState<string | SequenceRequestError | { count: number; expected: number }>('');
   const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[]; fcCandidate: ReturnType<typeof inspectSymmetricFcCandidate> }>();
   const { confirm, confirmDialog } = useConfirmDialog();
-  const t = sequenceImportText(language);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    const start = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
+  const dirty = !!result || chains.some(c => c.sequence.trim() || !c.automatic);
+  function allowReplace(count: number) {
+    return !dirty || confirm({ title: t('replacePaste'), body: t('replaceRecords', { count }), danger: true, confirmLabel: t('confirm') });
+  }
+  async function closeImport() {
+    if (busy) return;
+    if (!dirty || await confirm({ title: t('cancel'), body: t('importDiscard'), danger: true, confirmLabel: t('confirm') })) dialog.current?.close();
+  }
   const notes = [...(result?.notes ?? []), ...domainNumberingMessages(language, result?.molecule.domainNumberingIssues)];
 
   useEffect(() => {
@@ -69,6 +86,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
 
   function updateChains(next: DraftChain[], isExample = false): void {
     setExample(isExample);
+    if (isExample || next.every(c => !chains.some(old => c.key === old.key))) setFileStem(undefined);
     setChains(next);
     setResult(undefined);
     setMessage('');
@@ -78,8 +96,8 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     const key = nextKey.current++;
     addedKey.current = key;
     let number = key;
-    while (chains.some(({ name }) => name.trim() === `Chain ${number}`)) number++;
-    updateChains([...chains, { key, name: `Chain ${number}`, sequence: '' }]);
+    while (chains.some(({ name }) => name.trim() === t('chainNumber', { number }))) number++;
+    updateChains([...chains, { key, automatic: true, name: t('chainNumber', { number }), sequence: '' }]);
   }
 
   async function importFiles(files: FileList) {
@@ -89,12 +107,13 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     if (!FASTA_FILE_PATTERN.test(file.name)) { setMessage(t('batchFastaTypes')); return; }
     setBusy(true);
     setMessage('');
-    setResult(undefined);
     try {
       const imported = await readFasta(file);
+      if (!await allowReplace(imported.length)) return;
       updateChains(imported.map((chain) => ({ ...chain, key: nextKey.current++ })));
+      setFileStem(file.name.replace(FASTA_FILE_PATTERN, ''));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : t('uploadError'));
+      setMessage(error instanceof SequenceRequestError ? error : t('uploadError'));
     } finally { setBusy(false); }
   }
 
@@ -144,7 +163,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
         /^(?:(?:the )?sequence service|use a local HTTP address)/i.test(detail))) {
         serviceSettings.current.open = true;
       }
-      setMessage(detail);
+      setMessage(error instanceof SequenceRequestError ? error : detail);
     } finally {
       if (request.current === controller) request.current = undefined;
       if (!controller.signal.aborted) setBusy(false);
@@ -156,11 +175,16 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     request.current = undefined;
     setBusy(false);
     setMessage(t('annotationStopped'));
+    requestAnimationFrame(() => dialog.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus());
   }
 
   return <>{confirmDialog}<dialog onCancel={event => {
-    if (request.current) { event.preventDefault(); stop(); }
-  }} className="sequence-dialog sequence-import-dialog" lang={language} ref={dialog} aria-labelledby={title} onClose={onClose} data-dropping={dropping || undefined}
+    event.preventDefault(); if (request.current) stop(); else void closeImport();
+  }} onClick={e => {
+    if (e.target !== e.currentTarget) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) void closeImport();
+  }} className="sequence-dialog sequence-import-dialog"  lang={language} ref={dialog} aria-labelledby={title} onClose={onClose} data-dropping={dropping || undefined}
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -170,14 +194,14 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false); }}
     onDrop={event => { event.preventDefault(); setDropping(false); void importFiles(event.dataTransfer.files); }}>
     <header>
-      <h2 id={title}>{t('title')}</h2>
+      <div className="row"><h2 id={title}>{t('title')}</h2><button type="button" disabled={busy} aria-label={t('cancel')} onClick={() => void closeImport()}>×</button></div>
       <p className="hint">{t('instructions')}</p>
     </header>
-    <form onSubmit={submit}>
+    <form aria-busy={busy} onSubmit={submit}>
       <div className="sequence-dialog-body" ref={body}>
         <fieldset disabled={busy}>
           <button type="button" data-hint={t('useExampleHint')}
-            onClick={() => updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })), true)}>{t('useExample')}</button>
+            onClick={async () => { if (await allowReplace(FARICIMAB_CHAINS.length)) updateChains(FARICIMAB_CHAINS.map((chain) => ({ ...chain, key: nextKey.current++ })), true); }}>{t('useExample')}</button>
           <label className="compact-dropzone" data-dropping={dropping || undefined} data-disabled={busy || undefined}>
             <input type="file" aria-label={t('upload')} accept={FASTA_FILE_TYPES} onChange={event => {
               if (event.currentTarget.files) void importFiles(event.currentTarget.files);
@@ -190,7 +214,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
             <div className="sequence-chain-heading">
               <label className="field stacked">{t('chainName', { number: index + 1 })}<input value={name} maxLength={200} onChange={(event) => {
                 const next = event.currentTarget.value;
-                updateChains(chains.map((chain, row) => row === index ? { ...chain, name: next } : chain));
+                setChains(chains.map((chain, row) => row === index ? { ...chain, automatic: false, name: next } : chain));
               }}/></label>
               <button type="button" aria-label={t('removeChain', { number: index + 1 })} disabled={chains.length === 1}
                 data-hint={chains.length === 1 ? t('keepChain') : t('removeHint', { number: index + 1 })}
@@ -202,16 +226,19 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
               event.preventDefault();
               try {
                 const records = parseFasta(text);
-                if (chains.some(chain => chain.sequence.trim() || chain.name !== 'Chain ' + chain.key)
-                  && !(await confirm({ title: t('replacePaste'), body: <p>{records.length} FASTA</p>, confirmLabel: t('confirm') }))) return;
+                if (!await allowReplace(records.length)) return;
                 updateChains(records.map(chain => ({ ...chain, key: nextKey.current++ })));
               } catch (error) {
-                setMessage(error instanceof Error ? error.message : t('uploadError'));
+                setMessage(error instanceof SequenceRequestError ? error : t('uploadError'));
               }
             }} ref={key === addedKey.current ? newChain : undefined} aria-label={t('chainSequence', { number: index + 1 })} rows={4} value={sequence} spellCheck={false} placeholder={t('sequencePlaceholder')} onChange={(event) => {
               const next = event.currentTarget.value;
               updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
             }}/></label>
+            <small>{sequence.replace(/\s/g, '').replace(/\*$/, '').length} aa</small>
+            {chains.some(c => c.key !== key && c.name.trim() === name.trim()) && <p className="field-error">{t('requestDuplicate', { label: name })}</p>}
+            {sequence.trim() && (!/^[A-Z]+[*]?$/i.test(sequence.replace(/\s/g, '')) || sequence.replace(/\s/g, '').replace(/\*$/, '').length > MAX_RESIDUES) &&
+              <p className="field-error">{t('requestResidues', { label: name, limit: MAX_RESIDUES })}</p>}
           </li>)}</ol>
           <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS}
             data-hint={chains.length >= MAX_SEQUENCE_CHAINS ? t('limit', { number: MAX_SEQUENCE_CHAINS }) : t('addHint')} onClick={addChain}>{t('addChain')}</button>
@@ -227,7 +254,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
             <p className="hint">{t('serviceHint')}</p>
           </details>
         </fieldset>
-        {message && <p className="alert" role="alert">{typeof message === 'string' ? message : t('assemblyMismatch', message)}</p>}
+        {message && <p className="alert" role="alert">{typeof message === 'string' ? message : message instanceof SequenceRequestError ? t(message.code, message.params) : t('assemblyMismatch', message)}</p>}
         {result && <section className="sequence-result" ref={preview} tabIndex={-1} aria-label={t('preview')}>
           <h3>{t('heading')}</h3>
           <p className="hint">{t('count')}</p>
@@ -244,12 +271,13 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
         </section>}
       </div>
       <footer className="row wrap end">
+        {busy && <span role="status">{request.current ? t('annotationElapsed', { seconds: elapsed }) : t('readElapsed')}</span>}
         {busy && request.current ? <button type="button" onClick={stop}>{t('stopAnnotation')}</button>
-          : <button type="button" data-hint={t('cancelHint')} onClick={() => dialog.current?.close()}>{t('cancel')}</button>}
+          : <button type="button" data-hint={t('cancelHint')} onClick={() => void closeImport()}>{t('cancel')}</button>}
         <button type="submit" className={result ? undefined : 'primary'} disabled={busy}
           data-hint={t('annotateHint')}>{t(busy ? 'working' : 'annotate')}</button>
         {result && <button type="button" disabled={busy} className="primary" data-hint={t('loadHint')} onClick={() => {
-          onLoad(result.molecule, example ? 'Faricimab' : undefined);
+          onLoad(result.molecule, example ? 'Faricimab' : fileStem);
           dialog.current?.close();
         }}>{t('load')}</button>}
       </footer>

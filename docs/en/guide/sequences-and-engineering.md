@@ -94,3 +94,9 @@ In **Modification → Fab / CrossMab**, eligible conventional or crossed arms su
 ## Batch Design light-chain references
 
 κ uses IGKC. New λ selections default to IGLC2. UniProt references include IGLC1 (P0CG04), IGLC2 (P0DOY2), IGLC3 (P0DOY3) and IGLC7 (A0M8Q6). Loading a project preserves existing sequences. Correct overrides that conflict with the detected type. CL follows the adjacent VL, the inner VL for DVD-Ig, or the paired variable domain for CrossMab. scFv and VHH do not create an extra CL. CL_MUTATION_RESET flags a custom CL replaced by a reference. Review the VL–CH1 elbow after a type change. See [Batch Design](./batch-and-cli.md) and `packages/core/src/batch-design.test.ts`.
+
+## Reviewing changes
+
+Replacing input with an example or FASTA and closing with unsaved input require confirmation. Renaming a chain keeps its preview. A file supplies the initial molecule name. Stop returns focus to the input. The timer shows elapsed time against the 105 s request limit. Matching alpaca HMM, V and J evidence suggests a VH review. Keep VH or confirm VHH. Undo restores VH without discarding the evidence.
+
+In either chain view, Tab enters a domain sequence. Use the arrow keys or click a residue to inspect its position and source. Select the tooltip text to copy it. Template chains require confirmation before copying. Use Ctrl/⌘ + Enter to apply an edit. In Modification, hover to preview, then click or use Enter or Space to open scope choices. Flipping preview chains changes the proposed assignment. Swapping applied chains edits the structure. A length change shows the differing interval after trimming the shared prefix and suffix. ∅ marks an empty side.

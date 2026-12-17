@@ -20,10 +20,10 @@ The editor has a top bar, three collapsible and resizable panes, and bottom draw
 
 - **Top Bar**:
   - Switch between **Editor** (single molecule) and **Batch Design** or **Batch Parse**; switching keeps the editor's canvas, zoom and content.
-  - Provides **Undo / Redo**, **Import session / Export session** (`multiab-session.json`), and an **EN / 中文** language switch (English by default; your choice is remembered).
+  - Provides **Undo / Redo**, **Import session / Export session** (`<name>-session.json`, default `multiab-session.json`), and an **EN / 中文** language switch (English by default; your choice is remembered).
 - **Left Pane**:
   - **Chains**: Physical chain outline with domain chips and one-click whole-chain sequence copy; below it sits the **AbML editor** with **Standard** (editable, preserves IDs & annotations) and **Mini** (read-only, sequential IDs, omits bracket annotations & inline sequences) views.
-  - **Library**: 34 offline topologies and building blocks.
+  - **Library**: 42 offline topologies and building blocks.
   - **Gallery**: 9 reference molecules with full literature/patent citations.
 - **Center Canvas**:
   - Toolbar includes **Molecule name (up to 80 characters)**, **Fit to canvas (`F`)**, **Reset layout**, **Specificity display (`.a/.b` ↔ antigen names)**, **Copy diagram image**, **Copy format sketch**, and **Clear**.
@@ -74,13 +74,13 @@ The docs use the same visual language as the canvas:
 - When a long antigen name needs an external label on both VH and VL, an unambiguous reciprocal Fab pair shares one label. Two arms with the same name retain one label each. Short names remain inside the domains.
 - Hover over a domain to read its notes and additional modifications. The canvas and static exports omit side comment boxes by default.
 
-## Library (34 Offline Topologies)
+## Library (42 Offline Topologies)
 
 Click a card below to see and copy its AbML 1.3 code:
 
 <TopologyShowcase />
 
-The Library has **34 entries in 6 groups** (19 cards; some cards switch between IgG1 and IgG4). Each entry ships with its framework sequence, numbering and disulfide information, so loading one **needs no network and does not rerun annotation**:
+The Library has **42 entries in 6 groups** (24 cards, some cards switch between IgG1 and IgG4). Each entry ships with its framework sequence, numbering and disulfide information, so loading one **needs no network and does not rerun annotation**:
 
 | Group | Included Formats | Notes |
 | --- | --- | --- |
@@ -123,4 +123,10 @@ The Gallery has 9 real molecules with published sequences and primary sources, u
   - **Copy format sketch** copies a transparent PNG without text. Click the bottom-right preview or use the toolbar even when the preview is collapsed. Hover or use Tab to reveal the top-left arrow. Narrow screens start collapsed. Edits update the sketch immediately and dragging updates it on release. Invalid input keeps the last valid image but disables copying. Paste with Ctrl+V or ⌘V. Images use 2× resolution up to 4096 px on the longer side. If copying fails, check clipboard permissions.
   - **FASTA** (All chains / Unique): headers include copy count, chain numbers, a template marker and the molecule name; you are asked to confirm if `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) are present.
   - **Per-Chain Sequence PDF**: Cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus, after each domain, the presets used, measured substitutions, internal deletions and junction edits.
-  - **Session file** (`multiab-session.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.
+  - **Session file** (`<name>-session.json`, default `multiab-session.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.
+
+## Choosing an orientation
+
+Read scFv domains from N to C. Search for **HL** or **VH-VL** to put VH first, **LH** or **VL-VH** to put VL first. Combine an orientation with IgG1 or IgG4. Changing the subclass preserves the other search terms. Fab–scFv–Fc, IgG–scFv (2+1 and 2+2), BiTE and the standalone block have separate cards for each orientation. Both arms of a 2+2 use the same order. BiTE offers HL–HL and LH–LH. Each module pairs locally. Existing sessions keep their saved names.
+
+Clear canvas asks before removing content. Delete and Backspace act in the canvas and chain list. Undo restores the deletion. Escape dismisses the active overlay before a notification or selection. Commit specificity with Enter or by leaving the field. Escape discards a draft. If a saved structure fails validation, check the recovered source before editing.

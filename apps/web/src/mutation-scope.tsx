@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useWorkbenchText } from './sequence-import-language';
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { HintButton } from './ui';
 
 export type EditOption = {
@@ -12,6 +13,9 @@ export type ConfirmMutation = (option: EditOption) => void;
 export function ScopeButton({ options, confirmMutation, fields, hint, disabled, ...props }: ComponentProps<typeof HintButton> & {
   options: EditOption[]; confirmMutation: ConfirmMutation; fields?: ReactNode;
 }) {
+  const t = useWorkbenchText();
+  const id = useId();
+  const pinned = useRef(false);
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [index, setIndex] = useState(0);
   const popup = useRef<HTMLDivElement>(null);
@@ -21,7 +25,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
   const unavailable = disabled || !options.length;
   const active = options[index] ?? options[0];
   const keep = () => window.clearTimeout(timeout.current);
-  function close() { focusFirst.current = false; keep(); setAnchor(undefined); setIndex(0); }
+  function close() { pinned.current = false; focusFirst.current = false; keep(); setAnchor(undefined); setIndex(0); }
   useLayoutEffect(close, [confirmMutation]);
   function leave() {
     keep();
@@ -31,14 +35,14 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
     }, 200);
   }
   function open(button: HTMLButtonElement) { keep(); if (!unavailable) setAnchor(button); }
-  function run(option: EditOption) { close(); confirmMutation(option); }
+  function run(option: EditOption) { anchor?.focus(); close(); confirmMutation(option); }
   useLayoutEffect(() => {
     const box = popup.current;
     if (!anchor || !box) return;
     const trigger = anchor;
     const panel = box;
     box.showPopover();
-    if (focusFirst.current) box.querySelector('button')?.focus();
+    if (focusFirst.current) box.querySelector<HTMLElement>('select, button')?.focus();
     focusFirst.current = false;
     function outside(event: Event) {
       if (!panel.contains(event.target as Node) && event.target !== anchor) close();
@@ -83,15 +87,18 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
   }, [anchor, multi, unavailable]);
   return <>
     <HintButton {...props} data-hint-suppress={unavailable ? undefined : ''} disabled={unavailable} hint={unavailable ? hint : undefined}
+      aria-haspopup={multi ? 'dialog' : undefined} aria-controls={multi && anchor ? id : undefined}
       aria-expanded={multi ? !!anchor : undefined} data-scopes={multi || undefined}
-      onMouseEnter={e => open(e.currentTarget)} onMouseLeave={leave} onFocus={e => open(e.currentTarget)}
+      onMouseEnter={e => open(e.currentTarget)} onMouseLeave={leave} onFocus={e => { if (!multi) open(e.currentTarget); }}
       onClick={e => {
         if (!multi) return run(options[0]!);
+        if (anchor && pinned.current) return close();
+        pinned.current = true;
         open(e.currentTarget);
-        if (popup.current) popup.current.querySelector('button')?.focus();
+        if (popup.current) popup.current.querySelector<HTMLElement>('select, button')?.focus();
         else focusFirst.current = true;
       }}/>
-    {anchor && !unavailable && active && <div className="mutation-scope" data-hint-suppress="" popover="manual" ref={popup} data-preview-only={!multi || undefined}
+    {anchor && !unavailable && active && <div id={id} role={multi ? "dialog" : "tooltip"} aria-label={anchor.getAttribute("aria-label") || anchor.textContent || t('previewAnnotation')} className="mutation-scope" data-hint-suppress="" popover="manual" ref={popup} data-preview-only={!multi || undefined}
       onMouseEnter={keep} onMouseLeave={leave} onFocus={keep}
       onKeyDown={event => {
         if (!(event.target instanceof HTMLButtonElement) || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
@@ -102,7 +109,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
       {fields && <div onChange={() => setIndex(options.length - 1)}>{fields}</div>}
       {multi && options.map((option, i) => <button type="button" key={i} data-active={option === active}
         onMouseEnter={() => setIndex(i)} onFocus={() => setIndex(i)} onClick={() => run(option)}>{option.label}</button>)}
-      <div className="mutation-preview" aria-live="polite">{active.preview().join('\n') || active.label}</div>
+      <div className="mutation-preview" aria-live="polite">{active.preview().join('\n') || t('previewAnnotation')}</div>
     </div>}
   </>;
 }

@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { pairs, parseUnits, template, formatKey, swap } from './batch-design-state';
+import { undoDesign, pairs, parseUnits, template, formatKey, swap } from './batch-design-state';
 import { compatible, emptyDesign, generate, withFormats } from './batch-design-state';
 import { validateDesign } from './app-session';
 
@@ -35,6 +35,7 @@ test('validates VHH presence, counts and distinct mappings on restore', () => {
   d.bindings = { a: 'a', c: 'c' };
   d.antigens = { a: 'Alpha', c: 'Gamma' };
   const rows = generate(validateDesign(JSON.parse(JSON.stringify(d))));
+  expect(rows[1]?.id).toContain('a-c_c-a');
   expect(rows.map(x => x.source.split('|')[0])).toEqual(['VH.a(1:2)[ANTI:Alpha]', 'VH.c(1:2)[ANTI:Gamma]']);
   d.units[0]!.vh = 'CCC';
   expect(rows[0]?.sequences?.[0]?.value).toBe('AAA');
@@ -44,6 +45,8 @@ test('different swap paths reach the same format while engineering changes stay 
   const f = { id: 'x', origin: 'library' as const, abml: 'VHH.a(1)|VHH.c(2)|VHH.f(3)' };
   const one = swap(swap(f, 'a', 'c'), 'c', 'f');
   const two = swap(swap(f, 'a', 'f'), 'a', 'c');
+  expect(one.slotMap).toEqual({ a: 'f', c: 'a', f: 'c' });
+  expect(two.slotMap).toEqual(one.slotMap);
   expect(formatKey(one)).toEqual(formatKey(two));
   expect(formatKey({ ...one, origin: 'editor', moleculeName: 'alias' })).toBe(formatKey(one));
   expect(formatKey({ ...one, sequences: [{ kind: 'ASEQ', id: 1, value: 'AAA' }] })).not.toBe(formatKey(one));
@@ -60,4 +63,14 @@ test('metadata edits preserve trimmed sequence and annotation identity', () => {
   });
   expect(editUnit(old, newUnit(['', 'C', 'AT', 'GG']))).toEqual({ ...newUnit(['', 'C', 'AT', 'GG']), id: old.id });
   expect(parseUnits(template + 'A,B,AAA,GGG,INVALID,')[0]?.error).toBe('cl_override');
+});
+
+test('undo merges background annotations by ID and rejects later user edits', () => {
+  const a = newUnit(['g','A','AAA']);
+  const b = newUnit(['g','B','CCC']);
+  const before = { ...emptyDesign(), units: [a,b], bindings: { a: a.id } };
+  const after = { ...before, units: [b], bindings: {} };
+  const done = { ...b, state: 'ready' as const, vh: 'CC' };
+  expect(undoDesign(before, after, { ...after, units: [done] })).toEqual({ ...before, units: [a,done] });
+  expect(undoDesign(before, after, { ...after, units: [{ ...done, name:'new' }] })).toBeUndefined();
 });

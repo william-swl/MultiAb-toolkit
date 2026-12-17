@@ -1,3 +1,4 @@
+import { sessionDownload } from './local-browser.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -84,10 +85,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await evaluate(`${button(name)}.click()`);
     if (name === 'Download PDF' || name === 'Download FASTA') {
       await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
-      const action = await evaluate("document.querySelector('.confirm-dialog[open] .primary')?.textContent");
+      const action = await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')?.textContent");
       if (action) {
         assert.match(action, /Download anyway|仍然下载/);
-        await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+        await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)').click()");
       }
     }
   };
@@ -119,8 +120,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   const confirmSession = async () => {
-    await wait("!!document.querySelector('.confirm-dialog[open] .primary')");
-    await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+    await wait("!!document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')");
+    await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)').click()");
   };
   await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
   const pdfPath = join(directory, 'multiab-chains.pdf');
@@ -157,7 +158,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await confirmSession();
     await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
     await click('Export session');
-    const svgPath = join(directory, 'multiab-session.json');
+    const svgPath = join(directory, await sessionDownload(directory, until));
     const exported = await until(() => readFile(svgPath, 'utf8'), 'session with Comments enabled');
     assert.ok(JSON.parse(exported).editor.abml.includes(note));
     assert.equal(JSON.parse(exported).editor.specificityDisplay, 'antigen');
@@ -427,14 +428,24 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await unlink(join(directory, 'multiab-chains.pdf'));
   await input('[aria-label="AbML source"]', 'VHH(1)|VHH(2)|X(3)|VHH(4)|VHH(5)\nASEQ(1)=ACDE;\nASEQ(2)=FGHI;\nASEQ(3)=ACDE;\nASEQ(4)=ACDF;');
   await wait(`document.querySelectorAll('.cs-chain').length === 5`);
+  const verifyKeyboardResidues = async () => {
+    assert.equal(await evaluate("document.querySelectorAll('.cs-sequence code:first-child')[0].querySelectorAll('[tabindex=\"0\"]').length"), 1);
+    await evaluate("document.querySelector('.cs-residue').focus()");
+    await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await wait("document.activeElement.dataset.residue === '1' && !!document.querySelector('.cs-residue-tooltip')");
+    await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 });
+    await wait("!document.querySelector('.cs-residue-tooltip')");
+  };
+  await verifyKeyboardResidues();
   await click('Unique');
   await wait(`document.querySelectorAll('.cs-unique-chain').length === 4`);
+  await verifyKeyboardResidues();
   for (const field of ['textContent', 'ariaLabel']) {
     const heading = await evaluate(`document.querySelector('.cs-unique-chain').${field}`);
     assert.match(heading, /4 aa \/ Chains 1, 3 \/ 2 copies/);
     assert.doesNotMatch(heading, /Supplied sequence/);
   }
-  assert.equal(await evaluate(`document.querySelectorAll('.cs-unique-chain button[aria-label^="Copy unique sequence"]').length`), 3);
+  assert.equal(await evaluate(`document.querySelectorAll('.cs-unique-chain button[aria-label^="Copy unique sequence"]').length`), 4);
   const uniqueBadges = await templateBadges();
   assert.deepEqual(uniqueBadges.slice(0, 3), Array.from({ length: 3 }, () => [null, null, false]));
   assert.equal(uniqueBadges[3][0], 'Template assembly');
@@ -450,8 +461,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   await request('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...copyCenter });
   await request('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...copyCenter });
-  const clipboardResult = await until(() => evaluate(`document.querySelector('.cs-copy-status, .cs-warning[role="alert"]')?.textContent`), 'clipboard result');
-  assert.equal(clipboardResult, 'Copied unique sequence 1.');
+  const clipboardResult = await until(() => evaluate(`document.querySelector('.cs-copy-sequence')?.textContent === 'Copied' && 'Copied'`), 'clipboard result');
+  assert.equal(clipboardResult, 'Copied');
   assert.equal(await evaluate('navigator.clipboard.readText()'), 'ACDE');
   await click('Download FASTA');
   await click('Download PDF');
@@ -647,7 +658,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('IMGT');
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
   await click('Export session');
-  const projectPath = join(directory, 'multiab-session.json');
+  const projectPath = join(directory, await sessionDownload(directory, until));
   await until(async () => (await readdir(directory)).includes('multiab-session.json'), 'numbered session JSON');
   const project = await until(async () => { const value=await readFile(projectPath,'utf8'); JSON.parse(value); return value; },'complete session JSON');
   const saved = JSON.parse(project).editor;
@@ -672,6 +683,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await unlink(projectPath);
   await click('Export session');
   const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened session export');
+  await unlink(projectPath);
   assert.deepEqual(JSON.parse(reopenedProject).editor, saved);
   assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
   await evaluate('window.numberingService.restore()');
@@ -764,9 +776,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const ch1 = row('Select CH1(2) in chain 1');
     await wait(`!!${ch1} && ${button('Download FASTA')}.disabled`);
     assert.equal(await evaluate(`${ch1}.querySelector('.cs-sequence code')?.textContent ?? ''`), '');
-    const svgPath = join(directory, 'multiab-session.json');
-    await unlink(svgPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
     await click('Export session');
+    const svgPath = join(directory, await sessionDownload(directory, until));
     const svg = await until(() => readFile(svgPath, 'utf8'), `${isotype} session JSON`);
     await unlink(svgPath);
     await input(sourceField, 'VHH');

@@ -1,7 +1,7 @@
 import { parseAbml } from '@multiab/core';
 import { editUnit } from './batch-design-state';
 import type { Unit } from './batch-design-state';
-import { annotateSequences, loadAnnotationEndpoint } from './sequence-request';
+import { SequenceRequestError, annotateSequences, loadAnnotationEndpoint } from './sequence-request';
 import type { SequenceMolecule } from './sequence-request';
 export function trimUnit(u: Unit, m: SequenceMolecule): Unit {
   const domains = parseAbml(m.abml).molecule.chains.flatMap(c => c.domains);
@@ -61,6 +61,8 @@ export function scheduleAnnotations(
       running.delete(current);
       apply(current, current === unit ? next : editUnit(next, current));
     }
-    request(unit, controller.signal).then(finish, () => finish({ ...unit, state: 'failed' }));
+    request(unit, controller.signal).then(finish, error => finish({ ...unit, state: 'failed',
+      failure: error instanceof SequenceRequestError ? { code: error.code, params: error.params }
+        : { code: error instanceof TypeError ? 'unreachable' : error?.name === 'TimeoutError' ? 'timeout' : 'annotationError' } }));
   }
 }

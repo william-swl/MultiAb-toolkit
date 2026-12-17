@@ -3,6 +3,7 @@ import { sequenceImportText } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
 
 const evidenceLabel = {
+  alpaca: 'reviewAlpaca',
   contextual: 'vhhReviewContextual',
   topology: 'vhhReviewTopology',
   constant_junction: 'vhhReviewConstant',

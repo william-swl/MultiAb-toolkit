@@ -21,7 +21,7 @@ hero:
 
 features:
   - title: 画布与源码双向编辑
-    details: 34 个内置构型模板和 9 个带公开来源的参考抗体；画布与 AbML 源码双向同步，支持导出 PNG 构型图与逐链序列 PDF。
+    details: 42 个内置构型模板和 9 个带公开来源的参考抗体；画布与 AbML 源码双向同步，支持导出 PNG 构型图与逐链序列 PDF。
     link: /zh/guide/editor
   - title: 序列导入与自动编号
     details: 粘贴或上传多链 FASTA，自动识别结构域、配对与二硫键，给出 EU / Kabat / IMGT 编号；序列在本机处理，不上传外网。

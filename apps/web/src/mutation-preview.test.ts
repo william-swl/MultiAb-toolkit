@@ -21,7 +21,7 @@ test('Kabat insertion codes survive, stale and missing positions fall back indep
   const segment = { ...base, variableNumbering: { warnings: [], maps: [{ scheme: 'Kabat' as const, source: 'fixture',
     unnumbered: 1, residues: [site, { ...site, domainPosition: 2, position: 45 }] }] } };
   expect(segmentChanges(segment, 'GAC', 'local')).toEqual(['VH: C44A → G44A', 'VH · local G2 → A2', 'VH · local A3 → C3']);
-  expect(segmentChanges(segment, 'GA', 'local')).toEqual(['VH · 3 → 2 aa']);
+  expect(segmentChanges(segment, 'GA', 'local')).toEqual(['VH · local 1 · C → ∅']);
 });
 
 test('Swap shows the changed role on each side', () => {

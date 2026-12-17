@@ -10,7 +10,7 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-export async function storeZip(files: readonly { name: string; data: Blob }[]): Promise<Blob> {
+export async function storeZip(files: readonly { name: string; data: Blob }[], signal?: AbortSignal, progress?: (done: number) => void): Promise<Blob> {
   const maxSize = 0xffffffff;
   if (files.length > 0xffff) throw new Error('ZIP supports at most 65,535 entries.');
   const contents: BlobPart[] = [];
@@ -18,7 +18,12 @@ export async function storeZip(files: readonly { name: string; data: Blob }[]): 
   const encoder = new TextEncoder();
   let offset = 0;
   let directorySize = 0;
+  let done = 0;
   for (const { name, data } of files) {
+    if (signal && done % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    signal?.throwIfAborted();
+    done++;
+    progress?.(done);
     const filename = encoder.encode(name);
     if (offset + data.size + 30 + filename.length > maxSize || filename.length > 0xffff) throw new Error('ZIP archive is too large.');
     const size = data.size;

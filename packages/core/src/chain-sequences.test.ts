@@ -306,7 +306,7 @@ test('P5.14–15 Library defaults cover truncated hinges and only fused CH3 ends
     if (entry.id.endsWith('2-1')) expect(entry.chains[2]!.sequence.endsWith('GK')).toBe(true);
     expect(entry.description).toContain('K447del');
   }
-  expect(fusions).toBe(6);
+  expect(fusions).toBe(10);
 });
 
 test('marks a domain with DSEQ but no ASEQ instead of presenting it as an ordinary reference', () => {

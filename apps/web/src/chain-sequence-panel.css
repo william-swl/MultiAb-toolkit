@@ -142,3 +142,6 @@
 .cs-copy-sequence { min-inline-size: 8em; }
 .cs-copy-status { margin: 0 0 8px; font-size: 12px; color: var(--accent); font-weight: 550; }
 .cs-unique-chain { padding-bottom: 10px; }
+
+.cs-residue:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.chain-sequence-panel:focus-within .cs-residue-tooltip { pointer-events:auto; user-select:text; }

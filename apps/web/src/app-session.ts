@@ -53,6 +53,13 @@ export function validateDesign(d: Design) {
         typeof f.abml === 'string' &&
         ['library', 'editor'].includes(f.origin)
     );
+    if (f.slotMap !== undefined) {
+      check(object(f.slotMap));
+      const codes = info(f).slots.map(s => s.code);
+      const mapped = codes.map(code => f.slotMap?.[code] ?? code);
+      check(Object.keys(f.slotMap).every(code => codes.includes(code)) &&
+        mapped.every(code => codes.includes(code)) && new Set(mapped).size === codes.length);
+    }
     readEditorSession(JSON.stringify({ ...f, format: 'MultiAb session', version: 1 }));
   }
   const codes = d.formats.flatMap(f => info(f).slots.map(s => s.code));

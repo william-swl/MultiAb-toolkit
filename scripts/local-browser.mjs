@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { withChromium } from '../bin/chromium.mjs';
 
@@ -20,4 +21,8 @@ export function pdfText(path) {
     return execFileSync('swift', ['-e', extract, path], { encoding: 'utf8' });
   }
   return execFileSync('pdftotext', ['-layout', path, '-'], { encoding: 'utf8' });
+}
+
+export function sessionDownload(directory, until) {
+  return until(async () => (await readdir(directory)).find(name => name.endsWith('-session.json')), 'session download');
 }

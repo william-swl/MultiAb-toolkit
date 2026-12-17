@@ -4,7 +4,7 @@ import { libraryFormats } from './library-panel';
 
 // .specs/feature-map.md
 it('exposes every complete Library snapshot once in its format group', () => {
-  expect(libraryFormats).toHaveLength(19);
+  expect(libraryFormats).toHaveLength(24);
   expect(libraryFormats.flatMap(f => f.entries).map(e => e.id).sort())
     .toEqual(ABML_LIBRARY.map(e => e.id).sort());
   for (const { entries } of libraryFormats) {

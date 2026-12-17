@@ -74,7 +74,7 @@ export type BatchRequest =
   | { kind: 'export'; format: 'csv'; includeSequences?: boolean };
 export type BatchReply =
   | { kind: 'table'; table: BatchTable; mapping: BatchMapping }
-  | { kind: 'annotating'; done: number; total: number }
+  | { kind: 'annotating'; pairing: boolean; done: number; total: number }
   | { kind: 'rows'; rows: BatchDisplayRow[] }
   | { kind: 'fastaRows'; mode: BatchUploadMode; rows: BatchDisplayRow[] }
   | { kind: 'edited'; row: BatchDisplayRow }
@@ -295,7 +295,7 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
         data.table,
         data.columns,
         data.endpoint,
-        (done, total) => reply({ kind: 'annotating', done, total }),
+        (done, total, pairing = false) => reply({ kind: 'annotating', done, total, pairing }),
         data.autoPair,
         signal
       );
@@ -311,7 +311,7 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
         inputs,
         data.endpoint,
         data.autoPair,
-        (done, total) => reply({ kind: 'annotating', done, total }),
+        (done, total, pairing = false) => reply({ kind: 'annotating', done, total, pairing }),
         signal
       );
       const start = data.mode === 'append' ? rendered.length : 0;

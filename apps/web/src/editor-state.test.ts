@@ -372,7 +372,7 @@ test('restores specificity display from session JSON and local storage and track
   expect(loadHistory().present).toEqual(history.present);
 });
 
-test('three bound alpaca assignments promote VH and clear stale review on refresh', async () => {
+test('three bound alpaca assignments require explicit review', async () => {
   const text = 'VH(1)';
   const sequences = [{ kind: 'ASEQ' as const, id: 1, value: 'AC' }];
   const target = { chain: 0, index: 0, input: domainAnnotationRequest(assess(text, sequences).molecule, 0, 0)! };
@@ -385,8 +385,8 @@ test('three bound alpaca assignments promote VH and clear stale review on refres
   const reopened = readEditorSession(serializeEditorSession({ ...history.present,
     domainAnnotations: [{ ...history.present.domainAnnotations![0]!, ...annotation }] }));
   for (const result of [{ present: reopened }, recordNumberingResult(history, target, annotation), attachAutomaticNumbering(history, [{ target, annotation }])]) {
-    expect(result.present.text).toBe('VHH(1)');
-    expect(result.present.domainAnnotations).toEqual([{ ...annotation, domain_type: 'VHH' }]);
+    expect(result.present.text).toBe('VH(1)');
+    expect(result.present.domainAnnotations?.[0]?.classification_review?.alternate).toBe('VHH');
   }
 });
 
@@ -456,4 +456,11 @@ test.each(['', '   \n', 'VH--CH1', 'VH(1:99)\nASEQ(1)=AC;'])('restores the exact
   expect(restored).toMatchObject({ ...original, text });
   expect(travel(edited, 'undo').present).toEqual(original);
   expect(travel(travel(edited, 'undo'), 'redo').present.text).toBe(text);
+});
+
+test('invalid saved canvas preserves only the draft', () => {
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ text: 'broken', validText: 'VH--' }) });
+  const h = loadHistory();
+  expect(h.recoveryWarning).toBe(true);
+  expect(h.present).toEqual({ text: 'broken', validText: '', pins: {} });
 });

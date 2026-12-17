@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withBrowser } from './local-browser.mjs';
+import { sessionDownload, withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint, verifySequenceHttp } from './verify-sequence-http.mjs';
 
 const galleryReferences = {
@@ -93,7 +93,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const canvasMutations = selector => evaluate(`document.querySelector(${quote(`.diagram [data-node="${selector}"]`)})?.dataset.domainMutations ?? ''`);
   const downloadProject = async () => {
     await button('Export session');
-    const path = join(directory, 'multiab-session.json');
+    const path = join(directory, await sessionDownload(directory, until));
     const svg = await until(() => readFile(path, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error;
       return false;
@@ -106,8 +106,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     dataTransfer.items.add(new File([${quote(svg)}], 'project.json', { type: 'application/json' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
   })()`);
-    await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] .primary')"),'session preview');
-    await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+    await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')"),'session preview');
+    await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)').click()");
   };
   const luminance = (rgb) => {
     assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
@@ -202,6 +202,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.doesNotMatch(await evaluate("document.querySelector('.sequence-result').textContent"), /Assemble symmetric Fc/);
     assert.equal(await evaluate('window.symmetricFcCalls.length'), 1);
     await button('Cancel');
+  await evaluate("document.querySelector('.confirm-dialog[open] .danger')?.click()");
     assert.equal(await source(), original);
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
@@ -220,6 +221,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     const [bright, dim] = shades.map(luminance).sort((left, right) => right - left);
     assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, 'preview text meets AA contrast');
     await button('取消');
+    await evaluate("document.querySelector('.confirm-dialog[open] .danger').click()");
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
     await button('从序列开始');
     assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
@@ -628,7 +630,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"),'ACDE');
   await paste('>A\nACDE\n>B\nFGHI');
   await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open]')"),'confirm replacement');
-  await evaluate("document.querySelector('.confirm-dialog .primary').click()");
+  await evaluate("document.querySelector('.confirm-dialog :is(.primary,.danger)').click()");
   await paste('>A\nACDE\n>A\nFGHI');
   assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"), 'ACDE');
   await evaluate("window.annotationMode = 'hold'");
@@ -640,6 +642,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await waitForAlert('Stopped waiting');
   assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"), 'ACDE');
   await button('Cancel');
+  await evaluate("document.querySelector('.confirm-dialog[open] .danger')?.click()");
   await until(() => evaluate("!document.querySelector('.sequence-import-dialog')"), "closed after stopping");
   await button('Start from sequences');
   await button('Annotate sequences');
@@ -670,6 +673,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.sequence-result ul li')].map(node => node.textContent)"), ['Review chain assignment']);
   assert.equal(await source(), original);
   await button('Cancel');
+  await evaluate("document.querySelector('.confirm-dialog[open] .danger')?.click()");
   await until(() => evaluate("!document.querySelector('dialog')"), 'cancelled dialog');
   await button('Start from sequences');
   await upload('﻿>Chain 1\r\nAC\r\nDE\r\n>Chain 2\r\nFGHI\r\n');
@@ -738,6 +742,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.ok((bright + 0.05) / (dim + 0.05) >= 4.5, `${language} numbering hints meet AA contrast`);
     if (language === 'en') {
       await button(language === 'zh' ? '取消' : 'Cancel');
+      await evaluate("document.querySelector('.confirm-dialog[open] .danger').click()");
       await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'import closed');
     }
   }

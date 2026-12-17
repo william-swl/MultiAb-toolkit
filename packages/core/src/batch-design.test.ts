@@ -93,3 +93,17 @@ test('the inner DVD light variable and paired CrossMab VL determine CL ownership
     substituteFormatSpecificities({ abml: 'VH.a(1:2)|VL.a(2:1)-CL(3)' }, { a: { ...a, lightType: 'lambda', clOverride: 'IGKC' } })
   ).toThrow('CL_TYPE_MISMATCH');
 });
+
+test.each(['scfv','scfv-lh','bite','bite-lh-lh'])('%s keeps FR sites and sequence order within each module', id => {
+  const format = ABML_LIBRARY.find(entry => entry.id === id)!;
+  const a = { vh: 'GAA', vl: 'GTT', heavy: domainEvidence(1, 'GAA'), light: domainEvidence(2, 'GTT'), fr: true };
+  const b = { vh: 'DDD', vl: 'EEE' };
+  const result = substituteFormatSpecificities(format, { a, b });
+  const model = parseAbml(result.abml).molecule;
+  const variable = model.chains[0]!.domains.filter(d => d.type !== 'L');
+  const reverse = id.includes('lh');
+  const values = variable.map(d => result.sequences.find(s => s.id === d.id)?.value);
+  expect(values.slice(0, 2)).toEqual(reverse ? ['GCT', 'GCA'] : ['GCA', 'GCT']);
+  if (id.startsWith('bite')) expect(values.slice(2)).toEqual(reverse ? ['EEE','DDD'] : ['DDD','EEE']);
+  expect(variable.map(d => d.partners[0])).toEqual(variable.map((_, i) => variable[i ^ 1]!.id));
+});

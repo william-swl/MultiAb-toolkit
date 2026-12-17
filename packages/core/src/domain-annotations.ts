@@ -56,7 +56,7 @@ export type HeavyVariableType = 'VH' | 'VHH';
 export interface ClassificationReview {
   readonly current: HeavyVariableType;
   readonly alternate: HeavyVariableType;
-  readonly rule: 'contextual' | 'topology' | 'constant_junction';
+  readonly rule: 'contextual' | 'topology' | 'constant_junction' | 'alpaca';
 }
 
 export interface ClassificationReviewGroup extends ClassificationReview {
@@ -137,7 +137,7 @@ function isVariable(value: unknown): value is BackendVariableNumbering {
 function isClassificationReview(value: unknown, type: unknown): value is ClassificationReview {
   return record(value) && (type === 'VH' || type === 'VHH') && value.current === type
     && value.alternate === (type === 'VH' ? 'VHH' : 'VH')
-    && (type === 'VH' ? value.rule === 'constant_junction' : value.rule === 'contextual' || value.rule === 'topology');
+    && (type === 'VH' ? value.rule === 'constant_junction' || value.rule === 'alpaca' : value.rule === 'contextual' || value.rule === 'topology');
 }
 
 function isGermline(value: unknown): value is GermlineEvidence {

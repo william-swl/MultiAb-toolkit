@@ -56,7 +56,7 @@ The default bundle includes 5 dedicated CL HMM profiles. Conventional Fab light-
 
 ## Bundled Library Framework References (Masked Variable Domains)
 
-The 34 Library templates use deposited PDB/patent frameworks whose IMGT CDRs (`27–38`, `56–65`, `105–117`) are masked with `X` while keeping FR1–FR4 intact:
+The 42 Library templates use deposited PDB/patent frameworks whose IMGT CDRs (`27–38`, `56–65`, `105–117`) are masked with `X` while keeping FR1–FR4 intact:
 - **VH**: Human adalimumab VH (PDB `3WD5`, entity 3)
 - **Vκ**: Human adalimumab Vκ (PDB `3WD5`, entity 2)
 - **Vλ**: Human faricimab Ang-2 Vλ (`IGLV3-21`, `WO2025128706A1` SEQ ID NO 3; legacy projects retain PDB `1LIL` entity 1)

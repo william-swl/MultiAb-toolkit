@@ -150,10 +150,10 @@ function SwapButton({ props, address, mutation, confirmMutation, name }: {
   const { molecule, euByDomain, annotations, bindings, canEdit, onEdit } = props;
   const change = canEdit && !mutation.swapReason && planDomainFcMutationSwap(molecule, address, mutation, euByDomain, annotations);
   return <ScopeButton confirmMutation={confirmMutation} options={change ? [{
-    label: t('swap'), warnings: change.warnings ?? [], preview: () => mutationPreview(molecule, change.molecule, t, bindings, true),
+    label: t('applyFlip'), warnings: change.warnings ?? [], preview: () => mutationPreview(molecule, change.molecule, t, bindings, true),
     apply: () => onEdit(change.molecule),
   }] : []} hint={mutation.swapReason ? evidenceText(t, mutation.swapReason) : t('fixAbmlFirst')}
-    aria-label={name && t('swap') + ' · ' + name + ' · ' + (address.chain + 1)}>{name && '⇄ '}{t('swap')}</ScopeButton>;
+    aria-label={name && t('applyFlip') + ' · ' + name + ' · ' + (address.chain + 1)}>{name && '⇄ '}{t('applyFlip')}</ScopeButton>;
 }
 
 function AppliedMutation({ sites, props, confirmMutation }: {
@@ -304,24 +304,28 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
   const t = useWorkbenchText();
   const { molecule, selection, euByDomain, annotations, canEdit, onEdit,
     disulfide, crossMab, junction, junctionAvailable, disclosureOverrides, onDisclosureChange } = props;
+  const [showIncompatible, setShowIncompatible] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
   const warningTitle = useId();
   const warningDialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState<EditOption & { molecule: AbmlMolecule }>();
   useLayoutEffect(() => {
     warningDialog.current?.close();
     setPending(undefined);
-  }, [molecule, selection?.chain, selection?.index, canEdit, euByDomain, annotations]);
+  }, [molecule, canEdit]);
   useLayoutEffect(() => {
     const dialog = warningDialog.current;
     if (pending && dialog && !dialog.open) dialog.showModal();
   }, [pending]);
   const confirmMutation: ConfirmMutation = useCallback(option => {
+    opener.current = document.activeElement as HTMLElement;
     if (option.warnings.length) setPending({ molecule, ...option });
     else option.apply();
   }, [molecule, selection?.chain, selection?.index, canEdit, euByDomain, annotations]);
   function finish(action?: () => void) {
     warningDialog.current?.close();
     setPending(undefined);
+    opener.current?.focus();
     if (pending?.molecule === molecule && canEdit) action?.();
   }
   const units = useMemo(() => findFcUnits(molecule), [molecule]);
@@ -372,11 +376,11 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     const restricted = entry.supportedSubclasses;
     const refs = targets.map(chain => fcReferenceSubclass(molecule, [chain], euByDomain));
     const compatible = restricted && refs.filter(sc => sc && sc !== 'mixed' && restricted.includes(sc));
-    if (compatible && !compatible.length && refs.some(sc => sc && sc !== 'mixed')) return [];
+    if (!showIncompatible && compatible && !compatible.length && refs.some(sc => sc && sc !== 'mixed')) return [];
     const mismatch = Boolean(compatible?.length && compatible.length < refs.length);
     const plan = canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain, annotations, flips[entry.id]) : undefined;
     return [{ entry, mismatch, plan }];
-  })])), [molecule, selection, euByDomain, annotations, canEdit, flips, units]);
+  })])), [molecule, selection, euByDomain, annotations, canEdit, flips, units, showIncompatible]);
   const selectedCh2 = selectedDomain?.type === 'CH2';
   const selectedCh3 = selectedDomain?.type === 'CH3';
   const hingeGuardrails = fcHingeGuardrails(molecule, euByDomain).filter(({ chain, hinge }) =>
@@ -464,10 +468,10 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
         {plan?.directions?.map(({ first, roles, editable }) => editable && !mismatch && <HintButton hint={roles.map(({ chain }, i) => {
             const role = roles[roles.length - 1 - i]?.preset;
             return t('chainNumber', { number: chain + 1 }) + ' · ' + (role ? presetText(t, describePreset(role)).name : t('unchangedSide'));
-          }).join(' / ')} key={first} type="button" aria-label={`${t('swap')} · ${name} · ${roles.map(r => r.chain + 1).join(' / ')}`} onClick={() => {
+          }).join(' / ')} key={first} type="button" aria-pressed={flips[entry.id]?.includes(first) ?? false} aria-label={`${t('previewFlip')} · ${name} · ${roles.map(r => r.chain + 1).join(' / ')}`} onClick={() => {
             const current = flips[entry.id] ?? [];
             setFlips({ ...flips, [entry.id]: current.includes(first) ? current.filter(id => id !== first) : [...current, first] });
-          }}>⇄ {t('swap')}</HintButton>)}
+          }}>⇄ {t('previewFlip')}</HintButton>)}
         {!entry.recognitionOnly && <ScopeButton className="toggle" aria-pressed={state === 'partial' ? 'mixed' : state === 'all'}
           data-fc-action={name} aria-label={label + ' · ' + name} options={options} confirmMutation={confirmMutation}
           hint={hint} multiline>{label}</ScopeButton>}
@@ -503,6 +507,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
           appliedDomain={id} confirmMutation={confirmMutation}/>)}</ul>
         : <p className="hint">{t('noAppliedMutations')}</p>}
     </Panel>}
+    {!!units.length && <label><input type="checkbox" checked={showIncompatible} onChange={e => setShowIncompatible(e.target.checked)}/>{t('incompatiblePresets')}</label>}
     {hingeGuardrails.length > 0 && <Panel title="IgG4 · S228P">
       <div className="fc-guardrail">
         {!!eligible.length && <p>{t('fcHingeMissingP228', { 0: eligible.join(', ') })}</p>}
@@ -543,7 +548,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     }}>
       <header><h2 id={warningTitle}>{t('confirmMutationChange')}</h2></header>
       <ul>{pending.warnings.map(warning => <li key={warning}>{evidenceText(t, warning)}</li>)}</ul>
-      <div className="mutation-preview">{pending.preview().join('\n')}</div>
+      <div className="mutation-preview">{pending.preview().join('\n') || t('previewAnnotation')}</div>
       <footer className="row wrap end">
         <button type="button" autoFocus onClick={() => finish()}>{t('cancel')}</button>
         <button type="button" className="primary" onClick={() => finish(pending.apply)}>{t('continue')}</button>

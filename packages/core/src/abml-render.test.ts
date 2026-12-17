@@ -170,28 +170,28 @@ const expectedLibrary = {
     'igg1-kih-crossmab-fab': [2, 5, 1, 14], 'igg4-kih-crossmab-fab': [2, 5, 0, 14],
     'igg1-kih-crossmab-vh-vl': [2, 5, 0, 15], 'igg4-kih-crossmab-vh-vl': [2, 5, 0, 15],
     'common-light-igg1-kih': [2, 5, 0, 14], 'common-light-igg4-kih': [2, 5, 0, 14],
-    'fab-scfv-fc-igg1-kih': [2, 4, 0, 13], 'fab-scfv-fc-igg4-kih': [2, 4, 0, 13], bite: [2, 0, 0, 7], 'tandem-vhh-1-1': [2, 0, 0, 3],
+    'fab-scfv-fc-igg1-kih': [2, 4, 0, 13], 'fab-scfv-lh-fc-igg1-kih': [2, 4, 0, 13], 'fab-scfv-fc-igg4-kih': [2, 4, 0, 13], 'fab-scfv-lh-fc-igg4-kih': [2, 4, 0, 13], bite: [2, 0, 0, 7], 'bite-lh-lh': [2, 0, 0, 7], 'tandem-vhh-1-1': [2, 0, 0, 3],
   },
   '2+1': {
     'igg1-kih-crossmab-2-1': [3, 6, 1, 21], 'igg4-kih-crossmab-2-1': [3, 6, 0, 20],
-    'igg1-scfv-kih-2-1': [3, 5, 0, 18], 'igg4-scfv-kih-2-1': [3, 5, 0, 18],
+    'igg1-scfv-kih-2-1': [3, 5, 0, 18], 'igg1-scfv-lh-kih-2-1': [3, 5, 0, 18], 'igg4-scfv-kih-2-1': [3, 5, 0, 18], 'igg4-scfv-lh-kih-2-1': [3, 5, 0, 18],
   },
   '1+1+1': { 'tandem-vhh-1-1-1': [3, 0, 0, 5] },
   '2+2': {
-    'igg1-scfv-2-2': [4, 4, 0, 22], 'igg4-scfv-2-2': [4, 4, 0, 22],
+    'igg1-scfv-2-2': [4, 4, 0, 22], 'igg1-scfv-lh-2-2': [4, 4, 0, 22], 'igg4-scfv-2-2': [4, 4, 0, 22], 'igg4-scfv-lh-2-2': [4, 4, 0, 22],
     'igg1-vhh-2-2': [4, 4, 0, 18], 'igg4-vhh-2-2': [4, 4, 0, 18], 'dvd-ig-igg1': [4, 4, 0, 22], 'dvd-ig-igg4': [4, 4, 0, 22],
   },
   blocks: {
     'fab-igg1': [1, 1, 0, 5], 'fab-igg4': [1, 1, 0, 4], 'fab2-igg1': [2, 4, 0, 10], 'fab2-igg4': [2, 4, 0, 10],
-    'fc-igg1': [0, 2, 0, 6], 'fc-igg4': [0, 2, 0, 6], scfv: [1, 0, 0, 3],
+    'fc-igg1': [0, 2, 0, 6], 'fc-igg4': [0, 2, 0, 6], scfv: [1, 0, 0, 3], 'scfv-lh': [1, 0, 0, 3],
   },
 } as const;
 const expectedLibraryCounts = new Map(Object.values(expectedLibrary).flatMap(group => Object.entries(group)));
 
-test('ships 34 distinct formats in the approved catalog order', () => {
+test('ships 42 distinct formats in the approved catalog order', () => {
   expect(ABML_LIBRARY.map(({ group, id }) => [group, id])).toEqual(
     Object.entries(expectedLibrary).flatMap(([group, ids]) => Object.keys(ids).map(id => [group, id])));
-  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(34);
+  expect(new Set(ABML_LIBRARY.map(({ abml, domainMetadata }) => JSON.stringify({ abml, domainMetadata }))).size).toBe(42);
 });
 
 const libraryMolecule = (id: string) => {

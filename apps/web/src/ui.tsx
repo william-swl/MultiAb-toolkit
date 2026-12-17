@@ -65,7 +65,7 @@ export function HintButton({ hint, multiline, disabled, id, type = 'button', tit
 
 /** Icon-only button. The label is the accessible name and default hint. */
 export function IconButton({ icon, label, title, 'data-hint': hint, ...props }: ButtonProps & { icon: IconName; label: string }) {
-  return <button type="button" className="icon-button" aria-label={label} data-hint={hint ?? title ?? label} {...props}><Icon name={icon}/></button>;
+  return <HintButton type="button" className="icon-button" aria-label={label} hint={hint ?? title ?? label} {...props}><Icon name={icon}/></HintButton>;
 }
 
 export interface ConfirmRequest {
@@ -171,7 +171,7 @@ export function Toast({ message, tone, action, actionLabel = 'undo', language, o
 }): ReactElement {
   const t = sequenceImportText(language);
   const announcement = typeof message === 'string' ? message : message(language);
-  const duration = tone === 'warning' || tone === 'error' ? 7000 : 3500;
+  const duration = action ? 8000 : tone === 'warning' || tone === 'error' ? 7000 : 3500;
   const remaining = useRef(duration);
   const toast = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
@@ -235,10 +235,10 @@ export function DomainChip({ domain, domainId, split, glyph, title, 'data-hint':
   domain: AbmlDomainType | string; domainId?: number | undefined; split?: number | undefined; glyph?: ReactNode;
 }) {
   const t = useWorkbenchText();
-  return <button type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split}
+  return <HintButton type="button" className="domain-chip" data-family={domainFamily(domain)} data-split={split}
     data-glyph-chip={glyph ? '' : undefined} data-hint={hint ?? title ?? (glyph ? undefined : domainDisplayName(t, domain))} {...props}>
     {glyph}{domainId !== undefined && <small>{domainId}</small>}{domain}
-  </button>;
+  </HintButton>;
 }
 
 export function Panel({ title, actions, children, className = '', help }: {
@@ -336,7 +336,11 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
       target = button;
       present(button);
     };
-    const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') dismiss(); };
+    const key = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      if (hint.matches(':popover-open') && !document.querySelector('dialog[open]')) event.preventDefault();
+      dismiss();
+    };
     const listeners = new AbortController();
     const options = { signal: listeners.signal, capture: true };
     editor.addEventListener('pointerover', over, options);
@@ -346,7 +350,7 @@ export function ButtonHints({ root }: { root: RefObject<HTMLElement | null> }): 
     editor.addEventListener('pointerup', tap, options);
     editor.addEventListener('focusin', focus, options);
     editor.addEventListener('focusout', dismiss, options);
-    editor.addEventListener('keydown', key, options);
+    window.addEventListener('keydown', key, options);
     window.addEventListener('scroll', event => {
       if (!(event.target instanceof Element) || (target && event.target.contains(target))) dismiss();
     }, options);

@@ -106,7 +106,7 @@ describe('Batch FASTA inputs', () => {
     expect(JSON.parse(String(send.mock.calls[1]?.[1]?.body))).toEqual({
       format: 'csv', text: 'ID,Chain,Sequence\r\n"symmetric","HC","ACDE"\r\n"symmetric","HC (copy 2)","ACDE"',
     });
-    expect(progress.mock.calls).toEqual([[5, 5], [5, 6], [6, 6]]);
+    expect(progress.mock.calls).toEqual([[5, 5], [5, 6, true], [6, 6, true]]);
 
     send.mockClear();
     send.mockResolvedValueOnce(Response.json({ molecules: initial }));
@@ -119,6 +119,12 @@ describe('Batch FASTA inputs', () => {
     expect(kept).toHaveLength(initial.length);
     expect(kept[0]).toMatchObject({ abml: initial[0]!.abml, warnings: [expect.objectContaining({ code: 'auto-pair-failed', message: expect.stringContaining('valid 2-chain structure') })] });
     expect(kept[0]).not.toHaveProperty('autoPaired');
+    send.mockResolvedValueOnce(Response.json({ molecules: initial }));
+    const controller = new AbortController();
+    const stopped = await annotateBatchFasta(inputs, endpoint, true, (_, total) => {
+      if (total > initial.length) controller.abort();
+    }, controller.signal);
+    expect(stopped[0]).toMatchObject({ abml: initial[0]!.abml, warnings: [expect.objectContaining({ code: 'auto-pair-aborted' })] });
   });
 });
 

@@ -55,6 +55,7 @@ function kihArms(subclass: HumanSubclass) {
     knob: vhA + ch1 + hinge + knob,
     holeA: vhA + ch1 + hinge + hole,
     holeB: vhB + ch1 + hinge + hole,
+    scfvLh: sfRevB + (subclass === 'IgG4' ? hinge : hingeNoC220) + hole,
     scfv: sfB + (subclass === 'IgG4' ? hinge : hingeNoC220) + hole,
     cross: crossArm(subclass, hole, 'CH1–CL'),
     crossFab: crossArm(subclass, hole, 'Fab'),
@@ -73,6 +74,8 @@ const hc4 = vhA + igg4.ch1 + igg4.fc;
 const hingeNoC220 = igg1.hinge.replace(upperFor('IgG1'), 'EPKSS');
 const fcNoC220 = hingeNoC220 + igg1.fc.slice(igg1.hinge.length);
 const sfLinker = 'GGGGS'.repeat(3);
+const sfRevA = vlA + sfLinker + vhA;
+const sfRevB = vlB + sfLinker + vhB;
 const sfA = vhA + sfLinker + vlA;
 const sfB = vhB + sfLinker + vlB;
 const kih1 = kihArms('IgG1');
@@ -110,20 +113,28 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('igg4-kih-crossmab-vh-vl', '1+1', 'IgG4 KiH CrossMab (VH–VL)', 'IgG4', 'Variable-domain crossover', kih4.knob, lcA, ...kih4.crossVhVl),
   entry('common-light-igg1-kih', '1+1', 'Common-light IgG1 KiH', 'IgG1', 'Two copies of one light chain', kih1.knob, lcA, kih1.holeB, lcA),
   entry('common-light-igg4-kih', '1+1', 'Common-light IgG4 KiH', 'IgG4', 'Two copies of one light chain', kih4.knob, lcA, kih4.holeB, lcA),
-  entry('fab-scfv-fc-igg1-kih', '1+1', 'Fab–scFv–Fc KiH', 'IgG1', 'Fab and scFv on opposite Fc halves; the scFv arm carries C220S',
+  entry('fab-scfv-fc-igg1-kih', '1+1', 'Fab–scFv (VH–VL)–Fc KiH', 'IgG1', 'Fab and scFv on opposite Fc halves; the scFv arm carries C220S',
     kih1.knob, lcA, kih1.scfv),
-  entry('fab-scfv-fc-igg4-kih', '1+1', 'Fab–scFv–Fc KiH', 'IgG4', 'Fab and scFv on opposite Fc halves', kih4.knob, lcA, kih4.scfv),
-  entry('bite', '1+1', 'BiTE (Tandem scFv)', null, 'Two scFv modules on one chain', sfA + 'GGGGS' + sfB),
+  entry('fab-scfv-lh-fc-igg1-kih', '1+1', 'Fab–scFv (VL–VH)–Fc KiH', 'IgG1', 'Fab and scFv on opposite Fc halves; the scFv arm carries C220S',
+    kih1.knob, lcA, kih1.scfvLh),
+  entry('fab-scfv-fc-igg4-kih', '1+1', 'Fab–scFv (VH–VL)–Fc KiH', 'IgG4', 'Fab and scFv on opposite Fc halves', kih4.knob, lcA, kih4.scfv),
+  entry('fab-scfv-lh-fc-igg4-kih', '1+1', 'Fab–scFv (VL–VH)–Fc KiH', 'IgG4', 'Fab and scFv on opposite Fc halves', kih4.knob, lcA, kih4.scfvLh),
+  entry('bite', '1+1', 'BiTE (VH–VL / VH–VL)', null, 'Two scFv modules on one chain', sfA + 'GGGGS' + sfB),
+  entry('bite-lh-lh', '1+1', 'BiTE (VL–VH / VL–VH)', null, 'Two scFv modules on one chain', sfRevA + 'GGGGS' + sfRevB),
   entry('tandem-vhh-1-1', '1+1', 'Tandem VHH (1+1)', null, 'Two VHH modules on one chain', vhhA + fusion + vhhC),
   entry('igg1-kih-crossmab-2-1', '2+1', 'IgG1 KiH CrossMab (2+1)', 'IgG1', 'Two conventional Fabs and one crossed Fab on a KiH Fc',
     kih1.knob, lcA, fabArm('IgG1', vhA) + fusion + kih1.cross[0], lcA, kih1.cross[1]),
   entry('igg4-kih-crossmab-2-1', '2+1', 'IgG4 KiH CrossMab (2+1)', 'IgG4', 'Two conventional Fabs and one crossed Fab on a KiH Fc',
     kih4.knob, lcA, fabArm('IgG4', vhA) + fusion + kih4.cross[0], lcA, kih4.cross[1]),
-  entry('igg1-scfv-kih-2-1', '2+1', 'IgG1–scFv KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', fusedFc(kih1.knob, sfB), lcA, kih1.holeA, lcA),
-  entry('igg4-scfv-kih-2-1', '2+1', 'IgG4–scFv KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', fusedFc(kih4.knob, sfB), lcA, kih4.holeA, lcA),
+  entry('igg1-scfv-kih-2-1', '2+1', 'IgG1–scFv (VH–VL) KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', fusedFc(kih1.knob, sfB), lcA, kih1.holeA, lcA),
+  entry('igg1-scfv-lh-kih-2-1', '2+1', 'IgG1–scFv (VL–VH) KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', fusedFc(kih1.knob, sfRevB), lcA, kih1.holeA, lcA),
+  entry('igg4-scfv-kih-2-1', '2+1', 'IgG4–scFv (VH–VL) KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', fusedFc(kih4.knob, sfB), lcA, kih4.holeA, lcA),
+  entry('igg4-scfv-lh-kih-2-1', '2+1', 'IgG4–scFv (VL–VH) KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', fusedFc(kih4.knob, sfRevB), lcA, kih4.holeA, lcA),
   entry('tandem-vhh-1-1-1', '1+1+1', 'Tandem VHH (1+1+1)', null, 'Three VHH modules on one chain', vhhA + fusion + vhhB + fusion + vhhC),
-  entry('igg1-scfv-2-2', '2+2', 'IgG1–scFv (C-term)', 'IgG1', 'Two C-terminal scFv fusions', fusedFc(hc1, sfB), lcA, fusedFc(hc1, sfB), lcA),
-  entry('igg4-scfv-2-2', '2+2', 'IgG4–scFv (C-term)', 'IgG4', 'Two C-terminal scFv fusions', fusedFc(hc4, sfB), lcA, fusedFc(hc4, sfB), lcA),
+  entry('igg1-scfv-2-2', '2+2', 'IgG1–scFv (VH–VL, C-term)', 'IgG1', 'Two C-terminal scFv fusions', fusedFc(hc1, sfB), lcA, fusedFc(hc1, sfB), lcA),
+  entry('igg1-scfv-lh-2-2', '2+2', 'IgG1–scFv (VL–VH, C-term)', 'IgG1', 'Two C-terminal scFv fusions', fusedFc(hc1, sfRevB), lcA, fusedFc(hc1, sfRevB), lcA),
+  entry('igg4-scfv-2-2', '2+2', 'IgG4–scFv (VH–VL, C-term)', 'IgG4', 'Two C-terminal scFv fusions', fusedFc(hc4, sfB), lcA, fusedFc(hc4, sfB), lcA),
+  entry('igg4-scfv-lh-2-2', '2+2', 'IgG4–scFv (VL–VH, C-term)', 'IgG4', 'Two C-terminal scFv fusions', fusedFc(hc4, sfRevB), lcA, fusedFc(hc4, sfRevB), lcA),
   entry('igg1-vhh-2-2', '2+2', 'IgG1–VHH (C-term)', 'IgG1', 'Two C-terminal VHH fusions', fusedFc(hc1, vhhC), lcA, fusedFc(hc1, vhhC), lcA),
   entry('igg4-vhh-2-2', '2+2', 'IgG4–VHH (C-term)', 'IgG4', 'Two C-terminal VHH fusions', fusedFc(hc4, vhhC), lcA, fusedFc(hc4, vhhC), lcA),
   entry('dvd-ig-igg1', '2+2', 'DVD-Ig', 'IgG1', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc1, vlB + fusion + lcA, vhB + fusion + hc1, vlB + fusion + lcA),
@@ -134,5 +145,6 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('fab2-igg4', 'blocks', "F(ab')₂", 'IgG4', 'Two Fab arms retained through EU C229', fab2Arm('IgG4'), lcA, fab2Arm('IgG4'), lcA),
   entry('fc-igg1', 'blocks', 'Fc', 'IgG1', 'IgG1 hinge and Fc, C220S', fcNoC220, fcNoC220),
   entry('fc-igg4', 'blocks', 'Fc', 'IgG4', 'IgG4 hinge and Fc', igg4.fc, igg4.fc),
-  entry('scfv', 'blocks', 'scFv', null, 'Single-chain variable fragment', sfA),
+  entry('scfv', 'blocks', 'scFv (VH–VL)', null, 'Single-chain variable fragment', sfA),
+  entry('scfv-lh', 'blocks', 'scFv (VL–VH)', null, 'Single-chain variable fragment', sfRevA),
 ] as const;

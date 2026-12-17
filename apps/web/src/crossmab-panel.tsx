@@ -1,3 +1,4 @@
+import { HintButton, useConfirmDialog } from './ui';
 import { engineeringReviewText, evidenceText, useWorkbenchText } from './sequence-import-language';
 import type { ReactElement } from 'react';
 import { assembleChains, describeCrossMabBond, fabCrossoverTopology, reviewAntibodyEngineering } from '@multiab/core';
@@ -13,10 +14,12 @@ function CrossMabExchange({ details, disabled, onExchange }: {
   onExchange: (details: CrossMabDetails) => void;
 }): ReactElement | null {
   const t = useWorkbenchText();
-  if (!details.canExchange) return null;
-  return <button className="crossmab-exchange" type="button" disabled={disabled} onClick={() => onExchange(details)}>
-    {details.crossed ? t('restoreConventionalFab') : t('createCrossMab')}
-  </button>;
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const label = details.crossed ? t('restoreConventionalFab') : t('createCrossMab');
+  return <><HintButton className="crossmab-exchange" disabled={disabled || !details.canExchange}
+    hint={disabled ? t('fixAbmlFirst') : !details.canExchange ? t('exchangeUnavailable') : label}
+    onClick={async () => { if (await confirm({ title: label, body: t('exchangeSummary'), confirmLabel: label })) onExchange(details); }}>
+    {label}</HintButton>{confirmDialog}</>;
 }
 
 export function CrossMabArmList({ molecule, annotations, bindings, arms, selectedArm, disabled, onExchange }: {
@@ -41,8 +44,8 @@ export function CrossMabArmList({ molecule, annotations, bindings, arms, selecte
         topology.find(({ ch1 }) => ch1.domain.id === details.arm.ch1)?.kind ?? (details.crossed ? 'CrossMab CH1–CL' : 'Conventional Fab'))}</span>
       <small>{describeCrossMabBond(details, engineeringReviewText(t))}</small>
       {details.arm.upper && <small>{t('fabHingeTransfer')} {upperHingeRange(details)}{details.upperAtChainEnd ? ' ' + t('chainEnd') : ''}</small>}
-      {details.canExchange ? <CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
-        : <small className="hint">{t('exchangeUnavailable')}</small>}
+      {<CrossMabExchange details={details} disabled={disabled} onExchange={onExchange}/>
+        }
     </> })),
     ...unannotated.map(({ ch1, cl, kind }) => ({ id: ch1.domain.id!, body: <>
       <span>{t('crossMabChains', { 0: ch1.chain + 1, 1: cl.chain + 1 })} · {kindText(kind)}</span>

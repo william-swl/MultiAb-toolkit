@@ -11,6 +11,7 @@ import {
   exportUniqueChainsFasta,
   groupChainSequences,
 } from '@multiab/core';
+import { uniqueId } from './batch-design-state';
 import type { BatchDisplayRow } from './batch-worker';
 import { batchSequencePdfZip } from './chain-sequence-report';
 import { downloadBlob, diagramPng } from './export';
@@ -26,16 +27,24 @@ export const exportKinds = [
   'batchPngZip',
 ] as const;
 export type ExportKind = (typeof exportKinds)[number];
-export const flattenRows = (groups: BatchDisplayRow[][]) => groups.flat().map((row, index) => ({ ...row, index }));
-export function hydrate(rows: BatchDisplayRow[]): Promise<BatchDisplayRow[]> {
+export const flattenRows = (groups: BatchDisplayRow[][]) => {
+  const used = new Set<string>();
+  return groups.flat().map((row, index) => ({ ...row, index, id: uniqueId(used, row.id) }));
+};
+export async function hydrate(rows: BatchDisplayRow[], signal?: AbortSignal): Promise<BatchDisplayRow[]> {
+  signal?.throwIfAborted();
   if (!rows.some(r => !r.svg && !r.skipped && r.status !== 'error' && r.status !== 'unfinished')) return Promise.resolve(rows);
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./batch-worker.ts', import.meta.url), { type: 'module' });
+    const stop = () => { worker.terminate(); reject(signal?.reason); };
+    signal?.addEventListener('abort', stop, { once: true });
     worker.onerror = e => {
+      signal?.removeEventListener('abort', stop);
       worker.terminate();
       reject(Error(e.message));
     };
     worker.onmessage = ({ data }) => {
+      signal?.removeEventListener('abort', stop);
       worker.terminate();
       if (data.kind === 'rows') resolve(data.rows);
       else reject(Error(data.message));
@@ -48,25 +57,33 @@ export async function exportRows(
   rows: BatchDisplayRow[],
   includeSequences: boolean,
   t: ReturnType<typeof sequenceImportText>,
-  progress: (n: number) => void
+  progress: (n: number) => void,
+  signal?: AbortSignal
 ) {
+  signal?.throwIfAborted();
+  function save(blob: Blob, filename: string) {
+    signal?.throwIfAborted();
+    progress(rows.length);
+    downloadBlob(blob, filename);
+  }
+  progress(0);
   switch (kind) {
     case 'batchResultsCsv':
-      return downloadBlob(
+      return save(
         new Blob([batchResultsCsv(rows, { includeSequences })], { type: 'text/csv;charset=utf-8' }),
         'multiab-results.csv'
       );
     case 'batchAllPdfs':
-      return downloadBlob(await batchSequencePdfZip(rows, progress, t), 'multiab-chain-reports.zip');
+      return save(await batchSequencePdfZip(rows, progress, t, signal), 'multiab-chain-reports.zip');
     case 'batchSummaryPdf':
-      return downloadBlob(await (await import('./batch-pdf')).batchPdf(rows, progress), 'multiab-batch.pdf');
+      return save(await (await import('./batch-pdf')).batchPdf(rows, progress, signal), 'multiab-batch.pdf');
     case 'batchAbmlZip':
-      return downloadBlob(
+      return save(
         await storeZip(
           batchAbmlFiles(
             rows.filter(r => !r.skipped),
             { includeSequences }
-          ).map(({ name, text }) => ({ name, data: new Blob([text]) }))
+          ).map(({ name, text }) => ({ name, data: new Blob([text]) })), signal, progress
         ),
         'multiab-abml.zip'
       );
@@ -74,7 +91,9 @@ export async function exportRows(
   const png = kind === 'batchPngZip';
   const files = [];
   for (const r of rows) {
-    if (!r.svg) continue;
+    if (r.index % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    signal?.throwIfAborted();
+    if (!r.svg) { progress(r.index + 1); continue; }
     const name = batchArchiveFilename(r, 'png');
     if (png) files.push({ name, data: await diagramPng(r.svg) });
     else {
@@ -87,5 +106,5 @@ export async function exportRows(
     progress(r.index + 1);
   }
   if (!files.length) throw Error(t('batchNoDiagram'));
-  downloadBlob(await storeZip(files), png ? 'multiab-png.zip' : 'multiab-fasta.zip');
+  save(await storeZip(files, signal), png ? 'multiab-png.zip' : 'multiab-fasta.zip');
 }

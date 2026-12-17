@@ -321,18 +321,19 @@ export function batchRowPdfFilename(row: Pick<BatchDisplayRow, 'id' | 'moleculeN
   return moleculeFilename(row.moleculeName ?? row.id, 'molecule', '.pdf');
 }
 
-export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void, t = sequenceImportText('en')): Promise<Blob> {
+export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], progress: (done: number) => void, t = sequenceImportText('en'), signal?: AbortSignal): Promise<Blob> {
   const names = rows.map(batchRowPdfFilename);
   const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
   const counts = new Map<string, number>();
   for (const name of names) counts.set(nameKey(name), (counts.get(nameKey(name)) ?? 0) + 1);
   const files = [];
   for (const [index, row] of rows.entries()) {
+    signal?.throwIfAborted();
     const data = await batchRowSequencePdf(row, t);
     const name = names[index]!;
     files.push({ name: counts.get(nameKey(name)) === 1 ? name : `row-${row.index + 1}/${name}`, data });
     progress(index + 1);
     await new Promise(resolve => setTimeout(resolve, 0));
   }
-  return storeZip(files);
+  return storeZip(files, signal);
 }

@@ -93,3 +93,9 @@ CHROMIUM_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
 ## Global sessions
 
 **Export session** saves `multiab-session.json` (MultiAb session v2) with the active view, independent Editor project, design inputs and both batch histories. The limit is 32 MB. Check raw sequences before sharing. Review the scope before importing. Cancel leaves data intact. A v1 file replaces only the independent Editor project. A v2 file replaces all workspaces. SVGs, running jobs and undo stacks are excluded. Diagrams are rebuilt on demand. Plain AbML text can still be dropped on the canvas.
+
+## Resuming a batch
+
+Stop keeps completed annotations. Reopen the same batch and retry to submit only unfinished molecule IDs, including their interleaved chain rows. Switching workspaces preserves these inputs until you reload the page or import a session. Session files exclude retry inputs. Stopping automatic pairing keeps the first pass with a warning. Cancel export stops further processing and suppresses the download.
+
+Compare opposite orientations in one batch by adding both complete formats. Swap labels describe the final mapping, for example a-b_b-a. Returning to the original order removes the suffix. Repeated IDs receive -2, -3 and so on in export order. ZIP entries use row numbers to distinguish sanitized names. Hover or focus Generate to see the first blocker. Stop pending unit annotations to retain completed units and retry failed ones. Undo preserves newer background annotations and reports a conflict after subsequent edits.

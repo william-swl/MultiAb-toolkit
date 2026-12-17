@@ -1,12 +1,20 @@
+import { sequenceImportText } from './sequence-import-language';
 import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, findFcUnits, hasAbmlPreset,
   inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readDomainMetadata, readDomainSequences, readStructureAnnotations } from '@multiab/core';
 import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, DomainMetadataMap, DomainSequence, StructureAnnotations } from '@multiab/core';
+
+export type RequestCode = 'requestEndpoint' | 'requestSize' | 'requestHeader' | 'requestMax' | 'requestHeaderStart' | 'requestEmpty' | 'requestCount' | 'requestName' | 'requestDuplicate' | 'requestMissing' | 'requestResidues' | 'requestCopies' | 'requestHttp' | 'requestList' | 'requestMolecule' | 'requestMetadata' | 'requestSingle' | 'requestDomain' | 'requestHash' | 'requestContext';
+export class SequenceRequestError extends Error {
+  constructor(readonly code: RequestCode, readonly params: Record<string, string | number> = {}) {
+    super(sequenceImportText('en')(code, params));
+  }
+}
 
 export const MAX_SEQUENCE_CHAINS = 128;
 export const FASTA_FILE_PATTERN = /\.(fa|faa|fasta|fas)$/i;
 export const FASTA_FILE_TYPES = '.fa,.faa,.fasta,.fas';
 const MAX_INPUT = 500_000;
-const MAX_RESIDUES = 2_500;
+export const MAX_RESIDUES = 2_500;
 const LINE_BREAK = /[\r\n\v\f\u001c-\u001e\u0085\p{Zl}\p{Zp}]/u;
 export const DEFAULT_ANNOTATION_URL = 'http://localhost:8274/v1/annotate';
 const ANNOTATION_ENDPOINT_KEY = 'multiab.annotation-endpoint.v1';
@@ -37,7 +45,7 @@ function annotationUrl(endpoint: string): URL {
   const url = URL.parse(endpoint);
   const local = url && isLoopback(url);
   if (!url || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) {
-    throw new Error('Use a local HTTP address or an HTTPS service address without credentials.');
+    throw new SequenceRequestError('requestEndpoint');
   }
   return url;
 }
@@ -57,12 +65,12 @@ export function rememberAnnotationEndpoint(endpoint: string): void {
 }
 
 export async function readFasta(file: File): Promise<SequenceChain[]> {
-  if (file.size > MAX_INPUT * 4 + 3) throw new Error('Choose a FASTA file with at most 500,000 characters.');
+  if (file.size > MAX_INPUT * 4 + 3) throw new SequenceRequestError('requestSize');
   return parseFasta(await file.text());
 }
 
 export function parseFasta(text: string): SequenceChain[] {
-  if ([...text].length > MAX_INPUT) throw new Error('Choose a FASTA file with at most 500,000 characters.');
+  if ([...text].length > MAX_INPUT) throw new SequenceRequestError('requestSize');
   const chains: SequenceChain[] = [];
   let chain: SequenceChain | undefined;
   for (const raw of text.split(LINE_BREAK)) {
@@ -70,33 +78,33 @@ export function parseFasta(text: string): SequenceChain[] {
     if (!line) continue;
     if (line.startsWith('>')) {
       const name = line.slice(1).trim();
-      if (!name) throw new Error('Each FASTA record needs a chain name after >.');
+      if (!name) throw new SequenceRequestError('requestHeader');
       chain = { name, sequence: '' };
       chains.push(chain);
-      if (chains.length > MAX_SEQUENCE_CHAINS) throw new Error(`Provide at most ${MAX_SEQUENCE_CHAINS} chains.`);
+      if (chains.length > MAX_SEQUENCE_CHAINS) throw new SequenceRequestError('requestMax', { max: MAX_SEQUENCE_CHAINS });
     } else {
-      if (!chain) throw new Error('Start each FASTA record with a > header.');
+      if (!chain) throw new SequenceRequestError('requestHeaderStart');
       chain.sequence += line;
     }
   }
-  if (!chains.length) throw new Error('The FASTA file contains no sequence records.');
+  if (!chains.length) throw new SequenceRequestError('requestEmpty');
   return normalizedChains(chains);
 }
 
 function normalizedChains(chains: readonly SequenceChain[]): SequenceChain[] {
-  if (!chains.length || chains.length > MAX_SEQUENCE_CHAINS) throw new Error(`Provide 1–${MAX_SEQUENCE_CHAINS} chains.`);
+  if (!chains.length || chains.length > MAX_SEQUENCE_CHAINS) throw new SequenceRequestError('requestCount', { max: MAX_SEQUENCE_CHAINS });
   const names = new Set<string>();
   return chains.map(({ name, sequence }, index) => {
     const label = name.trim();
     if (!label || [...label].length > 200 || LINE_BREAK.test(label)) {
-      throw new Error(`Chain ${index + 1} needs a single-line name of 1–200 characters.`);
+      throw new SequenceRequestError('requestName', { number: index + 1 });
     }
-    if (names.has(label)) throw new Error(`Chain name “${label}” is used more than once.`);
+    if (names.has(label)) throw new SequenceRequestError('requestDuplicate', { label });
     names.add(label);
     const residues = sequence.replace(/\s/g, '').replace(/\*$/, '');
-    if (!residues) throw new Error(`Enter an amino-acid sequence for “${label}”.`);
+    if (!residues) throw new SequenceRequestError('requestMissing', { label });
     if (residues.length > MAX_RESIDUES || !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/i.test(residues)) {
-      throw new Error(`“${label}” needs a valid amino-acid sequence of up to ${MAX_RESIDUES.toLocaleString('en-US')} residues.`);
+      throw new SequenceRequestError('requestResidues', { label, limit: MAX_RESIDUES.toLocaleString('en-US') });
     }
     return { name: label, sequence: residues.toUpperCase() };
   });
@@ -130,7 +138,7 @@ export function inspectSymmetricFcCandidate(molecule: AbmlMolecule, annotations?
 
 /** Build explicit chain-copy records for a service re-annotation. */
 export function duplicateSymmetricChains(chains: readonly SequenceChain[]): SequenceChain[] {
-  if (chains.length * 2 > MAX_SEQUENCE_CHAINS) throw new Error(`Provide at most ${MAX_SEQUENCE_CHAINS / 2} chains to duplicate.`);
+  if (chains.length * 2 > MAX_SEQUENCE_CHAINS) throw new SequenceRequestError('requestCopies', { max: MAX_SEQUENCE_CHAINS / 2 });
   const used = new Set(chains.map(({ name }) => name.trim()));
   const copies = chains.map(chain => {
     const base = Array.from(chain.name.trim()).slice(0, 187).join('');
@@ -183,7 +191,7 @@ async function postAnnotation(input: { text: string; format: 'fasta' | 'csv' } |
   }
   if (!response.ok) {
     const detail = errorDetail(await response.json().catch(() => null));
-    throw new Error(`Sequence service returned ${response.status}${detail ? `: ${detail}` : ''}`);
+    throw new SequenceRequestError('requestHttp', { status: response.status, detail: detail ? ': ' + detail : '' });
   }
   return response.json();
 }
@@ -256,17 +264,17 @@ function recognitionWarnings(value: unknown, pending: readonly string[]): Recogn
 async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint: string, signal?: AbortSignal): Promise<SequenceMolecule[]> {
   const body = await postAnnotation({ text, format }, endpoint, signal);
   if (!body || typeof body !== 'object' || !('molecules' in body) || !Array.isArray(body.molecules)) {
-    throw new Error('The sequence service returned an unreadable molecule list.');
+    throw new SequenceRequestError('requestList');
   }
   return body.molecules.map((molecule: unknown) => {
-    if (!isMolecule(molecule)) throw new Error('The sequence service returned an unreadable molecule.');
+    if (!isMolecule(molecule)) throw new SequenceRequestError('requestMolecule');
     const rawSequences = 'domain_sequences' in molecule ? molecule.domain_sequences : undefined;
     const sequences = readDomainSequences(rawSequences);
     const sequenceIssue = rawSequences != null && !sequences;
     const annotations = readStructureAnnotations('structure_annotations' in molecule ? molecule.structure_annotations : undefined);
     const rawMetadata = 'domain_metadata' in molecule ? molecule.domain_metadata : undefined;
     const domainMetadata = readDomainMetadata(rawMetadata);
-    if (rawMetadata !== undefined && !domainMetadata) throw new Error('The sequence service returned unreadable domain metadata.');
+    if (rawMetadata !== undefined && !domainMetadata) throw new SequenceRequestError('requestMetadata');
     const rawNumbering = 'domain_annotations' in molecule ? molecule.domain_annotations : undefined;
     const numbering = inspectDomainAnnotations(rawNumbering);
     const numberingIssues: readonly SequenceNumberingIssue[] | undefined = rawNumbering != null && !numbering
@@ -298,7 +306,7 @@ async function requestAnnotation(text: string, format: 'fasta' | 'csv', endpoint
 export async function annotateSequences(chains: readonly SequenceChain[], endpoint: string, signal: AbortSignal): Promise<SequenceMolecule> {
   const fasta = normalizedChains(chains).map(({ name, sequence }) => `>${name}\n${sequence}`).join('\n');
   const [first, ...rest] = await requestAnnotation(fasta, 'fasta', endpoint, signal);
-  if (!first || rest.length) throw new Error('The sequence service must return exactly one molecule.');
+  if (!first || rest.length) throw new SequenceRequestError('requestSingle');
   return first;
 }
 
@@ -311,16 +319,16 @@ export async function annotateDomain(input: DomainAnnotationRequest, endpoint: s
   const result = body && typeof body === 'object' && 'domain_annotation' in body
     ? readDomainAnnotations([body.domain_annotation])?.[0] : undefined;
   if (!result || result.domain_id !== input.domain_id || result.domain_type !== input.domain_type) {
-    throw new Error('The sequence service did not return the requested domain annotation.');
+    throw new SequenceRequestError('requestDomain');
   }
   const digest = await aseqSha256(input.aseq);
   if ((result.eu && result.eu.aseq_sha256 !== digest) || result.variable_numbering?.some(map => map.aseq_sha256 !== digest)) {
-    throw new Error('The returned numbering does not match the requested ASEQ fingerprint.');
+    throw new SequenceRequestError('requestHash');
   }
   for (const dependency of result.eu?.dependencies ?? []) {
     const domain = dependency.domain_id === input.domain_id ? input : input.context?.domains.find(item => item.domain_id === dependency.domain_id);
     if (!domain || dependency.aseq_sha256 !== await aseqSha256(domain.aseq)) {
-      throw new Error('The returned numbering does not match the requested chain context.');
+      throw new SequenceRequestError('requestContext');
     }
   }
   signal.throwIfAborted();

@@ -105,10 +105,11 @@ function editable(target: EventTarget | null) {
 }
 
 export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
-  const [history, setHistory] = useState(() => batch?.history ?? (initial ? {past:[],present:initial,future:[]} : loadHistory()));
+  const [history, setHistory] = useState<History>(() => batch?.history ?? (initial ? {past:[],present:initial,future:[]} : loadHistory()));
   const { text, validText, pins, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, specificityDisplay = 'code' } = history.present;
   const [nameDraft, setNameDraft] = useState<string>();
   const t = sequenceImportText(language);
+  useEffect(() => { if (history.recoveryWarning) notify(t('restoreDraft'), 'warning'); }, []);
   const sourceLabels = { source: t('chainsTab'), library: t('libraryTab'), gallery: t('gallery') };
   const inspectorLabels = { info: t('info'), modification: t('modification') };
   const [annotationEndpoint, setAnnotationEndpoint] = useState(loadAnnotationEndpoint);
@@ -151,6 +152,13 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [drawer, setDrawer] = useState<'sequences' | 'palette'>();
   const chainsOpen = drawer === 'sequences';
+  const dirtySequence = useRef(false);
+  async function toggleDrawer(next: 'sequences' | 'palette') {
+    if (dirtySequence.current && !await confirmCurrent({
+      title: t('discardEdit'), body: t('discardEdit'), danger: true, confirmLabel: t('confirm'),
+    })) return;
+    setDrawer(open => open === next ? undefined : next);
+  }
   const paletteOpen = drawer === 'palette';
   const [chainView, setChainView] = useState<ChainView>('all');
   const [dropping, setDropping] = useState(false);
@@ -161,6 +169,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
   const [, setViewportSize] = useState(ZERO);
   const [dragging, setDragging] = useState<{ key: string; offset: Offset }>();
   const [specificityDraft, setSpecificityDraft] = useState<string>();
+  const invalidSpecificity = !!specificityDraft && !/^[a-z]*$/i.test(specificityDraft.trim());
   const [commentError, setCommentError] = useState<string>();
   const [saveFailed, setSaveFailed] = useState(false);
   const [notice, setNotice] = useState('');
@@ -326,7 +335,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     && ((from === active?.key && to === bondTarget?.key) || (from === bondTarget?.key && to === active?.key)))?.disulfides;
   const bondStatus = referenceBond === 'annotated' ? t('annotated') : declaredBond ? t('declaredAbml') : '';
   const hingeBond = active?.domain.type === 'H' && bondTarget?.domain.type === 'H';
-  const [bondCount, setBondCount] = useState('');
+  const [bondCount, setBondCount] = useState<string>();
+  const countValue = bondCount ?? declaredBond ?? 2;
+  const invalidCount = !Number.isSafeInteger(Number(countValue)) || Number(countValue) < 1;
   const options = useMemo(() => ({ chainLabels: true, specificityDisplay, layout: frame, automaticLayout: automatic,
     interactive: true, formatHoverText: (value: string) => evidenceText(t, value), ...(annotations ? { annotations } : {}), ...(bindings ? { bindings } : {}),
     ...(selected === undefined ? {} : { selected }) }), [specificityDisplay, frame, automatic, selected, annotations, bindings, t]);
@@ -877,7 +888,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     }
   }
 
-  function clearCanvas(): void {
+  async function clearCanvas(): Promise<void> {
+    if ((text || validText || moleculeName || history.present.sequences?.length || history.present.annotations)
+      && !await confirmCurrent({ title: t('historyClear'), body: <p>{t('clearCheck')}</p>, confirmLabel: t('historyClear'), danger: true })) return;
     cancelNumberingRefresh();
     setNameDraft(undefined);
     commitText('', false, false, null, null, { sequences: undefined, provenance: { source: 'unknown' } }, 'historyClear');
@@ -888,7 +901,10 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
 
   function deleteSelected() {
     if (!active) return;
-    if (edit((molecule) => deleteAbmlDomain(molecule, active), false, false, 'historyDelete')) select(undefined);
+    if (edit((molecule) => deleteAbmlDomain(molecule, active), false, false, 'historyDelete')) {
+      select(undefined);
+      notify(t('historyDelete'), 'success', history.present);
+    }
   }
 
   type JunctionChange = Parameters<typeof applyJunctionEdit>[3];
@@ -976,9 +992,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
   }
 
   async function changeDisulfide(enabled: boolean): Promise<void> {
-    if (!canEdit || !active || !bondTarget) return;
+    if (!canEdit || !active || !bondTarget || (enabled && hingeBond && invalidCount)) return;
     try {
-      const count = enabled && hingeBond ? Number(bondCount || declaredBond || 2) : undefined;
+      const count = enabled && hingeBond ? Number(countValue) : undefined;
       if (enabled && (!declaredBond || (count ?? 0) > declaredBond)) {
         const molecule = current.molecule;
         const warnings = disulfideEditWarnings(molecule, assembleChains(molecule, bindings), active, bondTarget, count ?? 1,
@@ -991,7 +1007,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
       const next = editAbmlDisulfide(current.molecule, annotations, active, bondTarget, enabled, count);
       if (next.molecule === current.molecule && next.annotations === annotations) return;
       commitText(serializeStructureAbml(next.molecule), true, false, next.annotations ?? null, undefined, { sequences: extractDomainSequences(next.molecule), domainMetadata: extractDomainMetadata(next.molecule) }, 'historyDisulfide');
-      if (!enabled) setBondCount('');
+      if (!enabled) setBondCount(undefined);
       setNotice(enabled ? declaredBond ? t('bondCountUpdated') : t('bondAdded') : t('bondRemoved'));
     } catch (error) {
       setNotice(error instanceof Error ? evidenceText(t, error.message) : t('bondUpdateFailed'));
@@ -1013,17 +1029,22 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     }
     setSelected(key);
     setPartner('');
-    setBondCount('');
+    setBondCount(undefined);
   }
 
+  function historyHint(direction: 'undo' | 'redo') {
+    const action = (direction === 'undo' ? history.present : history.future[0])?.actionLabel;
+    return action ? t(direction) + ' · ' + t(action) : t(direction);
+  }
   function undo(direction: 'undo' | 'redo'): void {
-    restoreHistory(prior => travel(prior, direction), t(direction));
+    restoreHistory(prior => travel(prior, direction), historyHint(direction));
   }
 
   function restoreHistory(transition: (prior: History) => History, message: string): void {
     const currentHistory = latestHistory.current;
     const next = transition(currentHistory);
     if (next === currentHistory) return;
+    if (!manualView.current || [currentHistory.present, next.present].some(s => s.actionLabel === 'historyClear' || s.actionLabel === 'historyLoad')) pendingFit.current = true;
     setNameDraft(undefined);
     cancelNumberingRefresh();
     lastTyping.current = undefined;
@@ -1099,10 +1120,10 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
       return;
     }
     if (event.altKey || editable(event.target)) return;
-    if (key === 'escape') { select(undefined); return; }
+    if (key === 'escape') { if (document.querySelector('.toast, :popover-open, dialog[open]')) return; select(undefined); return; }
     if (key === '?') { setHelpOpen(true); return; }
     const inDiagram = event.target instanceof Element && event.target.closest('.viewport, .chain-list');
-    if ((key === 'delete' || (key === 'backspace' && inDiagram)) && active && canEdit) { event.preventDefault(); deleteSelected(); return; }
+    if ((key === 'delete' || key === 'backspace') && inDiagram && active && canEdit) { event.preventDefault(); deleteSelected(); return; }
     const arrows: Record<string, 'left' | 'right' | 'up' | 'down'> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down' };
     const direction = arrows[key];
     if (direction && (inDiagram || (active && !(event.target instanceof Element && event.target.closest('button'))))) { event.preventDefault(); move(direction); return; }
@@ -1155,6 +1176,8 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
+  const dragFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(dragFrame.current), []);
   function onPointerMove(event: PointerEvent<HTMLDivElement>): void {
     const currentDrag = drag.current;
     if (!currentDrag) {
@@ -1168,8 +1191,11 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     const { key, origin, start, scale } = currentDrag;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
+    cancelAnimationFrame(dragFrame.current);
+    dragFrame.current = requestAnimationFrame(() => {
     if (key) setDragging(Math.hypot(dx, dy) > 3 ? { key, offset: { x: origin.x + dx / scale, y: origin.y + dy / scale } } : undefined);
     else setPan(Math.hypot(dx, dy) > 3 ? { x: origin.x + dx, y: origin.y + dy } : origin);
+    });
   }
 
   function onPointerEnd(event: PointerEvent<HTMLDivElement>): void {
@@ -1179,6 +1205,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     const moved = Math.hypot(dx, dy) > 3;
+    cancelAnimationFrame(dragFrame.current);
     drag.current = undefined;
     setDragging(undefined);
     if (moved) {
@@ -1192,6 +1219,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
   function onPointerCancel(event: PointerEvent<HTMLDivElement>): void {
     const data = drag.current;
     if (!data || event.pointerId !== data.pointer) return;
+    cancelAnimationFrame(dragFrame.current);
     drag.current = undefined;
     pressedModule.current = undefined;
     setDragging(undefined);
@@ -1398,8 +1426,8 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     {workspaceActive && toolbar && createPortal(<>
       {batch && <p className="row-context" title={batch.id}>{batch.id} · {moleculeName}</p>}
       <div className="row" role="group" aria-label={t('history')}>
-        <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${t('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
-        <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${t('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
+        <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${historyHint('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
+        <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${historyHint('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
       </div>
       {onAdd && <span className="bd-trigger" tabIndex={addReason?0:undefined} aria-label={addReason||undefined} data-hint={addReason||undefined}><button type="button" disabled={!!addReason} onClick={()=>onAdd(history.present)}>{t('bdAdd')}</button></span>}
       {batch && <button type="button" className="primary" onClick={() => batch.onBack()}>{t('batchBack')}</button>}
@@ -1450,10 +1478,10 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                   setHoveredDomain(undefined);
                   setMini(value === 'mini');
                 }}/>
-              {current.diagnostics.length ? <button type="button" className={`source-state ${hasErrors ? 'is-error' : 'is-ok'}`}
+              {current.diagnostics.length ? <button type="button" className={`source-state ${hasErrors ? 'is-error' : 'is-warning'}`}
                 aria-expanded={diagnosticsOpen} aria-controls={`${panelId}-diagnostics`} data-hint={t('abmlDiagnostics')}
                 onClick={() => setDiagnosticsOpen(!diagnosticsOpen)}>
-                <Icon name={hasErrors ? 'error' : 'check'}/>AbML 1.3 · {t(hasErrors ? 'errorAbml' : 'validAbml')}<Icon name="expand"/>
+                <Icon name={hasErrors ? 'error' : 'warning'}/>AbML 1.3 · {t(hasErrors ? 'errorAbml' : 'warningAbml')} ({current.diagnostics.length})<Icon name="expand"/>
               </button> : <span className="source-state is-ok"><Icon name="check"/>AbML 1.3 · {t('validAbml')}</span>}
               {current.diagnostics.length > 0 && <ul className="diagnostics" id={`${panelId}-diagnostics`}
                 aria-label={t('abmlDiagnostics')} hidden={!diagnosticsOpen}>{current.diagnostics.map(({ severity, message, span, code }, index) =>
@@ -1487,7 +1515,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                 if (/^(Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(event.key)) selectSource(event.currentTarget, true);
               }}
               onKeyDown={event => {
-                if (event.key === 'Escape' && diagnosticsOpen) setDiagnosticsOpen(false);
+                if (event.key === 'Escape' && diagnosticsOpen) { event.preventDefault(); setDiagnosticsOpen(false); }
               }}
               onPaste={pasteAbml}
               onBlur={() => { lastTyping.current = undefined; }} onChange={(event) => {
@@ -1554,7 +1582,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
             <IconButton icon="image" label={t('copyDiagram')} disabled={hasErrors || !displayModel.chains.length} onClick={() => void copyImage()}/>
             <IconButton icon="copy" label={t('copyFormatSketch')} data-hint={t('copyFormatSketchHint')}
               disabled={hasErrors || !sketch} onClick={() => void copyImage(true)}/>
-            <IconButton icon="trash" label={t('historyClear')} disabled={!text && !validText && !moleculeName}
+            <IconButton className="icon-button clear-canvas" icon="trash" label={t('historyClear')} disabled={!text && !validText && !moleculeName}
               data-hint={t(text || validText || moleculeName ? 'clearCanvasHint' : 'canvasEmpty')} onClick={clearCanvas}/>
           </div>
         </div>
@@ -1579,7 +1607,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
           onFocus={event => setBondEnds(event.target.closest<SVGGElement>("[data-bond-ends]")?.dataset.bondEnds)}
           onBlur={() => setBondEnds(undefined)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') setBondEnds(undefined);
+            if (event.key === 'Escape' && bondEnds) { event.preventDefault(); setBondEnds(undefined); }
             if ((event.key === 'Enter' || event.key === ' ') && selectAnnotation(event.target)) {
               event.preventDefault();
               event.stopPropagation();
@@ -1614,7 +1642,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
           <section className="chain-sequence-drawer" id={`${panelId}-chains`} aria-label={t('sequenceWorkspace')} hidden={!chainsOpen}>
             {chainsOpen && <>
               {resizeHandle('sequenceDrawerHeight', t('resizeSequenceDrawer'), 'horizontal', -1)}
-              <div className="sequence-drawer-scroll"><ChainSequencePanel baselineSequences={history.present.baselineSequences} view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
+              <div className="sequence-drawer-scroll"><ChainSequencePanel dirty={dirtySequence} baselineSequences={history.present.baselineSequences} view={chainView} onViewChange={setChainView} molecule={displayModel} annotations={annotations} bindings={bindings} selected={active} disabled={!canEdit}
                 getFormatSvg={sequenceFormatSvg} moleculeName={moleculeName} onHoverChains={setHoveredChains} onEditSequence={editDomainSequence} onConfirm={confirmCurrent}
                 onSelect={(chain, index) => select(`c${chain}d${index}`)}/></div>
             </>}
@@ -1622,9 +1650,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
           <section className="dock" id={`${panelId}-palette`} aria-label={t('domainPalette')} hidden={!paletteOpen}>
             <div className="dock-head">
               <div className="segmented small" role="group" aria-label={t('insertPosition')}>
-                {(['after', 'before', 'chain'] as const).map((mode) => <button type="button" key={mode} aria-pressed={effectiveInsert === mode} disabled={mode !== 'chain' && !active}
+                {(['after', 'before', 'chain'] as const).map((mode) => <HintButton type="button" key={mode} aria-pressed={effectiveInsert === mode} disabled={mode !== 'chain' && !active}
                   data-hint={mode === 'chain' ? t('startSeparateChain') : !active ? t('selectDomainFirst') : t(mode === 'before' ? 'insertBeforeHint' : 'insertAfterHint')}
-                  onClick={() => setInsertMode(mode)}>{mode === 'chain' ? t('newChain') : t(mode === 'before' ? 'insertBefore' : 'insertAfter')}</button>)}
+                  onClick={() => setInsertMode(mode)}>{mode === 'chain' ? t('newChain') : t(mode === 'before' ? 'insertBefore' : 'insertAfter')}</HintButton>)}
               </div>
               <p className="hint">{insertHint}</p>
             </div>
@@ -1638,9 +1666,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
           </section>
           <div className="bottom-panel-tools" role="group" aria-label={t('canvasPanels')}>
             <button type="button" aria-label={t('sequencesDrawer')} aria-expanded={chainsOpen} aria-controls={`${panelId}-chains`}
-              onClick={() => setDrawer(open => open === 'sequences' ? undefined : 'sequences')}><Icon name="sequences"/>{t('sequencesDrawer')}</button>
+              onClick={() => void toggleDrawer('sequences')}><Icon name="sequences"/>{t('sequencesDrawer')}</button>
             <button type="button" id={`${panelId}-palette-toggle`} aria-label={t('historyInsert')} aria-expanded={paletteOpen} aria-controls={`${panelId}-palette`}
-              onClick={() => setDrawer(open => open === 'palette' ? undefined : 'palette')}><Icon name="addDomain"/>{t('historyInsert')}</button>
+              onClick={() => void toggleDrawer('palette')}><Icon name="addDomain"/>{t('historyInsert')}</button>
             {saveFailed && <strong role="alert">{t('projectSaveFailed')}</strong>}
             <p role="status" aria-live={notice && notice === announcedNotice.current ? 'off' : undefined} title={status} data-tone={hasErrors ? 'error' : undefined}>{status}</p>
             <IconButton icon="help" label={t('editorHelp')} aria-haspopup="dialog"
@@ -1670,14 +1698,19 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                   <InspectorReference domain={chosen} binding={numberingBinding} euByDomain={euByDomain} t={t}/>
                   <div className="specificity-line">
                   {supportsDomainSpecificity(chosen.type) && <label className="field">{t('specificity')}<input aria-label={t('specificity')} placeholder="a, b…"
-                    value={specificityDraft ?? chosen.specificity ?? ''} aria-invalid={specificityDraft !== undefined}
-                    aria-describedby={specificityDraft !== undefined ? `${panelId}-specificity-error` : undefined} onChange={event => {
-                      const value = event.target.value.trim().toLowerCase();
-                      if (!/^[a-z]*$/.test(value)) { setSpecificityDraft(event.target.value); return; }
+                    value={specificityDraft ?? chosen.specificity ?? ''} aria-invalid={invalidSpecificity}
+                    aria-describedby={invalidSpecificity ? `${panelId}-specificity-error` : undefined} onChange={event => setSpecificityDraft(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === 'Escape') { event.preventDefault(); setSpecificityDraft(undefined); }
+                      if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+                    }} onBlur={() => {
+                      if (specificityDraft === undefined || invalidSpecificity) return;
+                      const value = specificityDraft.trim().toLowerCase();
                       setSpecificityDraft(undefined);
+                      if (value === (chosen.specificity ?? '')) return;
                       editSelected(({ specificity: _, ...domain }) => value ? { ...domain, specificity: value } : domain, true, 'historySpecificity');
                     }}/></label>}
-                  {specificityDraft !== undefined && <p className="field-error" id={`${panelId}-specificity-error`} role="alert">{t('specificityLetters')}</p>}
+                  {invalidSpecificity && <p className="field-error" id={`${panelId}-specificity-error`} role="alert">{t('specificityLetters')}</p>}
                   {selectedAntigen && supportsDomainSpecificity(chosen.type) &&
                     <AntigenField key={selectedAntigen.specificity} item={selectedAntigen} t={t} disabled={!canEdit}
                       onSave={value => edit(molecule => setSpecificityAntigen(molecule, selectedAntigen.specificity, value), true, false, 'historyAntigen')}/>}
@@ -1726,7 +1759,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                         setCommentValue(event.target.value);
                         setCommentError(undefined);
                       }}/>
-                    <button type="submit" disabled={!commentValue.trim()} data-hint={commentValue.trim() ? t('addCommentHint') : t('enterCommentHint')}>{t('add')}</button>
+                    <HintButton type="submit" disabled={!commentValue.trim()} data-hint={commentValue.trim() ? t('addCommentHint') : t('enterCommentHint')}>{t('add')}</HintButton>
                   </form>
                   {commentError && <p className="field-error" id={`${panelId}-comment-error`} role="alert">{commentError}</p>}
                 </Panel>
@@ -1781,19 +1814,19 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                     {bondNotes.map(note => <p key={note.id}>{'name' in note ? note.name + ' · ' : ''}{note.sites}</p>)}
                   </div>}
                   {bondTargets.length ? <fieldset disabled={!canEdit}>
-                    <label className="field">{t('otherDomain')}<select value={bondTarget?.key ?? ''} onChange={(event) => { setPartner(event.target.value); setBondCount(''); }}>
+                    <label className="field">{t('otherDomain')}<select value={bondTarget?.key ?? ''} onChange={(event) => { setPartner(event.target.value); setBondCount(undefined); }}>
                       <option value="">{t('differentDomain')}</option>
                       {bondTargets.map((node) => <option key={node.key} value={node.key}>{addressLabel(t, node)}</option>)}
                     </select></label>
                     {hingeBond && <label className="field">{t('hingeBondCount')}<input type="number" min={1} step={1}
-                      value={bondCount || declaredBond || 2} onChange={event => setBondCount(event.target.value)}/></label>}
+                      value={countValue} aria-invalid={invalidCount} onChange={event => setBondCount(event.target.value)}/></label>}
                     <div className="row end bond-action">
                       {bondStatus && <span className="hint" role="status">{bondStatus}</span>}
-                      <button type="button" className={bondStatus ? 'bond-toggle' : 'bond-toggle primary'} disabled={!bondTarget}
+                      <HintButton type="button" className={bondStatus ? 'bond-toggle' : 'bond-toggle primary'} disabled={!bondTarget || (!bondStatus && hingeBond && invalidCount)}
                         data-hint={!bondTarget ? t('differentDomain') : bondStatus ? t('removeBondHint') : t('addBondHint')}
-                        onClick={() => void changeDisulfide(!bondStatus)}>{bondStatus ? t('removeBond') : t('addBond')}</button>
-                      {hingeBond && declaredBond !== undefined && Number(bondCount || declaredBond) !== declaredBond &&
-                        <button type="button" onClick={() => void changeDisulfide(true)}>{t('updateCount')}</button>}
+                        onClick={() => void changeDisulfide(!bondStatus)}>{bondStatus ? t('removeBond') : t('addBond')}</HintButton>
+                      {hingeBond && declaredBond !== undefined && Number(countValue) !== declaredBond &&
+                        <button type="button" disabled={invalidCount} onClick={() => void changeDisulfide(true)}>{t('updateCount')}</button>}
                     </div>
                   </fieldset> : <p className="hint">{!chosen ? t('selectBondDomain') : chosen.split !== undefined
                     ? t('selectUnsplitBondDomain') : t('addUnsplitBondDomain')}</p>}

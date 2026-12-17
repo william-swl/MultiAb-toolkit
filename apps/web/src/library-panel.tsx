@@ -40,19 +40,24 @@ export const libraryFormats = ([
   ["KiH CrossMab (Fab)", "igg1-kih-crossmab-fab", "igg4-kih-crossmab-fab"],
   ["KiH CrossMab (VH–VL)", "igg1-kih-crossmab-vh-vl", "igg4-kih-crossmab-vh-vl"],
   ["Common-light KiH", "common-light-igg1-kih", "common-light-igg4-kih"],
-  ["Fab–scFv–Fc KiH", "fab-scfv-fc-igg1-kih", "fab-scfv-fc-igg4-kih"],
-  ["BiTE (Tandem scFv)", "bite"],
+  ["Fab–scFv (VH–VL)–Fc KiH", "fab-scfv-fc-igg1-kih", "fab-scfv-fc-igg4-kih"],
+  ["Fab–scFv (VL–VH)–Fc KiH", "fab-scfv-lh-fc-igg1-kih", "fab-scfv-lh-fc-igg4-kih"],
+  ["BiTE (VH–VL / VH–VL)", "bite"],
+  ["BiTE (VL–VH / VL–VH)", "bite-lh-lh"],
   ["Tandem VHH (1+1)", "tandem-vhh-1-1"],
   ["KiH CrossMab (2+1)", "igg1-kih-crossmab-2-1", "igg4-kih-crossmab-2-1"],
-  ["IgG–scFv KiH (2+1)", "igg1-scfv-kih-2-1", "igg4-scfv-kih-2-1"],
+  ["IgG–scFv (VH–VL) KiH (2+1)", "igg1-scfv-kih-2-1", "igg4-scfv-kih-2-1"],
+  ["IgG–scFv (VL–VH) KiH (2+1)", "igg1-scfv-lh-kih-2-1", "igg4-scfv-lh-kih-2-1"],
   ["Tandem VHH (1+1+1)", "tandem-vhh-1-1-1"],
-  ["IgG–scFv (C-term)", "igg1-scfv-2-2", "igg4-scfv-2-2"],
+  ["IgG–scFv (VH–VL, C-term)", "igg1-scfv-2-2", "igg4-scfv-2-2"],
+  ["IgG–scFv (VL–VH, C-term)", "igg1-scfv-lh-2-2", "igg4-scfv-lh-2-2"],
   ["IgG–VHH (C-term)", "igg1-vhh-2-2", "igg4-vhh-2-2"],
   ["DVD-Ig", "dvd-ig-igg1", "dvd-ig-igg4"],
   ["Fab", "fab-igg1", "fab-igg4"],
   ["F(ab′)₂", "fab2-igg1", "fab2-igg4"],
   ["Fc", "fc-igg1", "fc-igg4"],
-  ["scFv", "scfv"]
+  ["scFv (VH–VL)", "scfv"],
+  ["scFv (VL–VH)", "scfv-lh"]
  ] as const).map(([title,...ids]) => ({ title, entries: ids.map(id => ABML_LIBRARY.find(entry => entry.id === id)!) }));
 
 export function LibraryPanel({ active, language, onPick }: {
@@ -68,7 +73,7 @@ export function LibraryPanel({ active, language, onPick }: {
       const group = entries[0]!.group;
       const names = Object.values(sequenceImportResources).map(({translation}) => translation[groupLabels[group]]);
       const matches = entries.filter(e => {
-        const text = searchText([title, e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
+        const text = searchText([title, /scFv|BiTE/.test(title) ? title.includes('VL–VH') ? 'lh' : 'hl' : '', e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
         return words.every(word => text.includes(word));
       });
       const entry = matches.find(e => e.id === versions[title]) ?? matches[0];
@@ -100,7 +105,7 @@ export function LibraryPanel({ active, language, onPick }: {
           {variants.map(v => <button key={v.id} type="button" aria-pressed={entry.id === v.id}
             onClick={() => {
               setVersions(values => ({...values, [name]: v.id}));
-              if (/igg[14]/i.test(query)) setQuery('');
+              if (/igg[14]/i.test(query)) setQuery(query.replace(/igg[14]/gi, '').trim());
             }}>{v.stabilized ? 'IgG4 (S228P)' : v.subclass}</button>)}
         </div>}</div>;
       })}</div>

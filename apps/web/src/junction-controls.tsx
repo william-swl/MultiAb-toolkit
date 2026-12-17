@@ -1,3 +1,4 @@
+import { HintButton } from './ui';
 import { useWorkbenchText } from './sequence-import-language';
 import { useState } from 'react';
 import { canEditJunction, getJunctionEdit } from '@multiab/core';
@@ -32,7 +33,9 @@ export function JunctionControls({ chain, constant, neighbor, linker, selectedIn
   </div>;
   const boundary = constant.changes.find(c => c.junction);
   const baseline = boundary ? boundary.from + (constant.sequence ?? '').slice(boundary.to.length) : constant.sequence ?? '';
-  const blocked = disabled || !allowed || !valid || (kind === 'delete' && count >= baseline.length) || (kind === 'substitute' && residue.length > baseline.length) || unchanged || (kind === 'substitute' && baseline.startsWith(residue));
+  const reason = disabled ? t('fixAbmlFirst') : !allowed ? t('junctionEditBlocked') : !valid ? t('junctionResidueValidation')
+    : (kind === 'delete' && count >= baseline.length) || (kind === 'substitute' && residue.length > baseline.length)
+      ? t('shortJunction') : unchanged || (kind === 'substitute' && baseline.startsWith(residue)) ? t('sameJunction') : '';
   const prefix = baseline.slice(0, 2);
   const preview = kind === 'delete' ? prefix.slice(count) : residue + prefix.slice(kind === 'insert' ? 0 : residue.length);
   return <div className="cs-junction">{header}
@@ -53,7 +56,8 @@ export function JunctionControls({ chain, constant, neighbor, linker, selectedIn
     {allowed && residue && !valid && <p className="cs-warning">{t('junctionResidueValidation')}</p>}
     {kind !== 'delete' && residue.includes('C') && <p className="cs-warning">{t('junctionCysWarning')}</p>}
     {kind !== 'delete' && residue.includes('P') && <p className="cs-warning">{t('junctionProWarning')}</p>}
-    <div className="row cs-junction-actions"><button type="button" className="primary" aria-label={t('applyJunction')} disabled={blocked} onClick={() => save(change)}>{t('apply')}</button>
-    <button type="button" aria-label={t('resetJunction')} disabled={disabled || !current} onClick={() => save(null)}>{t('resetJunctionShort')}</button></div>
+    {reason === t('sameJunction') && <p className="hint">{reason}</p>}
+    <div className="row cs-junction-actions"><HintButton type="button" className="primary" aria-label={t('applyJunction')} disabled={!!reason} hint={reason} onClick={() => save(change)}>{t('apply')}</HintButton>
+    <HintButton type="button" aria-label={t('resetJunction')} disabled={disabled || !current} hint={disabled ? t('fixAbmlFirst') : current ? t('resetJunction') : t('noJunctionEdit')} onClick={() => save(null)}>{t('resetJunctionShort')}</HintButton></div>
   </div>;
 }

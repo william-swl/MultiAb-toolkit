@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { withBrowser } from './local-browser.mjs';
+import { sessionDownload, withBrowser } from './local-browser.mjs';
 
 await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const reloadAndWait = async (condition, label) => {
@@ -63,6 +63,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     if (!match) throw new Error('Missing visible button ' + ${JSON.stringify(name)});
     match.click();
   })()`);
+  async function clearCanvas() {
+    await button('Clear canvas');
+    await click('.confirm-dialog[open] .danger');
+  }
   const key = (name) => evaluate(`(() => {
     const viewport = document.querySelector('.viewport');
     viewport.focus();
@@ -161,20 +165,20 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(source, 'VHH.a(1)');
   await until(() => evaluate("document.querySelectorAll('svg [data-node]').length === 1"), 'single domain canvas');
   await insert(source, 'VH-VL');
-  await until(() => evaluate("document.querySelector('.source-state[aria-expanded]')?.textContent.trim() === 'AbML 1.3 · Valid'"), 'a warning keeps the Valid state');
-  await button('AbML 1.3 · Valid');
+  await until(() => evaluate("document.querySelector('.source-state[aria-expanded]')?.textContent.trim() === 'AbML 1.3 · Warning (1)'"), 'a warning shows a count');
+  await button('AbML 1.3 · Warning (1)');
   assert.equal(await evaluate("document.querySelectorAll('.diagnostics [data-severity=warning]').length"), 1);
   await insert(source, 'VHH.a(1)');
   await insert(source, 'VHH.a(1)-BROKEN');
   await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('last valid')"), 'validation fallback');
   assert.equal(await evaluate("document.querySelectorAll('svg [data-node]').length"), 1);
   const notesText = () => evaluate("document.querySelector('.domain-evidence')?.textContent ?? ''");
-  await button('AbML 1.3 · Error');
+  await evaluate("document.querySelector('.source-state.is-error').click()");
   const diagnostic = '.diagnostics button[data-severity=error]';
   await click(diagnostic);
   await until(() => evaluate(`document.activeElement?.matches('${source}') && document.activeElement.selectionStart < document.activeElement.selectionEnd`), 'diagnostic selects the source span');
   await button('Switch to Chinese');
-  await button('AbML 1.3 · 错误');
+  await evaluate("document.querySelector('.source-state.is-error').click()");
   assert.match(await evaluate("document.querySelector('.diagnostics').textContent"), /不支持的结构域类型 BROKEN/);
   await button('切换至 English');
 
@@ -383,6 +387,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await entryText('YTE'), /Verified backend EU numbering/);
   await assertDisabledPresetHint('YTE', undefined, 'Verified backend EU numbering is required to edit a supplied ASEQ.');
   await key('Escape');
+  assert.equal(await selection(), '4CH2');
+  await key('Escape');
   await click(preset('S228P'));
   await button('3H');
   const beforeHingeRemoval = await text();
@@ -449,6 +455,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.doesNotMatch(await evaluate("document.querySelector('.annotations')?.textContent ?? ''"), /@MultiAb:/);
   assert.doesNotMatch(await evaluate("document.querySelector('.annotations')?.textContent ?? ''"), /M252Y/);
   assert.equal(await evaluate("document.querySelector('.inspector select option[value=CHS]')"), null);
+  await request('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 });
+  await request('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', windowsVirtualKeyCode: 27 });
+  assert.equal(await selection(), '4CH2');
   await key('Escape');
   await button('Modification');
   assert.match((await text()).split('|')[2], /NOPROTEINA/);
@@ -584,12 +593,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const name of ['KiH', 'KiH disulfide']) {
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(applied(name))})?.getClientRects().length)`), true, name);
   }
-  await editApplied('KiH disulfide', 'Swap');
+  await editApplied('KiH disulfide', 'Swap applied chains');
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(applied('KiH disulfide'))}).textContent`), /Chain 1 · Knob.*Chain 3 · Hole/);
   await assertPresetChains({ 'KIH-S354C': [3], 'KIH-Y349C': [1] });
   await button('Undo');
   await button('5CH3');
-  await editApplied('KiH', 'Swap', /RF will move from the former Hole chain/);
+  await editApplied('KiH', 'Swap applied chains', /RF will move from the former Hole chain/);
   await assertPresetChains({ 'KIH-knob': [3], 'KIH-hole': [1], 'KIH-S354C': [3], 'KIH-Y349C': [1], RF: [1] });
   await assertHighlights('KIH-knob', 'kih', '', 'W');
   await assertHighlights('KIH-hole', 'kih', 'SAV', '');
@@ -597,7 +606,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights('KIH-Y349C', 'disulfide', 'C', '');
   await assertHighlights('RF', 'other', 'RF', '');
   await button('5CH3');
-  await editApplied('RF', 'Swap');
+  await editApplied('RF', 'Swap applied chains');
   await assertPresetChains({ RF: [3] });
   await assertHighlights('RF', 'other', '', 'RF');
   await button('5CH3');
@@ -618,7 +627,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights('cFAE-F405L', 'kih', 'L', '');
   await assertHighlights('cFAE-K409R', 'kih', '', 'R');
   await button('5CH3');
-  await editApplied('cFAE', 'Swap');
+  await editApplied('cFAE', 'Swap applied chains');
   await assertPresetChains({ 'cFAE-F405L': [3], 'cFAE-K409R': [1] });
   await button('Undo');
   await button('Undo');
@@ -643,7 +652,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertHighlights(igg4Double, 'kih', 'LK', '');
   assert.equal((await text()).split('|')[2], igg4Before.abml.split('|')[2], 'IgG4 WT partner remains unchanged');
   await button('5CH3');
-  await editApplied('cFAE', 'Swap', /F405\/R409/);
+  await editApplied('cFAE', 'Swap applied chains', /F405\/R409/);
   await assertPresetChains({ [igg4Double]: [3] }, 'IgG4');
   await assertHighlights(igg4Double, 'kih', '', 'LK');
   for (let i = 0; i < 4; i++) await button('Undo');
@@ -783,6 +792,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   assert.equal(await text(), 'VL(3)-CH1(2)');
   await key('Escape');
+  assert.equal(await selectedChip(), '3VL');
+  assert.equal(await evaluate("!!document.querySelector('.toast')"), false);
+  await key('Escape');
   assert.equal(await selectedChip(), null);
   const helpLabel = 'Help & Legend';
   await evaluate(`document.querySelector(${JSON.stringify(selector(helpLabel))}).focus()`);
@@ -805,8 +817,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const curated = 'VH(1)-CL(2:7)-H(3)-CH2(4)-CH3(5)|VL(6)-CH1(7:2)[LENGTH:3][NOTE:retain me]\nASEQ(1)=GG;\nASEQ(2)=AC;\nASEQ(3)=CD;\nASEQ(4)=EF;\nASEQ(5)=GH;\nASEQ(6)=VV;\nASEQ(7)=ADC;';
   const arm = { ch1:7, cl:2, hinge:3, longName:'Long arm', shortName:'Short arm', upper:'C', ch1Sequence:'ADC', clSequence:'AC', hingeSequence:'CD', eu:220, source:'Reviewed test record', bond:'annotated', endpoints:{ch1:3, cl:2} };
   async function confirmSession() {
-    await until(() => evaluate("!!document.querySelector('.confirm-dialog[open] .primary')"), 'session preview');
-    await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+    await until(() => evaluate("!!document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')"), 'session preview');
+    await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)').click()");
   }
   const dropFile = async (markup, filename) => { await evaluate(`(() => {
     const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(markup)}], ${JSON.stringify(filename)}, {type: ${JSON.stringify(filename.endsWith('.json'))} ? 'application/json' : undefined}));
@@ -825,6 +837,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('1VH');
   assert.equal(await evaluate("document.querySelectorAll('.fc-arm-list li[aria-current]').length"), 1);
   assert.equal(await evaluate("document.querySelectorAll('.fc-mutation-group[data-category=disulfide] option[value=c0d5]').length"), 0);
+  if (await evaluate("!!document.querySelector('.toast')")) await key('Escape');
   await key('Escape');
   assert.equal(await evaluate("document.querySelectorAll('.fc-arm-list li[aria-current]').length"), 0);
   await button('Info');
@@ -881,10 +894,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await snapshot(), insertedState);
   assert.equal(await selection(), junctionSelection);
   await button('Export session');
-  const junctionPath = join(directory, 'multiab-session.json');
+  const junctionPath = join(directory, await sessionDownload(directory, until));
   const junctionSession = await until(() => readFile(junctionPath, 'utf8'), 'junction session download');
   await unlink(junctionPath);
-  await button('Clear canvas');
+  await clearCanvas();
   assert.equal(await evaluate("document.querySelectorAll('.fc-mutation-group[data-category=disulfide], .fc-mutation-group > summary').length"), 0);
   await dropFile(junctionSession, 'junction.json');
   await until(async () => (await text()) === insertedState.text, 'junction project reopened');
@@ -909,6 +922,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(boundaryState.annotations.arms.map(({ upper, bond }) => [upper, bond]), [['', 'unknown']]);
   assert.equal(await evaluate("document.querySelector('.diagram [data-bond]')"), null);
   await button('Restore conventional Fab');
+  await click('.confirm-dialog[open] .primary');
   const restoredBoundary = await snapshot();
   assert.match(restoredBoundary.text, /^VH\(1\)-CH1\(7:2\).*\|VL\(6\)-CL\(2:7\)/);
   assert.equal(restoredBoundary.annotations.arms[0].bond, 'unknown');
@@ -920,7 +934,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Export session');
   const boundarySession = await until(() => readFile(junctionPath, 'utf8'), 'boundary session download');
   await unlink(junctionPath);
-  await button('Clear canvas');
+  await clearCanvas();
   await dropFile(boundarySession, 'boundary.json');
   await until(async () => (await text()) === restoredBoundary.text, 'boundary project reopened');
   assert.deepEqual((await snapshot()).annotations, restoredBoundary.annotations);
@@ -986,7 +1000,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   const project = await snapshot();
   assert.deepEqual(project, pinned);
-  await button('Clear canvas');
+  await clearCanvas();
   assert.equal(await text(), '');
   assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
   assert.deepEqual(await snapshot(), { text: '', validText: '', pins: {}, provenance: { source: 'unknown' } });
@@ -994,7 +1008,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await snapshot(), project);
   await insert(source, `${project.text}-BROKEN`);
   await until(async () => (await snapshot()).text.endsWith('BROKEN'), 'invalid text remains visible');
-  await button('Clear canvas');
+  await clearCanvas();
   assert.equal(await text(), '');
   await button('Undo');
   assert.deepEqual(await snapshot(), { ...project, text: `${project.text}-BROKEN` });
@@ -1007,7 +1021,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const savedProject = await until(() => readFile(junctionPath, 'utf8'), 'declared bond session download');
   assert.match(JSON.parse(savedProject).editor.abml, /CH1\(16:30\)\{1\}/);
   await unlink(junctionPath);
-  await button('Clear canvas');
+  await clearCanvas();
   assert.equal(await evaluate("document.querySelector('.session-actions button:last-child').disabled"), false);
 
   const pickerPath = join(directory, 'disulfide.json');
@@ -1026,7 +1040,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Export session');
   const draftSession = await until(() => readFile(junctionPath, 'utf8'), 'invalid draft session download');
   assert.equal(JSON.parse(draftSession).editor.draft, invalidDraft);
-  await button('Clear canvas');
+  await clearCanvas();
   await dropFile(draftSession, 'draft.json');
   await until(async () => (await text()) === invalidDraft && (await solidDeclarations()) === 1, 'invalid draft reopened with its last valid diagram');
   assert.equal(await evaluate("document.querySelector('.workspace-actions [aria-label=Undo]').disabled"),true,'global restore starts fresh history');
@@ -1056,7 +1070,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await request('Emulation.setFocusEmulationEnabled', { enabled: true });
   await leavePointer();
   await until(() => evaluate(`(() => {
-    const last = document.querySelector('.dock-head button:last-child');
+    const last = document.querySelector('.dock-head button:enabled:last-child');
     if (!last?.getClientRects().length) return false;
     last.focus({ preventScroll: true });
     return document.activeElement === last;
@@ -1071,15 +1085,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   })()`);
   assert.equal(await evaluate("document.activeElement.textContent"), 'Library');
-  await until(() => evaluate("document.querySelectorAll('.library-card').length === 19"), '19 Library thumbnails');
+  await until(() => evaluate("document.querySelectorAll('.library-card').length === 24"), '24 Library thumbnails');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-head h3')].map(node => node.textContent)"),
     ['Core Formats', '1+1 Formats', '2+1 Formats', '1+1+1 Formats', '2+2 Formats', 'Building Blocks']);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-count')].map(node => Number(node.textContent))"), [2, 7, 2, 1, 3, 4]);
-  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 19);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-group-count')].map(node => Number(node.textContent))"), [2, 9, 3, 1, 4, 5]);
+  assert.equal(await evaluate("new Set([...document.querySelectorAll('.library-card')].map(card => card.getAttribute('aria-label'))).size"), 24);
   assert.equal(await evaluate("document.querySelector('.library-group-hint').textContent"), 'Click to add to diagram');
-  assert.equal(await evaluate("document.querySelectorAll('.library-add-mark').length"), 4);
+  assert.equal(await evaluate("document.querySelectorAll('.library-add-mark').length"), 5);
   assert.equal(await evaluate("document.querySelector('.chain-outline')"), null);
   const search = '[aria-label="Search library"]';
+  for (const term of ['LH','VL-VH','VL–VH']) {
+    await insert(search, term);
+    assert.equal(await evaluate("document.querySelectorAll('.library-card').length"), 5);
+  }
   await insert(search, '常用元件 fab');
   assert.equal(await evaluate("document.querySelectorAll('.library-card').length"), 2);
   await insert(search, 'VHH-Fc IgG4');
@@ -1317,11 +1335,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Redo');
   assert.equal((await snapshot()).specificityDisplay, 'antigen');
   await button('Export session');
-  const antigenPath = join(directory, 'multiab-session.json');
+  const antigenPath = join(directory, await sessionDownload(directory, until));
   const antigenSession = await until(() => readFile(antigenPath, 'utf8'), 'session with antigen names');
   assert.equal(JSON.parse(antigenSession).editor.specificityDisplay, 'antigen');
   await unlink(antigenPath);
-  await button('Clear canvas');
+  await clearCanvas();
   await dropFile(antigenSession, 'antigens.json');
   await until(async () => (await snapshot()).specificityDisplay === 'antigen', 'session restores antigen mode');
   assert.equal((await text()).match(/\[ANTI:抗原A\]/g)?.length, 2);
@@ -1342,10 +1360,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await chooseLanguage('en');
   assert.equal(await evaluate(`document.querySelector('${nameInput}').placeholder`), 'Optional name');
   await button('Export session');
-  const namedSession = await until(() => readFile(join(directory, 'multiab-session.json'), 'utf8'), 'named session download');
+  const namedPath = join(directory, await sessionDownload(directory, until));
+  assert.ok(namedPath.endsWith("Run 07 -A&B--session.json"));
+  const namedSession = await until(() => readFile(namedPath, 'utf8'), 'named session download');
   assert.equal(JSON.parse(namedSession).editor.moleculeName, named);
-  await unlink(junctionPath);
-  await button('Clear canvas');
+  await unlink(namedPath);
+  await clearCanvas();
   assert.equal(await readName(), '');
   await button('Undo');
   assert.equal(await readName(), named);
@@ -1384,11 +1404,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const legacySnapshot = { text: legacyText, validText: legacyText, pins: { c0d0: { x: 100, y: 100 } } };
   await evaluate(`localStorage.setItem('multiab.editor.v1', ${JSON.stringify(JSON.stringify(legacySnapshot))})`);
   await reloadAndWait(`document.querySelector(${JSON.stringify(source)})?.value === ${JSON.stringify(legacyText)}`, 'legacy source remains editable');
-  await button('AbML 1.3 · Error');
+  await evaluate("document.querySelector('.source-state.is-error').click()");
   assert.match(await evaluate('document.querySelector(\'[aria-label="AbML diagnostics"]\').textContent'), /Unsupported domain type: VA/);
-  await until(async () => (await snapshot()).validText === libraryDefault, 'store supported fallback');
-  assert.deepEqual(await snapshot(), { ...defaultProject, text: legacyText });
-  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 14);
+  await until(async () => (await snapshot()).validText === '', 'keep draft without a substitute canvas');
+  assert.deepEqual(await snapshot(), { text: legacyText, validText: '', pins: {} });
+  assert.equal(await evaluate("document.querySelectorAll('.diagram [data-node]').length"), 0);
 
   const portableAbml = 'X(2)-CH3(5)[NOTE:Retain this]|VH(3:8)|VL(8:3)';
   const annotatedStructure = portableAbml;
@@ -1560,7 +1580,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const preview = await entryText('KiH');
   await evaluate(`${kih}.closest('.preset').querySelector('.preset-info button').click()`);
   assert.notEqual(await entryText('KiH'), preview);
-  await key('Escape');
+  await click('.fc-detail-dialog header button');
   const loadFcScope = async (abml, name) => {
     const domainMetadata = Object.fromEntries([...abml.matchAll(/\((\d+)/g)].map(([, id]) => [id, {subclass: 'IgG1'}]));
     await dropFile(JSON.stringify({ format: 'MultiAb session', version: 1, abml, domainMetadata }), name);
@@ -1576,7 +1596,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await loadFcScope(twoPairs, 'pairs.json');
   const rf = `document.querySelector('${preset('RF')}')`;
   assert.equal(await evaluate(`${rf}.textContent`), 'Apply all pairs');
-  await evaluate(`${rf}.closest('li').querySelectorAll('.row button[aria-label^="Swap"]')[1].click()`);
+  await evaluate(`${rf}.closest('li').querySelectorAll('.row button[aria-label^="Flip preview chains"]')[1].click()`);
   await click(preset('RF'));
   await assertPresetChains({ RF: [1, 4] });
   assert.equal(await evaluate(`${rf}.textContent`), 'Remove all pairs');
@@ -1587,10 +1607,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Undo');
   await assertPresetChains({ RF: [1, 4] });
   await key('Escape');
+  assert.equal(await selection(), null);
+  assert.equal(await evaluate(`${rf}.textContent`), 'Remove all pairs');
   await click(preset('RF'));
   await assertPresetChains({ RF: [] });
   await button('2CH2');
   const beforeScope = await snapshot();
+  await evaluate("document.querySelector('[data-fc-action=YTE]').focus()");
+  assert.equal(await evaluate("!!document.querySelector('.mutation-scope')"), false);
   await click(preset('YTE'));
   assert.equal(await evaluate("document.querySelectorAll('.mutation-scope button').length"), 2);
   const menuKey = key => evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
@@ -1676,7 +1700,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const revertPair = '.applied-mutations [data-mutation=dsfv] > .row button';
   const pairBefore = await snapshot();
   await evaluate(`document.querySelector('${revertPair}').focus()`);
-  await evaluate("document.querySelector('.mutation-scope select').focus(); document.querySelector('.mutation-scope').dispatchEvent(new MouseEvent('mouseout', { bubbles:true, relatedTarget:document.body }))");
+  assert.equal(await evaluate("!!document.querySelector('.mutation-scope')"), false);
+  await click(revertPair);
+  assert.equal(await evaluate("document.activeElement === document.querySelector('.mutation-scope select')"), true);
+  await evaluate("document.querySelector('.mutation-scope').dispatchEvent(new MouseEvent('mouseout', { bubbles:true, relatedTarget:document.body }))");
   await evaluate("new Promise(resolve => setTimeout(resolve, 300))");
   assert.equal(await evaluate("document.querySelectorAll('.mutation-scope select').length"), 2);
   const pairPreview = () => evaluate("document.querySelector('.mutation-preview').textContent");
@@ -1839,7 +1866,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Export session');
   const numberedSession = await until(() => readFile(junctionPath, 'utf8'), 'numbered session download');
   await unlink(junctionPath);
-  await button('Clear canvas');
+  await clearCanvas();
   await dropFile(numberedSession, 'numbered-edits.json');
   await until(async () => (await text()) === numberedState.text, 'edited numbered session reopened');
   assert.deepEqual((await snapshot()).domainAnnotations, numberedState.domainAnnotations);
@@ -1865,7 +1892,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertDeletion();
   console.log('Numbering polish passed. Controlled FR and Fc edits, dependencies, history, SVG reopen, manual staleness, and mutation and sequence presentation.');
   const synchronizedSource = 'VH(1)|VH(2)|VL(3)\nASEQ(1)=GAV;\nASEQ(2)=GAV;\nASEQ(3)=AS;';
-  await button('Clear canvas');
+  await clearCanvas();
   await insert(source, synchronizedSource, true);
   await button('Unique');
   const firstUnique = '.cs-unique-chain:first-of-type';
@@ -2037,7 +2064,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.equal(await disabled('YTE'), false);
   }
   await button('Export session');
-  const importedSession = await until(() => readFile(junctionPath, 'utf8'), 'annotated project without numbering downloaded');
+  const importedPath = join(directory, await sessionDownload(directory, until));
+  assert.ok(importedPath.endsWith('synthetic-session.json'));
+  const importedSession = await until(() => readFile(importedPath, 'utf8'), 'annotated project without numbering downloaded');
+  await unlink(importedPath);
   assert.equal(await paste(importedFc), true);
   assert.equal(await subclassLocked(), true);
   await dropFile(importedSession, 'annotated-without-numbering.json');
@@ -2152,9 +2182,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual((await snapshot()).pins, negativePins);
   if (await evaluate("document.querySelector('.editor-app').dataset.source === 'closed'")) await button('Show source panel');
   await button('Chains');
-  const layoutSessionPath = join(directory, 'multiab-session.json');
-  try { await unlink(layoutSessionPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await button('Export session');
+  const layoutSessionPath = join(directory, await sessionDownload(directory, until));
   const layoutSession = await until(() => readFile(layoutSessionPath, 'utf8'), 'signed layout session download');
   assert.deepEqual(JSON.parse(layoutSession).editor.pins, negativePins);
   await dropFile(layoutSession, 'signed.json');

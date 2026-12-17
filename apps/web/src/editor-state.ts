@@ -1,5 +1,5 @@
 import type { HistoryAction } from './sequence-import-language';
-import { assembleChains, shiftedCysteinePosition, ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, reclassifyHeavyVariableDomains, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import { assembleChains, shiftedCysteinePosition, ABML_LIBRARY, ABML_PRESETS, appendAbmlMolecule, bindDomainAnnotationsSync, classificationReviewGroups, declaredDisulfidesForDomain, diagramNodeBoxes, disulfideKey, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, hasAbmlPreset, inspectDomainAnnotations, normalizeMoleculeName, parseAbml, readDomainMetadata, readDomainSequences, readStructureAnnotations, remapDomainAnnotations, serializePortableAbml, serializeStructureAbml, setAbmlPair, setDomainMetadata, updateAbmlDomains, validateAbml, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { ChainSequenceSegment, AbmlLibraryEntry, AbmlMolecule, DiagramLayout, DomainAnnotation, DomainAnnotationRequest, DomainMetadataMap, DomainSequence, ResidueDisulfide, SpecificityDisplay, StructureAnnotations } from '@multiab/core';
 import type { SequenceNumberingIssue } from './sequence-request';
 
@@ -254,7 +254,7 @@ function readProvenance(value: unknown, annotations?: StructureAnnotations, doma
   return provenance ?? (hasEvidence ? { source: 'unknown', backendAnnotation: 'legacy' } : undefined);
 }
 export interface EditorSnapshot extends EditorProject { readonly text: string; readonly validText: string; readonly pins: Pins; readonly actionLabel?: HistoryAction }
-export interface History { readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
+export interface History { readonly recoveryWarning?: boolean; readonly past: readonly EditorSnapshot[]; readonly present: EditorSnapshot; readonly future: readonly EditorSnapshot[] }
 export const STORAGE_KEY = 'multiab.editor.v1';
 
 function baselineFor(snapshot: EditorSnapshot, previous?: BaselineSequences, assigningIds = false): BaselineSequences {
@@ -269,9 +269,9 @@ function baselineFor(snapshot: EditorSnapshot, previous?: BaselineSequences, ass
   return result;
 }
 
-function initialHistory(text?: string): History {
+function initialHistory(): History {
   const entry = ABML_LIBRARY[0]!;
-  return { past: [], present: { text: text ?? entry.abml, validText: entry.abml, pins: {}, ...libraryProject(entry) }, future: [] };
+  return { past: [], present: { text: entry.abml, validText: entry.abml, pins: {}, ...libraryProject(entry) }, future: [] };
 }
 
 export function assess(input: string, sequences?: readonly DomainSequence[], domainMetadata?: DomainMetadataMap) {
@@ -295,7 +295,7 @@ export function loadHistory(): History {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (!stored) return initialHistory();
     const data: unknown = JSON.parse(stored);
-    if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') return initialHistory();
+    if (typeof data !== 'object' || !data || !('text' in data) || typeof data.text !== 'string') throw Error('invalid');
     const validText = 'validText' in data && typeof data.validText === 'string' ? data.validText : undefined;
     const rawSequences = 'sequences' in data ? readDomainSequences(data.sequences) : undefined;
     const splitValid = validText === undefined ? undefined : splitAbmlSequences(validText, rawSequences);
@@ -303,7 +303,7 @@ export function loadHistory(): History {
     const metadata = 'domainMetadata' in data ? readDomainMetadata(data.domainMetadata) : undefined;
     const valid = splitValid === undefined ? undefined : assess(splitValid.abml, sequences, metadata);
     if (!valid || splitValid === undefined || valid.diagnostics.some(({ severity }) => severity === 'error')) {
-      return initialHistory(data.text);
+      return { recoveryWarning: true, past: [], future: [], present: { text: data.text, validText: '', pins: {} } };
     }
     const text = data.text === validText ? splitValid.abml : data.text;
     const domainMetadata = extractDomainMetadata(valid.molecule);
@@ -322,7 +322,7 @@ export function loadHistory(): History {
       ...(numbering?.issues.length ? { domainNumberingIssues: numbering.issues } : {}),
       ...(provenance ? { provenance } : {}) }), future: [] };
   } catch {
-    return initialHistory();
+    return { ...initialHistory(), recoveryWarning: true };
   }
 }
 
@@ -457,7 +457,7 @@ export function matchesNumberingTarget(molecule: AbmlMolecule, { chain, index, i
 function restoreClassification(molecule: AbmlMolecule, snapshot: EditorSnapshot): EditorSnapshot {
   const records = snapshot.domainAnnotations;
   if (!records || snapshot.text !== snapshot.validText) return snapshot;
-  const heavy = records.filter(r => r.germline && (r.domain_type === 'VH' || r.classification_review));
+  const heavy = records.filter(r => r.germline && r.classification_review);
   return heavy.length ? withNumbering(snapshot, molecule, records, heavy) : snapshot;
 }
 
@@ -470,17 +470,8 @@ function withNumbering(snapshot: EditorSnapshot, molecule: AbmlMolecule, domainA
       && g.v_species === 'alpaca' && g.j_species === 'alpaca' ? [domain_id] : [];
   }));
   if (alpaca.size) {
-    const ids = applied.filter(r => alpaca.has(r.domain_id) && r.domain_type === 'VH').map(r => r.domain_id);
-    if (ids.length) {
-      molecule = reclassifyHeavyVariableDomains(molecule, ids, 'VHH');
-      const text = serializeStructureAbml(molecule);
-      snapshot = { ...snapshot, text, validText: text, annotations: validatedStructureAnnotations(molecule, snapshot.annotations) };
-    }
-    domainAnnotations = domainAnnotations.map(item => {
-      if (!alpaca.has(item.domain_id)) return item;
-      const { classification_review: _, ...record } = item;
-      return { ...record, domain_type: 'VHH' };
-    });
+    domainAnnotations = domainAnnotations.map(item => alpaca.has(item.domain_id) && item.domain_type === 'VH'
+      ? { ...item, classification_review: { current: 'VH', alternate: 'VHH', rule: 'alpaca' } } : item);
   }
   const hasFcEvidence = !snapshot.provenance?.backendAnnotation && applied.some(annotation =>
     ['H', 'CH2', 'CH3'].includes(annotation.domain_type)

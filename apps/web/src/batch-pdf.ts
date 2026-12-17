@@ -12,7 +12,7 @@ const margin = 34;
 const width = 527;
 const bottom = 808;
 
-export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (count: number) => void): Promise<Blob> {
+export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (count: number) => void, signal?: AbortSignal): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: 'MultiAb batch report' });
   const parser = new DOMParser();
@@ -59,6 +59,8 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
     const top = heading('Structure overview', `${rows.length} rows - Overview ${offset / 24 + 1}`);
     const pageRows = rows.slice(offset, offset + 24);
     for (const [slot, row] of pageRows.entries()) {
+      signal?.throwIfAborted();
+      progress(Math.floor((offset + slot + 1) / 2));
       const x = margin + (slot % 4) * 133;
       const y = top + Math.floor(slot / 4) * 108;
       const title = shorten(row.id, 28);
@@ -75,6 +77,7 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
   }
   for (const [index, row] of rows.entries()) {
     doc.addPage();
+    signal?.throwIfAborted();
     details[row.index] = doc.getCurrentPageInfo().pageNumber;
     await preparePdfFont(doc, row.id);
     let y = 56;
@@ -116,7 +119,7 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
       }
     }
     if ((index + 1) % 16 === 0 || index + 1 === rows.length) {
-      progress(index + 1);
+      progress(Math.floor((rows.length + index + 1) / 2));
       await new Promise(requestAnimationFrame);
     }
   }

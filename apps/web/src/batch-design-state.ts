@@ -13,9 +13,11 @@ import type { BatchDisplayRow } from './batch-worker';
 export interface Format extends EditorProject {
   id: string;
   abml: string;
+  slotMap?: Record<string, string>;
   origin: 'library' | 'editor';
 }
 export interface Unit extends DesignUnit {
+  failure?: { code: import('./sequence-request').RequestCode | 'annotationStopped' | 'annotationError' | 'timeout' | 'unreachable'; params?: Record<string, string | number> };
   id: string;
   name: string;
   group: string;
@@ -35,11 +37,25 @@ export const designKey = 'multiab.batch-design.v1';
 export const emptyDesign = (): Design => ({ formats: [], units: [], antigens: {}, bindings: {}, defaultLambda: 'IGLC2' });
 export const info = (f: Format) => inspectFormatSlots(parseAbml(f.abml).molecule);
 export const pairs = (s: string[]) => s.flatMap((a, i) => s.slice(i + 1).map(b => [a, b] as const));
-export const swap = (f: Format, a: string, b: string, id = String(crypto.randomUUID())): Format => ({
-  ...f,
-  id,
-  abml: swapFormatSpecificities(f.abml, a, b),
-});
+export const swap = (f: Format, a: string, b: string, id = String(crypto.randomUUID())): Format => {
+  const { slotMap, ...base } = f;
+  const entries = info(f).slots.map(({ code }) => {
+    const current = slotMap?.[code] ?? code;
+    return [code, current === a ? b : current === b ? a : current] as const;
+  }).filter(([from, to]) => from !== to);
+  return { ...base, id, abml: swapFormatSpecificities(f.abml, a, b),
+    ...(entries.length ? { slotMap: Object.fromEntries(entries) } : {}) };
+};
+export function formatName(f: Format) {
+  const mapping = Object.entries(f.slotMap ?? {}).sort().map(([from, to]) => from + '-' + to);
+  return [f.moleculeName || f.origin, ...mapping].join('_');
+}
+export function uniqueId(used: Set<string>, base: string) {
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = base + '-' + n;
+  used.add(id);
+  return id;
+}
 export function formatKey(f: Format) {
   return JSON.stringify(
     [serializeStructureAbml(parseAbml(f.abml).molecule), f.sequences, f.annotations, f.domainMetadata, f.domainAnnotations],
@@ -135,8 +151,9 @@ export function generate(d: Design, source?: string): BatchDisplayRow[] {
     if (!u || u.state !== 'ready') throw Error('notAssigned');
     assignments[code] = u;
   }
+  const used = new Set<string>();
   return d.formats.map((f, index) => {
-    const id = [...Object.values(assignments).map(x => x.name), f.moleculeName ?? f.origin].join('-');
+    const id = uniqueId(used, [...Object.values(assignments).map(x => x.name), formatName(f)].join('-'));
     const base = {
       index,
       id,
@@ -168,4 +185,19 @@ export function generate(d: Design, source?: string): BatchDisplayRow[] {
       return { ...base, status: 'error' as const, skipped: true, messages: [reason], statusReasons: [reason] };
     }
   });
+}
+
+export function undoDesign(before: Design, after: Design, current: Design): Design | undefined {
+  const inputs = (d: Design) => JSON.stringify(d.units.map(u =>
+    [u.id, u.rawH, u.rawL, u.name, u.group, u.notes, u.clOverride, u.fr]));
+  if (after.formats !== current.formats || after.antigens !== current.antigens ||
+      after.bindings !== current.bindings || inputs(after) !== inputs(current)) return;
+  const latest = new Map(current.units.map(u => [u.id, u]));
+  return { ...before, units: before.units.map(u => {
+    const annotated = latest.get(u.id);
+    if (!annotated) return u;
+    if (annotated.fr === u.fr) return annotated;
+    const { fr, ...rest } = annotated;
+    return u.fr === undefined ? rest : { ...rest, fr: u.fr };
+  }) };
 }

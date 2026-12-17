@@ -19,7 +19,7 @@ Distributed offline in `reference/default/` (~2.2 MB in Git: `reference.hmm`, `p
 | **Public Split-Domain Positive (MGD21, PDB `5NST`)** | N-terminal 250 aa split VH with internal inserted domain | **1/1 chain, 1/1 split group, 3/3 exact boundaries**; Editor reconstructs all 360 aa using shared `ASEQ` + middle `X` |
 | **7-Cohort Variable N-Terminal & Linker Regression** | 235 chains checked chain-by-chain for N-terminal and standard linker seams | 100% domain-order and pairing agreement across all 235 chains; Blinatumomab exact spans 7/7; Nebratamig fusion heavy chain 14/17 |
 | **Real VHH & Negative-Control Regression** | Ozoralizumab (IMGT R118), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + C220S), NbALFA (PDB `6I2G`, 42/50 contextual rule), Trastuzumab (conventional VH/VL negative control) | End-to-end pass via real HMMER + ANARCI with zero residue loss on sequence reconstruction |
-| **34 Library Snapshots Consistency** | All 34 templates (24 mature reference chains) recomputed through the local annotation pipeline | Verified in CI via `generate-library-snapshots.py --check` for 100% field-level parity |
+| **42 Library Snapshots Consistency** | All 42 templates (49 distinct chain sequences) recomputed through the local annotation pipeline | Verified in CI via `generate-library-snapshots.py --check` for 100% field-level parity |
 | **Cλ 1/2/3/7 & 108 Real Light Chains** | 4 mature Cλ self-regressions + 9 λ / 99 κ real chains | All 4 Cλ references self-match with zero spurious substitutions; consistent reference assignment across all 108 real chains |
 
 ## Known Boundaries & Limitations

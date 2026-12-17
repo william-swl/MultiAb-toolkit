@@ -56,7 +56,7 @@
 
 ## 内置 Library 框架参考（可变域掩码）
 
-Library 的 34 套离线构型采用公开结构（RCSB PDB / 专利）的可变域框架，利用 ANARCI 将 IMGT `27–38`（CDR1）、`56–65`（CDR2）与 `105–117`（CDR3）替换为占位符 `X` 并保留 FR1–FR4：
+Library 的 42 套离线构型采用公开结构（RCSB PDB / 专利）的可变域框架，利用 ANARCI 将 IMGT `27–38`（CDR1）、`56–65`（CDR2）与 `105–117`（CDR3）替换为占位符 `X` 并保留 FR1–FR4：
 - **VH**：Human adalimumab VH（PDB `3WD5` entity 3）
 - **Vκ**：Human adalimumab Vκ（PDB `3WD5` entity 2）
 - **Vλ**：Human faricimab Ang-2 Vλ（`IGLV3-21`，`WO2025128706A1` SEQ ID NO 3；旧项目兼容 PDB `1LIL` entity 1）

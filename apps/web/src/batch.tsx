@@ -48,7 +48,10 @@ type BatchTask =
   | 'batchPreparingPdf'
   | 'batchPreparingZip'
   | 'batchPreparingCsv';
+type TableInput = Extract<BatchRequest, { kind: 'annotate' }>;
 type PendingJob = {
+  input?: TableInput;
+  retryId?: string;
   files?: Map<string, File>;
   kind: BatchRequest['kind'];
   filename?: string;
@@ -101,14 +104,14 @@ function ExportDropdown({
   const ref = useRef<HTMLDetailsElement>(null);
   useLayoutEffect(() => {
     function outside(e: Event) {
-      if (ref.current?.open && !ref.current.contains(e.target as Node)) close();
+      if (ref.current?.open && !ref.current.contains(e.target as Node)) close(false);
     }
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, []);
-  function close() {
+  function close(restoreFocus = true) {
     ref.current!.open = false;
-    ref.current!.querySelector('summary')?.focus();
+    if (restoreFocus) ref.current!.querySelector('summary')?.focus();
   }
   return (
     <details
@@ -118,13 +121,14 @@ function ExportDropdown({
         if (!host.open) return;
         const rect = host.getBoundingClientRect();
         const up = innerHeight - rect.bottom < 290 && rect.top > innerHeight - rect.bottom;
+        host.dataset.left = String(rect.right < 210);
         host.dataset.up = String(up);
         host.style.setProperty('--available', Math.max(60, (up ? rect.top : innerHeight - rect.bottom) - 14) + 'px');
       }}
       aria-label={t('batchExports')}
       ref={ref}
       onKeyDown={e => {
-        if (e.key === 'Escape') close();
+        if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); close(); }
         if (disabled && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) e.preventDefault();
         if (!disabled && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
           e.preventDefault();
@@ -198,7 +202,7 @@ export function Batch({
   const current = selected === undefined ? groups[0] : groups.find(g => g.id === selected);
   const rows = current?.rows ?? [];
   const stores = useRef(
-    new Map<string, { drafts: Map<number, History>; files: Map<string, File>; page: number; filter: Filter }>()
+    new Map<string, { input?: TableInput; drafts: Map<number, History>; files: Map<string, File>; page: number; filter: Filter }>()
   );
   function store(id: string) {
     if (!stores.current.has(id)) stores.current.set(id, { drafts: new Map(), files: new Map(), page: 0, filter: 'all' });
@@ -225,6 +229,7 @@ export function Batch({
     if (current) change(current.id, g => ({ ...g, rows: fn(g.rows) }));
   }
   function select(id: string | null) {
+    setError('');
     local.filter = filter;
     local.page = page;
     const next = store(id ?? '');
@@ -233,7 +238,7 @@ export function Batch({
     setFilter(next.filter);
     setRename(undefined);
   }
-  function add(items: BatchDisplayRow[], files?: Map<string, File>) {
+  function add(items: BatchDisplayRow[], files?: Map<string, File>, input?: TableInput) {
     const id = crypto.randomUUID();
     const name = files
       ? [...files.values()].map(file => file.name).join(', ')
@@ -241,6 +246,7 @@ export function Batch({
         ? t('bdDesign') + ' ' + (groups.length + 1)
         : filename;
     const g = { id, name, filename: name, created: new Date().toISOString(), rows: items };
+    if (input && items.some(r => r.status === 'unfinished')) store(id).input = input;
     for (const r of items) if (r.status === 'unfinished' && files?.has(r.id)) store(id).files.set(r.id, files.get(r.id)!);
     update(s => ({ ...s, [key]: [g, ...s[key]] }));
     select(id);
@@ -273,12 +279,19 @@ export function Batch({
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
   const [sequenceEndpoint, setSequenceEndpoint] = useState(loadAnnotationEndpoint);
+  const savedEndpoint = useRef(sequenceEndpoint);
+  useEffect(() => {
+    if (!active) return;
+    const saved = loadAnnotationEndpoint();
+    if (saved !== savedEndpoint.current) setSequenceEndpoint(saved);
+    savedEndpoint.current = saved;
+  }, [active]);
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState<BatchTask>();
   const [pdfRowName, setPdfRowName] = useState<string>();
-  const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [progress, setProgress] = useState<{ done: number; total: number; pairing?: boolean }>();
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<{ row: BatchDisplayRow; start: History }>();
   const [rename, setRename] = useState<{ index: number; name: string }>();
@@ -288,6 +301,7 @@ export function Batch({
 
   const complete = !!current;
   const hasFastaRows = !!current && (!table || current.filename !== filename);
+  const [workerEpoch, setWorkerEpoch] = useState(0);
   const restored = useRef(new Set<string>());
   useEffect(() => {
     function endJob() {
@@ -321,11 +335,18 @@ export function Batch({
           setMapping(data.mapping);
           break;
         case 'annotating':
-          setProgress({ done: data.done, total: data.total });
+          setProgress({ pairing: data.pairing, done: data.done, total: data.total });
           break;
         case 'rows':
           if (pending?.kind === 'hydrate') latest.current.setRows(() => data.rows);
-          else latest.current.add(data.rows);
+          else if (pending?.retryId) {
+            const updates = new Map(data.rows.map(r => [r.id, r]));
+            latest.current.setRows(prior => prior.map(row => {
+              const next = updates.get(row.id);
+              return row.status === 'unfinished' && next ? { ...next, index: row.index } : row;
+            }));
+            if (!data.rows.some(r => r.status === 'unfinished')) delete store(pending.retryId).input;
+          } else latest.current.add(data.rows, undefined, pending?.input);
           break;
         case 'fastaRows': {
           if (data.mode === 'replace') {
@@ -369,7 +390,7 @@ export function Batch({
       instance.terminate();
       worker.current = null;
     };
-  }, [notify]);
+  }, [notify, workerEpoch]);
   useEffect(() => {
     if (!active || !current || busy || restored.current.has(current.id)) return;
     restored.current.add(current.id);
@@ -399,7 +420,7 @@ export function Batch({
       if (['edit', 'rename', 'reclassifyVhh'].includes(request.kind) || (request.kind === 'fasta' && request.retry))
         instance.postMessage({ kind: 'select', rows });
       instance.postMessage(request);
-      job.current = { kind: request.kind, ...details };
+      job.current = { kind: request.kind, ...(request.kind === 'annotate' ? { input: request } : {}), ...details };
       setBusy(task);
       setError('');
     } catch (reason) {
@@ -522,7 +543,7 @@ export function Batch({
     if (
       batchPdfCaution(row) &&
       !(await confirm({
-        title: t('fastaCautionTitle'),
+        title: t('pdfCautionTitle'),
         confirmLabel: t('downloadAnyway'),
         body: <p>{t('batchPdfCaution', { count: 1 })}</p>,
       }))
@@ -539,7 +560,13 @@ export function Batch({
       setPdfRowName(undefined);
     }
   }
+  const exporting = useRef<AbortController | null>(null);
+  useEffect(() => () => exporting.current?.abort(), []);
   async function download(kind: ExportKind, list: Group[]) {
+    const controller = new AbortController();
+    exporting.current = controller;
+    const source = flattenRows(list.map(g => g.rows));
+    setProgress({ done: 0, total: source.length });
     setBusy(
       kind === 'batchResultsCsv'
         ? 'batchPreparingCsv'
@@ -548,22 +575,23 @@ export function Batch({
           : 'batchPreparingZip'
     );
     try {
-      const items = await hydrate(flattenRows(list.map(g => g.rows)));
+      const items = await hydrate(source, controller.signal);
       const count = items.filter(batchPdfCaution).length;
       if (
         ['batchAllPdfs', 'bdUnique', 'bdAllChains'].includes(kind) &&
         count &&
         !(await confirm({
-          title: t('fastaCautionTitle'),
+          title: t(kind === 'batchAllPdfs' ? 'pdfCautionTitle' : 'fastaCautionTitle'),
           confirmLabel: t('downloadAnyway'),
           body: <p>{t('batchPdfCaution', { count })}</p>,
         }))
       )
         return;
-      await exportRows(kind, items, includeSequences, t, done => setProgress({ done, total: items.length }));
+      await exportRows(kind, items, includeSequences, t, done => setProgress({ done, total: items.length }), controller.signal);
     } catch (e) {
-      showError((e as Error).message);
+      if (!controller.signal.aborted) showError((e as Error).message);
     } finally {
+      exporting.current = null;
       setBusy(undefined);
       setProgress(undefined);
     }
@@ -579,6 +607,9 @@ export function Batch({
     error: rows.filter(r => r.status === 'error'),
     unfinished: rows.filter(r => r.status === 'unfinished'),
   };
+  useEffect(() => {
+    if (!busy && filter !== 'all' && !views[filter].length) { setFilter('all'); setPage(0); }
+  }, [filter, busy, views[filter].length]);
   const visible = views[filter],
     counts = { unfinished: views.unfinished.length };
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
@@ -611,18 +642,6 @@ export function Batch({
           <ButtonHints root={rootRef} />
           {confirmDialog}
           <main className="batch-main">
-            {design ? (
-              <BatchDesign
-                value={state.design}
-                update={fn => update(s => ({ ...s, design: fn(s.design) }))}
-                add={add}
-                disabled={unavailable}
-                notify={notify}
-              />
-            ) : (
-              <section className="batch-setup" aria-label={t('batchSetup')}>
-                <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
-                  <h2>{t('batchLoadFasta')}</h2>
                   <details className="batch-service">
                     <summary>{t('advancedSettings')}</summary>
                     <label className="field stacked">
@@ -639,6 +658,19 @@ export function Batch({
                       />
                     </label>
                   </details>
+            {design ? (
+              <BatchDesign
+                value={state.design}
+                update={fn => update(s => ({ ...s, design: fn(s.design) }))}
+                add={add}
+                disabled={unavailable}
+                notify={notify}
+              />
+            ) : (
+              <section className="batch-setup" aria-label={t('batchSetup')}>
+                <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
+                  <h2>{t('batchLoadFasta')}</h2>
+
                   <label
                     className="compact-dropzone"
                     data-dropping={dropping === 'fasta' || undefined}
@@ -806,11 +838,20 @@ export function Batch({
                       <>
                         {design && !busy ? '' : t(statusKey)}
                         {resultCount ? ` ${resultCount}` : ''}
-                        {progress ? ` (${t('batchProgress', progress)})` : ''}
+                        {progress?.pairing && t('pairPhase')}{progress ? ` (${t('batchProgress', { done: progress.done, total: progress.total })})` : ''}
                       </>
                     )}
                   </p>
                 </div>
+                {exporting.current && <button onClick={() => exporting.current?.abort()}>{t('abortDownload')}</button>}
+                {!busy && counts.unfinished > 0 && local.input && current && (
+                  <button onClick={() => {
+                    const input = local.input!;
+                    const ids = new Set(rows.filter(r => r.status === 'unfinished').map(r => r.id));
+                    const table = { ...input.table, rows: input.table.rows.filter(row => ids.has(row[input.columns[0]!]!.trim())) };
+                    run('batchAnnotating', { ...input, table, language, endpoint: sequenceEndpoint.trim() }, { retryId: current.id });
+                  }}>{t('retryAnnotation')}</button>
+                )}
                 {!busy && counts.unfinished > 0 && fastaFiles.current.size > 0 && (
                   <button
                     type="button"
@@ -863,7 +904,11 @@ export function Batch({
                   )}
                 </div>
               </header>
-              {error && <p className="alert">{error}</p>}
+              {error && <p className="alert" role="alert">{error}
+                <button onClick={() => setError('')}>{t('dismissToast')}</button></p>}
+              {workerFailed && <button onClick={() => {
+                setWorkerFailed(false); setError(''); restored.current.clear(); setWorkerEpoch(n => n + 1);
+              }}>{t('restartWorker')}</button>}
               {!groups.length && <div className="results-empty">{t('batchEmpty')}</div>}
               {groups.map(g => (
                 <div key={g.id} className="bd-group">
@@ -905,7 +950,7 @@ export function Batch({
                           <button
                             key={v}
                             aria-pressed={filter === v}
-                            disabled={!views[v].length}
+                            disabled={filter !== v && !views[v].length}
                             onClick={() => {
                               setFilter(v);
                               setPage(0);

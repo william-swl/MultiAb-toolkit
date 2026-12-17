@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 async def annotate(entries: list[dict]) -> list[dict]:
     from apps.sequence_service.api import app
 
+    if len(entries) > 1 and sum(len(entry['chains']) for entry in entries) > 128:
+        middle = len(entries) // 2
+        return await annotate(entries[:middle]) + await annotate(entries[middle:])
+
     table = io.StringIO()
     writer = csv.writer(table, lineterminator='\n')
     writer.writerow(['ID', 'Chain', 'Sequence'])

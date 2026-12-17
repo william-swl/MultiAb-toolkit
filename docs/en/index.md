@@ -21,7 +21,7 @@ hero:
 
 features:
   - title: Canvas and source, edited both ways
-    details: 34 built-in topology templates and 9 sourced reference antibodies. Canvas and AbML source stay in sync both ways; export PNG schematics and per-chain sequence PDFs.
+    details: 42 built-in topology templates and 9 sourced reference antibodies. Canvas and AbML source stay in sync both ways; export PNG schematics and per-chain sequence PDFs.
     link: /guide/editor
   - title: Sequence import with automatic numbering
     details: Paste or upload multi-chain FASTA to get domains, pairing, disulfides and EU / Kabat / IMGT numbering. Sequences are processed on your machine and never leave it.

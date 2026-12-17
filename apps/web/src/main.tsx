@@ -12,7 +12,7 @@ import { domainNumberingMessages, sequenceImportText } from './sequence-import-l
 import { emptyWorkspace, readSession, writeSession, validateDesign } from './app-session';
 import type { Workspace } from './app-session';
 import { designKey, info, withFormats } from './batch-design-state';
-import { downloadBlob } from './export';
+import { downloadBlob, moleculeFilename } from './export';
 import { EditorSessionError, MAX_SESSION_BYTES } from './editor-state';
 import type { EditorSnapshot } from './editor-state';
 
@@ -62,6 +62,16 @@ function Workbench({
   const [batchEditing, setBatchEditing] = useState(false);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [toast, setToast] = useState<ToastNotification & { id: number }>();
+  useEffect(() => {
+    if (!toast) return;
+    function escape(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open], :popover-open, details.bd-export[open], .mutation-scope [aria-expanded=true]')) return;
+      e.preventDefault();
+      setToast(undefined);
+    }
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [toast]);
   const toastId = useRef(0);
   const notify = useCallback((next?: ToastNotification) => {
     setToast(next ? { ...next, id: ++toastId.current } : undefined);
@@ -75,10 +85,20 @@ function Workbench({
     }
     try {
       localStorage.setItem(designKey, JSON.stringify(state.design));
+      setSaveFailed(false);
     } catch {
-      notify({ tone: 'warning', message: t('projectSaveFailed') });
+      setSaveFailed(true);
+      notify({ tone: 'warning', message: t('projectSaveFailed'), actionLabel: 'exportSession', action: () => exportRef.current() });
     }
   }, [state.design]);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const protect = saveFailed || !!state.parseGroups.length || !!state.designGroups.length;
+  useEffect(() => {
+    if (!protect) return;
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [protect]);
   function onMode(next: WorkspaceMode) {
     setBatchEditing(false);
     setState(s => ({ ...s, activeView: next }));
@@ -87,20 +107,22 @@ function Workbench({
   function onExport() {
     try {
       const content = writeSession(snapshot.current!, state);
-      const filename = 'multiab-session.json';
+      const filename = moleculeFilename(snapshot.current?.moleculeName, 'multiab', '-session.json');
       downloadBlob(new Blob([content], { type: 'application/json' }), filename);
       notify({ tone: 'success', message: t('sessionExported', { filename }) });
     } catch (e) {
       notify({ tone: 'error', message: t((e as Error).message === 'sessionLimit' ? 'sessionLimit' : 'exportFailed') });
     }
   }
+  const exportRef = useRef(onExport);
+  exportRef.current = onExport;
   async function onImport(file: File) {
     try {
       if (file.size > MAX_SESSION_BYTES) throw Error('sessionLimit');
       const { editor, workspace: w } = readSession(await file.text());
       if (
         !(await confirm({
-          title: t('importSession'),
+          title: t('importSession'), danger: true,
           confirmLabel: t('bdConfirm'),
           body: (
             <p>

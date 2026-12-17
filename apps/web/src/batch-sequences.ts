@@ -1,3 +1,4 @@
+import { sequenceImportText } from './sequence-import-language';
 import { MAX_BATCH_ROWS, normalizeMoleculeName } from '@multiab/core';
 import type { BatchTable } from '@multiab/core';
 import { annotateSequenceCsv, duplicateSymmetricChains, FASTA_FILE_PATTERN, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
@@ -71,7 +72,7 @@ export async function readBatchFasta(files: readonly File[], existingNames: read
 }
 
 export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], endpoint: string, autoPair: boolean,
-  progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  progress: (done: number, total: number, pairing?: boolean) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
   const groups = new Map(inputs.map(({ id, chains }) => [id, chains]));
   const initial = await annotateGroups(groups, endpoint, progress, signal);
   if (!autoPair) return initial;
@@ -87,13 +88,14 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
   }
   if (!candidates.size) return initial;
 
-  progress(initial.length, initial.length + candidates.size);
-  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size), signal);
+  progress(initial.length, initial.length + candidates.size, true);
+  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size, true), signal);
   const replacements = new Map(assembled.map(result => [result.id, result]));
   return initial.map(result => {
     const replacement = replacements.get(result.id);
     if (!replacement) return result;
-    if (replacement.unfinished) return replacement;
+    if (replacement.unfinished) return { ...result, warnings: [...result.warnings ?? [],
+      { code: 'auto-pair-aborted', message: sequenceImportText('en')('pairAborted') }] };
     const { molecule, diagnostics } = assess(replacement.abml, replacement.sequences);
     const expected = candidates.get(result.id)!.length;
     if (molecule.chains.length !== expected || diagnostics.some(({ severity }) => severity === 'error')) {
@@ -105,12 +107,12 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
 }
 
 export async function annotateBatchSequences(table: BatchTable, columns: readonly number[], endpoint: string,
-  progress: (done: number, total: number) => void, autoPair = false, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  progress: (done: number, total: number, pairing?: boolean) => void, autoPair = false, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
   return annotateBatchFasta(Array.from(sequenceGroups(table, columns), ([id, chains]) => ({ id, chains })), endpoint, autoPair, progress, signal);
 }
 
 async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain[]>, endpoint: string,
-  progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  progress: (done: number, total: number, pairing?: boolean) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
   const result: BatchFastaMolecule[] = [];
   let ids: string[] = [];
   let lines: string[] = [];

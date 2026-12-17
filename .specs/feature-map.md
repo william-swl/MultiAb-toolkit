@@ -17,7 +17,7 @@
 
 - **Editor** 左侧的 **Chains** 列出链及结构域，可从每条链的标题复制整链。**Info** 提供域属性、抗原标注和 **Notes**。备注在悬停结构域时显示。**Modification** 管理 Fab、CrossMab、二硫键与 Fc 预设。**Help & Legend** 在居中弹窗内展示快捷键、结构域和连接图例及残基配色。画布工具栏包含分子名、适应画布、重置布局、特异性显示、复制图像和清空。底栏提供 **Sequences**、**Add domains**、状态和帮助入口，两个抽屉互斥。左右侧栏、AbML 输入区和序列抽屉可用鼠标或键盘调整。双击结构域可解除固定。会话 JSON 可保存并恢复手动布局。
 - 验证命令：`test`、`fc-workflow`。浏览器检查 50%、100%、200% 下四方向拖拽、连续 L 命中、取消拖拽和一次撤销、负坐标会话 JSON 往返，以及桌面和窄屏的画板与底部面板。验收还检查四处分隔条拖动、键盘调整、刷新保留偏好和抽屉互斥。
-- 什么结果算通过：34 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
+- 什么结果算通过：42 个序列构型保持确定性渲染，Editor 域面板提供重链、轻链、单域和其他四组。拖入含退役语法的 AbML 会报告退役项，格式错误的会话 JSON 会报告对应字段。当前结构保留。两侧面板可分别折叠，清空后可恢复已固定位置和设计注释，复制保留序列，单键编辑保留原有普通配对，手工添加的声明键以实线绘制，保存重开后保留。Reset layout 图标清除固定域位置并适应画布，Undo 恢复原有固定点。Help 支持 Escape 关闭和焦点恢复，窄屏中英文快捷键与说明可换行。成对 Fc 糖链分别向外，计入结构图边界，配对线避开第三域。浏览器脚本检查 会话 JSON、复制图片和链序列 PDF，并检查通用 IgG 在切换与撤销亚型时仍不凭空新增键；显式启用参考 Fab 键的模板按亚型更新端点。普通 `NOTE` 只用于备注展示。域内预设标签、二硫键证据和 CrossMab 上铰链由传入的注释提供。工作台使用浅色单主题。[界面原型](../.specs/prototype/ui-polish-and-help-legend.html) · [工作台浏览器验收](../scripts/verify-editor-browser.mjs)
 
 ## Inspector 参考依据
 
@@ -27,10 +27,10 @@
 
 ## Library 固定参考序列
 
-- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 34 个条目。按构型合为 19 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 42 个条目。按构型合为 24 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
 - **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
 - 打开带 IgA、IgM、IgE 域级元数据的会话 JSON 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
-- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 34 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/workbench-info-and-catalogs.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
+- CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 42 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/workbench-info-and-catalogs.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
 
 ## 工作区切换、通知与历史
 
@@ -215,7 +215,7 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 
 ## Phase 8 操作与验收
 
-- [构型图测试](../packages/core/src/abml-render.test.ts)逐一检查 34 个模板的静态图和交互图。根级 `aria-label` 与 `desc` 提供无障碍说明。所有图元移除原生 `title`，背景先于连线绘制。[Editor 验收](../scripts/verify-editor-browser.mjs)检查复制 PNG 中的接头像素。
+- [构型图测试](../packages/core/src/abml-render.test.ts)逐一检查 42 个模板的静态图和交互图。根级 `aria-label` 与 `desc` 提供无障碍说明。所有图元移除原生 `title`，背景先于连线绘制。[Editor 验收](../scripts/verify-editor-browser.mjs)检查复制 PNG 中的接头像素。
 - [CrossMab 验收](../scripts/verify-crossmab-browser.mjs)检查 Faricimab 臂卡、上铰链键盘与悬停提示、物理位点和窄屏布局。[配对测试](../packages/core/src/crossmab.test.ts)区分未知位置和已有证据。转移和配对分别展示，内部来源保留在会话中。
 - [序列报告测试](../apps/web/src/chain-sequence-pdf.test.ts)和[下载验收](../scripts/verify-chain-downloads.mjs)核对正常链、含模板成员的去重组、跨页序列和书签。链长度后按需追加成员、拷贝数与模板警示，跳过空字段。
 - [Batch 验收](../scripts/verify-batch-browser.mjs)检查 PNG ZIP 文件名、行序、解码和错误行排除。内部 SVG 继续用于缩略图、PNG 和 PDF。[缓存测试](../apps/web/src/batch-pdf.test.ts)验证仅行名不同的同构图共享缓存。
@@ -223,14 +223,14 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 
 ## Phase 7 操作与验收
 
-- [构型图测试](../packages/core/src/abml-render.test.ts)覆盖 34 个模板。画布、SVG、PNG 和 PDF 共享 18 号 `Chain x`。按首域旋转后的外框定位，发生碰撞时先横移再上移，计入 viewBox 和外部标注避障。接头长度按供给序列、声明长度、未知的顺序显示。域提示保留手工备注，键端证据在连线上查看。
+- [构型图测试](../packages/core/src/abml-render.test.ts)覆盖 42 个模板。画布、SVG、PNG 和 PDF 共享 18 号 `Chain x`。按首域旋转后的外框定位，发生碰撞时先横移再上移，计入 viewBox 和外部标注避障。接头长度按供给序列、声明长度、未知的顺序显示。域提示保留手工备注，键端证据在连线上查看。
 - [双语原型](../.specs/prototype/phase7.html)与[编辑器验收](../scripts/verify-editor-browser.mjs)覆盖突变详情、关闭按钮、专利说明分行和适用 Fc 亚类。已应用项按链和域列位点。纯预览允许指针穿过，含候选项的菜单在选择框聚焦期间保持打开。Library 空搜索推荐 IgG1、CrossMab、VHH–Fc 和 Fab。
 - [序列报告测试](../apps/web/src/chain-sequence-pdf.test.ts)和[批量导出验收](../scripts/verify-batch-browser.mjs)核对精简后的正文、书签、失败状态、中文分类提示、CSV 诊断及总览链接。三行混合样例生成一页总览和三页详情。
 
 ## Phase 6 操作与验收
 
 - 常规 IgG1 的 CL–H 键直接连接两个锚点，S–S 位于中点并随线倾斜。直线会进入 CL 时沿外法线稍微弯曲。转移上铰链沿用原路径。[构型图回归](../packages/core/src/abml-render.test.ts)
-- Library 保留 19 张卡、34 个模板。IgG 卡提供 IgG1 和 IgG4 (S228P)。IgG1(REM) 仍可识别、编辑与导出。[真实导入及下载](../scripts/verify-chain-downloads.mjs)
+- Library 保留 24 张卡、42 个模板。IgG 卡提供 IgG1 和 IgG4 (S228P)。IgG1(REM) 仍可识别、编辑与导出。[真实导入及下载](../scripts/verify-chain-downloads.mjs)
 - [双语原型](../.specs/prototype/phase6.html)覆盖单项预览、多范围选择及风险确认。[编辑器验收](../scripts/verify-editor-browser.mjs)核对键盘、撤销、覆盖与 dsFv 候选。[导入验收](../scripts/verify-editor-import-browser.mjs)核对 Faricimab 的七个还原范围及 Dupilumab 的混合来源。[预览规则](antibody-engineering-qa.md#导入突变的证据与移除范围)
 
 ## Phase 5 操作与验收
@@ -247,3 +247,9 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - [确认原型](prototype/post-d2cc29b-polish-and-fixes.html)与[批量操作指南](../docs/zh/guide/batch-and-cli.md)对应 [Batch 浏览器验收](../scripts/verify-batch-browser.mjs)与[单元状态测试](../apps/web/src/batch-design-state.test.ts)。U1–U3、U5 保护编辑与撤销，U7–U10 覆盖精修、加入、生成和绑定，U11–U16 及 U21 覆盖导航、菜单、弹窗、CSV 和导出状态，U17–U20 覆盖 FR、抗原、编号和共轻链。U4 已取消。
 - U6 及 [Editor 导入验收](../scripts/verify-editor-import-browser.mjs)验证序列导入。[价数测试](../packages/core/src/abml-summary.test.ts)和 [Editor 浏览器验收](../scripts/verify-editor-browser.mjs)覆盖摘要。[工程规则与来源](../docs/zh/science/engineering-rules.md)对应 fc-engineering.test.ts、sequence-import-language.test.ts、test_eu_numbering.py。
 - [静态字体说明](../docs/zh/dev/setup-and-architecture.md)对应 pdf-fonts.test.ts、[链报告](../scripts/verify-chain-downloads.mjs)与批量验收。
+
+## scFv 取向与桌面交互
+
+- [取向](../docs/zh/guide/editor.md)由 abml-render.test.ts、library-panel.test.ts、batch-design-state.test.ts 和 generate-library-snapshots.py --check 核对 42 条模板、24 张卡、局部配对、序列与最终映射。
+- [序列复核](../docs/zh/guide/sequences-and-engineering.md)由 editor-state.test.ts、mutation-preview.test.ts、sequence-request.test.ts、verify-editor-browser.mjs、verify-editor-import-browser.mjs 和 verify-chain-downloads.mjs 覆盖草稿、编号、焦点、复制和下载。
+- [批次续跑](../docs/zh/guide/batch-and-cli.md)由 batch-sequences.test.ts、batch-design-annotate.test.ts、batch-design-state.test.ts、batch-export.test.ts 和 verify-batch-browser.mjs 检查中止、撤销、重试与同名导出。

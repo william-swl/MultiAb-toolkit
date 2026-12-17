@@ -19,6 +19,7 @@ import './chain-sequence-panel.css';
 
 export type ChainView = 'all' | 'unique';
 export interface ChainSequencePanelProps {
+  dirty?: { current: boolean };
   view: ChainView;
   onViewChange: (view: ChainView) => void;
   baselineSequences?: BaselineSequences | undefined;
@@ -84,7 +85,7 @@ export const ResidueSpans = memo(function ResidueSpans({ chain, segment, project
 
 type Hover = { anchor: HTMLElement; chain: number; domain: number; index: number };
 
-function readHover(e: MouseEvent<HTMLElement>): Hover | null {
+function readHover(e: { target: EventTarget }): Hover | null {
   if (!(e.target instanceof HTMLElement)) return null;
   const anchor = e.target.closest<HTMLElement>('.cs-residue');
   if (!anchor) return null;
@@ -169,7 +170,8 @@ function editKeys(event: ReactKeyboardEvent<HTMLElement>, cancel: () => void, co
   }
 }
 
-function SequenceEdit({ segment, label, count, onConfirm, onCancel }: {
+function SequenceEdit({ segment, label, count, onConfirm, onCancel, dirty }:
+  { dirty: { current: boolean } } & {
   segment: Segment; label: string; count: number; onConfirm: (sequence: string) => void; onCancel: () => void;
 }) {
   const t = useWorkbenchText();
@@ -189,11 +191,16 @@ function SequenceEdit({ segment, label, count, onConfirm, onCancel }: {
     : validatedSequence(t, mode === 'repeat' ? generated : custom ?? generated);
   const confirm = () => { if (!issue) onConfirm(sequence); };
   useLayoutEffect(() => {
+    dirty.current = (mode === 'repeat' ? generated : custom ?? generated) !== initial;
+    return () => { dirty.current = false; };
+  }, [dirty, mode, generated, custom, initial]);
+  const cancel = () => onCancel();
+  useLayoutEffect(() => {
     const field = countInput.current ?? sequenceInput.current;
     field?.closest('.cs-domain')?.scrollIntoView({ block: 'nearest' });
     field?.focus({ preventScroll: true });
   }, []);
-  return <div className="cs-inline-edit" role="group" aria-label={t('editDomainSequence', { label })} onKeyDown={event => editKeys(event, onCancel, confirm)}>
+  return <div className="cs-inline-edit" role="group" aria-label={t('editDomainSequence', { label })} onKeyDown={event => editKeys(event, cancel, confirm)}>
     {count > 1 && <p>{t('editMatchingDomains', { count })}</p>}
     {linker && <div className="segmented small" role="group" aria-label={t('linkerMode')}>
       <button type="button" aria-pressed={mode === 'repeat'} onClick={() => setMode('repeat')}>(G₄S)ₙ</button>
@@ -211,15 +218,15 @@ function SequenceEdit({ segment, label, count, onConfirm, onCancel }: {
       value={custom ?? generated} onChange={event => setCustom(event.target.value)} spellCheck={false} />}
     <div className="cs-edit-footer">
       <p aria-live="polite">{length} aa{issue && <> · <span className="cs-edit-error">{issue}</span></>}</p>
-      <div className="cs-domain-actions"><button type="button" disabled={!!issue} onClick={confirm}>{t('confirm')}</button>
-        <button type="button" onClick={onCancel}>{t('cancel')}</button></div>
+      <div className="cs-domain-actions"><button type="button" className="primary" disabled={!!issue} data-hint="Ctrl/⌘ + Enter" onClick={confirm}>{t('confirm')}</button>
+        <button type="button" onClick={cancel}>{t('cancel')}</button></div>
     </div>
   </div>;
 }
 
 type PanelAction = { molecule: AbmlMolecule; view: ChainView; chain: number; index: number; targets: readonly DomainAddress[] };
 
-export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
+export function ChainSequencePanel({ dirty, baselineSequences, molecule, moleculeName, annotations, bindings, view, onViewChange, selected, getFormatSvg, onSelect, disabled = false,
   onEditSequence, onHoverChains, onConfirm }: ChainSequencePanelProps) {
   const t = useWorkbenchText();
   const chains = useMemo(() => assembleChains(molecule, bindings), [molecule, bindings]);
@@ -242,24 +249,26 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
   const projections = useMemo(() => baseProjections.map((segments, chain) =>
     segments.map((projection, index) => projectNumbering(chains[chain]!.segments[index]!, projection, deferredScheme))),
   [chains, baseProjections, deferredScheme]);
+  const pinned = useRef(false);
   const [hover, setHover] = useState<Hover | null>(null);
   useEffect(() => { setHover(null); }, [chains, view, scheme]);
   useEffect(() => {
     if (!hover) return;
-    const dismiss = () => setHover(null);
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
+    const dismiss = () => { pinned.current = false; setHover(null); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); dismiss(); } };
     window.addEventListener('scroll', dismiss, true);
     window.addEventListener('resize', dismiss);
-    window.addEventListener('keydown', escape);
+    window.addEventListener('keydown', escape, true);
     return () => {
       window.removeEventListener('scroll', dismiss, true);
       window.removeEventListener('resize', dismiss);
-      window.removeEventListener('keydown', escape);
+      window.removeEventListener('keydown', escape, true);
     };
   }, [hover !== null]);
   const hoveredSegment = hover ? chains[hover.chain]?.segments[hover.domain] : undefined;
   const hoveredProjection = hover ? projections[hover.chain]?.[hover.domain] : undefined;
   function onMouseOver(event: MouseEvent<HTMLElement>): void {
+    if (pinned.current) return;
     const target = readHover(event);
     setHover(current => current?.anchor === target?.anchor ? current : target);
   }
@@ -275,6 +284,13 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
   useEffect(() => { hoverCallback.current?.(highlighted); }, [highlighted]);
   useEffect(() => () => hoverCallback.current?.(undefined), []);
   useEffect(() => { if (!unique) setHoveredGroup(undefined); }, [unique]);
+  const localDirty = useRef(false);
+  const draftDirty = dirty ?? localDirty;
+  async function mayDiscard() {
+    return !draftDirty.current || !onConfirm || await onConfirm({
+      title: t('discardEdit'), body: t('discardEdit'), danger: true, confirmLabel: t('confirm'),
+    });
+  }
   const [action, setAction] = useState<PanelAction>();
   const restoreFocus = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
@@ -287,23 +303,29 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
     restoreFocus.current = null;
   }
   const [copied, setCopied] = useState('');
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(''), 3000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   useEffect(() => { setCopied(''); }, [molecule, view]);
   const selectedRow = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'pdf' | 'fasta'>();
   useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [selected?.chain, selected?.index, view]);
   const unresolved = chains.flatMap(c => c.segments.filter(s => s.sequence === null).map(s => `${t('chainNumber', { number: c.chainIndex + 1 }).toLowerCase()}, ${localizedDomainName(t, s)}`));
   const structureWarning = t('chainBoundariesDiffer');
   const blocked = disabled || !chains.length || unresolved.length > 0 || chains.some(c => c.sequence === null);
-  async function copySequence(sequence: string, index: number): Promise<void> {
+  async function copySequence(sequence: string, index: number, template: boolean, label: string): Promise<void> {
     setError('');
     setCopied('');
     const residues = ambiguousResidues(sequence);
-    if (residues && onConfirm && !await onConfirm({ title: t('copyAmbiguousTitle'), confirmLabel: t('copyAnyway'),
+    if (template && onConfirm && !await onConfirm({ title: t('copyTemplate'), body: t('fastaCautionTemplate', { label }), confirmLabel: t('copyAnyway') })) return;
+    if (!template && residues && onConfirm && !await onConfirm({ title: t('copyAmbiguousTitle'), confirmLabel: t('copyAnyway'),
       body: <p>{t('copyAmbiguousBody', { residues })}</p> })) return;
     try {
       await navigator.clipboard.writeText(sequence);
-      setCopied(t('copiedUniqueSequence', { number: index + 1 }));
+      setCopied(String(index));
     } catch (error) {
       setError(error instanceof Error ? t('clipboardError', { detail: error.message }) : t('clipboardUnavailable'));
     }
@@ -318,10 +340,10 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
           ...isTemplate ? [t('fastaCautionTemplate', { label })] : [],
           ...ambiguousResidues(chain.sequence) ? [t('fastaCautionAmbiguous', { label, residues: ambiguousResidues(chain.sequence) })] : [],
         ]);
-      if (cautions.length && !await onConfirm({ title: t('fastaCautionTitle'), confirmLabel: t('downloadAnyway'),
+      if (cautions.length && !await onConfirm({ title: t(format === 'pdf' ? 'pdfCautionTitle' : 'fastaCautionTitle'), confirmLabel: t('downloadAnyway'),
         body: <><p>{t('fastaCautionIntro')}</p><ul>{cautions.map(line => <li key={line}>{line}</li>)}</ul></> })) return;
     }
-    setBusy(true);
+    setBusy(format);
     try {
       const filename = moleculeFilename(moleculeName, 'multiab', `-chains.${format}`);
       if (format === 'fasta') {
@@ -335,16 +357,18 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
         downloadBlob(pdf, filename);
       }
     } catch (e) { setError(e instanceof Error ? e.message : t('sequenceExportFailed')); }
-    finally { setBusy(false); }
+    finally { setBusy(undefined); }
   }
   function renderChain(chain: Chain, members: readonly Chain[], aligned: boolean, group?: ChainSequenceGroup, groupIndex = 0) {
     const { sequence, length, chainIndex } = chain;
     const isTemplate = group?.isTemplate ?? chain.isTemplate;
     const title = group ? (sequence ? t('uniqueNumber', { number: groupIndex + 1 }) : t('unresolved')) : t('chainNumber', { number: chainIndex + 1 });
-    const copyable = group && sequence && !group.isTemplate && /^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/i.test(sequence);
+    const copyable = sequence && /^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/i.test(sequence);
     const draft = currentAction?.chain === chainIndex ? currentAction : undefined;
-    const start = (event: MouseEvent<HTMLButtonElement>, next: PanelAction) => {
-      restoreFocus.current = event.currentTarget;
+    const start = async (event: MouseEvent<HTMLButtonElement>, next: PanelAction) => {
+      const button = event.currentTarget;
+      if (!await mayDiscard()) return;
+      restoreFocus.current = button;
       setHover(null);
       setAction(next);
     };
@@ -359,8 +383,8 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
         <span>{subtitle}</span>
         {isTemplate && <> / <span className="cs-template-label">{t('sequenceTemplate')}</span></>}</div>
         <div className="cs-domain-actions">
-          {copyable && <button type="button" className="cs-copy-sequence" disabled={disabled} aria-label={t('copyUniqueSequence', { number: groupIndex + 1 })}
-            onClick={() => void copySequence(sequence, groupIndex)}>{t('copySequence')}</button>}
+          {copyable && <button type="button" className="cs-copy-sequence" disabled={disabled} aria-label={group ? t('copyUniqueSequence', { number: groupIndex + 1 }) : t('copySequence') + ' · ' + title}
+            onClick={() => void copySequence(sequence, chainIndex, !!isTemplate, title)}>{t(copied === String(chainIndex) ? 'copyDone' : 'copySequence')}</button>}
         </div>
       </header>
       {!aligned && <p className="cs-warning">{structureWarning}</p>}
@@ -394,7 +418,7 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
           <button type="button" className="cs-domain-select" data-modified={modified || undefined} aria-pressed={active} aria-label={t('selectDomainInChain', { name, number: chainIndex + 1 }) + suffix}
             data-hint={domainHint} data-hint-multiline onClick={() => onSelect(chainIndex, index)}>{label}</button>
           <div className="cs-detail">
-            {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans chain={chainIndex} segment={segment}
+            {segment.sequence !== null ? <div className="cs-sequence"><code><ResidueSpans navigable chain={chainIndex} segment={segment}
               projection={projections[chainIndex]![index]!} /></code></div>
               : <p className="cs-missing">{t('sequenceUnavailable')}{" "}{evidenceText(t, segment.source)}.</p>}
             {(aligned ? members : [chain]).map(member => {
@@ -410,8 +434,8 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
             <HintButton disabled={blocked} hint={reason ?? t('editSequenceHint')} multiline={blocked}
               aria-expanded={!!rowAction} onClick={event => start(event, { ...base, index, targets })}>{t('edit')}</HintButton>
           </div>}
-          {!blocked && rowAction && onEditSequence && <SequenceEdit segment={segment} label={label} count={rowAction.targets.length}
-            onCancel={closeAction} onConfirm={async seq => { if (await onEditSequence(rowAction.targets, seq)) closeAction(); }} />}
+          {!blocked && rowAction && onEditSequence && <SequenceEdit dirty={draftDirty} segment={segment} label={label} count={rowAction.targets.length}
+            onCancel={async () => { if (await mayDiscard()) closeAction(); }} onConfirm={async seq => { if (await onEditSequence(rowAction.targets, seq)) closeAction(); }} />}
         </div>;
       })}
       {!aligned && members.filter(member => member !== chain).flatMap(member => member.segments.flatMap(segment =>
@@ -419,16 +443,34 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
           key={`${member.chainIndex}:${segment.domainIndex}:${i}`}>{evidenceText(t, note)}</p>)))}
     </section>;
   }
-  return <section className="chain-sequence-panel" aria-label={t('chainSequences')} onMouseOver={onMouseOver} onMouseLeave={() => setHover(null)}
-    onKeyDown={event => { if (event.key === 'Delete') event.stopPropagation(); }}>
+  return <section className="chain-sequence-panel" aria-label={t('chainSequences')} onMouseOver={onMouseOver} onMouseLeave={() => { if (!pinned.current) setHover(null); }}
+    onFocus={event => { const item = readHover(event); if (item) { pinned.current = true; setHover(item); } }}
+    onClick={event => {
+      if ((event.target as Element).closest('.cs-residue-tooltip')) return;
+      const item = readHover(event);
+      pinned.current = !!item;
+      setHover(item);
+    }}
+    onKeyDown={event => {
+      if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation();
+      const item = readHover(event);
+      if (!item || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'ArrowRight' ? item.anchor.nextElementSibling : item.anchor.previousElementSibling;
+      if (next instanceof HTMLElement) {
+        item.anchor.tabIndex = -1;
+        next.tabIndex = 0;
+        next.focus();
+      }
+    }}>
     <div className="cs-toolbar"><div>
-      <SegmentedControl label={t('chainSequenceView')} value={view} onChange={onViewChange} compact
+      <SegmentedControl label={t('chainSequenceView')} value={view} onChange={async next => { if (next !== view && await mayDiscard()) onViewChange(next); }} compact
         options={[{ value: 'all', label: t('allChains'), hint: t('allChainsHint') },
           { value: 'unique', label: t('unique'), hint: t('uniqueChainsHint') }]}/>
       <SegmentedControl label={t('variableNumbering')} value={scheme} onChange={setScheme} compact
         options={schemes.map(value => ({ value, label: value, hint: t('numberingSchemeHint', { scheme: value }) }))}/>
-    </div><div><button type="button" disabled={blocked || busy} onClick={() => void download('fasta')}>{t('downloadFasta')}</button>
-      <button type="button" disabled={blocked || busy} onClick={() => void download('pdf')}>{t('downloadPdf')}</button></div></div>
+    </div><div><HintButton hint={disabled ? t('fixAbmlFirst') : blocked ? t('unresolvedChain') : t('downloadFasta')} disabled={blocked || !!busy} aria-busy={busy === 'fasta'} onClick={() => void download('fasta')}>{t(busy === 'fasta' ? 'exportBusy' : 'downloadFasta')}</HintButton>
+      <HintButton hint={disabled ? t('fixAbmlFirst') : blocked ? t('unresolvedChain') : t('downloadPdf')} disabled={blocked || !!busy} aria-busy={busy === 'pdf'} onClick={() => void download('pdf')}>{t(busy === 'pdf' ? 'exportBusy' : 'downloadPdf')}</HintButton></div></div>
     {!chains.length && <p>{t('addChainSequence')}</p>}
     {disabled && <p className="cs-warning">{t('fixSequenceExport')}</p>}
     {!!unresolved.length && <p className="cs-warning">{t('exportUnresolved', { domains: unresolved.join('; ') })}</p>}
@@ -440,7 +482,6 @@ export function ChainSequencePanel({ baselineSequences, molecule, moleculeName, 
       {!!information.length && <div>{!!warnings.length && <b>{t('reviewInfo')} ({information.length})</b>}{reviewList(information)}</div>}
     </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
-    {unique && copied && <p className="cs-copy-status" role="status">{copied}</p>}
     {unique ? groups.map((group, index) => renderChain(group.representative, group.chains, group.aligned, group, index))
       : chains.map(chain => renderChain(chain, [chain], true))}
     {hover && hoveredSegment && hoveredProjection && <ResidueTooltip hover={hover} segment={hoveredSegment} projection={hoveredProjection} />}

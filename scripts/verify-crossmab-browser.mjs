@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withBrowser } from './local-browser.mjs';
+import { sessionDownload, withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
 const endpoint = loopbackEndpoint(process.env.MULTIAB_CROSSMAB_URL ?? 'http://localhost:8274/v1/annotate');
@@ -100,6 +100,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.equal(await evaluate(`document.querySelector('[aria-label="Fc preset subclass"]') === null`), true);
   await assertUnselected();
   await click('Restore conventional Fab', 'Chains 2 & 4');
+  await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
   const restoredTopology = await source();
   const restored = restoredTopology.split('|');
   assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), conventionalSequences);
@@ -110,6 +111,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await evaluate(`document.querySelector('.viewport').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   await assertUnselected();
   await click('Create CrossMab arm', 'Chains 4 & 2');
+  await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
   assert.equal(await source(), original);
   await click('Undo');
   assert.equal(await source(), restoredTopology);
@@ -218,6 +220,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await writeFile(process.env.MULTIAB_CROSSMAB_SCREENSHOT, Buffer.from(data, 'base64'));
   }
   await click('Restore conventional Fab');
+  await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
   await waitText(crossArm, 'predicted bond');
   const conventional = (await source()).split('|');
   assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).sequences"), conventionalSequences);
@@ -231,6 +234,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.deepEqual((await source()).split('\n')[0].split('|'), conventional);
   await selectDomain('c3d2');
   await click('Create CrossMab arm');
+  await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
   await waitText(crossArm, 'EPKSC (209–213) · chain end');
   assert.equal(await source(), original);
   assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-bond][data-disulfide=predicted]').length`), 1);
@@ -250,7 +254,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     }
   }, 'browser storage restored after reload');
   await click('Export session');
-  const saved = (await download('multiab-session.json')).toString('utf8');
+  const saved = (await download(await sessionDownload(directory, until))).toString('utf8');
   const session = JSON.parse(saved);
   assert.equal(session.format, 'MultiAb session');
   assert.ok(session.editor.annotations.disulfides.some(bond => bond.evidence === 'predicted'
@@ -262,8 +266,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   session.parseGroups = [{id:'fixture',name:'CrossMab',filename:'crossmab.csv',created:new Date(0).toISOString(),
     rows:[{...project,index:0,id:'CrossMab',source:abml,original:abml,status:'pass',messages:[],warnings:[],classificationReviews:[],statusReasons:[]}]}];
   await dropSession(JSON.stringify(session));
-  await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] .primary')"),'session preview');
-  await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+  await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')"),'session preview');
+  await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)').click()");
   await until(()=>evaluate("!!document.querySelector('.batch-thumb img')"),'restored row');
   await click('CrossMab');
   await until(() => evaluate(`document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'session JSON reopened in batch row');
