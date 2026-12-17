@@ -93,7 +93,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   const canvasMutations = selector => evaluate(`document.querySelector(${quote(`.diagram [data-node="${selector}"]`)})?.dataset.domainMutations ?? ''`);
   const downloadProject = async () => {
     await button('Export session');
-    const path = join(directory, 'multiab.multiab.json');
+    const path = join(directory, 'multiab-session.json');
     const svg = await until(() => readFile(path, 'utf8').catch(error => {
       if (error.code !== 'ENOENT') throw error;
       return false;
@@ -101,11 +101,14 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await unlink(path);
     return svg;
   };
-  const reopenProject = svg => evaluate(`(() => {
+  const reopenProject = async svg => { await evaluate(`(() => {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File([${quote(svg)}], 'project.json', { type: 'application/json' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
   })()`);
+    await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] .primary')"),'session preview');
+    await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+  };
   const luminance = (rgb) => {
     assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
     const channels = rgb.match(/\d+/g).map((channel) => {
@@ -234,12 +237,12 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     window.fetch = (_,options) => window.originalFetch(${quote(galleryEndpoint)},options);
     document.querySelector('.chain-list li:nth-child(2) .domain-chip:nth-child(2)').click();
   })()`);
-  await button('λ · IGLC1');
+  await button('λ · IGLC2');
   await until(async () => (await project()).domainMetadata[7].lightType === 'lambda', 'CL template replacement');
   const changed = await project();
   assert.deepEqual(changed.sequences.filter(r => r.id !== 7), beforeCL.sequences.filter(r => r.id !== 7));
   assert.equal(changed.sequences.find(r => r.id === 7).value.length, 106);
-  assert.equal(changed.domainAnnotations.find(r => r.domain_id === 7).eu.reference, 'P0CG04');
+  assert.equal(changed.domainAnnotations.find(r => r.domain_id === 7).eu.reference, 'P0DOY2');
   assert.equal(changed.annotations.disulfides.length, 4);
   await evaluate('window.fetch = () => Promise.reject(new TypeError("offline"))');
   await button('κ · IGKC');
@@ -819,7 +822,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('Redo');
     await until(async () => (await source()) === appliedStructure && (await editedSequence()) === wt, 'edited Faricimab after redo');
     await reopenProject(project);
-    await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes('Loaded project.json')`), 'edited Faricimab project reopened');
+    await until(() => evaluate(`document.querySelector('.toast-message')?.textContent.includes('Loaded project.json')`), 'edited Faricimab project reopened');
     assert.doesNotMatch(await canvasMutations(key), /LALAPG|IHH-AAA|rapid clearance/i);
     await setField('[aria-label="AbML source"]', `${annotated}\n${savedSequences.map(({ id, value }) => `ASEQ(${id})=${value};`).join('\n')}`);
     await until(async () => (await canvasMutations(key)).includes('LALAPG'), 'old evidence rebinds to the restored sequence');
@@ -845,7 +848,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.deepEqual(await storedNumbering(), records);
       if (accession === 'P0DOY3') {
         const damaged = JSON.parse(project);
-        damaged.domainAnnotations.find(record => record.domain_id === cl.domain_id).eu.aseq_sha256 = 'damaged';
+        damaged.editor.domainAnnotations.find(record => record.domain_id === cl.domain_id).eu.aseq_sha256 = 'damaged';
         await reopenProject(JSON.stringify(damaged));
         await until(async () => (await storedNumbering())?.length === 6, 'six independent annotations survive a damaged CL record');
         await until(() => evaluate(`document.querySelector('.toast[data-tone="warning"] [role=status]')?.textContent.includes('Damaged domain record: ID ${cl.domain_id}.')`),

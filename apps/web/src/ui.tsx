@@ -427,13 +427,14 @@ export function ResizeHandle({ label, orientation, value, min, max, defaultValue
     onPointerDown={startDrag} onDoubleClick={() => onChange(clamp(defaultValue))} onKeyDown={onKeyDown}/>;
 }
 
-export type WorkspaceMode = 'editor' | 'batch';
+export type WorkspaceMode = 'editor' | 'batch-design' | 'batch-parse';
 
 interface TopBarProps {
   mode: WorkspaceMode;
   language: SequenceImportLanguage;
   onLanguageChange: (language: SequenceImportLanguage) => void;
   onMode: (mode: WorkspaceMode) => void;
+  sessions?: ReactNode;
   actionsRef: Ref<HTMLDivElement>;
 }
 
@@ -448,8 +449,8 @@ export function SegmentedControl<Value extends string>({ label, value, options, 
 }) {
   const Group = navigation ? 'nav' : 'div';
   return <Group className={`sliding-segmented${compact ? ' small' : ''}`} role={navigation ? undefined : 'group'}
-    aria-label={label} data-second={options[1]?.value === value}>
-    <span className="sliding-thumb" aria-hidden="true"/>
+    style={{gridTemplateColumns:'repeat('+options.length+',minmax(0,1fr))'}} aria-label={label} data-second={options[1]?.value === value}>
+    <span style={{width:'calc((100% - 6px) / '+options.length+')',transform:'translateX('+100*options.findIndex(o=>o.value===value)+'%)'}} className="sliding-thumb" aria-hidden="true"/>
     {options.map(option => <button type="button" key={option.value} aria-pressed={value === option.value}
       disabled={disabled} data-hint={option.hint} onClick={() => onChange(option.value)}>{option.label}</button>)}
   </Group>;
@@ -458,7 +459,7 @@ export function SegmentedControl<Value extends string>({ label, value, options, 
 declare const __RELEASE_TAG__: string;
 const releaseTag = typeof __RELEASE_TAG__ === 'string' ? __RELEASE_TAG__ : '';
 
-export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef }: TopBarProps) {
+export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef, sessions }: TopBarProps) {
   const header = useRef<HTMLElement>(null);
   const t = sequenceImportText(language);
   return <header className="topbar" ref={header}>
@@ -477,9 +478,9 @@ export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef }:
       </div>
     </div>
     <SegmentedControl label={t('workspace')} value={mode} onChange={onMode} navigation
-      options={[{ value: 'editor', label: t('editor') }, { value: 'batch', label: t('batch') }]}/>
+      options={[{ value: 'editor', label: t('editor') }, { value:'batch-design',label:t('bdDesign') },{value:'batch-parse',label:t('bdParse')}]}/>
     <div className="topbar-actions">
-      <div className="workspace-actions" ref={actionsRef}/>
+      <div className="workspace-actions" ref={actionsRef}/>{sessions}
       <button type="button" aria-label={t('switchLanguage')} data-hint={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}><Icon name="language"/>{language === 'en' ? 'EN' : '中文'}</button>
     </div>
   </header>;

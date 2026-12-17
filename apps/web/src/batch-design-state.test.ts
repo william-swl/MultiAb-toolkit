@@ -1,0 +1,50 @@
+import { test, expect } from 'vitest';
+import { pairs, parseUnits, template, formatKey, swap } from './batch-design-state';
+import { compatible, emptyDesign, generate, withFormats } from './batch-design-state';
+import { validateDesign } from './app-session';
+
+test('pair count is independent of labels and order', () => {
+  expect(pairs(['a'])).toHaveLength(0);
+  expect(pairs(['a', 'c', 'e', 'f'])).toHaveLength(6);
+  const f = { id: '1', origin: 'editor' as const, abml: 'VH.a(1)|VH.c(2)|VH.f(3)' };
+  const g = swap(f, 'a', 'f');
+  expect(formatKey(swap(g, 'f', 'a'))).toBe(formatKey(f));
+  expect(formatKey(g)).not.toBe(formatKey(f));
+});
+test('template preserves group and rejects unknown genes', () => {
+  const rows = parseUnits(template + 'A,test,AAA,GGG,IGLC2,\nB,other,AAA,,IGLC9,\n');
+  expect(rows[0]?.unit?.group).toBe('A');
+  expect(rows[1]?.unit).toBeUndefined();
+});
+test('validates VHH presence, counts and distinct mappings on restore', () => {
+  const f = { origin: 'library' as const, id: '1', abml: 'VH.a(1:2)|VL.a(2:1)|VH.c(3:4)|VL.c(4:3)' };
+  expect(compatible([f, { ...f, abml: 'VHH.a(1)|VHH.c(2)' }])).toBe(false);
+  expect(compatible([f, { ...f, abml: 'VH.a(1:2)|VL.a(2:1)' }])).toBe(false);
+  const d = withFormats(emptyDesign(), [f, swap(f, 'c', 'a')]);
+  d.units = ['a', 'c'].map(id => ({
+    name: id,
+    id,
+    group: 'g',
+    notes: '',
+    rawH: 'AAA',
+    vh: 'AAA',
+    rawL: 'GGG',
+    vl: 'GGG',
+    state: 'ready',
+  }));
+  d.bindings = { a: 'a', c: 'c' };
+  d.antigens = { a: 'Alpha', c: 'Gamma' };
+  const rows = generate(validateDesign(JSON.parse(JSON.stringify(d))));
+  expect(rows.map(x => x.source.split('|')[0])).toEqual(['VH.a(1:2)[ANTI:Alpha]', 'VH.c(1:2)[ANTI:Gamma]']);
+  d.units[0]!.vh = 'CCC';
+  expect(rows[0]?.sequences?.[0]?.value).toBe('AAA');
+});
+
+test('different swap paths reach the same format while engineering changes stay distinct', () => {
+  const f = { id: 'x', origin: 'library' as const, abml: 'VHH.a(1)|VHH.c(2)|VHH.f(3)' };
+  const one = swap(swap(f, 'a', 'c'), 'c', 'f');
+  const two = swap(swap(f, 'a', 'f'), 'a', 'c');
+  expect(formatKey(one)).toEqual(formatKey(two));
+  expect(formatKey({ ...one, origin: 'editor', moleculeName: 'alias' })).toBe(formatKey(one));
+  expect(formatKey({ ...one, sequences: [{ kind: 'ASEQ', id: 1, value: 'AAA' }] })).not.toBe(formatKey(one));
+});

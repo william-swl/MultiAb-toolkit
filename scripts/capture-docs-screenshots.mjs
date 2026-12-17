@@ -218,7 +218,7 @@ async function captureLocale(chrome, url, locale) {
     await savePng('sequence-drawer.png');
 
     // 3. Switch to Batch and render 4 real molecules
-    await clickButtonByText(locale === 'zh' ? /^(批量|Batch)$/ : /^Batch$/);
+    await clickButtonByText(locale === 'zh' ? /^(批量解析|Batch Parse)$/ : /^Batch Parse$/);
     await until(
       () => evaluate('Boolean(document.querySelector(\'input[type="file"][accept*=".csv"]\'))'),
       'batch mount',

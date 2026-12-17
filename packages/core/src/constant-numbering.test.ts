@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { constantImgtPosition, constantReferenceCoordinateSystem, constantReferencePosition, referenceConstantNumbering } from './constant-numbering.js';
-import { HEAVY_REFERENCES, LIGHT_REFERENCES, referenceEuPosition } from './sequence-references.js';
+import { HEAVY_REFERENCES, LIGHT_REFERENCES, LAMBDA_CONSTANT_REFERENCES, referenceEuPosition } from './sequence-references.js';
 
 const domains = ['CH1', 'H', 'CH2', 'CH3'] as const;
 
@@ -71,7 +71,7 @@ test('uses Eu for kappa and official Kabat coordinates for lambda without fabric
   expect(constantReferenceCoordinateSystem('P01834')).toBe('EU');
   expect(constantImgtPosition('P01834', 'CL', 214)).toBe('126');
   const lambda = referenceConstantNumbering('P0CG04', 'CL');
-  expect(lambda.map(row => row.reference).join('')).toBe(LIGHT_REFERENCES.lambda.sequence);
+  expect(lambda.map(row => row.reference).join('')).toBe(LAMBDA_CONSTANT_REFERENCES[0].sequence);
   expect(lambda[0]).toEqual({ position: '107A', imgt: '1.5', reference: 'G' });
   expect(constantImgtPosition('P0CG04', 'CL', '107A')).toBe('1.5');
   expect(constantReferenceCoordinateSystem('P0CG04')).toBe('Kabat');
@@ -102,4 +102,10 @@ test('does not supply a constant label for unknown or wrong references or domain
   expect(referenceConstantNumbering('P01857', 'CL')).toEqual([]);
   expect(referenceConstantNumbering('P01857', 'VH')).toEqual([]);
   expect(constantImgtPosition('P01834', 'CH1', 118)).toBeUndefined();
+});
+
+test('defaults lambda to IGLC2 without losing any reference', async () => {
+  const { LAMBDA_CONSTANT_REFERENCES } = await import('./sequence-references.js');
+  expect(LIGHT_REFERENCES.lambda.accession).toBe('P0DOY2');
+  expect(LAMBDA_CONSTANT_REFERENCES.map(r => r.gene)).toEqual(['IGLC1','IGLC2','IGLC3','IGLC7']);
 });

@@ -90,3 +90,7 @@ In **Modification → Fab / CrossMab**, eligible conventional or crossed arms su
 
 - **VH / VHH review**: confirm / switch buttons appear only for domains whose classification is uncertain. Copies with the same sequence, type and trigger can be confirmed or switched together; the sequence and numbering stay the same, and pairings that no longer apply are cleaned up.
 - **Engineering review**: collects Protein A/L, asymmetric FcRn, effector conflicts (e.g., ADCC enhancement vs. silencing, HexaBody vs. low CDC), unilateral IgG4 `S228P`, and CH4 disulfide checks. Each note is either a **Warning** or **Info**, and none of them blocks anything. The basis for each rule is in [Antibody Engineering Rules](/science/engineering-rules).
+
+## Batch Design light-chain references
+
+κ uses IGKC. New λ selections default to IGLC2. UniProt references include IGLC1 (P0CG04), IGLC2 (P0DOY2), IGLC3 (P0DOY3) and IGLC7 (A0M8Q6). Loading a project preserves existing sequences. Correct overrides that conflict with the detected type. CL follows the adjacent VL, the inner VL for DVD-Ig, or the paired variable domain for CrossMab. scFv and VHH do not create an extra CL. CL_MUTATION_RESET flags a custom CL replaced by a reference. Review the VL–CH1 elbow after a type change. See [Batch Design](./batch-and-cli.md) and `packages/core/src/batch-design.test.ts`.

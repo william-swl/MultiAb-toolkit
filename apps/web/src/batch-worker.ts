@@ -1,4 +1,24 @@
-import { MAX_BATCH_BYTES, batchInputs, batchResultsCsv, batchTableFromSheet, bindDomainAnnotations, classificationReviewGroups, extractDomainMetadata, extractDomainSequences, inferBatchMapping, layoutAbml, parseAbml, readBatchTable, renderBatchRow, resolveClassificationReview, serializeStructureAbml, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata, withDomainSequences } from '@multiab/core';
+import {
+  MAX_BATCH_BYTES,
+  batchInputs,
+  batchResultsCsv,
+  batchTableFromSheet,
+  bindDomainAnnotations,
+  classificationReviewGroups,
+  extractDomainMetadata,
+  extractDomainSequences,
+  inferBatchMapping,
+  layoutAbml,
+  parseAbml,
+  readBatchTable,
+  renderBatchRow,
+  resolveClassificationReview,
+  serializeStructureAbml,
+  updateAbmlDomains,
+  validatedStructureAnnotations,
+  withDomainMetadata,
+  withDomainSequences,
+} from '@multiab/core';
 import type { AbmlMolecule, BatchInput, BatchMapping, BatchResult, BatchTable, ClassificationReviewGroup } from '@multiab/core';
 import { pinLayout, sequenceProvenance, splitAbmlSequences } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
@@ -9,6 +29,10 @@ import type { SequenceImportLanguage } from './sequence-import-language';
 import type { RecognitionWarning, SequenceNumberingIssue } from './sequence-request';
 
 export interface BatchDisplayRow extends BatchResult, EditorProject {
+  draftBase?: string;
+  skipped?: boolean;
+  designWarnings?: string[];
+  changes?: string[];
   importedId?: string;
   annotationEndpoint?: string;
   autoPaired?: true;
@@ -24,10 +48,26 @@ export interface BatchDisplayRow extends BatchResult, EditorProject {
 
 export type BatchRequest =
   | { kind: 'stop' }
+  | { kind: 'hydrate' | 'select'; rows: BatchDisplayRow[] }
   | { kind: 'read'; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
-  | { kind: 'annotate'; autoPair?: boolean; table: BatchTable; columns: readonly number[]; endpoint: string; language: SequenceImportLanguage }
-  | { kind: 'fasta'; retry?: boolean; files: File[]; mode: BatchUploadMode; autoPair: boolean; endpoint: string; language: SequenceImportLanguage }
+  | {
+      kind: 'annotate';
+      autoPair?: boolean;
+      table: BatchTable;
+      columns: readonly number[];
+      endpoint: string;
+      language: SequenceImportLanguage;
+    }
+  | {
+      kind: 'fasta';
+      retry?: boolean;
+      files: File[];
+      mode: BatchUploadMode;
+      autoPair: boolean;
+      endpoint: string;
+      language: SequenceImportLanguage;
+    }
   | { kind: 'rename'; index: number; name: string }
   | { kind: 'reclassifyVhh'; index: number; domainId: number; action: 'keep' | 'switch' }
   | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
@@ -42,11 +82,16 @@ export type BatchReply =
   | { kind: 'done' }
   | { kind: 'error'; message: string };
 
-function reply(message: BatchReply): void { self.postMessage(message); }
+function reply(message: BatchReply): void {
+  self.postMessage(message);
+}
 
 let rendered: BatchDisplayRow[] = [];
 
-async function renderRows<T>(inputs: readonly T[], render: (input: T, index: number) => BatchDisplayRow | Promise<BatchDisplayRow>): Promise<void> {
+async function renderRows<T>(
+  inputs: readonly T[],
+  render: (input: T, index: number) => BatchDisplayRow | Promise<BatchDisplayRow>
+): Promise<void> {
   const results: BatchDisplayRow[] = [];
   for (let index = 0; index < inputs.length; index += 32) {
     const rows = await Promise.all(inputs.slice(index, index + 32).map((row, offset) => render(row, index + offset)));
@@ -59,73 +104,163 @@ async function renderRows<T>(inputs: readonly T[], render: (input: T, index: num
 function sequenceWarningsApply(source: string, original: string, reviewIds: readonly number[], molecule?: AbmlMolecule): boolean {
   if (source === original) return true;
   if (!reviewIds.length || !molecule) return false;
-  const normalize = (model: AbmlMolecule) => serializeStructureAbml(updateAbmlDomains(model, domain =>
-    domain.id !== undefined && reviewIds.includes(domain.id) && (domain.type === 'VH' || domain.type === 'VHH')
-      ? { ...domain, type: 'VH' } : domain));
+  const normalize = (model: AbmlMolecule) =>
+    serializeStructureAbml(
+      updateAbmlDomains(model, domain =>
+        domain.id !== undefined && reviewIds.includes(domain.id) && (domain.type === 'VH' || domain.type === 'VHH')
+          ? { ...domain, type: 'VH' }
+          : domain
+      )
+    );
   return normalize(molecule) === normalize(parseAbml(original).molecule);
 }
 
-async function renderProjectRow(input: BatchInput, project: EditorProject,
-  pins?: EditorSnapshot['pins'], sequenceNotes?: BatchDisplayRow['sequenceNotes']): Promise<BatchDisplayRow> {
+async function renderProjectRow(
+  input: BatchInput,
+  project: EditorProject,
+  pins?: EditorSnapshot['pins'],
+  sequenceNotes?: BatchDisplayRow['sequenceNotes']
+): Promise<BatchDisplayRow> {
   const { annotations, domainAnnotations, domainMetadata, provenance, moleculeName, specificityDisplay } = project;
   const split = splitAbmlSequences(input.source, project.sequences);
   const sequences = split.sequences;
   const splitOriginal = splitAbmlSequences(input.original, project.sequences);
   const hasPins = !!pins && Object.keys(pins).length > 0;
-  const molecule = hasPins || domainMetadata || domainAnnotations?.length || sequenceNotes?.reviewIds.length || sequences?.length
-    ? withDomainMetadata(withDomainSequences(parseAbml(split.abml).molecule, sequences), domainMetadata) : undefined;
-  const bound = molecule && domainAnnotations?.length ? await bindDomainAnnotations(molecule, domainAnnotations).catch(() => {
-    console.warn('Could not bind numbering evidence for this batch row.');
-    return undefined;
-  }) : undefined;
+  const molecule =
+    hasPins || domainMetadata || domainAnnotations?.length || sequenceNotes?.reviewIds.length || sequences?.length
+      ? withDomainMetadata(withDomainSequences(parseAbml(split.abml).molecule, sequences), domainMetadata)
+      : undefined;
+  const bound =
+    molecule && domainAnnotations?.length
+      ? await bindDomainAnnotations(molecule, domainAnnotations).catch(() => {
+          console.warn('Could not bind numbering evidence for this batch row.');
+          return undefined;
+        })
+      : undefined;
   const { id, index } = input;
-  const row = renderBatchRow({ id, index, source: split.abml, original: splitOriginal.abml }, {
-    ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, false, bound), pins) } : {}),
-    ...(sequences?.length ? { sequences } : {}),
-    ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
-    ...(domainMetadata ? { domainMetadata } : {}),
-    ...(specificityDisplay ? { specificityDisplay } : {}),
-  }, bound);
+  const row = renderBatchRow(
+    { id, index, source: split.abml, original: splitOriginal.abml },
+    {
+      ...(molecule && hasPins ? { layout: pinLayout(layoutAbml(molecule, false, bound), pins) } : {}),
+      ...(sequences?.length ? { sequences } : {}),
+      ...(annotations ? { annotations } : {}),
+      ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+      ...(domainMetadata ? { domainMetadata } : {}),
+      ...(specificityDisplay ? { specificityDisplay } : {}),
+    },
+    bound
+  );
   const reviews = molecule && row.svg ? classificationReviewGroups(molecule, domainAnnotations) : [];
-  const activeNotes = sequenceNotes && sequenceWarningsApply(split.abml, splitOriginal.abml, sequenceNotes.reviewIds, molecule) ? sequenceNotes : undefined;
+  const activeNotes =
+    sequenceNotes && sequenceWarningsApply(split.abml, splitOriginal.abml, sequenceNotes.reviewIds, molecule)
+      ? sequenceNotes
+      : undefined;
   const numbering = activeNotes ? domainNumberingMessages(activeNotes.language, activeNotes.numbering) : [];
   const importedWarnings = activeNotes
-    ? activeNotes.warnings.filter(warning => warning.code !== 'vhh_classification'
-      || !warning.domain_ids?.some(id => activeNotes.reviewIds.includes(id))).map(warning => warning.message) : [];
+    ? activeNotes.warnings
+        .filter(
+          warning => warning.code !== 'vhh_classification' || !warning.domain_ids?.some(id => activeNotes.reviewIds.includes(id))
+        )
+        .map(warning => warning.message)
+    : [];
   const statusReasons = [...new Set([...row.warnings, ...importedWarnings, ...numbering])];
   const reviewMessage = reviews.length ? sequenceImportText(sequenceNotes?.language ?? 'en')('vhhReviewTitle') : undefined;
   const warnings = reviewMessage ? [...statusReasons, reviewMessage] : statusReasons;
-  const messages = [...row.messages, ...importedWarnings.map(note => `Sequence import: ${note}`),
-    ...numbering, ...(reviewMessage ? [reviewMessage] : [])];
-  return { ...row, warnings, messages, statusReasons, classificationReviews: reviews,
+  const messages = [
+    ...row.messages,
+    ...importedWarnings.map(note => `Sequence import: ${note}`),
+    ...numbering,
+    ...(reviewMessage ? [reviewMessage] : []),
+  ];
+  return {
+    ...row,
+    warnings,
+    messages,
+    statusReasons,
+    classificationReviews: reviews,
     status: row.status === 'pass' && warnings.length ? 'warning' : row.status,
     ...(sequences?.length ? { sequences } : {}),
-    ...(annotations ? { annotations } : {}), ...(domainAnnotations?.length ? { domainAnnotations } : {}),
+    ...(annotations ? { annotations } : {}),
+    ...(domainAnnotations?.length ? { domainAnnotations } : {}),
     ...(domainMetadata ? { domainMetadata } : {}),
-    ...(provenance ? { provenance } : {}), ...(sequenceNotes ? { sequenceNotes } : {}),
-    ...(pins ? { pins } : {}), ...(moleculeName ? { moleculeName } : {}), ...(specificityDisplay ? { specificityDisplay } : {}) };
+    ...(provenance ? { provenance } : {}),
+    ...(sequenceNotes ? { sequenceNotes } : {}),
+    ...(pins ? { pins } : {}),
+    ...(moleculeName ? { moleculeName } : {}),
+    ...(specificityDisplay ? { specificityDisplay } : {}),
+  };
 }
 
-async function renderAnnotatedRow(molecule: BatchFastaMolecule, index: number, endpoint: string, language: SequenceImportLanguage): Promise<BatchDisplayRow> {
+async function renderAnnotatedRow(
+  molecule: BatchFastaMolecule,
+  index: number,
+  endpoint: string,
+  language: SequenceImportLanguage
+): Promise<BatchDisplayRow> {
   if (molecule.unfinished) {
     const note = sequenceImportText(language)('unfinished');
-    return { id: molecule.id, index, source: '', original: '', status: 'unfinished', messages: [note],
-      warnings: [note], statusReasons: [], classificationReviews: [], annotationEndpoint: endpoint };
+    return {
+      id: molecule.id,
+      index,
+      source: '',
+      original: '',
+      status: 'unfinished',
+      messages: [note],
+      warnings: [note],
+      statusReasons: [],
+      classificationReviews: [],
+      annotationEndpoint: endpoint,
+    };
   }
-  const { id, abml, sequences, annotations, domainAnnotations, domainMetadata, domainNumberingIssues, autoPaired, warnings } = molecule;
-  const notes = { warnings: warnings ?? [], numbering: domainNumberingIssues ?? [],
-    language, reviewIds: domainAnnotations?.filter(record => record.classification_review).map(record => record.domain_id) ?? [] };
+  const { id, abml, sequences, annotations, domainAnnotations, domainMetadata, domainNumberingIssues, autoPaired, warnings } =
+    molecule;
+  const notes = {
+    warnings: warnings ?? [],
+    numbering: domainNumberingIssues ?? [],
+    language,
+    reviewIds: domainAnnotations?.filter(record => record.classification_review).map(record => record.domain_id) ?? [],
+  };
   const project: EditorProject = {
-    ...(sequences?.length ? { sequences } : {}), annotations, domainAnnotations, domainMetadata,
+    ...(sequences?.length ? { sequences } : {}),
+    annotations,
+    domainAnnotations,
+    domainMetadata,
     provenance: sequenceProvenance('batch-sequences', abml, { sequences, annotations, domainAnnotations, domainMetadata }),
   };
-  return renderProjectRow({ id, index, source: abml, original: abml }, project, undefined, notes)
-    .then(row => ({ ...row, annotationEndpoint: endpoint, ...(autoPaired ? { autoPaired } : {}) }));
+  return renderProjectRow({ id, index, source: abml, original: abml }, project, undefined, notes).then(row => ({
+    ...row,
+    annotationEndpoint: endpoint,
+    ...(autoPaired ? { autoPaired } : {}),
+  }));
 }
 
+function mergeDesign(row: BatchDisplayRow, previous: BatchDisplayRow): BatchDisplayRow {
+  const notes = previous.designWarnings ?? [];
+  return {
+    ...row,
+    ...(row.status === 'error' && previous.draftBase ? { draftBase: previous.draftBase } : {}),
+    ...(previous.importedId ? { importedId: previous.importedId } : {}),
+    ...(previous.autoPaired ? { autoPaired: true } : {}),
+    ...(previous.changes ? { changes: previous.changes, designWarnings: notes } : {}),
+    status: notes.length && row.status === 'pass' ? 'warning' : row.status,
+    messages: [...row.messages, ...notes],
+    warnings: [...row.warnings, ...notes],
+    statusReasons: [...row.statusReasons, ...notes],
+  };
+}
 async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, signal?: AbortSignal): Promise<void> {
   try {
-    if (data.kind === 'read') {
+    if (data.kind === 'select') {
+      rendered = data.rows;
+      return;
+    }
+    if (data.kind === 'hydrate') {
+      await renderRows(data.rows, async row =>
+        row.skipped || row.status === 'unfinished'
+          ? row
+          : mergeDesign(await renderProjectRow(row, row, row.pins, row.sequenceNotes), row)
+      );
+    } else if (data.kind === 'read') {
       if (data.file.size > MAX_BATCH_BYTES) throw new Error('Choose a table file no larger than 10 MB.');
       let table: BatchTable;
       if (/\.xlsx$/i.test(data.file.name)) {
@@ -138,23 +273,47 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
       reply({ kind: 'table', table, mapping: inferBatchMapping(table) });
     } else if (data.kind === 'render') {
       const provenance = { source: 'batch-abml' } as const;
-      await renderRows(batchInputs(data.table, data.mapping), (row) => {
+      await renderRows(batchInputs(data.table, data.mapping), row => {
         const split = splitAbmlSequences(row.source);
         const sequences = split.sequences;
-        const rendered = renderBatchRow({ ...row, source: split.abml, original: split.abml }, {
+        const rendered = renderBatchRow(
+          { ...row, source: split.abml, original: split.abml },
+          {
+            ...(sequences?.length ? { sequences } : {}),
+          }
+        );
+        return {
+          ...rendered,
           ...(sequences?.length ? { sequences } : {}),
-        });
-        return { ...rendered, ...(sequences?.length ? { sequences } : {}), statusReasons: rendered.warnings, classificationReviews: [], provenance };
+          statusReasons: rendered.warnings,
+          classificationReviews: [],
+          provenance,
+        };
       });
     } else if (data.kind === 'annotate') {
-      const molecules = await annotateBatchSequences(data.table, data.columns, data.endpoint,
-        (done, total) => reply({ kind: 'annotating', done, total }), data.autoPair, signal);
+      const molecules = await annotateBatchSequences(
+        data.table,
+        data.columns,
+        data.endpoint,
+        (done, total) => reply({ kind: 'annotating', done, total }),
+        data.autoPair,
+        signal
+      );
       await renderRows(molecules, (molecule, index) => renderAnnotatedRow(molecule, index, data.endpoint, data.language));
     } else if (data.kind === 'fasta') {
       const retry = new Map(rendered.filter(row => data.retry && row.status === 'unfinished').map(row => [row.id, row.index]));
-      const inputs = await readBatchFasta(data.files, rendered.filter(row => !retry.has(row.id)).map(row => row.id), data.mode);
-      const molecules = await annotateBatchFasta(inputs, data.endpoint, data.autoPair,
-        (done, total) => reply({ kind: 'annotating', done, total }), signal);
+      const inputs = await readBatchFasta(
+        data.files,
+        rendered.filter(row => !retry.has(row.id)).map(row => row.id),
+        data.mode
+      );
+      const molecules = await annotateBatchFasta(
+        inputs,
+        data.endpoint,
+        data.autoPair,
+        (done, total) => reply({ kind: 'annotating', done, total }),
+        signal
+      );
       const start = data.mode === 'append' ? rendered.length : 0;
       const rows: BatchDisplayRow[] = [];
       for (const [index, molecule] of molecules.entries()) {
@@ -178,31 +337,58 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
       } else {
         const group = previous.classificationReviews.find(review => review.domainIds[0] === data.domainId);
         if (!group || !previous.domainAnnotations) throw new Error('The VH/VHH review no longer exists.');
-        const before = withDomainMetadata(withDomainSequences(parseAbml(previous.source).molecule, previous.sequences), previous.domainMetadata);
-        const { molecule, domainAnnotations } = resolveClassificationReview(before, previous.domainAnnotations, group, data.action);
+        const before = withDomainMetadata(
+          withDomainSequences(parseAbml(previous.source).molecule, previous.sequences),
+          previous.domainMetadata
+        );
+        const { molecule, domainAnnotations } = resolveClassificationReview(
+          before,
+          previous.domainAnnotations,
+          group,
+          data.action
+        );
         const sequences = extractDomainSequences(molecule);
-        project = { ...previous, ...(sequences.length ? { sequences } : {}), domainAnnotations, domainMetadata: extractDomainMetadata(molecule), annotations: validatedStructureAnnotations(molecule, previous.annotations) };
+        project = {
+          ...previous,
+          ...(sequences.length ? { sequences } : {}),
+          domainAnnotations,
+          domainMetadata: extractDomainMetadata(molecule),
+          annotations: validatedStructureAnnotations(molecule, previous.annotations),
+        };
         if (data.action === 'switch') input = { ...previous, source: serializeStructureAbml(molecule) };
       }
-      const row = {
-        ...await renderProjectRow(input, project, project.pins, previous.sequenceNotes),
-        importedId: previous.importedId ?? previous.id,
-        ...(previous.annotationEndpoint ? { annotationEndpoint: previous.annotationEndpoint } : {}),
-        ...(previous.autoPaired ? { autoPaired: previous.autoPaired } : {}),
-      };
+      const row = mergeDesign(
+        {
+          ...(await renderProjectRow(input, project, project.pins, previous.sequenceNotes)),
+          importedId: previous.importedId ?? previous.id,
+          ...(previous.annotationEndpoint ? { annotationEndpoint: previous.annotationEndpoint } : {}),
+          ...(previous.autoPaired ? { autoPaired: previous.autoPaired } : {}),
+        },
+        previous
+      );
       rendered[row.index] = row;
       reply({ kind: 'edited', row });
-    } else {
-      reply({ kind: 'exported', format: data.format, content: batchResultsCsv(rendered, { includeSequences: data.includeSequences === true }) });
+    } else if (data.kind === 'export') {
+      reply({
+        kind: 'exported',
+        format: data.format,
+        content: batchResultsCsv(rendered, { includeSequences: data.includeSequences === true }),
+      });
     }
     reply({ kind: 'done' });
   } catch (error) {
     const sequenceRequest = data.kind === 'annotate' || data.kind === 'fasta';
     const t = sequenceImportText('language' in data ? data.language : 'en');
-    const message = error instanceof DuplicateFastaName ? t('batchFastaDuplicate', { name: error.moleculeName })
-      : sequenceRequest && error instanceof DOMException && error.name === 'TimeoutError'
-      ? t('timeout') : sequenceRequest && error instanceof TypeError ? t('unreachable')
-        : error instanceof Error ? error.message : t('batchRunError');
+    const message =
+      error instanceof DuplicateFastaName
+        ? t('batchFastaDuplicate', { name: error.moleculeName })
+        : sequenceRequest && error instanceof DOMException && error.name === 'TimeoutError'
+          ? t('timeout')
+          : sequenceRequest && error instanceof TypeError
+            ? t('unreachable')
+            : error instanceof Error
+              ? error.message
+              : t('batchRunError');
     reply({ kind: 'error', message });
   }
 }
@@ -211,10 +397,16 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
 let requests = Promise.resolve();
 let active: AbortController | undefined;
 self.addEventListener('message', ({ data }: MessageEvent<BatchRequest>) => {
-  if (data.kind === 'stop') { active?.abort(); return; }
+  if (data.kind === 'stop') {
+    active?.abort();
+    return;
+  }
   requests = requests.then(async () => {
     active = data.kind === 'annotate' || data.kind === 'fasta' ? new AbortController() : undefined;
-    try { await handleRequest(data, active?.signal); }
-    finally { active = undefined; }
+    try {
+      await handleRequest(data, active?.signal);
+    } finally {
+      active = undefined;
+    }
   });
 });

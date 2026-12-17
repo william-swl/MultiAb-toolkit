@@ -65,7 +65,7 @@ A green dot and **Modified** on a domain button in the sequence drawer means tha
 | Schematic (PNG) | Click **Copy diagram image** in the canvas toolbar to copy it to the clipboard |
 | Per-chain PDF | **Download PDF** in the sequence drawer (diagram, full-length and per-domain sequences, CDR and mutation marks) |
 | Sequence file | **Download FASTA** in the sequence drawer |
-| Save progress | **Export session** in the top bar gives a `.multiab.json`; restore it later with **Import session** |
+| Save progress | **Export session** in the top bar gives a `multiab-session.json`; restore it later with **Import session** |
 
 ## FAQ
 

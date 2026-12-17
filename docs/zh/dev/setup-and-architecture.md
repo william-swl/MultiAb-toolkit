@@ -125,3 +125,12 @@ const svg = renderAbmlSvg(molecule, {
 铰链前以第二个域为锚，沿臂角度排布，前缀跟随首域平移。Fc 尾部两个域距 Fc 轴分别为 64 和 168。紧跟 CH3–L 的 scFv 纵向间隙在 KiH 时为 38，其余为 54。这些绘图约定不改变序列或配对。
 
 草图使用已提交的布局、透明背景与糖基，关闭文字、链号和批注。悬停控件位于 SVG 外。几何测试见 `packages/core/src/abml-render.test.ts`，拖拽同步时机、PNG 透明度与两个复制入口的一致性见 `scripts/verify-editor-browser.mjs`。
+
+## 批次和会话验收
+
+[批量工作区](../guide/batch-and-cli.md)的槽位拼装由核心层执行。Web 层按工作区、批次 ID 和行索引隔离历史。设计输入保存在 `multiab.batch-design.v1`。v2 恢复时重建批次 worker，展开或导出时重绘。
+
+- `packages/core/src/batch-design.test.ts`
+- `apps/web/src/batch-design-state.test.ts`, `batch-design-annotate.test.ts`
+- `apps/web/src/app-session.test.ts`, `batch-worker.test.ts`, `batch-export.test.ts`
+- `scripts/verify-batch-browser.mjs`, `scripts/verify-editor-browser.mjs`

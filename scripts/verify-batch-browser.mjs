@@ -25,7 +25,16 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
   const click = async (label) => {
-    const expr = `Array.from(document.querySelectorAll('button')).find(button => !button.closest('[inert]') && button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
+    if (['Results CSV','PNG ZIP','AbML ZIP','Batch summary PDF','Download all sequence PDFs (ZIP)'].includes(label)) {
+      await until(() => evaluate(`(() => {
+        document.querySelectorAll('.bd-export').forEach(m=>m.open=false);
+        const menu = document.querySelector('.bd-group:has([aria-expanded=true]) .bd-export');
+        if (!menu || menu.querySelector('summary').ariaDisabled === 'true') return false;
+        menu.open = true;
+        return true;
+      })()`), 'open batch export');
+    }
+    const expr = `Array.from(document.querySelectorAll('button')).find(button => !button.closest('[inert],.bd-export:not([open])') && button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
     await until(() => evaluate(`(() => { const button = ${expr}; if (!button) return false; button.click(); return true; })()`), label);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
     if (/Download (sequence PDF for row|all sequence PDFs)|下载第/.test(label)) {
@@ -55,6 +64,14 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     field.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
+  let sessionCount = 0;
+  async function rowSession() {
+    const session = JSON.parse((await download('multiab-session.json')).toString());
+    assert.equal(session.version, 2);
+    await rename(join(directory, 'multiab-session.json'),join(directory, 'v2-'+(++sessionCount)+'.json'));
+    const row = session.parseGroups[0].rows[0];
+    return {...row, abml:row.source};
+  }
   const download = async (name) => {
     try { return await until(async () => { const bytes = await readFile(join(directory, name)); return bytes.length ? bytes : false; }, name); }
     catch (error) {
@@ -126,7 +143,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Undo');
   assert.equal(await evaluate("document.querySelector('.editor-app textarea[aria-label=\"AbML source\"]').value"), original);
 
-  await click('Batch');
+  await click('Batch Parse');
   assert.equal(await evaluate(`window.sharedTopBar === ${topBar}`), true);
   await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view[inert]')).visibility === 'hidden'"), 'inactive editor fades out');
   const inactiveViewport = await geometry();
@@ -134,7 +151,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Editor');
   await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view[data-active=true]')).transform === 'none'"), 'editor transition completes');
   assert.deepEqual(await geometry(), viewport);
-  await click('Batch');
+  await click('Batch Parse');
   assert.equal(await unloadPrevented(), false, 'Opening an empty Batch does not add an unload guard');
   await evaluate("window.testBatchWorker.dispatchEvent(new MessageEvent('message', { data: { kind: 'fastaRows', mode: 'replace', rows: [] } }))");
   await until(() => evaluate(`(() => {
@@ -154,10 +171,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await unloadPrevented(), true);
   await click('Editor');
   assert.equal(await unloadPrevented(), true, 'Loaded Batch work remains protected while Editor is visible');
-  await click('Batch');
+  await click('Batch Parse');
   assert.equal(await unloadPrevented(), true, 'Returning to Batch keeps its unload guard');
   assert.match(await status(), /Rendered 3 \/ 3 rows/);
-  await click('Re-render rows');
+  await click('Render rows');
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'English rows rerendered without duplicates');
   const rowPdfContrast = () => evaluate(`(async () => {
     const button = document.querySelector('.batch-download-pdf');
@@ -195,7 +212,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   }
   await request('Emulation.clearDeviceMetricsOverride');
   await click('Open structure for row 1: English one');
-  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing English one/);
+  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /English one/);
   const currentName = "document.querySelector('.workspace-view[data-active=true] > .editor-app .toolbar-name-input')";
   assert.equal(await evaluate(`${currentName}.value`), 'English one');
   const rowSource = "document.querySelector('.workspace-view[data-active=true] > .editor-app textarea.source')";
@@ -222,10 +239,10 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Open structure for row 1: Row-only title');
   assert.equal(await evaluate(`${currentName}.value`), 'Row-only title');
   await click('Export session');
-  assert.equal(JSON.parse((await download('Row-only title.multiab.json')).toString()).moleculeName, 'Row-only title');
+  assert.equal((await rowSession()).moleculeName, 'Row-only title');
   await click('Back to Batch');
   await click('IgG1');
-  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /Editing IgG1/);
+  assert.match(await evaluate("document.querySelector('.row-context').textContent"), /IgG1/);
   assert.equal(await evaluate(`${currentName}.value`), 'IgG1');
   await click('Back to Batch');
   await click('Batch summary PDF');
@@ -302,7 +319,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   await setSequence('ACDE');
   await rowButton('Export session');
-  const exportedRow = JSON.parse((await download('中文样本甲.multiab.json')).toString());
+  const exportedRow = await rowSession();
   assert.equal(exportedRow.abml, 'VHH.c(1)');
   assert.deepEqual(exportedRow.sequences, [{ kind: 'ASEQ', id: 1, value: 'ACDE' }]);
   await setSequence('FGHI');
@@ -310,7 +327,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'edited row saved');
   await click('Editor');
   assert.equal(await unloadPrevented(), true, 'Saved Batch row edits remain protected while Editor is visible');
-  await click('Batch');
+  await click('Batch Parse');
   await click('中文样本甲');
   assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)');
   await click('Back to Batch');
@@ -456,8 +473,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 
   await upload('ID,AbML\n' + Array.from({ length: 21 }, (_, i) => `Invalid ${i + 1},BROKEN`).join('\n'), 'filtered.csv');
   await click('Render rows');
-  await until(() => evaluate("[...document.querySelectorAll('.filters button')].some(button => button.textContent === 'Error21' && !document.querySelector('.batch-main input[aria-label=\"Table file\"]').disabled)"), 'error filter ready');
-  await click('Error21');
+  await until(() => evaluate("[...document.querySelectorAll('.filters button')].some(button => button.textContent === 'Error 21' && !document.querySelector('.batch-main input[aria-label=\"Table file\"]').disabled)"), 'error filter ready');
+  await click('Error 21');
   await click('Next');
   await click('Invalid 21');
   await evaluate(`(() => {
@@ -480,16 +497,16 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert.equal(await setEndpoint(endpoint), true);
     await click('Annotate and render');
     await until(() => evaluate("document.querySelector('.batch-main .alert')?.textContent.includes('Invalid amino-acid sequence')"), 'API error retained');
-    assert.equal(await evaluate("document.querySelectorAll('.batch-table tbody tr').length"), 0);
+    assert.ok(await evaluate("document.querySelectorAll('.batch-table tbody tr').length") > 0);
 
     await upload([header, first, third, second].join('\r\n'), 'molecule-sequences.csv');
     await click('Annotate and render');
     await until(async () => (await status())?.includes('Rendered 2 molecules'), 'two annotated molecules');
     assert.equal(await setEndpoint(new URL('/batch-rerun-missing', endpoint).href), true);
-    await click('Re-annotate and render');
+    await click('Annotate and render');
     await until(() => evaluate("!!document.querySelector('.batch-main .alert')"), 'changed endpoint fails on re-annotation');
     assert.equal(await setEndpoint(endpoint), true);
-    await click('Re-annotate and render');
+    await click('Annotate and render');
     await until(async () => (await status())?.includes('Rendered 2 molecules'), 're-annotation recovers without another upload');
     const displayed = await evaluate("Array.from(document.querySelectorAll('.batch-table tbody tr'), row => ({ id: row.querySelector('th button.link').textContent, diagram: row.querySelector('img').naturalWidth, notes: row.lastElementChild.textContent }))");
     assert.deepEqual(displayed.map(({ id }) => id), expected.map(({ id }) => id));
@@ -542,8 +559,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await until(async () => /IMGT [\d.]+EU \d+.*backend annotation/.test(await hover('CH1')), 'verified backend EU and IMGT C-domain tooltip');
 
     await rowButton('Export session');
-    const before = JSON.parse((await download('trastuzumab.multiab.json')).toString());
-    assert.equal(before.version, 1);
+    const before = await rowSession();
     assert.deepEqual(before.provenance, { source: 'batch-sequences', backendAnnotation: 'whole-chain' });
     const sequences = new Map((before.sequences ?? []).map(({ id, value }) => [id, value]));
     const numbered = before.domainAnnotations.flatMap(({ domain_id, eu, variable_numbering }) =>
@@ -565,10 +581,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await click('Back to Batch');
     const svg = await thumbnail(0);
     assert.doesNotMatch(svg, /<metadata>/);
-    await rename(join(directory, 'trastuzumab.multiab.json'), join(directory, 'before-trastuzumab.multiab.json'));
     await click('trastuzumab');
     await rowButton('Export session');
-    const saved = JSON.parse((await download('trastuzumab.multiab.json')).toString());
+    const saved = await rowSession();
     assert.equal(saved.abml, updated);
     assert.deepEqual(saved.domainAnnotations, before.domainAnnotations);
     await click('Back to Batch');
@@ -660,7 +675,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await setRowSource('VHH(1)\nASEQ(1)=FGHI;');
     await setName('.batch-row-view .toolbar-name-input', 'Latest construct');
     await evaluate(`${currentName}.blur()`);
-    await click('Batch');
+    await click('Batch Parse');
     await click('IgG-half');
     assert.equal(await evaluate("document.querySelector('.topbar [aria-label=Undo]').disabled"), true, 'another row has its own empty history');
     await click('Back to Batch');
@@ -673,19 +688,16 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert.equal(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), 'VHH(1)');
     await click('Back to Batch');
 
-    await click('Append');
     await evaluate("document.querySelector('.switch-control input').click()");
-    await uploadFasta([['IgG-half.faa', '>HC\nACDE']]);
-    await until(() => evaluate(`document.querySelector('.batch-main .alert')?.textContent.includes('“IgG-half” already exists')`), 'duplicate on append');
-    assert.deepEqual(await names(), ['IgG-half', 'Latest construct']);
-    assert.equal(calls.length, 2);
     await uploadFasta([['Third.fa', '>HC\nACDE'], ['third.fasta', '>HC\nACDE']]);
     await until(() => evaluate(`document.querySelector('.batch-main .alert')?.textContent.includes('“third” already exists')`), 'duplicate within upload');
     assert.deepEqual(await names(), ['IgG-half', 'Latest construct']);
     assert.equal(calls.length, 2);
     await uploadFasta([['Third.faa', '>HC\nACDE']]);
-    await until(async () => (await status())?.includes('Rendered 3 molecules'), 'FASTA append preserves edited rows');
-    assert.deepEqual(await names(), ['IgG-half', 'Latest construct', 'Third']);
+    await until(async () => (await status())?.includes('Rendered 1 molecule'), 'FASTA starts another batch');
+    assert.deepEqual(await names(), ['Third']);
+    await evaluate("document.querySelectorAll('.bd-group .bd-bar button[aria-expanded]')[1].click()");
+    await until(async () => (await names()).join(',')==='IgG-half,Latest construct','prior edits retained');
     assert.equal(calls.length, 3, 'disabled auto-pair makes only one request for this upload');
 
     await click('Download sequence PDF for row 2: Latest construct');
@@ -699,7 +711,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     const zip = 'multiab-chain-reports.zip';
     await download(zip);
     const listing = execFileSync('unzip', ['-Z1', join(directory, zip)], { encoding: 'utf8' }).trim().split('\n');
-    assert.deepEqual(listing, ['IgG-half.pdf', 'Latest construct.pdf', 'Third.pdf']);
+    assert.deepEqual(listing, ['IgG-half.pdf', 'Latest construct.pdf']);
     const editedPdf = execFileSync('unzip', ['-p', join(directory, zip), listing[1]]);
     assert.match(editedPdf.toString('latin1'), /\/Title \(Latest construct\)/);
     assert.deepEqual(pdfStreams(editedPdf).map(([, stream]) => stream), singleContents);
@@ -711,7 +723,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert.match(pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream).join('\n'), /Latest construct/);
 
     // docs/stage-5-status.md#batch-状态与导出
-    await click('Replace');
+
     await uploadFasta([['Certain.fa', '>A\nQRST'], ['Boundary.fa', '>A\nQRST'], ['Review.fa', '>A\nACDE']]);
     await until(async () => (await names()).join(',') === 'Certain,Boundary,Review', 'VH/VHH fixtures rendered');
     const row = number => `document.querySelector('.batch-table tbody tr:nth-child(${number})')`;
@@ -834,4 +846,71 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 
   console.log(`Batch browser acceptance passed. Mixed-row exports and four-page linked PDF. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);
 
+});
+await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
+ await request('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:directory});
+ await request('Page.navigate',{url:base.href});
+ const click=async selector=>{
+ const q=JSON.stringify(selector);
+ await until(()=>e(`(()=>{const el=document.querySelector(${q});if(!el||el.disabled)return false;el.click();return true})()`),selector);
+ await e("new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))");
+ };
+ const upload=async(selector,name,content)=>{
+ await e(`(()=>{const f=document.querySelector(${JSON.stringify(selector)});const dt=new DataTransfer();dt.items.add(new File([${JSON.stringify(content)}],${JSON.stringify(name)}));f.files=dt.files;f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ };
+ const count=async(selector,n)=>until(()=>e(`document.querySelectorAll(${JSON.stringify(selector)}).length===${n}`),selector+' × '+n);
+ const session=async n=>{
+ await click('.session-actions button:last-child');
+ const file=directory+'/multiab-session.json';
+ const json=await until(()=>readFile(file,'utf8').catch(()=>false),'global session');
+ await rename(file,file+n);return JSON.parse(json);
+ };
+ const restore=async s=>{await upload('.session-actions input','session.json',JSON.stringify(s));await click('.confirm-dialog[open] .primary')};
+ const parse='nav.sliding-segmented button:nth-of-type(3)';
+
+ try{
+ await click(parse);
+ for(let i=1;i<=2;i++){
+ await upload('.batch-main input[accept*=".xlsx"]','case.csv','ID,AbML\nsame,VHH.a(1)\n');
+ await click('.batch-run');await count('.bd-group',i);
+ }
+ await click('nav.sliding-segmented button:nth-of-type(2)');
+ await click('.bd-panel .bd-bar button:last-child');await click('.bd-modal input');await click('.bd-modal .primary');
+ await click('.bd-swap');await click('.bd-swap');await count('.bd-panel article',2);
+ await e(`window.fetch=async(_,opts)=>{const {text}=JSON.parse(opts.body);const [,h,,l]=text.split('\\n');return Response.json({molecules:[{id:'unit',pending:[],specificity_note:'',abml:'VH.a(1:2)|VL.a(2:1)',domain_sequences:{1:h,2:l},domain_metadata:{2:{lightType:'kappa'}}}]})}`);
+ await click('.bd-panel:nth-child(2) .bd-bar button');
+ await upload('.bd-modal input','units.csv','group,name,vh_or_vhh,vl,cl_override,notes\nPanel A,One,GAA,GGG,,\nPanel B,Two,GTT,GAA,,\n');
+ await click('.bd-modal>button:last-child');await count('.bd-units summary b',2);
+ await until(()=>e("document.querySelector('.bd-units').innerText.split('Ready').length===3"),'annotated');
+ for(let i=1;i<=2;i++){await click('.bd-slots>div:nth-child('+i+') button');await click('.bd-modal>button:nth-of-type('+i+')')}
+ await click('.bd-generate');await count('.bd-group',3);
+ const design='.workspace-view[data-active=true]>.batch-workspace .batch-thumb img';
+ await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'generated diagrams');
+ const s=await session(1);assert.equal(s.parseGroups.length,2);assert.equal(s.designGroups[0].rows.length,2);
+ assert.equal(s.designGroups[0].rows[0].svg,undefined);
+ await restore(s);
+ await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'hydrated design');
+ const exportGroup='.workspace-view[data-active=true] > .batch-workspace .bd-group .bd-export';
+ await click(exportGroup+' summary');
+ await click(exportGroup+' button:nth-of-type(1)');
+ if(await e('!!document.querySelector(".confirm-dialog[open]")'))await click('.confirm-dialog[open] .primary');
+ await until(()=>readFile(directory+'/multiab-fasta.zip').catch(()=>false),'restored FASTA');
+ await restore(s.editor);
+ const v=await session(2);assert.equal(v.parseGroups.length,2);assert.equal(v.designGroups.length,1);
+ await click(parse);
+ await click('.results-bar .bd-export summary');
+ await click('.results-bar .bd-export button:nth-of-type(5)');
+ const all=await until(()=>readFile(directory+'/multiab-results.csv','utf8').catch(()=>false),'all batches CSV');
+ assert.equal(all.match(/same/g)?.length,2);
+ const clear='.batch-results .results-bar .row>button:last-child';
+ await click(clear);await click('.confirm-dialog[open] footer button');await count('.bd-group',3);
+ await click(clear);await click('.confirm-dialog[open] .danger');await count('.bd-group',1);
+ const after=await session(3);assert.equal(after.parseGroups.length,0);await restore(after);await count('.bd-group',1);
+ await click('nav.sliding-segmented button:nth-of-type(2)');
+ await click('.topbar [aria-label="Switch to Chinese"]');
+ await request('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
+ await until(()=>e("document.body.innerText.includes('特异性结构域')"),'Chinese design');
+ assert.equal(await e("document.querySelector('.bd-grid').scrollWidth<=innerWidth"),true);
+ console.log('Global session v2, isolated v1 import, design and parse batches passed.');
+ }catch(error){console.log((await e('document.body.innerText')).slice(-1200));throw error}
 });

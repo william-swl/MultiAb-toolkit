@@ -91,3 +91,7 @@
 
 - **VH / VHH 复核**：只有分类不确定的结构域才会出现确认 / 切换按钮；序列、类型和触发原因都相同的拷贝可一次批量确认或切换，序列与编号保持不变，不再适用的配对会自动清理。
 - **工程审查**：汇总 Protein A / Protein L、FcRn 不对称设计、效应功能目标冲突（如增强 ADCC 与静音突变并存、HexaBody 与低 CDC 冲突）、IgG4 铰链单侧 `S228P`、CH4 二硫键完整性等提示。所有条目分为 **警告** 与 **信息** 两级，只提示、不拦截。判断依据详见[抗体工程规则](/zh/science/engineering-rules)。
+
+## 批量设计中的轻链参考
+
+κ 使用 IGKC。新选 λ 默认使用 IGLC2。可选 UniProt 参考有 IGLC1（P0CG04）、IGLC2（P0DOY2）、IGLC3（P0DOY3）、IGLC7（A0M8Q6）。加载已有项目不会改写序列。覆写与识别类型冲突时须修正。常规构型按相邻 VL 归属，DVD-Ig 取内侧 VL，CrossMab 依据配对关系定位，scFv 和 VHH 不额外创建 CL。自定义 CL 被参考替换时会出现 CL_MUTATION_RESET，VL–CH1 切换轻链类型后需复核肘区。见[批量设计](./batch-and-cli.md)及 `packages/core/src/batch-design.test.ts`。

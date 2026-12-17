@@ -68,7 +68,7 @@ function domainHintDetails(t: ReturnType<typeof useWorkbenchText>, molecule: Abm
 }
 
 const schemes = ['IMGT', 'Kabat'] as const;
-const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: { chain: number; segment: Segment; projection: Projection }) {
+export const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: { chain: number; segment: Segment; projection: Projection }) {
   // A LENGTH-only placeholder can contain up to a million Xs and has no individual annotation.
   if (segment.origin === 'unknown') return segment.sequence;
   return (segment.sequence ?? '').split('').map((residue, index) => {

@@ -125,3 +125,12 @@ A same-chain VH–L–VL or VL–L–VH folds only when the outer domains unique
 Before the hinge, anchor the second domain and move the prefix with the first domain along the arm. After Fc, use offsets 64 and 168 from the Fc axis. For CH3–L followed by scFv, the vertical gap is 38 for KiH and 54 otherwise. These are drawing conventions and do not modify sequence or pairing.
 
 The sketch renders the committed layout with transparent background, glycans and no labels, chain numbers or callouts. The hover controls are outside the SVG. See `packages/core/src/abml-render.test.ts` for geometry and `scripts/verify-editor-browser.mjs` for pin timing, PNG transparency and clipboard parity.
+
+## Batch and session verification
+
+The core assembles [batch designs](../guide/batch-and-cli.md). Web histories are scoped by workspace, batch ID and row index. Design inputs persist in `multiab.batch-design.v1`. Restoring v2 recreates batch workers and rebuilds diagrams on expansion or export.
+
+- `packages/core/src/batch-design.test.ts`
+- `apps/web/src/batch-design-state.test.ts`, `batch-design-annotate.test.ts`
+- `apps/web/src/app-session.test.ts`, `batch-worker.test.ts`, `batch-export.test.ts`
+- `scripts/verify-batch-browser.mjs`, `scripts/verify-editor-browser.mjs`

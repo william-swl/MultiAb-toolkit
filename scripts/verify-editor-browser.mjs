@@ -128,7 +128,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await selectedReference(), /human IGHV3-9, IGHJ5/);
   await click('.chain-list > li:nth-child(2) .domain-chip:nth-child(2)');
   assert.match(await selectedReference(), /Constant region.*IGKC.*P01834/);
-  assert.match(await evaluate("document.querySelector('[aria-label=\"Light chain type\"]').textContent"), /IGKC.*IGLC1/);
+  assert.match(await evaluate("document.querySelector('[aria-label=\"Light chain type\"]').textContent"), /IGKC.*IGLC2/);
   await click('.chain-list > li:nth-child(1) .domain-chip:nth-child(5)');
   assert.match(await selectedReference(), /Subclass.*IgG1/);
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector-reference select'))"), false);
@@ -343,6 +343,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       dataTransfer.items.add(new File([${JSON.stringify(session)}], 'reference.json'));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', {bubbles:true,dataTransfer}));
     })()`);
+    await confirmSession();
     await until(async () => (await snapshot()).domainMetadata?.[4]?.subclass === subclass, 'reference session');
     await button('Modification');
   };
@@ -801,10 +802,16 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   // A compact curated CrossMab: CH1 is on the VL chain, CL on the VH chain.
   const curated = 'VH(1)-CL(2:7)-H(3)-CH2(4)-CH3(5)|VL(6)-CH1(7:2)[LENGTH:3][NOTE:retain me]\nASEQ(1)=GG;\nASEQ(2)=AC;\nASEQ(3)=CD;\nASEQ(4)=EF;\nASEQ(5)=GH;\nASEQ(6)=VV;\nASEQ(7)=ADC;';
   const arm = { ch1:7, cl:2, hinge:3, longName:'Long arm', shortName:'Short arm', upper:'C', ch1Sequence:'ADC', clSequence:'AC', hingeSequence:'CD', eu:220, source:'Reviewed test record', bond:'annotated', endpoints:{ch1:3, cl:2} };
-  const dropFile = (markup, filename) => evaluate(`(() => {
+  async function confirmSession() {
+    await until(() => evaluate("!!document.querySelector('.confirm-dialog[open] .primary')"), 'session preview');
+    await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+  }
+  const dropFile = async (markup, filename) => { await evaluate(`(() => {
     const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(markup)}], ${JSON.stringify(filename)}, {type: ${JSON.stringify(filename.endsWith('.json'))} ? 'application/json' : undefined}));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', {bubbles:true,dataTransfer:transfer}));
   })()`);
+    if (filename.endsWith('.json') && !['mixed.json','wrong-version.json','invalid.json'].includes(filename)) await confirmSession();
+  };
   const session = (abml, fields = {}) => JSON.stringify({ format: 'MultiAb session', version: 1, abml, ...fields });
   const linkerExample = 'VH(1)-CH1(2:7)-H(3)-CH2(4)-CH3(5)-L(8)-VHH(9)|VL(6)-CL(7:2)';
   await dropFile(session(linkerExample), 'linker.json');
@@ -872,7 +879,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await snapshot(), insertedState);
   assert.equal(await selection(), junctionSelection);
   await button('Export session');
-  const junctionPath = join(directory, 'multiab.multiab.json');
+  const junctionPath = join(directory, 'multiab-session.json');
   const junctionSession = await until(() => readFile(junctionPath, 'utf8'), 'junction session download');
   await unlink(junctionPath);
   await button('Clear canvas');
@@ -996,31 +1003,31 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await solidDeclarations(), 1);
   await button('Export session');
   const savedProject = await until(() => readFile(junctionPath, 'utf8'), 'declared bond session download');
-  assert.match(JSON.parse(savedProject).abml, /CH1\(16:30\)\{1\}/);
+  assert.match(JSON.parse(savedProject).editor.abml, /CH1\(16:30\)\{1\}/);
   await unlink(junctionPath);
   await button('Clear canvas');
-  assert.equal(await evaluate("document.querySelector('.session-actions button:last-child').disabled"), true);
+  assert.equal(await evaluate("document.querySelector('.session-actions button:last-child').disabled"), false);
 
   const pickerPath = join(directory, 'disulfide.json');
   await writeFile(pickerPath, savedProject);
   await request('Page.setInterceptFileChooserDialog', { enabled: true });
   await button('Import session');
   const { root } = await request('DOM.getDocument');
-  const { nodeId } = await request('DOM.querySelector', { nodeId: root.nodeId, selector: '.editor-app input[type=file]' });
+  const { nodeId } = await request('DOM.querySelector', { nodeId: root.nodeId, selector: '.session-actions input[type=file]' });
   await request('DOM.setFileInputFiles', { nodeId, files: [pickerPath] });
   await request('Page.setInterceptFileChooserDialog', { enabled: false });
+  await confirmSession();
   await until(async () => (await solidDeclarations()) === 1, 'declared bond reopened through the file picker');
   const goodSession = await snapshot();
   const invalidDraft = `${goodSession.text}-BROKEN`;
   await insert(source, invalidDraft);
   await button('Export session');
   const draftSession = await until(() => readFile(junctionPath, 'utf8'), 'invalid draft session download');
-  assert.equal(JSON.parse(draftSession).draft, invalidDraft);
+  assert.equal(JSON.parse(draftSession).editor.draft, invalidDraft);
   await button('Clear canvas');
   await dropFile(draftSession, 'draft.json');
   await until(async () => (await text()) === invalidDraft && (await solidDeclarations()) === 1, 'invalid draft reopened with its last valid diagram');
-  await button('Undo');
-  assert.equal(await text(), '');
+  assert.equal(await evaluate("document.querySelector('.workspace-actions [aria-label=Undo]').disabled"),true,'global restore starts fresh history');
   await dropFile(savedProject, 'disulfide.json');
   await until(async () => (await text()) === goodSession.text, 'valid session restored after draft');
   await unlink(junctionPath);
@@ -1035,7 +1042,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     ['legacy.svg', '<svg><metadata>VHH</metadata></svg>', 'Choose or drop a session JSON or an AbML text file.'],
   ]) {
     await dropFile(content, name);
-    await until(() => evaluate(`document.querySelector('[role=status]').textContent.includes(${JSON.stringify(message)})`), `${name} rejection`);
+    await until(() => evaluate(`document.querySelector('.toast-message').textContent.includes(${JSON.stringify(message)})`), `${name} rejection`);
     assert.deepEqual(await snapshot(), reopened);
   }
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.palette-group')].map(group => group.getAttribute('aria-label'))"),
@@ -1177,9 +1184,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Export session');
   const pastedSession = await until(() => readFile(junctionPath, 'utf8'), 'session download');
   await unlink(junctionPath);
-  assert.match(JSON.parse(pastedSession).abml, /YTE/);
+  assert.match(JSON.parse(pastedSession).editor.abml, /YTE/);
   await dropFile(pastedSession, 'pasted-abml.json');
-  await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded pasted-abml.json')"), 'reopen pasted AbML SVG');
+  await until(() => evaluate("document.querySelector('.toast-message')?.textContent.includes('Loaded pasted-abml.json')"), 'reopen pasted AbML SVG');
   assert.equal(await subclassLocked(), true);
   const glycanPixels = async (uri, svgMarkup) => evaluate(`(async () => {
     const svg = new DOMParser().parseFromString(${JSON.stringify(svgMarkup)}, 'image/svg+xml').documentElement;
@@ -1308,9 +1315,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('Redo');
   assert.equal((await snapshot()).specificityDisplay, 'antigen');
   await button('Export session');
-  const antigenPath = join(directory, `${namedStem}.multiab.json`);
+  const antigenPath = join(directory, 'multiab-session.json');
   const antigenSession = await until(() => readFile(antigenPath, 'utf8'), 'session with antigen names');
-  assert.equal(JSON.parse(antigenSession).specificityDisplay, 'antigen');
+  assert.equal(JSON.parse(antigenSession).editor.specificityDisplay, 'antigen');
   await unlink(antigenPath);
   await button('Clear canvas');
   await dropFile(antigenSession, 'antigens.json');
@@ -1333,8 +1340,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await chooseLanguage('en');
   assert.equal(await evaluate(`document.querySelector('${nameInput}').placeholder`), 'Optional name');
   await button('Export session');
-  const namedSession = await until(() => readFile(join(directory, `${namedStem}.multiab.json`), 'utf8'), 'named session download');
-  assert.equal(JSON.parse(namedSession).moleculeName, named);
+  const namedSession = await until(() => readFile(join(directory, 'multiab-session.json'), 'utf8'), 'named session download');
+  assert.equal(JSON.parse(namedSession).editor.moleculeName, named);
+  await unlink(junctionPath);
   await button('Clear canvas');
   assert.equal(await readName(), '');
   await button('Undo');
@@ -1533,7 +1541,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const mixedProject = { format: 'MultiAb session', version: 1,
     abml: 'H(1)-CH2(2)-CH3(3:6)|H(4)-CH2(5)-CH3(6:3)',
     domainMetadata: Object.fromEntries([1,2,3,4,5,6].map(id => [id, { subclass: id < 4 ? 'IgG1' : 'IgG4' }])) };
-  await dropFile(JSON.stringify(mixedProject), 'mixed.json');
+  await dropFile(JSON.stringify(mixedProject), 'mixed-subclass.json');
   await button('Modification');
   assert.equal(await disabled('LALA'), true);
   assert.match(await entryText('LALA'), /IgG1 \/ IgG1\(REM\) only/);
@@ -2031,7 +2039,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await paste(importedFc), true);
   assert.equal(await subclassLocked(), true);
   await dropFile(importedSession, 'annotated-without-numbering.json');
-  await until(() => evaluate("document.querySelector('[role=status]')?.textContent.includes('Loaded annotated-without-numbering.json')"), 'annotated project reopened');
+  await until(() => evaluate("document.querySelector('.toast-message')?.textContent.includes('Loaded annotated-without-numbering.json')"), 'annotated project reopened');
   assert.equal(await subclassLocked(), true);
   assert.deepEqual((await snapshot()).provenance, { source: 'sequences' });
   await button('Gallery');
@@ -2142,13 +2150,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual((await snapshot()).pins, negativePins);
   if (await evaluate("document.querySelector('.editor-app').dataset.source === 'closed'")) await button('Show source panel');
   await button('Chains');
-  const layoutSessionPath = join(directory, 'multiab.multiab.json');
+  const layoutSessionPath = join(directory, 'multiab-session.json');
   try { await unlink(layoutSessionPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await button('Export session');
   const layoutSession = await until(() => readFile(layoutSessionPath, 'utf8'), 'signed layout session download');
-  assert.deepEqual(JSON.parse(layoutSession).pins, negativePins);
+  assert.deepEqual(JSON.parse(layoutSession).editor.pins, negativePins);
   await dropFile(layoutSession, 'signed.json');
-  await until(() => evaluate("document.querySelector('[role=status]').textContent.includes('Loaded signed.json')"), 'signed pins reopened');
+  await until(() => evaluate("document.querySelector('.toast-message').textContent.includes('Loaded signed.json')"), 'signed pins reopened');
   assert.deepEqual((await snapshot()).pins, negativePins);
   await evaluate(`Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
     window.signedClipboardDiagram = URL.createObjectURL(await item.getType('image/png'));

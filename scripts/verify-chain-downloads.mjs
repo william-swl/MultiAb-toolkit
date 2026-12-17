@@ -118,6 +118,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   };
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Page.navigate', { url: base.href });
+  const confirmSession = async () => {
+    await wait("!!document.querySelector('.confirm-dialog[open] .primary')");
+    await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+  };
   await wait(`!!document.querySelector('[aria-label="AbML source"]')`);
   const pdfPath = join(directory, 'multiab-chains.pdf');
   const loadProject = async (abml, domainMetadata, name = 'fixture.json') => {
@@ -128,7 +132,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
         ${JSON.stringify(name)}, { type: 'application/json' }));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
     })()`);
-    await wait(`document.querySelector('[role=status]')?.textContent.includes(${JSON.stringify(`Loaded ${name}`)})`);
+    await confirmSession();
+    await wait(`document.querySelector('.toast-message')?.textContent.includes(${JSON.stringify(`Loaded ${name}`)})`);
   };
 
   // docs/feature-map.md#构型导出的备注与突变标签
@@ -149,12 +154,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
     })()`);
     await dropExport(JSON.stringify(exportProject));
+    await confirmSession();
     await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
     await click('Export session');
-    const svgPath = join(directory, 'multiab.multiab.json');
+    const svgPath = join(directory, 'multiab-session.json');
     const exported = await until(() => readFile(svgPath, 'utf8'), 'session with Comments enabled');
-    assert.ok(JSON.parse(exported).abml.includes(note));
-    assert.equal(JSON.parse(exported).specificityDisplay, 'antigen');
+    assert.ok(JSON.parse(exported).editor.abml.includes(note));
+    assert.equal(JSON.parse(exported).editor.specificityDisplay, 'antigen');
     await unlink(svgPath);
     await evaluate(`Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: async ([item]) => {
       const png = await item.getType('image/png');
@@ -167,6 +173,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await input(sourceField, 'VHH');
     await wait(`document.querySelectorAll('.diagram [data-node]').length === 1`);
     await dropExport(exported);
+    await confirmSession();
     await wait(`document.querySelector('.diagram [data-domain-comments]')?.dataset.domainComments.includes(${JSON.stringify(note)})`);
     assert.deepEqual(await evaluate("JSON.parse(localStorage.getItem('multiab.editor.v1')).pins"), exportPins);
     await click('Sequences');
@@ -638,10 +645,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('IMGT');
   assert.equal(await readFile(join(directory, 'multiab-chains.fasta'), 'utf8'), '>chain_1\nGGCG\n>chain_2\nAC\n');
   await click('Export session');
-  const projectPath = join(directory, 'multiab.multiab.json');
-  await until(async () => (await readdir(directory)).includes('multiab.multiab.json'), 'numbered session JSON');
+  const projectPath = join(directory, 'multiab-session.json');
+  await until(async () => (await readdir(directory)).includes('multiab-session.json'), 'numbered session JSON');
   const project = await readFile(projectPath, 'utf8');
-  const saved = JSON.parse(project);
+  const saved = JSON.parse(project).editor;
   assert.equal(saved.format, 'MultiAb session');
   assert.equal(saved.version, 1);
   assert.doesNotMatch(saved.abml, /ASEQ\(/);
@@ -656,13 +663,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     files.items.add(new File([${JSON.stringify(project)}], 'numbered.json', { type: 'application/json' }));
     document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: files }));
   })()`);
+    await confirmSession();
   await waitLabels(heavySite, heavyLabels);
   await waitLabels(lightSite, lightLabels);
   await wait(reviewVerified);
   await unlink(projectPath);
   await click('Export session');
   const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened session export');
-  assert.deepEqual(JSON.parse(reopenedProject), saved);
+  assert.deepEqual(JSON.parse(reopenedProject).editor, saved);
   assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
   await evaluate('window.numberingService.restore()');
 
@@ -755,7 +763,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const ch1 = row('Select CH1(2) in chain 1');
     await wait(`!!${ch1} && ${button('Download FASTA')}.disabled`);
     assert.equal(await evaluate(`${ch1}.querySelector('.cs-sequence code')?.textContent ?? ''`), '');
-    const svgPath = join(directory, 'multiab.multiab.json');
+    const svgPath = join(directory, 'multiab-session.json');
     await unlink(svgPath).catch(error => { if (error.code !== 'ENOENT') throw error; });
     await click('Export session');
     const svg = await until(() => readFile(svgPath, 'utf8'), `${isotype} session JSON`);
@@ -766,7 +774,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       dataTransfer.items.add(new File([${JSON.stringify(svg)}], 'isotype.json', {type: 'application/json'}));
       document.querySelector('.viewport').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
     })()`);
-    await wait(`document.querySelector('[role=status]')?.textContent.includes('Loaded isotype.json')`);
+    await confirmSession();
+    await wait(`document.querySelector('.toast-message')?.textContent.includes('Loaded isotype.json')`);
     assert.equal(await sourceValue(), source);
     const supplied = `${source}\nASEQ(2)=${sequence};`;
     await input(sourceField, supplied);

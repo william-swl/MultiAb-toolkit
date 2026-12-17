@@ -250,23 +250,28 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     }
   }, 'browser storage restored after reload');
   await click('Export session');
-  const saved = (await download('multiab.multiab.json')).toString('utf8');
+  const saved = (await download('multiab-session.json')).toString('utf8');
   const session = JSON.parse(saved);
   assert.equal(session.format, 'MultiAb session');
-  assert.ok(session.annotations.disulfides.some(bond => bond.evidence === 'predicted'
+  assert.ok(session.editor.annotations.disulfides.some(bond => bond.evidence === 'predicted'
     && [bond.left, bond.right].some(endpoint => endpoint.chainPosition === 365)));
 
 
-  await click('Batch');
-  await upload('.batch-main input[aria-label="Table file"]', 'ID,AbML\r\nCrossMab,VHH\r\n', 'crossmab.csv');
-  await click('Render rows');
+  const { abml, ...project } = session.editor;
+  session.activeView = 'batch-parse';
+  session.parseGroups = [{id:'fixture',name:'CrossMab',filename:'crossmab.csv',created:new Date(0).toISOString(),
+    rows:[{...project,index:0,id:'CrossMab',source:abml,original:abml,status:'pass',messages:[],warnings:[],classificationReviews:[],statusReasons:[]}]}];
+  await dropSession(JSON.stringify(session));
+  await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] .primary')"),'session preview');
+  await evaluate("document.querySelector('.confirm-dialog[open] .primary').click()");
+  await until(()=>evaluate("!!document.querySelector('.batch-thumb img')"),'restored row');
   await click('CrossMab');
-  await dropSession(saved);
   await until(() => evaluate(`document.querySelectorAll('.workspace-view[data-active=true] > .editor-app .diagram [data-bond][data-disulfide=predicted]').length === 1`), 'session JSON reopened in batch row');
   assert.deepEqual(await fcBonds(), originalFcBonds);
   await assertBondStyles();
   await click('Back to Batch');
   await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');
+  await evaluate("document.querySelector('.bd-group .bd-export').open=true");
   await click('Batch summary PDF');
   const pdf = await download('multiab-batch.pdf');
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);

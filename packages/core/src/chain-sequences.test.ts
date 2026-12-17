@@ -160,7 +160,7 @@ test('metadata is immutable, domain-scoped, serializable, and separate from manu
   const typed = setDomainLightType(original, 'lambda');
   const changed = { ...m, chains: [{ ...m.chains[0]!, domains: [typed, m.chains[0]!.domains[1]!] }] };
   const [a,b] = assembleChains(reopenProject(changed))[0]!.segments;
-  expect(a!.accession).toBe('P0CG04'); expect(a!.length).toBe(106); expect(b!.accession).toBe('3WD5_2'); expect(b!.source).toMatch(/^Default example/);
+  expect(a!.accession).toBe('P0DOY2'); expect(a!.length).toBe(106); expect(b!.accession).toBe('3WD5_2'); expect(b!.source).toMatch(/^Default example/);
   expect(getDomainLightType(original)).toBeNull(); expect(setDomainLightType(typed, null)).toEqual(original);
   const d = molecule('CH2').chains[0]!.domains[0]!;
   expect(getDomainSubclass(d)).toBeNull(); expect(getDomainSubclass(setDomainSubclass(d, 'IgG4'))).toBe('IgG4');
@@ -359,6 +359,6 @@ test('Unique uses ordered specificities only while an X remains', () => {
 test('Library retains distinct arm labels even where the masks are identical', () => {
   for (const entry of ABML_LIBRARY.filter(e => /^(common-light|tandem-vhh)/.test(e.id))) {
     const labels = molecule(entry.abml).chains.flatMap(chain => chain.domains.flatMap(d => d.specificity ?? []));
-    expect(labels).toEqual(entry.id.startsWith('common-light') ? ['a','a','b','b'] : entry.group === '1+1' ? ['a','b'] : ['a','b','c']);
+    expect(labels).toEqual(entry.id.startsWith('common-light') ? ['a','ab','b','ab'] : entry.group === '1+1' ? ['a','b'] : ['a','b','c']);
   }
 });

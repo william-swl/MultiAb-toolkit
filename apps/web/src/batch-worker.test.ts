@@ -28,6 +28,8 @@ test('exports actionable sequence reviews and drops routine notes from row statu
   await send({ kind: 'annotate', table: { headers: ['ID', 'Chain', 'Sequence'], rows: molecules.map(m => [m.id, 'A', 'ACDE']) },
     columns: [0, 1, 2], endpoint: 'http://localhost:8274/v1/annotate', language: 'zh' });
   const reply = replies.find(r => r.kind === 'rows');
+  await send({kind:"hydrate",rows:reply!.rows});
+  expect(replies.find(r=>r.kind==="rows")?.rows[0]?.svg).toBeTruthy();
   expect(reply?.rows.map(r => r.status)).toEqual(['pass', 'warning', 'warning', 'error']);
   const numberingMessages = ['部分域编号不可用。域记录损坏（ID 7）。', '部分域编号不可用。域记录冲突（ID 8）。', '部分域编号不可用。第 5 条记录损坏。'];
   expect(reply?.rows[2]?.domainAnnotations).toEqual([{ domain_id: 1, domain_type: 'VHH' }]);

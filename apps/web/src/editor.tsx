@@ -10,7 +10,7 @@ import {
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
-import { appendLibraryProject, assess, assessDraft, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, readEditorSession, reconcileSequenceBonds, reconcileFcEdit, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, serializeEditorSession, SESSION_VERSION, MAX_SESSION_BYTES, EditorSessionError, travel } from './editor-state';
+import { appendLibraryProject, assess, assessDraft, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, reconcileSequenceBonds, reconcileFcEdit, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, travel } from './editor-state';
 import { ChainSequencePanel, SequenceColorHelp, type ChainView } from './chain-sequence-panel';
 import { sequenceReportDiagram } from './chain-sequence-report';
 import { CrossMabArmList, upperHingeRange } from './crossmab-panel';
@@ -76,6 +76,12 @@ const INSPECTOR_TABS = ['info', 'modification'] as const;
 type InspectorTab = typeof INSPECTOR_TABS[number];
 
 interface EditorProps extends LanguagePreference {
+  resetEpoch?:number;
+  initial?: EditorSnapshot | undefined;
+  onSnapshot?: (s:EditorSnapshot)=>void;
+  onAdd?: (s:EditorSnapshot)=>void;
+  onImport: (file:File)=>void;
+  onExport: ()=>void;
   batch?: { id: string; history: History; annotationEndpoint?: string; onHistoryChange: (history: History) => void; onBack: () => void };
   active: boolean;
   toolbar: HTMLDivElement | null;
@@ -98,8 +104,8 @@ function editable(target: EventTarget | null) {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-export function Editor({ batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
-  const [history, setHistory] = useState(() => batch?.history ?? loadHistory());
+export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
+  const [history, setHistory] = useState(() => batch?.history ?? (initial ? {past:[],present:initial,future:[]} : loadHistory()));
   const { text, validText, pins, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, specificityDisplay = 'code' } = history.present;
   const [nameDraft, setNameDraft] = useState<string>();
   const t = sequenceImportText(language);
@@ -134,6 +140,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     latestHistory.current = history;
     latestSnapshot.current = history.present;
     batch?.onHistoryChange(history);
+    onSnapshot?.(history.present);
   }, [batch, history]);
   async function confirmCurrent(options: Parameters<typeof confirm>[0]): Promise<boolean> {
     const snapshot = history.present;
@@ -169,7 +176,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     if (helpOpen) helpDialog.current?.showModal();
   }, [helpOpen]);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
-  const importRef = useRef<HTMLInputElement>(null);
   const importGeneration = useRef(0);
   const backdropRef = useRef<HTMLDivElement>(null);
   const lastExternalSelection = useRef<{ value: string; start: number; end: number } | undefined>(undefined);
@@ -1217,16 +1223,23 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     return sequenceReportDiagram(displayModel, committedLayout, automatic, annotations, bindings, specificityDisplay);
   }
 
-  function downloadSession() {
-    try {
-      if (!displayModel.chains.length) return;
-      const filename = moleculeFilename(moleculeName, 'multiab', '.multiab.json');
-      const blob = new Blob([serializeEditorSession(history.present)], { type: 'application/json' });
-      if (blob.size > MAX_SESSION_BYTES) { notify(t('sessionLimit'), 'error'); return; }
-      downloadBlob(blob, filename);
-      notify(t('sessionExported', { filename }), 'success');
-    } catch { notify(t('exportFailed'), 'error'); }
-  }
+  const priorEpoch=useRef(resetEpoch);
+  const priorImport = useRef(initial);
+  useLayoutEffect(()=>{
+    if(!initial||initial===priorImport.current)return;
+    priorImport.current=initial;
+    cancelNumberingRefresh();
+    lastTyping.current=undefined;
+    setNameDraft(undefined);
+    setMini(false);
+    setDiagnosticsOpen(false);
+    const reset=priorEpoch.current!==resetEpoch;
+    priorEpoch.current=resetEpoch;
+    setHistory(prior=>reset?{past:[],present:initial,future:[]}:record(prior,initial,false,'historyLoad'));
+    select(undefined);
+    openTab('source');
+    pendingFit.current=true;
+  },[initial]);
 
   async function copyImage(formatOnly = false) {
     if (hasErrors || !sketch) return;
@@ -1248,7 +1261,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
       const message = [t(miniSource !== undefined ? 'miniCopied' : 'abmlCopied'), detail].filter(Boolean).join(' ');
       if (miniSource !== undefined && detail && latestSnapshot.current === copiedProject) {
         publishToast({ message, tone: 'warning', actionLabel: 'exportSession', action: () => {
-          if (latestSnapshot.current === copiedProject && !rootRef.current?.closest('[inert]')) downloadSession();
+          if (latestSnapshot.current === copiedProject && !rootRef.current?.closest('[inert]')) onExport();
           else publishToast();
         } });
       } else notify(message, detail ? 'warning' : 'success');
@@ -1259,9 +1272,10 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     const attempt = ++importGeneration.current;
     const before = latestSnapshot.current;
     const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
+    if(isJson)return onImport(file);
     if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml') { notify(t('dropAbmlJson'), 'error'); return; }
-    if (file.size > (isJson ? MAX_SESSION_BYTES : MAX_ABML_BYTES)) {
-      notify(t(isJson ? 'sessionLimit' : 'abmlLimit'), 'error');
+    if (file.size > MAX_ABML_BYTES) {
+      notify(t('abmlLimit'), 'error');
       return;
     }
     const stillCurrent = () => attempt === importGeneration.current && before === latestSnapshot.current
@@ -1270,31 +1284,8 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     try { content = await file.text(); }
     catch { if (stillCurrent()) notify(t('readFileFailed', { name: file.name }), 'error'); return; }
     if (!stillCurrent()) return;
-    if (!isJson) {
-      if (content.trimStart().startsWith('<')) { notify(t('dropAbmlJson'), 'error'); return; }
-      loadText(content.trim(), file.name, { provenance: { source: 'abml-file' } });
-      return;
-    }
-    try {
-      const project = readEditorSession(content);
-      cancelNumberingRefresh();
-      lastTyping.current = undefined;
-      setNameDraft(undefined);
-      setMini(false);
-      setDiagnosticsOpen(false);
-      setHistory(prior => record(prior, project, false, 'historyLoad'));
-      select(undefined);
-      openTab('source');
-      pendingFit.current = true;
-      const warnings = domainNumberingMessages(language, project.domainNumberingIssues);
-      notify(warnings.length ? warnings.join(' ') : t('loadedStructure', { name: file.name }), warnings.length ? 'warning' : 'success');
-    } catch (error) {
-      const message = error instanceof EditorSessionError && error.kind === 'version'
-        ? t('sessionVersionError', { version: String(error.detail), expected: SESSION_VERSION })
-        : error instanceof EditorSessionError && error.kind === 'field'
-          ? t('sessionFieldError', { field: String(error.detail) }) : t('sessionInvalid');
-      notify(message, 'error');
-    }
+    if (content.trimStart().startsWith('<')) { notify(t('dropAbmlJson'), 'error'); return; }
+    loadText(content.trim(), file.name, { provenance: { source: 'abml-file' } });
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>): void {
@@ -1394,11 +1385,6 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
     data-source={panels.source ? 'open' : 'closed'} data-inspector={panels.inspector ? 'open' : 'closed'} data-resizing={resizing}>
     <ButtonHints root={rootRef}/>
     {confirmDialog}
-    <input type="file" ref={importRef} hidden accept=".json,.abml,.txt,application/json,text/plain" onChange={event => {
-      const file = event.currentTarget.files?.[0];
-      event.currentTarget.value = '';
-      if (file) void importFile(file);
-    }}/>
     {sequenceOpen && <SequenceImport language={language} initialEndpoint={annotationEndpoint} onClose={() => setSequenceOpen(false)}
       onEndpointConfirmed={changeAnnotationEndpoint}
       onLoad={({ abml, id, sequences: loadedSequences, annotations, domainAnnotations, domainMetadata }, exampleName) => {
@@ -1407,15 +1393,12 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
           provenance: sequenceProvenance('sequences', abml, { sequences: loadedSequences, annotations, domainAnnotations, domainMetadata }) });
       }}/>}
     {workspaceActive && toolbar && createPortal(<>
-      {batch && <p className="row-context" title={t('batchEditing', { name: moleculeName || batch.id })}>{t('batchEditing', { name: moleculeName || batch.id })}</p>}
+      {batch && <p className="row-context" title={batch.id}>{batch.id} · {moleculeName}</p>}
       <div className="row" role="group" aria-label={t('history')}>
         <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${t('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
         <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${t('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
       </div>
-      <div className="row session-actions">
-        <button type="button" data-hint={t('dropAbmlJson')} onClick={() => importRef.current?.click()}>{t('importSession')}</button>
-        <button type="button" disabled={!displayModel.chains.length} onClick={downloadSession}>{t('exportSession')}</button>
-      </div>
+      {onAdd && <button type="button" disabled={hasErrors} onClick={()=>onAdd(history.present)}>{t('bdAdd')}</button>}
       {batch && <button type="button" className="primary" onClick={() => batch.onBack()}>{t('batchBack')}</button>}
     </>, toolbar)}
     <main className="workspace" style={workspaceStyle}>
@@ -1700,7 +1683,7 @@ export function Editor({ batch, active: workspaceActive, toolbar, notify: publis
                     chosen.metadata.lightType && current.molecule.sequences.some(r => r.kind === 'ASEQ' && r.id === chosen.id &&
                       r.value === LIGHT_REFERENCES[chosen.metadata!.lightType!].sequence) &&
                     <div className="stacked field"><SegmentedControl label={t('lightChainType')} value={chosen.metadata.lightType}
-                      options={[{ value: 'kappa', label: 'κ · IGKC' }, { value: 'lambda', label: 'λ · IGLC1' }]}
+                      options={[{ value: 'kappa', label: 'κ · IGKC' }, { value: 'lambda', label: 'λ · IGLC2' }]}
                       disabled={refreshingDomain !== undefined} onChange={value => void setLightType(active.chain, active.index, value)}/>
                       <small>{t('chainNumber', { number: active.chain + 1 })} · {t('onlyCL')}</small>
                       {pairedVl && <button type="button" onClick={() => select(`c${pairedVl.chain}d${pairedVl.index}`)}>{t('goToPairedVl')}</button>}</div>}

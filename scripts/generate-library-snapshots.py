@@ -28,7 +28,7 @@ def library_entries() -> list[dict]:
 def apply_specificities(snapshots: dict) -> dict:
     # Identical masked sequences cannot encode the intended specificity of these arms.
     for identifier, labels in {
-        'common-light-igg1-kih': 'aabb', 'common-light-igg4-kih': 'aabb',
+        'common-light-igg1-kih': ['a','ab','b','ab'], 'common-light-igg4-kih': ['a','ab','b','ab'],
         'tandem-vhh-1-1': 'ab', 'tandem-vhh-1-1-1': 'abc',
     }.items():
         snapshot = snapshots[identifier]

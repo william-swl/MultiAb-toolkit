@@ -70,16 +70,27 @@ interface LightConstantReference extends SequenceReference {
   readonly gene: string;
 }
 
-export const LIGHT_REFERENCES: Readonly<Record<HumanLightType, LightConstantReference>> = {
-  kappa: { gene: 'IGKC', ...constant('P01834', 'entry 222, SV 2', 1, 'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC') },
-  lambda: { gene: 'IGLC1', ...constant('P0CG04', 'IGLC1 example; entry 108, SV 1', 1, 'GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSKQSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS') },
-};
 export const LAMBDA_CONSTANT_REFERENCES = [
-  LIGHT_REFERENCES.lambda,
+  { gene: 'IGLC1', ...constant('P0CG04', 'IGLC1 example; entry 108, SV 1', 1, 'GQPKANPTVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADGSPVKAGVETTKPSKQSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS') },
   { gene: 'IGLC2', ...constant('P0DOY2', 'IGLC2; SV 1', 1, 'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSKQSNNKYAASSYLSLTPEQWKSHRSYSCQVTHEGSTVEKTVAPTECS') },
   { gene: 'IGLC3', ...constant('P0DOY3', 'IGLC3; SV 1', 1, 'GQPKAAPSVTLFPPSSEELQANKATLVCLISDFYPGAVTVAWKADSSPVKAGVETTTPSKQSNNKYAASSYLSLTPEQWKSHKSYSCQVTHEGSTVEKTVAPTECS') },
   { gene: 'IGLC7', ...constant('A0M8Q6', 'IGLC7; SV 3', 1, 'GQPKAAPSVTLFPPSSEELQANKATLVCLVSDFNPGAVTVAWKADGSPVKVGVETTKPSKQSNNKYAASSYLSLTPEQWKSHRSYSCRVTHEGSTVEKTVAPAECS') },
 ] as const;
+export const LIGHT_REFERENCES: Readonly<Record<HumanLightType, LightConstantReference>> = {
+  kappa: { gene: 'IGKC', ...constant('P01834', 'entry 222, SV 2', 1, 'RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC') },
+  lambda: LAMBDA_CONSTANT_REFERENCES[1],
+};
+
+export type LightConstantGene = 'IGKC' | typeof LAMBDA_CONSTANT_REFERENCES[number]['gene'];
+export function getLightConstantReference(type: HumanLightType, gene?: LightConstantGene): LightConstantReference {
+  if (!gene) return LIGHT_REFERENCES[type];
+  if ((type === 'kappa') !== (gene === 'IGKC')) throw Error('CL_TYPE_MISMATCH');
+  if (gene === 'IGKC') return LIGHT_REFERENCES.kappa;
+  const reference = LAMBDA_CONSTANT_REFERENCES.find(item => item.gene === gene);
+  if (!reference) throw Error('UNKNOWN_CL');
+  return reference;
+}
+
 
 // RCSB deposited polymer sequences, not consensus/germline predictions. Number the
 // deposited variable domains with ANARCI and replace occupied IMGT 27–38, 56–65 and

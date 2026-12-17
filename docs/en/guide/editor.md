@@ -19,8 +19,8 @@ Get to know the layout, the Library, the Gallery, shortcuts and exports. For a c
 The editor has a top bar, three collapsible and resizable panes, and bottom drawers (only one open at a time):
 
 - **Top Bar**:
-  - Switch between **Editor** (single molecule) and **Batch** (table workflow); switching keeps the editor's canvas, zoom and content.
-  - Provides **Undo / Redo**, **Import session / Export session** (`.multiab.json`), and an **EN / 中文** language switch (English by default; your choice is remembered).
+  - Switch between **Editor** (single molecule) and **Batch Design** or **Batch Parse**; switching keeps the editor's canvas, zoom and content.
+  - Provides **Undo / Redo**, **Import session / Export session** (`multiab-session.json`), and an **EN / 中文** language switch (English by default; your choice is remembered).
 - **Left Pane**:
   - **Chains**: Physical chain outline with domain chips and one-click whole-chain sequence copy; below it sits the **AbML editor** with **Standard** (editable, preserves IDs & annotations) and **Mini** (read-only, sequential IDs, omits bracket annotations & inline sequences) views.
   - **Library**: 34 offline topologies and building blocks.
@@ -86,7 +86,7 @@ The Library has **34 entries in 6 groups** (19 cards; some cards switch between 
 | **Building Blocks** | Fab, F(ab′)₂, Fc, scFv | **Appends** to the active canvas, renumbering domain IDs, pairings, and sequences without overwriting existing layout |
 
 > [!NOTE]
-> In Library variable domains the three IMGT CDRs are `X` placeholders. Replace them with real sequences in the sequence drawer, or use **Start from sequences**, before exporting. A standalone `CL` that came from the Library and has not been edited can be switched between `IGKC` (Cκ) and `IGLC1` (Cλ1) with one click in the Info panel.
+> In Library variable domains the three IMGT CDRs are `X` placeholders. Replace them with real sequences in the sequence drawer, or use **Start from sequences**, before exporting. A standalone `CL` that came from the Library and has not been edited can be switched between `IGKC` (Cκ) and `IGLC2` (Cλ2) with one click in the Info panel.
 
 ## Gallery (9 Sourced Reference Molecules)
 
@@ -117,4 +117,4 @@ The Gallery has 9 real molecules with published sequences and primary sources, u
   - **Copy format sketch** copies a transparent PNG without text. Click the bottom-right preview or use the toolbar even when the preview is collapsed. Hover or use Tab to reveal the top-left arrow. Narrow screens start collapsed. Edits update the sketch immediately and dragging updates it on release. Invalid input keeps the last valid image but disables copying. Paste with Ctrl+V or ⌘V. Images use 2× resolution up to 4096 px on the longer side. If copying fails, check clipboard permissions.
   - **FASTA** (All chains / Unique): headers include copy count, chain numbers, a template marker and the molecule name; you are asked to confirm if `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) are present.
   - **Per-Chain Sequence PDF**: Cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus, after each domain, the presets used, measured substitutions, internal deletions and junction edits.
-  - **Session file** (`.multiab.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.
+  - **Session file** (`multiab-session.json`): keeps the AbML, molecule name, layout, specificity display mode, sequences and numbering; import it from the top bar or drop it onto the canvas to restore.

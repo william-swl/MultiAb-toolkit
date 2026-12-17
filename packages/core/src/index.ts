@@ -42,3 +42,4 @@ export type { DomainMetadataMap, ProjectDomainMetadata } from './project-domain-
 
 export { englishReviewText } from './engineering-review-text.js';
 export type { EngineeringReviewText } from './engineering-review-text.js';
+export * from './batch-design.js';
