@@ -588,7 +588,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       const size = hinge ? 21 : type === 'VHH' ? 24 : h < 60 ? 12 : short.length > 3 ? 19 : 28;
       const ink = glyphInk(type, slot);
       svg.push(`<text x="${tx}" y="${baseline}" text-anchor="${anchor}" font-size="${size}" font-weight="700" fill="${ink}">${xml(short)}</text>`);
-      if (detail) svg.push(`<text x="${cx}" y="${kih ? y+29 : cy + (h < 60 ? 12 : variable ? 31 : 23)}" text-anchor="${anchor}" font-size="${fittedAntigen?.size ?? (h < 60 || detail.length > 5 ? 9 : variable && detail.length <= 3 ? 25 : 19)}" font-weight="${variable ? 700 : 500}"${fittedAntigen ? ` data-specificity-antigen="${xml(antigen!)}" textLength="${fittedAntigen.width}" lengthAdjust="spacingAndGlyphs"` : ''}${!fittedAntigen && detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
+      if (detail) svg.push(`<text x="${cx}" y="${kih ? y+29 : cy + (h < 60 ? 12 : variable ? 31 : 23)}" text-anchor="${anchor}" font-size="${fittedAntigen?.size ?? (h < 60 || detail.length > 5 ? 9 : variable && detail.length <= 3 ? 25 : 19)}" font-weight="${variable ? 700 : 400}"${fittedAntigen ? ` data-specificity-antigen="${xml(antigen!)}" textLength="${fittedAntigen.width}" lengthAdjust="spacingAndGlyphs"` : ''}${!fittedAntigen && detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
       if (node.angle) svg.push('</g>');
 
       if (antigen && !fittedAntigen && !externalDone.has(node.key)) {
@@ -641,7 +641,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     top -= lines.length * lineHeight + 16;
     left = Math.min(left, center - titleWidth / 2 - 12);
     right = Math.max(right, center + titleWidth / 2 + 12);
-    svg.push(`<text data-molecule-name="true" x="${center}" y="${top + 20}" text-anchor="middle" font-size="${fontSize}" font-weight="650" fill="${diagramColors.text}">`
+    svg.push(`<text data-molecule-name="true" x="${center}" y="${top + 20}" text-anchor="middle" font-size="${fontSize}" font-weight="700" fill="${diagramColors.text}">`
       + lines.map((line, index) => `<tspan x="${center}" dy="${index ? lineHeight : 0}">${xml(line)}</tspan>`).join('')
       + '</text>');
   }
@@ -650,6 +650,6 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const bounds = { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
   const { width, height } = bounds;
   if (!options.transparent) svg.splice(backgroundIndex, 0, `<rect${x ? ` x="${x}"` : ''}${y ? ` y="${y}"` : ''} width="${width}" height="${height}" fill="${diagramColors.surface}"/>`);
-  svg.unshift(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}" role="${options.interactive ? 'group' : 'img'}" aria-label="${title}" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif">`);
+  svg.unshift(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${width} ${height}" role="${options.interactive ? 'group' : 'img'}" aria-label="${title}" font-family="DiagramSans,NotoSansSC,'Arial Narrow','Helvetica Neue',Arial,sans-serif">`);
   return { svg: svg.join('\n'), bounds };
 }

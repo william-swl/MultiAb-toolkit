@@ -42,6 +42,14 @@ Each run creates a new batch at the top and collapses earlier ones. Rename a bat
 4. **Generate batch** creates at most one result per card. Check CL changes, warnings and gray skipped rows. Changing inputs leaves earlier batches intact.
 
 
+### Fixing blocked actions
+
+Hover or focus a disabled Add or Generate control to see the first issue. Check the structure, specificity labels, slot bindings, annotation status and CL compatibility. Antigen names cannot contain an ASCII comma or closing square bracket. Click a slot to unbind or select a ready compatible unit. Dragging uses the same checks. Arrow keys move between focused residues and show their coordinates.
+
+CSV preview lists the row, invalid field and reason. Re-select the same file after correcting it. Only valid rows are imported. Changing a name, group, note or CL override preserves trimmed sequences, numbering and FR edits. Whitespace and case do not count as sequence changes. A changed sequence requires fresh annotation. Closing an unsaved edit asks for confirmation.
+
+Use **Undo** immediately after deleting a card or unit, removing duplicates or changing FR in bulk. Later edits, workspace changes and session loads invalidate that undo. Removing all FR edits leaves generated batches intact. A shared-light conflict lists affected formats and the source gene for each choice. Skipping applies to conflicting rows in this run only. In Export use Up and Down to skip disabled actions and Escape to close. The status identifies CSV, PDF or ZIP.
+
 ### Batch Exports
 
 | Export | Contents |

@@ -206,3 +206,10 @@ export function summarizeAbml(molecule: AbmlMolecule, annotations?: StructureAnn
     modifiedDomains: all.filter(({ modifiers, commentGroups }) => modifiers.length > 0 || commentGroups.flat().some(({ key }) => key === 'MOD')),
   };
 }
+
+export function formatValency({ valency, bindingSites, specificityValency }: AbmlSummary): string | null {
+  if (valency === null) return null;
+  const counts = Object.keys(specificityValency).sort().map(k => specificityValency[k]!).filter(n => n > 0);
+  return counts.length > 1 && bindingSites.every(site => site.specificities.length)
+    ? counts.join('+') : String(valency);
+}

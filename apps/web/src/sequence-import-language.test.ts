@@ -120,3 +120,17 @@ test('P7 uses one-letter numbered sites and recommends only available templates'
   }
   expect(catalog.entries['KiH disulfide'].notes).toContain('C349/C354');
 });
+
+test('catalog only attaches reviewed dates and examples to matching records',()=>{
+  const {entries,publications,supplement}=catalog;
+  expect(entries.FES.patentIds).toEqual(['WO2009100309']);
+  expect(entries.FALA.patentIds).toEqual([]);
+  expect(entries.YTE.expiry).toContain(publications.US7083784.expiry);
+  expect(entries.LPLIL.expiry).toBe('');
+  expect(supplement.dsfv.expiry).toBe(publications.EP2480577B1.expiry);
+  expect(entries['IgG4-PAA']).toMatchObject({clinical:'Teclistamab'});
+  for(const row of [entries.KiH,entries['KiH disulfide'],entries.LS,entries.FALA,entries['IgG4-PAA'],entries['IgG4-PE']])
+    expect(JSON.stringify(row)).not.toMatch(/emactuzumab|vilobelimab|sintilimab|ixekizumab|tralokinumab|teprotumumab/i);
+  for(const row of [entries.SELF,entries['HEXABODY-E430G'],entries['HEXABODY-E345R']])
+    expect(row.templates).toEqual('IgG1 / IgG1(REM)');
+});

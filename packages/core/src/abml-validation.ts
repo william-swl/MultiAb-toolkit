@@ -1,3 +1,4 @@
+import { ABML_PRESETS, areExclusiveAbmlPresets, hasAbmlPreset } from './abml-presets.js';
 import { isDomainModifierAllowed, isPossibleGlycanDomain, supportsDomainSpecificity } from './abml-model.js';
 import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
 import type { AbmlDiagnostic, AbmlDomain, AbmlMolecule, AbmlSpan } from './abml-model.js';
@@ -217,6 +218,15 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
       if (type === 'CH3' && ['RF', 'IHH-AAA-CH3'].every(preset =>
         comments.some(({ key, value }) => key === 'NOTE' && value.trim() === preset))) {
         report('fc-eu435-conflict', 'EU 435 is incompatible with both IHH-AAA and RF. Remove the existing modification first.', span);
+      }
+      if (domain.commentGroups.length > 1 && (type === 'CH2' || type === 'CH3')) {
+        const declared = ABML_PRESETS.filter(p => p.domain === type && hasAbmlPreset(domain,p));
+        for (const [index,first] of declared.entries()) {
+          const other = declared.slice(index+1).find(p=>areExclusiveAbmlPresets(first.id,p.id));
+          if (other && ![first.id,other.id].includes('RF')) {
+            report('fc-preset-conflict', `Conflicting presets on one domain: ${first.id} / ${other.id}.`,span,'warning');
+          }
+        }
       }
       for (const comment of comments) {
         const value = comment.value.trim().toUpperCase();

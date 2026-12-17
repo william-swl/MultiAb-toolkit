@@ -83,9 +83,14 @@ const chargeRolePresets = ['DDKK-pos-D', 'DDKK-pos-E', 'DDKK-neg-K', 'DDKK-neg-R
   'ARTS3-pos-D', 'ARTS3-pos-E', 'ARTS3-neg'];
 const cfaeRolePresets = ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'];
 
-const exclusive = [['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'], ['C220S', 'H-upper-del'],
+const exclusive = [
+  ['ZW1-A','ZW1-B'], ['EW-RVT-A','EW-RVT-B'], ['K447del','GKdel'],
+  ['FES','FEA','LALA','LALAPG','FALA','L235E','LALAPA','LALAGA','AEASS','FALA-P329G','L235E-P329G'],
+  ['LALAPG','LALAPA','DAPA','P329G','L235E-P329G','FALA-P329G'],
+  ['DAPA','FEA','D265A'], ['DE','DLE','GAALIE','GASDALIE'], ['AEASS','DLE','GAALIE','GASDALIE'],
+  ['KIH-knob', 'KIH-hole'], ['KIH-S354C', 'KIH-Y349C'], ['C220S', 'H-upper-del'],
   ['charge-positive', 'charge-negative', ...chargeRolePresets],
-  ['IHH-AAA-CH3', 'RF'], ['LALA', 'LALAPG', 'FALA', 'L235E'], ['LALAPG', 'P329G'],
+  ['IHH-AAA-CH3', 'RF'],
   cfaeRolePresets, ['N297A', 'N297G', 'N297Q'],
   ['DDKK-neg-K', 'DDKK-neg-R', ...cfaeRolePresets], ['YTE', 'IHH-AAA-CH2'], ['LS', 'IHH-AAA-CH3']];
 

@@ -27,19 +27,19 @@
       "notes": "A complementary C349/C354 pair can stabilize the CH3 interface. Sequence import reports a predicted disulfide.",
       "literature": "Merchant et al., Nat Biotechnol 1998",
       "link": "https://doi.org/10.1038/nbt0798-677",
-      "clinical": "Faricimab, glofitamab, mosunetuzumab, emactuzumab",
-      "clinicalSource": "Faricimab, Glofitamab, Mosunetuzumab, Emactuzumab 等",
+      "clinical": "Glofitamab",
+      "clinicalSource": "WHO pINN 121, pp. 44–46",
       "estimate": ">70",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [
         "US8216805"
       ],
-      "patentSource": "Genentech KiH 专利家族 (US8216805 等)，已于 2015–2017 年期满。",
+      "patentSource": "Genentech 相关美国专利，按各公开号列示预计日期。",
       "notesZh": "互补 C349/C354 可稳定 CH3 界面。序列导入给出预测二硫键。",
-      "expiry": "2015–2017",
+      "expiry": "US8216805 2015-03-01",
       "example": {
         "name": "Glofitamab",
-        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+        "link": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf#page=44"
       }
     },
     "YTE": {
@@ -52,14 +52,14 @@
       "clinical": "Nirsevimab, tixagevimab, cilgavimab, sipavibart",
       "clinicalSource": "Nirsevimab, Tixagevimab, Cilgavimab, Sipavibart",
       "estimate": "~40–60",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [
         "US7083784",
         "US7658921"
       ],
-      "patentSource": "MedImmune/AZ 核心基础专利 US7083784 / US7658921 已于 2022-01-17 到期（特定产品/制剂专利另计）。",
+      "patentSource": "MedImmune 美国两件授权分别列示调整后的预计期限。",
       "notesZh": "可增强酸性 pH 下 FcRn 结合。需在实际构型中评估稳定性、效应活性和半衰期。",
-      "expiry": "2022-01-17",
+      "expiry": "US7083784 2022-04-29 · US7658921 2022-01-17",
       "example": {
         "name": "Nirsevimab",
         "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13516033/"
@@ -73,8 +73,8 @@
       "notes": "Increases acidic-pH FcRn binding. If RF is present on the same chain, assess the effect of the combined variants.",
       "literature": "Zalevsky et al., Nat Biotechnol 2010",
       "link": "https://doi.org/10.1038/nbt.1601",
-      "clinical": "Ravulizumab, sotrovimab, vilobelimab",
-      "clinicalSource": "Ravulizumab, Sotrovimab, Vilobelimab",
+      "clinical": "Sotrovimab",
+      "clinicalSource": "FDA sotrovimab EUA §13",
       "estimate": "~35–50",
       "patentStatus": "active",
       "patentIds": [
@@ -87,7 +87,7 @@
       "expiry": "WO2009086320 / EP2235059 ≈2028 · US8367805B2 2029-07-09",
       "example": {
         "name": "Sotrovimab",
-        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11262234/"
+        "link": "https://www.fda.gov/media/157556/download#page=33"
       }
     },
     "IHH-AAA": {
@@ -117,19 +117,19 @@
       "review": "reinforce",
       "templates": "IgG1 / IgG1(REM)",
       "notes": "Attenuates IgG1 effector activity. Residual FcγRI binding can matter in sensitive constructs.",
-      "literature": "Lund et al., J Immunol 1991;\nAlegre et al., J Immunol 1992;\nXu et al., Cell Immunol 2000",
-      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
+      "literature": "Lund et al., J Immunol 1991",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/1833457/",
       "clinical": "Risankizumab, spesolimab, etesevimab",
       "clinicalSource": "Risankizumab, Spesolimab, Etesevimab 等",
       "estimate": ">100",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [
         "US5624821",
         "US5648260"
       ],
-      "patentSource": "Protein Design Labs / Winter 早期专利 US5624821 / US5648260 早已于 ~2014 年前到期。",
+      "patentSource": "Scotgen 申请，1998 年登记至 SB2。两件美国文献分别涉及抗体和编码 DNA。",
       "notesZh": "降低 IgG1 效应功能。在高敏感构型中评估残余 FcγRI 结合。",
-      "expiry": "≤2014",
+      "expiry": "US5624821 2014-04-29 · US5648260 2014-07-15",
       "example": {
         "name": "Ivonescimab",
         "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
@@ -146,13 +146,13 @@
       "clinical": "Glofitamab, faricimab, cibisatamab",
       "clinicalSource": "Glofitamab, Faricimab, Cibisatamab 等",
       "estimate": ">60",
-      "patentStatus": "active",
+      "patentStatus": "unverified",
       "patentIds": [
         "WO2012130831",
         "EP2691417B2",
         "US8969526B2"
       ],
-      "patentSource": "Roche 核心强壁垒家族 WO2012130831 / EP2691417B2 (2032-03-27到期) / US8969526B2 (PTA 至 2032-04-24)。",
+      "patentSource": "Roche 相关专利。EP 为预计日期，US 含期限调整。",
       "notesZh": "保留糖基化基序并降低 FcγR 和 C1q 活性。实际构型需评估残余活性和稳定性。",
       "expiry": "EP2691417B2 2032-03-27 · US8969526B2 2032-04-24",
       "example": {
@@ -171,14 +171,15 @@
       "clinical": "Mostly as a component of LALAPG or SPLE-PG",
       "clinicalSource": "主要作为 LALAPG 或 SPLE-PG 成员进入临床",
       "estimate": "单用 <5",
-      "patentStatus": "active",
+      "patentStatus": "unverified",
       "patentIds": [
         "WO2012130831",
+        "EP2691417B2",
         "US8969526B2"
       ],
-      "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
+      "patentSource": "Roche 相关专利。EP 为预计日期，US 含期限调整。",
       "notesZh": "可降低部分 Fc 效应活性，单点可能保留 FcγRI 结合。也出现在 LALAPG 和 SPLE-PG 中。",
-      "expiry": "2032-03–2032-04",
+      "expiry": "EP2691417B2 2032-03-27 · US8969526B2 2032-04-24",
       "example": {
         "name": "Glofitamab (LALA-PG)",
         "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
@@ -191,20 +192,17 @@
       "templates": "IgG4",
       "notes": "Attenuates IgG4 FcγR engagement. IgG4-PAA also stabilizes the hinge via S228P.",
       "literature": "Alegre et al., Transplantation 1994;\nParekh et al., mAbs 2012",
-      "clinical": "Sintilimab, ixekizumab",
-      "clinicalSource": "Sintilimab, Ixekizumab 等（基本均含 S228P）",
+      "clinical": "Teclistamab",
+      "clinicalSource": "WHO pINN 120, pp. 90–91",
       "estimate": "~20–30",
-      "patentStatus": "expired",
-      "patentIds": [
-        "US5624821",
-        "US5834597"
-      ],
-      "patentSource": "早期基础专利 (US5624821 / US5834597 等) 已于 ~2014 年前到期。",
+      "patentStatus": "unverified",
+      "patentIds": [],
+      "patentSource": "未确认 IgG4 对应组合的直接专利依据。",
       "notesZh": "降低 IgG4 FcγR 结合。IgG4-PAA 另含稳定铰链的 S228P。",
-      "expiry": "≤2014",
+      "expiry": "",
       "example": {
         "name": "Teclistamab",
-        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+        "link": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl120.pdf#page=90"
       }
     },
     "N297A": {
@@ -290,14 +288,14 @@
       "templates": "IgG4",
       "notes": "Combines hinge stabilization and Fc attenuation. Residual effector activity depends on the construct and assay.",
       "literature": "Reddy et al., J Immunol 2000",
-      "clinical": "Tralokinumab, teprotumumab derivatives and other IgG4 programs",
-      "clinicalSource": "Tralokinumab, Teprotumumab 衍生及多款临床 IgG4",
+      "clinical": "",
+      "clinicalSource": "",
       "estimate": ">50",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [],
-      "patentSource": "早期 S228P/L235E 基础专利均已于 ~2014–2015 年到期。",
+      "patentSource": "未确认完整组合的直接专利依据。",
       "notesZh": "结合铰链稳定与效应降低。残余效应活性取决于构型和测定。",
-      "expiry": "≈2014–2015"
+      "expiry": ""
     },
     "KiH": {
       "sheet": "audit",
@@ -306,21 +304,21 @@
       "templates": "IgG1 / IgG1(REM) / IgG4",
       "notes": "Complementary CH3 knob and hole signatures favor heterodimer formation. Review hinge and CH3 stability on IgG4 backgrounds.",
       "literature": "Ridgway et al., Protein Eng 1996;\nAtwell et al., JMB 1997",
-      "clinical": "Faricimab, glofitamab, mosunetuzumab, emactuzumab",
-      "clinicalSource": "Faricimab, Glofitamab, Mosunetuzumab, Emactuzumab 等",
+      "clinical": "Glofitamab",
+      "clinicalSource": "WHO pINN 121, pp. 44–46",
       "estimate": ">80",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [
         "US5731168",
         "US7695936",
         "US8216805"
       ],
-      "patentSource": "Genentech 核心专利 US5731168、US7695936 (2016-12到期)、US8216805 (2015-03到期) 均已失效。",
+      "patentSource": "Genentech 相关美国专利，按各公开号列示预计日期。",
       "notesZh": "互补 CH3 凸起与凹槽促进异二聚。IgG4 背景需评估铰链和 CH3 界面稳定性。",
-      "expiry": "US7695936 2016-12 · US8216805 2015-03",
+      "expiry": "US7695936 2016-12-21 · US8216805 2015-03-01",
       "example": {
-        "name": "Mosunetuzumab",
-        "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12818813/"
+        "name": "Glofitamab",
+        "link": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf#page=44"
       }
     },
     "cFAE-IgG1": {
@@ -452,17 +450,17 @@
       "templates": "IgG1 / IgG1(REM)",
       "notes": "Glycan-retaining Fc attenuation based on L234F/L235E/P331S. Assess residual receptor activity and stability.",
       "literature": "Oganesyan et al., Acta Crystallogr D 2008",
-      "link": "https://pubmed.ncbi.nlm.nih.gov/37753968/",
-      "clinical": "Durvalumab, anifrolumab, tixagevimab",
-      "clinicalSource": "Durvalumab (度伐利尤单抗), Anifrolumab, Tixagevimab",
+      "link": "https://journals.iucr.org/d/issues/2008/06/00/mh5013/index.html",
+      "clinical": "Durvalumab",
+      "clinicalSource": "Durvalumab · PMC11022803",
       "estimate": ">40",
-      "patentStatus": "mixed",
+      "patentStatus": "unverified",
       "patentIds": [
-        "WO2006019447"
+        "WO2009100309"
       ],
-      "patentSource": "MedImmune WO2006019447 / US7704497 (2005 申请)，基础 20 年保护已于 2025–2026 年到期。",
+      "patentSource": "MedImmune WO2009100309A2 图 32 和 Fc-TM 实施方式。未核实各国权利状态。",
       "notesZh": "由 L234F/L235E/P331S 降低效应活性并保留糖基化基序。需评估残余受体活性与稳定性。",
-      "expiry": "2025–2026",
+      "expiry": "",
       "example": {
         "name": "Durvalumab",
         "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11022803/"
@@ -540,14 +538,18 @@
       "templates": "IgG4",
       "notes": "Combines S228P hinge stabilization with F234A/L235A effector attenuation.",
       "literature": "Parekh et al., mAbs 2012",
-      "clinical": "Sintilimab, ixekizumab",
-      "clinicalSource": "Sintilimab (信迪利单抗), Ixekizumab 等",
+      "clinical": "Teclistamab",
+      "clinicalSource": "WHO pINN 120, pp. 90–91",
       "estimate": "~20–30",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [],
-      "patentSource": "早期 S228P / F234A / L235A 基础专利均已于 ~2014 年前到期。",
+      "patentSource": "未确认 IgG4 对应组合的直接专利依据。",
       "notesZh": "IgG4 的 S228P 铰链稳定化与 F234A/L235A 效应功能减弱组合。",
-      "expiry": "≤2014"
+      "expiry": "",
+      "example": {
+        "name": "Teclistamab",
+        "link": "https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl120.pdf#page=90"
+      }
     },
     "SPLE-PG": {
       "sheet": "proposed",
@@ -559,14 +561,15 @@
       "clinical": "Roche IgG4 programs",
       "clinicalSource": "Roche 系多款临床 IgG4 沉默型抗体",
       "estimate": "~10–15",
-      "patentStatus": "active",
+      "patentStatus": "unverified",
       "patentIds": [
         "WO2012130831",
+        "EP2691417B2",
         "US8969526B2"
       ],
-      "patentSource": "同 Roche WO2012130831 / US8969526B2 (2032-03 至 2032-04 到期)。",
+      "patentSource": "Roche 相关专利。EP 为预计日期，US 含期限调整。",
       "notesZh": "IgG4 紧邻结构域的 S228P 和 L235E/P329G 组合。评估残余 FcγR 和 C1q 活性。",
-      "expiry": "2032-03–2032-04"
+      "expiry": "EP2691417B2 2032-03-27 · US8969526B2 2032-04-24"
     },
     "DE": {
       "sheet": "proposed",
@@ -832,14 +835,14 @@
       "clinical": "Investigational half-life-extended antibodies",
       "clinicalSource": "多款长效优化单抗/双抗",
       "estimate": "~10",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [
         "US6737056",
         "WO2006053301"
       ],
-      "patentSource": "Genentech 早期专利 US6737056 / WO2006053301 均已于 2025–2026 年前到期。",
+      "patentSource": "US6737056B1 为 Genentech，WO2006053301A2 为 Xencor，按相关技术背景列出，未判定权利要求覆盖。",
       "notesZh": "用于调节 FcRn 结合的 CH3 位点。检查同链是否有 RF。",
-      "expiry": "2025–2026"
+      "expiry": "US6737056 2020-01-14"
     },
     "LPLIL": {
       "sheet": "proposed",
@@ -847,18 +850,18 @@
       "review": "P2",
       "templates": "IgG1 / IgG1(REM)",
       "notes": "Complete recognition requires both adjacent CH2 and CH3 signatures. The design is associated with increased FcγRIIIa engagement.",
-      "literature": "Modulation of the high concentration viscosity of IgG1 antibodies using clinically validated Fc mutations (2024)",
-      "clinical": "Margetuximab",
-      "clinicalSource": "Margetuximab (玛格妥昔单抗，已上市)",
+      "literature": "Stavenhagen et al., Cancer Res 2007",
+      "clinical": "",
+      "clinicalSource": "未确认与本组合逐位一致的产品。",
       "estimate": "~5–10",
-      "patentStatus": "expired",
+      "patentStatus": "unverified",
       "patentIds": [
         "WO2006088494"
       ],
-      "patentSource": "MacroGenics WO2006088494 (2006 申请) 已于 2026 年期满。",
+      "patentSource": "MacroGenics WO2006088494A2，2005-07-12 申请。参见 [00143] 与表 5。未核实各国权利状态。",
       "notesZh": "需导入的相邻 CH2、CH3 位点全部匹配。用于增强 FcγRIIIa 结合。",
-      "expiry": "2026",
-      "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11262234/"
+      "expiry": "",
+      "link": "https://pubmed.ncbi.nlm.nih.gov/17875730/"
     },
     "HEXABODY-E345R": {
       "sheet": "proposed",
@@ -940,7 +943,7 @@
       "expiry": "2030-09-24"
     }
   },
-  "patentChecked": "2026-12-13",
+  "patentChecked": "2026-12-17",
   "publications": {
     "EP2235059": {
       "number": "EP2235059B1",
@@ -948,11 +951,11 @@
     },
     "EP2480577B1": {
       "number": "EP2480577B1",
-      "expiry": ""
+      "expiry": "2030-09-24"
     },
     "EP2691417B2": {
       "number": "EP2691417B2",
-      "expiry": ""
+      "expiry": "2032-03-27"
     },
     "IL284368B2": {
       "number": "IL284368B2",
@@ -964,23 +967,19 @@
     },
     "US5624821": {
       "number": "US5624821A",
-      "expiry": ""
+      "expiry": "2014-04-29"
     },
     "US5648260": {
       "number": "US5648260A",
-      "expiry": ""
+      "expiry": "2014-07-15"
     },
     "US5731168": {
       "number": "US5731168A",
       "expiry": ""
     },
-    "US5834597": {
-      "number": "US5834597A",
-      "expiry": ""
-    },
     "US6737056": {
       "number": "US6737056B1",
-      "expiry": ""
+      "expiry": "2020-01-14"
     },
     "US7083784": {
       "number": "US7083784B2",
@@ -1000,7 +999,7 @@
     },
     "US8216805": {
       "number": "US8216805B2",
-      "expiry": ""
+      "expiry": "2015-03-01"
     },
     "US8367805B2": {
       "number": "US8367805B2",
@@ -1032,10 +1031,6 @@
     },
     "WO2004092219": {
       "number": "WO2004092219A2",
-      "expiry": ""
-    },
-    "WO2006019447": {
-      "number": "WO2006019447A1",
       "expiry": ""
     },
     "WO2006053301": {
@@ -1096,6 +1091,10 @@
     },
     "WO2015001085": {
       "number": "WO2015001085A1",
+      "expiry": ""
+    },
+    "WO2009100309": {
+      "number": "WO2009100309A2",
       "expiry": ""
     }
   }

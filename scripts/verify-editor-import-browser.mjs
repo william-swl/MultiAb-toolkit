@@ -290,7 +290,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.equal(await evaluate("document.querySelector('.gallery-detail img').getBoundingClientRect().height"), 156);
     assert.ok(await evaluate(`document.querySelector('.gallery-detail a[href^="https:"]')?.href`));
 
-    const previewImage = await evaluate("document.querySelector('.gallery-detail img').src");
+    const previewImage = await evaluate("fetch(document.querySelector('.gallery-detail img').src).then(r=>r.text())");
     await button('Open in Editor');
     await until(() => evaluate(`document.querySelector('[role=status]')?.textContent.includes(${quote(`Loaded ${name}.`)})`), `${name} loaded`);
     assert.notEqual(await evaluate(`localStorage.getItem('multiab.editor.v1')`), originalSnapshot);
@@ -300,7 +300,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.deepEqual(bonds.map(group => group.length), galleryBonds[name], `${name} rendered bonds`);
     assert.deepEqual(await evaluate(`(() => {
       const image = document.querySelector('.gallery-detail img');
-      const svg = new DOMParser().parseFromString(decodeURIComponent(${quote(previewImage)}.split(',')[1]), 'image/svg+xml');
+      const svg = new DOMParser().parseFromString(${quote(previewImage)}, 'image/svg+xml');
       return (${svgBonds})(svg);
     })()`), bonds, `${name} Gallery preview matches the Editor`);
     if (galleryBonds[name][2]) {
@@ -620,6 +620,15 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   })()`);
   await paste('>A\nACDE\n>B\nFGHI');
   await until(() => evaluate("document.querySelector('.sequence-import-dialog textarea[aria-label=\"Chain 2 sequence\"]')?.value === 'FGHI'"), 'split pasted FASTA');
+  await evaluate("document.querySelector('.sequence-import-dialog textarea').focus()");
+  await paste('>C\nGGG');
+  await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open]')"),'FASTA replace confirmation');
+  await evaluate("document.querySelector('.confirm-dialog footer button').click()");
+  await until(()=>evaluate("document.activeElement===document.querySelector('.sequence-import-dialog textarea')"),'return to FASTA input');
+  assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"),'ACDE');
+  await paste('>A\nACDE\n>B\nFGHI');
+  await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open]')"),'confirm replacement');
+  await evaluate("document.querySelector('.confirm-dialog .primary').click()");
   await paste('>A\nACDE\n>A\nFGHI');
   assert.equal(await evaluate("document.querySelector('.sequence-import-dialog textarea').value"), 'ACDE');
   await evaluate("window.annotationMode = 'hold'");

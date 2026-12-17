@@ -1,3 +1,4 @@
+import { DiagramImage } from './structure-preview';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -9,11 +10,14 @@ import {
   withDomainMetadata,
   withDomainSequences,
 } from '@multiab/core';
+import { useConfirmDialog } from './ui';
 import type { ToastNotification } from './ui';
 import { useWorkbenchText } from './sequence-import-language';
 import { libraryProject } from './editor-state';
 import { scheduleAnnotations } from './batch-design-annotate';
 import {
+  editUnit,
+  conflictingSlots,
   formatKey,
   generate,
   genes,
@@ -54,24 +58,78 @@ const Picture = memo(function Picture({ f }: { f: Format }) {
     ...(f.annotations ? { annotations: f.annotations } : {}),
     ...(f.domainAnnotations ? { domainAnnotations: f.domainAnnotations } : {}),
   });
-  return <img draggable={false} alt="" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)} />;
+  return <DiagramImage alt="" svg={svg} />;
 });
-function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+function Modal({
+  title,
+  close,
+  children,
+  actions,
+}: {
+  actions?: ReactNode;
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const t = useWorkbenchText();
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const baseline = useRef('');
+  function values() {
+    const form = ref.current?.querySelector('form');
+    return form ? JSON.stringify([...new FormData(form)]) : '';
+  }
+  const backdrop = useRef(false);
+  async function dismiss() {
+    if (
+      values() === baseline.current ||
+      (await confirm({ title: t('bdDiscard'), body: <p>{t('bdDirty')}</p>, danger: true }))
+    )
+      close();
+  }
   useEffect(() => {
-    ref.current?.showModal();
+    const dialog = ref.current!;
+    const opener = document.activeElement;
+    baseline.current = values();
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
   }, []);
   return (
-    <dialog className="bd-modal" ref={ref} onCancel={close} aria-label={title}>
-      <div className="bd-bar">
-        <h2>{title}</h2>
-        <button aria-label={t('bdCancel')} onClick={close}>
-          ×
-        </button>
-      </div>
-      {children}
-    </dialog>
+    <>
+      {confirmDialog}
+      <dialog
+        className="bd-modal"
+        ref={ref}
+        onCancel={e => {
+          e.preventDefault();
+          void dismiss();
+        }}
+        aria-label={title}
+        onPointerDown={e => {
+          backdrop.current = e.target === e.currentTarget;
+        }}
+        onClick={e => {
+          if (backdrop.current && e.target === e.currentTarget) void dismiss();
+        }}
+      >
+        <div className="bd-inner">
+          <div className="bd-bar">
+            <h2>{title}</h2>
+            <button aria-label={t('bdCancel')} onClick={dismiss}>
+              ×
+            </button>
+          </div>
+          <section className="bd-body">{children}</section>
+          <footer className="row end">
+            <button onClick={dismiss}>{t('bdCancel')}</button>
+            {actions}
+          </footer>
+        </div>
+      </dialog>
+    </>
   );
 }
 function Sequences({ u }: { u: Unit }) {
@@ -90,7 +148,7 @@ function Sequences({ u }: { u: Unit }) {
     <div className="chain-sequence-panel">
       <div className="bd-bar">
         <small>{t('bdTrim')}</small>
-        <select value={scheme} onChange={e => setScheme(e.target.value as typeof scheme)}>
+        <select aria-label={t('bdNumber')} value={scheme} onChange={e => setScheme(e.target.value as typeof scheme)}>
           <option>IMGT</option>
           <option>Kabat</option>
         </select>
@@ -99,28 +157,38 @@ function Sequences({ u }: { u: Unit }) {
         const segment = chain.segments[0]!,
           projection = projectResidues(chain, scheme)[0]!;
         const wt = i ? u.vl : u.vh;
+        function describe(target: EventTarget) {
+          const index = Number((target as HTMLElement).dataset.residue);
+          if (!Number.isFinite(index)) return;
+          const site = projection.maps.get(scheme)?.residues.find(x => x.domainPosition === index + 1);
+          setHint(
+            (site ? scheme + ' ' + site.position + (site.insertion ?? '') + ' · ' : '') +
+              (index + 1) +
+              ' ' +
+              segment.sequence?.[index]
+          );
+        }
         return (
           <div
             key={i}
             className="cs-sequence"
             onMouseLeave={() => setHint('')}
-            onMouseOver={e => {
-              const index = Number((e.target as HTMLElement).dataset.residue);
-              const site = projection.maps.get(scheme)?.residues.find(x => x.domainPosition === index + 1);
-              if (Number.isFinite(index))
-                setHint(
-                  (site ? scheme + ' ' + site.position + site.insertion + ' · ' : '') +
-                    (index + 1) +
-                    ' ' +
-                    segment.sequence?.[index]
-                );
+            onMouseOver={e => describe(e.target)}
+            onClick={e => describe(e.target)}
+            onFocus={e => describe(e.target)}
+            onKeyDown={e => {
+              if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+              e.preventDefault();
+              const el = e.target as HTMLElement;
+              const next = e.key === 'ArrowLeft' ? el.previousElementSibling : el.nextElementSibling;
+              if (next instanceof HTMLElement) next.focus();
             }}
           >
             <b>
               {segment.domain.type} · {(i ? u.rawL : u.rawH).length} → {wt.length} aa
             </b>
             <code>
-              <ResidueSpans chain={i} segment={segment} projection={projection} />
+              <ResidueSpans navigable chain={i} segment={segment} projection={projection} />
             </code>
             {u.fr &&
               [...wt].map((aa, j) =>
@@ -143,7 +211,7 @@ interface Props {
   update: (fn: (d: Design) => Design) => void;
   add: (rows: BatchDisplayRow[]) => void;
   disabled: boolean;
-  notify: (toast: ToastNotification) => void;
+  notify: (toast?: ToastNotification) => void;
 }
 export function BatchDesign({ value: d, update, add, disabled, notify }: Props) {
   const t = useWorkbenchText();
@@ -153,6 +221,7 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
   const [selected, setSelected] = useState<Format[]>([]);
   const [size, setSize] = useState(2);
   const [edit, setEdit] = useState<Unit>();
+  const csvRequest = useRef(0);
   const [csv, setCsv] = useState<ReturnType<typeof parseUnits>>([]);
   const [target, setTarget] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -160,9 +229,28 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
   const [swapId, setSwapId] = useState('');
   const running = useRef(new Map<Unit, AbortController>());
   const keys = useMemo(() => formats.map(formatKey), [formats]);
-  const slots = useMemo(() => [...new Set(formats.flatMap(codes))].sort(), [formats]);
+  const slotInfo = useMemo(() => formats.flatMap(f => info(f).slots), [formats]);
+  const slots = useMemo(() => [...new Set(slotInfo.map(s => s.code))].sort(), [slotInfo]);
+  const previousFormats = useRef<readonly Format[]>([]);
+  useEffect(() => {
+    const last = formats.at(-1);
+    if (last?.origin === 'editor' && !previousFormats.current.some(f => f.id === last.id)) focus(last.id);
+    previousFormats.current = formats;
+  }, [formats]);
+  function reversible(next: Design, message: string) {
+    update(() => next);
+    notify({
+      tone: 'success',
+      message,
+      action: () => {
+        update(current => (current === next ? d : current));
+        notify();
+      },
+    });
+  }
   function open(name = '') {
     setWarning('');
+    csvRequest.current++;
     setModal(name);
   }
   function replace(u: Unit, next: Unit) {
@@ -180,10 +268,12 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
   function changeFormats(next: Format[]) {
     try {
       const { formats, bindings, antigens } = withFormats(d, next);
-      update(s => ({ ...s, formats, bindings, antigens }));
+      if (formats.length < d.formats.length)
+        reversible({ ...d, formats, bindings, antigens }, t('bdRemoved', { count: d.formats.length - formats.length }));
+      else update(s => ({ ...s, formats, bindings, antigens }));
       open();
     } catch {
-      setWarning(t('bdMismatch'));
+      setWarning(t(new Set(next.map(f => codes(f).length)).size > 1 ? 'bdCount' : 'bdVhh'));
     }
   }
   function focus(id: string) {
@@ -225,12 +315,15 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
       </button>
     );
   }
+  function matches(code: string, u: Unit) {
+    return slotInfo.some(s => s.code === code && s.kind === (u.vl ? 'fv' : 'vhh'));
+  }
   function bind(code: string, id: string) {
     const u = units.find(x => x.id === id);
     if (!u) return;
-    const match = formats.some(f => info(f).slots.some(s => s.code === code && s.kind === (u.vl ? 'fv' : 'vhh')));
+    const match = matches(code, u);
     if (!match || u.state !== 'ready' || conflict(u)) {
-      const message = t(!match ? 'bdKind' : conflict(u) ? 'bdConflict' : 'bdAssign');
+      const message = !match ? t('bdKind') : conflict(u) ? t('bdConflict') : status(u);
       if (modal) setWarning(message);
       else notify({ tone: 'warning', message });
       return;
@@ -256,11 +349,45 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
     update(s => ({ ...s, units: [...s.units, ...items] }));
     open();
   }
+  const valid = useMemo(() => units.filter(u => !u.fr && supported(u)), [units]);
   function applyAll() {
-    const valid = units.filter(u => !u.fr && supported(u));
-    update(s => ({ ...s, units: s.units.map(u => (valid.includes(u) ? { ...u, fr: true } : u)) }));
-    notify({ tone: 'success', message: t('bdApplied', { count: valid.length, skip: units.length - valid.length }) });
+    reversible(
+      { ...d, units: units.map(u => (valid.includes(u) ? { ...u, fr: true } : u)) },
+      t('bdApplied', { count: valid.length, skip: units.length - valid.length })
+    );
   }
+  const status = (u: Unit) =>
+    t(
+      u.state === 'pending' ? 'bdWaiting' : u.state === 'failed' ? 'bdFailed' : u.state === 'review' ? 'bdReview' : 'bdReady'
+    );
+  const invalid = (v = '') => /[,\]]/.test(v);
+  function blocked() {
+    if (disabled) return t('bdBusy');
+    if (!formats.length) return t('bdEmpty');
+    for (const code of slots) {
+      const u = units.find(x => x.id === d.bindings[code]);
+      const reason = invalid(d.antigens[code])
+        ? t('bdAntigenInvalid')
+        : !u
+          ? t('bdAssign')
+          : u.state !== 'ready'
+            ? status(u)
+            : conflict(u)
+              ? t('bdConflict')
+              : !matches(code, u)
+                ? t('bdKind')
+                : '';
+      if (reason) return '.' + code + ' · ' + reason;
+    }
+    return '';
+  }
+  const reason = blocked();
+  const affected =
+    modal === 'common' && !reason
+      ? formats.map(f => ({ f, codes: conflictingSlots(f, d) })).filter(x => x.codes.length)
+      : [];
+  const validRows = csv.filter(r => r.unit).length;
+  const counts = t('bdCounts', { valid: validRows, skip: csv.length - validRows });
   const unique = formats.filter((_, i) => keys.indexOf(keys[i]!) === i);
   const swapped = formats.find(f => f.id === swapId);
   return (
@@ -370,6 +497,7 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                 <label>
                   .{code} · {t('bdAntigen')}
                   <input
+                    aria-invalid={invalid(d.antigens[code])}
                     value={d.antigens[code] ?? ''}
                     onChange={e => {
                       const name = e.target.value;
@@ -377,6 +505,11 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                     }}
                   />
                 </label>
+                {invalid(d.antigens[code]) && (
+                  <small role="alert" className="bd-alert">
+                    {t('bdAntigenInvalid')}
+                  </small>
+                )}
                 <button
                   className="bd-drop"
                   onDragOver={e => e.preventDefault()}
@@ -395,8 +528,18 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
             ))}
           </div>
           <details>
-            <summary>{t('bdMutate')}</summary>
-            <button onClick={applyAll}>{t('bdApply')}</button>
+            <summary>
+              {t('bdMutate')} · H44C / L100C · {valid.length} / {units.length}
+            </summary>
+            <button disabled={!valid.length} onClick={applyAll}>
+              {t('bdApply')}
+            </button>
+            <button
+              disabled={!units.some(u => u.fr)}
+              onClick={() => reversible({ ...d, units: units.map(u => (u.fr ? { ...u, fr: false } : u)) }, t('bdClearFr'))}
+            >
+              {t('bdClearFr')}
+            </button>
           </details>
           {units.some(u => u.state === 'failed') && (
             <button
@@ -408,6 +551,11 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
             </button>
           )}
           <div className="bd-units">
+            {!units.length && (
+              <p className="hint">
+                {t('bdNew')} / {t('bdImport')} · {t('bdDrag')}
+              </p>
+            )}
             {[...new Set(units.map(u => u.group))].map(group => (
               <div key={group}>
                 <h3>{group || t('bdUngrouped')}</h3>
@@ -428,11 +576,12 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                       }}
                     >
                       <summary>
-                        <b draggable onDragStart={e => e.dataTransfer.setData('application/unit', u.id)}>
+                        <b title={t('bdDrag')} draggable onDragStart={e => e.dataTransfer.setData('application/unit', u.id)}>
                           {u.name}
                         </b>
-                        　{u.vl ? 'Fv' : <mark>VHH</mark>}　{u.lightType === 'lambda' ? 'λ' : u.lightType === 'kappa' ? 'κ' : ''}{' '}
-                        {u.clOverride} {u.fr ? 'FR' : ''} ·{' '}
+                        　{u.vl ? 'Fv' : <mark>VHH</mark>}　
+                        {u.lightType === 'lambda' ? 'λ' : u.lightType === 'kappa' ? 'κ' : ''} {u.clOverride}{' '}
+                        {u.fr ? 'FR' : ''} ·{' '}
                         {t(
                           u.state === 'pending'
                             ? 'bdWaiting'
@@ -462,7 +611,11 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                               <button
                                 onClick={() => {
                                   const { classification_review, ...heavy } = u.heavy!;
-                                  replace(u, { ...u, state: 'ready', heavy: { ...heavy, domain_type: u.vl ? 'VH' : 'VHH' } });
+                                  replace(u, {
+                                    ...u,
+                                    state: 'ready',
+                                    heavy: { ...heavy, domain_type: u.vl ? 'VH' : 'VHH' },
+                                  });
                                 }}
                               >
                                 {t('bdConfirm')} {u.vl ? 'VH' : 'VHH'}
@@ -473,11 +626,14 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                             </button>
                             <button
                               onClick={() =>
-                                update(s => ({
-                                  ...s,
-                                  units: s.units.filter(x => x !== u),
-                                  bindings: Object.fromEntries(Object.entries(s.bindings).filter(([, v]) => v !== u.id)),
-                                }))
+                                reversible(
+                                  {
+                                    ...d,
+                                    units: units.filter(x => x !== u),
+                                    bindings: Object.fromEntries(Object.entries(d.bindings).filter(([, v]) => v !== u.id)),
+                                  },
+                                  t('bdRemoved', { count: 1 })
+                                )
                               }
                             >
                               {t('bdDelete')}
@@ -507,19 +663,64 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
           </div>
         </section>
       </div>
-      <button
-        className="primary bd-generate"
-        disabled={
-          disabled ||
-          !formats.length ||
-          slots.some(k => !units.some(u => u.id === d.bindings[k] && u.state === 'ready' && !conflict(u)))
-        }
-        onClick={() => generateBatch()}
+      <span
+        className="bd-trigger"
+        tabIndex={reason ? 0 : undefined}
+        data-reason={reason || undefined}
+        aria-label={reason || undefined}
       >
-        {t('bdGenerate')}
-      </button>
+        <button className="primary bd-generate" disabled={!!reason} onClick={() => generateBatch()}>
+          {t('bdGenerate')}
+        </button>
+      </span>
       {modal && (
         <Modal
+          key={modal}
+          actions={
+            <>
+              {modal === 'library' && (
+                <button
+                  className="primary"
+                  disabled={!selected.length}
+                  onClick={() => changeFormats([...formats, ...selected.map(f => ({ ...f, id: crypto.randomUUID() }))])}
+                >
+                  {t('bdSelected')} · {selected.length}
+                </button>
+              )}
+              {modal === 'bind' && d.bindings[target] && (
+                <button
+                  onClick={() => {
+                    update(s => {
+                      const bindings = { ...s.bindings };
+                      delete bindings[target];
+                      return { ...s, bindings };
+                    });
+                    open();
+                  }}
+                >
+                  {t('bdUnbind')}
+                </button>
+              )}
+              {modal === 'common' && <button onClick={() => generateBatch('-')}>{t('bdExclude')}</button>}
+              {modal === 'csv' && (
+                <button
+                  className="primary"
+                  disabled={!validRows}
+                  onClick={() => {
+                    addUnits(csv.flatMap(r => (r.unit ? [r.unit] : [])));
+                    notify({ tone: 'success', message: counts });
+                  }}
+                >
+                  {t('bdImport')} · {counts}
+                </button>
+              )}
+              {modal === 'edit' && (
+                <button form="bd-unit" className="primary">
+                  {t('bdSave')}
+                </button>
+              )}
+            </>
+          }
           close={() => open()}
           title={t(
             modal === 'library'
@@ -554,13 +755,6 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                     ))}
                   </select>
                 </label>
-                <button
-                  className="primary"
-                  disabled={!selected.length}
-                  onClick={() => changeFormats([...formats, ...selected.map(f => ({ ...f, id: crypto.randomUUID() }))])}
-                >
-                  {t('bdSelected')} · {selected.length}
-                </button>
               </div>
               <div className="bd-cards">
                 {library
@@ -582,22 +776,53 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
           {modal === 'swap' &&
             swapped &&
             pairs(codes(swapped)).map(pair => action(swapped, formats.indexOf(swapped), pair, true))}
-          {modal === 'bind' &&
-            units.map(u => (
-              <button key={u.id} onClick={() => bind(target, u.id)}>
-                {u.group} · {u.name} · {u.vl ? 'Fv' : 'VHH'}
-              </button>
-            ))}
+          {modal === 'bind' && (
+            <>
+              {!units.length && (
+                <button
+                  onClick={() => {
+                    setEdit(undefined);
+                    open('edit');
+                  }}
+                >
+                  {t('bdNew')}
+                </button>
+              )}
+              {units.map(u => (
+                <button
+                  key={u.id}
+                  disabled={u.state !== 'ready' || !matches(target, u) || conflict(u)}
+                  aria-pressed={d.bindings[target] === u.id}
+                  onClick={() => bind(target, u.id)}
+                >
+                  {d.bindings[target] === u.id ? '✓ ' : ''}
+                  {[
+                    u.group,
+                    u.name,
+                    u.vl ? 'Fv' : 'VHH',
+                    status(u),
+                    conflict(u) ? t('bdConflict') : !matches(target, u) ? t('bdKind') : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </button>
+              ))}
+            </>
+          )}
           {modal === 'common' && (
             <>
-              {slots
-                .filter(c => formats.some(f => info(f).slots.some(s => s.code === c && s.usesCommonLight)))
-                .map(code => (
+              <p>
+                {t('bdAffected', { count: affected.length })} · {affected.map(({ f }) => f.moleculeName || f.id).join(', ')}
+              </p>
+              {[...new Set(affected.flatMap(x => x.codes))].map(code => {
+                const u = units.find(x => x.id === d.bindings[code])!;
+                const gene = u.clOverride ?? (u.lightType === 'lambda' ? d.defaultLambda : 'IGKC');
+                return (
                   <button key={code} onClick={() => generateBatch(code)}>
-                    .{code} · {units.find(u => u.id === d.bindings[code])?.name}
+                    .{code} · {u.name} · {gene === 'IGKC' ? 'κ' : 'λ'} · {gene}
                   </button>
-                ))}
-              <button onClick={() => generateBatch('-')}>{t('bdExclude')}</button>
+                );
+              })}
             </>
           )}
           {modal === 'csv' && (
@@ -611,30 +836,44 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                 type="file"
                 accept=".csv"
                 onChange={async e => {
+                  const request = ++csvRequest.current;
                   const file = e.target.files?.[0];
+                  e.target.value = '';
                   setWarning('');
                   setCsv([]);
                   if (file)
                     try {
                       if (file.size > 10_000_000) throw Error();
-                      setCsv(parseUnits(await file.text()));
+                      const text = await file.text();
+                      if (request === csvRequest.current) setCsv(parseUnits(text));
                     } catch {
                       setWarning(t('bdInvalid'));
                     }
                 }}
               />
-              {csv.map(({ unit: u, row }) => (
+              {csv.map(({ unit: u, row, error }) => (
                 <small key={row}>
-                  #{row} · {u ? [u.group, u.name, u.vl ? 'Fv' : 'VHH', u.clOverride].join(' · ') : t('bdInvalid')}
+                  #{row} ·{' '}
+                  {u
+                    ? [u.group, u.name, u.vl ? 'Fv' : 'VHH', u.clOverride].filter(Boolean).join(' · ')
+                    : error +
+                      ' · ' +
+                      t(
+                        error === 'columns'
+                          ? 'bdColumns'
+                          : error === 'name'
+                            ? 'bdRequired'
+                            : error === 'cl_override'
+                              ? 'bdGene'
+                              : 'bdLetters'
+                      )}
                 </small>
               ))}
-              <button disabled={!csv.some(r => r.unit)} onClick={() => addUnits(csv.flatMap(r => (r.unit ? [r.unit] : [])))}>
-                {t('bdImport')}
-              </button>
             </>
           )}
           {modal === 'edit' && (
             <form
+              id="bd-unit"
               onSubmit={e => {
                 e.preventDefault();
                 try {
@@ -642,9 +881,9 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                   if (edit) {
                     update(s => ({
                       ...s,
-                      units: s.units.map(x => (x.id === edit.id ? { ...u, id: edit.id } : x)),
+                      units: s.units.map(x => (x.id === edit.id ? editUnit(x, u) : x)),
                       bindings:
-                        !!u.vl === !!edit.vl
+                        !!u.rawL === !!edit.rawL
                           ? s.bindings
                           : Object.fromEntries(Object.entries(s.bindings).filter(([, id]) => id !== edit.id)),
                     }));
@@ -684,7 +923,6 @@ export function BatchDesign({ value: d, update, add, disabled, notify }: Props) 
                 {t('bdNotes')}
                 <input name="notes" defaultValue={edit?.notes} />
               </label>
-              <button className="primary">{t('bdSave')}</button>
             </form>
           )}
         </Modal>

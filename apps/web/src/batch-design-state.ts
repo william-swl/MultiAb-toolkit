@@ -1,4 +1,5 @@
 import {
+  commonLightConflict,
   inspectFormatSlots,
   parseAbml,
   readBatchTable,
@@ -74,17 +75,14 @@ export function withFormats(d: Design, formats: Format[]): Design {
 }
 export const template = 'group,name,vh_or_vhh,vl,cl_override,notes\r\n';
 export const genes = ['IGKC', 'IGLC1', 'IGLC2', 'IGLC3', 'IGLC7'] as const;
+const clean = (s: string) => s.replace(/\s/g, '').toUpperCase();
 export function newUnit([group = '', name = '', rawH = '', rawL = '', gene = '', notes = '']: string[]): Unit {
-  const clean = (s: string) => s.replace(/\s/g, '').toUpperCase();
   const vh = clean(rawH),
     vl = clean(rawL);
-  if (
-    !name.trim() ||
-    !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/.test(vh + vl) ||
-    !vh ||
-    (gene && (!vl || !genes.includes(gene as LightConstantGene)))
-  )
-    throw Error('invalidUnit');
+  if (!name.trim()) throw Error('name');
+  if (!/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/.test(vh)) throw Error('vh_or_vhh');
+  if (!/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]*$/.test(vl)) throw Error('vl');
+  if (gene && (!vl || !genes.includes(gene as LightConstantGene))) throw Error('cl_override');
   return {
     id: crypto.randomUUID(),
     group: group.trim(),
@@ -98,20 +96,36 @@ export function newUnit([group = '', name = '', rawH = '', rawL = '', gene = '',
     ...(gene ? { clOverride: gene as LightConstantGene } : {}),
   };
 }
+export function editUnit(old: Unit, next: Unit): Unit {
+  if (clean(old.rawH) !== next.rawH || clean(old.rawL) !== next.rawL) return { ...next, id: old.id };
+  const result = { ...old, name: next.name, group: next.group, notes: next.notes };
+  if (next.clOverride) result.clOverride = next.clOverride;
+  else delete result.clOverride;
+  return result;
+}
 export function parseUnits(text: string) {
   const table = readBatchTable(text, ',');
   if (table.headers.join(',') !== template.trim()) throw Error('invalidUnit');
   return table.rows.map((r, i) => {
     try {
-      if (r.length > 6) throw Error();
+      if (r.length > 6) throw Error('columns');
       return { row: i + 2, unit: newUnit(r) };
-    } catch {
-      return { row: i + 2 };
+    } catch (e) {
+      return { row: i + 2, error: (e as Error).message };
     }
   });
 }
 export function preview(u: Unit, fr = !!u.fr) {
   return substituteFormatSpecificities({ abml: u.vl ? 'VH.a(1:2)|VL.a(2:1)' : 'VHH.a(1)' }, { a: { ...u, fr } });
+}
+export function conflictingSlots(f: Format, d: Design) {
+  return parseAbml(f.abml).molecule.chains.flatMap(chain =>
+    chain.domains.flatMap(domain => {
+      if (domain.type !== 'VL' || !domain.specificity || domain.specificity.length < 2) return [];
+      const codes = [...domain.specificity];
+      return commonLightConflict(codes.map(code => d.units.find(u => u.id === d.bindings[code])!)) ? codes : [];
+    })
+  );
 }
 export function generate(d: Design, source?: string): BatchDisplayRow[] {
   if (!compatible(d.formats)) throw Error('formatMismatch');
@@ -134,10 +148,9 @@ export function generate(d: Design, source?: string): BatchDisplayRow[] {
       statusReasons: [],
     };
     try {
-      if (source === '-' && info(f).hasCommonLight) throw Error('COMMON_LIGHT_CONFLICT');
       const { abml, changes, warnings, ...project } = substituteFormatSpecificities(f, assignments, {
         antigens: d.antigens,
-        ...(source ? { commonLightSource: source } : {}),
+        ...(source && source !== '-' ? { commonLightSource: source } : {}),
       });
       return {
         ...base,

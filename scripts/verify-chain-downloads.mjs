@@ -179,12 +179,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await click('Sequences');
     await click('Download PDF');
     const exportSequencePdf = await until(() => readFile(pdfPath), 'sequence PDF with dense CH labels');
+    assert.ok((exportSequencePdf.toString('latin1').match(/BaseFont \/DiagramSans/g)??[]).length>=2);
+    assert.match(exportSequencePdf.toString('latin1'),/BaseFont \/NotoSansSC/);
     for (const n of [1, 2]) {
-      assert.ok(pdfStructure(exportSequencePdf).format.includes(`(Chain ${n}) Tj`));
+      assert.ok(pdfText(pdfPath).includes(`Chain ${n}`));
       assert.equal(await evaluate(`document.querySelector('.diagram [data-chain-label="${n}"]').getAttribute('font-size')`), '18');
     }
     for (const name of ['LS', 'cFAE F405L', 'RF']) {
-      assert.ok(pdfStructure(exportSequencePdf).format.includes(`(${name}) Tj`));
+      assert.ok(pdfText(pdfPath).replace(/\s/g,'').includes(name.replace(/\s/g,'')),name);
       assert.equal(await evaluate(`document.querySelectorAll('.diagram [data-mutation-label="${name}"]').length`), 1);
     }
     await unlink(pdfPath);
@@ -374,7 +376,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   }))`);
   await click('Close help');
   await wait("!document.querySelector('.help-dialog')");
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fc-mutation-group[data-category] > summary')].map(summary => summary.textContent)`), categories.filter(label=>label!=='Effector function'));
   const beforeDeletion = await evaluate(`[...document.querySelectorAll('.cs-sequence code')].map(n => n.textContent).join('')`);
   const review = 'details:has(summary)';
   const engineering = `[...document.querySelectorAll('${review}')].find(element => element.querySelector('summary').textContent.startsWith('Engineering review'))`;
@@ -647,7 +649,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Export session');
   const projectPath = join(directory, 'multiab-session.json');
   await until(async () => (await readdir(directory)).includes('multiab-session.json'), 'numbered session JSON');
-  const project = await readFile(projectPath, 'utf8');
+  const project = await until(async () => { const value=await readFile(projectPath,'utf8'); JSON.parse(value); return value; },'complete session JSON');
   const saved = JSON.parse(project).editor;
   assert.equal(saved.format, 'MultiAb session');
   assert.equal(saved.version, 1);
@@ -704,9 +706,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(multipage, /L\(2\) \/ Residues 4961-4963 \/ 3 aa/);
   assert.match(multipage, /VHH\(3\) \/ Residues 4964-4967 \/ 4 aa/);
   const { format, outline } = pdfStructure(multipagePdf);
-  assert.match(format, /\(Chain 1\).*Tj/);
-  assert.match(format, /\(Chain 2\).*Tj/);
-  assert.match(format, /\(VHH\).*Tj/);
+  const diagramText=multipage.split('Full-length sequence')[0];
+  for(const label of ['Chain 1','Chain 2','VHH']) assert.ok(diagramText.includes(label), label);
   assert.match(format, /(?:-?\d+(?:\.\d*)?\s+){6}c\s+S\b/, 'Format includes a stroked vector curve for the Linker');
   assert.doesNotMatch(format, /\[5\.?\s+3\.?\] 0\.? d/, 'The Linker is no longer dashed');
   assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);

@@ -1,3 +1,4 @@
+import { DiagramImage } from './structure-preview';
 import type { Group, Workspace } from './app-session';
 import { exportKinds, exportRows, flattenRows, hydrate } from './batch-export';
 import type { ExportKind } from './batch-export';
@@ -17,7 +18,12 @@ import { batchFastaNames, DuplicateFastaName, sequenceBatchColumns } from './bat
 
 import { batchReviewNote, sequenceImportText } from './sequence-import-language';
 import type { HistoryAction, LanguagePreference } from './sequence-import-language';
-import { FASTA_FILE_PATTERN, FASTA_FILE_TYPES, loadAnnotationEndpoint, rememberAnnotationEndpoint } from './sequence-request';
+import {
+  FASTA_FILE_PATTERN,
+  FASTA_FILE_TYPES,
+  loadAnnotationEndpoint,
+  rememberAnnotationEndpoint,
+} from './sequence-request';
 import { downloadBlob } from './export';
 
 import { useConfirmDialog, ButtonHints, Icon } from './ui';
@@ -95,7 +101,7 @@ function ExportDropdown({
   const ref = useRef<HTMLDetailsElement>(null);
   useLayoutEffect(() => {
     function outside(e: Event) {
-      if (ref.current && !ref.current.contains(e.target as Node)) ref.current.open = false;
+      if (ref.current?.open && !ref.current.contains(e.target as Node)) close();
     }
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
@@ -107,10 +113,33 @@ function ExportDropdown({
   return (
     <details
       className="bd-export"
+      onToggle={e => {
+        const host = e.currentTarget;
+        if (!host.open) return;
+        const rect = host.getBoundingClientRect();
+        const up = innerHeight - rect.bottom < 290 && rect.top > innerHeight - rect.bottom;
+        host.dataset.up = String(up);
+        host.style.setProperty('--available', Math.max(60, (up ? rect.top : innerHeight - rect.bottom) - 14) + 'px');
+      }}
       aria-label={t('batchExports')}
       ref={ref}
       onKeyDown={e => {
         if (e.key === 'Escape') close();
+        if (disabled && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) e.preventDefault();
+        if (!disabled && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          const host = e.currentTarget;
+          host.open = true;
+          const items = Array.from(host.querySelectorAll<HTMLButtonElement>('button:enabled'));
+          const i = items.indexOf(e.target as HTMLButtonElement);
+          items[
+            i < 0
+              ? e.key === 'ArrowDown'
+                ? 0
+                : items.length - 1
+              : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+          ]?.focus();
+        }
       }}
       onBlur={e => {
         if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
@@ -118,6 +147,7 @@ function ExportDropdown({
     >
       <summary
         aria-disabled={disabled}
+        title={disabled ? t(valid ? 'bdBusy' : 'bdNoRows') : undefined}
         onClick={e => {
           if (disabled) e.preventDefault();
         }}
@@ -128,6 +158,7 @@ function ExportDropdown({
         {exportKinds.map(k => (
           <button
             key={k}
+            title={!valid && !['batchResultsCsv', 'batchSummaryPdf', 'batchAllPdfs'].includes(k) ? t('bdNoRows') : undefined}
             disabled={disabled || (!valid && !['batchResultsCsv', 'batchSummaryPdf', 'batchAllPdfs'].includes(k))}
             onClick={() => {
               close();
@@ -435,7 +466,8 @@ export function Batch({
         if (!busy && !workerFailed) setDropping(kind);
       },
       onDragLeave(event: DragEvent<HTMLLabelElement>) {
-        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(undefined);
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+          setDropping(undefined);
       },
       onDrop: (event: DragEvent<HTMLLabelElement>) => onDrop(event, kind),
     };
@@ -508,7 +540,13 @@ export function Batch({
     }
   }
   async function download(kind: ExportKind, list: Group[]) {
-    setBusy('batchPreparingZip');
+    setBusy(
+      kind === 'batchResultsCsv'
+        ? 'batchPreparingCsv'
+        : kind === 'batchSummaryPdf'
+          ? 'batchPreparingPdf'
+          : 'batchPreparingZip'
+    );
     try {
       const items = await hydrate(flattenRows(list.map(g => g.rows)));
       const count = items.filter(batchPdfCaution).length;
@@ -664,7 +702,10 @@ export function Batch({
                         : t(busy === 'batchReading' ? 'batchReading' : 'batchTableHint')}
                     </span>
                   </label>
-                  <section aria-label={t(sequenceColumns ? 'batchSequenceHeading' : 'batchChooseColumns')} aria-disabled={!table}>
+                  <section
+                    aria-label={t(sequenceColumns ? 'batchSequenceHeading' : 'batchChooseColumns')}
+                    aria-disabled={!table}
+                  >
                     {sequenceColumns && table ? (
                       <>
                         {inferBatchMapping(table).abml >= 0 && (
@@ -800,7 +841,11 @@ export function Batch({
 
                 <div className="row wrap">
                   <label className="check">
-                    <input type="checkbox" checked={includeSequences} onChange={e => setIncludeSequences(e.target.checked)} />
+                    <input
+                      type="checkbox"
+                      checked={includeSequences}
+                      onChange={e => setIncludeSequences(e.target.checked)}
+                    />
                     {t('batchIncludeSequences')}
                   </label>
                   {groups.length > 1 && (
@@ -939,7 +984,9 @@ export function Batch({
                                           value={rename.name}
                                           disabled={unavailable}
                                           onFocus={event => event.currentTarget.select()}
-                                          onChange={event => setRename({ index: row.index, name: event.currentTarget.value })}
+                                          onChange={event =>
+                                            setRename({ index: row.index, name: event.currentTarget.value })
+                                          }
                                         />
                                         <button className="batch-edit" type="submit" disabled={unavailable}>
                                           {t('batchSaveName')}
@@ -988,7 +1035,7 @@ export function Batch({
                                         data-hint={t('batchOpenStructureHint')}
                                         onClick={() => openRow(row)}
                                       >
-                                        <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(row.svg)}`} />
+                                        <DiagramImage alt="" svg={row.svg} />
                                       </button>
                                     ) : (
                                       <span className="hint">{t('batchNoDiagram')}</span>

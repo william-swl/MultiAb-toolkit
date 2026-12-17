@@ -15,6 +15,7 @@ This page is organized around the practical problems antibody engineers run into
 | dsFv disulfides | [4](#dsfv) |
 | Protein A / L, FcRn, ADCC / CDC, C-terminal K447 | [5](#joint-review) |
 | VH or VHH, variable-domain boundaries cut in the wrong place | [6](#vh-vhh) |
+| Preset sources, clinical examples and patent records | [7](#catalog-evidence) |
 
 ## 1. A Chain Position Is Not a Reference Number: Positions, Numbering and Junction Edits {#position-and-junction}
 
@@ -208,3 +209,26 @@ For a high-confidence, complete `VH` candidate with no resolved VL partner, the 
 
 **Real molecules**
 NbALFA (`contextual`), Ozoralizumab (IMGT `R118`), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + `C220S`), Sonelokimab (three tandem VHHs). Evaluation results are in [Benchmarks & Known Limitations](/science/benchmarks).
+
+## 7. Engineering catalog evidence {#catalog-evidence}
+
+New applications and sequence recognition of SELF, HEXABODY-E430G and HEXABODY-E345R are limited to IgG1 and IgG1(REM). Loading a project preserves its sequence and historical declarations. Even without ASEQ, mutually exclusive annotations on one domain include opposing ZW1 or EW-RVT roles, K447del with GKdel, and overlapping effector variants. Complementary roles on separate chains are allowed.
+
+The table uses Google Patents bibliographic data and event histories checked on 2026-12-17. Organizations refer to filing records. Later assignments are shown separately. Current ownership, national register status and claim coverage remain unverified. Dates are anticipated or adjusted estimates. PCT publications have no single national expiry date. These records do not establish freedom to operate.
+
+| Entry | Publication | Filing organization | Earliest priority | Filing | Estimated expiry | Locator or note |
+| --- | --- | --- | --- | --- | --- | --- |
+| FES | [WO2009100309A2](https://patents.google.com/patent/WO2009100309A2/en) | MedImmune | 2008-02-08 | 2009-02-06 | — | Fig. 32 |
+| LALA | [US5624821A](https://patents.google.com/patent/US5624821A/en) | Scotgen | 1987-03-18 | 1995-06-07 | 2014-04-29 | 1998-08-17 → SB2 |
+| LALA | [US5648260A](https://patents.google.com/patent/US5648260A/en) | Scotgen | 1987-03-18 | 1995-06-07 | 2014-07-15 | 1998-08-17 → SB2 |
+| N434A | [US6737056B1](https://patents.google.com/patent/US6737056B1/en) | Genentech | 1999-01-15 | 2000-01-14 | 2020-01-14 | US |
+| N434A | [WO2006053301A2](https://patents.google.com/patent/WO2006053301A2/en) | Xencor | 2004-11-12 | 2005-11-14 | — | PCT |
+| LPLIL | [WO2006088494A2](https://patents.google.com/patent/WO2006088494A2/en) | MacroGenics | 2004-07-12 | 2005-07-12 | — | [00143], Table 5 |
+| YTE | [US7083784B2](https://patents.google.com/patent/US7083784B2/en) | MedImmune | 2000-12-12 | 2001-12-12 | 2022-04-29 | US |
+| P329G / SPLE-PG | [US8969526B2](https://patents.google.com/patent/US8969526B2/en) | Roche Glycart | 2011-03-29 | 2012-03-27 | 2032-04-24 | US |
+| dsFv | [EP2480577B1](https://patents.google.com/patent/EP2480577B1/en) | UCB | 2009-09-25 | 2010-09-24 | 2030-09-24 | Fab fusion |
+
+- **Sequence evidence.** WHO [proposed INN 120, pp. 90–91](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl120.pdf#page=90) and GSRS 54534MX6Z9 support both FALA and the complete IgG4-PAA pattern on both Teclistamab heavy chains. Ixekizumab in independent full-chain set v3 retains F/L at 234/235 despite P at 228. S228P alone cannot establish PAA. [FDA pp. 2–3](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2023/761345Orig1s000ChemR.pdf#page=2) identifies Elranatamab as IgG2. Residue-level confirmation remains open for Sintilimab and Talquetamab and for Tralokinumab and Teprotumumab derivatives under IgG4-PE.
+- [WHO proposed INN 121, pp. 44–46](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf#page=44) and independent full-chain set v2 support Glofitamab KiH and paired cysteines. Bond formation requires experimental confirmation. [FDA section 13](https://www.fda.gov/media/157556/download#page=33) supports Sotrovimab LS. Emactuzumab KiH and Vilobelimab LS remain unverified and are omitted.
+- **Related literature.** [Oganesyan 2008](https://journals.iucr.org/d/issues/2008/06/00/mh5013/index.html) and Figure 32 above describe Fc-TM directly. [WO2006019447](https://patents.google.com/patent/WO2006019447A1/en) and [US7704497](https://patents.google.com/patent/US7704497B2/en) were excluded as direct evidence. [US5834597](https://patents.google.com/patent/US5834597A/en) concerns IgG2. Its 2016-05-20 estimate cannot establish a date for IgG4 FALA. The two Scotgen histories do not support attribution to Winter/MRC. N434A references provide background only. [Stavenhagen 2007](https://pubmed.ncbi.nlm.nih.gov/17875730/) provides research context. The five positions in the [FDA review, p. 19](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2020/761150Orig1s000ChemR.pdf#page=19) differ from the catalog entry, so Margetuximab is omitted.
+- **Other publication dates.** YTE [US7658921](https://patents.google.com/patent/US7658921B2/en) 2022-01-17, P329G [EP2691417](https://patents.google.com/patent/EP2691417B2/en) 2032-03-27, KiH [US7695936](https://patents.google.com/patent/US7695936B2/en) 2016-12-21 and [US8216805](https://patents.google.com/patent/US8216805B2/en) 2015-03-01. The dsFv date refers only to the specified Fab fusion.

@@ -270,7 +270,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   assert.deepEqual(await fcBonds(), originalFcBonds);
   await assertBondStyles();
   await click('Back to Batch');
-  await until(() => evaluate(`decodeURIComponent(document.querySelector('.batch-thumb img').src).includes('data-bond-count="2"')`), 'batch thumbnail kept both hinge lines');
+  await until(() => evaluate(`fetch(document.querySelector('.batch-thumb img').src).then(r=>r.text()).then(svg=>svg.includes('data-bond-count="2"'))`), 'batch thumbnail kept both hinge lines');
   await evaluate("document.querySelector('.bd-group .bd-export').open=true");
   await click('Batch summary PDF');
   const pdf = await download('multiab-batch.pdf');

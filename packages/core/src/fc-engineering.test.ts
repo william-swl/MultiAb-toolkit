@@ -1020,3 +1020,25 @@ test.each(['QL', 'IHH-AAA'])('requires locally adjacent halves to name %s after 
   expect(name(separated)).not.toBe(name(applied));
   expect(name(applied)).toBe(name({ ...separated, chains: applied.chains }));
 });
+
+import { areExclusiveAbmlPresets } from './abml-presets.js';
+import { fcRules } from './fc-preset-rules.js';
+test('restricts the three reviewed enhancement presets to IgG1 templates', () => {
+  for (const id of ['SELF','HEXABODY-E430G','HEXABODY-E345R'])
+    expect(fcRules.find(rule=>rule.id===id)?.supportedSubclasses).toEqual(['IgG1','IgG1(REM)']);
+});
+test.each([['ZW1-A','ZW1-B'],['EW-RVT-A','EW-RVT-B'],['GKdel','K447del'],['FES','FEA'],
+  ['LALAGA','AEASS'],['FALA-P329G','P329G'],['L235E-P329G','FALA-P329G'],['DE','DLE'],['GAALIE','GASDALIE']])(
+  'excludes %s with %s on one domain without requiring sequence data', (a,b)=>{
+    expect(areExclusiveAbmlPresets(a,b)).toBe(true);
+    expect(areExclusiveAbmlPresets(b,a)).toBe(true);
+    expect(areExclusiveAbmlPresets(a,a)).toBe(false);
+  });
+
+test('reviews incompatible annotation groups on one domain without ASEQ and allows complementary chains',()=>{
+  const a='[MOD:OTHER,NOTE:ZW1-A]', b='[MOD:OTHER,NOTE:ZW1-B]';
+  for(const groups of [a+b,b+a]){
+    expect(validateAbml(molecule('CH3*(1)'+groups)).map(d=>d.code)).toContain('fc-preset-conflict');
+  }
+  expect(validateAbml(molecule('CH3*(1)'+a+'|CH3*(2)'+b)).map(d=>d.code)).not.toContain('fc-preset-conflict');
+});

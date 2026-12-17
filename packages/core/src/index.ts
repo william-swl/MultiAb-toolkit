@@ -20,7 +20,7 @@ export * from './crossmab.js';
 export { parseAbml } from './abml-parser.js';
 export { validateAbml } from './abml-validation.js';
 export { serializeAbml, serializePortableAbml, serializeMinimalAbml, renumberAbml, serializeStructureAbml } from './abml-serializer.js';
-export { summarizeAbml } from './abml-summary.js';
+export { formatValency, summarizeAbml } from './abml-summary.js';
 export type { AbmlBindingSite, AbmlSummary } from './abml-summary.js';
 export { checkDiagramGeometry, diagramNodeBoxes, layoutAbml } from './abml-layout.js';
 export { boxesOverlap } from './abml-geometry.js';

@@ -72,3 +72,22 @@ test('two annotations at a time, stale results discarded and failures retryable'
   await Promise.resolve();
   expect(results.at(-1)?.state).toBe('ready');
 });
+
+test('metadata-only edits reuse an in-flight request but a different sequence aborts it',async()=>{
+  const initial:Unit={id:'a',name:'Old',rawH:'AA',rawL:'',vh:'AA',vl:'',group:'',notes:'',state:'pending'};
+  const active=new Map<Unit,AbortController>();
+  const reply=Promise.withResolvers<Unit>();
+  const results:Unit[]=[];
+  let requests=0;
+  const run=(unit:Unit)=>scheduleAnnotations([unit],active,(_,u)=>results.push(u),()=>{requests++;return reply.promise});
+  run(initial);
+  run({...initial,name:'New'});
+  expect(requests).toBe(1);
+  reply.resolve({...initial,state:'ready',vh:'A'});
+  await Promise.resolve();
+  expect(results[0]).toMatchObject({name:'New',vh:'A',state:'ready'});
+  run(initial);
+  const controller=active.get(initial)!;
+  run({...initial,rawH:'CC',vh:'CC'});
+  expect(controller.signal.aborted).toBe(true);
+});

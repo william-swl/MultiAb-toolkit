@@ -449,9 +449,16 @@ export function SegmentedControl<Value extends string>({ label, value, options, 
 }) {
   const Group = navigation ? 'nav' : 'div';
   return <Group className={`sliding-segmented${compact ? ' small' : ''}`} role={navigation ? undefined : 'group'}
-    style={{gridTemplateColumns:'repeat('+options.length+',minmax(0,1fr))'}} aria-label={label} data-second={options[1]?.value === value}>
-    <span style={{width:'calc((100% - 6px) / '+options.length+')',transform:'translateX('+100*options.findIndex(o=>o.value===value)+'%)'}} className="sliding-thumb" aria-hidden="true"/>
-    {options.map(option => <button type="button" key={option.value} aria-pressed={value === option.value}
+    style={{gridTemplateColumns:'repeat('+options.length+',minmax(0,1fr))'}} aria-label={label} onKeyDown={e => {
+      if (!navigation || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      const buttons = Array.from(e.currentTarget.querySelectorAll('button'));
+      const i = (buttons.indexOf(e.target as HTMLButtonElement) + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length;
+      buttons[i]?.focus();
+      buttons[i]?.click();
+    }}>
+    <span style={{width:'calc((100% - 6px) / '+options.length+')',transform:'translateX('+100*Math.max(0,options.findIndex(o=>o.value===value))+'%)'}} className="sliding-thumb" aria-hidden="true"/>
+    {options.map(option => <button type="button" key={option.value} aria-current={navigation && value === option.value ? 'page' : undefined} aria-pressed={navigation ? undefined : value === option.value}
       disabled={disabled} data-hint={option.hint} onClick={() => onChange(option.value)}>{option.label}</button>)}
   </Group>;
 }

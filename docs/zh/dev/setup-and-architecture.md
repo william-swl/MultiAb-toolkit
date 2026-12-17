@@ -134,3 +134,16 @@ const svg = renderAbmlSvg(molecule, {
 - `apps/web/src/batch-design-state.test.ts`, `batch-design-annotate.test.ts`
 - `apps/web/src/app-session.test.ts`, `batch-worker.test.ts`, `batch-export.test.ts`
 - `scripts/verify-batch-browser.mjs`, `scripts/verify-editor-browser.mjs`
+
+## 构型字体与离线导出
+
+从 Google Fonts 下载下列三个原始文件到 `/tmp/fontsrc`，保留文件名。在仓库根目录运行生成脚本。脚本校验 SHA-256、字重、常用字形和可变轴。许可证为 SIL OFL 1.1，随应用放在 `apps/web/public/fonts`。
+
+- Roboto Condensed 3.008 [Regular](https://github.com/google/fonts/blob/main/ofl/robotocondensed/RobotoCondensed%5Bwght%5D.ttf) / [Italic](https://github.com/google/fonts/blob/main/ofl/robotocondensed/RobotoCondensed-Italic%5Bwght%5D.ttf)
+- Noto Sans SC 2.004 [Regular](https://github.com/google/fonts/blob/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf)
+
+```sh
+uv run --no-project --with fonttools==4.69.1 --with brotli==1.2.1 python scripts/build-diagram-fonts.py /tmp/fontsrc apps/web/src/fonts
+```
+
+DiagramSans 使用 400、700 和 700 斜体，中文使用 NotoSansSC 400、700。字重从 600 起按粗体处理。画布加载本地 WOFF2，独立图像按文本缓存所需字体，缩略图进入视口才内嵌。PDF 嵌入静态 TTF 子集。纯希腊字母使用 DiagramSans。见 `pdf-fonts.test.ts`、`verify-chain-downloads.mjs` 和 `verify-batch-browser.mjs`。

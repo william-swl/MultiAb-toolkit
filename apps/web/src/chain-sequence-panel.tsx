@@ -68,7 +68,7 @@ function domainHintDetails(t: ReturnType<typeof useWorkbenchText>, molecule: Abm
 }
 
 const schemes = ['IMGT', 'Kabat'] as const;
-export const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection }: { chain: number; segment: Segment; projection: Projection }) {
+export const ResidueSpans = memo(function ResidueSpans({ chain, segment, projection, navigable }: { navigable?: boolean; chain: number; segment: Segment; projection: Projection }) {
   // A LENGTH-only placeholder can contain up to a million Xs and has no individual annotation.
   if (segment.origin === 'unknown') return segment.sequence;
   return (segment.sequence ?? '').split('').map((residue, index) => {
@@ -76,6 +76,7 @@ export const ResidueSpans = memo(function ResidueSpans({ chain, segment, project
     const change = projection.changes.get(index)?.find(change => change.to);
     const category = change && categories.get(change.category);
     return <span key={index} className={category ? 'cs-residue cs-residue-change' : 'cs-residue'}
+      tabIndex={navigable ? (index ? -1 : 0) : undefined}
       data-chain={chain} data-domain={segment.domainIndex} data-residue={index} data-region={region ?? undefined}
       data-category={category?.id} data-preset={change?.presetId ?? undefined} style={category ? { color: ink(category) } : undefined}>{residue}</span>;
   });

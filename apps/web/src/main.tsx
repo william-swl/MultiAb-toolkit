@@ -11,7 +11,7 @@ import { useConfirmDialog } from './ui';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import { emptyWorkspace, readSession, writeSession, validateDesign } from './app-session';
 import type { Workspace } from './app-session';
-import { designKey, withFormats } from './batch-design-state';
+import { designKey, info, withFormats } from './batch-design-state';
 import { downloadBlob } from './export';
 import { EditorSessionError, MAX_SESSION_BYTES } from './editor-state';
 import type { EditorSnapshot } from './editor-state';
@@ -80,7 +80,6 @@ function Workbench({
     }
   }, [state.design]);
   function onMode(next: WorkspaceMode) {
-    if (batchEditing && next === 'editor') return;
     setBatchEditing(false);
     setState(s => ({ ...s, activeView: next }));
     setToast(current => (current?.action ? undefined : current));
@@ -143,11 +142,27 @@ function Workbench({
   }
   function onAdd({ validText, text, ...project }: EditorSnapshot) {
     try {
+      const first = state.design.formats[0];
+      if (first) {
+        const before = info(first).slots,
+          after = info({ ...project, id: '', origin: 'editor', abml: validText }).slots;
+        const reason =
+          before.length !== after.length
+            ? 'bdCount'
+            : before.some(x => x.kind === 'vhh') !== after.some(x => x.kind === 'vhh')
+              ? 'bdVhh'
+              : null;
+        if (reason) {
+          notify({ tone: 'warning', message: t(reason) });
+          return;
+        }
+      }
       const design = withFormats(state.design, [
         ...state.design.formats,
         { ...project, id: crypto.randomUUID(), abml: validText, origin: 'editor' },
       ]);
       setState(s => ({ ...s, design, activeView: 'batch-design' }));
+      notify({ tone: 'success', message: t('bdAdded') });
       setBatchEditing(false);
     } catch {
       notify({ tone: 'warning', message: t('bdMismatch') });
@@ -170,7 +185,7 @@ function Workbench({
   return (
     <div className="app application">
       <TopBar
-        mode={batchEditing ? 'editor' : view}
+        mode={view}
         language={language}
         onLanguageChange={onLanguageChange}
         onMode={onMode}
@@ -220,7 +235,9 @@ function Workbench({
             </div>
           ))}
       </div>
-      <div className="toast-layer">{toast && <Toast key={toast.id} {...toast} language={language} onDismiss={notify} />}</div>
+      <div className="toast-layer">
+        {toast && <Toast key={toast.id} {...toast} language={language} onDismiss={notify} />}
+      </div>
     </div>
   );
 }

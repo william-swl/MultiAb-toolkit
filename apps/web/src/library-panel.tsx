@@ -1,3 +1,4 @@
+import { DiagramImage } from './structure-preview';
 import { useMemo, useState } from 'react';
 import { ABML_LIBRARY, parseAbml, renderAbmlSvg, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, LibraryGroup } from '@multiab/core';
@@ -22,7 +23,7 @@ function thumbnail({ id, abml, sequences, annotations, domainAnnotations, domain
     const svg = renderAbmlSvg(molecule, {
       labels: false, comments: false, glycans: true, ...(annotations ? { annotations } : {}), domainAnnotations,
     });
-    url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    url = svg;
     thumbnails.set(id, url);
   }
   return url;
@@ -89,7 +90,7 @@ export function LibraryPanel({ active, language, onPick }: {
         const action = t(group === 'blocks' ? 'libraryAddAction' : 'libraryReplaceAction', { title });
         return <div className="format-card" key={name}><button type="button" data-library-id={entry.id}
           className="library-card" aria-label={action} onClick={() => onPick(entry)}>
-          {active && <img src={thumbnail(entry)} alt="" loading="lazy"/>}
+          {active && <DiagramImage svg={thumbnail(entry)} alt=""/>}
           {group === 'blocks' && <span className="library-add-mark" aria-hidden="true">+</span>}
           <span className="library-card-foot">
             <span className="library-card-name"> {name}</span>

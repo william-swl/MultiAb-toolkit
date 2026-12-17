@@ -231,11 +231,12 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
     const read = (dir: string) => readFileSync(join(dir, 'science/engineering-rules.md'), 'utf8');
     const headings = (text: string) => [...text.matchAll(/^## .+$/gm)].length;
     const [en, zh] = [read(DOCS_EN), read(DOCS_ZH)];
-    expect(headings(en)).toBe(6);
+    expect(headings(en)).toBe(7);
     expect(headings(zh)).toBe(headings(en));
     for (const text of [en, zh]) {
       const targets = [...text.matchAll(/\]\(#([a-z-]+)\)/g)].map(m => m[1]!);
-      expect(targets.length).toBe(6);
+      expect(targets.length).toBe(7);
+      expect(targets).toContain('catalog-evidence');
       for (const id of targets) expect(text, `missing anchor {#${id}}`).toContain(`{#${id}}`);
     }
   });

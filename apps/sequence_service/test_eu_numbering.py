@@ -11,6 +11,7 @@ from pathlib import Path
 from .eu_numbering import (
     CL_REFERENCES,
     COMPOSITE_FC_PRESETS,
+    IGG1_ONLY_PRESETS,
     IGG4_ONLY_PRESETS,
     NEW_FC_PAIR_ROLES,
     PRESET_RULES,
@@ -25,6 +26,9 @@ from .recognize import Chain, Hit, annotate
 
 
 class EuNumberingTests(unittest.TestCase):
+    def test_enhancement_backgrounds(self) -> None:
+        self.assertTrue({'SELF', 'HEXABODY-E430G', 'HEXABODY-E345R'} <= IGG1_ONLY_PRESETS)
+
     def test_shared_preset_modifiers_and_terms_match_typescript(self) -> None:
         source = Path(__file__).resolve().parents[2] / 'packages/core/src/abml-presets.ts'
         fields = re.findall(

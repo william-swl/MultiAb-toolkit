@@ -368,7 +368,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.match(execFileSync('unzip', ['-p', abmlArchive], { encoding: 'utf8' }), /ASEQ\(1\)=FGHI/);
   await evaluate(sequenceToggle + '.click()');
   assert.equal(await evaluate("document.body.innerText.includes('SVG ZIP')"), false);
-  const thumbnail = index => evaluate(`decodeURIComponent(document.querySelectorAll('.batch-thumb img')[${index}].src.split(',', 2)[1])`);
+  const thumbnail = index => evaluate(`fetch(document.querySelectorAll('.batch-thumb img')[${index}].src).then(r=>r.text())`);
   await click('PNG ZIP');
   await download('multiab-png.zip');
   assert.match(execFileSync('unzip', ['-t', join(directory, 'multiab-png.zip')], { encoding: 'utf8' }), /No errors detected/);
@@ -675,6 +675,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await setRowSource('VHH(1)\nASEQ(1)=FGHI;');
     await setName('.batch-row-view .toolbar-name-input', 'Latest construct');
     await evaluate(`${currentName}.blur()`);
+    assert.equal(await evaluate("document.querySelector('nav [aria-current=page]').textContent"),'Batch Parse');
+    await click('Editor');
+    assert.equal(await evaluate("document.querySelector('nav [aria-current=page]').textContent"),'Editor');
     await click('Batch Parse');
     await click('IgG-half');
     assert.equal(await evaluate("document.querySelector('.topbar [aria-label=Undo]').disabled"), true, 'another row has its own empty history');
@@ -817,14 +820,15 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   await upload(`ID,AbML\nDense,"${dense}"\n`, 'dense.csv');
   await click('Render rows');
   await until(async () => (await status())?.includes('Rendered 1 / 1 rows'), 'dense mutation structure rendered');
-  const thumb = await evaluate("decodeURIComponent(document.querySelector('.batch-thumb img').src.split(',', 2)[1])");
+  const thumb = await evaluate("fetch(document.querySelector('.batch-thumb img').src).then(r=>r.text())");
   assert.doesNotMatch(thumb, /data-pdf-mutation-key|MOD:|NOTE:/);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'review-summary.pdf'));
   await click('Batch summary PDF');
-  const denseReport = pdfStreams(await download('multiab-batch.pdf')).map(([, stream]) => stream);
+  const denseReport = await download('multiab-batch.pdf');
+  assert.match(denseReport.toString('latin1'), /BaseFont \/DiagramSans/);
   for (const name of ['LS', 'cFAE F405L', 'RF']) {
     assert.ok(thumb.includes(`data-mutation-label="${name}"`), name);
-    assert.ok(denseReport.find(page => page.includes('Row 1 -'))?.includes(`(${name}) Tj`), name);
+    assert.ok(pdfText(join(directory, 'multiab-batch.pdf')).replace(/\s/g,'').includes(name.replace(/\s/g,'')), name);
   }
 
   const endpointKey = 'multiab.annotation-endpoint.v1';
@@ -875,14 +879,35 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.batch-run');await count('.bd-group',i);
  }
  await click('nav.sliding-segmented button:nth-of-type(2)');
+ assert.equal(await e("document.querySelector('nav [aria-current=page]').textContent"),'Batch Design');
+ assert.ok(await e("document.querySelector('.bd-generate').parentElement.dataset.reason"));
+ await click('.bd-panel:nth-child(2) .bd-bar button:last-child');
+ await e(`(()=>{const el=document.querySelector('.bd-modal [name=name]');el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'unsaved');el.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+ await click('.bd-modal footer button');
+ await click('.confirm-dialog[open] footer button');
+ assert.equal(await e("document.querySelector('.bd-modal [name=name]').value"),'unsaved');
+ await click('.bd-modal footer button');
+ await click('.confirm-dialog[open] .danger');
+ await count('.bd-modal',0);
  await click('.bd-panel .bd-bar button:last-child');await click('.bd-modal input');await click('.bd-modal .primary');
  await click('.bd-swap');await click('.bd-swap');await count('.bd-panel article',2);
  await e(`window.fetch=async(_,opts)=>{const {text}=JSON.parse(opts.body);const [,h,,l]=text.split('\\n');return Response.json({molecules:[{id:'unit',pending:[],specificity_note:'',abml:'VH.a(1:2)|VL.a(2:1)',domain_sequences:{1:h,2:l},domain_metadata:{2:{lightType:'kappa'}}}]})}`);
  await click('.bd-panel:nth-child(2) .bd-bar button');
  await upload('.bd-modal input','units.csv','group,name,vh_or_vhh,vl,cl_override,notes\nPanel A,One,GAA,GGG,,\nPanel B,Two,GTT,GAA,,\n');
- await click('.bd-modal>button:last-child');await count('.bd-units summary b',2);
+ await click('.bd-modal footer .primary');await count('.bd-units summary b',2);
  await until(()=>e("document.querySelector('.bd-units').innerText.split('Ready').length===3"),'annotated');
- for(let i=1;i<=2;i++){await click('.bd-slots>div:nth-child('+i+') button');await click('.bd-modal>button:nth-of-type('+i+')')}
+ for(let i=1;i<=2;i++){await click('.bd-slots>div:nth-child('+i+') button');await click('.bd-modal .bd-body>button:nth-of-type('+i+')')}
+ const firstCard=await e("document.querySelector('.bd-card').id");
+ await click('.bd-card .bd-remove');await count('.bd-panel article',1);
+ await click('.toast-action');await count('.bd-panel article',2);
+ assert.equal(await e("document.querySelector('.bd-card').id"),firstCard);
+ await click('.bd-slots button');await click('.bd-modal footer button:last-of-type');
+ assert.equal(await e("document.querySelector('.bd-generate').disabled"),true);
+ await click('.bd-slots button');await click('.bd-body button');
+ const antigen=async value=>e(`(()=>{const el=document.querySelector('.bd-slots input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+ await antigen('A,B');await count('.bd-slots [aria-invalid=true]',1);
+ assert.equal(await e("document.querySelector('.bd-generate').disabled"),true);
+ await antigen('CD3ε');await count('.bd-slots [aria-invalid=true]',0);
  await click('.bd-generate');await count('.bd-group',3);
  const design='.workspace-view[data-active=true]>.batch-workspace .batch-thumb img';
  await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'generated diagrams');

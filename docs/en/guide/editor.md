@@ -36,6 +36,12 @@ The editor has a top bar, three collapsible and resizable panes, and bottom draw
   - **Add domains**: Insert domains grouped into Heavy, Light, Single-domain, and Other; select a domain on canvas and press `Delete` to remove it.
   - **Status badge (`Valid` / `Error`)** and **Help & Legend (`?`)**: Keyboard shortcuts, domain glyphs, connector legend, and mutation color key.
 
+### Reading valency
+
+Deselect the domain to view Summary. **Valency** counts binding sites. When all sites have specificity labels and at least two labels occur, read counts in code order. Two .a sites and one .b site give **2+1**. Swapping the labels gives **1+2**. With missing labels or only one specificity the total is shown. An inferred common light chain keeps the **Inferred valency** heading. Ambiguous pairing gives **Unresolved**. Exported site counts remain available.
+
+Use the desktop navigation buttons or Left and Right to change workspaces. While refining a row the parent batch stays highlighted. Select its tab or Back to Batch to return, or Editor to open your independent document. Row edits stay with that batch. Pasting multiple FASTA records over entered chains opens a confirmation dialog. Cancel to keep the original text.
+
 ## AbML and Canvas Stay in Sync
 
 The **Standard** source, **Mini** view, **Chains** outline and the canvas are linked domain by domain:

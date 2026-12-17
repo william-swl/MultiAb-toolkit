@@ -6,7 +6,7 @@ import {
   inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
   automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, restoreFabBoundary, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
+  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, inspectFormatSlots, formatValency, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
   MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
@@ -347,6 +347,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
       element.toggleAttribute('data-chain-highlight', chains.has(element.getAttribute('data-chain') ?? ''));
     }
   }, [hoveredChains, svg]);
+  const addReason = !summary.domainCount ? t('bdNoCanvas') : hasErrors ? t('bdFix') : inspectFormatSlots(displayModel).valid ? ''
+    : displayModel.chains.some(chain=>chain.domains.some(d=>['VH','VL','VHH'].includes(d.type) && d.specificity && d.id===undefined))
+      ? t('bdNoIds') : t('bdMissing');
   const canEdit = !hasErrors;
   const miniSource = useMemo(() => mini && canEdit ? serializeMinimalAbml(displayModel) : undefined, [mini, canEdit, displayModel]);
   // Match the LF line endings used by textarea.value and its selection offsets.
@@ -1398,7 +1401,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
         <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${t('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
         <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${t('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
       </div>
-      {onAdd && <button type="button" disabled={hasErrors} onClick={()=>onAdd(history.present)}>{t('bdAdd')}</button>}
+      {onAdd && <span className="bd-trigger" tabIndex={addReason?0:undefined} aria-label={addReason||undefined} data-hint={addReason||undefined}><button type="button" disabled={!!addReason} onClick={()=>onAdd(history.present)}>{t('bdAdd')}</button></span>}
       {batch && <button type="button" className="primary" onClick={() => batch.onBack()}>{t('batchBack')}</button>}
     </>, toolbar)}
     <main className="workspace" style={workspaceStyle}>
@@ -1729,11 +1732,10 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                 </Panel>
               </fieldset> : <><Panel title={t('summary')}>
                 <dl className="summary">
-                  {subclasses.length > 0 && <div><dt>{t('referenceSubclass')}</dt><dd>{subclasses.join(' / ')}</dd></div>}
+                  {subclasses.length > 0 && <div className="summary-reference"><dt>{t('referenceSubclass')}</dt><dd>{subclasses.join(' / ')}</dd></div>}
                   <div><dt>{t('chains')}</dt><dd>{summary.chainCount}</dd></div>
                   <div><dt>{t('domains')}</dt><dd>{summary.domainCount}</dd></div>
-                  <div><dt>{t('bindingSites')}</dt><dd>{summary.bindingSites.length}</dd></div>
-                  <div><dt>{summary.inferredBindingSiteCount ? t('inferredValency') : t('valency')}</dt><dd>{summary.valency ?? t('unresolved')}</dd></div>
+                  <div><dt>{summary.inferredBindingSiteCount ? t('inferredValency') : t('valency')}</dt><dd>{formatValency(summary) ?? t('unresolved')}</dd></div>
                   <div><dt>{t('disulfides')}</dt><dd>{summary.disulfideCount}</dd></div>
                 </dl>
                 {summary.inferredBindingSiteCount > 0 && <p className="hint">{t('sharedInferredSites', { count: summary.inferredBindingSiteCount })}</p>}

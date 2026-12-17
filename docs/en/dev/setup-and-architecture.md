@@ -134,3 +134,16 @@ The core assembles [batch designs](../guide/batch-and-cli.md). Web histories are
 - `apps/web/src/batch-design-state.test.ts`, `batch-design-annotate.test.ts`
 - `apps/web/src/app-session.test.ts`, `batch-worker.test.ts`, `batch-export.test.ts`
 - `scripts/verify-batch-browser.mjs`, `scripts/verify-editor-browser.mjs`
+
+## Diagram fonts and offline exports
+
+Download the three upstream files below to `/tmp/fontsrc` with the original filenames. Run the command from the repository root. The script checks SHA-256 hashes, weights, sample glyphs and removal of variable axes. Both SIL OFL 1.1 licenses ship in `apps/web/public/fonts`.
+
+- Roboto Condensed 3.008 [Regular](https://github.com/google/fonts/blob/main/ofl/robotocondensed/RobotoCondensed%5Bwght%5D.ttf) / [Italic](https://github.com/google/fonts/blob/main/ofl/robotocondensed/RobotoCondensed-Italic%5Bwght%5D.ttf)
+- Noto Sans SC 2.004 [Regular](https://github.com/google/fonts/blob/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf)
+
+```sh
+uv run --no-project --with fonttools==4.69.1 --with brotli==1.2.1 python scripts/build-diagram-fonts.py /tmp/fontsrc apps/web/src/fonts
+```
+
+DiagramSans provides 400, 700 and 700 italic. Chinese uses NotoSansSC 400 and 700. Weights of 600 and above map to bold. The canvas uses local WOFF2. Standalone images reuse cached font data, and thumbnails embed fonts on entering the viewport. PDF uses embedded static TTF subsets. Greek alone uses DiagramSans. See `pdf-fonts.test.ts`, `verify-chain-downloads.mjs` and `verify-batch-browser.mjs`.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseAbml, summarizeAbml } from '@multiab/core';
+import { formatValency, parseAbml, summarizeAbml } from '@multiab/core';
 
 describe('AbML summary', () => {
   test('counts variable pairs, VHH sites and target labels separately', () => {
@@ -52,6 +52,7 @@ describe('AbML summary', () => {
     const { molecule } = parseAbml('VL(3:2,1)-CL|VH.a(1:3)[ANTI:A]-CH1|VH.b(2:3)[ANTI:B]-CH1|VHH.c');
     const summary = summarizeAbml(molecule);
     expect(summary).toMatchObject({ chainCount: 4, domainCount: 7, valency: 3, inferredBindingSiteCount: 2, specificityValency: { a: 1, b: 1, c: 1 }, unresolvedVariableDomains: [] });
+    expect(formatValency(summary)).toBe('1+1+1');
     expect(summary.commonLightReviews).toMatchObject([{ lightDomain: { id: 3 }, heavyDomains: [{ id: 1 }, { id: 2 }] }]);
     expect(summary.bindingSites.map(({ domains, inference, targets }) => [domains.map(({ id }) => id), inference, targets])).toEqual([
       [[1, 3], 'common-light', ['A']], [[2, 3], 'common-light', ['B']], [[undefined], null, []],
@@ -90,4 +91,14 @@ describe('AbML summary', () => {
       expect(summary.specificityValency).toEqual(resolved ? { b: 1 } : {});
     }
   });
+});
+
+
+test.each([
+  ['', '0'], ['VHH.a','1'], ['VHH.a|VHH.a','2'], ['VHH.b|VHH.a','1+1'],
+  ['VHH.b|VHH.a|VHH.a','2+1'], ['VHH.b|VHH.a|VHH.b','1+2'],
+  ['VHH.b|VHH.a|VHH.b|VHH.a','2+2'], ['VHH.c|VHH.a|VHH.b','1+1+1'],
+  ['VHH.a|VHH.b|VHH','3'], ['VH.a(1:2)|VL.b(2:1)',null]
+])('formats valency for %s', (input, expected) => {
+  expect(formatValency(summarizeAbml(parseAbml(input!).molecule))).toBe(expected);
 });

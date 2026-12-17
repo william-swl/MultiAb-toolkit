@@ -1,4 +1,5 @@
 import { parseAbml } from '@multiab/core';
+import { editUnit } from './batch-design-state';
 import type { Unit } from './batch-design-state';
 import { annotateSequences, loadAnnotationEndpoint } from './sequence-request';
 import type { SequenceMolecule } from './sequence-request';
@@ -42,10 +43,11 @@ export function scheduleAnnotations(
   request = annotateUnit
 ) {
   for (const [unit, controller] of running) {
-    if (!units.includes(unit)) {
-      controller.abort();
-      running.delete(unit);
-    }
+    if (units.includes(unit)) continue;
+    running.delete(unit);
+    const current = units.find(x => x.id === unit.id && x.state === 'pending' && x.rawH === unit.rawH && x.rawL === unit.rawL);
+    if (current) running.set(current, controller);
+    else controller.abort();
   }
   for (const unit of units) {
     if (running.size >= 2) break;
@@ -54,8 +56,10 @@ export function scheduleAnnotations(
     running.set(unit, controller);
     function finish(next: Unit) {
       if (controller.signal.aborted) return;
-      running.delete(unit);
-      apply(unit, next);
+      const current = [...running.keys()].find(x => running.get(x) === controller);
+      if (!current) return;
+      running.delete(current);
+      apply(current, current === unit ? next : editUnit(next, current));
     }
     request(unit, controller.signal).then(finish, () => finish({ ...unit, state: 'failed' }));
   }

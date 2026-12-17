@@ -15,6 +15,7 @@
 | dsFv 二硫键 | [4](#dsfv) |
 | Protein A / L、FcRn、ADCC / CDC、C 端 K447 | [5](#joint-review) |
 | VH 还是 VHH、可变域边界被切错 | [6](#vh-vhh) |
+| 工程预设、临床实例与专利依据 | [7](#catalog-evidence) |
 
 ## 1. 「链上第几位」不等于「参考编号」：位置、编号与交界编辑 {#position-and-junction}
 
@@ -208,3 +209,26 @@ Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录�
 
 **真实分子对照**
 NbALFA（`contextual`）、Ozoralizumab（IMGT `R118`）、Caplacizumab（严格位点）、Envafolimab（VHH-Fc + `C220S`）、Sonelokimab（三段串联 VHH）。评测结果见[识别基准与已知局限](/zh/science/benchmarks)。
+
+## 7. 工程目录复核记录 {#catalog-evidence}
+
+SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 IgG1 和 IgG1(REM)。打开项目时保留历史声明和原序列。AbML 无 ASEQ 时也检查同域冲突，例如 ZW1、EW-RVT 的两种角色，K447del 与 GKdel，以及占用相同位点的效应功能组合。不同链可分别声明互补角色。
+
+下表按 2026-12-17 查阅的 Google Patents 著录信息和事件记录整理。机构为申请时记录，后续转让单列。当前权利人、各国登记状态及权利要求覆盖范围未独立确认。期限为网页预计或调整后日期。PCT 公开没有统一的各国到期日。日期不能用于判断自由实施。
+
+| 项目 | 公开号 | 申请机构 | 最早优先权 | 申请日 | 预计期限 | 定位或备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| FES | [WO2009100309A2](https://patents.google.com/patent/WO2009100309A2/en) | MedImmune | 2008-02-08 | 2009-02-06 | — | Fig. 32 |
+| LALA | [US5624821A](https://patents.google.com/patent/US5624821A/en) | Scotgen | 1987-03-18 | 1995-06-07 | 2014-04-29 | 1998-08-17 → SB2 |
+| LALA | [US5648260A](https://patents.google.com/patent/US5648260A/en) | Scotgen | 1987-03-18 | 1995-06-07 | 2014-07-15 | 1998-08-17 → SB2 |
+| N434A | [US6737056B1](https://patents.google.com/patent/US6737056B1/en) | Genentech | 1999-01-15 | 2000-01-14 | 2020-01-14 | US |
+| N434A | [WO2006053301A2](https://patents.google.com/patent/WO2006053301A2/en) | Xencor | 2004-11-12 | 2005-11-14 | — | PCT |
+| LPLIL | [WO2006088494A2](https://patents.google.com/patent/WO2006088494A2/en) | MacroGenics | 2004-07-12 | 2005-07-12 | — | [00143], Table 5 |
+| YTE | [US7083784B2](https://patents.google.com/patent/US7083784B2/en) | MedImmune | 2000-12-12 | 2001-12-12 | 2022-04-29 | US |
+| P329G / SPLE-PG | [US8969526B2](https://patents.google.com/patent/US8969526B2/en) | Roche Glycart | 2011-03-29 | 2012-03-27 | 2032-04-24 | US |
+| dsFv | [EP2480577B1](https://patents.google.com/patent/EP2480577B1/en) | UCB | 2009-09-25 | 2010-09-24 | 2030-09-24 | Fab fusion |
+
+- **直接序列依据**。WHO [拟议 INN 120，第 90–91 页](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl120.pdf#page=90)与 GSRS 54534MX6Z9 的 Teclistamab 两条重链均满足 FALA 和完整 IgG4-PAA。仓库独立全链 v3 的 Ixekizumab 在 228 为 P，234/235 仍为 F/L。仅有 S228P 不足以确认 PAA。[FDA 第 2–3 页](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2023/761345Orig1s000ChemR.pdf#page=2)将 Elranatamab 列为 IgG2。Sintilimab 和 Talquetamab 未取得本次逐位确认，IgG4-PE 的 Tralokinumab 与 Teprotumumab 衍生物同样留空。
+- [WHO 拟议 INN 121，第 44–46 页](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf#page=44)与独立全链 v2 支持 Glofitamab 的 KiH 和配对半胱氨酸。实际成键需实验核实。[FDA 第 13 节](https://www.fda.gov/media/157556/download#page=33)支持 Sotrovimab 的 LS。本次未核实 Emactuzumab 的 KiH 或 Vilobelimab 的 LS，故不列为实例。
+- **文献与相关技术**。[Oganesyan 2008](https://journals.iucr.org/d/issues/2008/06/00/mh5013/index.html)和上表图 32 直接描述 Fc-TM。[WO2006019447](https://patents.google.com/patent/WO2006019447A1/en)与 [US7704497](https://patents.google.com/patent/US7704497B2/en)未用作该组合的直接依据。[US5834597](https://patents.google.com/patent/US5834597A/en)涉及 IgG2，其 2016-05-20 预计日期不适用于 IgG4 FALA。两件 Scotgen 文献的登记链无依据归给 Winter/MRC。N434A 两件仅作相关技术索引。[Stavenhagen 2007](https://pubmed.ncbi.nlm.nih.gov/17875730/)提供研究背景。[FDA 第 19 页](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2020/761150Orig1s000ChemR.pdf#page=19)与目录的五个位点未完全对应，暂不列 Margetuximab。
+- **逐件日期**。另见 YTE [US7658921](https://patents.google.com/patent/US7658921B2/en) 2022-01-17，P329G [EP2691417](https://patents.google.com/patent/EP2691417B2/en) 2032-03-27，KiH [US7695936](https://patents.google.com/patent/US7695936B2/en) 2016-12-21 和 [US8216805](https://patents.google.com/patent/US8216805B2/en) 2015-03-01。dsFv 日期仅关联该 Fab 融合构型。

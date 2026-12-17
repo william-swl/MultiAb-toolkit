@@ -795,6 +795,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate("!document.querySelector('.help-dialog')"), 'Escape closes Help');
   assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'), helpLabel);
   assert.equal(await evaluate("Boolean(document.querySelector('.inspector .summary'))"), true);
+  assert.equal(await evaluate("document.querySelectorAll('.inspector .summary > div:not(.summary-reference)').length"),4);
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.inspector .summary')).gridTemplateColumns.split(' ').length"),2);
   await dock('VHH');
   await until(async () => (await text()) === 'VL(3)-CH1(2)|VHH(4)', 'no selection starts a new chain');
   assert.equal(await evaluate("document.querySelector('.dock button[data-glyph-chip] [data-glyph=variable]') !== null"), true);
@@ -1088,7 +1090,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(await evaluate("document.querySelector('.library-panel [role=status]')?.textContent"), /No format matches/);
   await insert(search, '');
   const crossCard = '[data-library-id="igg1-kih-crossmab-2-1"]';
-  const thumb = await evaluate(`decodeURIComponent(document.querySelector('${crossCard} img').src)`);
+  const thumb = await evaluate(`fetch(document.querySelector('${crossCard} img').src).then(r=>r.text())`);
   assert.equal(new Set([...thumb.matchAll(/data-node="c(\d+)d/g)].map(match => match[1])).size, 5);
   assert.equal([...thumb.matchAll(/data-bond-count="(\d+)"/g)].reduce((sum, match) => sum + Number(match[1]), 0), 6);
   const beforeLibrary = await text();

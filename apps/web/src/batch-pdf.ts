@@ -4,7 +4,7 @@ import 'svg2pdf.js';
 
 import type { BatchDisplayRow } from './batch-worker';
 import { batchRowPdfStructure } from './chain-sequence-report';
-import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
+import { pdfFamily, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
 
 // The root label holds the row ID, which would otherwise make identical diagrams distinct.
 export const diagramKey = (svg: string): string => svg.replace(/aria-label="[^"]*"/, '');
@@ -20,7 +20,7 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
   const details: number[] = [];
   const diagrams = new Map<string, SVGElement>();
   function wrap(value: string, size: number, maxWidth = width, asciiFont = 'helvetica'): string[] {
-    doc.setFont(usesPdfUnicode(value) ? PDF_UNICODE_FONT : asciiFont, 'normal').setFontSize(size);
+    doc.setFont(usesPdfUnicode(value) ? pdfFamily(value) : asciiFont, 'normal').setFontSize(size);
     return doc.splitTextToSize(value, maxWidth) as string[];
   }
   function text(value: string, x: number, y: number, size: number, maxWidth = width) {

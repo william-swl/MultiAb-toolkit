@@ -4,7 +4,7 @@ import { MUTATION_CATEGORIES } from '@multiab/core';
 import type { MutationCategory } from '@multiab/core';
 import { addPdfOutline } from './pdf-outline';
 import type { PdfBookmark } from './pdf-outline';
-import { PDF_UNICODE_FONT, preparePdfFont, preparePdfSvg, usesPdfUnicode } from './pdf-fonts';
+import { pdfFamily, preparePdfFont, preparePdfSvg } from './pdf-fonts';
 
 /** Runs remain selectable text, including residues drawn in different colors. */
 const mutationColors = new Map(MUTATION_CATEGORIES.map(({ id, color }) => [id, color]));
@@ -77,9 +77,8 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     if (y + height > bottom) page(true);
   }
   function paragraph(text: string, size = 9, bold = false, color = ink, templateWarning = false): void {
-    const unicode = usesPdfUnicode(text);
-    const family = unicode ? PDF_UNICODE_FONT : 'helvetica';
-    const weight = bold && !unicode ? 'bold' : 'normal';
+    const family = pdfFamily(text);
+    const weight = bold ? 'bold' : 'normal';
     const lineHeight = size + 4;
     doc.setFont(family, weight).setFontSize(size);
     const inset = templateWarning ? size + 4 : 0;
@@ -136,9 +135,8 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const size = 9, lineHeight = 13;
     let x = margin;
     function write(text: string, color: string, bold = false): void {
-      const unicode = usesPdfUnicode(text);
-      const family = unicode ? PDF_UNICODE_FONT : 'helvetica';
-      const weight = bold && !unicode ? 'bold' : 'normal';
+      const family = pdfFamily(text);
+      const weight = bold ? 'bold' : 'normal';
       doc.setFont(family, weight).setFontSize(size);
       if (x > margin && x + doc.getTextWidth(text.trimEnd()) > right) {
         y += lineHeight;
@@ -165,7 +163,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   if (report.moleculeName) paragraph(report.moleculeName, 23, true);
   paragraph('Format', report.moleculeName ? 15 : 23, true);
   const caption = report.formatCaption;
-  doc.setFont(usesPdfUnicode(caption) ? PDF_UNICODE_FONT : 'helvetica', 'normal').setFontSize(10);
+  doc.setFont(pdfFamily(caption), 'normal').setFontSize(10);
   const firstLine = doc.splitTextToSize(caption, width - doc.getTextWidth('...'))[0] as string;
   paragraph(firstLine.length < caption.length ? firstLine + '...' : caption, 10, false, muted);
   if (report.formatSvg) {
@@ -205,7 +203,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     const domainLeadHeight = (domain: PdfSequenceDomain): number => {
       const headingAndResidues = 14 + 14;
       if (!domain.source) return headingAndResidues;
-      doc.setFont(usesPdfUnicode(domain.source) ? PDF_UNICODE_FONT : 'helvetica', 'normal').setFontSize(9);
+      doc.setFont(pdfFamily(domain.source), 'normal').setFontSize(9);
       const sourceLines: string[] = doc.splitTextToSize(domain.source, width);
       return headingAndResidues + sourceLines.length * 13;
     };

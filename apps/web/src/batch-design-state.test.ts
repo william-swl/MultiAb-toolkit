@@ -48,3 +48,16 @@ test('different swap paths reach the same format while engineering changes stay 
   expect(formatKey({ ...one, origin: 'editor', moleculeName: 'alias' })).toBe(formatKey(one));
   expect(formatKey({ ...one, sequences: [{ kind: 'ASEQ', id: 1, value: 'AAA' }] })).not.toBe(formatKey(one));
 });
+
+import { newUnit, editUnit } from './batch-design-state';
+test('metadata edits preserve trimmed sequence and annotation identity', () => {
+  const old = { ...newUnit(['', 'A', 'AAA', 'GGG']), vh: 'AA', fr: true, state: 'ready' as const };
+  expect(editUnit(old, newUnit(['B', 'C', 'aa a', 'ggg', 'IGKC']))).toEqual({
+    ...old,
+    group: 'B',
+    name: 'C',
+    clOverride: 'IGKC',
+  });
+  expect(editUnit(old, newUnit(['', 'C', 'AT', 'GG']))).toEqual({ ...newUnit(['', 'C', 'AT', 'GG']), id: old.id });
+  expect(parseUnits(template + 'A,B,AAA,GGG,INVALID,')[0]?.error).toBe('cl_override');
+});

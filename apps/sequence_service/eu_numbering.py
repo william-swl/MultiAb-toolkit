@@ -97,8 +97,7 @@ NEW_CH3_RULES = (
 )
 IGG4_ONLY_PRESETS = frozenset({'L235E', 'L235E-P329G', 'FALA-P329G', 'IgG4-R409K'})
 IGG1_ONLY_PRESETS = frozenset(identifier for identifier, *_ in (*NEW_CH2_RULES, *NEW_CH3_RULES)
-                             if identifier not in IGG4_ONLY_PRESETS | {'D265A', 'GKdel', 'QL-CH2', 'QL-CH3', 'N434A',
-                                                                      'HEXABODY-E430G', 'HEXABODY-E345R', 'SELF'})
+                             if identifier not in IGG4_ONLY_PRESETS | {'D265A', 'GKdel', 'QL-CH2', 'QL-CH3', 'N434A'})
 
 PRESET_RULES = {
     'CH2': (

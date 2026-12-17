@@ -1,3 +1,4 @@
+import { useConfirmDialog } from './ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { assess } from './editor-state';
@@ -32,6 +33,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
   const [dropping, setDropping] = useState(false);
   const [message, setMessage] = useState<string | { count: number; expected: number }>('');
   const [result, setResult] = useState<{ molecule: SequenceMolecule; notes: string[]; fcCandidate: ReturnType<typeof inspectSymmetricFcCandidate> }>();
+  const { confirm, confirmDialog } = useConfirmDialog();
   const t = sequenceImportText(language);
   const notes = [...(result?.notes ?? []), ...domainNumberingMessages(language, result?.molecule.domainNumberingIssues)];
 
@@ -156,7 +158,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     setMessage(t('annotationStopped'));
   }
 
-  return <dialog onCancel={event => {
+  return <>{confirmDialog}<dialog onCancel={event => {
     if (request.current) { event.preventDefault(); stop(); }
   }} className="sequence-dialog sequence-import-dialog" lang={language} ref={dialog} aria-labelledby={title} onClose={onClose} data-dropping={dropping || undefined}
     onDragOver={event => {
@@ -194,14 +196,14 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
                 data-hint={chains.length === 1 ? t('keepChain') : t('removeHint', { number: index + 1 })}
                 onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>{t('remove')}</button>
             </div>
-            <label className="field stacked">{t('sequence')}<textarea onPaste={event => {
+            <label className="field stacked">{t('sequence')}<textarea onPaste={async event => {
               const text = event.clipboardData.getData('text');
               if (!/^\s*>/m.test(text)) return;
               event.preventDefault();
               try {
                 const records = parseFasta(text);
                 if (chains.some(chain => chain.sequence.trim() || chain.name !== 'Chain ' + chain.key)
-                  && !window.confirm(t('replacePaste'))) return;
+                  && !(await confirm({ title: t('replacePaste'), body: <p>{records.length} FASTA</p>, confirmLabel: t('confirm') }))) return;
                 updateChains(records.map(chain => ({ ...chain, key: nextKey.current++ })));
               } catch (error) {
                 setMessage(error instanceof Error ? error.message : t('uploadError'));
@@ -252,5 +254,5 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
         }}>{t('load')}</button>}
       </footer>
     </form>
-  </dialog>;
+  </dialog></>;
 }

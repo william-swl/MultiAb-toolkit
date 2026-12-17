@@ -241,3 +241,9 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 - **P5.4–8** 空画布隐藏 Disulfide 和 CrossMab。带目标的构型显示相应组。详情按钮悬停保持尺寸，右上角 ×、遮罩或 Esc 关闭，键盘焦点回到触发按钮。左栏 Chains / 链显示 Chain N / 链 N，芯片编号在域名前。链标题无复制按钮，AbML 文本编辑与导出仍可用。[编辑器验收](../scripts/verify-editor-browser.mjs)
 - **P5.9–15** 查看二硫键证据和 N297 糖链提示。加载 IgG4 (S228P) 模板后确认初始标记。导入野生型 IgG4 时，复核合并提醒中的链号和不可编辑原因，再一次确认补齐，Undo 整次撤销。[构型图回归](../packages/core/src/abml-render.test.ts) · [模板回归](../packages/core/src/chain-sequences.test.ts)
 - **P5.16** 按[开发指南](development.md)运行本地 CI 与浏览器验收。用 `.venv/bin/python scripts/generate-library-snapshots.py --check` 逐条比较本地重新注释结果。
+
+## 桌面工作区与工程目录复核
+
+- [确认原型](prototype/post-d2cc29b-polish-and-fixes.html)与[批量操作指南](../docs/zh/guide/batch-and-cli.md)对应 [Batch 浏览器验收](../scripts/verify-batch-browser.mjs)与[单元状态测试](../apps/web/src/batch-design-state.test.ts)。U1–U3、U5 保护编辑与撤销，U7–U10 覆盖精修、加入、生成和绑定，U11–U16 及 U21 覆盖导航、菜单、弹窗、CSV 和导出状态，U17–U20 覆盖 FR、抗原、编号和共轻链。U4 已取消。
+- U6 及 [Editor 导入验收](../scripts/verify-editor-import-browser.mjs)验证序列导入。[价数测试](../packages/core/src/abml-summary.test.ts)和 [Editor 浏览器验收](../scripts/verify-editor-browser.mjs)覆盖摘要。[工程规则与来源](../docs/zh/science/engineering-rules.md)对应 fc-engineering.test.ts、sequence-import-language.test.ts、test_eu_numbering.py。
+- [静态字体说明](../docs/zh/dev/setup-and-architecture.md)对应 pdf-fonts.test.ts、[链报告](../scripts/verify-chain-downloads.mjs)与批量验收。
