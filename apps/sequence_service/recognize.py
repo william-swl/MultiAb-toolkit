@@ -40,6 +40,7 @@ from .eu_numbering import (
     AMINO_ACIDS,
     CH3_TAIL_ANCHORS,
     IGG1_CANONICAL_GAP,
+    IGG4_CANONICAL_GAP,
     IGG1_LOWER_HINGE_REFERENCE,
     LAMBDA_PROFILES,
     alignment_positions,
@@ -53,7 +54,7 @@ from .eu_numbering import (
     read_eu_references,
     select_rem_references,
 )
-from .scfv_boundary import KAPPA_FR4, is_terminal_kappa_linker
+from .scfv_boundary import KAPPA_FR4, is_terminal_kappa_linker, scfv_linker
 from .variable_numbering import number_variable_domains
 
 MAX_INPUT = 500_000
@@ -79,7 +80,7 @@ IGG2_HINGE = re.compile(r'ERK[CSA]{2}VECPPCP')
 HYDROPHOBIC = frozenset('AILMFWVY')
 REPEATED_LINKER = re.compile(r'(?:(?:G{3,5}S)|(?:GKPGS)){2,}|(?:EAAAK)+')
 SINGLE_GS_LINKER = re.compile(r'G{3,5}S')
-SCFV_LINKERS = frozenset(('GSTSGSGKPGSGEGSTKG', 'GGGGSGGGGSGGGGS'))  # Whitlow 218 and Bird
+SCFV_LINKERS = frozenset(('GSTSGSGKPGSGEGSTKG', 'GGGGSGGGGSGGGGS'))
 DVD_LINKERS = frozenset(('ASTKGP', 'ASTKGPSVFPLAP', 'TVAAP', 'TVAAPSVFIFPP', 'AKTTPKLEEGEFSEAR'))
 # IgG1/IgG4 Fc end in SLSLS followed by P or L and the secreted-chain GK tail.
 # Recognize the clipped forms too, provided the shared anchor is in the CH3 hit.
@@ -119,13 +120,6 @@ class Hit:
 # 5NST entity 2, residues 1–250. The published VH/JH labels bind both
 # boundaries to this exact module, independently of the constant region or tag.
 MGD21_SPLIT_SOURCE = 'MGD21 · PDB 5NST entity 2; doi:10.7554/eLife.27311.004, Fig. 1 supplement 1B'
-# WHO INN List 83, pp. 94–95. Exact modules disambiguate VHH from a VH profile.
-REFERENCE_VHH = frozenset((
-    '68bdf5ef5837ea625d486599029768a784d83e84d7d6187ffe4cfbc59e7b5bee',
-    '0e1a078ee828ac810bd6b4913d1846a271b197036619f5a7e096fdf47c5fac3d',
-    'd56aa56b15e4b755d63c85795e49692afe9b246cc2f81a4d7101c617c9c2e077',
-))
-
 MGD21_MODULE_SHA256 = 'e1d29d8b8ee3c57090661a39143d655a8ecb82c8dd2af6fe06642d47a0833bce'
 
 
@@ -137,11 +131,6 @@ class ReferenceSplitPart:
     kind: ClassVar[str] = 'VH'
     profile: ClassVar[str | None] = None
     high_confidence: ClassVar[bool] = False
-
-
-def reference_vhh_modules(sequence: str, hits: list[Hit]) -> list[Hit]:
-    return [replace(hit, kind='VHH') if hit.kind == 'VH' and hit.high_confidence
-            and sha256(sequence[hit.start:hit.end].encode('ascii')).hexdigest() in REFERENCE_VHH else hit for hit in hits]
 
 
 def _reference_split_parts(sequence: str, hits: list[Hit]) -> tuple[ReferenceSplitPart, ReferenceSplitPart] | None:
@@ -612,6 +601,8 @@ def _is_standard_linker(sequence: str) -> bool:
 def _is_linker(sequence: str, left: Hit | ReferenceSplitPart | SimpleNamespace, right: Hit | ReferenceSplitPart) -> bool:
     eligible = (left.kind in VARIABLE and right.kind in VARIABLE | {'CH2'}
                 or left.kind in {'CH1', 'CL', 'CH3'} and right.kind in VARIABLE)
+    if {left.kind, right.kind} == {'VH', 'VL'} and left.high_confidence and right.high_confidence:
+        return _is_standard_linker(sequence) or scfv_linker(sequence, left.kind)
     if eligible and left.high_confidence and right.high_confidence and _is_standard_linker(sequence):
         return True
     return 4 <= len(sequence) <= 100 and sum(sequence.count(c) for c in 'GS') / len(sequence) >= 0.65
@@ -619,9 +610,15 @@ def _is_linker(sequence: str, left: Hit | ReferenceSplitPart | SimpleNamespace, 
 
 def hinge_prefix_match(sequence):
     """Match a clipped C-terminal Fd hinge fragment against IgG1/IgG4 hinge starts."""
-    if not 5 <= len(sequence) <= 16:
+    if not 5 <= len(sequence) <= 24:
         return None
     for accession, reference, core_start in IGHG_HINGES:
+        if core_start is not None and len(sequence) > len(reference):
+            extension = 'PELLGGPS' if accession == 'P01857' else 'PEFLGGPS'
+            tail = sequence[len(reference):]
+            if not extension.startswith(tail):
+                continue
+            reference += tail
         if core_start is None or sequence[:5] != reference[:5] or len(sequence) > len(reference):
             continue
         if len(sequence) < 7 and (accession != 'P01857' or not reference.startswith(sequence)):
@@ -693,7 +690,7 @@ def gap_parts(sequence, left, right):
     if right is None and left.kind == 'CH1':
         # Keep an unrecognised spacer or extra His in X, outside the tolerant hinge alignment.
         if sequence.endswith('H' * 6):
-            for size in range(min(16, len(sequence) - 6), 4, -1):
+            for size in range(min(24, len(sequence) - 6), 4, -1):
                 found = hinge_prefix_match(sequence[:size])
                 if not found:
                     continue
@@ -818,13 +815,20 @@ def engineered_igg4_ch2_start(sequence: str, previous: Hit | ReferenceSplitPart 
 
 def canonical_ch2_start(sequence: str, hit: Hit | ReferenceSplitPart | None, previous_end: int,
                         references: dict[str, str]) -> int | None:
-    """Reclaim a clipped IgG1 CH2 prefix only when the reference and observed anchors agree."""
-    if (not isinstance(hit, Hit) or hit.profile not in {'P01857_CH2', 'Y14737_CH2'}
-            or not hit.high_confidence or not hit.model_span or not 1 <= hit.model_span[0] <= 7
-            or not references.get(hit.profile, '').startswith(IGG1_LOWER_HINGE_REFERENCE)):
+    """Reclaim a clipped CH2 prefix only when the reference and observed anchors agree."""
+    if (not isinstance(hit, Hit) or not hit.high_confidence
+            or not hit.model_span or not 1 <= hit.model_span[0] <= 7):
+        return None
+    if hit.profile == 'P01861_CH2':
+        prefix, pattern = 'PEFLGGPS', IGG4_CANONICAL_GAP
+    elif hit.profile in {'P01857_CH2', 'Y14737_CH2'}:
+        prefix, pattern = IGG1_LOWER_HINGE_REFERENCE, IGG1_CANONICAL_GAP
+    else:
+        return None
+    if not references.get(hit.profile, '').startswith(prefix):
         return None
     candidates = [index for index in range(max(previous_end, hit.start - 7), hit.start)
-                  if IGG1_CANONICAL_GAP.match(sequence, index)
+                  if pattern.match(sequence, index)
                   and (index == previous_end or (sequence[index - 1] == 'A'
                        and HINGE_CORE.fullmatch(sequence[max(previous_end, index - 6):index - 1])))]
     return candidates[0] if len(candidates) == 1 else None
@@ -1745,7 +1749,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
             profile_hits = hits
             split = reference_split or select_split_parts(raw_hits, hits, len(chain.sequence))
             if not split:
-                hits = reference_vhh_modules(chain.sequence, tandem_vhh(hits, raw_hits, chain.sequence))
+                hits = tandem_vhh(hits, raw_hits, chain.sequence)
             split_sequence = ''
             if split:
                 hits = sorted(set(hits[1:] if reference_split else hits).union(split), key=lambda hit: hit.start)
@@ -1816,7 +1820,7 @@ def annotate(chains, scan_results, eu_references=None, *, trace=None):
                 if hit is None and is_terminal_kappa_linker(
                     chain.sequence, position, domains, _resolved_intrachain_variable_pairs({'name': chain.name, 'domains': domains}, []),
                 ):
-                    parts = [('L', None, 1)]
+                    parts = [('L', None, len(gap))]
                 if index == crossed_seam:
                     parts = [('L', None, len(gap))]
                 if hit is None and upper:
@@ -2170,7 +2174,13 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                 elif support == 'strict' or support == 'contextual' and (standalone or fusion):
                     rule = support
                 elif fusion:
-                    rule = 'topology'
+                    imgt = next((m for m in evidence.get('variable_numbering', ()) if m['scheme'] == 'IMGT'), {})
+                    central = (2 <= index < len(domains) - 2
+                               and domains[index - 1]['type'] == domains[index + 1]['type'] == 'L'
+                               and all(domains[i]['type'] in {'VH', 'VHH'} for i in (index - 2, index + 2)))
+                    serine118 = any(r['position'] == 118 and not r['insertion'] and r['observed'] == 'S'
+                                    for r in imgt.get('residues', ()))
+                    rule = 'contextual' if central and serine118 else 'topology'
                 else:
                     continue
                 hits[key] = rule
@@ -2185,7 +2195,7 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
             key = (molecule['id'], chain['name'], alignment.get('alignment_start', domain['start']) - 1,
                    alignment.get('alignment_end', domain['end']))
             rule = classifications.get(key)
-            current = 'VH' if rule == 'constant_junction' else 'VHH'
+            current = 'VH' if rule in {'constant_junction', 'topology'} else 'VHH'
             if rule is None or domain['type'] != current:
                 continue
             record = records.get(domain['id'])
@@ -2194,6 +2204,11 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
             if rule != 'strict' and record is not None:
                 record['classification_review'] = {'current': current, 'alternate': 'VH' if current == 'VHH' else 'VHH',
                                                    'rule': rule}
+            if rule == 'topology':
+                message = (f'{chain["name"]}: VH/VHH classification requires review at residues '
+                           f'{domain["start"]}–{domain["end"]}; fusion topology alone cannot establish VHH identity.')
+                _warn(molecule['pending'], molecule['warnings'], 'vhh_classification', message, domain['id'])
+                continue
             if rule == 'constant_junction':
                 constant = next(d['type'] for d in chain['domains'] if d['type'] in {'CH1', 'CL'}
                                 and (0 < d['start'] - domain['end'] <= 4 or 0 < domain['start'] - d['end'] <= 4))
@@ -2212,7 +2227,7 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
                 'candidate': 'VHH',
                 'confidence': 'tentative',
                 'rule': rule,
-                'source': 'sequence topology' if rule == 'topology' else 'ANARCI',
+                'source': 'ANARCI',
                 'observed_sites': sites,
             }
             if rule == 'strict':
@@ -2220,8 +2235,6 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
             domain['confidence'] = 'tentative'
             observed = ', '.join(f'{site["position"]}{site["observed"]}' for site in sites)
             evidence = f'{rule} IMGT hallmark heuristic: {observed}' if sites else 'first-pass IMGT evidence; final IMGT numbering unavailable'
-            if rule == 'topology':
-                evidence = 'single-domain fusion topology'
             message = (f'{chain["name"]}: VHH classification candidate at residues {domain["start"]}–{domain["end"]} '
                        f'({evidence}); review VH/VHH classification.')
             _warn(molecule['pending'], molecule['warnings'], 'vhh_classification', message, domain['id'])
@@ -2245,7 +2258,7 @@ def finalize_annotations(chains: list[Chain], scans: list[list[Hit]], eu_referen
     results = number_variable_domains([(record['domain_type'], sequence) for record, sequence in queries])
     numbering = {_numbering_key(record, sequence): result for (record, sequence), result in zip(queries, results)}
     classifications = _hallmark_hits(molecules, trace, numbering)
-    promotions = {key for key, rule in classifications.items() if rule != 'constant_junction'}
+    promotions = {key for key, rule in classifications.items() if rule not in {'constant_junction', 'topology'}}
     if promotions:
         revised = [[replace(hit, kind='VHH') if hit.kind == 'VH' and
                     (chain.molecule, chain.name, hit.start, hit.end) in promotions else hit for hit in hits]

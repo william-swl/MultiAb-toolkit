@@ -940,7 +940,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 for bond in bonds:
                     if types[bond['right']['domainId']] == 'CL':
                         self.assertEqual(bond['right']['chainPosition'], len(fusion) + 15 + len(light))
-                self.assertEqual(molecule['abml'].count('VHH.b'), copies)
+                self.assertEqual(molecule['abml'].count('VH.b'), copies)
                 self.assertEqual(molecule['abml'].count('VL.a'), copies)
                 self.assertEqual(molecule['abml'].count('VH.a'), copies)
                 reviews = [r for r in molecule['domain_annotations'] if 'classification_review' in r]

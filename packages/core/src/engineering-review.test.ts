@@ -22,7 +22,7 @@ function euFixture(source: string, metadata?: DomainMetadataMap): DomainAnnotati
     const ref = lambda ? LIGHT_REFERENCES.lambda : HEAVY_REFERENCES[subclass][domain.type];
     const rows = domain.type === 'CH3' ? [345, 349, 350, 351, 354, 356, 366, 367, 368, 384, 385, 392, 394, 396, 399, 405, 407, 409, 425, 428, 430, 434, 435, 436, 439, 446, 447]
       .map(eu => [eu - (subclass === 'IgG4' ? 340 : 341), eu] as const)
-      : domain.type === 'CH2' ? [233, 234, 235, 236, 237, 239, 243, 250, 252, 253, 254, 256, 261, 265, 267, 292, 297, 298, 299, 300, 305, 310, 315, 316, 321, 322, 328, 329, 330, 331, 332].map(eu => [eu - 231, eu] as const)
+      : domain.type === 'CH2' ? [233, 234, 235, 236, 237, 239, 243, 250, 252, 253, 254, 256, 261, 265, 267, 292, 297, 298, 299, 300, 305, 309, 310, 311, 315, 316, 321, 322, 328, 329, 330, 331, 332].map(eu => [eu - 231, eu] as const)
         : domain.type === 'CH1' ? [[14, 131]] as const
           : lambda ? [[28, 134], [29, 135], [87, 194], [ref.sequence.length - 1, 214]] as const
             : [220, 226, 228, 229].map(eu => [eu - (subclass === 'IgG4' ? 218 : 215), eu] as const);
@@ -82,6 +82,7 @@ test('checks both Fc chains while leaving VH family contribution unresolved', as
   expect(single?.message).toContain('H435/Y436 on chain 2 (AbML ASEQ(2) against P01857-1) may retain Fc binding');
   expect(single?.message).toContain('Whole-molecule Protein A binding depends on the construct and ligand');
   expect(single?.message).toContain('Variable-domain contribution from VH regions is unresolved.');
+  expect(await reviews(`CH3(1:2)|CH3(2:1)\nASEQ(1)=${rf};ASEQ(2)=${rf};`, 'FCRN-BILATERAL-RF')).toHaveLength(1);
   const [both] = await reviews(source.replace(`ASEQ(2)=${humanCh3}`, `ASEQ(2)=${rf}`), 'RF-PROTEIN-A');
   expect(both?.chains).toEqual([1, 2]);
   expect(both?.message).not.toContain('may retain Fc binding');
@@ -139,7 +140,7 @@ test('reports IgG4 S/P228 and FcRn signatures with an explicit ADCC goal', async
   const ls = CH3.sequence.replace('MHEALHNH', 'LHEALHSH');
   const source = `H(1)-CH2(2)[MOD:ENHANCEADCC]-CH3(3)\nASEQ(1)=${H.sequence};ASEQ(2)=${yte};ASEQ(3)=${ls};`;
   const fixtureMetadata = refs([1, 2, 3], 'IgG4');
-  expect((await reviews(source, 'IGG4-HINGE', undefined, fixtureMetadata))[0]?.message).toContain('EU S228');
+  expect((await reviews(source, 'IGG4-FAE-RISK', undefined, fixtureMetadata))[0]?.message).toContain('EU S228');
   expect((await reviews(source.replace(H.sequence, p228), 'IGG4-HINGE', undefined, fixtureMetadata))[0]?.message).toContain('EU P228');
   const fcRn = (await reviews(source, 'FCRN-DESIGN', undefined, fixtureMetadata)).map(({ message }) => message);
   expect(fcRn).toEqual([expect.stringContaining('YTE, EU M252Y/S254T/T256E'), expect.stringContaining('LS, EU M428L/N434S')]);
@@ -177,7 +178,10 @@ test('reviews only the selected verified Kabat pair without modifying sequence o
   expect(review?.message).toContain('Chain 2 VL Kabat 100: C (domain residue 2, chain residue 2; original residue not declared; source: ANARCI fixture)');
   expect(review?.message).toContain('Both specified cysteines are present.');
   expect(review?.message).toContain('Connectivity is unconfirmed.');
-  expect(await reviews(dsFvDocument({ selected: false }).source, 'DSFV-SITES', annotations)).toEqual([]);
+  const [untagged] = await reviews(dsFvDocument({ selected: false }).source, 'DSFV-SITES', annotations);
+  expect(untagged).toMatchObject({ code: review!.code, chains: review!.chains });
+  expect(untagged?.message).toContain('VH Kabat 44');
+  expect(untagged?.message).toContain('VL Kabat 100');
   expect(serializeAbml(molecule)).toBe(source);
   expect(exportChainsFasta(assembleChains(molecule))).toBe('>chain_1\nCG\n>chain_2\nAC\n');
   expect(renderAbmlSvg(molecule)).not.toMatch(/disulfide bond\(s\)|source: ANARCI/);
@@ -241,7 +245,7 @@ test('reviews IHH-AAA, VHH, template IgG4, and ADCC conflicts', async () => {
   expect((await reviews(source, 'FCRN-DESIGN'))[0]?.message).toContain('shorten half-life');
   expect((await reviews(source, 'EFFECTOR-CONFLICT'))[0]?.message).toContain('LALA');
   const template = 'H(1)-CH2(2)[MOD:ENHANCEADCC]-CH3(3)';
-  expect((await reviews(template, 'IGG4-HINGE', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('EU S228');
+  expect((await reviews(template, 'IGG4-FAE-RISK', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('EU S228');
   expect((await reviews(template, 'IGG4-CH3', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('R409');
   expect((await reviews(template, 'EFFECTOR-CONFLICT', undefined, refs([1, 2, 3], 'IgG4')))[0]?.message).toContain('IgG4 Fc');
   const unnamed = `H(1)\nASEQ(1)=${HEAVY_REFERENCES.IgG4.H.sequence};`;
@@ -347,6 +351,12 @@ test.each([
   const second = editEu(ch3, start, { 409: residue409 });
   const source = `${arms}\nASEQ(5)=${first};ASEQ(12)=${second};`;
   expect(await reviews(source, 'CROSSMAB-FC-PAIRING', undefined, refs([5, 12], subclass))).toHaveLength(warnings);
+  if (subclass === 'IgG1') {
+    for (const other of ['D', 'R', 'X']) {
+      const invalid = source.replace(first, editEu(first, start, { 409: other }));
+      expect(await reviews(invalid, 'CROSSMAB-FC-PAIRING', undefined, refs([5, 12], subclass))).toHaveLength(1);
+    }
+  }
   expect(serializeAbml(parseAbml(source).molecule)).toContain(`NOTE:${label}]`);
 });
 
@@ -519,4 +529,41 @@ test('groups only identical single-chain evidence and keeps distinct positions a
   expect(first.chains).toEqual([3]);
   expect(groupEngineeringReviews([{ ...first, message: '链 3。相同' }, { ...second, message: '链 1。相同' }])[0]?.message)
     .toBe('链 1、3 · 相同');
+});
+
+test('distinguishes missing, unaccounted and unnumbered cysteines', async () => {
+  const ch2 = HEAVY_REFERENCES.IgG1.CH2.sequence;
+  const source = (sequence: string) => 'CH2(1)\nASEQ(1)=' + sequence + ';';
+  const missing = source(editEu(ch2, 232, { 261: 'A' }));
+  expect(await reviews(missing, 'MISSING-INTRACHAIN-CYS')).toHaveLength(1);
+  expect(await reviews(missing, 'MISSING-INTRACHAIN-CYS', [])).toEqual([]);
+  expect(await reviews(source(editEu(ch2, 232, { 261: 'X' })), 'MISSING-INTRACHAIN-CYS')).toEqual([]);
+  expect(await reviews(source(editEu(ch2, 232, { 252: 'C' })), 'UNPAIRED-FREE-CYS')).toHaveLength(1);
+  expect(await reviews('H(1)-CH2(2)-CH3(3)', 'IGG1-UNPAIRED-C220', undefined, refs([1, 2, 3], 'IgG1'))).toHaveLength(1);
+});
+
+test.each([
+  [{309:'D',311:'H'}, {434:'S',435:'R',436:'F'}, 'FCRN-STACK'],
+  [{252:'Y',254:'T',256:'E'}, {435:'R',436:'F'}, 'FCRN-STACK'],
+  [{252:'Y',254:'T',256:'E',250:'Q'}, {428:'L'}, 'FCRN-STACK'],
+  [{}, {345:'R',430:'G'}, 'HEXABODY-STACK'],
+  [{}, {350:'V',351:'Y',405:'A',407:'V',366:'W'}, 'CH3-PLATFORM-CONFLICT'],
+] as const)('reviews independent Fc signatures %j %j', async (a,b,code) => {
+  const { CH2, CH3 } = HEAVY_REFERENCES.IgG1;
+  const source = `CH2(1)-CH3(2)\nASEQ(1)=${editEu(CH2.sequence,232,a)};ASEQ(2)=${editEu(CH3.sequence,342,b)};`;
+  expect(await reviews(source,code)).toHaveLength(1);
+});
+
+test('checks an explicit SEED declaration against a second platform without inferring SEED from CH3', async () => {
+  const source = `CH3*(1)[MOD:OTHER,NOTE:SEED]\nASEQ(1)=${editEu(humanCh3,342,{366:'W'})};`;
+  expect(await reviews(source, 'CH3-PLATFORM-CONFLICT')).toHaveLength(1);
+  expect(await reviews(source.replace('SEED', 'OTHER'), 'CH3-PLATFORM-CONFLICT')).toHaveLength(0);
+});
+
+test.each(['VH', 'VHH'] as const)('accounts for an unexplained cysteine on %s', async domain_type => {
+  const sequence = 'CCC';
+  const record: DomainAnnotation = { domain_id: 1, domain_type, variable_numbering: [{ scheme: 'IMGT',
+    source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash(sequence), unnumbered: 0,
+    residues: [23, 42, 104].map((position, i) => ({ position, domain_position: i+1, insertion: '', observed: 'C' })) }] };
+  expect(await reviews(`${domain_type}(1)\nASEQ(1)=CCC;`, 'UNPAIRED-FREE-CYS', [record])).toHaveLength(1);
 });

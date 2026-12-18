@@ -11,7 +11,8 @@ import { bindDomainAnnotationsSync, carryForwardDomainAnnotations } from './doma
 import type { DomainAnnotation } from './domain-annotations.js';
 import { applyFrPreset, findFvUnits } from './fr-sequence.js';
 import { ABML_PRESETS, hasAbmlPreset, setAbmlPreset } from './abml-presets.js';
-import { validatedStructureAnnotations } from './crossmab.js';
+import { getJunctionEdit, junctionSpan } from './junction-annotations.js';
+import { localEndpoints, matureClPosition, residueDisulfideDetails, validatedStructureAnnotations } from './crossmab.js';
 import type { StructureAnnotations } from './crossmab.js';
 
 export interface DesignFormat {
@@ -141,6 +142,7 @@ export function substituteFormatSpecificities(
     }
   const sequences: DomainSequence[] = [],
     records: DomainAnnotation[] = [];
+  const replacements = new Map<number, string>();
   const targets = new Set(
     original.chains.flatMap(c => c.domains.flatMap(d => (variable(d.type) && d.id !== undefined ? [d.id] : [])))
   );
@@ -159,13 +161,23 @@ export function substituteFormatSpecificities(
     if (d.type === 'CL') {
       const target = ref(u),
         value = original.sequences.find(x => x.id === id && x.kind === 'ASEQ')?.value;
+      const previous = original.chains[address.chain]!.domains[address.index - 1];
+      const edit = getJunctionEdit(d);
+      const span = junctionSpan(edit);
+      const custom = value && !edit && [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].some(x =>
+        value.slice(2) === x.sequence.slice(2) && value !== x.sequence && !(previous?.type === 'VH' && value === x.sequence.replace(/^RT/, 'AS')));
+      const sequence = custom ? value.slice(0, 2) + target.sequence.slice(2)
+        : edit ? span.added + target.sequence.slice(span.removed)
+        : previous?.type === 'VH' && target.gene === 'IGKC' ? target.sequence.replace(/^RT/, 'AS') : target.sequence;
+      replacements.set(id, sequence);
       const before = value
-        ? [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].find(x => x.sequence === value)
+        ? [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].find(x => x.sequence === value || (previous?.type === 'VH' && x.sequence.replace(/^RT/, 'AS') === value))
         : LIGHT_REFERENCES[d.metadata?.lightType ?? 'kappa'];
-      if (value && !before) warnings.push('CL_MUTATION_RESET');
+      if (value && !before && !custom && !edit) warnings.push('CL_MUTATION_RESET');
       if (before?.gene !== target.gene)
         changes.push({ slot: code!, domainId: id, fromGene: before?.gene ?? '?', toGene: target.gene });
-      sequences.push({ id, kind: 'ASEQ', value: target.sequence });
+      sequences.push({ id, kind: 'ASEQ', value: sequence });
+      d = { ...d, commentGroups: d.commentGroups.map(group => group.map(c => c.key === 'LENGTH' ? { ...c, value: String(sequence.length) } : c)) };
       return setDomainMetadata(d, {
         lightType: lightType(u),
         libraryCL: undefined,
@@ -194,12 +206,36 @@ export function substituteFormatSpecificities(
   ]);
   for (const { code } of info.slots)
     if (options.antigens?.[code] !== undefined) molecule = setSpecificityAntigen(molecule, code, options.antigens[code]!);
-  let annotations = validatedStructureAnnotations(molecule, format.annotations);
-  if (annotations?.disulfides)
-    annotations = {
-      ...annotations,
-      disulfides: annotations.disulfides.filter(b => ![b.left, b.right].some(s => targets.has(s.domainId))),
-    };
+  let annotations = validatedStructureAnnotations(original, format.annotations);
+  if (annotations) {
+    const arms = annotations.arms.map(arm => {
+      const clSequence = replacements.get(arm.cl);
+      const endpoints = localEndpoints(arm);
+      const cl = clSequence && matureClPosition(clSequence);
+      if (!clSequence || clSequence === arm.clSequence) return arm;
+      if (!endpoints && arm.bond === 'unknown') return { ...arm, clSequence };
+      if (!cl || !endpoints || endpoints.cl !== matureClPosition(arm.clSequence)) throw Error('CHECK_ELBOW');
+      return { ...arm, clSequence, endpoints: { ...endpoints, cl } };
+    });
+    const disulfides = (annotations.disulfides ?? []).filter(b =>
+      ![b.left, b.right].some(s => targets.has(s.domainId))).map(bond => {
+      const rebase = (site: typeof bond.left) => {
+        const sequence = replacements.get(site.domainId);
+        if (!sequence || sequence === site.sequence) return site;
+        const position = matureClPosition(sequence);
+        if (!position || site.position !== matureClPosition(site.sequence)) throw Error('CHECK_ELBOW');
+        return { ...site, sequence, position };
+      };
+      const left = rebase(bond.left), right = rebase(bond.right);
+      return left === bond.left && right === bond.right ? bond : { left, right, evidence: 'predicted' as const, source: 'Batch Design · CL 214' };
+    });
+    const details = residueDisulfideDetails(molecule, { version: 1, arms, disulfides });
+    if (details.length !== disulfides.length) throw Error('CHECK_ELBOW');
+    annotations = validatedStructureAnnotations(molecule, { version: 1, arms, disulfides: details.map(({ bond, leftPosition, rightPosition }) => ({
+      ...bond, left: { ...bond.left, chainPosition: leftPosition }, right: { ...bond.right, chainPosition: rightPosition },
+    })) });
+    if ((annotations?.arms.length ?? 0) !== arms.length) throw Error('CHECK_ELBOW');
+  }
   let domainAnnotations: readonly DomainAnnotation[] = [
     ...(format.domainAnnotations ?? []).filter(r => !replaced.has(r.domain_id)),
     ...records,

@@ -355,3 +355,9 @@ test('restores a documented CH1 suffix to its adjacent hinge and rebases cystein
   expect(() => restoreFabBoundary(molecule, { ...arm, upper: 'DKT' }, evidence)).toThrow();
   expect(() => restoreFabBoundary(parseAbml(source).molecule, arm, evidence)).toThrow();
 });
+
+test('distinguishes an Fc-terminal CrossFab from a variable crossover', () => {
+  const model = parseAbml('CH2(1)-CH3(2)-L(3)-VH(4)-CL(5:7)|VL(6)-CH1(7:5)').molecule;
+  expect(fabCrossoverTopology(model)).toMatchObject([{ kind: 'CrossFab', fcChain: 0 }]);
+  expect(reviewAntibodyEngineering(model).map(r => r.code)).not.toContain('CROSSMAB-FC-PAIRING');
+});

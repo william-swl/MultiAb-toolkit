@@ -57,7 +57,7 @@ The **Modification** panel on the right groups Fc presets into five categories (
 | Goal | Presets |
 | --- | --- |
 | Reduce or abolish effector function (silencing) | `LALA`, `LALAPG`, `LALAPA`, `LALAGA`, `P329G`, `FALA`, `FES`, `FEA`, `DAPA`, `AEASS`, `D265A`, `N297A/Q/G`, `L235E`, `IgG4-PE`, `IgG4-PAA`, `SPLE-PG`, `PAA-PG` |
-| Enhance ADCC / ADCP (activating FcγR) | `DE`, `DLE`, `GAALIE`, `GASDALIE` |
+| Enhance ADCC / ADCP (activating FcγR) | `DE`, `DLE`, `LPLIL`, `GAALIE`, `GASDALIE` |
 | Enhance inhibitory FcγRIIb | `SELF` |
 | Enhance CDC (Fc hexamerization) | `HEXABODY-E430G`, `HEXABODY-E345R` |
 
@@ -65,7 +65,7 @@ Verify the real activity of enhancing presets in your own assay. Combining them 
 
 ### FcRn
 
-- `YTE`, `LS`, `QL`, `N434A`, `IHH-AAA`, `LPLIL`
+- `YTE`, `LS`, `QL`, `N434A`, `IHH-AAA`
 
 ### Purification & Terminus
 
@@ -78,7 +78,7 @@ Verify the real activity of enhancing presets in your own assay. Combining them 
   - Combinations spanning adjacent domains (such as `IgG4-PE`, `IHH-AAA`) apply only to adjacent targets on the same chain.
   - Heterodimeric pair presets (`KiH`, `DD–KK`, `cFAE`, etc.) apply per pair, and you can **Swap** the roles (knob / hole) of each pair before or after applying.
 - **Preview first**: expand the preview to see residue changes chain by chain (original → new residue, with EU / Kabat coordinates). With a single reference subclass, incompatible presets are hidden; with mixed subclasses each preset is labeled with the subclasses it fits; a target that fails is never skipped silently.
-- **Asks first, never forces**: you are asked to confirm before an action that breaks an existing Fab bond (for example `C220S` / `H-upper-del` on an IgG1 with a paired light chain), overwrites a non-reference residue, removes `S228P` on one side only, or breaks an engineered KiH bond. One undo restores everything.
+- C220S and H-upper-del are blocked if they would orphan CL C214. Select the arm without CL. Confirm before overwriting non-reference residues, removing S228P on one side or breaking an engineered KiH bond. Undo restores the previous state.
 
 ## CrossMab Swaps & Reversion
 
@@ -100,3 +100,5 @@ In **Modification → Fab / CrossMab**, eligible conventional or crossed arms su
 Replacing input with an example or FASTA and closing with unsaved input require confirmation. Renaming a chain keeps its preview. A file supplies the initial molecule name. Stop returns focus to the input. The timer shows elapsed time against the 105 s request limit. Matching alpaca HMM, V and J evidence suggests a VH review. Keep VH or confirm VHH. Undo restores VH without discarding the evidence.
 
 In either chain view, Tab enters a domain sequence. Use the arrow keys or click a residue to inspect its position and source. Select the tooltip text to copy it. Template chains require confirmation before copying. Use Ctrl/⌘ + Enter to apply an edit. In Modification, hover to preview, then click or use Enter or Space to open scope choices. Flipping preview chains changes the proposed assignment. Swapping applied chains edits the structure. A length change shows the differing interval after trimming the shared prefix and suffix. ∅ marks an empty side.
+
+New scFv modules default to 20 aa for LH and 15 aa for HL. Saved projects and intermodule linkers retain their sequences. Batch Design relocates C214 to the final κ or penultimate λ residue on CL replacement. Review crossed elbows and pairing before export. See `abml-library.test.ts` and `batch-design.test.ts`.

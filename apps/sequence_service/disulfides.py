@@ -312,7 +312,7 @@ def fc_pair_design(roles: list[str | None]) -> str | None:
 
 def _resolved_non_cysteine(eu: Region, position: int) -> bool:
     sites = [site['observed'] for site in eu.get('residues', ()) if site['eu'] == position]
-    return not eu.get('alternate_reference') and len(sites) == 1 and sites[0] != 'C'
+    return not eu.get('alternate_reference') and len(sites) == 1 and sites[0] in 'ADEFGHIKLMNPQRSTVWY'
 
 
 def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[int, Region],
@@ -326,8 +326,6 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
             result.extend(_fc_hinge_candidates(first, second, fc[first], fc[second], hinges, pending))
         elif first in fc or second in fc:
             pending.append(f'{first} / {second}: Fc hinge disulfides require review; one hinge could not be resolved.')
-        if pair.get('evidence') == COMPATIBLE_FC_PAIR:
-            continue
         left, right = ch3.get(first, {}), ch3.get(second, {})
         a, b = left.get('eu', {}), right.get('eu', {})
         design = fc_pair_design([fc_pairing_role(eu, allow_unpaired_artig=True) for eu in (a, b)])
@@ -336,18 +334,16 @@ def _fc_candidates(chains: dict[str, Region], pairs: list[Region], hinges: dict[
         resolved = [(x, y, p, q) for x, y, p, q in sites if x and y]
         if len(resolved) == 1:
             x, y, p, q = resolved[0]
-            if design:
-                source = f'Complementary {design} CH3 roles'
-            elif _resolved_non_cysteine(a, q) and _resolved_non_cysteine(b, p):
-                source = 'Paired CH3 domains with complementary cysteines'
-            else:
+            if not (_resolved_non_cysteine(a, q) and _resolved_non_cysteine(b, p)):
+                pending.append(f'{first} / {second}: CH3 disulfide requires review; EU C354 and C349 not uniquely resolved.')
                 continue
+            source = f'Complementary {design} CH3 roles' if design else 'Paired CH3 domains with complementary cysteines'
             result.append(Candidate(x, y, 'predicted', f'{source} · EU C{p} / C{q}'))
-        elif design and (any(x or y for x, y, _, _ in sites) or any(
+        elif (any(x or y for x, y, _, _ in sites) or any(
             eu.get('alternate_reference') and any(cysteine_chain_positions(eu, position) for position in (349, 354))
             for eu in (a, b)
         )):
-            pending.append(f'{first} / {second}: {design} CH3 disulfide requires review; EU C354 and C349 not uniquely resolved.')
+            pending.append(f'{first} / {second}: {design or "Candidate"} CH3 disulfide requires review; EU C354 and C349 not uniquely resolved.')
     return result
 
 
@@ -430,7 +426,7 @@ def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], fi
         if vl['type'] != 'VL':
             continue
         topology = 'intrachain' if vh_name == vl_name else 'interchain'
-        for heavy_position, light_position in ((44, 100), (105, 43)):
+        for heavy_position, light_position in ((44, 100), (105, 43), (100, 50)):
             left = endpoint(vh_name, vh, heavy_position)
             right = endpoint(vl_name, vl, light_position)
             if left and right and partners.get(vl_id) != [vh_id] and pending is not None:

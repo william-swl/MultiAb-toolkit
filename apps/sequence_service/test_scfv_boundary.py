@@ -39,7 +39,26 @@ class TerminalKappaLinkerTests(unittest.TestCase):
     def test_rejects_missing_fr4_witness_and_ambiguous_scfv(self) -> None:
         vl = {'type': 'VL', 'profile': 'human_K', 'confidence': 'high', 'id': 3, 'start': 1, 'end': 10}
         sequence = 'FGAGTKLELKR'
-        self.assertTrue(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3)]))
+        for tail in ('R', 'RT', 'RTVA'):
+            self.assertTrue(is_terminal_kappa_linker(sequence[:-1] + tail, 10, [vl], [(1, 3)]))
         self.assertFalse(is_terminal_kappa_linker('FGAGTKLELAR', 10, [vl], [(1, 3)]))
         self.assertFalse(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3), (1, 4)]))
         self.assertFalse(is_terminal_kappa_linker(sequence, 10, [vl], [(1, 3), (2, 3)]))
+
+
+class InternalLinkerTests(unittest.TestCase):
+    def test_linker_and_flanks_are_preserved(self) -> None:
+        for left, gap in [('VL', 'RGSTSGSGKPGSGEGSTKG'), ('VH', 'EGKSSGSGSESKST'),
+                          ('VL', 'ASGGGGSGGGGSGGGGS'), ('VH', 'ASTKGSTSGSGKSSEGKG'),
+                          ('VL', 'RTVAKESGSVSSEQLAQFRSLD'), ('VH', 'AP' * 7), ('VH', 'EAAAK' * 3)]:
+            with self.subTest(gap=gap):
+                right = 'VH' if left == 'VL' else 'VL'
+                end = 12 + len(gap)
+                seq = 'ACDEFGHIKLMN' + gap + 'ACDEFGHIKLMN'
+                hits = [Hit(k, i, i + 12, 80, 1e-30, 'human_H' if k == 'VH' else 'human_K', .99)
+                        for k, i in [(left, 0), (right, end)]]
+                result, = annotate(read_chains('>chain\n' + seq, 'fasta'), [hits])
+                domains = result['chains'][0]['domains']
+                self.assertEqual([d['type'] for d in domains], [left, 'L', right])
+                self.assertEqual(seq[domains[1]['start'] - 1:domains[1]['end']], gap)
+                self.assertIn('(1:3)', result['abml'])

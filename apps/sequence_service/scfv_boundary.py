@@ -14,7 +14,7 @@ def is_terminal_kappa_linker(
     sequence: str, start: int, domains: Sequence[Mapping[str, object]], pairs: Sequence[tuple[int, int]],
 ) -> bool:
     """Recognize an isolated Vκ–Cκ junction R only after a paired scFv VL."""
-    if sequence[start:] != 'R' or not domains:
+    if sequence[start:] not in ('R', 'RT', 'RTVA') or not domains:
         return False
     vl = domains[-1]
     if (vl.get('type'), vl.get('profile'), vl.get('confidence'), vl.get('end')) != (
@@ -28,3 +28,21 @@ def is_terminal_kappa_linker(
     partners = [vh for vh, light in pairs if light == vl_id]
     return (len(partners) == 1 and sum(vh == partners[0] for vh, _ in pairs) == 1
             and _KAPPA_FR4_END.search(sequence, start - 10, start) is not None)
+
+
+_SCFV_CORES = re.compile(r'(?:G{3,4}S)+G?|GSTSGSGKPGSGEGSTKG|EGKSSGSGSESKST|KESGSVSSEQLAQFRSLD|GSTSGSGKSSEGKG|(?:EAAAK)+|(?:AP){3,}')
+
+
+def scfv_linker(sequence: str, left: str) -> bool:
+    """Test the internal gap without altering physical residue boundaries."""
+    prefixes = ('RTVA', 'RT', 'R') if left == 'VL' else ('ASTK',)
+    for prefix in (*prefixes, 'TV', 'AS', 'SS', ''):
+        if not sequence.startswith(prefix):
+            continue
+        for suffix in ('TV', 'AS', 'SS', 'R', ''):
+            if sequence.endswith(suffix) and _SCFV_CORES.fullmatch(sequence.removeprefix(prefix).removesuffix(suffix)):
+                return True
+    n = len(sequence)
+    return (5 <= n <= 35 and len(set(sequence)) >= 3 and set(sequence) <= set('ACDEFGHIKLMNPQRSTVWY')
+            and sum(c in 'GSTAPEKQD' for c in sequence) >= .85 * n
+            and sum(c in 'FWYILVM' for c in sequence) <= .1 * n)

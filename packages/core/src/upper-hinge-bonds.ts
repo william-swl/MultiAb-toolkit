@@ -11,6 +11,18 @@ const light = (m: AbmlMolecule, id: number) => m.chains.some(c => c.domains.some
 const matches = (bond: ResidueDisulfide, a: number, b: number) =>
   bond.left.domainId === a && bond.right.domainId === b || bond.left.domainId === b && bond.right.domainId === a;
 
+export function implicitFabPartner(m: AbmlMolecule, chain: number, index: number): boolean {
+  const domains = m.chains[chain]!.domains;
+  const ch1 = domains[index - 1];
+  const hinge = domains[index]?.id;
+  if (ch1?.type !== 'CH1' || hinge === undefined) return false;
+  const declared = declaredDisulfidesForDomain(m, hinge);
+  return m.chains.some((other, i) => i !== chain && other.domains.some(cl =>
+    cl.type === 'CL' && cl.id !== undefined && !declared.has(cl.id)
+    && (ch1.partners.includes(cl.id) || ch1.id !== undefined && cl.partners.includes(ch1.id))
+    && !declaredDisulfidesForDomain(m, cl.id).size));
+}
+
 function restorable(m: AbmlMolecule, record: RemovedFab, annotations?: StructureAnnotations) {
   const { hinge, cl, bonds, clSequence } = record;
   if (!light(m, cl) || sequence(m, cl) !== clSequence || declaredDisulfidesForDomain(m, cl).size) return false;

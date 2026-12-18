@@ -31,7 +31,7 @@ const galleryReferences = {
     [214, 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'],
   ],
   Pumitamig: symmetric(578, 214, 'df5aae190be4be2ceb5818b5c38b82625975086e1b990c597a33dab97fe50ff7', 'd1950121c2bcab186d1d8628b672b63b54d4bf6fd61c8868036323f4b638330f'),
-  CVL006: symmetric(451,335,'25470dc5c9e584f9b6e058071c147ef353b4e0d71cc6cf72fd0dcc3170c00eca','2aeafd0e7e9341b440c66894861556e97749d315cc57d3e881f4a6cf0bc0bf91'),
+  CVL006: symmetric(452,335,'001fa6ba020421633c278f8c83418eb79b63a05da4c7a4109fe27bfe94dbbebe','2aeafd0e7e9341b440c66894861556e97749d315cc57d3e881f4a6cf0bc0bf91'),
 };
 
 function symmetric(heavyLength, lightLength, heavyHash, lightHash) {

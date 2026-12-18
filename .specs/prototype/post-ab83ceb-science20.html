@@ -1,0 +1,57 @@
+<!-- 已确认 · EN / 中文 -->
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>MultiAb-toolkit · Review</title>
+<style>
+:root{--bg:#e9eef5;--paper:white;--soft:#f8fafd;--ink:#0f172a;--muted:#4b5a6e;--line:#d6dfeb;--blue:#1d4ed8;--tint:#eff6ff;--radius:11px;--gap:12px;font:13px/1.55 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body,h2,p{margin:0}header,nav,.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}header{padding:12px 24px;background:white;border-bottom:1px solid var(--line)}strong{font-size:16px;margin-right:auto}main{max-width:1080px;margin:32px auto;padding:0 20px}article{display:grid;grid-template-columns:1fr 1.15fr;gap:var(--gap);margin-top:16px}section{padding:22px;background:white;border:1px solid var(--line);border-radius:var(--radius);display:grid;gap:16px;align-content:start}h2{font-size:17px}p,small{color:var(--muted)}button{cursor:pointer;border:1px solid #bccbdc;border-radius:7px;padding:7px 12px;color:inherit;font:600 13px system-ui;background:white}button:hover:enabled,[aria-pressed=true]{background:var(--tint);color:var(--blue);border-color:#719ce8}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button:disabled{cursor:default;color:var(--muted);background:var(--soft);border-color:var(--line)}aside{padding:13px;border-radius:8px;background:var(--soft)}.ok{background:#e1f5ee;color:#126049}.warn{background:#fff4d6;color:#814500}.bad{background:#fff0ef;color:#a3202a}code{display:block;font:600 14px/2 monospace;white-space:pre-wrap}mark{background:#ffe29c;color:#653d00;padding:3px}footer{margin-top:15px;color:var(--muted)}nav button{border-color:transparent}nav button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #12244924}
+</style>
+<header><strong>MultiAb-toolkit</strong><span id="status"></span><button id="lang"></button></header>
+<main><nav></nav><article aria-live="polite"></article><footer></footer></main>
+<script>
+let zh=localStorage.science20==='zh',tab=0,arm=0,preset=0,done=false,review=0,batch=false,historyMode=false
+const t=(en,cn)=>zh?cn:en
+const btn=(label,action,props='')=>`<button onclick="${action};render()" ${props}>${label}</button>`
+const group=(list,key,value,extra='')=>'<div class="row">'+list.map((item,i)=>btn(item,key+'='+i+extra,'aria-pressed="'+(value===i)+'"')).join('')+'</div>'
+const note=(title,msg,level='')=>`<aside class="${level}"><b>${title}</b><div>${msg}</div></aside>`
+const panel=(title,body)=>'<section><h2>'+title+'</h2>'+body+'</section>'
+const undo=t=>btn(t,'done=false')
+function render(){
+document.documentElement.lang=zh?'zh-CN':'en'
+lang.textContent=t('中文','English')
+document.querySelector('#status').textContent=t('Approved · Sample data','已确认 · 示例数据')
+document.querySelector('nav').innerHTML=group([t('Arm selection','作用臂'),t('Numbering','编号定位'),t('Domain review','域类型复核'),t('Engineering review','工程审查'),t('Batch Design','批量设计')],'tab',tab)
+document.querySelector('footer').textContent=t('Independent examples · Changes stay in this preview.','各页为独立示例，操作仅在原型中生效。')
+const back=t('Undo','撤销'), names=['C220S','H-upper-del'],op=names[preset]
+let a,b
+if(tab===0){
+a=panel('Fab–scFv–Fc',group([t('New edit','新操作'),t('Saved project','历史项目')],'historyMode',+historyMode,';done=false;arm=historyMode?1:0')+
+group(names,'preset',preset,';done=false')+
+(historyMode?'':group(['Chain 1 · scFv','Chain 2 · Fab'],'arm',arm,';done=false'))+
+'<aside><code>Chain 1   scFv ── H ── Fc\nChain 2    Fab ── H ── Fc\nChain 3     CL ───┘</code></aside>')
+b=panel(op+' · Chain '+(arm+1),historyMode?
+note(t('Saved edit','已保存的操作'),done?t('Edit reverted. Original bond record missing. Review the endpoints.','已回退。缺少原始键记录，请复核端点。'):t('No original bond record. Reverting will leave the bond unresolved.','缺少原始键记录，回退后配对仍待复核。'),'warn')+
+(done?undo(back):btn(preset?t('Remove','移除'):t('Revert','回退'),'done=true')):
+arm?note('UNPAIRED-CL-C214',t('Blocked. This edit would leave Chain 3 CL C214 unpaired. Select Chain 1.','已阻断。该操作会使 Chain 3 的 CL C214 失去配对，请选择 Chain 1。'),'bad')+btn(t('Apply','应用'),'','disabled'):
+note(done?t('Applied to Chain 1','已应用到 Chain 1'):t('Chain 1 only','仅 Chain 1'),t('No CL on this arm. The Chain 2–3 bond and hinge transfer record stay unchanged.','本臂无 CL。Chain 2–3 的配对和铰链转移记录保持不变。'),'ok')+(done?undo(back):btn(t('Apply to Chain 1','应用到 Chain 1'),'done=true','class="primary"')))
+}
+if(tab===1){
+a=panel('Chain 1 · CH1','<aside><code>SLSS<mark>VV</mark>TVP\nSLSS<mark>V–</mark>TVP</code></aside>'+t('Reference above, input below. The gap is shown at the C-terminal side by convention.','上行为参考，下行为输入。缺口按约定显示在靠 C 端的一侧。'))
+b=panel(t('Position review','位置复核'),note(t('Two possible positions','两个候选位置'),t('Either V could be missing. Both flanking regions retain their numbering.','任一 V 都可能缺失。两侧明确位置保留编号。'),'warn')+btn(t('Edit this site','编辑该位点'),'','disabled')+note('CVL006 · CH1',t('Source sequence pending verification. Keep the original input.','原始序列待核对，保留输入。')))
+}
+if(tab===2){
+a=panel('Chain 1 · '+(review===1?'VHH':'VH'),note(t('Current type','当前类型'),review===1?'VHH':'VH')+t('A numbering result can suggest a different type. Only your confirmation changes it.','后台编号可建议其他类型，确认后才会修改。'))
+b=panel(t('Review suggestion','复核建议'),review?note(review===1?t('Changed to VHH','已改为 VHH'):t('Kept VH','已保留 VH'),t('Sequence unchanged.','序列未改变。'),'ok')+btn(back,'review=0'):note('VH → VHH',t('Review the domain assignment. Lack of a VL partner alone is inconclusive.','请核对域类型。仅凭缺少 VL 配对无法定型。'),'warn')+'<div class="row">'+btn(t('Confirm VHH','确认为 VHH'),'review=1','class="primary"')+btn(t('Keep VH','保留 VH'),'review=2')+'</div>')
+}
+if(tab===3){
+a=panel(t('Action required','需要处理'),note(t('Blocked · Conflicting edits','阻断 · 编辑冲突'),t('Two edits request different residues at the same site. Keep one.','同一位置要求不同残基，请只保留一种。'),'bad')+note('IGG4-FAE-RISK',t('Review · IgG4 S228 detected. Check the intended design.','复核 · 检出 IgG4 S228，请核对设计意图。'),'warn'))
+b=panel(t('Evidence','证据'),note(t('Predicted · CH3–CH3','预测 · CH3–CH3'),t('One complementary pair. Bond formation has not been experimentally verified.','仅一组互补候选，成键未经实验验证。'))+note(t('Insufficient evidence · CL','证据不足 · CL'),t('Endpoint numbering unavailable. No free cysteine assignment.','端点缺少编号，无法判断是否有游离半胱氨酸。')))
+}
+if(tab===4){
+a=panel(t('Light chain replacement','轻链替换'),note('CrossFab · IGKC → IGLC',t('Keep the custom elbow. Check each endpoint against the target numbering.','保留自定义肘部，按目标编号逐个核对端点。'))+btn(batch?back:t('Replace verified row only','仅替换已核验行'),'batch=!batch','class="primary"'))
+b=panel(batch?t('After replacement','替换后'):t('Preview','替换预览'),note('01 · '+(batch?'IGLC':'IGKC → IGLC'),batch?t('Bond remapped. Elbow retained.','已重定位配对，肘部保留。'):t('New endpoint identified.','已定位新端点。'),'ok')+note('02 · IGKC',t('Review required. Target numbering missing. Original bond and sequence retained.','待复核。目标缺少编号，保留原键与序列。'),'warn'))
+}
+document.querySelector('article').innerHTML=a+b
+}
+lang.onclick=()=>{zh=!zh;localStorage.science20=zh?'zh':'en';render()}
+render()
+</script></html>

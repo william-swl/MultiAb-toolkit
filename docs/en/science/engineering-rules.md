@@ -75,16 +75,16 @@ In the Faricimab Ang-2 arm of public patent `WO2025128706A1` (SEQ ID NO 1 & 3), 
 
 ### Arms without a light chain: free C220 and Fab bond sync
 
-An IgG1 chain with no light-chain partner (the scFv arm of a `VHH-Fc`, `Fc` or `Fab-scFv-Fc`) exposes a free `C220` if it keeps `EPKSC`. The workbench offers two presets, only for `IgG1 / IgG1(REM)`:
+An IgG1 chain with no light-chain partner (the scFv arm of a `VHH-Fc`, `Fc` or `Fab-scFv-Fc`) may have an unpaired `C220` if it keeps `EPKSC`. The workbench offers two presets, only for `IgG1 / IgG1(REM)`:
 
 - `C220S`: replaces `EU C220` with Ser (as in Envafolimab `EPKSSDKTHTCPPCPA` and Zanidatamab chain B).
 - `H-upper-del`: deletes `EU 216–220` (`EPKSC`).
 
-If you apply either one to an arm that is **already paired with a light chain**, the workbench first warns that "removing `EU C220` will also remove the affected H–CL Fab disulfide" and, once you confirm, clears the stale H–CL bond record. Removing the preset again restores the original H–CL bond (provided the original light-chain sequence and bond sites have not changed).
+The workbench blocks edits that would orphan CL C214 by removing its Fab bond (`UNPAIRED-CL-C214`). Select the arm without CL separately. Removing a historical edit restores the bond only with a valid record and endpoints.
 
 ### Molecules without an Fc: F(ab′)₂ hinge disulfides
 
-For an F(ab′)₂ made of 4 chains (2 × `VH–CH1–hinge` plus 2 × `VL–CL`) with no CH2 / CH3, the disulfides between the two heavy-chain hinges are also inferred: one **predicted** H–H bond at each of **EU C226** and **C229**, with the source shown as `Paired F(ab′)₂ hinges`.
+For an F(ab′)₂ made of 4 chains (2 × `VH–CH1–hinge` plus 2 × `VL–CL`) with no CH2 / CH3, the disulfides between the two heavy-chain hinges are also inferred: one **predicted** H–H bond at each of **EU C226** and **C229**, with the source shown as `Paired F(ab′)₂ hinges`. New templates end at EU G236. Only terminal hinges without downstream CH2 qualify for the extended 24 aa check.
 
 They are given only when all of these hold: both arms share one reference subclass (IgG1 or IgG4), the Fab pairing is unique and both cysteines are present. A mixed subclass, a missing C226 / C229 or an unrecognized terminal segment only produces a review note; nothing is guessed.
 
@@ -147,11 +147,13 @@ Every review rule is advisory: it informs and never blocks, and is classed as a 
 - `IgG3` is excluded from Protein A inference.
 
 ### FcRn
-- `YTE`, `LS`, `QL`, `N434A`, `LPLIL` (half-life extension) and `IHH-AAA` (reduction) are explained only when the full EU signature is confirmed.
+- `YTE`, `LS`, `QL`, `N434A` (half-life extension) and `IHH-AAA` (reduction) are explained only when the full EU signature is confirmed.
 - Different FcRn designs on the two chains of a paired Fc trigger `FCRN-ASYMMETRIC`.
 - `RF` together with `N434S/A` on one chain, or `YTE` / `LS` together with `IHH`, raises a review warning.
 
 ### Effector-function goal conflicts
+
+LPLIL (F243L/R292P/Y300L/V305I/P396L) — FcγR / ADCC.
 - An **enhancing** feature (`MOD:ENHANCEADCC`, or `DE`, `DLE`, `SDIE`, `GAALIE`, `GASDALIE`) together with any **silencing** feature reports a conflict.
 - Silencing features: `LALA`, `LALAPG`, `TM`, `PVA-ΔG236`, `LALAGA`, `D265A`, `G236R/L328R`, `IgG1σ`, `L235E`, `P329A/S/R`, a non-Asn `N297`, `S298P`, a non-Ser/Thr `T299`, or an IgG4 Fc.
 - `S267E/L328F` (`SELF`) combined with a silencing design reports `SELF-EFFECTOR-CONFLICT`.
@@ -197,15 +199,15 @@ For a high-confidence, complete `VH` candidate with no resolved VL partner, the 
 | --- | --- | --- | --- |
 | **Definite VHH** | Hits a VHH HMM profile, or meets strict IMGT evidence (at least 3 of the 4 FR2 positions 42/49/50/52) | `VHH` | No (confidence kept) |
 | **Alpaca germline support** | Not adjacent to `CH1`/`CL`, context satisfied, and `hmm_species` and `v_species` both `alpaca` in full-chain import (the editor's single-domain refresh needs HMM, V and J all `alpaca` before clearing the review flag) | `VHH` | Depends on trigger path |
-| **`contextual`** | Standalone or recognized single-domain fusion, with all 4 FR2 sites free of insertion codes and both `42` and `50` hit (e.g. NbALFA PDB `6I2G`: `Y42/R49/R50/M52/W118`), or IMGT `118` is `R` without an insertion code (e.g. Ozoralizumab) | `VHH` (provisional) | **Yes** (with `classification_review`) |
-| **`topology`** | Weak or no hallmarks, but linked to a Fab/Fc through a recognized 3–40 aa linker, or sitting directly before a recognized Fc hinge | `VHH` (provisional) | **Yes** |
+| **`contextual`** | Standalone or recognized single-domain fusion, with all 4 FR2 sites free of insertion codes and both `42` and `50` hit (e.g. NbALFA PDB `6I2G`: `Y42/R49/R50/M52/W118`), or IMGT `118` is `R` without an insertion code (e.g. Ozoralizumab), or S118 between linked heavy variable domains | `VHH` (provisional) | **Yes** (with `classification_review`) |
+| **`topology`** | Weak or no hallmarks, but linked to a Fab/Fc through a recognized 3–40 aa linker, or sitting directly before a recognized Fc hinge | `VH` (review) | **Yes** |
 | **`constant_junction`** | Within ≤3 aa of an adjacent `CH1` or `CL` with strict/relaxed IMGT evidence or HMM+V both alpaca | Keeps `VH` | **Yes** |
 
 ### N-terminal and standard-linker boundary recovery
 
 1. **N-terminal envelope recovery**: for a high-confidence (`E-value ≤ 1e-8`, model coverage `≥ 0.8`) unsplit `VH`, `VL` or `VHH`, if the HMM alignment start skips the front of the model, up to `1–3` residues (never more than the skipped model positions) can be recovered toward the N terminus within `max(upstream hit end, HMM envelope start)`; the original alignment coordinates are kept in `junction_adjustment`.
-2. **Standard linkers win**: when an exact standard linker is matched (G/S or GKPGS repeats, EAAAK repeats, single G3–5S, Whitlow 218, Bird, DVD linkers), the longest standard-linker cut is preferred. For example, when `IQLTQ` / `QVLTQ` after a standard linker lacks IMGT position 1, the linker-terminal `S` still belongs to the linker.
-3. **CH3 tail protection and terminal linkers**: reference-supported CH3 tails (`SLSPGK` / `SLSLGK`) are protected ahead of a downstream linker; a length-1 trailing free linker (`R`), as after the C-terminal scFv of the Ivonescimab heavy chain, is kept as its own `L` without affecting module count or layout.
+2. **Standard linkers win**: when an exact standard linker is matched (G/S or GKPGS repeats, EAAAK repeats, single G3–5S, Whitlow 218, AP, DVD linkers), the longest standard-linker cut is preferred. For example, when `IQLTQ` / `QVLTQ` after a standard linker lacks IMGT position 1, the linker-terminal `S` still belongs to the linker.
+3. **CH3 tail protection and terminal linkers**: reference-supported CH3 tails (`SLSPGK` / `SLSLGK`) are protected ahead of a downstream linker; a trailing kappa junction (`R`, `RT` or `RTVA`) after a uniquely paired VL with a verified FR4 end, as after the C-terminal scFv of the Ivonescimab heavy chain, is kept as its own `L` without affecting module count or layout.
 
 **Real molecules**
 NbALFA (`contextual`), Ozoralizumab (IMGT `R118`), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + `C220S`), Sonelokimab (three tandem VHHs). Evaluation results are in [Benchmarks & Known Limitations](/science/benchmarks).
@@ -232,3 +234,10 @@ The table uses Google Patents bibliographic data and event histories checked on 
 - [WHO proposed INN 121, pp. 44–46](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf#page=44) and independent full-chain set v2 support Glofitamab KiH and paired cysteines. Bond formation requires experimental confirmation. [FDA section 13](https://www.fda.gov/media/157556/download#page=33) supports Sotrovimab LS. Emactuzumab KiH and Vilobelimab LS remain unverified and are omitted.
 - **Related literature.** [Oganesyan 2008](https://journals.iucr.org/d/issues/2008/06/00/mh5013/index.html) and Figure 32 above describe Fc-TM directly. [WO2006019447](https://patents.google.com/patent/WO2006019447A1/en) and [US7704497](https://patents.google.com/patent/US7704497B2/en) were excluded as direct evidence. [US5834597](https://patents.google.com/patent/US5834597A/en) concerns IgG2. Its 2016-05-20 estimate cannot establish a date for IgG4 FALA. The two Scotgen histories do not support attribution to Winter/MRC. N434A references provide background only. [Stavenhagen 2007](https://pubmed.ncbi.nlm.nih.gov/17875730/) provides research context. The five positions in the [FDA review, p. 19](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2020/761150Orig1s000ChemR.pdf#page=19) differ from the catalog entry, so Margetuximab is omitted.
 - **Other publication dates.** YTE [US7658921](https://patents.google.com/patent/US7658921B2/en) 2022-01-17, P329G [EP2691417](https://patents.google.com/patent/EP2691417B2/en) 2032-03-27, KiH [US7695936](https://patents.google.com/patent/US7695936B2/en) 2016-12-21 and [US8216805](https://patents.google.com/patent/US8216805B2/en) 2015-03-01. The dsFv date refers only to the specified Fab fusion.
+
+### Evidence limits in sequence review
+
+- Between VH and VL, check known linkers and cloning flanks first (R, RT or RTVA after VL, ASTK after VH). Other candidates require 5–35 residues, at least three distinct letters, ≥85% GSTAPEKQD and ≤10% FWYILVM. Segmentation preserves every residue. See `test_scfv_boundary.py` and `test_recognize.py`.
+- Check IMGT 23/104, constant reference cysteines and recorded endpoints per physical chain. Flag IgG4 S228 for exchange risk and IgG1 C220 without CL for review. Missing coordinates, masks and unexplained cysteines cannot establish free thiols. Predict a CH3 bridge only for unique complementary C354/C349 sites. Check paired VH/VL even without labels at [Kabat 44/100, 105/43 and 100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37). See `test_disulfides.py` and `engineering-review.test.ts`.
+- Check FcRn combinations and E345R/E430G per chain, bilateral RF and pairing platforms per Fc. IgG1 cFAE requires EU 405/409 L/K opposite F/R. Read shared positions from actual residues. These signatures cannot quantify half-life. See `fc-preset-rules.test.ts`, `fc-engineering.test.ts`, [Hale et al.](https://pubmed.ncbi.nlm.nih.gov/39279104/), [Namisaki et al.](https://pubmed.ncbi.nlm.nih.gov/32182240/) and `scripts/catalog-citations.json`.
+- Review [DHS](https://pubmed.ncbi.nlm.nih.gov/31695028/) only with EU L309D/Q311H/N434S across adjacent CH2 and CH3. A CH3 modification explicitly annotated `[MOD:OTHER,NOTE:SEED]` triggers a platform check. [SEED](https://pubmed.ncbi.nlm.nih.gov/20299542/) uses exchanged IgG/IgA segments and cannot be assigned from an isolated substitution. Neither rule adds an editable preset.

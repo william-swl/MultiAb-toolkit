@@ -55,9 +55,14 @@ export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringRe
   const reviewed = new Set<Site>();
   for (const site of sites.flat()) {
     const { domain } = site.segment;
-    if (reviewed.has(site) || !hasManagedDesign(domain)) continue;
+    if (reviewed.has(site)) continue;
     const pair = pairs.get(site);
     const [vh, vl] = pair ?? [];
+    const managed = hasManagedDesign(domain) || !!pair?.some(item => hasManagedDesign(item.segment.domain));
+    const signatures = [[44, 100], [105, 43], [100, 50]] as const;
+    const candidates = vh && vl ? signatures.map(([h, l]) => [checkSite(vh, h, text), checkSite(vl, l, text)]) : [];
+    const matches = candidates.filter(row => row.some(endpoint => endpoint.cysteine));
+    if (!managed && !matches.length) continue;
     const source = vh ?? site;
     const selected = source.segment.domain;
     const scope = text('reviewDsFvScope', "Chain {{0}} {{1}}{{2}} dsFv review", source.chain, selected.type, selected.id === undefined ? '' : `(${selected.id})`);
@@ -68,7 +73,7 @@ export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringRe
     }
     reviewed.add(vh);
     reviewed.add(vl);
-    const endpoints = [checkSite(vh, 44, text), checkSite(vl, 100, text)];
+    const endpoints = [...new Set([...(managed ? [candidates[0]!] : []), ...matches])].flat();
     const status = endpoints.every(endpoint => endpoint.cysteine) ? text('reviewDsFvCysPresent', 'Both specified cysteines are present.') : text('reviewDsFvCysUnverified', 'The specified cysteine pair is not verified.');
     const h = vh.segment.domain;
     const l = vl.segment.domain;

@@ -107,3 +107,19 @@ test.each(['scfv','scfv-lh','bite','bite-lh-lh'])('%s keeps FR sites and sequenc
   if (id.startsWith('bite')) expect(values.slice(2)).toEqual(reverse ? ['EEE','DDD'] : ['DDD','EEE']);
   expect(variable.map(d => d.partners[0])).toEqual(variable.map((_, i) => variable[i ^ 1]!.id));
 });
+
+test.each(['igg1','igg1-kih-crossmab-ch1-cl','igg4-kih-crossmab-fab'])('%s rebinds CL endpoints after replacement', id => {
+  const format = ABML_LIBRARY.find(e => e.id === id)!;
+  const unit = { vh: 'AAAA', vl: 'GGG', lightType: 'lambda' as const };
+  const result = substituteFormatSpecificities(format, { a: unit, b: unit });
+  expect(result.annotations?.disulfides).toHaveLength(format.annotations!.disulfides!.length);
+  expect(result.annotations?.arms).toHaveLength(format.annotations!.arms.length);
+  const endpoints = result.annotations!.disulfides!.flatMap(b => [b.left, b.right]).filter(s => s.sequence.endsWith('TECS'));
+  const kappa = { ...unit, lightType: 'kappa' as const };
+  const restored = substituteFormatSpecificities(result, { a: kappa, b: kappa });
+  const sites = restored.annotations!.disulfides!.flatMap(b => [b.left, b.right]).filter(s => s.sequence.endsWith('GEC'));
+  expect(sites).toHaveLength(2);
+  expect(sites.every(s => s.position === s.sequence.length)).toBe(true);
+  expect(endpoints).toHaveLength(2);
+  expect(endpoints.every(s => s.position === s.sequence.length - 1)).toBe(true);
+});

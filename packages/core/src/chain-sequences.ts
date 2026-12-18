@@ -292,7 +292,7 @@ const conservedConstantSites: Partial<Record<AbmlDomain['type'], readonly number
   CH1: [144, 200], CL: [134, 194], CH2: [261, 321], CH3: [367, 425], CH4: [], CH5: [],
 };
 
-function conservedCysteinePositions(segment: ChainSequenceSegment): number[] | undefined {
+export function conservedCysteinePositions(segment: ChainSequenceSegment): number[] | undefined {
   const { domain, variableNumbering, eu, constantImgt } = segment;
   if (domain.type === 'VH' || domain.type === 'VL' || domain.type === 'VHH') {
     const imgt = variableNumbering?.maps.find(map => map.scheme === 'IMGT');

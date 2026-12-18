@@ -1,4 +1,4 @@
-import { syncUpperHinge, upperHingeEdit } from './upper-hinge-bonds.js';
+import { implicitFabPartner, syncUpperHinge, upperHingeEdit } from './upper-hinge-bonds.js';
 import { isImportOnly } from './sequence-metadata.js';
 import { numberAbmlForEditing, setAbmlPair, updateAbmlDomains } from './abml-edit.js';
 import type { DomainAddress } from './abml-edit.js';
@@ -11,7 +11,7 @@ import type { BackendEuNumbering } from './domain-annotations.js';
 import { applyFcPreset, fcPresetCategory, fcPresetMatchesReference, fcPresetSupportedSubclasses, hasFcPresetEdit, hasIgg4CfaeWildTypeSites, hasImportedFcPreset,
   hasVerifiedFcPresetEdit, matchesFcPresetSubstitutions,
   IGG4_CFAE_PRESET, inferredDomainSubclass, isRetiredFcPreset, readFcResidue, reviewFcSubclass } from './fc-sequence.js';
-import { adjacentFcSite, chargeRole, fcPresetBackgroundLabel, fcRuleContains, fcRules, formatFcRuleSites, newFcPairs } from './fc-preset-rules.js';
+import { adjacentFcSite, declaresSeed, dhsSites, fcMechanisms, pairingPlatforms, chargeRole, fcPresetBackgroundLabel, fcRuleContains, fcRules, formatFcRuleSites, newFcPairs } from './fc-preset-rules.js';
 import type { ChargeRole } from './fc-preset-rules.js';
 import { hasFrPresetEdit } from './fr-sequence.js';
 import { MUTATION_CATEGORIES } from './mutation-categories.js';
@@ -478,7 +478,7 @@ function assignments(targets: readonly Target[], entry: FcMutationEntry, state: 
   return targets.map((target, index) => [target, index === primarySide ? primary : secondary]);
 }
 
-function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState): string[] {
+function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state: GetState, euByDomain?: EuByDomain): string[] {
   const chain = target.address.chain;
   const adjacent = adjacentFcSite(molecule, target.address, 'CH2', 'CH3');
   const has = (kind: FcMutationEntry['domain'], preset: string) => {
@@ -488,6 +488,28 @@ function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state:
     return layer === 'sequence' || layer === 'imported';
   };
   const warnings: string[] = [];
+  const active = (key: string) => {
+    const rule = fcRules.find(item => item.id === key);
+    return !!rule && has(rule.kind, key);
+  };
+  const present = (key: string) => key === id || active(key);
+  const stack: [string, readonly string[]][] = Object.entries(fcMechanisms.fcrn).filter(([, roles]) => roles.some(key => key === id) || roles.every(active));
+  if (dhsSites.every(([eu, aa]) => {
+    const site = target.domain.type === (eu === 434 ? 'CH3' : 'CH2') ? target : adjacent && targetAt(molecule, adjacent);
+    return site && editSite(molecule, site, eu, euByDomain) === aa;
+  })) stack.push(['DHS', []]);
+  if (stack.length > 1 && stack.some(([, roles]) => roles.some(key => key === id))
+      && !(stack.length === 2 && stack.every(([key]) => key === 'YTE' || key === 'LS'))) {
+    warnings.push(`Chain ${chain + 1} combines ${stack.map(([name]) => name).join(' + ')}. Review the net effect on FcRn binding.`);
+  }
+  if (fcMechanisms.hexabody.some(key => key === id) && fcMechanisms.hexabody.every(present)) {
+    warnings.push(`Chain ${chain + 1} combines E345R and E430G. Review solution assembly and complement activation.`);
+  }
+  const platforms = pairingPlatforms(present);
+  if (declaresSeed(target.domain)) platforms.push('SEED');
+  if (pairingPlatforms(key => key === id).length && platforms.length > 1) {
+    warnings.push(`Review overlapping CH3 pairing designs (${platforms.join(' + ')}).`);
+  }
   const ihh = id.startsWith('IHH-AAA-');
   if (ihh && (has('CH2', 'YTE') || has('CH3', 'LS') || has('CH3', 'N434A')
       || has('CH2', 'QL-CH2') && has('CH3', 'QL-CH3')) ||
@@ -685,13 +707,19 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       const combined = (id === 'P329G' || id === 'LALA') && stateOf(target, 'LALAPG');
       const base = combined === 'sequence' || combined === 'imported'
         ? [`Chain ${target.address.chain + 1}: LALAPG already includes ${id}. Switching to ${id} alone removes ${id === 'P329G' ? 'L234A/L235A' : 'P329G'}.`]
-        : fcRnWarnings(molecule, target, id, stateOf);
+        : fcRnWarnings(molecule, target, id, stateOf, euByDomain);
       const guardrails = fcEditWarnings(molecule, target, id, stateOf, euByDomain)
         .filter(warning => !warning.includes('hinge EU 228') && !warning.includes('hinge retains EU S228')
           || !edits.some(([site, preset]) => site.address.chain === target.address.chain && preset === 'S228P'));
       const edited = result.chains[target.address.chain]!.domains[target.address.index]!;
-      if (upperHingeEdit(id) && edited.metadata?.fcEdits?.find(e => e.preset === id)?.removedFab?.length) {
-        base.push(`Chain ${target.address.chain + 1}: EU C220 removal will also remove the affected H–CL Fab disulfide.`);
+      if (upperHingeEdit(id) && (edited.metadata?.fcEdits?.find(e => e.preset === id)?.removedFab?.length
+          || implicitFabPartner(molecule, target.address.chain, target.address.index))) {
+        throw Error(`UNPAIRED-CL-C214 · Chain ${target.address.chain + 1}: removing C220 would leave the light chain unpaired.`);
+      }
+      const incompatible = id.startsWith('DDKK-neg-') && stateOf(target, 'IgG4-R409K') ? 'IgG4-R409K'
+        : id === 'IgG4-R409K' ? ['DDKK-neg-R', 'DDKK-neg-K'].find(key => stateOf(target, key)) : undefined;
+      if (incompatible) {
+        throw Error(`Chain ${target.address.chain + 1}: remove ${incompatible} before changing EU 409.`);
       }
       return [...base, ...guardrails];
     }));

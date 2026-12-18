@@ -90,10 +90,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.querySelector('.inspector-reference')"), null);
   await button('Modification');
   const fabLine = () => evaluate(`!!document.querySelector('.diagram [data-interaction="c0d2:c1d1"] [data-bond-line]')`);
-  const selectFirstScope = async selector => {
-    await click(selector);
-    if (await evaluate("!!document.querySelector('.mutation-scope button')")) await click('.mutation-scope button');
-  };
   for (const name of ['C220S', 'Upper hinge deletion']) {
     await button('3H');
     assert.equal(await fabLine(), true);
@@ -103,26 +99,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.doesNotMatch(details, /\bcounts?\b|Workbook estimate/i);
     assert.match(details, name === 'C220S' ? /Chain B only.*KEGG D13233/ : /Boundary example only/);
     await click('.fc-detail-dialog[open] header button');
-    await selectFirstScope(target);
-    await mutationWarning(/Chain 1: EU C220 removal.*H–CL/, 'Cancel');
-    assert.deepEqual(await snapshot(), defaultProject);
-    await selectFirstScope(target);
-    await mutationWarning(/Chain 1: EU C220 removal.*H–CL/);
-    await until(async () => (await snapshot()).annotations?.disulfides?.length === 3, 'affected Fab bond removed');
-    assert.equal(await fabLine(), false);
-    assert.match(await text(), /H.*\(3:10\)\{2\}/);
-    const removed = await snapshot();
-    await button('Undo');
+    assert.equal(await evaluate(`document.querySelector('${target}').disabled`), true);
+    assert.match(await evaluate(`document.querySelector('${target}').closest('.preset').textContent`), /UNPAIRED-CL-C214/);
     assert.deepEqual(await snapshot(), defaultProject);
     assert.equal(await fabLine(), true);
-    await button('Redo');
-    assert.deepEqual(await snapshot(), removed);
-    await button('3H');
-    await selectFirstScope(target);
-    await until(async () => (await snapshot()).annotations?.disulfides?.length === 4, 'original Fab bond restored');
-    assert.equal(await fabLine(), true);
-    await button('Undo');
-    await button('Undo');
     await key('Escape');
   }
   await reloadAndWait("!!document.querySelector('.diagram svg')", "fresh editor");
@@ -410,6 +390,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await disabled('YTE'), true);
   await loadReference('IgG1');
   for (const name of ['YTE', 'LALAPG', 'KiH', 'KiH disulfide', 'RF']) await click(preset(name));
+  await mutationWarning(/RF.*FcRn binding/);
   assert.equal(await selection(), null);
   const assertPresetChains = async (expected, subclass = 'IgG1') => {
     const { text: abml, domainMetadata } = await snapshot();
@@ -468,6 +449,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await assertPresetChains({ LALAPG: [1, 3] });
   assert.equal((await text()).match(/NOTE:LALAPG\]/g)?.length, 2);
   await click(preset('YTE'));
+  await mutationWarning(/RF.*FcRn binding/);
   await assertPresetChains({ YTE: [1, 3] });
   const beforeWarnings = await text();
   await click(preset('P329G'));
@@ -623,6 +605,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await state(), beforeAppliedEdits);
   await button('5CH3');
   await click(preset('cFAE (DuoBody)'));
+  await mutationWarning(/overlapping CH3 pairing designs/);
   await assertPresetChains({ 'cFAE-F405L': [1], 'cFAE-K409R': [3] });
   await assertHighlights('cFAE-F405L', 'kih', 'L', '');
   await assertHighlights('cFAE-K409R', 'kih', '', 'R');

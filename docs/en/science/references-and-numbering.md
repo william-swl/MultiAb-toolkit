@@ -89,3 +89,13 @@ A domain's numbering is tied to the **sequence it was computed from**: the workb
 | **`not-annotated`** | No backend record exists (e.g., hand-authored pure topology AbML) | Displays schematic and topology-only review |
 
 Moving layout pins, editing non-sequence notes, or updating antigen names never changes a sequence fingerprint, so the state stays `valid` and **no network request is made**.
+
+### IgG4 lower hinge
+
+For P01861 CH2, the numbering service aligns `PPVAGPS` to `PEFLGGPS` with the conventional gap at EU 236. It reports E233P, F234V, L235A and G236del. This convention does not identify which repeated G was physically deleted. A clipped high-confidence hit requires a unique anchored start within seven residues. See `test_clipped_igg4_pva` in `test_eu_numbering.py`.
+
+## CVL006 and ambiguous coordinates
+
+[Patent Table 4 and the sequence listing](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34) differ in CH1. The table prints W. We use VV at residues 191–192 of formal SEQ ID 13 with SEQ ID 14, two copies each of 452/335 aa. See [supplementary figure S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx) for construct context.
+
+Site edits require agreement across all optimal alignments. VV→V, GGG→GG and VV→W retain candidate positions. A C-terminal gap in a repeat is a display convention only. The pinned model places both cysteines one position later in two VL domains each of Dupilumab, Bimekizumab and Glofitamab. Review the original numbering without shifting it automatically. See `test_eu_numbering.py` and `gallery.test.ts`.

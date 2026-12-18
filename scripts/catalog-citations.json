@@ -1,0 +1,92 @@
+{
+  "N297A": {
+    "pmid": "39279104",
+    "pmcid": "PMC11407402",
+    "doi": "10.1080/19420862.2024.2402701",
+    "title": "Systematic analysis of Fc mutations designed to reduce binding to Fc-gamma receptors.",
+    "pubYear": "2024",
+    "authorString": "Hale G, De Vos J, Davy AD, Sandra K, Wilkinson I.",
+    "supports": "mAb-047",
+    "literature": "Hale G et al., MAbs 2024"
+  },
+  "N297G": {
+    "pmid": "39279104",
+    "pmcid": "PMC11407402",
+    "doi": "10.1080/19420862.2024.2402701",
+    "title": "Systematic analysis of Fc mutations designed to reduce binding to Fc-gamma receptors.",
+    "pubYear": "2024",
+    "authorString": "Hale G, De Vos J, Davy AD, Sandra K, Wilkinson I.",
+    "supports": "mAb-049",
+    "literature": "Hale G et al., MAbs 2024"
+  },
+  "LALAPA": {
+    "pmid": "39279104",
+    "pmcid": "PMC11407402",
+    "doi": "10.1080/19420862.2024.2402701",
+    "title": "Systematic analysis of Fc mutations designed to reduce binding to Fc-gamma receptors.",
+    "pubYear": "2024",
+    "authorString": "Hale G, De Vos J, Davy AD, Sandra K, Wilkinson I.",
+    "supports": "mAb-057",
+    "literature": "Hale G et al., MAbs 2024"
+  },
+  "LALAGA": {
+    "pmid": "39279104",
+    "pmcid": "PMC11407402",
+    "doi": "10.1080/19420862.2024.2402701",
+    "title": "Systematic analysis of Fc mutations designed to reduce binding to Fc-gamma receptors.",
+    "pubYear": "2024",
+    "authorString": "Hale G, De Vos J, Davy AD, Sandra K, Wilkinson I.",
+    "supports": "mAb-034",
+    "literature": "Hale G et al., MAbs 2024"
+  },
+  "D265A": {
+    "pmid": "39279104",
+    "pmcid": "PMC11407402",
+    "doi": "10.1080/19420862.2024.2402701",
+    "title": "Systematic analysis of Fc mutations designed to reduce binding to Fc-gamma receptors.",
+    "pubYear": "2024",
+    "authorString": "Hale G, De Vos J, Davy AD, Sandra K, Wilkinson I.",
+    "supports": "mAb-059",
+    "literature": "Hale G et al., MAbs 2024"
+  },
+  "FEA": {
+    "pmid": "31981978",
+    "pmcid": "PMC6992935",
+    "doi": "10.1016/j.ebiom.2019.102625",
+    "title": "DuoBody-CD3xCD20 induces potent T-cell-mediated killing of malignant B cells in preclinical models and provides opportunities for subcutaneous dosing.",
+    "pubYear": "2020",
+    "authorString": "Engelberts PJ, Hiemstra IH, de Jong B, Schuurhuis DH, Meesters J, Beltran Hernandez I, Oostindie SC, Neijssen J, van den Brink EN, Horbach GJ, Verploegen S, Labrijn AF, Salcedo T, Schuurman J, Parren PWHI, Breij ECW.",
+    "supports": "L234F L235E D265A",
+    "literature": "Engelberts PJ et al., EBioMedicine 2020"
+  },
+  "ZW1": {
+    "pmid": "23924797",
+    "pmcid": "PMC3851217",
+    "doi": "10.4161/mabs.25632",
+    "title": "Improving biophysical properties of a bispecific antibody scaffold to aid developability: quality by molecular design.",
+    "pubYear": "2013",
+    "authorString": "Von Kreudenstein TS, Escobar-Carbrera E, Lario PI, D'Angelo I, Brault K, Kelly J, Durocher Y, Baardsnes J, Woods RJ, Xie MH, Girod PA, Suits MD, Boulanger MJ, Poon DK, Ng GY, Dixit SB.",
+    "supports": "heterodimeric Fc scaffold",
+    "literature": "Von Kreudenstein TS et al., MAbs 2013"
+  },
+  "QL": {
+    "pmid": "16365427",
+    "pmcid": null,
+    "doi": "10.4049/jimmunol.176.1.346",
+    "title": "An engineered human IgG1 antibody with longer serum half-life.",
+    "pubYear": "2006",
+    "authorString": "Hinton PR, Xiong JM, Johlfs MG, Tang MT, Keller S, Tsurushita N.",
+    "supports": "T250Q M428L",
+    "literature": "Hinton PR et al., J Immunol 2006"
+  },
+  "IgG4-R409K": {
+    "pmid": "32182240",
+    "pmcid": "PMC7077836",
+    "doi": "10.1371/journal.pone.0229027",
+    "title": "R409K mutation prevents acid-induced aggregation of human IgG4.",
+    "pubYear": "2020",
+    "authorString": "Namisaki H, Saito S, Hiraishi K, Haba T, Tanaka Y, Yoshida H, Iida S, Takahashi N.",
+    "supports": "acid-induced aggregation",
+    "literature": "Namisaki H et al., PLoS One 2020"
+  }
+}

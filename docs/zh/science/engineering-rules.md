@@ -75,16 +75,16 @@ Faricimab 的 Ang-2 短链：上铰链 `EPKSC` 转移到链尾，末端半胱氨
 
 ### 没有轻链的臂：游离 C220 与 Fab 键同步
 
-`VHH-Fc`、`Fc`、`Fab-scFv-Fc` 的 scFv 臂等没有轻链伙伴的 IgG1 链，如果保留 `EPKSC`，会暴露一个游离的 `C220`。工作台提供两个仅对 `IgG1 / IgG1(REM)` 开放的预设：
+`VHH-Fc`、`Fc`、`Fab-scFv-Fc` 的 scFv 臂等没有轻链伙伴的 IgG1 链，如果保留 `EPKSC`，应检查可能未配对的 `C220`。工作台提供两个仅对 `IgG1 / IgG1(REM)` 开放的预设：
 
 - `C220S`：把 `EU C220` 换成 Ser（如 Envafolimab 的 `EPKSSDKTHTCPPCPA`、Zanidatamab B 链）。
 - `H-upper-del`：删除 `EU 216–220`（`EPKSC`）。
 
-如果把这两个预设用在**已经与轻链配对的 Fab 臂**上，工作台会先提示「移除 `EU C220` 将同时移除受影响的 H–CL Fab 二硫键」，确认后同步清除失效的 H–CL 键记录。再次移除该预设时，原来的 H–CL 键会被恢复（前提是原轻链序列和二硫键位点没有变化）。
+对所选臂应用预设若会移除 Fab 配对并孤立 CL C214，工作台以 `UNPAIRED-CL-C214` 阻止操作。可单独选择无 CL 的臂。旧项目移除预设时仅在原记录及端点仍有效时恢复原键。
 
 ### 没有 Fc 的双臂分子：F(ab′)₂ 铰链二硫键
 
-由 4 条链（2 条 `VH–CH1–铰链` + 2 条 `VL–CL`）组成、不含 CH2 / CH3 的 F(ab′)₂，两条重链之间的铰链二硫键同样会被推断：在两条重链铰链的 **EU C226** 与 **C229** 各给出一条**预测**的 H–H 键，来源标注为 `Paired F(ab′)₂ hinges`。
+由 4 条链（2 条 `VH–CH1–铰链` + 2 条 `VL–CL`）组成、不含 CH2 / CH3 的 F(ab′)₂，两条重链之间的铰链二硫键同样会被推断：在两条重链铰链的 **EU C226** 与 **C229** 各给出一条**预测**的 H–H 键，来源标注为 `Paired F(ab′)₂ hinges`。 新模板保留至 EU G236，仅末端无 CH2 时检查至多 24 aa 的铰链。
 
 只有同时满足以下条件才会给出：两臂是同一参考亚型（IgG1 或 IgG4）、Fab 配对唯一、两处半胱氨酸都存在。混合亚型、缺少 C226 / C229，或末端片段无法识别时，只提示复核，不会猜测。
 
@@ -147,11 +147,13 @@ dsFv（以及 ds-scFv）依赖 VH 与 VL 之间引入的一对 Cys，位置必�
 - `IgG3` 不做 Protein A 推断。
 
 ### FcRn
-- 只有 EU 签名完整确认时，才说明 `YTE`、`LS`、`QL`、`N434A`、`LPLIL`（延长半衰期）或 `IHH-AAA`（缩短半衰期）的用途。
+- 只有 EU 签名完整确认时，才说明 `YTE`、`LS`、`QL`、`N434A`（延长半衰期）或 `IHH-AAA`（缩短半衰期）的用途。
 - 成对 Fc 两条链的 FcRn 设计不一致时，报 `FCRN-ASYMMETRIC`。
 - 同链 `RF` 与 `N434S/A` 并存，提示复核 FcRn 结合；`YTE` / `LS` 与 `IHH` 共存，提示风险。
 
 ### 效应功能目标冲突
+
+LPLIL (F243L/R292P/Y300L/V305I/P396L) — FcγR / ADCC.
 - **增强类**（`MOD:ENHANCEADCC`，或 `DE`、`DLE`、`SDIE`、`GAALIE`、`GASDALIE`）与任一**低效应特征**并存时报冲突。
 - 低效应特征包括：`LALA`、`LALAPG`、`TM`、`PVA-ΔG236`、`LALAGA`、`D265A`、`G236R/L328R`、`IgG1σ`、`L235E`、`P329A/S/R`、非 Asn 的 `N297`、`S298P`、非 Ser/Thr 的 `T299`，以及明确的 IgG4 Fc。
 - `S267E/L328F`（`SELF`）与静音设计并存时，报 `SELF-EFFECTOR-CONFLICT`。
@@ -197,15 +199,15 @@ Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录�
 | --- | --- | --- | --- |
 | **确定 VHH** | 命中 VHH HMM profile，或满足严格 IMGT 证据（42/49/50/52 四个 FR2 位点至少命中 3 处） | `VHH` | 否（保留检测置信度） |
 | **羊驼胚系支持** | 不紧邻 `CH1`/`CL` 且满足上下文条件，全链导入中 `hmm_species` 与 `v_species` 均为 `alpaca`（编辑器单域刷新需 HMM、V、J 三项均为 `alpaca` 才自动清除复核标记） | `VHH` | 视触发路径而定 |
-| **`contextual`** | 独立单域或已识别单域融合中，4 个 FR2 位点均无插入码且同时命中 `42` 和 `50`（如 NbALFA PDB `6I2G`：`Y42/R49/R50/M52/W118`），或无插入码的 IMGT `118` 位为 `R`（如 Ozoralizumab） | `VHH`（暂定） | **是**（附 `classification_review`） |
-| **`topology`** | 较弱或无 hallmark，但通过已识别的 3–40 aa 接头连接至 Fab/Fc，或可变域直接位于已识别 Fc 铰链之前 | `VHH`（暂定） | **是** |
+| **`contextual`** | 独立单域或已识别单域融合中，4 个 FR2 位点均无插入码且同时命中 `42` 和 `50`（如 NbALFA PDB `6I2G`：`Y42/R49/R50/M52/W118`），或无插入码的 IMGT `118` 位为 `R`（如 Ozoralizumab），或串联重链可变域中间的 S118 | `VHH`（暂定） | **是**（附 `classification_review`） |
+| **`topology`** | 较弱或无 hallmark，但通过已识别的 3–40 aa 接头连接至 Fab/Fc，或可变域直接位于已识别 Fc 铰链之前 | `VH`（待复核） | **是** |
 | **`constant_junction`** | 与相邻 `CH1` 或 `CL` 间隔 ≤3 aa，同时满足严格/宽松 IMGT 证据或 HMM+V 均为 alpaca | 保留 `VH` | **是** |
 
 ### 可变域 N 端与标准接头的边界恢复
 
 1. **N 端包络恢复**：对高置信（`E-value ≤ 1e-8` 且模型覆盖率 `≥ 0.8`）的非拆分 `VH`、`VL`、`VHH`，若 HMM 比对起点跳过了模型的前段，可在 `max(上游命中终点, HMM 包络起点)` 范围内向 N 端恢复 `1–3` 个残基（不超过跳过的模型位点数），原始比对坐标保存在 `junction_adjustment`。
-2. **标准接头优先保护**：若已精确匹配仓库中的标准接头（G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、Bird、DVD 接头），优先保留最长的标准接头切点。例如标准接头后的 `IQLTQ` / `QVLTQ` 缺少 IMGT 第 1 位时，接头末端的 `S` 仍归属接头。
-3. **CH3 尾段保护与末端接头**：参考支持的 CH3 尾段（`SLSPGK` / `SLSLGK`）在下游接头前受保护；类似 Ivonescimab 重链 C 端 scFv 后的长度 1 游离接头（`R`）会独立保留为 `L`，不影响模块数与布局。
+2. **标准接头优先保护**：若已精确匹配仓库中的标准接头（G/S 或 GKPGS 重复、EAAAK 重复、单个 G3–5S、Whitlow 218、AP、DVD 接头），优先保留最长的标准接头切点。例如标准接头后的 `IQLTQ` / `QVLTQ` 缺少 IMGT 第 1 位时，接头末端的 `S` 仍归属接头。
+3. **CH3 尾段保护与末端接头**：参考支持的 CH3 尾段（`SLSPGK` / `SLSLGK`）在下游接头前受保护；类似 Ivonescimab 重链 C 端 scFv 后的κ 接头（`R`、`RT` 或 `RTVA`）在 VL 唯一配对且 FR4 末端匹配时会独立保留为 `L`，不影响模块数与布局。
 
 **真实分子对照**
 NbALFA（`contextual`）、Ozoralizumab（IMGT `R118`）、Caplacizumab（严格位点）、Envafolimab（VHH-Fc + `C220S`）、Sonelokimab（三段串联 VHH）。评测结果见[识别基准与已知局限](/zh/science/benchmarks)。
@@ -232,3 +234,10 @@ SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 Ig
 - [WHO 拟议 INN 121，第 44–46 页](https://cdn.who.int/media/docs/default-source/international-nonproprietary-names-%28inn%29/pl121.pdf#page=44)与独立全链 v2 支持 Glofitamab 的 KiH 和配对半胱氨酸。实际成键需实验核实。[FDA 第 13 节](https://www.fda.gov/media/157556/download#page=33)支持 Sotrovimab 的 LS。本次未核实 Emactuzumab 的 KiH 或 Vilobelimab 的 LS，故不列为实例。
 - **文献与相关技术**。[Oganesyan 2008](https://journals.iucr.org/d/issues/2008/06/00/mh5013/index.html)和上表图 32 直接描述 Fc-TM。[WO2006019447](https://patents.google.com/patent/WO2006019447A1/en)与 [US7704497](https://patents.google.com/patent/US7704497B2/en)未用作该组合的直接依据。[US5834597](https://patents.google.com/patent/US5834597A/en)涉及 IgG2，其 2016-05-20 预计日期不适用于 IgG4 FALA。两件 Scotgen 文献的登记链无依据归给 Winter/MRC。N434A 两件仅作相关技术索引。[Stavenhagen 2007](https://pubmed.ncbi.nlm.nih.gov/17875730/)提供研究背景。[FDA 第 19 页](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2020/761150Orig1s000ChemR.pdf#page=19)与目录的五个位点未完全对应，暂不列 Margetuximab。
 - **逐件日期**。另见 YTE [US7658921](https://patents.google.com/patent/US7658921B2/en) 2022-01-17，P329G [EP2691417](https://patents.google.com/patent/EP2691417B2/en) 2032-03-27，KiH [US7695936](https://patents.google.com/patent/US7695936B2/en) 2016-12-21 和 [US8216805](https://patents.google.com/patent/US8216805B2/en) 2015-03-01。dsFv 日期仅关联该 Fab 融合构型。
+
+### 序列审查的证据边界
+
+- VH/VL 间先识别标准接头和克隆侧翼（VL 后 R、RT、RTVA，VH 后 ASTK）。其他候选长 5–35 aa，至少三种残基，GSTAPEKQD 占比 ≥85%，FWYILVM ≤10%。边界划分保留全部残基。见 `test_scfv_boundary.py`、`test_recognize.py`。
+- 逐链检查可变域 IMGT 23/104、恒定区参考 Cys 和已记录端点。保留 IgG4 S228 时提示交换风险，无 CL 的 IgG1 C220 提示复核。缺号、掩码和未解释 Cys 不能证明游离巯基。CH3 仅在唯一互补 C354/C349 时预测成键。无标签 VH/VL 也核查 [Kabat 44/100、105/43、100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37)。见 `test_disulfides.py`、`engineering-review.test.ts`。
+- 同链检查 FcRn 组合与 E345R/E430G，同一 Fc 检查双侧 RF 与配对平台叠加。IgG1 cFAE 需两臂 EU 405/409 分别为 L/K 和 F/R。重叠位点以实际残基为准，不能据此量化半衰期。见 `fc-preset-rules.test.ts`、`fc-engineering.test.ts`。目录证据见 [Hale 等](https://pubmed.ncbi.nlm.nih.gov/39279104/) 和 [Namisaki 等](https://pubmed.ncbi.nlm.nih.gov/32182240/)，逐条关联见 `scripts/catalog-citations.json`。
+- 相邻 CH2 和 CH3 同时具备 EU L309D/Q311H/N434S 才将 [DHS](https://pubmed.ncbi.nlm.nih.gov/31695028/) 纳入组合审查。[SEED](https://pubmed.ncbi.nlm.nih.gov/20299542/) 涉及 IgG/IgA 片段交换，仅对明确标注 `[MOD:OTHER,NOTE:SEED]` 的 CH3 检查平台冲突，不从单个替换推断。二者均不新增编辑预设。

@@ -26,6 +26,19 @@ from .recognize import Chain, Hit, annotate
 
 
 class EuNumberingTests(unittest.TestCase):
+    def test_ambiguous_candidates_are_not_site_calls(self) -> None:
+        for ref, observed in [('VV', 'V'), ('GGG', 'GG'), ('VV', 'W')]:
+            reference = 'ACDEFA' + ref + 'TVPSSSL'
+            query = 'ACDEFA' + observed + 'TVPSSSL'
+            hit = Hit('CH1', 0, len(query), 100, 1e-20, 'P01857_CH1', 1, model_span=(0, len(reference)))
+            eu = map_eu(query, hit, {hit.profile: reference})
+            self.assertEqual(eu['ambiguities'], [
+                {'domain_position': 7 + i, 'candidates': [124 + i, 125 + i], 'possible_insertion': False,
+                 **({'display_deletion': 123 + len(ref)} if i == len(observed) - 1 else {})}
+                for i in range(len(observed))])
+            self.assertEqual(eu['unnumbered'], len(observed))
+            self.assertEqual(eu['deletions'] + eu['substitutions'], [])
+
     def test_enhancement_backgrounds(self) -> None:
         self.assertTrue({'SELF', 'HEXABODY-E430G', 'HEXABODY-E345R'} <= IGG1_ONLY_PRESETS)
 
@@ -117,6 +130,8 @@ class EuNumberingTests(unittest.TestCase):
             ('P01857', 'PELLGGPS', 'PPAAGAT', {'E233P', 'L234A', 'L235A', 'P238A', 'S239T'}),
             ('Y14737', 'PELLGGPS', 'PEAAAPS', {'L234A', 'L235A', 'G237A'}),
             ('P01857', 'PELLGGPS', 'PPAAGGPS', {'E233P', 'L234A', 'L235A'}),
+            ('P01861', 'PEFLGGPS', 'PPVAGGPS', {'E233P', 'F234V', 'L235A'}),
+            ('P01861', 'PEFLGGPS', 'PPVAGPS', {'E233P', 'F234V', 'L235A'}),
             ('P01861', 'PEFLGGPS', 'PEFLGPS', set()),
             ('P01861', 'PEFLGGPS', 'PEFEGPS', {'L235E'}),
             ('P01861', 'PEFLGGPS', 'PEAAGPS', {'F234A', 'L235A'}),
@@ -137,6 +152,20 @@ class EuNumberingTests(unittest.TestCase):
                 sites = {site['eu']: site['observed'] for site in eu['residues']}
                 self.assertEqual(236 in sites, not has_gap and accession != 'P01859')
                 self.assertEqual(sites[237], query[4 if has_gap else 5])
+
+    def test_clipped_igg4_pva(self) -> None:
+        suffix = 'VFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKP'
+        for hinge in ('ESKYGPPCPSCPA', 'ESKYGPPCPPCPA'):
+            sequence = 'ACDE' + hinge + 'PPVAGPS' + suffix
+            ref = 'PEFLGGPS' + suffix
+            hits = [Hit('CH1', 0, 4, 100, 1e-20, 'P01861_CH1', 1),
+                    Hit('CH2', 23, len(sequence), 100, 1e-30, 'P01861_CH2', 1, model_span=(7, len(ref)))]
+            result, = annotate([Chain('m', 'heavy', sequence)], [hits], {'P01861_CH2': ref})
+            domain = result['chains'][0]['domains'][-1]
+            self.assertEqual(domain['start'], 18)
+            self.assertEqual(domain['eu']['unnumbered'], 0)
+            self.assertEqual([x['name'] for x in domain['eu']['substitutions']], ['E233P', 'F234V', 'L235A'])
+            self.assertEqual([x['name'] for x in domain['eu']['deletions']], ['G236del'])
 
     def test_clipped_igg1_ch2_recovers_canonical_gap_after_modified_hinge(self) -> None:
         ch1 = 'ACDE' * 24

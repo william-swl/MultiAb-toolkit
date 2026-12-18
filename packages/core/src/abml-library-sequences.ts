@@ -32,19 +32,19 @@ function fabArm(subclass: HumanSubclass, vh: string) {
 }
 
 function fab2Arm(subclass: HumanSubclass) {
-  const { CH1, H } = HEAVY_REFERENCES[subclass];
-  const end = [...H.sequence].findIndex((_, index) => referenceEuPosition(subclass, 'H', index) === 229);
-  return vhA + CH1.sequence + constant(subclass).hinge.slice(0, end + 1);
+  const { CH1, CH2 } = HEAVY_REFERENCES[subclass];
+  return vhA + CH1.sequence + constant(subclass).hinge + CH2.sequence.slice(0, 5);
 }
 
 function crossArm(subclass: HumanSubclass, hole: string, swap: 'CH1–CL' | 'Fab' | 'VH–VL') {
   const { ch1, hinge } = constant(subclass);
   // Published lambda elbow between VL and CH1.
   const elbow = vlB + 'SS';
+  const crossedCl = cl.replace(/^RTVAAP/, 'ASVAAP');
   const tail = hinge.slice(upperFor(subclass).length) + hole;
-  if (swap === 'CH1–CL') return [vhB + cl + tail, elbow + ch1 + upperFor(subclass)] as const;
-  if (swap === 'Fab') return [vlB + cl + tail, fabArm(subclass, vhB)] as const;
-  return [elbow + ch1 + hinge + hole, vhB + cl] as const;
+  if (swap === 'CH1–CL') return [vhB + crossedCl + tail, elbow + ch1 + upperFor(subclass)] as const;
+  if (swap === 'Fab') return [vlB + LIGHT_REFERENCES.lambda.sequence + tail, fabArm(subclass, vhB)] as const;
+  return [elbow + ch1 + hinge + hole, vhB + crossedCl] as const;
 }
 
 function kihArms(subclass: HumanSubclass) {
@@ -73,11 +73,12 @@ const hc4 = vhA + igg4.ch1 + igg4.fc;
 // cysteine. IgG4 needs no equivalent: it has G220 and pairs its light chain at CH1 C131.
 const hingeNoC220 = igg1.hinge.replace(upperFor('IgG1'), 'EPKSS');
 const fcNoC220 = hingeNoC220 + igg1.fc.slice(igg1.hinge.length);
-const sfLinker = 'GGGGS'.repeat(3);
-const sfRevA = vlA + sfLinker + vhA;
-const sfRevB = vlB + sfLinker + vhB;
-const sfA = vhA + sfLinker + vlA;
-const sfB = vhB + sfLinker + vlB;
+const lhLinker = 'GGGGS'.repeat(4);
+const hlLinker = 'GGGGS'.repeat(3);
+const sfRevA = vlA + lhLinker + vhA;
+const sfRevB = vlB + lhLinker + vhB;
+const sfA = vhA + hlLinker + vlA;
+const sfB = vhB + hlLinker + vlB;
 const kih1 = kihArms('IgG1');
 const kih4 = kihArms('IgG4');
 const fusion = 'GGGGS'.repeat(2);
@@ -141,8 +142,8 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('dvd-ig-igg4', '2+2', 'DVD-Ig', 'IgG4', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc4, vlB + fusion + lcA, vhB + fusion + hc4, vlB + fusion + lcA),
   entry('fab-igg1', 'blocks', 'Fab', 'IgG1', 'IgG1 Fab with upper hinge', fabArm('IgG1', vhA), lcA),
   entry('fab-igg4', 'blocks', 'Fab', 'IgG4', 'IgG4 Fab', fabArm('IgG4', vhA), lcA),
-  entry('fab2-igg1', 'blocks', "F(ab')₂", 'IgG1', 'Two Fab arms retained through EU C229', fab2Arm('IgG1'), lcA, fab2Arm('IgG1'), lcA),
-  entry('fab2-igg4', 'blocks', "F(ab')₂", 'IgG4', 'Two Fab arms retained through EU C229', fab2Arm('IgG4'), lcA, fab2Arm('IgG4'), lcA),
+  entry('fab2-igg1', 'blocks', "F(ab')₂", 'IgG1', 'Two Fab arms retained through EU G236', fab2Arm('IgG1'), lcA, fab2Arm('IgG1'), lcA),
+  entry('fab2-igg4', 'blocks', "F(ab')₂", 'IgG4', 'Two Fab arms retained through EU G236', fab2Arm('IgG4'), lcA, fab2Arm('IgG4'), lcA),
   entry('fc-igg1', 'blocks', 'Fc', 'IgG1', 'IgG1 hinge and Fc, C220S', fcNoC220, fcNoC220),
   entry('fc-igg4', 'blocks', 'Fc', 'IgG4', 'IgG4 hinge and Fc', igg4.fc, igg4.fc),
   entry('scfv', 'blocks', 'scFv (VH–VL)', null, 'Single-chain variable fragment', sfA),

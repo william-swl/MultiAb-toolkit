@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { setAbmlPair, carryForwardDomainAnnotations, extractDomainMetadata, extractDomainSequences, planFcMutationAction, serializeStructureAbml, declaredDisulfidesForDomain, ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
+import { syncUpperHinge } from '../../../packages/core/src/upper-hinge-bonds';
+import { applyFcPreset, setAbmlPair, carryForwardDomainAnnotations, extractDomainMetadata, extractDomainSequences, planFcMutationAction, serializeStructureAbml, declaredDisulfidesForDomain, ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { reconcileFcEdit, appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
 import type { EditorProject, EditorSnapshot, History } from './editor-state';
@@ -398,9 +399,9 @@ test.each(['C220S', 'H-upper-del'])('%s retains other bonds and restores only a 
   const maps = (model: typeof before, records: typeof original.domainAnnotations) => new Map(
     [...bindDomainAnnotationsSync(model, records ?? [])].flatMap(([key, binding]) => binding.eu ? [[key, binding.eu] as const] : []));
   const plan = planFcMutationAction(before, id, selection, maps(before, original.domainAnnotations), original.annotations);
-  expect(plan.reason).toBeUndefined();
-  expect(plan.warnings?.join(' ')).toContain('H–CL');
-  const applied = reconcileFcEdit(before, plan.molecule!, original.annotations);
+  expect(plan.reason).toContain('UNPAIRED-CL-C214');
+  const historical = applyFcPreset(before, 0, 2, id, true, maps(before, original.domainAnnotations).get(3));
+  const applied = reconcileFcEdit(before, syncUpperHinge(before, historical, 3, id, true, original.annotations), original.annotations);
   const originalBonds = original.annotations!.disulfides!;
   const fab = originalBonds.find(b => [b.left.domainId, b.right.domainId].includes(7))!;
   const move = (site: typeof fab.left) => site.domainId !== 3 ? site : {
@@ -463,4 +464,28 @@ test('invalid saved canvas preserves only the draft', () => {
   const h = loadHistory();
   expect(h.recoveryWarning).toBe(true);
   expect(h.present).toEqual({ text: 'broken', validText: '', pins: {} });
+});
+
+test.each(['fab-scfv-fc-igg1-kih', 'fab-scfv-lh-fc-igg1-kih'])('%s protects only the Fab arm', key => {
+  const entry = ABML_LIBRARY.find(entry => entry.id === key)!; const project = libraryProject(entry);
+  const model = assess(entry.abml, project.sequences, project.domainMetadata).molecule;
+  const maps = new Map([...bindDomainAnnotationsSync(model, project.domainAnnotations)]
+    .flatMap(([id, binding]) => binding.eu ? [[id, binding.eu] as const] : []));
+  const apply = (chain: number, id: string) => planFcMutationAction(model, id,
+    { chain, index: model.chains[chain]!.domains.findIndex(d => d.type === 'H') }, maps, project.annotations);
+  for (const id of ['C220S', 'H-upper-del']) expect(apply(0, id).reason).toContain('UNPAIRED-CL-C214');
+  const restored = apply(2, 'C220S');
+  expect(restored.molecule?.chains.slice(0, 2), restored.reason).toEqual(model.chains.slice(0, 2));
+  expect(restored.molecule?.chains[2]).not.toEqual(model.chains[2]);
+});
+
+test('retains display-only repeat candidates on session reopen', () => {
+  const entry = ABML_LIBRARY.find(entry => entry.id === 'igg1')!; const project = libraryProject(entry);
+  const record = project.domainAnnotations!.find(r => r.domain_type === 'CH1')!;
+  const eu = record.eu!;
+  const ambiguities = [{ domain_position: 1, candidates: [118, 119], possible_insertion: false, display_deletion: 119 }];
+  const domainAnnotations = [{ ...record, eu: { ...eu, ambiguities, unnumbered: 1, residues: eu.residues.slice(1) } }];
+  const opened = roundTrip(entry.abml, { ...project, domainAnnotations });
+  const model = assess(entry.abml, opened.sequences, opened.domainMetadata).molecule;
+  expect(bindDomainAnnotationsSync(model, opened.domainAnnotations).get(record.domain_id)?.eu?.ambiguities).toEqual(ambiguities);
 });

@@ -46,3 +46,11 @@ test('shows compact V and J genes with mutually exclusive review messages', () =
   expect(render('VL(1)', { status: 'unavailable', stale: [], variable_numbering: [],
     evidence: { domain_id: 1, domain_type: 'VL' }, unavailable: ['Germline unavailable: no hit'] })).toContain('Germline assignment unavailable.');
 });
+
+test('exposes ambiguous heavy-chain coordinates in both languages', () => {
+  const evidence = { ...lightEvidence, eu: { ...lightEvidence.eu!, reference: 'P01857', ambiguities: [
+    { domain_position: 1, candidates: [184,185], possible_insertion: false },
+  ] } };
+  expect(render('CH1(1)', evidence)).toContain('184 / 185');
+  expect(render('CH1(1)', evidence, 'zh')).toContain('位置有歧义');
+});

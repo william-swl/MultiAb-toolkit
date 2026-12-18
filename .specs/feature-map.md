@@ -3,6 +3,12 @@
 先按[使用手册](user-guide.md)操作，再从本页查找对应的实现、限制和验收用例。[文档中心](README.md)
 
 
+## 科学审查与回归
+
+- 在 Gallery 或 Library 打开分子，选择恒定域核对参考坐标，再查看工程审查。[编号与证据](../docs/zh/science/references-and-numbering.md)对应 `eu_numbering.py`、`domain-annotations.ts`、`inspector-reference.tsx`，由 `test_eu_numbering.py`、`editor-state.test.ts`、`inspector-reference.test.ts` 验证候选位置与会话往返。
+- [工程规则](../docs/zh/science/engineering-rules.md)对应 `recognize.py`、`scfv_boundary.py`、`disulfides.py` 及同名 Python 测试。模板和轻链替换见 `abml-library.test.ts`、`crossmab.test.ts`、`batch-design.test.ts`。通过 `sh scripts/test-sequence-service.sh` 与 `npm test` 核验。
+- 编辑与导入分别由 `fc-engineering.test.ts` 和 `engineering-review.test.ts` 覆盖。G1–G5 另查 `gallery.test.ts`、`fc-preset-rules.test.ts` 和 `test_disulfides.py`。G6 执行 `python3 scripts/verify-catalog-citations.py`，发版前加 `--online` 对照 NCBI，主张仍需人工阅读来源。
+
 ## 应用入口与核心包
 
 - 使用者怎么到达：运行 `npm run dev`，在浏览器打开 Vite 输出的地址。

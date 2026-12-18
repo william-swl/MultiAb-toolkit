@@ -39,6 +39,17 @@
 
 ## 里程碑
 
+### ab83ceb 后续 · 科学规则与证据核验
+
+[双语桌面原型](prototype/post-ab83ceb-science20.html) · [实现与验收](feature-map.md#科学审查与回归) · [证据边界](../docs/zh/science/engineering-rules.md)
+
+- [x] #1–3 · CVL006 表 4 的 W 与正式序列表不符，采用 SEQ ID 13 的 VV。两份 452/335 aa，Gallery 83、Library 318 个恒定域均无未编号残基。重复区保留多解，展示缺口不参与编辑。IgG4 PVA-ΔG236 与完整双 G 分别验证。
+- [x] #4–6 · 去除序列哈希特判，单靠融合拓扑保持 VH 并提示复核。分开检查接头核心、侧翼和末端，逐链重组。接头名称来源冲突时只记录序列，不指定作者。
+- [x] #7、#9–12 · C220 按臂编辑，阻止孤立 CL C214，保留历史恢复与有效自定义键。核查 WT IgG4 S228 风险、保守 Cys、未解释 Cys、CH3 互补端点与三组 Kabat dsFv 位点。Dupilumab、Bimekizumab、Glofitamab 共六个 VL 双位点偏后一位，保留原始编号并提示复核，不自动纠偏或断言游离巯基。
+- [x] #8、#13–16 · F(ab′)₂ 模板止于 G236。交换臂核对同型及肘部，区分 C 端 CrossFab。批量 κ/λ 双向重定位。新 scFv 模块 LH 20 aa、HL 15 aa，旧项目保持原样。保留 42 条预设、24 张卡及两种对称 BiTE。
+- [x] #17–20 · 区分同链和同 Fc，核查 FcRn、HexaBody、配对平台及 cFAE 双位点。DHS 按完整三位点审查，SEED 仅检查明确声明。LPLIL 归入 FcγR 效应组，核查九条目录引文。工程提示不预测具体药代结果。
+- [x] G1–G6 · 核查恒定域覆盖、模板、无标签审查、机制规则、端点占用及离线引文。在线核对独立执行。
+
 ### 8870987 后续 · scFv 取向与桌面工作流（已完成）
 
 [功能与验收](feature-map.md#scfv-取向与桌面交互) · 来源 50 项，纯触屏 #40 和移动端 #47 排除。保留桌面鼠标、键盘和高对比度支持。
@@ -141,7 +152,7 @@
 [已确认双语原型](prototype/phase9.html) · [操作与验收](../docs/feature-map.md#phase-9-操作与验收)。单独回退上铰链编辑时按会话记录核验配对，缺少证据或端点冲突时提示复核。
 
 - [x] P9.1 **P0** 可用突变按钮仅显示作用域预览或菜单，禁用按钮仍说明原因，兼顾鼠标和键盘。
-- [x] P9.4 **P0** 应用 Upper hinge deletion 或 C220S 时，确认前说明 Fab 键变化，确认后同步序列、AbML 声明、结构注释与图形。保留可验证的其他配对，仅清理失效键和无位点的常规 H–CL 声明。撤销一次完整恢复。Remove / Revert 仅在有原始记录且端点有效时自动恢复，否则提示复核。
+- [x] P9.4 **P0** 应用 Upper hinge deletion 或 C220S 时，若会孤立 CL C214 则阻止操作，其他编辑同步序列、AbML 声明、结构注释与图形。保留可验证的其他配对，仅清理失效键和无位点的常规 H–CL 声明。撤销一次完整恢复。Remove / Revert 仅在有原始记录且端点有效时自动恢复，否则提示复核。
 - [x] P9.2 **P1** Modification 随选中域过滤已应用突变、Disulfide 与 CrossMab。选中 Fab 相关域时保留所有臂，关联臂置顶高亮。手动配对双向排除 Linker，已有记录保留。取消选择恢复全分子视图。
 - [x] P9.3 **P1** 简化可变区与恒定区连接处的表单，默认留空，提供目标域切换和完整前缀实时预览（RT → ST、RT → AS），保留已观察变化的只读说明。同步工程问答中的 P331 写法。
 
@@ -325,7 +336,7 @@
 - [x] AbML（含 Mini）、画布和链大纲同步域级悬停与选中，支持跨域选区。模板组装链在 Sequences 和逐分子链序列 PDF 中显示警告。[双语原型](prototype/abml-sync-highlight-and-template-warning.html) · [同步规则与验收](../docs/feature-map.md#abml-域级同步高亮) · [警告规则与验收](../docs/feature-map.md#editor-逐链序列与下载)
 - [x] 工作台采用浅色单主题，Help 弹窗整合快捷键和图例。Reset 清除固定位置并适应画布，等宽选择控件稳定布局。Gallery 默认展示来源支持的抗原名，Gallery 与 Library 构型自动填充分子名。批量 FASTA 拒绝重名，逐分子 PDF 使用分子名。突变、CrossMab、序列警告及工程复核支持中英文。[原型](prototype/ui-polish-and-help-legend.html) · [工作台与验收](../docs/feature-map.md#确定性渲染与工作台)
 - [x] AbML 校验、摘要和编辑统一按伙伴位置读取二硫键计数。序列识别和 Library 为兼容 Fc 输出双向 `CH3:CH3`，铰链键单独按证据判定。Fc 工程采用互指配对，排除含 `CH4` 或 `CHS` 的链，并阻止跨多条独立 Fc 链批量套用成对突变。[AbML 规则与验收](../docs/abml-grammar.md#二硫键校验和编辑) · [Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑)
-- [x] CH3 电荷对按参考背景残基拆成明确角色（EU356 的 G1m1 D356 与 nG1m1／IgG4 E356，EU409 的 IgG1 K409 与 IgG4 R409），`ART-Ig` 更名 `ART-S3`，配对按角色家族与正负号。上铰链 EU Cys220 提供 `C220S` 与 `H-upper-del` 两种处理，对已声明 Fab 键的链阻断确认；Library 中无轻链伙伴的 IgG1 链默认 `C220S`，CrossMab 统一 Cκ。`S228P` 归入 Others。非野生型起点的预设套用改为阻断式确认，并由 `PRESET-NON-WT` 长期保留记录。[Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑) · [Library 规则](../docs/antibody-engineering-qa.md#library-固定参考序列) · [预设标识符](../docs/abml-grammar.md#预设标识符)
+- [x] CH3 电荷对按参考背景残基拆成明确角色（EU356 的 G1m1 D356 与 nG1m1／IgG4 E356，EU409 的 IgG1 K409 与 IgG4 R409），`ART-Ig` 更名 `ART-S3`，配对按角色家族与正负号。上铰链 EU Cys220 提供 `C220S` 与 `H-upper-del` 两种处理，阻止孤立 CL C214 的操作；Library 中无轻链伙伴的 IgG1 链默认 `C220S`，CrossMab 按轻链同型选择恒定域。`S228P` 归入 Others。非野生型起点的预设套用改为阻断式确认，并由 `PRESET-NON-WT` 长期保留记录。[Fc 规则与验收](../docs/antibody-engineering-qa.md#fc-配对和工程编辑) · [Library 规则](../docs/antibody-engineering-qa.md#library-固定参考序列) · [预设标识符](../docs/abml-grammar.md#预设标识符)
 - [x] Fc 突变目录覆盖 21 项审校和 23 项增补，保留双语技术资料与工作簿出处。交叉验证编辑器、FASTA 导入和 Batch 工程复核的亚类、组合、互补角色、EU435 互斥、IgG4 稳定性提示和 CH3 双删尾端证据。[双语原型](prototype/fc-preset-catalog.html) · [规则和验收](../docs/antibody-engineering-qa.md#fc-突变目录与编号证据)
 - [x] 工作台精简。Info 只读参考与 IgV 摘要，Library 可替换选中 CL，Gallery 提供详情卡。紧凑侧栏、Notes 浮层、当前语言、AbML 版本及 Release 标签见[已确认双语原型](prototype/workbench-info-and-catalogs.html)及[验收规则](../docs/feature-map.md#inspector-参考依据)。
 

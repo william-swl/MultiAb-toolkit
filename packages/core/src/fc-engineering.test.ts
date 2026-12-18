@@ -1,6 +1,6 @@
 import { projectFixture, reopenProject } from './project-fixture.js';
 import { expect, test } from 'vitest';
-import { declaredDisulfidesForDomain, applyFcPreset, applyFrPreset, assembleChains, describeDomainMutations, describeFcMutationEntry, describePreset,
+import { applyFcPreset, applyFrPreset, assembleChains, describeDomainMutations, describeFcMutationEntry, describePreset,
   fcReferenceSubclass, findFcUnits, findFvUnits, formatFcRuleSites, listDomainFcMutations, referenceSubclassChains,
   planDomainFcMutationSwap, planFcMutationAction, removeDomainFcMutation, reviewAntibodyEngineering, reviewFcSubclassBatch,
   fcHingeGuardrails, renderAbmlSvg, serializeAbml, validateAbml, summarizeAbml, swapDomainFcMutation, validatedStructureAnnotations } from './index.js';
@@ -774,28 +774,17 @@ test.each([1, 2])('KiH imported single- or both-side Revert decrements %s declar
   expect(summarizeAbml(swapDomainFcMutation(original, address, mutation, maps)).disulfideCount).toBe(count);
 });
 
-test('warns before an upper-hinge edit removes a declared Fab disulfide', () => {
+test('blocks an upper-hinge edit that removes a declared Fab disulfide', () => {
   const igg = typed('VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}-CH2(4)-CH3(5:12)|VL.a(6:1)-CL(7:2,3){0,1}'
     + '|VH.a(8:13)-CH1(9:14)-H(10:14,3){1,2}-CH2(11)-CH3(12:5)|VL.a(13:8)-CL(14:9,10){0,1}', 'IgG1', [0, 2]);
   const selection = { chain: 0, index: 2 };
   for (const id of ['C220S', 'H-upper-del']) {
     const plan = planFcMutationAction(igg, id, selection);
-    expect(plan.molecule).toBeDefined();
-    expect(declaredDisulfidesForDomain(plan.molecule!, 3).has(7)).toBe(false);
-    expect(declaredDisulfidesForDomain(plan.molecule!, 3).get(10)).toBe(2);
-    expect(declaredDisulfidesForDomain(plan.molecule!, 10).get(14)).toBe(1);
-    expect(renderAbmlSvg(plan.molecule!)).not.toContain('data-interaction="c0d2:c1d1"');
-    const back = planFcMutationAction(plan.molecule!, id, selection);
-    expect(declaredDisulfidesForDomain(back.molecule!, 3).get(7)).toBe(1);
-    expect(plan.warnings).toEqual([expect.stringContaining('Chain 1: EU C220')]);
+    expect(plan.reason).toContain('UNPAIRED-CL-C214');
+    expect(plan.molecule).toBeUndefined();
+    expect(planFcMutationAction(igg, id).reason).toContain('UNPAIRED-CL-C214');
     const singleSide = typed('VH(1)-CH1(2)-H(3)-CH2(4)-CH3(5)|VL(6)-CL(7:3){1}', 'IgG1', [0]);
-    const cleared = planFcMutationAction(singleSide, id, selection).molecule!;
-    expect(declaredDisulfidesForDomain(cleared, 7).has(3)).toBe(false);
-    const both = planFcMutationAction(igg, id);
-    expect(declaredDisulfidesForDomain(both.molecule!, 7).has(3)).toBe(false);
-    expect(declaredDisulfidesForDomain(both.molecule!, 14).has(10)).toBe(false);
-    expect(both.warnings).toEqual([1, 3].map(chain =>
-      expect.stringContaining(`Chain ${chain}: EU C220 removal will also remove`)));
+    expect(planFcMutationAction(singleSide, id, selection).reason).toContain('UNPAIRED-CL-C214');
   }
   // A homodimeric Fc has no light-chain partner at EU 220, which is why the edit exists.
   const fc = typed('H(1:4){2}-CH2(2)-CH3(3:6)|H(4:1){2}-CH2(5)-CH3(6:3)');
@@ -1041,4 +1030,20 @@ test('reviews incompatible annotation groups on one domain without ASEQ and allo
     expect(validateAbml(molecule('CH3*(1)'+groups)).map(d=>d.code)).toContain('fc-preset-conflict');
   }
   expect(validateAbml(molecule('CH3*(1)'+a+'|CH3*(2)'+b)).map(d=>d.code)).not.toContain('fc-preset-conflict');
+});
+
+test('reports incompatible residues at 434 and 409 before replacing them', () => {
+  for (const [subclass, first, next, site] of [
+    ['IgG1', 'LS', 'N434A', 434], ['IgG1', 'N434A', 'LS', 434],
+    ['IgG4', 'IgG4-R409K', 'Charge pair (DD–KK)', 409],
+  ] as const) {
+    const edited = toggle(typed(pair, subclass), first);
+    const plan = planFcMutationAction(edited, next);
+    expect([plan.reason, ...plan.warnings ?? []].join(' '), first).toContain(String(site));
+  }
+});
+
+test('protects a conventional Fab even when the H–CL declaration is omitted', () => {
+  const model = typed('VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)', 'IgG1', [0]);
+  expect(planFcMutationAction(model, 'C220S', { chain: 0, index: 2 }).reason).toContain('UNPAIRED-CL-C214');
 });

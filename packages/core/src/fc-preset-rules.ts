@@ -153,3 +153,30 @@ export function formatFcRuleSites(presetId: string): string {
   }
   return '';
 }
+
+// Review-only evidence. SEED is a strand exchange, not a short substitution motif.
+export function declaresSeed(domain: AbmlMolecule['chains'][number]['domains'][number]): boolean {
+  return domain.type === 'CH3' && domain.commentGroups.some(group =>
+    group.some(c => c.key === 'MOD') && group.some(c => c.key === 'NOTE' && c.value.trim().toUpperCase() === 'SEED'));
+}
+
+export const dhsSites = [[309, 'D'], [311, 'H'], [434, 'S']] as const;
+
+export const fcMechanisms = {
+  pairing: {
+    KiH: ['KIH-knob', 'KIH-hole'],
+    'DD-KK': ['DDKK-pos-D', 'DDKK-pos-E', 'DDKK-neg-K', 'DDKK-neg-R'],
+    'ART-S3': ['ARTS3-pos-D', 'ARTS3-pos-E', 'ARTS3-neg'],
+    ZW1: newFcPairs[0],
+    'EW-RVT': newFcPairs[1],
+    cFAE: ['cFAE-F405L', 'cFAE-K409R', 'cFAE-F405L-R409K'],
+  },
+  fcrn: { YTE: ['YTE'], LS: ['LS'], N434A: ['N434A'], QL: ['QL-CH2','QL-CH3'], RF: ['RF'] },
+  hexabody: ['HEXABODY-E345R', 'HEXABODY-E430G'],
+} as const;
+
+export function pairingPlatforms(has: (id: string) => boolean): string[] {
+  const found = Object.entries(fcMechanisms.pairing).filter(([, roles]) => roles.some(has)).map(([name]) => name);
+  // D356K is also a subset of the positive DD-KK signature.
+  return found.filter(name => name !== 'ART-S3' || !found.includes('DD-KK') || has('ARTS3-neg'));
+}

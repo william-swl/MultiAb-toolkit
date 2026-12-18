@@ -38,6 +38,7 @@ export interface BackendEuNumbering extends AseqEvidence {
   readonly reference_sha256: string;
   readonly residues: readonly EuResidue[];
   readonly substitutions: readonly (EuResidue & { readonly name: string })[];
+  readonly ambiguities?: readonly { readonly domain_position: number; readonly candidates: readonly number[]; readonly possible_insertion: boolean; readonly display_deletion?: number | null }[] | null;
   readonly deletions: readonly { readonly eu: number; readonly insertion?: 'A'; readonly reference: string; readonly name: string; readonly canonical_gap?: true }[];
   readonly presets?: readonly string[];
   readonly alternate_reference?: string | null;
@@ -122,6 +123,11 @@ function isEu(value: unknown): value is BackendEuNumbering {
     && (value.presets === undefined || strings(value.presets))
     && Array.isArray(value.residues) && value.residues.every(euSite)
     && Array.isArray(value.substitutions) && value.substitutions.every(site => record(site) && euSite(site) && text(site.name))
+    && (value.ambiguities == null || (Array.isArray(value.ambiguities) && value.ambiguities.every(item =>
+      record(item) && positive(item.domain_position) && typeof item.possible_insertion === 'boolean'
+      && Array.isArray(item.candidates) && item.candidates.every(positive) && unique(item.candidates)
+      && (item.display_deletion == null || item.display_deletion === item.candidates.at(-1))
+      && item.candidates.length >= (item.possible_insertion ? 1 : 2))))
     && Array.isArray(value.deletions) && value.deletions.every(euDeletion)
     && (value.coordinate_system === 'Kabat' || [...value.residues, ...value.substitutions, ...value.deletions].every(site => site.insertion === undefined))
     && (value.dependencies === undefined || (Array.isArray(value.dependencies) && value.dependencies.every(fingerprint)));
@@ -137,7 +143,7 @@ function isVariable(value: unknown): value is BackendVariableNumbering {
 function isClassificationReview(value: unknown, type: unknown): value is ClassificationReview {
   return record(value) && (type === 'VH' || type === 'VHH') && value.current === type
     && value.alternate === (type === 'VH' ? 'VHH' : 'VH')
-    && (type === 'VH' ? value.rule === 'constant_junction' || value.rule === 'alpaca' : value.rule === 'contextual' || value.rule === 'topology');
+    && (type === 'VH' ? value.rule === 'constant_junction' || value.rule === 'alpaca' || value.rule === 'topology' : value.rule === 'contextual' || value.rule === 'topology');
 }
 
 function isGermline(value: unknown): value is GermlineEvidence {
@@ -353,6 +359,9 @@ function bindEvidence(domains: ReadonlyMap<number, AseqDomain>, digests: Readonl
     const source = evidence.eu;
     const eu = source && current && !isNonIggConstant(current.sites[0]!.domain)
       && !evidence.missing_dependency && matches(source) && unique(source.residues.map(site => `${site.eu}${site.insertion ?? ''}`))
+      && (!source.ambiguities || unique(source.ambiguities.map(item => item.domain_position))
+        && source.ambiguities.every(item => item.domain_position <= current.aseq.length
+          && !source.residues.some(r => r.domain_position === item.domain_position)))
       && source.substitutions.every(site => source.residues.some(residue => residue.domain_position === site.domain_position
         && residue.eu === site.eu && residue.insertion === site.insertion && residue.reference === site.reference && residue.observed === site.observed))
       && source.dependencies?.every(dependency => digests.get(dependency.domain_id) === dependency.aseq_sha256
@@ -409,6 +418,7 @@ function carryEu(source: BackendEuNumbering, before: AseqDomain, after: AseqDoma
   const { aseq: sequence, domain_type: type } = after;
   const oldDomain = before.sites[0]!.domain;
   const newDomain = after.sites[0]!.domain;
+  if (source.ambiguities?.length && sequence !== previous) return undefined;
   let { residues, deletions } = source;
   let shift = 0;
   if (sequence !== previous && (type === 'CH1' || type === 'CL')) {

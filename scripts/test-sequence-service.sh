@@ -10,4 +10,4 @@ fi
 exec "$sequence_python" -m unittest \
   apps.sequence_service.test_recognize apps.sequence_service.test_scfv_boundary \
   apps.sequence_service.test_eu_numbering apps.sequence_service.test_crossmab \
-  apps.sequence_service.test_api "$@"
+  apps.sequence_service.test_disulfides apps.sequence_service.test_api "$@"

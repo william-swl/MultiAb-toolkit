@@ -102,7 +102,9 @@ function isArm(value: unknown): value is CrossMabArm {
   return arm.endpoints !== undefined || (!!upper && upper.endsWith('C') && arm.clSequence.endsWith('C'));
 }
 
-function localEndpoints(arm: CrossMabArm): CrossMabEndpoints | undefined {
+export const matureClPosition = (clSeq: string) => clSeq.endsWith('TECS') || clSeq.endsWith('AECS') ? clSeq.length - 1 : clSeq.endsWith('GEC') ? clSeq.length : undefined;
+
+export function localEndpoints(arm: CrossMabArm): CrossMabEndpoints | undefined {
   return arm.endpoints ?? (arm.bond !== 'unknown' ? { ch1: arm.ch1Sequence.length, cl: arm.clSequence.length } : undefined);
 }
 
@@ -338,7 +340,7 @@ export function annotateCrossMabArm(molecule: AbmlMolecule, selected: number, up
   if (!text(source) || (upper && !residues(upper))) throw new Error('Enter a valid transfer sequence and a source.');
   const eu131 = upper === '' && options.ch1Eu?.aseq_sha256 === sha256Ascii(ch1Seq) && options.ch1Eu.reference === 'P01861' && !options.ch1Eu.alternate_reference
     ? options.ch1Eu.residues.find(site => site.eu === 131 && site.observed === 'C' && ch1Seq[site.domain_position - 1] === 'C')?.domain_position : undefined;
-  const clPosition = clSeq.endsWith('TECS') || clSeq.endsWith('AECS') ? clSeq.length - 1 : clSeq.endsWith('GEC') ? clSeq.length : undefined;
+  const clPosition = matureClPosition(clSeq);
   const crossed = hinge.chain === cl.chain;
   const atHingeStart = !!upper && hingeSeq.startsWith(upper);
   const moveFromHinge = !crossed && hinge.index === ch1.index + 1 && atHingeStart && !ch1Seq.endsWith(upper!);
@@ -462,6 +464,9 @@ export function fabCrossoverTopology(molecule: AbmlMolecule) {
     const heavy = priorVariable(ch1);
     const light = priorVariable(cl);
     const domains = molecule.chains[cl.chain]!.domains;
+    if (heavy === 'VL' && light === 'VH' && domains.slice(0, cl.index).some(d => d.type === 'CH3')) {
+      return [{ ch1, cl, kind: 'CrossFab', fcChain: cl.chain }];
+    }
     const crossConstant = domains[cl.index + 1]?.type === 'H' || domains.slice(cl.index + 1).some(domain => domain.type === 'CH3');
     const kind = heavy === 'VH' && light === 'VL' ? crossConstant ? 'CrossMab Fab' : 'Conventional Fab'
       : heavy === 'VL' && light === 'VH' ? crossConstant ? 'CrossMab CH1–CL' : 'CrossMab VH–VL' : undefined;

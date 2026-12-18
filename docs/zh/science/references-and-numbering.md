@@ -89,3 +89,13 @@ Library 的 42 套离线构型采用公开结构（RCSB PDB / 专利）的可变
 | **`not-annotated`** | 尚无后端编号记录（如手工编写、仅含结构域顺序的 AbML） | 仅基于构型声明展示构型，并只做构型层面的审查 |
 
 调整画布固定点、增删普通配对线、修改抗原名或普通备注均不改变序列指纹，因此**状态保持 `valid`，也不会产生任何网络请求**。
+
+### IgG4 下铰链
+
+对 P01861 CH2，编号服务将 `PPVAGPS` 与 `PEFLGGPS` 对齐，按惯例把缺口放在 EU 236，报告 E233P、F234V、L235A 和 G236del。此约定无法确定实际删除的是两个连续 G 中的哪一个。仅当高置信命中前七位内存在唯一符合锚点的起点时才回补起始片段。见 `test_eu_numbering.py` 的 `test_clipped_igg4_pva`。
+
+## CVL006 与歧义编号
+
+[专利表 4 与序列表](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34)在 CH1 有差异。表中为 W，采用正式 SEQ ID 13 第 191–192 位 VV，配合 SEQ ID 14，链长 452/335 aa，各两份。构建体对照见[补图 S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx)。
+
+仅所有最优比对一致的坐标可用于位点操作。VV→V、GGG→GG 或 VV→W 保留候选，重复区缺失按 C 端展示，不据此调用替换。固定模型下 Dupilumab、Bimekizumab、Glofitamab 各两个 VL 的 Cys 同时偏后一个位置，提示复核，保留原编号。见 `test_eu_numbering.py`、`gallery.test.ts`。

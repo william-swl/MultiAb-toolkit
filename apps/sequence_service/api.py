@@ -179,7 +179,15 @@ class EuDeletion(BaseModel):
     canonical_gap: Optional[Literal[True]] = None
 
 
+class EuAmbiguity(BaseModel):
+    domain_position: int
+    candidates: list[int]
+    possible_insertion: bool
+    display_deletion: Union[int, None] = None
+
+
 class EuAnnotation(BaseModel):
+    ambiguities: Union[list[EuAmbiguity], None] = None
     model_config = ConfigDict(extra='allow')
 
     aseq_sha256: str

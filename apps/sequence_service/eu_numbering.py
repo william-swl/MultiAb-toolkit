@@ -145,6 +145,7 @@ IGG1_HINGE_PRESET_RULES = (
 IGG4_HINGE_PRESET_RULES = (('S228P', '*', 'STABILIZATION', ('S228P',)),)
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 IGG1_LOWER_HINGE_REFERENCE = 'PELLGGPS'
+IGG4_CANONICAL_GAP = re.compile(r'(?:PE[ACDEFGHIKLMNPQRSTVWY]{2}|PPVA)GPS')
 IGG1_CANONICAL_GAP = re.compile(r'P[EP][ACDEFGHIKLMNPQRSTVWY]{2}[GA](?:PS|[ACDEFGHIKLMNPQRSTVWY]{2}(?=VFLF))')
 AMBIGUOUS_CYSTEINE_SITES = {
     ('CH1', frozenset({'P01859_CH1', 'P01861_CH1'})): 131,
@@ -217,9 +218,14 @@ def read_eu_references(path: Path, database: Path, profile_types: dict[str, str]
 
 
 def alignment_evidence(reference: str, query: str) -> tuple[list[int | None], list[int]]:
+    mapping, deletions, _ = _alignment(reference, query)
+    return mapping, deletions
+
+
+def _alignment(reference: str, query: str) -> tuple[list[int | None], list[int], list[set[int | None]]]:
     """Find invariant residue mappings and deletions across optimal alignments."""
     if reference == query:
-        return list(range(len(query))), []
+        return list(range(len(query))), [], []
     n, m = len(reference), len(query)
     gap = -4
     scores = [[gap * j for j in range(m + 1)]]
@@ -255,7 +261,7 @@ def alignment_evidence(reference: str, query: str) -> tuple[list[int | None], li
     mapping = [next(iter(options)) if len(options) == 1 else None for options in positions]
     anchored = [index for index in mapping if index is not None]
     deletions = [index for index in range(anchored[0] + 1, anchored[-1]) if index not in matches] if anchored else []
-    return mapping, deletions
+    return mapping, deletions, positions
 
 
 def alignment_positions(reference: str, query: str) -> list[int | None]:
@@ -368,6 +374,39 @@ def fc_role(annotation: dict[str, Any] | None) -> str | None:
     return roles[0] if len(roles) == 1 else None
 
 
+def _map_segment(segment: str, query: str, positions: list[int], canonical_gap: bool
+                 ) -> tuple[list[int | None], list[int], list[dict]]:
+    if canonical_gap:
+        # The shortened motif is anchored by P232 and either P238/S239 or the
+        # conserved V240–F243 flank. Place its single-residue gap at EU 236.
+        suffix, deletions, candidates = _alignment(segment[8:], query[7:])
+        mapping = [0, 1, 2, 3, 5, 6, 7, *(i + 8 if i is not None else None for i in suffix)]
+        deletion_indices = [4, *(i + 8 for i in deletions)]
+    else:
+        mapping, deletion_indices, candidates = _alignment(segment, query)
+    offset = 8 if canonical_gap else 0
+    ambiguities = [
+        {'domain_position': i, 'candidates': sorted(positions[k + offset] for k in options if k is not None),
+         'possible_insertion': None in options}
+        for i, options in enumerate(candidates, 8 if canonical_gap else 1) if len(options) > 1
+    ]
+    _repeat_display(segment, positions, ambiguities)
+    return mapping, deletion_indices, ambiguities
+
+
+def _repeat_display(segment: str, positions: list[int], events: list[dict]) -> None:
+    # Only adjacent, sliding pairs spanning an identical run represent a single repeat loss.
+    for i, event in enumerate(events):
+        sites = event['candidates']
+        if event['possible_insertion'] or len(sites) != 2 or sites[1] != sites[0] + 1:
+            continue
+        if i + 1 < len(events) and sites[1] in events[i + 1]['candidates']:
+            continue
+        left = positions.index(sites[0])
+        if segment[left] == segment[left + 1]:
+            event['display_deletion'] = sites[1]
+
+
 def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] | None:
     if hit.model_span is None:
         return None
@@ -381,15 +420,8 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
     positions = reference_positions[first:last]
     canonical_gap = (hit.kind == 'CH2' and positions[:8] == list(range(232, 240)) and (
         (accession in IGG1_FC and segment.startswith(IGG1_LOWER_HINGE_REFERENCE) and IGG1_CANONICAL_GAP.match(query) is not None)
-        or (accession == 'P01861' and segment.startswith('PEFLGGPS') and re.match(r'PE[ACDEFGHIKLMNPQRSTVWY]{2}GPS', query) is not None)))
-    if canonical_gap:
-        # The shortened motif is anchored by P232 and either P238/S239 or the
-        # conserved V240–F243 flank. Place its single-residue gap at EU 236.
-        suffix, deletions = alignment_evidence(segment[8:], query[7:])
-        mapping = [0, 1, 2, 3, 5, 6, 7, *(i + 8 if i is not None else None for i in suffix)]
-        deletion_indices = [4, *(i + 8 for i in deletions)]
-    else:
-        mapping, deletion_indices = alignment_evidence(segment, query)
+        or (accession == 'P01861' and segment.startswith('PEFLGGPS') and IGG4_CANONICAL_GAP.match(query) is not None)))
+    mapping, deletion_indices, ambiguities = _map_segment(segment, query, positions, canonical_gap)
     identical = sum(index is not None and segment[index] == residue for index, residue in zip(mapping, query))
     if identical / max(len(segment), len(query)) < 0.75:
         return None
@@ -414,6 +446,7 @@ def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] |
         'reference': accession,
         'reference_sha256': hashlib.sha256(reference.encode('ascii')).hexdigest(),
         'profile': hit.profile,
+        **({'ambiguities': ambiguities} if ambiguities else {}),
         'residues': residues,
         'unnumbered': len(query) - len(residues),
         'substitutions': substitutions,
@@ -445,6 +478,8 @@ def annotate_hinge_eu(query: str, start: int, accession: str, reference: str,
     positions = HINGE_POSITIONS.get(accession)
     if positions is None:
         return None
+    if accession in {'P01857', 'P01861'} and len(reference) > len(positions):
+        positions = (*positions, *range(232, 232 + len(reference) - len(positions)))
     if accession == 'P01859' and len(reference) == len(positions) + 1 and reference.endswith('A'):
         positions = (*positions, 231)
     # Use the offsets established when the hinge was recognized.

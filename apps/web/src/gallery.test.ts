@@ -1,6 +1,6 @@
 import snapshots from "./gallery-snapshots.json";
 import { galleryProject } from "./gallery-project";
-import { assembleChains } from "@multiab/core";
+import { assembleChains, bindDomainAnnotationsSync, reviewAntibodyEngineering } from "@multiab/core";
 import catalog from './fc-preset-catalog.json';
 import { collectSpecificityAntigens, layoutAbml, renderAbmlSvg, summarizeAbml } from '@multiab/core';
 import type { DiagramLayout } from '@multiab/core';
@@ -12,7 +12,7 @@ const formats = [
   ['Dupilumab', [451, 219, 451, 219]], ['Abdakibart', [447, 214, 447, 214]],
   ['Bimekizumab', [455, 214, 455, 214]], ['Sonelokimab', [378]],
   ['Faricimab', [453, 214, 463, 213]], ['Glofitamab', [674, 449, 219, 219, 232]],
-  ['Ivonescimab', [719, 719, 214, 214]], ['Pumitamig', [578, 214, 578, 214]], ['CVL006', [451, 335, 451, 335]],
+  ['Ivonescimab', [719, 719, 214, 214]], ['Pumitamig', [578, 214, 578, 214]], ['CVL006', [452, 335, 452, 335]],
 ] as const;
 
 test('includes sourced references in display order', () => {
@@ -110,8 +110,17 @@ test('loads every Gallery snapshot without a service and preserves physical chai
     const { molecule, diagnostics } = assess(project.abml, project.sequences, project.domainMetadata);
     expect(diagnostics.filter(d => d.severity === 'error')).toEqual([]);
     expect(assembleChains(molecule).map(chain => chain.sequence)).toEqual(entry.chains.map(chain => chain.sequence));
+    const reviews = reviewAntibodyEngineering(molecule, project.annotations,
+      assembleChains(molecule, bindDomainAnnotationsSync(molecule, project.domainAnnotations)));
+    expect(reviews.filter(r => r.code === 'MISSING-INTRACHAIN-CYS'), entry.name).toEqual([]);
+    expect(reviews.filter(r => r.code === 'CYS-NUMBERING-REVIEW'), entry.name)
+      .toHaveLength(['Dupilumab', 'Bimekizumab', 'Glofitamab'].includes(entry.name) ? 2 : 0);
     expect(annotateGalleryAntigens(project.abml, entry)).toBe(project.abml);
-    expect(project.domainAnnotations?.length).toBeGreaterThan(0);
+    for (const domain of molecule.chains.flatMap(chain => chain.domains)) {
+      if (!['CH1', 'H', 'CH2', 'CH3', 'CL'].includes(domain.type)) continue;
+      const binding = project.domainAnnotations?.find(record => record.domain_id === domain.id);
+      expect(binding?.eu?.unnumbered, entry.name + ' ' + domain.id).toBe(0);
+    }
   }
 });
 

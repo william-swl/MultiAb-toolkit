@@ -116,16 +116,16 @@ class SequenceAnnotationTests(unittest.TestCase):
             result, = annotate_chains(chains, scanner)
         run.assert_called_once_with([('VH', 'FERG'), ('VH', 'FARG'), ('VH', 'FAVG')])
         self.assertEqual([[d['type'] for d in chain['domains']] for chain in result['chains']],
-                         [['VHH', 'H', 'CH2', 'CH3']] * 3)
+                         [['VHH', 'H', 'CH2', 'CH3']] * 2 + [['VH', 'H', 'CH2', 'CH3']])
         self.assertEqual(result['domain_annotations'][0]['domain_type'], 'VHH')
         self.assertIn('variable_numbering', result['domain_annotations'][0])
         classified = [chain['domains'][0] for chain in result['chains']]
-        self.assertEqual([(d['confidence'], d['profile_confidence'], d['classification']['rule']) for d in classified],
-                         [('high', 'high', 'strict')] * 2 + [('tentative', 'high', 'topology')])
+        self.assertEqual([(d['confidence'], d['profile_confidence'], d['classification']['rule']) for d in classified[:2]],
+                         [('high', 'high', 'strict')] * 2)
         by_id = {record['domain_id']: record for record in result['domain_annotations']}
         self.assertNotIn('classification_review', by_id[classified[0]['id']])
         self.assertEqual(by_id[classified[2]['id']]['classification_review'],
-                         {'current': 'VHH', 'alternate': 'VH', 'rule': 'topology'})
+                         {'current': 'VH', 'alternate': 'VHH', 'rule': 'topology'})
 
     # docs/antibody-engineering-qa.md#vhvhh-分类与复核
     def test_light_chain_n_terminal_fusion_preserves_fab_pairing(self) -> None:
@@ -155,13 +155,14 @@ class SequenceAnnotationTests(unittest.TestCase):
                     with patch(f'{__package__}.recognize.number_variable_domains', side_effect=maps):
                         result, = annotate_chains(read_chains(fasta, 'fasta'), scanner)
                     self.assertEqual(len(result['fab_pair_candidates']), copies)
-                    self.assertEqual(result['abml'].count('VHH.b'), copies)
+                    self.assertEqual(result['abml'].count('VH.b' if rule == 'topology' else 'VHH.b'), copies)
                     self.assertEqual(result['abml'].count('VL.a'), copies)
                     self.assertEqual(result['abml'].count('VH.a'), copies)
                     reviews = [record['classification_review'] for record in result['domain_annotations']
                                if 'classification_review' in record]
                     self.assertEqual(reviews, [] if rule is None else [
-                        {'current': 'VHH', 'alternate': 'VH', 'rule': rule}
+                        {'current': 'VH', 'alternate': 'VHH', 'rule': rule} if rule == 'topology'
+                        else {'current': 'VHH', 'alternate': 'VH', 'rule': rule}
                     ] * copies)
                     self.assertEqual(sum(w['code'] == 'vhh_classification' for w in result['warnings']),
                                      copies if rule else 0)
@@ -259,17 +260,18 @@ class SequenceAnnotationTests(unittest.TestCase):
                     name = str(i)
                     evidence = {
                         'substitutions': [{'name': change} for change in changes],
-                        'residues': [{'eu': eu, 'observed': 'C', 'chain_position': 2}],
+                        'residues': [{'eu': site, 'observed': 'C' if site == eu else 'A', 'chain_position': j}
+                                     for j, site in enumerate((349, 354), 2)],
                     }
                     if role:
                         evidence['pairing_role'] = role
                     domains = [{'id': i*2+1, 'type': 'CH2', 'confidence': 'high', 'start': 1, 'end': 1},
-                               {'id': i*2+2, 'type': 'CH3', 'confidence': 'high', 'start': 2, 'end': 2, 'eu': evidence}]
+                               {'id': i*2+2, 'type': 'CH3', 'confidence': 'high', 'start': 2, 'end': 3, 'eu': evidence}]
                     chains.append({'name': name, 'domains': domains})
                 pairs = infer_fc_pairs(chains)
                 self.assertEqual(len(pairs), 1)
-                bonds = resolve_disulfides({'0': 'AC', '1': 'AC'}, {c['name']: c for c in chains},
-                                            {2: 'C', 4: 'C'}, {}, pairs, {}, {}, [])
+                bonds = resolve_disulfides({'0': 'ACA', '1': 'AAC'}, {c['name']: c for c in chains},
+                                            {2: 'CA', 4: 'AC'}, {}, pairs, {}, {}, [])
                 bond, = bonds
                 self.assertEqual(bond['evidence'], 'predicted')
                 self.assertIn(f'Complementary {label}', bond['source'])
@@ -352,7 +354,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                 with patch(f'{__package__}.recognize.number_variable_domains', return_value=[{}]):
                     scanner = SimpleNamespace(scan=lambda _, hits=hits: [hits], eu_references={})
                     finalized, = annotate_chains(read_chains(fasta, 'fasta'), scanner)
-                self.assertEqual([d['type'] for d in finalized['chains'][0]['domains']], ['CH3', 'L', 'VHH'])
+                self.assertEqual([d['type'] for d in finalized['chains'][0]['domains']], ['CH3', 'L', 'VH'])
                 self.assertEqual(finalized['domain_annotations'][-1]['classification_review']['rule'], 'topology')
 
     def test_tandem_vhh_accepts_supported_linker_motifs(self) -> None:
@@ -1236,7 +1238,7 @@ class SequenceAnnotationTests(unittest.TestCase):
                     self.assertEqual(bonds, [])
                 self.assertEqual(resolve_disulfides(sequences, chains, final, {}, [], {}, {}, []), [])
 
-    def test_compatible_fc_pair_keeps_hinge_bonds_without_inventing_ch3_bonds(self) -> None:
+    def test_compatible_fc_pair_keeps_hinge_bonds_and_predicts_unique_ch3_bond(self) -> None:
         chains, sequences, final, hinges = {}, {}, {}, {}
         for index, (name, tail) in enumerate((('first', 'SC'), ('second', 'CY'))):
             hinge, ch2, ch3 = range(index * 3 + 1, index * 3 + 4)
@@ -1282,7 +1284,7 @@ class SequenceAnnotationTests(unittest.TestCase):
         pairs = infer_fc_pairs(list(chains.values()))
         self.assertEqual([pair['chains'] for pair in pairs], [['first', 'second']])
         bonds = resolve_disulfides(sequences, chains, final, {}, pairs, {}, hinges, [])
-        self.assertEqual([bond['evidence'] for bond in bonds], ['canonical', 'canonical'])
+        self.assertEqual([bond['evidence'] for bond in bonds], ['canonical', 'canonical', 'predicted'])
 
         chains['first']['domains'][-1]['eu']['pairing_role'] = 'cFAE-F405L'
         chains['second']['domains'][-1]['eu']['pairing_role'] = 'cFAE-K409R'
@@ -1475,7 +1477,9 @@ class SequenceAnnotationTests(unittest.TestCase):
 
     def test_fd_terminal_hinge_fragment_requires_a_reference_prefix(self):
         for tail, expected in (('EPKSCDKTH', 'H'), ('EPKSCDKTHTCAA', 'H'), ('EPKSCDK', 'H'), ('EPKSC', 'H'), ('EPKSCD', 'H'), ('EPKSS', 'X'),
-                               ('EPKSCDKTHTCAAAAA', 'X'), ('AAAAAAAAA', 'X')):
+                               ('EPKSCDKTHTCAAAAA', 'X'), ('AAAAAAAAA', 'X'),
+                               ('EPKSCDKTHTCPPCPA', 'H'), ('EPKSCDKTHTCPPCPAP', 'H'),
+                               ('EPKSCDKTHTCPPCPAPELLGGPS', 'H'), ('EPKSCDKTHTCPPCPAPELLGGPSV', 'X')):
             with self.subTest(tail=tail):
                 chain = read_chains(f'>fd\nACDEFGHI{tail}', 'fasta')
                 hits = [Hit('VH', 0, 4, 50, 1e-20, 'variable', 0.95), Hit('CH1', 4, 8, 50, 1e-20, 'constant', 0.95)]
