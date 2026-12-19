@@ -184,6 +184,7 @@ class EuAmbiguity(BaseModel):
     candidates: list[int]
     possible_insertion: bool
     display_deletion: Union[int, None] = None
+    replacement: Union[str, None] = None
 
 
 class EuAnnotation(BaseModel):

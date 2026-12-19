@@ -49,8 +49,10 @@ test('shows compact V and J genes with mutually exclusive review messages', () =
 
 test('exposes ambiguous heavy-chain coordinates in both languages', () => {
   const evidence = { ...lightEvidence, eu: { ...lightEvidence.eu!, reference: 'P01857', ambiguities: [
-    { domain_position: 1, candidates: [184,185], possible_insertion: false },
+    { domain_position: 1, candidates: [184,185], possible_insertion: false, replacement: 'V→W' },
   ] } };
   expect(render('CH1(1)', evidence)).toContain('184 / 185');
+  expect(render('CH1(1)', evidence)).toContain('one deletion');
+  expect(render('CH1(1)', evidence, 'zh')).toContain('缺失一位');
   expect(render('CH1(1)', evidence, 'zh')).toContain('位置有歧义');
 });

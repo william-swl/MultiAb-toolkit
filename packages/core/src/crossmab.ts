@@ -467,7 +467,8 @@ export function fabCrossoverTopology(molecule: AbmlMolecule) {
     if (heavy === 'VL' && light === 'VH' && domains.slice(0, cl.index).some(d => d.type === 'CH3')) {
       return [{ ch1, cl, kind: 'CrossFab', fcChain: cl.chain }];
     }
-    const crossConstant = domains[cl.index + 1]?.type === 'H' || domains.slice(cl.index + 1).some(domain => domain.type === 'CH3');
+    const crossConstant = domains[cl.index + 1]?.type === 'H' || domains.slice(cl.index + 1).some(domain => domain.type === 'CH3')
+      || domains.slice(0, cl.index).some((domain, i) => domain.type === 'CH3' && domains[i - 1]?.type === 'CH2');
     const kind = heavy === 'VH' && light === 'VL' ? crossConstant ? 'CrossMab Fab' : 'Conventional Fab'
       : heavy === 'VL' && light === 'VH' ? crossConstant ? 'CrossMab CH1–CL' : 'CrossMab VH–VL' : undefined;
     const fcChain = crossConstant ? cl.chain : ch1.chain;

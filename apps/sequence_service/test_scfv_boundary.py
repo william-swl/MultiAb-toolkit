@@ -48,7 +48,8 @@ class TerminalKappaLinkerTests(unittest.TestCase):
 
 class InternalLinkerTests(unittest.TestCase):
     def test_linker_and_flanks_are_preserved(self) -> None:
-        for left, gap in [('VL', 'RGSTSGSGKPGSGEGSTKG'), ('VH', 'EGKSSGSGSESKST'),
+        simple = [(kind, gap) for kind in ('VH', 'VL') for gap in ('GGS'*3, 'GGS'*5, 'GS'*6, 'GGSG', 'GGGGSGGSGGGGS')]
+        for left, gap in [*simple, ('VL', 'RGSTSGSGKPGSGEGSTKG'), ('VH', 'EGKSSGSGSESKST'),
                           ('VL', 'ASGGGGSGGGGSGGGGS'), ('VH', 'ASTKGSTSGSGKSSEGKG'),
                           ('VL', 'RTVAKESGSVSSEQLAQFRSLD'), ('VH', 'AP' * 7), ('VH', 'EAAAK' * 3)]:
             with self.subTest(gap=gap):
@@ -61,4 +62,4 @@ class InternalLinkerTests(unittest.TestCase):
                 domains = result['chains'][0]['domains']
                 self.assertEqual([d['type'] for d in domains], [left, 'L', right])
                 self.assertEqual(seq[domains[1]['start'] - 1:domains[1]['end']], gap)
-                self.assertIn('(1:3)', result['abml'])
+                self.assertEqual('(1:3)' in result['abml'], len(gap) >= 12)

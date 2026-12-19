@@ -1002,7 +1002,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
         self.assertEqual((ch3['reference'], ch3['reference_version']), ('P01857', 'G1m17,nG1m1 / IGHG1*03'))
         self.assertEqual(ch3['substitutions'], [])
-        self.assertEqual(molecule['pending'], [])
+        self.assertEqual(molecule['pending'], ['UNPAIRED-FREE-CYS · domain 1 · residue 5'])
 
     def test_faricimab_import_recognizes_ihh_aaa_and_ch3_terminal_lysine(self) -> None:
         name = 'faricimab'

@@ -361,3 +361,11 @@ test('distinguishes an Fc-terminal CrossFab from a variable crossover', () => {
   expect(fabCrossoverTopology(model)).toMatchObject([{ kind: 'CrossFab', fcChain: 0 }]);
   expect(reviewAntibodyEngineering(model).map(r => r.code)).not.toContain('CROSSMAB-FC-PAIRING');
 });
+
+test.each([
+  ['VL(4)-CL(5:7)|VH(6)-CH1(7:5)', 'CrossMab Fab'],
+  ['VL(4)-CH1(5:7)|VH(6)-CL(7:5)', 'CrossMab VH–VL'],
+  ['VH(4)-CH1(5:7)|VL(6)-CL(7:5)', 'Conventional Fab'],
+])('classifies a C-terminal Fab attached through %s', (arm, kind) => {
+  expect(fabCrossoverTopology(parseAbml('CH2(1)-CH3(2)-L(3)-' + arm).molecule)).toMatchObject([{ kind, fcChain: 0 }]);
+});

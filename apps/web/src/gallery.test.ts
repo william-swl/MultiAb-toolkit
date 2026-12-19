@@ -114,7 +114,7 @@ test('loads every Gallery snapshot without a service and preserves physical chai
       assembleChains(molecule, bindDomainAnnotationsSync(molecule, project.domainAnnotations)));
     expect(reviews.filter(r => r.code === 'MISSING-INTRACHAIN-CYS'), entry.name).toEqual([]);
     expect(reviews.filter(r => r.code === 'CYS-NUMBERING-REVIEW'), entry.name)
-      .toHaveLength(['Dupilumab', 'Bimekizumab', 'Glofitamab'].includes(entry.name) ? 2 : 0);
+      .toHaveLength(0);
     expect(annotateGalleryAntigens(project.abml, entry)).toBe(project.abml);
     for (const domain of molecule.chains.flatMap(chain => chain.domains)) {
       if (!['CH1', 'H', 'CH2', 'CH3', 'CL'].includes(domain.type)) continue;

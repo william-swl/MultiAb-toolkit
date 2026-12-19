@@ -22,6 +22,7 @@ from .crossmab import (
     extend_ch1_upper_hinge_eu,
     terminal_upper_hinge,
 )
+from .disulfides import cysteine_findings
 from .disulfides import (
     COMPATIBLE_FC_PAIR,
     NONCOVALENT_ROLES,
@@ -616,9 +617,10 @@ def hinge_prefix_match(sequence):
         if core_start is not None and len(sequence) > len(reference):
             extension = 'PELLGGPS' if accession == 'P01857' else 'PEFLGGPS'
             tail = sequence[len(reference):]
-            if not extension.startswith(tail):
+            if not extension.startswith(tail) and not (len(tail) >= 4 and tail[:4] in {'PEAA', 'PEFE'}
+                                                     and extension[4:].startswith(tail[4:])):
                 continue
-            reference += tail
+            reference += extension[:len(tail)]
         if core_start is None or sequence[:5] != reference[:5] or len(sequence) > len(reference):
             continue
         if len(sequence) < 7 and (accession != 'P01857' or not reference.startswith(sequence)):
@@ -2083,6 +2085,8 @@ def _add_numbered_fv_bonds(molecule: dict, trace: dict) -> None:
     start = len(molecule['pending'])
     added = fv_engineered_disulfides(molecule['chains'], sequences, final, partners, molecule['domain_annotations'], existing, molecule['pending'])
     _record_warnings(molecule['pending'], molecule['warnings'], 'disulfide', start)
+    for domain, pos, code in cysteine_findings(final, molecule['domain_annotations'], existing + added):
+        _warn(molecule['pending'], molecule['warnings'], code, f'{code} · domain {domain} · residue {pos}', domain)
     if added:
         bonds = existing + added
         molecule['structure_annotations'] = {**structure, 'disulfides': bonds}
@@ -2097,6 +2101,8 @@ def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:
     if not hallmarks.keys() <= sites.keys():
         return None
     matched = {position for position, residues in hallmarks.items() if sites[position] in residues}
+    if sites.get(118) == 'S' and (numbering.get('germline') or {}).get('hmm_species') == 'alpaca' and len(matched) < 3:
+        return 'contextual'
     if len(matched) >= 3:
         return 'strict'
     if all(sites[position] in AMINO_ACIDS for position in hallmarks) and ({42, 50} <= matched or sites.get(118) == 'R'):
@@ -2174,13 +2180,7 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                 elif support == 'strict' or support == 'contextual' and (standalone or fusion):
                     rule = support
                 elif fusion:
-                    imgt = next((m for m in evidence.get('variable_numbering', ()) if m['scheme'] == 'IMGT'), {})
-                    central = (2 <= index < len(domains) - 2
-                               and domains[index - 1]['type'] == domains[index + 1]['type'] == 'L'
-                               and all(domains[i]['type'] in {'VH', 'VHH'} for i in (index - 2, index + 2)))
-                    serine118 = any(r['position'] == 118 and not r['insertion'] and r['observed'] == 'S'
-                                    for r in imgt.get('residues', ()))
-                    rule = 'contextual' if central and serine118 else 'topology'
+                    rule = 'topology'
                 else:
                     continue
                 hits[key] = rule

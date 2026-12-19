@@ -522,6 +522,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
     const { to, eu } = r.sites[j]!;
     const prior = chars[i]!;
     if (prior !== reference[j] && prior !== to) {
+      if (!to && eu !== 447) throw Error(`Cannot delete EU ${eu}. Check the current residue.`);
       if (!to) throw Error(`Conflicting residue at EU ${eu}; K447del requires terminal lysine.`);
       // The start residue is neither the reference nor the target, so the recorded change is
       // prior→to, not the reference→to this preset is named for. Name both so the caller can say so.

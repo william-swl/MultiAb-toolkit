@@ -38,7 +38,7 @@ export interface BackendEuNumbering extends AseqEvidence {
   readonly reference_sha256: string;
   readonly residues: readonly EuResidue[];
   readonly substitutions: readonly (EuResidue & { readonly name: string })[];
-  readonly ambiguities?: readonly { readonly domain_position: number; readonly candidates: readonly number[]; readonly possible_insertion: boolean; readonly display_deletion?: number | null }[] | null;
+  readonly ambiguities?: readonly { readonly domain_position: number; readonly candidates: readonly number[]; readonly possible_insertion: boolean; readonly display_deletion?: number | null; readonly replacement?: string | null }[] | null;
   readonly deletions: readonly { readonly eu: number; readonly insertion?: 'A'; readonly reference: string; readonly name: string; readonly canonical_gap?: true }[];
   readonly presets?: readonly string[];
   readonly alternate_reference?: string | null;
@@ -126,6 +126,7 @@ function isEu(value: unknown): value is BackendEuNumbering {
     && (value.ambiguities == null || (Array.isArray(value.ambiguities) && value.ambiguities.every(item =>
       record(item) && positive(item.domain_position) && typeof item.possible_insertion === 'boolean'
       && Array.isArray(item.candidates) && item.candidates.every(positive) && unique(item.candidates)
+      && (item.replacement == null || (typeof item.replacement === 'string' && /^[A-Z]→[A-Z]$/.test(item.replacement) && item.display_deletion == null))
       && (item.display_deletion == null || item.display_deletion === item.candidates.at(-1))
       && item.candidates.length >= (item.possible_insertion ? 1 : 2))))
     && Array.isArray(value.deletions) && value.deletions.every(euDeletion)

@@ -1,3 +1,4 @@
+import { pairingPlatforms } from './fc-preset-rules.js';
 import { setDomainMetadata } from './project-domain-metadata.js';
 import { newAbmlComment } from './abml-model.js';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlModifier } from './abml-model.js';
@@ -84,6 +85,7 @@ const chargeRolePresets = ['DDKK-pos-D', 'DDKK-pos-E', 'DDKK-neg-K', 'DDKK-neg-R
 const cfaeRolePresets = ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'];
 
 const exclusive = [
+  ['LS', 'N434A'], ['IgG4-R409K', 'DDKK-neg-R', 'DDKK-neg-K'],
   ['ZW1-A','ZW1-B'], ['EW-RVT-A','EW-RVT-B'], ['K447del','GKdel'],
   ['FES','FEA','LALA','LALAPG','FALA','L235E','LALAPA','LALAGA','AEASS','FALA-P329G','L235E-P329G'],
   ['LALAPG','LALAPA','DAPA','P329G','L235E-P329G','FALA-P329G'],
@@ -95,7 +97,7 @@ const exclusive = [
   ['DDKK-neg-K', 'DDKK-neg-R', ...cfaeRolePresets], ['YTE', 'IHH-AAA-CH2'], ['LS', 'IHH-AAA-CH3']];
 
 export const areExclusiveAbmlPresets = (a: string, b: string): boolean =>
-  a !== b && exclusive.some(ids => ids.includes(a) && ids.includes(b));
+  a !== b && (exclusive.some(ids => ids.includes(a) && ids.includes(b)) || pairingPlatforms(id => id === a || id === b).length > 1);
 
 function presetGroup(group: readonly AbmlComment[], domain: AbmlDomain, preset: AbmlPreset): boolean {
   return domain.type === preset.domain && domain.modifiers.includes(preset.flag)

@@ -1,6 +1,7 @@
 name: vibe-engine
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -9,6 +10,15 @@ permissions:
   contents: read
 
 jobs:
+  verify-references:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python3 scripts/verify-catalog-citations.py --online
+
   check:
     name: Code Engine check
     runs-on: ubuntu-24.04

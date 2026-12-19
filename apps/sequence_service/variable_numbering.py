@@ -210,6 +210,25 @@ def _try_number(engine: ModuleType, item: tuple[str, str], kind: str, alignment:
         return unavailable_maps(RUNTIME_ERROR)
 
 
+def _vl_anchors(result: dict) -> set[int]:
+    return {r['position'] for m in result.get('variable_numbering', []) if m['scheme'] == 'IMGT'
+            for r in m['residues'] if not r['insertion'] and r['observed'] == 'C'}
+
+
+def _review_vl(engine: ModuleType, item: tuple[str, str], result: dict) -> dict:
+    anchors = _vl_anchors(result)
+    if not {24, 105} <= anchors or anchors & {23, 104}:
+        return result
+    try:
+        alternative = engine.run_hmmer([item], ncpu=1, hmmer_species=['human', 'mouse'])[0]
+        candidate = _try_number(engine, item, 'VL', alternative)
+    except (OSError, RuntimeError, IndexError, ValueError, TypeError):
+        return result
+    if {23, 104} <= _vl_anchors(candidate) and len(candidate.get('variable_numbering', [])) == len(SCHEMES):
+        return candidate
+    return result
+
+
 def _batch_results(engine: ModuleType, queries: list[tuple[str, str]], offset: int) -> Iterator[dict]:
     items = [(f'domain{index}', sequence) for index, (_, sequence) in enumerate(queries, offset)]
     try:
@@ -228,7 +247,8 @@ def _batch_results(engine: ModuleType, queries: list[tuple[str, str]], offset: i
             yield from _batch_results(engine, queries[midpoint:], offset + midpoint)
         return
     for (kind, _), item, alignment in zip(queries, items, alignments):
-        yield _try_number(engine, item, kind, alignment)
+        result = _try_number(engine, item, kind, alignment)
+        yield _review_vl(engine, item, result) if kind == 'VL' else result
 
 
 def _main(input_path: Path, output_path: Path) -> None:

@@ -35,6 +35,8 @@ _SCFV_CORES = re.compile(r'(?:G{3,4}S)+G?|GSTSGSGKPGSGEGSTKG|EGKSSGSGSESKST|KESG
 
 def scfv_linker(sequence: str, left: str) -> bool:
     """Test the internal gap without altering physical residue boundaries."""
+    if 4 <= len(sequence) <= 100 and set(sequence) == {'G', 'S'}:
+        return True
     prefixes = ('RTVA', 'RT', 'R') if left == 'VL' else ('ASTK',)
     for prefix in (*prefixes, 'TV', 'AS', 'SS', ''):
         if not sequence.startswith(prefix):

@@ -567,3 +567,35 @@ test.each(['VH', 'VHH'] as const)('accounts for an unexplained cysteine on %s', 
     residues: [23, 42, 104].map((position, i) => ({ position, domain_position: i+1, insertion: '', observed: 'C' })) }] };
   expect(await reviews(`${domain_type}(1)\nASEQ(1)=CCC;`, 'UNPAIRED-FREE-CYS', [record])).toHaveLength(1);
 });
+
+test('a single unlabelled candidate is not a dsFv pair', async () => {
+  const { source, annotations } = dsFvDocument({ selected: false, lightSequence: 'AA' });
+  expect(await reviews(source, 'DSFV-SITES', annotations)).toEqual([]);
+  expect(await reviews(source, 'UNPAIRED-FREE-CYS', annotations)).toHaveLength(1);
+  expect(await reviews('VH(1)-CH1(2)-H(3)-CH2(4)-CH3(5)', 'IGG1-UNPAIRED-C220', undefined, refs([2,3,4,5], 'IgG1'))).toHaveLength(1);
+});
+
+test('rejects incompatible claims before sequence import', () => {
+  for (const pair of [['LS','N434A'],['ZW1-A','EW-RVT-A']]) {
+    const term = pair[0] === 'LS' ? 'ENHANCEFCRN' : 'OTHER';
+    const source = 'CH3*(1)' + pair.map(id => `[MOD:${term},NOTE:${id}]`).join('');
+    expect(validateAbml(parseAbml(source).molecule).length).toBeGreaterThan(0);
+  }
+});
+
+test('distinguishes bilateral H435R from RF and deduplicates LS with RF', async () => {
+  const single = editEu(humanCh3, 342, {435:'R'});
+  const source = `CH3(1:2)|CH3(2:1)\nASEQ(1)=${single};ASEQ(2)=${single};`;
+  expect((await reviews(source, 'FCRN-BILATERAL-RF'))[0]?.message).toContain('H435R');
+  const combination = `CH3(1)\nASEQ(1)=${editEu(rf,342,{428:'L',434:'S'})};`;
+  expect(await reviews(combination, 'RF-FCRN-NEIGHBOR')).toHaveLength(1);
+  expect(await reviews(combination, 'FCRN-STACK')).toHaveLength(0);
+});
+
+test('compares declared platforms only across paired CH3 domains', () => {
+  const conflicts = (s: string) => validateAbml(parseAbml(s).molecule).filter(x => x.code === 'fc-platform-conflict');
+  const source = 'CH3*(1:2)[MOD:OTHER,NOTE:ZW1-A]|CH3*(2:1)[MOD:OTHER,NOTE:EW-RVT-A]';
+  expect(conflicts(source)).toHaveLength(1);
+  expect(conflicts(source.replace('EW-RVT-A', 'ZW1-B'))).toEqual([]);
+  expect(conflicts(source.replace(':2', '').replace(':1', ''))).toEqual([]);
+});

@@ -161,19 +161,22 @@ export function substituteFormatSpecificities(
     if (d.type === 'CL') {
       const target = ref(u),
         value = original.sequences.find(x => x.id === id && x.kind === 'ASEQ')?.value;
-      const previous = original.chains[address.chain]!.domains[address.index - 1];
+      const previous = original.chains[address.chain]!.domains.slice(0, address.index).reverse().find(x => x.type !== 'L');
       const edit = getJunctionEdit(d);
       const span = junctionSpan(edit);
       const custom = value && !edit && [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].some(x =>
         value.slice(2) === x.sequence.slice(2) && value !== x.sequence && !(previous?.type === 'VH' && value === x.sequence.replace(/^RT/, 'AS')));
-      const sequence = custom ? value.slice(0, 2) + target.sequence.slice(2)
+      const inserted = value && !edit && [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].find(x =>
+        value.endsWith(x.sequence) && value.length > x.sequence.length && value.length <= x.sequence.length + 2);
+      if (custom && !value.endsWith(target.sequence.slice(2))) throw Error('CHECK_ELBOW');
+      const sequence = custom ? value : inserted ? value!.slice(0, -inserted.sequence.length) + target.sequence
         : edit ? span.added + target.sequence.slice(span.removed)
         : previous?.type === 'VH' && target.gene === 'IGKC' ? target.sequence.replace(/^RT/, 'AS') : target.sequence;
       replacements.set(id, sequence);
       const before = value
         ? [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].find(x => x.sequence === value || (previous?.type === 'VH' && x.sequence.replace(/^RT/, 'AS') === value))
         : LIGHT_REFERENCES[d.metadata?.lightType ?? 'kappa'];
-      if (value && !before && !custom && !edit) warnings.push('CL_MUTATION_RESET');
+      if (value && !before && !custom && !inserted && !edit) warnings.push('CL_MUTATION_RESET');
       if (before?.gene !== target.gene)
         changes.push({ slot: code!, domainId: id, fromGene: before?.gene ?? '?', toGene: target.gene });
       sequences.push({ id, kind: 'ASEQ', value: sequence });

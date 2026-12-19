@@ -1,3 +1,4 @@
+import { pairingPlatforms, declaresSeed } from './fc-preset-rules.js';
 import { ABML_PRESETS, areExclusiveAbmlPresets, hasAbmlPreset } from './abml-presets.js';
 import { isDomainModifierAllowed, isPossibleGlycanDomain, supportsDomainSpecificity } from './abml-model.js';
 import { ABML_COMMENT_KEYS, ABML_DOMAIN_TYPES, ABML_MODIFIERS } from './abml-model.js';
@@ -207,6 +208,17 @@ export function validateAbml(molecule: AbmlMolecule): AbmlDiagnostic[] {
         const peerSpec = groupDomainSpecificity(opposite.parts);
         if (ownSpec && peerSpec && hasFvSpecificityMismatch({ ...domain, specificity: ownSpec }, { ...peer, specificity: peerSpec })) {
           report('fv-specificity-mismatch', `VH and VL have disjoint specificities (${ownSpec} and ${peerSpec}).`, span, 'warning');
+        }
+        if (pairType === 'CH3:CH3' && chain !== opposite.chain && reverse?.has(id)) {
+          const platforms = (d: AbmlDomain) => {
+            const names = ABML_PRESETS.filter(p => hasAbmlPreset(d, p)).map(p => p.id);
+            return [...pairingPlatforms(id => names.includes(id)), ...(declaresSeed(d) ? ['SEED'] : [])];
+          };
+          const left = platforms(domain);
+          const right = platforms(peer);
+          if (left.length === 1 && right.length === 1 && left[0] !== right[0]) {
+            report('fc-platform-conflict', `Review overlapping CH3 pairing designs (${left[0]} + ${right[0]}).`, span, 'warning');
+          }
         }
         const sameInterface = sameInterfaceModifiers.filter(flag => ownParts.some(part => part.modifiers.includes(flag))
           && opposite.parts.some(part => part.modifiers.includes(flag)));

@@ -43,6 +43,6 @@ export function InspectorReference({ domain, binding, euByDomain, t }: {
   return <div className="field inspector-reference">{label !== 'selectionGenotype' && <span>{t(label)}</span>}<div>{content}
     {domain.split === undefined && binding?.eu?.ambiguities?.map(site => <small key={site.domain_position}>
       {t('ambiguousSite')} · {site.domain_position} → {binding.eu?.coordinate_system ?? 'EU'} {site.candidates.join(' / ')}
-      {site.possible_insertion && ' / ' + t('possibleInsertion')}{site.display_deletion != null && ` · Δ${site.display_deletion} (${t('displayOnlyGap')})`}</small>)}
+      {site.possible_insertion && ' / ' + t('possibleInsertion')}{site.replacement && ' · ' + site.replacement + ' + ' + t('ambiguousDeletion')}{site.display_deletion != null && ` · Δ${site.display_deletion} (${t('displayOnlyGap')})`}</small>)}
   </div></div>;
 }

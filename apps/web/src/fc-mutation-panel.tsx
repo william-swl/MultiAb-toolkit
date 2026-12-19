@@ -416,7 +416,9 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       : !selection ? ['applyAll', 'removeAllFc', 'revertAllFc', 'completeDomains'] as const
       : entry.parts ? ['applyCombination', 'removeChainMutation', 'revertChain', 'completeCombination'] as const
       : ['apply', 'remove', 'revert', 'applyRemaining'] as const;
-    const label = plan?.retained?.length ? t('removeAddition') : t(actions[state === 'all' ? plan?.imported ? 2 : 1 : state === 'partial' ? 3 : 0]);
+    const label = plan?.affectedChains?.length
+      ? t(state === 'all' ? (plan.imported ? 'revert' : 'remove') : 'apply') + ' · ' + plan.affectedChains.map(n => 'Chain ' + n).join(', ')
+      : plan?.retained?.length ? t('removeAddition') : t(actions[state === 'all' ? plan?.imported ? 2 : 1 : state === 'partial' ? 3 : 0]);
     const unpaired = paired && plan?.standaloneChains.map(chain => t('unpairedChain', { number: chain + 1 })).join(' ');
     const remaining = plan?.remaining?.map(({ chain, index }) => {
       const domain = molecule.chains[chain]!.domains[index]!;

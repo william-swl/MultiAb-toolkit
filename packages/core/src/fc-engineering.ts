@@ -216,6 +216,7 @@ export function isFcPairEntry(entry: FcMutationEntry): boolean {
 }
 
 export interface FcMutationAction {
+  readonly affectedChains?: readonly number[];
   readonly remaining?: readonly DomainAddress[];
   readonly directions?: readonly { first: number; roles: readonly { chain: number; preset?: string }[]; editable: boolean }[];
   readonly state: 'none' | 'partial' | 'all';
@@ -498,14 +499,16 @@ function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state:
     const site = target.domain.type === (eu === 434 ? 'CH3' : 'CH2') ? target : adjacent && targetAt(molecule, adjacent);
     return site && editSite(molecule, site, eu, euByDomain) === aa;
   })) stack.push(['DHS', []]);
-  if (stack.length > 1 && stack.some(([, roles]) => roles.some(key => key === id))
+  if (stack.length > 1 && !(stack.length === 2 && stack.some(([key]) => key === 'RF')
+      && stack.some(([key]) => key === 'LS' || key === 'N434A')) && stack.some(([, roles]) => roles.some(key => key === id))
       && !(stack.length === 2 && stack.every(([key]) => key === 'YTE' || key === 'LS'))) {
     warnings.push(`Chain ${chain + 1} combines ${stack.map(([name]) => name).join(' + ')}. Review the net effect on FcRn binding.`);
   }
   if (fcMechanisms.hexabody.some(key => key === id) && fcMechanisms.hexabody.every(present)) {
     warnings.push(`Chain ${chain + 1} combines E345R and E430G. Review solution assembly and complement activation.`);
   }
-  const platforms = pairingPlatforms(present);
+  const peer = target.domain.type === 'CH3' ? partnerTarget(molecule, target, 'CH3') : undefined;
+  const platforms = pairingPlatforms(key => present(key) || !!peer && !!state(peer, key));
   if (declaresSeed(target.domain)) platforms.push('SEED');
   if (pairingPlatforms(key => key === id).length && platforms.length > 1) {
     warnings.push(`Review overlapping CH3 pairing designs (${platforms.join(' + ')}).`);
@@ -610,7 +613,7 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     const scope = selected.length ? selection : undefined;
     const pairs: Target[][] = [];
     const cfaePartners = new Map<Target, Target>();
-    const edits: [Target, string][] = units.flatMap(unit => {
+    let edits: [Target, string][] = units.flatMap(unit => {
       if (entry.parts) return planTargetsForParts(molecule, unit, entry, scope, euByDomain).map((target): [Target, string] => [
         target, entry.parts!.find(({ domain }) => domain === target.domain.type)!.preset,
       ]);
@@ -642,6 +645,12 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
       }
       return assigned;
     });
+    if (!selection && upperHingeEdit(entry.id) && ABML_PRESETS.find(p => p.id === entry.id)?.scope === 'selected') {
+      const available = edits.filter(([{ address, domain }]) => !implicitFabPartner(molecule, address.chain, address.index)
+        && !molecule.chains.some(c => c.domains.some(d => d.type === 'CL' &&
+          (domain.partners.includes(d.id!) || d.partners.includes(domain.id!)))));
+      if (available.length) edits = available;
+    }
     const active = edits.filter(([target, id]) => {
       const found = stateOf(target, id);
       return found === layer || found === 'imported' && layer === 'sequence';
@@ -734,6 +743,9 @@ export function planFcMutationAction(molecule: AbmlMolecule, mutationId: string,
     const removalWarning = removalRisk(molecule, entry, removal, stateOf);
     if (removalWarning) warnings.add(removalWarning);
     return { state, imported, directions, molecule: result, present, standaloneChains,
+      ...(!selection && upperHingeEdit(entry.id) ? {
+        affectedChains: (state === 'all' ? removal : additions).map(([site]) => site.address.chain + 1),
+      } : {}),
       ...(state === 'all' && retained.length ? { retained: [...new Set(retained)] } : {}),
       ...(state === 'partial' ? { remaining: additions.map(([target]) => target.address) } : {}),
       ...(warnings.size ? { warnings: [...warnings] } : {}),

@@ -27,9 +27,6 @@ class FcEvidenceTests(unittest.TestCase):
 
         path = Path(__file__).resolve().parents[2] / 'apps/web/src/gallery-snapshots.json'
         constants = {'CH1': {144, 200}, 'CH2': {261, 321}, 'CH3': {367, 425}, 'CL': {134, 194}}
-        # Paired +1 labels in the pinned ANARCI output. Audit the discrepancy separately.
-        shifted = {('Dupilumab', 6), ('Dupilumab', 13), ('Bimekizumab', 6), ('Bimekizumab', 13),
-                   ('Glofitamab', 16), ('Glofitamab', 18)}
         for name, project in json.loads(path.read_text()).items():
             sequences = {s['id']: s['value'] for s in project['sequences']}
             occupied = set()
@@ -47,10 +44,6 @@ class FcEvidenceTests(unittest.TestCase):
                     conserved = [r['domain_position'] for r in record['eu']['residues'] if r['eu'] in constants[kind]]
                 elif kind in {'VH', 'VL', 'VHH'}:
                     labels = (23, 104)
-                    if (name, domain) in shifted:
-                        shifted.remove((name, domain))
-                        labels = (24, 105)
-                        self.assertEqual(kind, 'VL')
                     conserved = [r['domain_position'] for m in record['variable_numbering'] if m['scheme'] == 'IMGT'
                                  for r in m['residues'] if r['position'] in labels and not r['insertion']]
                 else:
@@ -62,7 +55,7 @@ class FcEvidenceTests(unittest.TestCase):
                     occupied.add((domain, pos))
             self.assertEqual([(d, i) for d, seq in sequences.items() for i, aa in enumerate(seq, 1)
                               if aa == 'C' and (d, i) not in occupied], [], name)
-        self.assertFalse(shifted)
+
 
     def test_third_kabat_pair_needs_both_uninserted_sites(self) -> None:
         from .disulfides import fv_engineered_disulfides
@@ -75,3 +68,18 @@ class FcEvidenceTests(unittest.TestCase):
             bonds = fv_engineered_disulfides(chains, {'h': 'C', 'l': 'C'}, {1: 'C', 2: 'C'},
                                                {1: [2], 2: [1]}, records, [])
             self.assertEqual(len(bonds), expected)
+
+    def test_unmapped_and_conserved_sites(self) -> None:
+        from .disulfides import cysteine_findings
+        records = [{'domain_id': 1, 'domain_type': 'CH2', 'eu': {'residues': [
+            {'eu': 261, 'domain_position': 1}, {'eu': 321, 'domain_position': 2}]}}]
+        self.assertEqual(list(cysteine_findings({1: 'AC', 2: 'GCG'}, records, [])),
+                         [(1, 1, 'MISSING-INTRACHAIN-CYS'), (2, 2, 'UNPAIRED-FREE-CYS')])
+
+    def test_igg4_risk_requires_numbered_serine(self) -> None:
+        from .disulfides import cysteine_findings
+        for residue in ('S', 'P'):
+            record = {'domain_id': 1, 'domain_type': 'H', 'eu': {'reference': 'P01861', 'residues': [
+                {'domain_position': 1, 'observed': residue, 'eu': 228, 'reference': 'S'}]}}
+            self.assertEqual(list(cysteine_findings({1: residue}, [record], [])),
+                             [(1, 1, 'IGG4-FAE-RISK')] if residue == 'S' else [])

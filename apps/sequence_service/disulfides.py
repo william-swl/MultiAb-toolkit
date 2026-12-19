@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from .crossmab import UpperHinge
@@ -440,3 +441,39 @@ def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], fi
                 })
                 occupied.update((site['chain'], site['chainPosition']) for site in (left, right))
     return result
+
+
+def _hinge_risk(domain: int, eu: dict) -> Iterator[tuple[int, int, str]]:
+    if eu.get('reference') in {'P01861', 'P01861-1'}:
+        for site in eu['residues']:
+            if site['eu'] == 228 and site['observed'] == 'S':
+                yield domain, site['domain_position'], 'IGG4-FAE-RISK'
+
+
+def cysteine_findings(sequences: dict[int, str], records: list[dict], bonds: list[dict]) -> Iterator[tuple[int, int, str]]:
+    """Account for resolved endpoints and conserved sites in physical domain coordinates."""
+    occupied = {(site['domainId'], site['position']) for bond in bonds for site in (bond['left'], bond['right'])}
+    constants = {'CH1': {144, 200}, 'CH2': {261, 321}, 'CH3': {367, 425}, 'CL': {134, 194}}
+    by_id = {record['domain_id']: record for record in records}
+    for domain, sequence in sequences.items():
+        record = by_id.get(domain, {})
+        kind = record.get('domain_type')
+        eu = record.get('eu') or {}
+        if eu.get('alternate_reference') or 'X' in sequence:
+            continue
+        if kind == 'H':
+            yield from _hinge_risk(domain, eu)
+        conserved = {site['domain_position'] for site in eu.get('residues', ())
+                     if site['eu'] in constants.get(kind, ()) and not site.get('insertion')}
+        conserved.update(site['domain_position'] for m in record.get('variable_numbering', ()) if m['scheme'] == 'IMGT'
+                         for site in m['residues'] if site['position'] in (23, 104) and not site['insertion'])
+        if (kind in constants or kind in {'VH', 'VL', 'VHH'}) and len(conserved) != 2:
+            continue
+        if kind == 'H':
+            occupied.update((domain, r['domain_position']) for r in eu.get('residues', ())
+                            if r['eu'] in (226, 229) and r['reference'] == 'C')
+        for pos, residue in enumerate(sequence, 1):
+            if pos in conserved and residue != 'C':
+                yield domain, pos, 'MISSING-INTRACHAIN-CYS'
+            elif pos not in conserved and residue == 'C' and (domain, pos) not in occupied:
+                yield domain, pos, 'UNPAIRED-FREE-CYS'

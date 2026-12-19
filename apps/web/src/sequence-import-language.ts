@@ -22,6 +22,7 @@ const en = {
   ambiguousSite: "Ambiguous position",
   possibleInsertion: "possible insertion",
   displayOnlyGap: "display convention only",
+  ambiguousDeletion: "one deletion, position unresolved",
   selectionEu: "EU numbering",
   selectionKabat: "Kabat numbering",
   fcCompetingSignatures: "{{0}}: Multiple CH3 pairing signatures ({{1}}) require review.",
@@ -324,6 +325,9 @@ const en = {
   reviewFcStack: "Chain {{0}} combines {{1}}. Review the net effect on FcRn binding.",
   reviewHexStack: "Chain {{0}} combines E345R and E430G. Review solution assembly and complement activation.",
   reviewPlatformStack: "Review overlapping CH3 pairing designs ({{0}}).",
+  reviewBoth435: "Both Fc chains carry H435R. Verify FcRn binding.",
+  residueFinding: "{{0}} · domain {{1}} · residue {{2}}",
+  deletionConflict: "Cannot delete EU {{0}}. Check the current residue.",
   reviewBothRf: "Both Fc chains carry RF. Verify FcRn binding and pharmacokinetics.",
   reviewHingeS228: "EU S228 is present. Review Fab-arm exchange where the product requires stable arm pairing.",
   reviewIgg4Hinge: "Chain {{0}} IgG4 hinge ({{1}}). {{2}}",
@@ -1056,7 +1060,7 @@ const en = {
   bdFailed: "Annotation failed",
   bdTrim: "Input → trimmed",
   bdReset: "Custom CL reset to reference",
-  bdElbow: "Check the VL–CH1 elbow",
+  bdElbow: "Check the junction and CL bond endpoints before replacing the light chain",
   bdEmpty: "Add a format from Library or Editor.",
   bdConfirm: "Confirm",
   bdCancel: "Cancel",
@@ -1347,6 +1351,7 @@ const zh = {
   ambiguousSite: "位置有歧义",
   possibleInsertion: "可能插入",
   displayOnlyGap: "仅按惯例展示",
+  ambiguousDeletion: "缺失一位，位置未定",
   selectionEu: "EU 编号",
   selectionKabat: "Kabat 编号",
   fcCompetingSignatures: "{{0}}：检测到多个 CH3 配对签名（{{1}}），需要复核。",
@@ -1649,6 +1654,9 @@ const zh = {
   reviewFcStack: "链 {{0}} 同时含有 {{1}}，请评估对 FcRn 结合的综合影响。",
   reviewHexStack: "链 {{0}} 同时含有 E345R 与 E430G，请评估溶液中组装和补体激活风险。",
   reviewPlatformStack: "请复核叠加的 CH3 配对设计（{{0}}）。",
+  reviewBoth435: "两条 Fc 链均有 H435R，请复核 FcRn 结合。",
+  residueFinding: "{{0}} · 结构域 {{1}} · 第 {{2}} 位",
+  deletionConflict: "无法删除 EU {{0}}，请核对当前残基。",
   reviewBothRf: "Fc 双链均含 RF，请核实 FcRn 结合与药代动力学。",
   reviewHingeS228: "检出 EU S228。若产品需要稳定的 Fab 配对，请评估 Fab 臂交换。",
   reviewIgg4Hinge: "链 {{0}} IgG4 铰链（{{1}}）。{{2}}",
@@ -2381,7 +2389,7 @@ const zh = {
   bdFailed: "注释失败",
   bdTrim: "原始 → 裁剪后",
   bdReset: "自定义 CL 已重置为参考序列",
-  bdElbow: "请复核 VL–CH1 肘区",
+  bdElbow: "更换轻链前请复核肘部与 CL 二硫键端点",
   bdEmpty: "从构型库或编辑器加入构型。",
   bdConfirm: "确认",
   bdCancel: "取消",
@@ -2742,8 +2750,8 @@ export function reviewCategory(t: ReturnType<typeof sequenceImportText>, code: s
   if (/EFFECTOR|CDC/.test(code)) return t('reviewGroupEffector');
   if (code.includes('PROTEIN-L')) return t('reviewGroupProteinL');
   if (code.includes('PROTEIN-A')) return t('reviewGroupProteinA');
-  if (code.includes('HINGE')) return t('reviewGroupHinge');
-  if (/DSFV|KIH|CROSSMAB/.test(code)) return t('reviewGroupPair');
+  if (/HINGE|IGG4-FAE-RISK|UNPAIRED-C220/.test(code)) return t('reviewGroupHinge');
+  if (/DSFV|KIH|CROSSMAB|CYS|CH3-PLATFORM/.test(code)) return t('reviewGroupPair');
   return t('reviewGroupDesign');
 }
 
@@ -2798,7 +2806,7 @@ const evidenceKeys = [
   'noChangeProjected', 'fcRequiresEu', 'fcStaleEu', 'fcConflictingEu', 'fcAmbiguousId',
   'duplicateAseq', 'invalidSuppliedAseq', 'conflictingDomainLength', 'conflictingDseq', 'unsupportedPresetRule',
   'fcResolveMetadata', 'unsupportedPresetSubclass', 'cfaeVerifyWildType', 'fcVerifyReplacement', 'missingLys447',
-  'incompleteEuEvidence', 'mutationAnnotationConflict', 'conflictingLys447', 'ambiguousImportedPreset', 'junctionPriorSubclass',
+  'incompleteEuEvidence', 'mutationAnnotationConflict', 'conflictingLys447', 'deletionConflict', 'residueFinding', 'ambiguousImportedPreset', 'junctionPriorSubclass',
   'resolveFcMetadata', 'subclassEditConflict', 'frNoFv', 'frUniqueFv', 'frNoFrameworkReference',
   'frSelectVlFramework', 'frOwnershipConflict', 'frConflictingDseq', 'frDuplicateAseq', 'frPreviousFramework',
   'frInvalidAseq', 'frSelectFramework', 'frConflictingLength', 'frVerifyKabat', 'frUnknownResidue',

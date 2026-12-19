@@ -5,6 +5,8 @@
 
 ## 科学审查与回归
 
+- [601a43c 后续原型](prototype/post-601a43c.html)覆盖受保护臂、编号歧义、单侧 Cys、Fc 冲突和批量肘部。模型选择见 `variable_numbering.py`，链内及额外 Cys 见 `disulfides.py`。由 `test_api.py`、`test_disulfides.py` 和 `gallery.test.ts` 交叉核对。新增带链接目录项须同步题录。GitHub Actions 手动运行时执行联网核对。
+
 - 在 Gallery 或 Library 打开分子，选择恒定域核对参考坐标，再查看工程审查。[编号与证据](../docs/zh/science/references-and-numbering.md)对应 `eu_numbering.py`、`domain-annotations.ts`、`inspector-reference.tsx`，由 `test_eu_numbering.py`、`editor-state.test.ts`、`inspector-reference.test.ts` 验证候选位置与会话往返。
 - [工程规则](../docs/zh/science/engineering-rules.md)对应 `recognize.py`、`scfv_boundary.py`、`disulfides.py` 及同名 Python 测试。模板和轻链替换见 `abml-library.test.ts`、`crossmab.test.ts`、`batch-design.test.ts`。通过 `sh scripts/test-sequence-service.sh` 与 `npm test` 核验。
 - 编辑与导入分别由 `fc-engineering.test.ts` 和 `engineering-review.test.ts` 覆盖。G1–G5 另查 `gallery.test.ts`、`fc-preset-rules.test.ts` 和 `test_disulfides.py`。G6 执行 `python3 scripts/verify-catalog-citations.py`，发版前加 `--online` 对照 NCBI，主张仍需人工阅读来源。

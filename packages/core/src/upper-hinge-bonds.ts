@@ -13,7 +13,8 @@ const matches = (bond: ResidueDisulfide, a: number, b: number) =>
 
 export function implicitFabPartner(m: AbmlMolecule, chain: number, index: number): boolean {
   const domains = m.chains[chain]!.domains;
-  const ch1 = domains[index - 1];
+  const ch1 = domains.slice(0, index).reverse().find(d => d.type !== 'L');
+  if (ch1?.type === 'CL') return true;
   const hinge = domains[index]?.id;
   if (ch1?.type !== 'CH1' || hinge === undefined) return false;
   const declared = declaredDisulfidesForDomain(m, hinge);

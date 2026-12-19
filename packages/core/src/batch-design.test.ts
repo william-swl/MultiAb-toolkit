@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ABML_LIBRARY, inspectFormatSlots, parseAbml, swapFormatSpecificities, substituteFormatSpecificities } from './index.js';
+import { LIGHT_REFERENCES, ABML_LIBRARY, inspectFormatSlots, parseAbml, swapFormatSpecificities, substituteFormatSpecificities } from './index.js';
 import { createHash } from 'node:crypto';
 import type { BackendVariableNumbering, DomainAnnotation } from './domain-annotations.js';
 
@@ -122,4 +122,16 @@ test.each(['igg1','igg1-kih-crossmab-ch1-cl','igg4-kih-crossmab-fab'])('%s rebin
   expect(sites.every(s => s.position === s.sequence.length)).toBe(true);
   expect(endpoints).toHaveLength(2);
   expect(endpoints.every(s => s.position === s.sequence.length - 1)).toBe(true);
+});
+
+test('distinguishes inserted and ambiguous prefixes and sees VH across a linker', () => {
+  const unit = { vh: 'GAA', vl: 'GTT', lightType: 'lambda' as const };
+  const abml = 'VH.a(1:4)-L(2)-CL(3:5)|VL.a(4:1)-CH1(5:3)';
+  const format = (value: string) => ({ abml, sequences: [{ kind: 'ASEQ' as const, id: 3, value }] });
+  const k = LIGHT_REFERENCES.kappa.sequence;
+  const inserted = substituteFormatSpecificities(format('AS' + k), { a: unit });
+  expect(inserted.sequences.find(s => s.id === 3)?.value).toMatch(/^ASGQ/);
+  expect(() => substituteFormatSpecificities(format('QQ' + k.slice(2)), { a: unit })).toThrow('CHECK_ELBOW');
+  const back = substituteFormatSpecificities(format(k), { a: { ...unit, lightType: 'kappa' } });
+  expect(back.sequences.find(s => s.id === 3)?.value).toMatch(/^ASVAAP/);
 });

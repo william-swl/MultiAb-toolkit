@@ -1,0 +1,90 @@
+<!-- 已确认 · EN / 中文 -->
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>MultiAb-toolkit · Engineering review</title>
+<style>
+:root{--bg:#e9eef5;--paper:white;--soft:#f8fafd;--ink:#0f172a;--muted:#4b5a6e;--line:#d6dfeb;--blue:#1d4ed8;--tint:#eff6ff;--radius:11px;--gap:12px;font:13px/1.55 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body,h2,p{margin:0}header,nav,.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}header{padding:12px 24px;background:white;border-bottom:1px solid var(--line)}strong{font-size:16px;margin-right:auto}main{max-width:1080px;margin:32px auto;padding:0 20px}article{display:grid;grid-template-columns:1fr 1.15fr;gap:var(--gap);margin-top:16px}section{padding:22px;background:white;border:1px solid var(--line);border-radius:var(--radius);display:grid;gap:16px;align-content:start}h2{font-size:17px}p,small{color:var(--muted)}button{cursor:pointer;border:1px solid #bccbdc;border-radius:7px;padding:7px 12px;color:inherit;font:600 13px system-ui;background:white}button:hover:enabled,[aria-pressed=true]{background:var(--tint);color:var(--blue);border-color:#719ce8}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button:disabled{cursor:default;color:var(--muted);background:var(--soft);border-color:var(--line)}aside{padding:13px;border-radius:8px;background:var(--soft)}.ok{background:#e1f5ee;color:#126049}.warn{background:#fff4d6;color:#814500}.bad{background:#fff0ef;color:#a3202a}code{display:block;font:600 14px/2 monospace;white-space:pre-wrap}mark{background:#ffe29c;color:#653d00;padding:3px}footer{margin-top:15px;color:var(--muted)}nav button{border-color:transparent}nav button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #12244924}
+:root{--accent:#176b68;--space:20px;--rule:1px solid var(--line)}
+header strong{display:flex;align-items:center;gap:10px}header small{font-weight:500}
+main{margin-top:24px}nav{border-bottom:var(--rule);padding-bottom:14px}
+article{grid-template-columns:minmax(0,1fr) minmax(0,1.18fr)}
+section{min-width:0;overflow-wrap:anywhere;gap:var(--gap)}
+h2{padding-bottom:12px;border-bottom:var(--rule)}
+figure{margin:0;background:var(--soft);border-radius:8px;padding:12px}
+svg{width:100%;height:188px;display:block}svg text{fill:var(--ink);font-weight:600;font-size:12px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:var(--rule)}
+.item:last-child{border-bottom:none}.item span{color:var(--muted)}
+.tag{font-size:12px;font-weight:650;padding:3px 8px;border-radius:6px}
+aside div{margin-top:4px}button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+nav button[aria-pressed=true]{box-shadow:inset 0 -2px var(--blue)}
+#cases{margin-top:18px}#cases:before{content:attr(data-label);color:var(--muted);margin-right:4px}
+.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:var(--rule);padding:10px 6px}th{color:var(--muted);font-size:12px}
+</style>
+<header><strong><svg style="width:26px;height:28px" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 4L14 15 24 4M14 15V25" fill="none" stroke="var(--blue)" stroke-width="5" stroke-linecap="round"/></svg>MultiAb-toolkit <small>v0.1.0</small></strong><span id="status" class="tag warn"></span><button id="lang"></button></header>
+<main><nav></nav><div id="cases" class="row"></div><article aria-live="polite"></article><footer></footer></main>
+<script>
+let zh=false,tab=0,mode=0,op=0,done=false
+try{zh=localStorage.review601==='zh'}catch{}
+const t=(en,cn)=>zh?cn:en
+const buttons=(names,key,val)=>names.map((s,i)=>`<button data-key="${key}" data-i="${i}" aria-pressed="${i===val}">${s}</button>`).join('')
+const item=(a,b,level='')=>`<div class="item"><span>${a}</span><b class="tag ${level}">${b}</b></div>`
+const note=(a,b,c='warn')=>`<aside class="${c}"><b>${a}</b><div>${b}</div></aside>`
+const section=(a,b)=>`<section><h2>${a}</h2>${b}</section>`
+const action=(s,blocked=false)=>`<div class="actions"><button id="apply" ${blocked?'disabled':done?'':'class="primary"'}>${done?t('Undo','撤销'):s}</button></div>`
+const code=s=>'<code>'+s+'</code>'
+const table=(...rows)=>'<table>'+rows.map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+v+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('')+'</table>'
+function sketch(fab,blocked){
+const block=(x,y,label,color)=>`<rect x="${x}" y="${y}" width="50" height="30" rx="7" fill="${color}" stroke="#8298ae"/><text x="${x+25}" y="${y+19}" text-anchor="middle">${label}</text>`
+const side=(flip,isFab)=>`<g transform="translate(${flip?222:158} 102) rotate(${flip?34:-34})"><path d="M0 0V-84" stroke="#657d96" stroke-width="5"/>${block(-25,-97,isFab?'VH':'scFv',flip?'#d7eee9':'#d8e7ff')}${isFab?block(-25,-59,'CH1','#e2ebf6')+block(flip?36:-86,-97,'VL',flip?'#d7eee9':'#d8e7ff')+block(flip?36:-86,-59,'CL','#e2ebf6')+`<path d="M0 -8L${flip?60:-60} -29" stroke="#af7007" stroke-width="3"/>`:''}</g>`
+return `<figure><svg viewBox="0 -6 380 201" role="img" aria-label="${fab?'IgG1':'Fab–scFv–Fc'}">${side(false,true)+side(true,fab)}<path d="M158 113H222M158 103H222" stroke="#af7007" stroke-width="2"/>${[158,222].map((x,i)=>block(x-25,122,'CH2','#e2ebf6')+block(x-25,158,'CH3','#e2ebf6')+`<circle cx="${x}" cy="103" r="8" fill="${i&&!blocked?'#176b68':'#b54537'}" stroke="white" stroke-width="2"/><text x="${i?256:76}" y="141">Chain ${i?3:1}</text>`).join('')}</svg></figure>`
+}
+function render(){
+document.documentElement.lang=zh?'zh-CN':'en'
+document.querySelector('#lang').textContent=t('中文','English')
+document.querySelector('#status').textContent=t('Approved prototype','原型 · 已确认')
+const tabs=[t('Upper hinge','上铰链'),t('Numbering','编号证据'),t('Cysteines','半胱氨酸'),t('Fc review','Fc 审查'),t('Batch Design','批量设计')]
+const states=[[t('No selection','未选中'),t('Fab selected','选中 Fab'),t('scFv selected','选中 scFv'),t('Both blocked','两臂均阻断'),t('Deletion conflict','删除冲突')],[t('Model conflict','模型冲突'),t('Repeat deletion','重复区缺失'),t('Mixed event','替换伴缺失')],[t('One Cys','单侧 Cys'),t('Both sites','双侧 Cys'),t('Missing CL','缺少 CL'),t('IgG4 hinge','IgG4 铰链')],[t('Same chain','同链叠加'),t('Both chains','双链变更'),t('AbML only','仅 AbML')],[t('Known junction','肘部已明确'),t('Review required','肘部待复核')]]
+document.querySelector('nav').innerHTML=buttons(tabs,'tab',tab)
+const cases=document.querySelector('#cases')
+cases.dataset.label=t('Scenario','示例状态')
+cases.innerHTML=buttons(states[tab],'mode',mode)
+let a,b
+if(tab===0){
+const blocked=[1,3,4].includes(mode),del=op===1,err=mode===4
+a=section(mode===3?'IgG1 · Fab / Fab':'IgG1 · Fab / scFv',sketch(mode===3,blocked)+item('Chain 1 · Fab',t('Protected','保护配对'),'bad')+item('Chain 3 · '+(mode===3?'Fab':'scFv'),mode===3?t('Protected','保护配对'):err?t('Conflict','冲突'):mode===1?t('Outside selection','未选中'):done?t('Applied','已应用'):t('Available','可用'),blocked?mode===1?'':'bad':'ok'))
+b=section(t('Upper hinge · IgG1','上铰链 · IgG1'),(err?'<b>H-upper-del</b>':'<div class="row">'+buttons(['C220S','H-upper-del'],'op',op)+'</div>')+
+(err?note('Chain 3 · EU 220',t('Expected C, found S. Revert C220S before deleting EU 216–220.','预期为 C，当前为 S。请先回退 C220S，再删除 EU 216–220。'),'bad'):blocked?note('UNPAIRED-CL-C214',t('Removing C220 would leave CL C214 unpaired. ','移除 C220 会使 CL C214 失去配对。')+(mode===1?t('Select the scFv arm.','请选择 scFv 臂。'):t('Neither arm can be edited.','两条臂均不可编辑。')),'bad'):note(done?t('Applied to Chain 3','已应用至 Chain 3'):t('Only Chain 3 will change','仅变更 Chain 3'),t('Chain 1 keeps its Fab disulfide.','Chain 1 保留原有 Fab 二硫键。'),'ok')+code('Chain 3 · EU 216–220\n<mark>EPKSC</mark>DKTHT → '+(del?'DKTHT':'EPKS<mark>S</mark>DKTHT')))+action(blocked?t('Unavailable','不可应用'):t('Apply to Chain 3','应用至 Chain 3'),blocked))
+}
+if(tab===1){
+a=section(mode?'CH1 · EU':'VL · IMGT',mode?code('SLSS<mark>VV</mark>TVP → SLSS<mark>'+(mode===1?'V':'W')+'</mark>TVP')+item(t('Candidate sites','候选位点'),'EU 185 / 186'):table([t('HMM match','HMM 命中'),t('Cys sites','Cys 位点')],['rhesus','24 / 105'],['human','23 / 104'])+'<p>'+t('Same VL sequence under two species search settings.','同一条 VL 序列，两种物种搜索范围。')+'</p>')
+b=section(t('Position evidence','位点证据'),mode?note(mode===1?t('One deletion','缺失一位'):t('One substitution and one deletion','一次替换与一次缺失'),mode===1?t('Δ186 is shown by convention. Either V could be missing.','按惯例显示 Δ186，两个 V 均可能缺失。'):t('V → W is observed. The alignment cannot identify which V was replaced.','观察到 V → W，无法区分被替换的是哪个 V。')):note('CYS-NUMBERING-REVIEW',t('Check the species evidence before assigning positions. Both cysteines are present.','两处半胱氨酸均存在，请核对物种证据后再定位。')))
+b=b.replace('</section>',item(t('Site editing','定点编辑'),t('Awaiting evidence','等待核实'),'warn')+'</section>')
+}
+if(tab===2){
+const rows=[['VH · Kabat H100','C'],['VL · Kabat L50',mode?'C':'A']]
+a=section(mode<2?'Fv · Chain 1 / Chain 2':mode===2?'IgG1 · Chain 1':'IgG4 · Chain 1 / Chain 3',mode<2?table([t('Site','位点'),t('Residue','残基')],...rows):mode===2?code('VH–CH1–H–CH2–CH3')+item('EU 220','C')+item('CL',t('Missing','缺失'),'warn'):code('CP<mark>S</mark>C')+item('EU 228','S'))
+b=section(t('Engineering review','工程审查'),note(['UNPAIRED-FREE-CYS','DSFV-SITES','IGG1-UNPAIRED-C220','IGG4-FAE-RISK'][mode],[t('H100 has no mapped partner. L50 is alanine. Free thiol status is unknown.','H100 未找到配对，L50 为丙氨酸。游离巯基状态未知。'),t('Both cysteines are present. Connectivity remains unconfirmed.','两个位点均为半胱氨酸，尚未确认成键。'),t('C220 has no light-chain partner. Check whether the light chain was omitted.','C220 缺少轻链配对，请检查是否漏导入轻链。'),t('Both hinges retain S228. Review Fab-arm exchange risk.','两侧铰链均保留 S228，请复核 Fab 臂交换风险。')][mode],mode===1?'':'warn'))
+}
+if(tab===3){
+a=section(mode===2?'CH3 · AbML':'Fc · IgG1',mode===2?code('[MOD:ENHANCEFCRN,NOTE:LS]\n[MOD:ENHANCEFCRN,NOTE:N434A]'):mode===1?item('Chain 1','H435R')+item('Chain 3','H435R'):item('Chain 1 · LS','M428L / N434S')+item('Chain 1 · RF','H435R / Y436F'))
+b=section(t('Engineering review · 1 finding','工程审查 · 1 条'),note(['Chain 1 · LS + RF','Chain 1 / 3 · H435R','EU 434 · LS / N434A'][mode],[t('Review the combined effect on FcRn binding.','请复核两组变更对 FcRn 结合的共同影响。'),t('Both chains carry H435R. Check FcRn binding. Y436F is absent, so RF is incomplete.','双链均有 H435R，请复核 FcRn 结合。缺少 Y436F，RF 签名不完整。'),t('The declarations specify both S and A at one site. Resolve the conflict before applying. No sequence supplied.','同一位点同时声明 S 和 A，请先解决冲突。当前未提供序列。')][mode],mode===2?'bad':'warn'))
+}
+if(tab===4){
+a=section('CrossFab · VH–L–CL',item(t('Current','当前'),done?'Cλ':'Cκ')+item(t('Target','目标'),'Cλ')+item(t('Junction','肘部'),mode?t('Custom · unknown origin','自定义 · 来源未知'):t('Recorded insertion','已记录插入')))
+b=section(t('Replacement preview','替换预览'),mode?note(t('Check the junction','请复核肘部'),t('Cannot distinguish insertion from replacement. The original sequence and bond remain unchanged.','无法区分插入和替换，保留原序列与配对。')):code('<mark>AS</mark>RT… → <mark>AS</mark>GQ…')+item('CL C214',t('Last → penultimate','末位 → 倒数第二位'))+note(done?t('Replacement applied','已替换'):t('Preserve the insertion','保留插入片段'),t('Keep the Cλ prefix and relocate the bond endpoint.','保留 Cλ 前缀，并重新定位二硫键端点。'),'ok'))
+b=b.replace('</section>',action(t('Replace CL','替换 CL'),!!mode)+'</section>')
+}
+document.querySelector('article').innerHTML=a+b
+document.querySelector('footer').textContent=t('Independent examples · Changes affect this preview only.','各状态使用独立示例，操作仅在原型内生效。')
+}
+document.addEventListener('click',e=>{
+const el=e.target.closest('button')
+if(!el)return
+if(el.id==='lang'){zh=!zh;try{localStorage.review601=zh?'zh':'en'}catch{}}
+else if(el.id==='apply')done=!done
+else{const k=el.dataset.key,i=Number(el.dataset.i);if(k==='tab'){tab=i;mode=0}else if(k==='mode')mode=i;else op=i;done=false}
+render()
+})
+render()
+</script>

@@ -34,7 +34,7 @@ function checkSite({ segment, chain, offset }: Site, position: number, text: Eng
     cysteine: site.observed === 'C', resolved: true };
 }
 
-export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringReviewText = englishReviewText): EngineeringReview[] {
+export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringReviewText = englishReviewText, paired = new Set<string>()): EngineeringReview[] {
   const sites = chains.map(({ chainIndex, segments }) => {
     let offset: number | null = 0;
     return segments.map((segment): Site => {
@@ -61,7 +61,15 @@ export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringRe
     const managed = hasManagedDesign(domain) || !!pair?.some(item => hasManagedDesign(item.segment.domain));
     const signatures = [[44, 100], [105, 43], [100, 50]] as const;
     const candidates = vh && vl ? signatures.map(([h, l]) => [checkSite(vh, h, text), checkSite(vl, l, text)]) : [];
-    const matches = candidates.filter(row => row.some(endpoint => endpoint.cysteine));
+    const matches = candidates.filter((row, index) => {
+      if (!vh || !vl || !row.every(endpoint => endpoint.cysteine)) return false;
+      for (const [i, side] of [vh, vl].entries()) {
+        const site = side.segment.variableNumbering?.maps.find(m => m.scheme === 'Kabat')?.residues
+          .find(r => r.position === signatures[index]![i] && !r.insertion);
+        if (site) paired.add(`${side.chain}:${side.segment.domainIndex}:${site.domainPosition}`);
+      }
+      return true;
+    });
     if (!managed && !matches.length) continue;
     const source = vh ?? site;
     const selected = source.segment.domain;

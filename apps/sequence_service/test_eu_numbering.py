@@ -34,7 +34,7 @@ class EuNumberingTests(unittest.TestCase):
             eu = map_eu(query, hit, {hit.profile: reference})
             self.assertEqual(eu['ambiguities'], [
                 {'domain_position': 7 + i, 'candidates': [124 + i, 125 + i], 'possible_insertion': False,
-                 **({'display_deletion': 123 + len(ref)} if i == len(observed) - 1 else {})}
+                 **({'display_deletion': 123 + len(ref)} if observed != 'W' and i == len(observed) - 1 else {'replacement': 'V→W'} if observed == 'W' else {})}
                 for i in range(len(observed))])
             self.assertEqual(eu['unnumbered'], len(observed))
             self.assertEqual(eu['deletions'] + eu['substitutions'], [])
@@ -132,6 +132,9 @@ class EuNumberingTests(unittest.TestCase):
             ('P01857', 'PELLGGPS', 'PPAAGGPS', {'E233P', 'L234A', 'L235A'}),
             ('P01861', 'PEFLGGPS', 'PPVAGGPS', {'E233P', 'F234V', 'L235A'}),
             ('P01861', 'PEFLGGPS', 'PPVAGPS', {'E233P', 'F234V', 'L235A'}),
+            ('P01861', 'PEFLGGPS', 'PPVAAPS', {'E233P', 'F234V', 'L235A', 'G237A'}),
+            ('P01861', 'PEFLGGPS', 'PPAAGPS', {'E233P', 'F234A', 'L235A'}),
+            ('P01861', 'PEFLGGPS', 'PPVAGPD', {'E233P', 'F234V', 'L235A', 'S239D'}),
             ('P01861', 'PEFLGGPS', 'PEFLGPS', set()),
             ('P01861', 'PEFLGGPS', 'PEFEGPS', {'L235E'}),
             ('P01861', 'PEFLGGPS', 'PEAAGPS', {'F234A', 'L235A'}),

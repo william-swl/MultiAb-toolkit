@@ -153,8 +153,8 @@ dsFv（以及 ds-scFv）依赖 VH 与 VL 之间引入的一对 Cys，位置必�
 
 ### 效应功能目标冲突
 
-LPLIL (F243L/R292P/Y300L/V305I/P396L) — FcγR / ADCC.
-- **增强类**（`MOD:ENHANCEADCC`，或 `DE`、`DLE`、`SDIE`、`GAALIE`、`GASDALIE`）与任一**低效应特征**并存时报冲突。
+LPLIL（F243L/R292P/Y300L/V305I/P396L）归入 FcγR 结合与 ADCC 增强组。
+- **增强类**（`MOD:ENHANCEADCC`，或 `DE`、`DLE`、`SDIE`、`GAALIE`、`GASDALIE`、`LPLIL`）与任一**低效应特征**并存时报冲突。
 - 低效应特征包括：`LALA`、`LALAPG`、`TM`、`PVA-ΔG236`、`LALAGA`、`D265A`、`G236R/L328R`、`IgG1σ`、`L235E`、`P329A/S/R`、非 Asn 的 `N297`、`S298P`、非 Ser/Thr 的 `T299`，以及明确的 IgG4 Fc。
 - `S267E/L328F`（`SELF`）与静音设计并存时，报 `SELF-EFFECTOR-CONFLICT`。
 
@@ -199,7 +199,7 @@ Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录�
 | --- | --- | --- | --- |
 | **确定 VHH** | 命中 VHH HMM profile，或满足严格 IMGT 证据（42/49/50/52 四个 FR2 位点至少命中 3 处） | `VHH` | 否（保留检测置信度） |
 | **羊驼胚系支持** | 不紧邻 `CH1`/`CL` 且满足上下文条件，全链导入中 `hmm_species` 与 `v_species` 均为 `alpaca`（编辑器单域刷新需 HMM、V、J 三项均为 `alpaca` 才自动清除复核标记） | `VHH` | 视触发路径而定 |
-| **`contextual`** | 独立单域或已识别单域融合中，4 个 FR2 位点均无插入码且同时命中 `42` 和 `50`（如 NbALFA PDB `6I2G`：`Y42/R49/R50/M52/W118`），或无插入码的 IMGT `118` 位为 `R`（如 Ozoralizumab），或串联重链可变域中间的 S118 | `VHH`（暂定） | **是**（附 `classification_review`） |
+| **`contextual`** | 独立单域或已识别单域融合中，4 个 FR2 位点均无插入码且同时命中 `42` 和 `50`（如 NbALFA PDB `6I2G`：`Y42/R49/R50/M52/W118`），或无插入码的 IMGT `118` 位为 `R`（如 Ozoralizumab），或S118 同时有 alpaca HMM 命中支持 | `VHH`（暂定） | **是**（附 `classification_review`） |
 | **`topology`** | 较弱或无 hallmark，但通过已识别的 3–40 aa 接头连接至 Fab/Fc，或可变域直接位于已识别 Fc 铰链之前 | `VH`（待复核） | **是** |
 | **`constant_junction`** | 与相邻 `CH1` 或 `CL` 间隔 ≤3 aa，同时满足严格/宽松 IMGT 证据或 HMM+V 均为 alpaca | 保留 `VH` | **是** |
 
@@ -237,7 +237,11 @@ SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 Ig
 
 ### 序列审查的证据边界
 
-- VH/VL 间先识别标准接头和克隆侧翼（VL 后 R、RT、RTVA，VH 后 ASTK）。其他候选长 5–35 aa，至少三种残基，GSTAPEKQD 占比 ≥85%，FWYILVM ≤10%。边界划分保留全部残基。见 `test_scfv_boundary.py`、`test_recognize.py`。
+- VH/VL 间先识别标准接头和克隆侧翼（VL 后 R、RT、RTVA，VH 后 ASTK）。双向均接受同时含 G 和 S 且仅含这两种残基的 4–100 aa 接头。同链自动配对另要求至少 12 aa。其他候选长 5–35 aa，至少三种残基，GSTAPEKQD 占比 ≥85%，FWYILVM ≤10%。边界划分保留全部残基。见 `test_scfv_boundary.py`、`test_recognize.py`。
 - 逐链检查可变域 IMGT 23/104、恒定区参考 Cys 和已记录端点。保留 IgG4 S228 时提示交换风险，无 CL 的 IgG1 C220 提示复核。缺号、掩码和未解释 Cys 不能证明游离巯基。CH3 仅在唯一互补 C354/C349 时预测成键。无标签 VH/VL 也核查 [Kabat 44/100、105/43、100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37)。见 `test_disulfides.py`、`engineering-review.test.ts`。
 - 同链检查 FcRn 组合与 E345R/E430G，同一 Fc 检查双侧 RF 与配对平台叠加。IgG1 cFAE 需两臂 EU 405/409 分别为 L/K 和 F/R。重叠位点以实际残基为准，不能据此量化半衰期。见 `fc-preset-rules.test.ts`、`fc-engineering.test.ts`。目录证据见 [Hale 等](https://pubmed.ncbi.nlm.nih.gov/39279104/) 和 [Namisaki 等](https://pubmed.ncbi.nlm.nih.gov/32182240/)，逐条关联见 `scripts/catalog-citations.json`。
 - 相邻 CH2 和 CH3 同时具备 EU L309D/Q311H/N434S 才将 [DHS](https://pubmed.ncbi.nlm.nih.gov/31695028/) 纳入组合审查。[SEED](https://pubmed.ncbi.nlm.nih.gov/20299542/) 涉及 IgG/IgA 片段交换，仅对明确标注 `[MOD:OTHER,NOTE:SEED]` 的 CH3 检查平台冲突，不从单个替换推断。二者均不新增编辑预设。
+
+- 无标签 dsFv 需唯一互配且同组 Kabat 两端均为 Cys。单侧 H100 或 L50 未找到配对时提示复核。显式标注的设计仍检查缺失端点。仅有 CH1 不能证明 C220 已配对。铰链 C226/C229 的真实配对还取决于链拷贝数，WT IgG4 S228 风险独立于键图显示。
+- 同一条链的 LS 或 N434A 与 RF 组合只报告一次。双侧 H435R 单点不代表完整 RF。无序列时仅核查预设声明及相同 Fc 上的配对平台。LALAPG 和 P329G 的组合证据见 [Schlothauer 等](https://pubmed.ncbi.nlm.nih.gov/27578889/)，不将组合结果外推至单点。
+- 回归用例见 `test_disulfides.py`、`test_scfv_boundary.py`、`test_recognize.py`、`engineering-review.test.ts` 和 `fc-engineering.test.ts`。

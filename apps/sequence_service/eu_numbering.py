@@ -145,7 +145,7 @@ IGG1_HINGE_PRESET_RULES = (
 IGG4_HINGE_PRESET_RULES = (('S228P', '*', 'STABILIZATION', ('S228P',)),)
 KIH_ROLE_PRESETS = frozenset({'KIH-knob', 'KIH-hole'})
 IGG1_LOWER_HINGE_REFERENCE = 'PELLGGPS'
-IGG4_CANONICAL_GAP = re.compile(r'(?:PE[ACDEFGHIKLMNPQRSTVWY]{2}|PPVA)GPS')
+IGG4_CANONICAL_GAP = re.compile(r'(?:PE[ACDEFGHIKLMNPQRSTVWY]{2}|PP[VA]A)(?:GPS|APS|GPD(?=VFLF))')
 IGG1_CANONICAL_GAP = re.compile(r'P[EP][ACDEFGHIKLMNPQRSTVWY]{2}[GA](?:PS|[ACDEFGHIKLMNPQRSTVWY]{2}(?=VFLF))')
 AMBIGUOUS_CYSTEINE_SITES = {
     ('CH1', frozenset({'P01859_CH1', 'P01861_CH1'})): 131,
@@ -390,11 +390,11 @@ def _map_segment(segment: str, query: str, positions: list[int], canonical_gap: 
          'possible_insertion': None in options}
         for i, options in enumerate(candidates, 8 if canonical_gap else 1) if len(options) > 1
     ]
-    _repeat_display(segment, positions, ambiguities)
+    _repeat_display(segment, query, positions, ambiguities)
     return mapping, deletion_indices, ambiguities
 
 
-def _repeat_display(segment: str, positions: list[int], events: list[dict]) -> None:
+def _repeat_display(segment: str, query: str, positions: list[int], events: list[dict]) -> None:
     # Only adjacent, sliding pairs spanning an identical run represent a single repeat loss.
     for i, event in enumerate(events):
         sites = event['candidates']
@@ -404,7 +404,11 @@ def _repeat_display(segment: str, positions: list[int], events: list[dict]) -> N
             continue
         left = positions.index(sites[0])
         if segment[left] == segment[left + 1]:
-            event['display_deletion'] = sites[1]
+            observed = query[event['domain_position'] - 1]
+            if observed == segment[left]:
+                event['display_deletion'] = sites[1]
+            else:
+                event['replacement'] = f'{segment[left]}→{observed}'
 
 
 def map_eu(query: str, hit: Hit, references: dict[str, str]) -> dict[str, Any] | None:

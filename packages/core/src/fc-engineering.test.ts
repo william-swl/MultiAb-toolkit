@@ -1047,3 +1047,8 @@ test('protects a conventional Fab even when the H–CL declaration is omitted', 
   const model = typed('VH(1:6)-CH1(2:7)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)', 'IgG1', [0]);
   expect(planFcMutationAction(model, 'C220S', { chain: 0, index: 2 }).reason).toContain('UNPAIRED-CL-C214');
 });
+
+test('upper hinge selection follows the arm across a linker', () => {
+  const model = typed('VH(1:6)-CH1(2:7)-L(8)-H(3)-CH2(4)-CH3(5)|VL(6:1)-CL(7:2)', 'IgG1', [0]);
+  expect(planFcMutationAction(model, 'C220S', { chain: 0, index: 3 }).reason).toContain('UNPAIRED-CL-C214');
+});

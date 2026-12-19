@@ -88,5 +88,95 @@
     "authorString": "Namisaki H, Saito S, Hiraishi K, Haba T, Tanaka Y, Yoshida H, Iida S, Takahashi N.",
     "supports": "acid-induced aggregation",
     "literature": "Namisaki H et al., PLoS One 2020"
+  },
+  "KiH disulfide": {
+    "pmid": "9661204",
+    "pmcid": null,
+    "doi": "10.1038/nbt0798-677",
+    "title": "An efficient route to human bispecific IgG.",
+    "pubYear": "1998",
+    "authorString": "Merchant AM, Zhu Z, Yuan JQ, Goddard A, Adams CW, Presta LG, Carter P.",
+    "supports": "Disulfide stabilization of the heterodimer interface",
+    "literature": "Merchant et al., Nat Biotechnol 1998"
+  },
+  "LS": {
+    "pmid": "20081867",
+    "pmcid": "PMC2855492",
+    "doi": "10.1038/nbt.1601",
+    "title": "Enhanced antibody half-life improves in vivo activity.",
+    "pubYear": "2010",
+    "authorString": "Zalevsky J, Chamberlain AK, Horton HM, Karki S, Leung IW, Sproule TJ, Lazar GA, Roopenian DC, Desjarlais JR.",
+    "supports": "Fc half-life engineering",
+    "literature": "Zalevsky et al., Nat Biotechnol 2010"
+  },
+  "IHH-AAA": {
+    "pmid": "27742718",
+    "pmcid": "PMC5090659",
+    "doi": "10.15252/emmm.201505889",
+    "title": "Targeting key angiogenic pathways with a bispecific CrossMAb optimized for neovascular eye diseases.",
+    "pubYear": "2016",
+    "authorString": "Regula JT, Lundh von Leithner P, Foxton R, Barathi VA, Cheung CM, Bo Tun SB, Wey YS, Iwata D, Dostalek M, Moelleken J, Stubenrauch KG, Nogoceke E, Widmer G, Strassburger P, Koss MJ, Klein C, Shima DT, Hartmann G.",
+    "supports": "FcRn attenuation in the ocular CrossMAb construct",
+    "literature": "Medesan et al., J Immunol 1997;\nKim et al., Eur J Immunol 1999;\nRegula et al., EMBO Mol Med 2016"
+  },
+  "LALA": {
+    "pmid": "1833457",
+    "pmcid": null,
+    "doi": null,
+    "title": "Human Fc gamma RI and Fc gamma RII interact with distinct but overlapping sites on human IgG.",
+    "pubYear": "1991",
+    "authorString": "Lund J, Winter G, Jones PT, Pound JD, Tanaka T, Walker MR, Artymiuk PJ, Arata Y, Burton DR, Jefferis R.",
+    "supports": "Lower hinge interactions with Fc gamma receptors",
+    "literature": "Lund et al., J Immunol 1991"
+  },
+  "LALAPG": {
+    "pmid": "27578889",
+    "pmcid": null,
+    "doi": "10.1093/protein/gzw040",
+    "title": "Novel human IgG1 and IgG4 Fc-engineered antibodies with completely abolished immune effector functions.",
+    "pubYear": "2016",
+    "authorString": "Schlothauer T, Herter S, Koller CF, Grau-Richards S, Steinhart V, Spick C, Kubbies M, Klein C, Umaña P, Mössner E.",
+    "supports": "P329G LALA combined silencing",
+    "literature": "Schlothauer et al., PEDS 2016"
+  },
+  "P329G": {
+    "pmid": "27578889",
+    "pmcid": null,
+    "doi": "10.1093/protein/gzw040",
+    "title": "Novel human IgG1 and IgG4 Fc-engineered antibodies with completely abolished immune effector functions.",
+    "pubYear": "2016",
+    "authorString": "Schlothauer T, Herter S, Koller CF, Grau-Richards S, Steinhart V, Spick C, Kubbies M, Klein C, Umaña P, Mössner E.",
+    "supports": "P329G in LALA and SPLE combinations only",
+    "literature": "Schlothauer et al., PEDS 2016"
+  },
+  "FES": {
+    "pmid": "18560159",
+    "pmcid": "PMC2467532",
+    "doi": "10.1107/S0907444908007877",
+    "title": "Structural characterization of a human Fc fragment engineered for lack of effector functions.",
+    "pubYear": "2008",
+    "authorString": "Oganesyan V, Gao C, Shirinian L, Wu H, Dall'Acqua WF.",
+    "supports": "Structure of the effector-attenuated Fc",
+    "literature": "Oganesyan et al., Acta Crystallogr D 2008"
+  },
+  "LPLIL": {
+    "pmid": "17875730",
+    "pmcid": null,
+    "doi": "10.1158/0008-5472.CAN-07-0696",
+    "title": "Fc optimization of therapeutic antibodies enhances their ability to kill tumor cells in vitro and controls tumor expansion in vivo via low-affinity activating Fcgamma receptors.",
+    "pubYear": "2007",
+    "authorString": "Stavenhagen JB, Gorlatov S, Tuaillon N, Rankin CT, Li H, Burke S, Huang L, Vijh S, Johnson S, Bonvini E, Koenig S.",
+    "supports": "Fc optimization and activating Fc gamma receptors",
+    "literature": "Stavenhagen et al., Cancer Res 2007"
+  },
+  "EW-RVT": {
+    "pmid": "24132142",
+    "pmcid": null,
+    "doi": "10.1158/1535-7163.MCT-13-0628",
+    "title": "A heterodimeric Fc-based bispecific antibody simultaneously targeting VEGFR-2 and Met exhibits potent antitumor activity.",
+    "pubYear": "2013",
+    "authorString": "Choi HJ, Kim YJ, Lee S, Kim YS.",
+    "supports": "Heterodimeric Fc construct",
+    "literature": "Choi et al., Mol Cancer Ther 2013"
   }
 }

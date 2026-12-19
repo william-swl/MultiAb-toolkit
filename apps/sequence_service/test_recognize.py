@@ -128,6 +128,20 @@ class SequenceAnnotationTests(unittest.TestCase):
                          {'current': 'VH', 'alternate': 'VHH', 'rule': 'topology'})
 
     # docs/antibody-engineering-qa.md#vhvhh-分类与复核
+    def test_serine118_requires_independent_support(self) -> None:
+        from .recognize import _vhh_hallmark
+        sites = [{'position': pos, 'observed': aa, 'insertion': ''}
+                 for pos, aa in zip((42, 49, 50, 52, 118), 'VGLWS')]
+        evidence = {'variable_numbering': [{'scheme': 'IMGT', 'residues': sites}]}
+        self.assertIsNone(_vhh_hallmark(evidence))
+        self.assertEqual(_vhh_hallmark(dict(evidence, germline={'hmm_species': 'alpaca'})), 'contextual')
+
+    def test_lower_hinge_extension_variants(self) -> None:
+        from .recognize import hinge_prefix_match
+        for prefix, tail in [('EPKSCDKTHTCPPCPA', 'PEAAG'), ('ESKYGPPCPSCPA', 'PEFEG')]:
+            self.assertIsNotNone(hinge_prefix_match(prefix + tail))
+            self.assertIsNone(hinge_prefix_match(prefix + 'PQQQG'))
+
     def test_light_chain_n_terminal_fusion_preserves_fab_pairing(self) -> None:
         linker = 'GGGGS' * 3
         for fusion, rule in (('FERGW', None), ('FARVW', 'contextual'), ('VGLWW', 'topology')):

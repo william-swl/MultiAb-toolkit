@@ -1,5 +1,4 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { syncUpperHinge } from '../../../packages/core/src/upper-hinge-bonds';
 import { applyFcPreset, setAbmlPair, carryForwardDomainAnnotations, extractDomainMetadata, extractDomainSequences, planFcMutationAction, serializeStructureAbml, declaredDisulfidesForDomain, ABML_LIBRARY, aseqSha256, bindDomainAnnotations, bindDomainAnnotationsSync, checkDiagramGeometry, domainAnnotationRequest, layoutAbml, parseAbml, validatedStructureAnnotations } from '@multiab/core';
 import type { DomainAnnotation, StructureAnnotations } from '@multiab/core';
 import { reconcileFcEdit, appendLibraryProject, assess, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, pinLayout, readEditorSession, removeLostSequenceDisulfides, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, STORAGE_KEY, serializeEditorSession, travel } from './editor-state';
@@ -401,9 +400,16 @@ test.each(['C220S', 'H-upper-del'])('%s retains other bonds and restores only a 
   const plan = planFcMutationAction(before, id, selection, maps(before, original.domainAnnotations), original.annotations);
   expect(plan.reason).toContain('UNPAIRED-CL-C214');
   const historical = applyFcPreset(before, 0, 2, id, true, maps(before, original.domainAnnotations).get(3));
-  const applied = reconcileFcEdit(before, syncUpperHinge(before, historical, 3, id, true, original.annotations), original.annotations);
   const originalBonds = original.annotations!.disulfides!;
   const fab = originalBonds.find(b => [b.left.domainId, b.right.domainId].includes(7))!;
+  // Historical session with a removed Fab bond, created before the C214 guard.
+  const saved = structuredClone(setAbmlPair(historical, 3, 7, null));
+  const hinge = saved.chains[0]!.domains[2]!;
+  const clSequence = saved.sequences.find(record => record.id === 7)!.value;
+  Object.assign(hinge.metadata!.fcEdits!.find(edit => edit.preset === id)!, {
+    removedFab: [{ hinge: 3, cl: 7, clSequence, bonds: [fab] }],
+  });
+  const applied = reconcileFcEdit(before, saved, original.annotations);
   const move = (site: typeof fab.left) => site.domainId !== 3 ? site : {
     ...site, position: site.sequence.lastIndexOf('C') + 1,
     chainPosition: site.chainPosition + site.sequence.lastIndexOf('C') + 1 - site.position,
@@ -474,6 +480,8 @@ test.each(['fab-scfv-fc-igg1-kih', 'fab-scfv-lh-fc-igg1-kih'])('%s protects only
   const apply = (chain: number, id: string) => planFcMutationAction(model, id,
     { chain, index: model.chains[chain]!.domains.findIndex(d => d.type === 'H') }, maps, project.annotations);
   for (const id of ['C220S', 'H-upper-del']) expect(apply(0, id).reason).toContain('UNPAIRED-CL-C214');
+  const auto = planFcMutationAction(model, 'C220S', undefined, maps, project.annotations);
+  expect(auto.molecule?.chains.slice(0, 2), auto.reason).toEqual(model.chains.slice(0, 2));
   const restored = apply(2, 'C220S');
   expect(restored.molecule?.chains.slice(0, 2), restored.reason).toEqual(model.chains.slice(0, 2));
   expect(restored.molecule?.chains[2]).not.toEqual(model.chains[2]);

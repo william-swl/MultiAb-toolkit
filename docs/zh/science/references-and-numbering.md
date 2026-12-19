@@ -98,4 +98,6 @@ Library 的 42 套离线构型采用公开结构（RCSB PDB / 专利）的可变
 
 [专利表 4 与序列表](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34)在 CH1 有差异。表中为 W，采用正式 SEQ ID 13 第 191–192 位 VV，配合 SEQ ID 14，链长 452/335 aa，各两份。构建体对照见[补图 S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx)。
 
-仅所有最优比对一致的坐标可用于位点操作。VV→V、GGG→GG 或 VV→W 保留候选，重复区缺失按 C 端展示，不据此调用替换。固定模型下 Dupilumab、Bimekizumab、Glofitamab 各两个 VL 的 Cys 同时偏后一个位置，提示复核，保留原编号。见 `test_eu_numbering.py`、`gallery.test.ts`。
+仅所有最优比对一致的位置可用于编辑。VV→V 与 GGG→GG 按惯例在重复区末端展示缺失。VV→W 显示一次替换和一次缺失，位置仍待核实。IgG4 下铰链结合参考及侧翼检查缺口，保留双 G 对照。见 `test_eu_numbering.py`。
+
+全物种搜索若在 VL 的 IMGT 24/105 同时见 Cys 且 23/104 均未见 Cys，则另用 human/mouse HMM 比对。仅在 Kabat 与 IMGT 都可用且 IMGT 23/104 均为 Cys 时采用新比对，否则保留初始结果供复核。此规则选择比对模型，不能证明物种来源。Dupilumab、Bimekizumab 和 Glofitamab 的六个 VL 由 `gallery.test.ts` 和 `test_disulfides.py` 逐域核查。
