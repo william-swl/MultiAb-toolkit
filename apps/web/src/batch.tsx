@@ -939,7 +939,7 @@ export function CollectionView({
                       };
                       run(
                         'batchAnnotating',
-                        { ...input, table, language, endpoint: sequenceEndpoint.trim() },
+                        { ...input, table, autoPair: retryPair || !!input.autoPair, language, endpoint: sequenceEndpoint.trim() },
                         { retryId: current.id }
                       );
                     }}
@@ -1044,6 +1044,7 @@ export function CollectionView({
                     </button>
                     <input
                       aria-label={t('batchRename')}
+                      key={g.name}
                       defaultValue={g.name}
                       maxLength={120}
                       onKeyDown={e => {

@@ -879,6 +879,7 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.bd-panel:nth-child(2) .bd-bar button');
  await upload('.bd-modal input','units.csv','group,name,vh_or_vhh,vl,cl_override,notes\nPanel A,One,GAA,GGG,,\nPanel B,Two,GTT,GAA,,\n');
  await click('.bd-modal footer .primary');await count('.bd-units summary b',2);
+ assert.deepEqual(await e("[...document.querySelectorAll('.bd-units .unit-handle')].map(b=>[b.textContent.trim(),getComputedStyle(b,'::before').content])"), [['⠿','none'],['⠿','none']]);
  await until(()=>e("document.querySelector('.bd-units').innerText.split('Ready').length===3"),'annotated');
  for(let i=1;i<=2;i++){await click('.bd-slots>div:nth-child('+i+') button');await click('.bd-modal .bd-body>button:nth-of-type('+i+')')}
  const firstCard=await e("document.querySelector('.bd-card').id");
@@ -906,7 +907,10 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await until(()=>e("document.querySelector('.confirm-dialog[open]')?.textContent.includes('/v1/annotate')"),'retry service confirmation');
  await click('.confirm-dialog[open] footer button');
  assert.ok(await e("document.querySelector('.bd-units').textContent.includes('Annotation was interrupted')"));
+ s.groups[0].name='Restored group';
  await restore(s);
+ await until(()=>e("document.querySelector('.bd-group > .bd-bar > input')?.value === 'Restored group'"),'restored group name');
+ assert.equal(await e(`(()=>{const input=document.querySelector('.bd-group > .bd-bar > input');input.focus();input.value='draft';input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return input.value})()`),'Restored group');
  await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'hydrated design');
  const exportGroup='.workspace-view[data-active=true] > .batch-workspace .bd-group .bd-export';
  await click(exportGroup+' summary');

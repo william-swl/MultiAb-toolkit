@@ -39,6 +39,15 @@
 
 ## 里程碑
 
+### v0.2.0 版本更新
+
+- [x] 根包、Web、Core 与根锁文件同步至 0.2.0。已在生产构建中验证工作台显示 `MultiAb-toolkit v0.2.0`。独立文档站版本保持不变。
+
+### 6d130e9 复查
+
+- [x] 组装单元仅显示一个拖拽手柄。导入时只对请求层识别的网络故障显示连接失败。组名随已保存值同步，Esc 取消编辑。表格重试保留对称配对策略，预设互斥表排除 SELF 自配对。
+- 回归见 `verify-batch-browser.mjs`、`verify-editor-import-browser.mjs` 和 `effector-conflicts.test.ts`。
+
 ### 1598aae 后续 · 科学规则与工作台修复（已完成）
 
 已核对 20 项科学规则与 50 项 UX 意见。[功能和验证入口](feature-map.md)与[双语原型](prototype/post-1598aae.html)保留。仅支持桌面交互，画布复制、折叠及 ＋ Swap 延续悬停与键盘操作。

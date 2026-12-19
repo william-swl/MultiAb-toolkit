@@ -157,8 +157,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
     } catch (error) {
       if (controller.signal.aborted) return;
       const timeout = error instanceof DOMException && error.name === 'TimeoutError';
-      const detail = timeout ? t('timeout') : error instanceof TypeError ? t('unreachable')
-        : error instanceof Error ? error.message : t('annotationError');
+      const detail = timeout ? t('timeout') : error instanceof Error ? error.message : t('annotationError');
       if (serviceSettings.current && (timeout || error instanceof SyntaxError || error instanceof SequenceRequestError && error.code === 'unreachable' ||
         /^(?:(?:the )?sequence service|use a local HTTP address)/i.test(detail))) {
         serviceSettings.current.open = true;

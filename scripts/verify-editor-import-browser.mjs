@@ -600,6 +600,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         window.releaseHeld = () => resolve(Response.json(fixture));
       });
       window.annotationCalls.push(JSON.parse(options.body));
+      if (window.annotationMode === 'decode-error') return { ok: true, json() { throw new TypeError('Response decoding failed'); } };
       if (window.annotationMode === 'network-error') throw new TypeError('Network error');
       if (window.annotationMode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
       if (window.annotationMode === 'multiple') return Response.json({ molecules: [...fixture.molecules, ...fixture.molecules] });
@@ -660,7 +661,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Remove chain 3');
   await setField('[aria-label="Chain 2 sequence"]', 'FGHI');
 
-  for (const [mode, message] of [['network-error', 'Could not reach'], ['timeout', 'timed out'], ['multiple', 'exactly one molecule'], ['invalid', 'invalid AbML']]) {
+  for (const [mode, message] of [['decode-error', 'Response decoding failed'], ['network-error', 'Could not reach'], ['timeout', 'timed out'], ['multiple', 'exactly one molecule'], ['invalid', 'invalid AbML']]) {
     await evaluate(`window.annotationMode = ${quote(mode)}`);
     await button('Annotate sequences');
     await waitForAlert(message);
@@ -680,7 +681,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'FASTA records');
   await annotateWithStationaryPointer();
   const calls = await evaluate('window.annotationCalls');
-  assert.deepEqual(calls, Array(6).fill({ format: 'fasta', text: fasta }));
+  assert.deepEqual(calls, Array(7).fill({ format: 'fasta', text: fasta }));
   await button('Load into Editor');
   await until(() => evaluate("!document.querySelector('dialog')"), 'closed after import');
   assert.equal(await source(), response.molecules[0].abml);
