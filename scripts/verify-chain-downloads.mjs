@@ -31,7 +31,7 @@ function matchesRgb(pdfColor, channels) {
 
 function chainSections(contents) {
   const [full, details] = contents.join('\n').split('(Full-length sequence) Tj')[1].split('(Domain details) Tj');
-  return [full, details];
+  return [full, details.split('(Sequence guide) Tj')[0]];
 }
 
 function countTemplateWarnings(contents) {
@@ -403,7 +403,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const edited = pdfText(editedPath).replace(/\s+/g, ' ').replace(/MultiAb \/ Chain sequences \d+ /g, '');
   assert.match(edited, /Bold colored text marks mutated residues: Disulfide FcRn Effector function KiH \/ Heterodimerization Others/);
   const { contents, outline: editedOutline } = pdfStructure(await readFile(editedPath));
-  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide']);
+  assert.deepEqual(editedOutline.map(({ title }) => title), ['Format', 'Chain 1', 'Sequence guide','AbML']);
   const swatchFills = contents.flatMap(page => [...page.matchAll(/^([\d.]+ [\d.]+ [\d.]+) rg\n[\d.]+ [\d.]+ 7\. -7\. re\nf$/gm)]
     .map(([, fill]) => fill));
   assert.equal(swatchFills.length, 6);
@@ -642,7 +642,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(numberingPdf, /Mutations: VH H44C \(Kabat\)/);
   assert.match(numberingPdf, /Mutations: VL L100C \(Kabat\)/);
   const numberingStructure = pdfStructure(await readFile(join(directory, 'multiab-chains.pdf')));
-  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  assert.deepEqual(numberingStructure.outline.map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide','AbML']);
   for (const section of chainSections(numberingStructure.contents)) {
     verifyCdr(section, lightCdrChannels, browserSwatches[0].channels, 'C');
   }
@@ -722,7 +722,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for(const label of ['Chain 1','Chain 2','VHH']) assert.ok(diagramText.includes(label), label);
   assert.match(format, /(?:-?\d+(?:\.\d*)?\s+){6}c\s+S\b/, 'Format includes a stroked vector curve for the Linker');
   assert.doesNotMatch(format, /\[5\.?\s+3\.?\] 0\.? d/, 'The Linker is no longer dashed');
-  assert.deepEqual(outline.slice(0, 4).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide']);
+  assert.deepEqual(outline.slice(0, 5).map(({ title }) => title), ['Format', 'Chain 1', 'Chain 2', 'Sequence guide','AbML']);
   const [overview, chain1, chain2] = outline;
   assert.equal(overview.page, 1);
   assert.equal(chain1.page, 1);

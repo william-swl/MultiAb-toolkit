@@ -240,7 +240,8 @@ test('clears only unsupported subclasses and preserves manual notes and supplied
   const cleaned = clearNonIggSubclasses(input);
   expect(findNonIggConstantDomains(cleaned)).toEqual([]);
   expect(cleaned.sequences).toEqual(input.sequences);
-  expect(serializeAbml(cleaned)).toBe('CH1(1)[NOTE:keep]-CH2(2)|CH1(3)\nASEQ(1)=ACDE;');
+  expect(serializeAbml(cleaned)).toBe('CH1(1)[NOTE:keep]-CH2(2)|CH1(3)');
+  expect(cleaned.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 1, 'ACDE']]);
   expect(findNonIggConstantDomains(input)).toHaveLength(2);
 });
 

@@ -262,8 +262,8 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
 
 
   const { abml, ...project } = session.editor;
-  session.activeView = 'batch-parse';
-  session.parseGroups = [{id:'fixture',name:'CrossMab',filename:'crossmab.csv',created:new Date(0).toISOString(),
+  session.activeView = 'collection';
+  session.groups = [{origin:'parsed',id:'fixture',name:'CrossMab',filename:'crossmab.csv',created:new Date(0).toISOString(),
     rows:[{...project,index:0,id:'CrossMab',source:abml,original:abml,status:'pass',messages:[],warnings:[],classificationReviews:[],statusReasons:[]}]}];
   await dropSession(JSON.stringify(session));
   await until(()=>evaluate("!!document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')"),'session preview');

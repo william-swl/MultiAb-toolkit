@@ -3,6 +3,11 @@
 先按[使用手册](user-guide.md)操作，再从本页查找对应的实现、限制和验收用例。[文档中心](README.md)
 
 
+## 编辑、组装和合集
+
+- [确认原型](prototype/post-b345cda-ia-abml-vhh.html)与[合集指南](../docs/zh/guide/batch-and-cli.md)对应 `main.tsx`、`batch-design.tsx`、`batch.tsx`。槽位、互换与 v1–v3 会话见 `batch-design-state.test.ts`、`app-session.test.ts`。
+- 纯构型导出、失败行清单与分页由 `abml.test.ts`、`batch-export.test.ts`、`verify-chain-downloads.mjs` 和 `verify-batch-browser.mjs` 验证。RF 联合提示见 `engineering-review.test.ts`。
+
 ## 科学审查与回归
 
 - [601a43c 后续原型](prototype/post-601a43c.html)覆盖受保护臂、编号歧义、单侧 Cys、Fc 冲突和批量肘部。模型选择见 `variable_numbering.py`，链内及额外 Cys 见 `disulfides.py`。由 `test_api.py`、`test_disulfides.py` 和 `gallery.test.ts` 交叉核对。新增带链接目录项须同步题录。GitHub Actions 手动运行时执行联网核对。
@@ -42,7 +47,7 @@
 
 ## 工作区切换、通知与历史
 
-- **Editor / Batch** 共用顶部栏。切换期间 Editor 画布保留尺寸、视图位置和内容。支持减少动态效果系统设置。
+- **Editor / Assemble / Collection** 共用顶部栏。切换期间 Editor 画布保留尺寸、视图位置和内容。支持减少动态效果系统设置。
 - 顶栏 Undo、Redo 及快捷键恢复名称、AbML、注释和布局。回到早期状态后继续编辑会截断后续步骤。自动编号回填到对应快照，手动刷新编号单独记为一步。
 - 通知显示在视口右下角。信息和成功通知 3.5 秒后消失，警告和错误 7 秒后消失。悬停或键盘聚焦暂停计时。支持手动关闭，适用的操作在通知中提供 Undo。
 - [界面原型](../.specs/prototype/workbench-streamline-and-antigen.html) · [撤销与重做单测](../apps/web/src/editor-state.test.ts) · [双语键单测](../apps/web/src/sequence-import-language.test.ts) · [切换、通知与抽屉浏览器验收](../scripts/verify-batch-browser.mjs)
@@ -60,7 +65,7 @@
 
 - **Editor → AbML** 使用 **Standard / Mini** 切换编辑与只读视图。复制按钮在输入框右上角。Valid / Error 表示语法状态，可展开诊断并跳到原文。含项目数据的 Mini 可从复制通知导出完整会话。[规则与验收](abml-grammar.md#standard-与-mini)
 - **Inspector → Summary** 根据导入的纯拓扑文字区分有 `{n}` 的域级声明与未声明域间键。域级声明以金色实线绘制，Cys 位点由序列或残基证据支持。摘要提供序列导入并只读显示参考亚类。[浏览器与渲染验收](../scripts/verify-editor-browser.mjs) · [域键测试](../packages/core/src/abml-render.test.ts)
-- **Sequences** 可选择域、编辑单域序列、复制去重链，以及导出 FASTA 和 PDF。从 Add domains 插入结构域，在画布选中后可按 Delete 删除。**All chains / Unique**、**IMGT / Kabat**、**Replace / Append** 及 **Editor / Batch** 使用等宽滑动分段控件，并尊重减少动态效果。切换编号体系时，恒定域和接头沿用已缓存的投影。[序列浏览器验收](../scripts/verify-editor-browser.mjs)
+- **Sequences** 可选择域、编辑单域序列、复制去重链，以及导出 FASTA 和 PDF。从 Add domains 插入结构域，在画布选中后可按 Delete 删除。**All chains / Unique**、**IMGT / Kabat**、**Replace / Append** 及 **Editor / Assemble / Collection** 使用等宽滑动分段控件，并尊重减少动态效果。切换编号体系时，恒定域和接头沿用已缓存的投影。[序列浏览器验收](../scripts/verify-editor-browser.mjs)
 
 ## AbML 域级同步高亮
 

@@ -33,6 +33,18 @@ export interface DesignUnit {
 }
 const variable = (type: string) => ['VH', 'VL', 'VHH'].includes(type);
 
+export function formatSlotProfile(m: AbmlMolecule) {
+  const profile = inspectFormatSlots(m);
+  const {slots} = profile;
+  const fvCount = slots.filter(x=>x.kind==='fv').length;
+  const vhhCount = slots.filter(x=>x.kind==='vhh').length;
+  const composition = [fvCount && 'Fv', vhhCount && 'VHH'].filter(Boolean).join(' + ');
+  const valid = profile.valid && fvCount+vhhCount===slots.length && slots.every(x=>
+    x.kind!=='vhh'|| !m.chains.some(c=>c.domains.some(d=>['VH','VL'].includes(d.type)&&d.specificity?.includes(x.code))));
+  return {...profile, valid, total:slots.length, fvCount,vhhCount,composition,
+    signature:slots.map(x=>'.'+x.code+' '+(x.kind==='fv'?'Fv':x.kind.toUpperCase())).join(' · ')};
+}
+
 export function inspectFormatSlots(m: AbmlMolecule) {
   const domains = m.chains.flatMap(c => c.domains);
   const vars = domains.filter(d => variable(d.type));

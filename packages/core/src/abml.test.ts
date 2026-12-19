@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseAbml, serializeAbml, validateAbml } from '@multiab/core';
+import { renumberAbml, parseAbml, serializeAbml, validateAbml } from '@multiab/core';
 
 const cases = [
   'VL-CL|VH-CH1-H-CH2-CH3',
@@ -40,7 +40,8 @@ describe('AbML structure', () => {
       ['retired-adc', 'error', '[ADC] is no longer supported', '[ aDc ]'],
     ]);
     expect(validateAbml(molecule)).toEqual([]);
-    expect(serializeAbml(molecule)).toBe('VH.a(1)-CH1[NOTE:keep ^]|C[TYPE:SMCC]\nASEQ(1)=ACDE;');
+    expect(serializeAbml(molecule)).toBe('VH.a(1)-CH1[NOTE:keep ^]|C[TYPE:SMCC]');
+  expect(molecule.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 1, 'ACDE']]);
   });
 
   test('preserves comment whitespace and canonicalizes qualifier order', () => {
@@ -54,7 +55,8 @@ describe('AbML structure', () => {
     const input = "VL'1(9:40)-L-VL'2(9)|VH(40:9)\nASEQ(9)=ACDE; DSEQ(40)=ACGT;";
     const { molecule } = parseAbml(input);
     const output = serializeAbml(molecule, { numbering: 'sequential' });
-    expect(output).toBe("VL'1(1:3)-L(2)-VL'2(1)|VH(3:1)\nASEQ(1)=ACDE;\nDSEQ(3)=ACGT;");
+    expect(output).toBe("VL'1(1:3)-L(2)-VL'2(1)|VH(3:1)");
+  expect(renumberAbml(molecule).molecule.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 1, 'ACDE'], ['DSEQ', 3, 'ACGT']]);
     expect(issueCodes(output)).toEqual([]);
   });
 

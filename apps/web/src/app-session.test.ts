@@ -5,16 +5,17 @@ const snapshot = { text: 'VHH.a(1)', validText: 'VHH.a(1)', pins: {} };
 test('global and editor-only session scope', () => {
   expect(readSession(serializeEditorSession(snapshot)).workspace).toBeUndefined();
   const state = emptyWorkspace();
-  state.activeView = 'batch-design';
+  state.activeView = 'assemble';
   const content = writeSession(snapshot, state);
   expect(readSession(content).workspace).toEqual(state);
-  expect(() => readSession(content.replace('"version":2', '"version":3'))).toThrow();
+  expect(() => readSession(content.replace('"version":3', '"version":4'))).toThrow();
   state.design.bindings.a = 'missing';
   expect(() => readSession(writeSession(snapshot, state))).toThrow();
 });
 test('optional sections default empty and repeated row indices remain independent', () => {
   const workspace = emptyWorkspace();
   const group = (id: string) => ({
+    origin: 'parsed' as const,
     id,
     name: id,
     filename: 'same',
@@ -34,11 +35,49 @@ test('optional sections default empty and repeated row indices remain independen
       },
     ],
   });
-  workspace.parseGroups = [group('one'), group('two')];
+  workspace.groups = [group('one'), group('two')];
   const parsed = JSON.parse(writeSession(snapshot, workspace));
   delete parsed.design;
-  expect(readSession(JSON.stringify(parsed)).workspace?.parseGroups.map(g => g.rows[0]?.id)).toEqual(['one', 'two']);
-  expect(parsed.parseGroups[0].rows[0].svg).toBeUndefined();
-  parsed.parseGroups[1].id = 'one';
+  expect(readSession(JSON.stringify(parsed)).workspace?.groups.map((g) => g.rows[0]?.id)).toEqual(['one', 'two']);
+  expect(parsed.groups[0].rows[0].svg).toBeUndefined();
+  parsed.groups[1].id = 'one';
   expect(() => readSession(JSON.stringify(parsed))).toThrow();
+});
+
+test('v2 merges design then parse and upgrades the active view', () => {
+  const old = { ...JSON.parse(writeSession(snapshot, emptyWorkspace())), version: 2, activeView: 'batch-parse' };
+  const g = { name: 'test', created: '', filename: '', rows: [] };
+  old.designGroups = [{ ...g, id: 'd' }];
+  old.parseGroups = [{ ...g, id: 'p' }];
+  const w = readSession(JSON.stringify(old)).workspace!;
+  expect(w.activeView).toBe('collection');
+  expect(w.groups.map((g) => g.origin)).toEqual(['assembled', 'parsed']);
+});
+
+test('old inline batch data is split immediately before a v3 re-export', () => {
+  const old = JSON.parse(writeSession(snapshot, emptyWorkspace()));
+  const source = 'VHH.a(1)\nASEQ(1)=ACDE;';
+  const row = {
+    id: 'a',
+    index: 0,
+    source,
+    original: source,
+    status: 'pass',
+    warnings: [],
+    messages: [],
+    classificationReviews: [],
+    statusReasons: [],
+  };
+  old.version = 2;
+  old.includeSequences=true;
+  old.activeView='batch-design';
+  old.parseGroups = [{ name: 'x', filename: '', id: 'p', created: '', rows: [row] }];
+  const state = readSession(JSON.stringify(old)).workspace!;
+  expect(state.groups[0]!.rows[0]).toMatchObject({
+    source: 'VHH.a(1)',
+    original: 'VHH.a(1)',
+    sequences: [{ kind: 'ASEQ', id: 1, value: 'ACDE' }],
+  });
+  expect(state.activeView).toBe('assemble');
+  expect(writeSession(snapshot, state)).not.toMatch(/ASEQ\(|includeSequences/);
 });

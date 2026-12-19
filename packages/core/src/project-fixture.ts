@@ -11,5 +11,6 @@ export function projectFixture(source: string, metadata?: DomainMetadataMap): Ab
 export function reopenProject(molecule: AbmlMolecule, sequential = false, editText = (source: string) => source): AbmlMolecule {
   const source = sequential ? renumberAbml(molecule).molecule : molecule;
   const metadata = readDomainMetadata(JSON.parse(JSON.stringify(extractDomainMetadata(source) ?? {})));
-  return projectFixture(editText(serializeAbml(source)), metadata);
+  const legacy = [serializeAbml(source), ...source.sequences.map(r=>r.kind+'('+r.id+')='+r.value+';')].join('\n');
+  return projectFixture(editText(legacy),metadata);
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Batch } from './batch';
+import { CollectionView } from './batch';
+import { AssembleView } from './batch-design';
 import { Editor } from './editor';
 import { loadSequenceImportLanguage, rememberSequenceImportLanguage, WorkbenchLanguage } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
@@ -11,7 +12,7 @@ import { useConfirmDialog } from './ui';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import { emptyWorkspace, readSession, writeSession, validateDesign } from './app-session';
 import type { Workspace } from './app-session';
-import { designKey, info, withFormats } from './batch-design-state';
+import { designKey, info, withFormats, uniqueId } from './batch-design-state';
 import { downloadBlob, moleculeFilename } from './export';
 import { EditorSessionError, MAX_SESSION_BYTES } from './editor-state';
 import type { EditorSnapshot } from './editor-state';
@@ -65,7 +66,12 @@ function Workbench({
   useEffect(() => {
     if (!toast) return;
     function escape(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open], :popover-open, details.bd-export[open], .mutation-scope [aria-expanded=true]')) return;
+      if (
+        e.key !== 'Escape' ||
+        e.defaultPrevented ||
+        document.querySelector('dialog[open], :popover-open, details.bd-export[open], .mutation-scope [aria-expanded=true]')
+      )
+        return;
       e.preventDefault();
       setToast(undefined);
     }
@@ -88,21 +94,29 @@ function Workbench({
       setSaveFailed(false);
     } catch {
       setSaveFailed(true);
-      notify({ tone: 'warning', message: t('projectSaveFailed'), actionLabel: 'exportSession', action: () => exportRef.current() });
+      notify({
+        tone: 'warning',
+        message: t('projectSaveFailed'),
+        actionLabel: 'exportSession',
+        action: () => exportRef.current(),
+      });
     }
   }, [state.design]);
   const [saveFailed, setSaveFailed] = useState(false);
-  const protect = saveFailed || !!state.parseGroups.length || !!state.designGroups.length;
+  const protect = saveFailed || !!state.groups.length;
   useEffect(() => {
     if (!protect) return;
-    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
   }, [protect]);
   function onMode(next: WorkspaceMode) {
     setBatchEditing(false);
-    setState(s => ({ ...s, activeView: next }));
-    setToast(current => (current?.action ? undefined : current));
+    setState((s) => ({ ...s, activeView: next }));
+    setToast((current) => (current?.action ? undefined : current));
   }
   function onExport() {
     try {
@@ -122,14 +136,14 @@ function Workbench({
       const { editor, workspace: w } = readSession(await file.text());
       if (
         !(await confirm({
-          title: t('importSession'), danger: true,
+          title: t('importSession'),
+          danger: true,
           confirmLabel: t('bdConfirm'),
           body: (
             <p>
               {w
-                ? t('bdImportV2', {
-                    parse: w.parseGroups.length,
-                    design: w.designGroups.length,
+                ? t('iaConfirm', {
+                    groups: w.groups.length,
                     formats: w.design.formats.length,
                     units: w.design.units.length,
                   })
@@ -141,8 +155,8 @@ function Workbench({
         return;
       if (w) {
         setState(w);
-        setEpoch(x => x + 1);
-      } else setState(s => ({ ...s, activeView: 'editor' }));
+        setEpoch((x) => x + 1);
+      } else setState((s) => ({ ...s, activeView: 'editor' }));
       setBatchEditing(false);
       setInitial(editor);
       const issues = domainNumberingMessages(language, editor.domainNumberingIssues);
@@ -155,35 +169,65 @@ function Workbench({
         tone: 'error',
         message:
           e instanceof EditorSessionError && e.kind === 'version'
-            ? t('sessionVersionError', { version: String(e.detail), expected: 2 })
+            ? t('sessionVersionError', { version: String(e.detail), expected: 3 })
             : e instanceof EditorSessionError && e.kind === 'field'
               ? t('sessionFieldError', { field: String(e.detail) })
               : t((e as Error).message === 'sessionLimit' ? 'sessionLimit' : 'sessionInvalid'),
       });
     }
   }
+  function onCollect(snapshot: EditorSnapshot) {
+    const { text, validText, ...project } = structuredClone(snapshot);
+    const previous = state.groups.find((g) => g.origin === 'editor');
+    const group = previous ?? {
+      origin: 'editor' as const,
+      id: crypto.randomUUID(),
+      filename: '',
+      name: t('editor'),
+      created: new Date().toISOString(),
+      rows: [],
+    };
+    const id = uniqueId(new Set(group.rows.map((r) => r.id)), project.moleculeName || 'Molecule');
+    const row = {
+      ...project,
+      id,
+      index: group.rows.length,
+      source: validText,
+      original: validText,
+      status: 'pass' as const,
+      messages: [],
+      warnings: [],
+      classificationReviews: [],
+      statusReasons: [],
+    };
+    const updated = { ...group, rows: [...group.rows, row] };
+    setState((s) => ({ ...s, groups: [updated, ...s.groups.filter((g) => g.id !== group.id)] }));
+    notify({
+      tone: 'success',
+      message: t('iaSaved'),
+      actionLabel: 'bdParse',
+      action: () => {
+        setState((s) => ({ ...s, activeView: 'collection', activeGroup: group.id }));
+        setBatchEditing(false);
+      },
+    });
+  }
   function onAdd({ validText, text, ...project }: EditorSnapshot) {
     try {
       const first = state.design.formats[0];
-      if (first) {
-        const before = info(first).slots,
-          after = info({ ...project, id: '', origin: 'editor', abml: validText }).slots;
-        const reason =
-          before.length !== after.length
-            ? 'bdCount'
-            : before.some(x => x.kind === 'vhh') !== after.some(x => x.kind === 'vhh')
-              ? 'bdVhh'
-              : null;
-        if (reason) {
-          notify({ tone: 'warning', message: t(reason) });
-          return;
-        }
+      const next = info({ ...project, id: '', origin: 'editor', abml: validText });
+      if (!next.valid || (first && info(first).signature !== next.signature)) {
+        notify({
+          tone: 'warning',
+          message: t('bdMismatch') + (first ? ' ' + info(first).signature + ' → ' + next.signature : ''),
+        });
+        return;
       }
       const design = withFormats(state.design, [
         ...state.design.formats,
         { ...project, id: crypto.randomUUID(), abml: validText, origin: 'editor' },
       ]);
-      setState(s => ({ ...s, design, activeView: 'batch-design' }));
+      setState((s) => ({ ...s, design, activeView: 'assemble' }));
       notify({ tone: 'success', message: t('bdAdded') });
       setBatchEditing(false);
     } catch {
@@ -191,11 +235,11 @@ function Workbench({
     }
   }
   function update(fn: (s: Workspace) => Workspace) {
-    setState(s => fn(s));
+    setState((s) => fn(s));
   }
   function onBatchEditing(editing: boolean) {
     setBatchEditing(editing);
-    if (!editing) setToast(current => (current?.action ? undefined : current));
+    if (!editing) setToast((current) => (current?.action ? undefined : current));
   }
 
   useEffect(() => {
@@ -219,7 +263,7 @@ function Workbench({
               type="file"
               ref={input}
               accept=".json,application/json"
-              onChange={e => {
+              onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
                 if (file) void onImport(file);
@@ -236,24 +280,46 @@ function Workbench({
           <Editor
             resetEpoch={epoch}
             initial={initial}
-            onSnapshot={s => (snapshot.current = s)}
+            onCollect={onCollect}
+            onSnapshot={(s) => (snapshot.current = s)}
             {...preferences}
             active={editorActive}
           />
         </div>
-        {(['batch-parse', 'batch-design'] as const)
-          .filter(mode => visited.current.has(mode))
-          .map(mode => (
+        {(['collection', 'assemble'] as const)
+          .filter((mode) => visited.current.has(mode))
+          .map((mode) => (
             <div key={epoch + mode} className="workspace-view" data-active={view === mode} inert={view !== mode}>
-              <Batch
-                {...preferences}
-                state={state}
-                update={update}
-                design={mode === 'batch-design'}
-                active={view === mode}
-                editingActive={view === mode && batchEditing}
-                onEditingChange={onBatchEditing}
-              />
+              {mode === 'assemble' ? (
+                <AssembleView
+                  value={state.design}
+                  update={(fn) => update((s) => ({ ...s, design: fn(s.design) }))}
+                  notify={notify}
+                  add={(rows) => {
+                    const id = crypto.randomUUID();
+                    const name = t('bdDesign') + ' ' + (state.groups.filter((g) => g.origin === 'assembled').length + 1);
+                    update((s) => ({
+                      ...s,
+                      activeView: 'collection',
+                      activeGroup: id,
+                      groups: [
+                        { id, name, filename: name, created: new Date().toISOString(), origin: 'assembled', rows },
+                        ...s.groups,
+                      ],
+                    }));
+                  }}
+                />
+              ) : (
+                <CollectionView
+                  {...preferences}
+                  state={state}
+                  update={update}
+
+                  active={view === mode}
+                  editingActive={view === mode && batchEditing}
+                  onEditingChange={onBatchEditing}
+                />
+              )}
             </div>
           ))}
       </div>

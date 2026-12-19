@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { LIGHT_REFERENCES, ABML_LIBRARY, inspectFormatSlots, parseAbml, swapFormatSpecificities, substituteFormatSpecificities } from './index.js';
+import { LIGHT_REFERENCES, formatSlotProfile, ABML_LIBRARY, inspectFormatSlots, parseAbml, swapFormatSpecificities, substituteFormatSpecificities } from './index.js';
 import { createHash } from 'node:crypto';
 import type { BackendVariableNumbering, DomainAnnotation } from './domain-annotations.js';
 
@@ -134,4 +134,14 @@ test('distinguishes inserted and ambiguous prefixes and sees VH across a linker'
   expect(() => substituteFormatSpecificities(format('QQ' + k.slice(2)), { a: unit })).toThrow('CHECK_ELBOW');
   const back = substituteFormatSpecificities(format(k), { a: { ...unit, lightType: 'kappa' } });
   expect(back.sequences.find(s => s.id === 3)?.value).toMatch(/^ASVAAP/);
+});
+
+test('slot profiles count labels independently of physical copies and reject incomplete slots',()=>{
+  const profile=(source:string)=>formatSlotProfile(parseAbml(source).molecule);
+  expect(profile('VHH.a(1)|VHH.a(2)|VHH.b(3)')).toMatchObject({valid:true,total:2,vhhCount:2,fvCount:0,composition:'VHH'});
+  expect(profile('VH.a(1:2)|VL.a(2:1)|VHH.b(3)')).toMatchObject({valid:true,signature:'.a Fv · .b VHH'});
+  expect(profile('VH.a(1)|VHH.a(2)').valid).toBe(false);
+  expect(profile('CH3(1)').valid).toBe(false);
+  for(const f of ABML_LIBRARY.filter(x=>x.id.startsWith('common-light')))
+    expect(profile(f.abml)).toMatchObject({valid:true,fvCount:2,vhhCount:0});
 });

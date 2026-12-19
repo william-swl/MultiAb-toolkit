@@ -641,7 +641,7 @@
       "row": 14,
       "review": "P0",
       "templates": "IgG4",
-      "notes": "Can stabilize the IgG4 CH3 interface and reduce Fab-arm exchange. This single site does not identify a cFAE pairing role.",
+      "notes": "Namisaki et al. studied acid-induced aggregation and CH3 stability in IgG4. R409K alone does not establish the F405L/R409K cFAE pairing role.",
       "literature": "Namisaki H et al., PLoS One 2020",
       "link": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7077836/",
       "clinical": "Emicizumab and other engineered IgG4 programs",
@@ -650,7 +650,7 @@
       "patentStatus": "expired",
       "patentIds": [],
       "patentSource": "无核心垄断壁垒 (FTO)。",
-      "notesZh": "可稳定 IgG4 CH3 并降低 Fab 臂交换。仅凭该位点无法确认 cFAE 配对。",
+      "notesZh": "Namisaki 等研究了 IgG4 的酸诱导聚集和 CH3 稳定性。仅凭 R409K 不能确认 F405L/R409K 的 cFAE 配对角色。",
       "expiry": "",
       "example": {
         "name": "Emicizumab",

@@ -23,7 +23,7 @@ export function renumberAbml(molecule: AbmlMolecule) {
 }
 
 export function serializeAbml(molecule: AbmlMolecule, options: {
-  numbering?: 'preserve' | 'sequential'; includeSequences?: boolean; includeComments?: boolean;
+  numbering?: 'preserve' | 'sequential'; includeComments?: boolean;
 } = {}): string {
   if (options.numbering === 'sequential') molecule = renumberAbml(molecule).molecule;
   const error = validateAbmlSyntax(molecule).find(({ severity }) => severity === 'error');
@@ -44,18 +44,16 @@ export function serializeAbml(molecule: AbmlMolecule, options: {
     }).join('');
     return `${domain.type}${modifiers}${split}${specificity}${reference}${disulfides}${comments}`;
   }).join('-'));
-  if (options.includeSequences === false) return chains.join('|');
-  const sequences = molecule.sequences.map(({ kind, id, value }) => `${kind}(${id})=${value};`);
-  return [chains.join('|'), ...sequences].join('\n');
+  return chains.join('|');
 }
 
 export function serializeStructureAbml(molecule: AbmlMolecule, options: { numbering?: 'preserve' | 'sequential' } = {}): string {
-  return serializeAbml(molecule, { ...options, includeSequences: false });
+  return serializeAbml(molecule, options);
 }
 
 /** Compact topology with sequential IDs, without comments or sequence records. */
 export function serializeMinimalAbml(molecule: AbmlMolecule): string {
-  return serializeAbml(molecule, { numbering: 'sequential', includeSequences: false, includeComments: false });
+  return serializeAbml(molecule, { numbering: 'sequential', includeComments: false });
 }
 
 /** Interchange copy, without inline domain sequences. */

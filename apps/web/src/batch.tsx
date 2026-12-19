@@ -1,8 +1,9 @@
+import { AbmlCopy } from './abml-copy';
 import { DiagramImage } from './structure-preview';
 import type { Group, Workspace } from './app-session';
 import { exportKinds, exportRows, flattenRows, hydrate } from './batch-export';
 import type { ExportKind } from './batch-export';
-import { BatchDesign } from './batch-design';
+
 import { useWorkbenchText } from './sequence-import-language';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
@@ -50,6 +51,7 @@ type BatchTask =
   | 'batchPreparingCsv';
 type TableInput = Extract<BatchRequest, { kind: 'annotate' }>;
 type PendingJob = {
+  groupId?: string | undefined;
   input?: TableInput;
   retryId?: string;
   files?: Map<string, File>;
@@ -61,7 +63,7 @@ type PendingJob = {
 
 interface BatchProps extends LanguagePreference {
   active: boolean;
-  design: boolean;
+
   state: Workspace;
   update: (fn: (s: Workspace) => Workspace) => void;
   onAdd: (s: EditorSnapshot) => void;
@@ -116,7 +118,7 @@ function ExportDropdown({
   return (
     <details
       className="bd-export"
-      onToggle={e => {
+      onToggle={(e) => {
         const host = e.currentTarget;
         if (!host.open) return;
         const rect = host.getBoundingClientRect();
@@ -127,8 +129,11 @@ function ExportDropdown({
       }}
       aria-label={t('batchExports')}
       ref={ref}
-      onKeyDown={e => {
-        if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); close(); }
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && e.currentTarget.open) {
+          e.preventDefault();
+          close();
+        }
         if (disabled && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) e.preventDefault();
         if (!disabled && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
           e.preventDefault();
@@ -145,21 +150,21 @@ function ExportDropdown({
           ]?.focus();
         }
       }}
-      onBlur={e => {
+      onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
       }}
     >
       <summary
         aria-disabled={disabled}
         title={disabled ? t(valid ? 'bdBusy' : 'bdNoRows') : undefined}
-        onClick={e => {
+        onClick={(e) => {
           if (disabled) e.preventDefault();
         }}
       >
         {t(all ? 'bdExportAll' : 'bdExport')} ▾
       </summary>
       <div>
-        {exportKinds.map(k => (
+        {exportKinds.map((k) => (
           <button
             key={k}
             title={!valid && !['batchResultsCsv', 'batchSummaryPdf', 'batchAllPdfs'].includes(k) ? t('bdNoRows') : undefined}
@@ -176,10 +181,10 @@ function ExportDropdown({
     </details>
   );
 }
-export function Batch({
+export function CollectionView({
   state,
   update,
-  design,
+
   onAdd,
   onImport,
   onExport,
@@ -196,13 +201,31 @@ export function Batch({
   const fastaFiles = useRef(new Map<string, File>());
   const job = useRef<PendingJob | undefined>(undefined);
 
-  const key = design ? 'designGroups' : 'parseGroups';
+  const key = 'groups';
   const groups = state[key];
+  const [sourceFilter, setSourceFilter] = useState('');
+  const visibleGroups = groups.filter((g) => !sourceFilter || g.origin === sourceFilter);
+  const label = { assembled: 'bdGenerated', parsed: 'bdParsed', editor: 'editor' } as const;
   const [selected, setSelected] = useState<string | null | undefined>();
-  const current = selected === undefined ? groups[0] : groups.find(g => g.id === selected);
+  useEffect(() => {
+    if (state.activeGroup && state.activeGroup !== selected) {
+      select(state.activeGroup);
+    }
+  }, [state.activeGroup]);
+  const current =
+    selected === undefined
+      ? (groups.find((g) => g.id === state.activeGroup) ?? groups[0])
+      : groups.find((g) => g.id === selected);
+  useEffect(() => {
+    if (active && current)
+      rootRef.current?.querySelector('.bd-group[data-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  }, [active, current?.id]);
   const rows = current?.rows ?? [];
   const stores = useRef(
-    new Map<string, { input?: TableInput; drafts: Map<number, History>; files: Map<string, File>; page: number; filter: Filter }>()
+    new Map<
+      string,
+      { input?: TableInput; drafts: Map<number, History>; files: Map<string, File>; page: number; filter: Filter }
+    >()
   );
   function store(id: string) {
     if (!stores.current.has(id)) stores.current.set(id, { drafts: new Map(), files: new Map(), page: 0, filter: 'all' });
@@ -212,50 +235,46 @@ export function Batch({
   const drafts = useRef(local.drafts);
   drafts.current = local.drafts;
   fastaFiles.current = local.files;
-  const latest = useRef({ add, setRows });
-  latest.current = { add, setRows };
-  const autoPair = state.autoPair,
-    includeSequences = state.includeSequences;
+  const latest = useRef({ add });
+  latest.current = { add };
+  const autoPair = state.autoPair;
   function setAutoPair(value: boolean) {
-    update(s => ({ ...s, autoPair: value }));
+    update((s) => ({ ...s, autoPair: value }));
   }
-  function setIncludeSequences(value: boolean) {
-    update(s => ({ ...s, includeSequences: value }));
-  }
+
   function change(id: string, fn: (g: Group) => Group) {
-    update(s => ({ ...s, [key]: s[key].map(g => (g.id === id ? fn(g) : g)) }));
+    update((s) => ({ ...s, [key]: s[key].map((g) => (g.id === id ? fn(g) : g)) }));
   }
   function setRows(fn: (prior: BatchDisplayRow[]) => BatchDisplayRow[]) {
-    if (current) change(current.id, g => ({ ...g, rows: fn(g.rows) }));
+    if (current) change(current.id, (g) => ({ ...g, rows: fn(g.rows) }));
   }
   function select(id: string | null) {
     setError('');
     local.filter = filter;
     local.page = page;
     const next = store(id ?? '');
+    if (id && sourceFilter && groups.find((g) => g.id === id)?.origin !== sourceFilter) setSourceFilter('');
     setSelected(id);
+    update((s) => ({ ...s, activeGroup: id ?? undefined }));
     setPage(next.page);
     setFilter(next.filter);
     setRename(undefined);
   }
   function add(items: BatchDisplayRow[], files?: Map<string, File>, input?: TableInput) {
     const id = crypto.randomUUID();
-    const name = files
-      ? [...files.values()].map(file => file.name).join(', ')
-      : design
-        ? t('bdDesign') + ' ' + (groups.length + 1)
-        : filename;
-    const g = { id, name, filename: name, created: new Date().toISOString(), rows: items };
-    if (input && items.some(r => r.status === 'unfinished')) store(id).input = input;
+    const name = files ? [...files.values()].map((file) => file.name).join(', ') : filename;
+    const g: Group = { origin: 'parsed', id, name, filename: name, created: new Date().toISOString(), rows: items };
+    if (input && items.some((r) => r.status === 'unfinished')) store(id).input = input;
     for (const r of items) if (r.status === 'unfinished' && files?.has(r.id)) store(id).files.set(r.id, files.get(r.id)!);
-    update(s => ({ ...s, [key]: [g, ...s[key]] }));
+    update((s) => ({ ...s, activeView: 'collection', activeGroup: id, [key]: [g, ...s[key]] }));
+    setSourceFilter('');
     select(id);
   }
   async function remove(id?: string) {
     if (
       !(await confirm({
         title: t(id ? 'bdDelete' : 'bdClear'),
-        body: <p>{id ? groups.find(g => g.id === id)?.name : t('bdClearBody', { count: groups.length })}</p>,
+        body: <p>{id ? groups.find((g) => g.id === id)?.name : t('bdClearBody', { count: groups.length })}</p>,
         danger: true,
         confirmLabel: t(id ? 'bdDelete' : 'bdClear'),
       }))
@@ -269,7 +288,7 @@ export function Batch({
       stores.current.clear();
       restored.current.clear();
     }
-    update(s => ({ ...s, [key]: id ? s[key].filter(g => g.id !== id) : [] }));
+    update((s) => ({ ...s, [key]: id ? s[key].filter((g) => g.id !== id) : [] }));
   }
   const latestLanguage = useRef(language);
   useLayoutEffect(() => {
@@ -328,6 +347,10 @@ export function Batch({
     worker.current = instance;
     instance.onmessage = ({ data }: MessageEvent<BatchReply>) => {
       const pending = job.current;
+      const target = store(pending?.groupId ?? '');
+      function updateTarget(fn: (prior: BatchDisplayRow[]) => BatchDisplayRow[]) {
+        if (pending?.groupId) change(pending.groupId, (g) => ({ ...g, rows: fn(g.rows) }));
+      }
       switch (data.kind) {
         case 'table':
           setFilename(pending?.filename ?? '');
@@ -338,14 +361,16 @@ export function Batch({
           setProgress({ pairing: data.pairing, done: data.done, total: data.total });
           break;
         case 'rows':
-          if (pending?.kind === 'hydrate') latest.current.setRows(() => data.rows);
+          if (pending?.kind === 'hydrate') updateTarget((prior) => [...data.rows, ...prior.slice(data.rows.length)]);
           else if (pending?.retryId) {
-            const updates = new Map(data.rows.map(r => [r.id, r]));
-            latest.current.setRows(prior => prior.map(row => {
-              const next = updates.get(row.id);
-              return row.status === 'unfinished' && next ? { ...next, index: row.index } : row;
-            }));
-            if (!data.rows.some(r => r.status === 'unfinished')) delete store(pending.retryId).input;
+            const updates = new Map(data.rows.map((r) => [r.id, r]));
+            updateTarget((prior) =>
+              prior.map((row) => {
+                const next = updates.get(row.id);
+                return row.status === 'unfinished' && next ? { ...next, index: row.index } : row;
+              })
+            );
+            if (!data.rows.some((r) => r.status === 'unfinished')) delete store(pending.retryId).input;
           } else latest.current.add(data.rows, undefined, pending?.input);
           break;
         case 'fastaRows': {
@@ -354,22 +379,22 @@ export function Batch({
             setFilename('');
             latest.current.add(data.rows, pending?.files);
           } else {
-            latest.current.setRows(prior => prior.map(row => data.rows.find(x => x.index === row.index) ?? row));
-            for (const r of data.rows) if (r.status !== 'unfinished') fastaFiles.current.delete(r.id);
+            updateTarget((prior) => prior.map((row) => data.rows.find((x) => x.index === row.index) ?? row));
+            for (const r of data.rows) if (r.status !== 'unfinished') target.files.delete(r.id);
           }
-          if (!data.rows.some(row => row.status === 'unfinished')) {
-            notify({ message: language => sequenceImportText(language)('batchFastaDone'), tone: 'success' });
+          if (!data.rows.some((row) => row.status === 'unfinished')) {
+            notify({ message: (language) => sequenceImportText(language)('batchFastaDone'), tone: 'success' });
           }
           break;
         }
         case 'edited':
-          if (pending?.renamed) drafts.current.set(pending.renamed.index, pending.renamed.history);
+          if (pending?.renamed) target.drafts.set(pending.renamed.index, pending.renamed.history);
           if (pending?.reviewAction) {
             const index = data.row.index;
-            const prior = drafts.current.get(index);
-            if (prior) drafts.current.set(index, record(prior, openHistory(data.row).present, false, pending.reviewAction));
+            const prior = target.drafts.get(index);
+            if (prior) target.drafts.set(index, record(prior, openHistory(data.row).present, false, pending.reviewAction));
           }
-          latest.current.setRows(prior => prior.map(row => (row.index === data.row.index ? data.row : row)));
+          updateTarget((prior) => prior.map((row) => (row.index === data.row.index ? data.row : row)));
           break;
         case 'exported':
           downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), 'multiab-results.csv');
@@ -392,11 +417,11 @@ export function Batch({
     };
   }, [notify, workerEpoch]);
   useEffect(() => {
-    if (!active || !current || busy || restored.current.has(current.id)) return;
+    if (!active || !current || workerFailed || busy || (restored.current.has(current.id) && current.origin !== 'editor')) return;
     restored.current.add(current.id);
-    if (rows.some(r => !r.svg && !r.skipped && r.status !== 'error' && r.status !== 'unfinished'))
+    if (rows.some((r) => !r.svg && !r.skipped && r.status !== 'error' && r.status !== 'unfinished'))
       run('batchRendering', { kind: 'hydrate', rows });
-  }, [active, current?.id, busy]);
+  }, [active, current?.id, rows.length, busy, workerFailed]);
 
   useEffect(() => {
     if (!table && !busy && !editing && !groups.length) return;
@@ -420,7 +445,12 @@ export function Batch({
       if (['edit', 'rename', 'reclassifyVhh'].includes(request.kind) || (request.kind === 'fasta' && request.retry))
         instance.postMessage({ kind: 'select', rows });
       instance.postMessage(request);
-      job.current = { kind: request.kind, ...(request.kind === 'annotate' ? { input: request } : {}), ...details };
+      job.current = {
+        groupId: current?.id,
+        kind: request.kind,
+        ...(request.kind === 'annotate' ? { input: request } : {}),
+        ...details,
+      };
       setBusy(task);
       setError('');
     } catch (reason) {
@@ -428,6 +458,12 @@ export function Batch({
     }
   }
 
+  const importInput = useRef<HTMLInputElement>(null);
+  function importFiles(files: File[]) {
+    if (unavailable || !files.length) return;
+    if (files.length === 1 && TABLE_PATTERN.test(files[0]!.name)) loadTable(files[0]!);
+    else loadFasta(files);
+  }
   function loadTable(file: File) {
     if (!TABLE_PATTERN.test(file.name)) {
       showError(t('batchTableDrop'));
@@ -450,7 +486,7 @@ export function Batch({
 
   function loadFasta(files: File[]) {
     if (!files.length) return;
-    if (files.some(file => !FASTA_FILE_PATTERN.test(file.name))) {
+    if (files.some((file) => !FASTA_FILE_PATTERN.test(file.name))) {
       showError(t('batchFastaTypes'));
       return;
     }
@@ -565,7 +601,7 @@ export function Batch({
   async function download(kind: ExportKind, list: Group[]) {
     const controller = new AbortController();
     exporting.current = controller;
-    const source = flattenRows(list.map(g => g.rows));
+    const source = flattenRows(list.map((g) => g.rows));
     setProgress({ done: 0, total: source.length });
     setBusy(
       kind === 'batchResultsCsv'
@@ -578,7 +614,7 @@ export function Batch({
       const items = await hydrate(source, controller.signal);
       const count = items.filter(batchPdfCaution).length;
       if (
-        ['batchAllPdfs', 'bdUnique', 'bdAllChains'].includes(kind) &&
+        ['batchBundleZip', 'batchAllPdfs', 'bdUnique', 'bdAllChains'].includes(kind) &&
         count &&
         !(await confirm({
           title: t(kind === 'batchAllPdfs' ? 'pdfCautionTitle' : 'fastaCautionTitle'),
@@ -587,7 +623,7 @@ export function Batch({
         }))
       )
         return;
-      await exportRows(kind, items, includeSequences, t, done => setProgress({ done, total: items.length }), controller.signal);
+      await exportRows(kind, items, t, (done) => setProgress({ done, total: items.length }), controller.signal);
     } catch (e) {
       if (!controller.signal.aborted) showError((e as Error).message);
     } finally {
@@ -598,17 +634,20 @@ export function Batch({
   }
   const views = {
     all: rows,
-    scope: rows.filter(r => r.diagnostics?.some(d => d.code === 'OUT-OF-SCOPE')),
-    ready: rows.filter(r => !r.classificationReviews.length && ['pass', 'warning'].includes(r.status)),
-    review: rows.filter(r => r.classificationReviews.length),
-    skipped: rows.filter(r => r.skipped),
-    pass: rows.filter(r => r.status === 'pass'),
-    warning: rows.filter(r => r.status === 'warning'),
-    error: rows.filter(r => r.status === 'error'),
-    unfinished: rows.filter(r => r.status === 'unfinished'),
+    scope: rows.filter((r) => r.diagnostics?.some((d) => d.code === 'OUT-OF-SCOPE')),
+    ready: rows.filter((r) => !r.classificationReviews.length && ['pass', 'warning'].includes(r.status)),
+    review: rows.filter((r) => r.classificationReviews.length),
+    skipped: rows.filter((r) => r.skipped),
+    pass: rows.filter((r) => r.status === 'pass'),
+    warning: rows.filter((r) => r.status === 'warning'),
+    error: rows.filter((r) => r.status === 'error'),
+    unfinished: rows.filter((r) => r.status === 'unfinished'),
   };
   useEffect(() => {
-    if (!busy && filter !== 'all' && !views[filter].length) { setFilter('all'); setPage(0); }
+    if (!busy && filter !== 'all' && !views[filter].length) {
+      setFilter('all');
+      setPage(0);
+    }
   }, [filter, busy, views[filter].length]);
   const visible = views[filter],
     counts = { unfinished: views.unfinished.length };
@@ -625,9 +664,8 @@ export function Batch({
     ? 'batchWorkerUnavailable'
     : (busy ??
       (counts.unfinished ? 'annotationStopped' : complete ? 'batchRendered' : filename ? 'batchImported' : 'batchWaiting'));
-  const resultCount = design
-    ? ''
-    : sequenceColumns || hasFastaRows
+  const resultCount =
+    sequenceColumns || hasFastaRows
       ? t('batchMolecules', { count: rows.length })
       : table
         ? t('batchRows', { count: rows.length, total: table.rows.length })
@@ -642,191 +680,230 @@ export function Batch({
           <ButtonHints root={rootRef} />
           {confirmDialog}
           <main className="batch-main">
-                  <details className="batch-service">
-                    <summary>{t('advancedSettings')}</summary>
-                    <label className="field stacked">
-                      {t('serviceUrl')}
-                      <input
-                        type="url"
-                        value={sequenceEndpoint}
-                        disabled={unavailable}
-                        onChange={event => setSequenceEndpoint(event.currentTarget.value)}
-                        onBlur={event => {
-                          if (event.currentTarget.value !== loadAnnotationEndpoint())
-                            rememberAnnotationEndpoint(event.currentTarget.value);
-                        }}
-                      />
-                    </label>
-                  </details>
-            {design ? (
-              <BatchDesign
-                value={state.design}
-                update={fn => update(s => ({ ...s, design: fn(s.design) }))}
-                add={add}
+            <header className="ia-collection">
+              <h2>
+                {t('bdParse')} · {groups.length}
+              </h2>
+              <button onClick={() => update((s) => ({ ...s, activeView: 'assemble' }))}>{t('iaGo')}</button>
+              <button
+                className="primary"
                 disabled={unavailable}
-                notify={notify}
-              />
-            ) : (
-              <section className="batch-setup" aria-label={t('batchSetup')}>
-                <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
-                  <h2>{t('batchLoadFasta')}</h2>
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  importFiles([...e.dataTransfer.files]);
+                }}
+                onClick={() => importInput.current?.click()}
+              >
+                ＋ {t('iaImport')}
+              </button>
+            </header>
+            {!groups.length && !table && (
+              <div className="ia-empty">
+                <button onClick={() => update((s) => ({ ...s, activeView: 'assemble' }))}>
+                  <strong>{t('iaNew')}</strong>
+                  <small>{t('iaAttach')}</small>
+                </button>
+                <button
+                  disabled={unavailable}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    importFiles([...e.dataTransfer.files]);
+                  }}
+                  onClick={() => importInput.current?.click()}
+                >
+                  <strong>{t('iaImport')}</strong>
+                  <small>FASTA · CSV · TSV · XLSX</small>
+                </button>
+              </div>
+            )}
+            <details className="batch-service">
+              <summary>{t('advancedSettings')}</summary>
+              <label className="field stacked">
+                {t('serviceUrl')}
+                <input
+                  type="url"
+                  value={sequenceEndpoint}
+                  disabled={unavailable}
+                  onChange={(event) => setSequenceEndpoint(event.currentTarget.value)}
+                  onBlur={(event) => {
+                    if (event.currentTarget.value !== loadAnnotationEndpoint())
+                      rememberAnnotationEndpoint(event.currentTarget.value);
+                  }}
+                />
+              </label>
+            </details>
+            <section className="batch-setup" aria-label={t('batchSetup')}>
+              <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
+                <h2>{t('batchLoadFasta')}</h2>
 
-                  <label
-                    className="compact-dropzone"
-                    data-dropping={dropping === 'fasta' || undefined}
-                    data-disabled={unavailable || undefined}
-                    {...dropzoneHandlers('fasta')}
-                  >
-                    <input
-                      type="file"
-                      aria-label={t('batchLoadFasta')}
-                      accept={FASTA_FILE_TYPES}
-                      multiple
-                      disabled={unavailable}
-                      onChange={event => {
-                        loadFasta([...(event.currentTarget.files ?? [])]);
-                        event.currentTarget.value = '';
-                      }}
-                    />
-                    <Icon name="upload" size={22} />
-                    <span>
-                      <strong>{t('batchFastaDrop')}</strong>
-                      <small>{t('batchFastaHint')}</small>
-                    </span>
-                  </label>
-                  <label className="switch-row switch-control">
-                    <span>
-                      <strong>{t('batchAutoPair')}</strong>
-                      <small>{t('batchAutoPairHint')}</small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={autoPair}
-                      disabled={unavailable}
-                      onChange={event => setAutoPair(event.currentTarget.checked)}
-                    />
-                  </label>
-                </div>
-                <div className="batch-step batch-controls" data-current={step === 2 || undefined}>
-                  <h2>{t('batchLoadTable')}</h2>
-                  <label
-                    className="dropzone"
-                    data-dropping={dropping === 'table' || undefined}
-                    data-disabled={unavailable || undefined}
-                    {...dropzoneHandlers('table')}
-                  >
-                    <input
-                      type="file"
-                      aria-label={t('batchTableFile')}
-                      accept={TABLE_TYPES}
-                      disabled={unavailable}
-                      onChange={event => {
-                        const file = event.currentTarget.files?.[0];
-                        if (file) loadTable(file);
-                        event.currentTarget.value = '';
-                      }}
-                    />
-                    <Icon name="upload" size={22} />
-                    <span>
-                      <strong>{filename || t('batchTableDrop')}</strong>
-                      {table
-                        ? t('batchTableShape', { rows: table.rows.length, columns: table.headers.length })
-                        : t(busy === 'batchReading' ? 'batchReading' : 'batchTableHint')}
-                    </span>
-                  </label>
-                  <section
-                    aria-label={t(sequenceColumns ? 'batchSequenceHeading' : 'batchChooseColumns')}
-                    aria-disabled={!table}
-                  >
-                    {sequenceColumns && table ? (
-                      <>
-                        {inferBatchMapping(table).abml >= 0 && (
-                          <label className="field stacked">
-                            {t('batchAbmlColumn')}
+                <label
+                  className="compact-dropzone"
+                  data-dropping={dropping === 'fasta' || undefined}
+                  data-disabled={unavailable || undefined}
+                  {...dropzoneHandlers('fasta')}
+                >
+                  <input
+                    type="file"
+                    aria-label={t('batchLoadFasta')}
+                    accept={FASTA_FILE_TYPES}
+                    multiple
+                    disabled={unavailable}
+                    onChange={(event) => {
+                      loadFasta([...(event.currentTarget.files ?? [])]);
+                      event.currentTarget.value = '';
+                    }}
+                  />
+                  <Icon name="upload" size={22} />
+                  <span>
+                    <strong>{t('batchFastaDrop')}</strong>
+                    <small>{t('batchFastaHint')}</small>
+                  </span>
+                </label>
+                <label className="switch-row switch-control">
+                  <span>
+                    <strong>{t('batchAutoPair')}</strong>
+                    <small>{t('batchAutoPairHint')}</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={autoPair}
+                    disabled={unavailable}
+                    onChange={(event) => setAutoPair(event.currentTarget.checked)}
+                  />
+                </label>
+              </div>
+              <div className="batch-step batch-controls" data-current={step === 2 || undefined}>
+                <h2>{t('batchLoadTable')}</h2>
+                <label
+                  className="dropzone"
+                  data-dropping={dropping === 'table' || undefined}
+                  data-disabled={unavailable || undefined}
+                  {...dropzoneHandlers('table')}
+                >
+                  <input
+                    type="file"
+                    aria-label={t('batchTableFile')}
+                    accept={TABLE_TYPES}
+                    disabled={unavailable}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      if (file) loadTable(file);
+                      event.currentTarget.value = '';
+                    }}
+                  />
+                  <Icon name="upload" size={22} />
+                  <span>
+                    <strong>{filename || t('batchTableDrop')}</strong>
+                    {table
+                      ? t('batchTableShape', { rows: table.rows.length, columns: table.headers.length })
+                      : t(busy === 'batchReading' ? 'batchReading' : 'batchTableHint')}
+                  </span>
+                </label>
+                <section
+                  aria-label={t(sequenceColumns ? 'batchSequenceHeading' : 'batchChooseColumns')}
+                  aria-disabled={!table}
+                >
+                  {sequenceColumns && table ? (
+                    <>
+                      {inferBatchMapping(table).abml >= 0 && (
+                        <label className="field stacked">
+                          {t('batchAbmlColumn')}
+                          <select
+                            value={-1}
+                            disabled={unavailable}
+                            onChange={(event) => {
+                              setMapping({ ...mapping, abml: Number(event.target.value) });
+                            }}
+                          >
+                            <option value={-1}>{t('batchChooseColumn')}</option>
+                            {table.headers.map((header, index) => (
+                              <option key={index} value={index}>
+                                {header || t('batchColumn', { number: index + 1 })}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <p className="hint">{t('batchSequenceHint')}</p>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={autoPair}
+                          disabled={unavailable}
+                          onChange={(event) => setAutoPair(event.currentTarget.checked)}
+                        />
+                        {t('batchAutoPair')}
+                      </label>
+                      <button
+                        type="button"
+                        className="primary batch-run"
+                        disabled={!sequenceEndpoint.trim() || unavailable}
+                        onClick={() => {
+                          run('batchAnnotating', {
+                            kind: 'annotate',
+                            autoPair,
+                            table,
+                            columns: sequenceColumns,
+                            endpoint: sequenceEndpoint.trim(),
+                            language,
+                          });
+                        }}
+                      >
+                        {t('batchAnnotate')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mapping">
+                        {(['id', 'abml'] as const).map((field) => (
+                          <label key={field} className="field stacked">
+                            {t(field === 'id' ? 'batchIdColumn' : 'batchAbmlColumn')}
                             <select
-                              value={-1}
-                              disabled={unavailable}
-                              onChange={event => {
-                                setMapping({ ...mapping, abml: Number(event.target.value) });
+                              disabled={unavailable || !table}
+                              value={mapping[field]}
+                              onChange={(event) => {
+                                setMapping({ ...mapping, [field]: Number(event.target.value) });
                               }}
                             >
                               <option value={-1}>{t('batchChooseColumn')}</option>
-                              {table.headers.map((header, index) => (
+                              {table?.headers.map((header, index) => (
                                 <option key={index} value={index}>
                                   {header || t('batchColumn', { number: index + 1 })}
                                 </option>
                               ))}
                             </select>
                           </label>
-                        )}
-                        <p className="hint">{t('batchSequenceHint')}</p>
-                        <label className="check">
-                          <input
-                            type="checkbox"
-                            checked={autoPair}
-                            disabled={unavailable}
-                            onChange={event => setAutoPair(event.currentTarget.checked)}
-                          />
-                          {t('batchAutoPair')}
-                        </label>
-                        <button
-                          type="button"
-                          className="primary batch-run"
-                          disabled={!sequenceEndpoint.trim() || unavailable}
-                          onClick={() => {
-                            run('batchAnnotating', {
-                              kind: 'annotate',
-                              autoPair,
-                              table,
-                              columns: sequenceColumns,
-                              endpoint: sequenceEndpoint.trim(),
-                              language,
-                            });
-                          }}
-                        >
-                          {t('batchAnnotate')}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <div className="mapping">
-                          {(['id', 'abml'] as const).map(field => (
-                            <label key={field} className="field stacked">
-                              {t(field === 'id' ? 'batchIdColumn' : 'batchAbmlColumn')}
-                              <select
-                                disabled={unavailable || !table}
-                                value={mapping[field]}
-                                onChange={event => {
-                                  setMapping({ ...mapping, [field]: Number(event.target.value) });
-                                }}
-                              >
-                                <option value={-1}>{t('batchChooseColumn')}</option>
-                                {table?.headers.map((header, index) => (
-                                  <option key={index} value={index}>
-                                    {header || t('batchColumn', { number: index + 1 })}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          className="primary batch-run"
-                          disabled={!table || !validMapping || unavailable}
-                          onClick={() => {
-                            if (!table) return;
-                            run('batchRendering', { kind: 'render', table, mapping });
-                          }}
-                        >
-                          {t('batchRender')}
-                        </button>
-                      </>
-                    )}
-                  </section>
-                </div>
-              </section>
-            )}
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="primary batch-run"
+                        disabled={!table || !validMapping || unavailable}
+                        onClick={() => {
+                          if (!table) return;
+                          run('batchRendering', { kind: 'render', table, mapping });
+                        }}
+                      >
+                        {t('batchRender')}
+                      </button>
+                    </>
+                  )}
+                </section>
+              </div>
+            </section>
+            <input
+              hidden
+              ref={importInput}
+              type="file"
+              multiple
+              accept={FASTA_FILE_TYPES + ',' + TABLE_TYPES}
+              onChange={(e) => {
+                importFiles([...(e.target.files ?? [])]);
+                e.target.value = '';
+              }}
+            />
             <section className="batch-results" aria-label={t('batchResults')} data-current={step === 3 || undefined}>
               <header className="results-bar">
                 <div>
@@ -836,21 +913,33 @@ export function Batch({
                       t('batchDownloadingRowPdf', { filename: pdfRowName })
                     ) : (
                       <>
-                        {design && !busy ? '' : t(statusKey)}
+                        {t(statusKey)}
                         {resultCount ? ` ${resultCount}` : ''}
-                        {progress?.pairing && t('pairPhase')}{progress ? ` (${t('batchProgress', { done: progress.done, total: progress.total })})` : ''}
+                        {progress?.pairing && t('pairPhase')}
+                        {progress ? ` (${t('batchProgress', { done: progress.done, total: progress.total })})` : ''}
                       </>
                     )}
                   </p>
                 </div>
                 {exporting.current && <button onClick={() => exporting.current?.abort()}>{t('abortDownload')}</button>}
                 {!busy && counts.unfinished > 0 && local.input && current && (
-                  <button onClick={() => {
-                    const input = local.input!;
-                    const ids = new Set(rows.filter(r => r.status === 'unfinished').map(r => r.id));
-                    const table = { ...input.table, rows: input.table.rows.filter(row => ids.has(row[input.columns[0]!]!.trim())) };
-                    run('batchAnnotating', { ...input, table, language, endpoint: sequenceEndpoint.trim() }, { retryId: current.id });
-                  }}>{t('retryAnnotation')}</button>
+                  <button
+                    onClick={() => {
+                      const input = local.input!;
+                      const ids = new Set(rows.filter((r) => r.status === 'unfinished').map((r) => r.id));
+                      const table = {
+                        ...input.table,
+                        rows: input.table.rows.filter((row) => ids.has(row[input.columns[0]!]!.trim())),
+                      };
+                      run(
+                        'batchAnnotating',
+                        { ...input, table, language, endpoint: sequenceEndpoint.trim() },
+                        { retryId: current.id }
+                      );
+                    }}
+                  >
+                    {t('retryAnnotation')}
+                  </button>
                 )}
                 {!busy && counts.unfinished > 0 && fastaFiles.current.size > 0 && (
                   <button
@@ -881,59 +970,86 @@ export function Batch({
                 )}
 
                 <div className="row wrap">
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={includeSequences}
-                      onChange={e => setIncludeSequences(e.target.checked)}
-                    />
-                    {t('batchIncludeSequences')}
-                  </label>
-                  {groups.length > 1 && (
+                  {visibleGroups.length > 1 && (
                     <ExportDropdown
                       all
-                      valid={groups.some(g => g.rows.some(r => !r.skipped && ['pass', 'warning'].includes(r.status)))}
+                      valid={visibleGroups.some((g) =>
+                        g.rows.some((r) => !r.skipped && ['pass', 'warning'].includes(r.status))
+                      )}
                       disabled={unavailable}
-                      run={kind => void download(kind, groups)}
+                      run={(kind) => void download(kind, visibleGroups)}
                     />
                   )}
-                  {!design && (
-                    <button disabled={!groups.length || unavailable} onClick={() => void remove()}>
-                      {t('bdClear')}
-                    </button>
-                  )}
+                  <button disabled={!groups.length || unavailable} onClick={() => void remove()}>
+                    {t('bdClear')}
+                  </button>
                 </div>
               </header>
-              {error && <p className="alert" role="alert">{error}
-                <button onClick={() => setError('')}>{t('dismissToast')}</button></p>}
-              {workerFailed && <button onClick={() => {
-                setWorkerFailed(false); setError(''); restored.current.clear(); setWorkerEpoch(n => n + 1);
-              }}>{t('restartWorker')}</button>}
+              {error && (
+                <p className="alert" role="alert">
+                  {error}
+                  <button onClick={() => setError('')}>{t('dismissToast')}</button>
+                </p>
+              )}
+              {workerFailed && (
+                <button
+                  onClick={() => {
+                    setWorkerFailed(false);
+                    setError('');
+                    restored.current.clear();
+                    setWorkerEpoch((n) => n + 1);
+                  }}
+                >
+                  {t('restartWorker')}
+                </button>
+              )}
               {!groups.length && <div className="results-empty">{t('batchEmpty')}</div>}
-              {groups.map(g => (
-                <div key={g.id} className="bd-group">
+              <div className="bd-bar">
+                {groups.length > 0 && !visibleGroups.length && <small>{t('iaNoGroups')}</small>}
+                <label>
+                  {t('iaSource')}{' '}
+                  <select
+                    disabled={unavailable}
+                    value={sourceFilter}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      select(groups.find((g) => !value || g.origin === value)?.id ?? null);
+                      setSourceFilter(value);
+                    }}
+                  >
+                    <option value="">{t('batchAll')}</option>
+                    {Object.entries(label).map(([value, key]) => (
+                      <option key={value} value={value}>
+                        {t(key)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {visibleGroups.map((g) => (
+                <div key={g.id} className="bd-group" data-selected={g === current}>
                   <div className="bd-bar">
                     <button
                       disabled={unavailable}
                       aria-expanded={current === g}
                       onClick={() => select(g === current ? null : g.id)}
                     >
-                      {current === g ? '▾' : '▸'} {g.rows.length}
+                      {current === g ? '▾' : '▸'} {t(label[g.origin])} · {g.rows.length}
                     </button>
                     <input
                       aria-label={t('batchRename')}
                       value={g.name}
-                      onChange={e => {
+                      onChange={(e) => {
                         const name = e.target.value;
-                        change(g.id, x => ({ ...x, name }));
+                        change(g.id, (x) => ({ ...x, name }));
                       }}
                     />
                     <small>{new Date(g.created).toLocaleString(language)}</small>
                     <ExportDropdown
                       all={false}
-                      valid={g.rows.some(r => !r.skipped && ['pass', 'warning'].includes(r.status))}
+                      valid={g.rows.some((r) => !r.skipped && ['pass', 'warning'].includes(r.status))}
                       disabled={unavailable || !g.rows.length}
-                      run={kind => void download(kind, [g])}
+                      run={(kind) => void download(kind, [g])}
                     />
                     <button disabled={unavailable} aria-label={t('bdDelete')} onClick={() => void remove(g.id)}>
                       ×
@@ -943,10 +1059,10 @@ export function Batch({
                     <>
                       <div className="segmented filters" role="group" aria-label={t('batchFilter')}>
                         {(
-                          (design
+                          (g.origin === 'assembled'
                             ? ['all', 'ready', 'warning', 'skipped']
                             : ['all', 'ready', 'review', 'warning', 'error', 'unfinished', 'scope']) as Filter[]
-                        ).map(v => (
+                        ).map((v) => (
                           <button
                             key={v}
                             aria-pressed={filter === v}
@@ -958,7 +1074,7 @@ export function Batch({
                           >
                             {t(
                               v === 'ready'
-                                ? design
+                                ? g.origin === 'assembled'
                                   ? 'bdGenerated'
                                   : 'bdParsed'
                                 : v === 'review'
@@ -986,9 +1102,9 @@ export function Batch({
                             </tr>
                           </thead>
                           <tbody>
-                            {visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map(row => {
+                            {visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE).map((row) => {
                               const canEditRows = complete && !row.skipped && !unavailable && row.status !== 'unfinished';
-                              const localizedReasons = row.statusReasons.map(reason =>
+                              const localizedReasons = row.statusReasons.map((reason) =>
                                 reason === 'CL_MUTATION_RESET'
                                   ? t('bdReset')
                                   : reason === 'CHECK_ELBOW'
@@ -1010,11 +1126,11 @@ export function Batch({
                                     {rename?.index === row.index ? (
                                       <form
                                         className="row wrap"
-                                        onSubmit={event => {
+                                        onSubmit={(event) => {
                                           event.preventDefault();
                                           saveRename(row, rename.name);
                                         }}
-                                        onKeyDown={event => {
+                                        onKeyDown={(event) => {
                                           if (event.key === 'Escape') {
                                             event.preventDefault();
                                             setRename(undefined);
@@ -1028,8 +1144,8 @@ export function Batch({
                                           maxLength={MAX_MOLECULE_NAME_LENGTH}
                                           value={rename.name}
                                           disabled={unavailable}
-                                          onFocus={event => event.currentTarget.select()}
-                                          onChange={event =>
+                                          onFocus={(event) => event.currentTarget.select()}
+                                          onChange={(event) =>
                                             setRename({ index: row.index, name: event.currentTarget.value })
                                           }
                                         />
@@ -1050,6 +1166,13 @@ export function Batch({
                                         >
                                           {row.id}
                                         </button>
+                                        <AbmlCopy
+                                          source={
+                                            !unavailable && !row.skipped && ['pass', 'warning'].includes(row.status)
+                                              ? row.source
+                                              : ''
+                                          }
+                                        />
                                         <button
                                           type="button"
                                           className="batch-edit"
@@ -1100,7 +1223,7 @@ export function Batch({
                                       </div>
                                       {row.status !== 'pass' && reasons.length > 0 && (
                                         <ul className="status-reasons">
-                                          {reasons.slice(0, 2).map(reason => (
+                                          {reasons.slice(0, 2).map((reason) => (
                                             <li key={reason}>{reason}</li>
                                           ))}
                                         </ul>
@@ -1109,13 +1232,13 @@ export function Batch({
                                         <details className="status-reason-more">
                                           <summary>{t('batchMoreReasons', { count: hiddenReasons.length })}</summary>
                                           <ul>
-                                            {hiddenReasons.map(reason => (
+                                            {hiddenReasons.map((reason) => (
                                               <li key={reason}>{reason}</li>
                                             ))}
                                           </ul>
                                         </details>
                                       )}
-                                      {row.changes?.map(c => (
+                                      {row.changes?.map((c) => (
                                         <small key={c}>{c}</small>
                                       ))}
                                       {!!row.information?.length && (
@@ -1124,20 +1247,20 @@ export function Batch({
                                             {t('reviewInfo')} ({row.information.length})
                                           </summary>
                                           <ul>
-                                            {row.information.map(note => (
+                                            {row.information.map((note) => (
                                               <li key={note}>{batchReviewNote(t, note, row.diagnostics)}</li>
                                             ))}
                                           </ul>
                                         </details>
                                       )}
-                                      {row.classificationReviews.map(group => (
+                                      {row.classificationReviews.map((group) => (
                                         <VhhReview
                                           key={group.domainIds[0]}
                                           group={group}
                                           language={language}
                                           inline
                                           disabled={!canEditRows}
-                                          onResolve={action => resolveVhh(row, group.domainIds[0]!, action)}
+                                          onResolve={(action) => resolveVhh(row, group.domainIds[0]!, action)}
                                         />
                                       ))}
                                     </div>
@@ -1176,17 +1299,17 @@ export function Batch({
             notify={notify}
             language={language}
             batch={{
-              id: t(design ? 'bdDesign' : 'bdParse') + ' / ' + current?.name,
+              id: t('bdParse') + ' / ' + current?.name,
               history: editing.start,
               ...(editing.row.annotationEndpoint ? { annotationEndpoint: editing.row.annotationEndpoint } : {}),
-              onHistoryChange: history => {
+              onHistoryChange: (history) => {
                 const i = editing.row.index;
                 if (drafts.current.get(i) === history) return;
                 drafts.current.set(i, history);
                 if (history === editing.start) return;
                 const { text, validText, ...project } = history.present;
-                setRows(prior =>
-                  prior.map(r =>
+                setRows((prior) =>
+                  prior.map((r) =>
                     r.index === i
                       ? {
                           ...r,

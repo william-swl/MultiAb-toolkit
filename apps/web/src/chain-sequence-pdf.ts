@@ -38,6 +38,7 @@ export interface PdfSequenceChain {
   readonly domains: readonly PdfSequenceDomain[];
 }
 export interface SequenceReport {
+  readonly abml?:string;
   readonly moleculeName?: string | undefined;
   readonly formatSvg?: string | undefined;
   readonly formatCaption: string;
@@ -51,7 +52,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: report.moleculeName || 'MultiAb chain sequences' });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
-  await preparePdfFont(doc, [report.moleculeName ?? '', report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
+  await preparePdfFont(doc, [report.abml??'',report.moleculeName ?? '', report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
     chain.name, chain.source, ...chain.notes, ...chain.domains.flatMap(domain => [
       domain.name, domain.range, domain.source ?? '', ...domain.notes, ...domain.mutations.map(({ label }) => label),
     ]),
@@ -245,6 +246,22 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
     doc.text(label, x + 11, y, { baseline: 'top' });
     x += slot;
+  }
+  if(report.abml){
+    y+=25;
+    space(42);
+    bookmark('AbML');
+    paragraph('AbML',12,true);
+    const family=pdfFamily(report.abml);
+    const font=family==='helvetica'?'courier':family;
+    doc.setFont(font,'normal').setFontSize(8);
+    const lines:string[]=doc.splitTextToSize(report.abml,width-14);
+    for(const line of lines){
+      space(13);
+      doc.setFillColor('#f3f5f7').rect(margin,y,width,13,'F');
+      doc.setFont(font,'normal').setFontSize(8).setTextColor(ink).text(line,margin+7,y+2,{baseline:'top'});
+      y+=13;
+    }
   }
   addPdfOutline(doc, bookmarks);
   return doc.output('blob');

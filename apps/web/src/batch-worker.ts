@@ -71,7 +71,7 @@ export type BatchRequest =
   | { kind: 'rename'; index: number; name: string }
   | { kind: 'reclassifyVhh'; index: number; domainId: number; action: 'keep' | 'switch' }
   | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
-  | { kind: 'export'; format: 'csv'; includeSequences?: boolean };
+  | { kind: 'export'; format: 'csv' };
 export type BatchReply =
   | { kind: 'table'; table: BatchTable; mapping: BatchMapping }
   | { kind: 'annotating'; pairing: boolean; done: number; total: number }
@@ -372,7 +372,7 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
       reply({
         kind: 'exported',
         format: data.format,
-        content: batchResultsCsv(rendered, { includeSequences: data.includeSequences === true }),
+        content: batchResultsCsv(rendered),
       });
     }
     reply({ kind: 'done' });

@@ -1,4 +1,4 @@
-import { batchSummaryFields } from './abml-batch.js';
+import { batchSummaryFields,portableSource } from './abml-batch.js';
 import type { BatchResult } from './abml-batch.js';
 
 const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -18,7 +18,9 @@ export function batchReportHtml(rows: readonly BatchResult[], detailDiagram = (r
   const details = entries.map(({ row, number }) => {
     const summary = row.summary;
     const metrics = summary ? [['Chains', summary.chainCount], ['Domains', summary.domainCount], ['Valency', summary.valency ?? 'Unresolved'], ['Disulfides', summary.disulfideCount]] : [];
-    const source = row.source === row.original ? `Original AbML\n${row.original}` : `Original AbML\n${row.original}\n\nEdited AbML\n${row.source}`;
+    const original=portableSource(row.original);
+    const edited=portableSource(row.source);
+    const source=[original&&'Original AbML\n'+original,edited&&edited!==original&&'Edited AbML\n'+edited].filter(Boolean).join('\n\n');
     const extra = summary ? batchSummaryFields(summary).map(([name, value]) => `${name} ${value === '' ? '—' : value}`).join(' · ') : '';
     const text = [extra, row.warnings.join('\n'), source].filter(Boolean).join('\n\n');
     const svg = detailDiagram(row);

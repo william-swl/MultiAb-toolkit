@@ -4,7 +4,7 @@ import { parseAbml } from './abml-parser.js';
 import { withDomainSequences } from './abml-model.js';
 import type { DomainSequence } from './abml-model.js';
 import { validateAbml } from './abml-validation.js';
-import { serializeAbml, serializePortableAbml } from './abml-serializer.js';
+import { serializePortableAbml } from './abml-serializer.js';
 import { assembleChains } from './chain-sequences.js';
 import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
@@ -26,8 +26,7 @@ export interface BatchResult extends BatchInput {
   warnings: string[];
   information?: string[];
   normalized?: string;
-  /** The same molecule with inline ASEQ/DSEQ records, for exports that must carry the sequences. */
-  fullAbml?: string;
+
   svg?: string;
   summary?: ReturnType<typeof summarizeAbml>;
 }
@@ -142,13 +141,23 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
       ({ code, review: true, message: sourceUrl ? message + ' ' + sourceUrl : message })));
     warnings.push(...grouped.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
     const information = grouped.filter(review => review.severity === 'info').map(({ message, sourceUrl }) => sourceUrl ? message + ' ' + sourceUrl : message);
-    return { ...input, diagnostics: diagnosticsForExport, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), fullAbml: serializeAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, ...options, bindings }) };
+    return { ...input, diagnostics: diagnosticsForExport, ...(information.length ? { information } : {}), status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };
   }
 }
 
+export function portableSource(source:string) {
+  const {molecule,diagnostics}=parseAbml(source);
+  if(!source.trim()||diagnostics.some(d=>d.severity==='error'))return '';
+  return serializePortableAbml(molecule);
+}
+
+export function batchManifest(rows:readonly BatchResult[]){
+  return '\ufeffID,Status,AbML\r\n'+rows.map(r=>[r.id,r.status,['pass','warning'].includes(r.status)?portableSource(r.source):''].map(csv).join(',')).join('\r\n')+'\r\n';
+}
+export function chainCsvRow(fields:readonly unknown[]){return fields.map(csv).join(',')+'\r\n'}
 function csv(value: unknown, column: number): string {
   let text = String(value ?? '');
   if ((column !== 7 && /^[\t\r\n]/.test(text)) || /^\s*[=+@-]/.test(text)) text = `'${text}`;
@@ -170,18 +179,14 @@ export function batchSummaryFields(summary?: BatchResult['summary']): readonly (
   ] as const;
 }
 
-export interface BatchExportOptions {
-  /** Export ABML with inline sequences instead of the portable, sequence-free form. */
-  readonly includeSequences?: boolean;
-}
 
-export function batchResultsCsv(rows: readonly BatchResult[], options: BatchExportOptions = {}): string {
+export function batchResultsCsv(rows: readonly BatchResult[]): string {
   const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes', 'Diagnostics'];
   headers.push(...batchSummaryFields().map(([name]) => name));
   return '﻿' + [headers.join(','), ...rows.map((row) => {
     const summary = row.summary;
     const entries = row.messages.map((message, i) => row.diagnostics?.[i] ?? { code: '', message });
-    return [row.id, row.status, options.includeSequences ? row.fullAbml ?? row.normalized : row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
+    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
       summary?.disulfideCount, entries.map(item => item.code).join('\n'),
       entries.map(item => item.message.replace(/[\r\n]+/g, ' ')).join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
   })].join('\r\n') + '\r\n';
@@ -192,10 +197,9 @@ export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'ind
   return `${index + 1}-${safeId}.${format}`;
 }
 
-export function batchAbmlFiles(rows: readonly Pick<BatchResult, 'id' | 'index' | 'normalized' | 'fullAbml' | 'status'>[],
-  options: BatchExportOptions = {}): readonly { name: string; text: string }[] {
+export function batchAbmlFiles(rows: readonly Pick<BatchResult, 'id' | 'index' | 'normalized' | 'status'>[]): readonly { name: string; text: string }[] {
   return rows.flatMap(row => {
-    const text = options.includeSequences ? row.fullAbml ?? row.normalized : row.normalized;
+    const text = row.normalized;
     return row.status !== 'error' && text?.trim() ? [{ name: batchArchiveFilename(row, 'abml'), text }] : [];
   });
 }

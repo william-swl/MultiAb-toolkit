@@ -1,4 +1,4 @@
-import { ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
+import { serializePortableAbml, ABML_PRESETS, areExclusiveAbmlPresets, assembleChains, bindDomainAnnotationsSync, crossMabDetails, describeDomainMutations,
   describePreset, fabTruncationWarnings, fcPresetCategory, getDomainLightType, groupChainSequences, hasAbmlPreset,
   haveMatchingChainDomainStructure, layoutAbml, parseAbml, renderAbmlSvg, maskedFrameworkRegions, variableRegionsForScheme, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { SpecificityDisplay, AbmlMolecule, BackendEuNumbering, ChainSequence as Chain, ChainSequenceGroup, ChainSequenceSegment as Segment,
@@ -287,7 +287,7 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   });
   const physicalChains = `${chains.length} physical ${chains.length === 1 ? 'chain' : 'chains'}`;
   return {
-    moleculeName, formatSvg, formatCaption: status ?? (unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains),
+    abml:serializePortableAbml(molecule),moleculeName, formatSvg, formatCaption: status ?? (unique ? `${physicalChains} / ${pdfChains.length} unique sequence groups` : physicalChains),
     chains: pdfChains, legend, cdrScheme: scheme,
   };
 }

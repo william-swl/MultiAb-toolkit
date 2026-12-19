@@ -59,7 +59,7 @@ describe('batch import and reports', () => {
     const report = batchReportHtml(result);
     expect(report).toContain('href="#row-2"');
     expect(report).toContain('<section id="row-2" class="detail"><h1>&lt;one&gt;</h1>');
-    expect(report).toContain('Original AbML\nBROKEN');
+    expect(report).not.toContain('Original AbML\nBROKEN');
     expect(report).toContain('<img alt="Structure diagram" src="data:image/svg+xml;charset=utf-8,%3Csvg');
     expect(report).not.toContain('<svg');
     expect(report).toContain('Content-Security-Policy');
@@ -160,17 +160,14 @@ describe('batch import and reports', () => {
 
 describe('batch export with inline sequences', () => {
   const [row] = rows('ID,AbML\nmol,"CH1(1)\nASEQ(1)=ASTKGPSVFPLA;"\n');
-  it('keeps DSEQ only in explicitly requested CSV and AbML files', () => {
+  it('excludes DSEQ from CSV and AbML files', () => {
     const [dna] = rows('ID,AbML\nmol,"VH(1)\nDSEQ(1)=ATG;"\n');
-    for (const includeSequences of [false, true]) {
-      expect(batchAbmlFiles([dna!], { includeSequences })[0]?.text.includes('DSEQ(1)=ATG;')).toBe(includeSequences);
-      expect(batchResultsCsv([dna!], { includeSequences }).includes('DSEQ(1)=ATG;')).toBe(includeSequences);
-    }
+    expect(batchAbmlFiles([dna!])[0]?.text).toBe('VH(1)');
+    expect(batchResultsCsv([dna!])).not.toContain('DSEQ');
   });
-  it('is portable by default and keeps ASEQ only on request', () => {
+  it('excludes ASEQ', () => {
     expect(batchAbmlFiles([row!])[0]?.text).toBe('CH1(1)');
-    expect(batchAbmlFiles([row!], { includeSequences: true })[0]?.text).toContain('ASEQ(1)=ASTKGPSVFPLA;');
+    expect(batchReportHtml([row!])).not.toContain('ASEQ(1)=');
     expect(batchResultsCsv([row!])).not.toContain('ASEQ(1)');
-    expect(batchResultsCsv([row!], { includeSequences: true })).toContain('ASEQ(1)=ASTKGPSVFPLA;');
   });
 });

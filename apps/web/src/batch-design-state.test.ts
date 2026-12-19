@@ -74,3 +74,10 @@ test('undo merges background annotations by ID and rejects later user edits', ()
   expect(undoDesign(before, after, { ...after, units: [done] })).toEqual({ ...before, units: [a,done] });
   expect(undoDesign(before, after, { ...after, units: [{ ...done, name:'new' }] })).toBeUndefined();
 });
+test('shared slots reject reversed mixed formats and incomplete arms', () => {
+  const f = { origin: 'library' as const, id: 'mixed', abml: 'VH.a(1:2)|VL.a(2:1)|VHH.b(3)' };
+  expect(compatible([f])).toBe(true);
+  expect(compatible([f, swap(f,'a','b')])).toBe(false);
+  expect(compatible([f,{...f,abml:'VHH.a(1)|VHH.b(2)'}])).toBe(false);
+  expect(compatible([{...f, abml:'VH.a(1)'}])).toBe(false);
+});

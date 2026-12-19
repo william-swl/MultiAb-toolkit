@@ -1356,7 +1356,7 @@ button[data-scopes]::after { content: ' ▾'; }
 }
 .format-sketch[data-open=true]:is(:hover,:has(:focus-visible)) .sketch-toggle { opacity: 1; pointer-events: auto; }
 
-/* Batch Design and shared batch history */
+/* Assemble and Collection */
 .bd-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
 .bd-panel,.bd-group,.bd-modal[open],.bd-modal form,.bd-slots>div { display:grid; align-content:start; gap:12px; min-width:0; }
 .bd-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
@@ -1441,3 +1441,32 @@ button.clear-canvas { color:#a62b31; margin-left:8px; box-shadow:-6px 0 0 -5px v
   :focus-visible, .dropzone:focus-within { outline:2px solid Highlight; outline-offset:2px; }
   .source-token[data-selected] { outline:1px solid Highlight; }
 }
+
+.ia-tag:not(:empty) {display:inline-block;background:#d9f4ee;color:#14564b;font-size:11px;font-weight:600;border-radius:4px;padding:2px 5px}
+.library-card .ia-tag {position:absolute;top:4px;left:4px;z-index:1}
+.bd-card:has(input:disabled) {background:var(--surface);color:var(--muted)}
+.bd-card:has(input:disabled) img {opacity:.45}
+.bd-card label {cursor:pointer;display:grid;gap:4px}
+
+.ia-preview {max-height:170px;overflow:auto}
+.ia-preview .bd-bar {padding:5px 0;border-top:1px solid var(--line)}
+.ia-filters {flex-wrap:wrap}
+.ia-filters [aria-pressed=true] {background:#d9f4ee;color:#14564b}
+
+.ia-collection,.ia-empty {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ia-collection h2 {margin-right:auto}
+.ia-empty button {display:grid;gap:8px;flex:1;padding:24px;background:var(--surface-elevated)}
+.ia-empty small {color:var(--muted)}
+.bd-group[data-selected=true] {border-inline-start:3px solid var(--accent);padding-inline-start:10px}
+
+.bd-modal:has(.ia-filters) {width:min(880px,94vw)}
+.bd-modal .ia-filters {position:sticky;top:-16px;z-index:2;background:var(--surface);padding:12px 0}
+.bd-modal .ia-filters input[type=search] {flex:1 1 155px}
+.bd-modal .ia-filters select {width:auto}
+.bd-modal .ia-filters label {display:flex;gap:6px;align-items:center}
+.bd-modal .bd-body section .bd-cards {max-height:none;overflow:visible}
+.bd-modal .bd-card .ia-tag {justify-self:start}
+.bd-modal .bd-card>.ia-copy {position:absolute;right:32px;top:4px;z-index:1}
+.ia-copy svg {width:14px;height:14px}
+.ia-copy {display:inline-flex;align-items:center;justify-content:center}
+.bd-modal .bd-card:has(:checked) {border-color:var(--accent);background:var(--accent-soft)}

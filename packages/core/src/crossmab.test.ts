@@ -25,7 +25,7 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the b
   const { molecule, arm } = annotateCrossMabArm(parseAbml(source).molecule, 2, 'EPKSC', 'Reviewed sample');
   const annotations: StructureAnnotations = { version: 1, arms: [arm] };
   const abml = serializeAbml(molecule);
-  const parsed = parseAbml(abml).molecule;
+  const parsed = {...parseAbml(abml).molecule,sequences:molecule.sequences};
   const [conventional] = crossMabDetails(parsed, annotations);
   expect(conventional).toMatchObject({ crossed: false, upperEnd: 13, clEnd: 7 });
   if (!conventional) throw new Error('Missing conventional annotation');
@@ -33,7 +33,7 @@ test('keeps the hinge suffix with CH1 during one-arm exchange and attaches the b
   const swappedText = exchangeCrossMabArm(abml, conventional);
   expect(swappedText.split('\n')[0]).toBe('VH(1)-CL(7:2)-H(3)[LENGTH:3]-CH2(4)-CH3(5)|VL(6)-CH1(2:7)|VHH(8)');
   expect(swappedText.split('\n').slice(1)).toEqual(abml.split('\n').slice(1));
-  const next = parseAbml(swappedText).molecule;
+  const next = {...parseAbml(swappedText).molecule,sequences:parsed.sequences};
   expect(crossMabDetails(next, annotations)[0]).toMatchObject({ crossed: true, ch1: { chain: 1 }, cl: { chain: 0 }, upperEnd: 13, clEnd: 7 });
   const layout = layoutAbml(next);
   const svg = renderAbmlSvg(next, { annotations, layout });
@@ -258,7 +258,7 @@ test('round trips intrachain residue evidence and allows H–H count changes', (
     left: { domainId: 1, position: 2, sequence: 'AC', chain: 'A', chainPosition: 2 },
     right: { domainId: 3, position: 1, sequence: 'CA', chain: 'A', chainPosition: 5 }, evidence: 'predicted', source: 'fixture',
   }] };
-  const opened = parseAbml(serializeAbml(bonded)).molecule;
+  const opened = {...parseAbml(serializeAbml(bonded)).molecule,sequences:bonded.sequences};
   expect(residueDisulfideDetails(opened, readStructureAnnotations(JSON.parse(JSON.stringify(annotations))))[0])
     .toMatchObject({ leftChain: 0, rightChain: 0, leftPosition: 2, rightPosition: 5 });
   expect(serializeAbml(editAbmlDisulfide(opened, annotations, a, b, false).molecule)).toBe(serializeAbml(raw));
@@ -349,7 +349,7 @@ test('restores a documented CH1 suffix to its adjacent hinge and rebases cystein
   const result = restoreFabBoundary(molecule, arm, evidence);
   expect(assembleChains(result.molecule).map(chain => chain.sequence)).toEqual(assembleChains(molecule).map(chain => chain.sequence));
   expect(serializeAbml(result.molecule)).toContain('H(3:7){1}[LENGTH:8]');
-  expect(serializeAbml(result.molecule)).toContain('ASEQ(2)=DKKV;');
+  expect(result.molecule.sequences).toContainEqual(expect.objectContaining({kind:'ASEQ',id:2,value:'DKKV'}));
   expect(result.annotations.arms).toEqual([]);
   expect(result.annotations.disulfides?.[0]?.left).toMatchObject({ domainId: 3, position: 5, sequence: 'EPKSCDKT', chainPosition: 13 });
   expect(() => restoreFabBoundary(molecule, { ...arm, upper: 'DKT' }, evidence)).toThrow();

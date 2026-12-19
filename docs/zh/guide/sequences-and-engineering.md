@@ -92,9 +92,9 @@
 - **VH / VHH 复核**：只有分类不确定的结构域才会出现确认 / 切换按钮；序列、类型和触发原因都相同的拷贝可一次批量确认或切换，序列与编号保持不变，不再适用的配对会自动清理。
 - **工程审查**：汇总 Protein A / Protein L、FcRn 不对称设计、效应功能目标冲突（如增强 ADCC 与静音突变并存、HexaBody 与低 CDC 冲突）、IgG4 铰链单侧 `S228P`、CH4 二硫键完整性等提示。所有条目分为 **警告** 与 **信息** 两级，只提示、不拦截。判断依据详见[抗体工程规则](/zh/science/engineering-rules)。
 
-## 批量设计中的轻链参考
+## 组装中的轻链参考
 
-κ 使用 IGKC。新选 λ 默认使用 IGLC2。可选 UniProt 参考有 IGLC1（P0CG04）、IGLC2（P0DOY2）、IGLC3（P0DOY3）、IGLC7（A0M8Q6）。加载已有项目不会改写序列。覆写与识别类型冲突时须修正。常规构型按相邻 VL 归属，DVD-Ig 取内侧 VL，CrossMab 依据配对关系定位，scFv 和 VHH 不额外创建 CL。自定义 CL 被参考替换时会出现 CL_MUTATION_RESET，VL–CH1 切换轻链类型后需复核肘区。见[批量设计](./batch-and-cli.md)及 `packages/core/src/batch-design.test.ts`。
+κ 使用 IGKC。新选 λ 默认使用 IGLC2。可选 UniProt 参考有 IGLC1（P0CG04）、IGLC2（P0DOY2）、IGLC3（P0DOY3）、IGLC7（A0M8Q6）。加载已有项目不会改写序列。覆写与识别类型冲突时须修正。常规构型按相邻 VL 归属，DVD-Ig 取内侧 VL，CrossMab 依据配对关系定位，scFv 和 VHH 不额外创建 CL。自定义 CL 被参考替换时会出现 CL_MUTATION_RESET，VL–CH1 切换轻链类型后需复核肘区。见[组装](./batch-and-cli.md)及 `packages/core/src/batch-design.test.ts`。
 
 ## 复核变更
 
@@ -102,6 +102,6 @@
 
 两种链视图中均可按 Tab 进入域序列，左右方向键移动，点击残基固定坐标与来源，选中文字即可复制。复制模板链前会要求确认。编辑序列按 Ctrl/⌘ + Enter 提交。突变面板悬停预览，点击、Enter 或空格打开作用域。对调预览链只修改拟应用方向，交换已应用链才改写构型。长度变化时去掉相同前后缀，显示剩余差异区间，∅ 表示空。
 
-新建 scFv 模块内 LH 默认 20 aa、HL 默认 15 aa，保留旧项目与模块间接头。Batch Design 更换 κ/λ 时按新 CL 序列重定位 C214（κ 末位、λ 倒数第二位）。检查交换臂肘部和配对后导出。见 `abml-library.test.ts`、`batch-design.test.ts`。
+新建 scFv 模块内 LH 默认 20 aa、HL 默认 15 aa，保留旧项目与模块间接头。Assemble 更换 κ/λ 时按新 CL 序列重定位 C214（κ 末位、λ 倒数第二位）。检查交换臂肘部和配对后导出。见 `abml-library.test.ts`、`batch-design.test.ts`。
 
 未选中域时，上铰链操作标出受影响的链，跳过受保护的 Fab 臂。选中单臂时只对该臂执行默认操作。批量替换保留已记录的肘部插入及目标恒定域起始序列。无法确定自定义前缀的来源时，先核对肘部和键端点。见 `editor-state.test.ts`、`crossmab.test.ts` 和 `batch-design.test.ts`。

@@ -182,7 +182,7 @@ test('reviews only the selected verified Kabat pair without modifying sequence o
   expect(untagged).toMatchObject({ code: review!.code, chains: review!.chains });
   expect(untagged?.message).toContain('VH Kabat 44');
   expect(untagged?.message).toContain('VL Kabat 100');
-  expect(serializeAbml(molecule)).toBe(source);
+  expect(serializeAbml(molecule)).toBe(source.split('\n')[0]);
   expect(exportChainsFasta(assembleChains(molecule))).toBe('>chain_1\nCG\n>chain_2\nAC\n');
   expect(renderAbmlSvg(molecule)).not.toMatch(/disulfide bond\(s\)|source: ANARCI/);
   const bindings = await bindDomainAnnotations(molecule, annotations);
@@ -588,7 +588,7 @@ test('distinguishes bilateral H435R from RF and deduplicates LS with RF', async 
   const source = `CH3(1:2)|CH3(2:1)\nASEQ(1)=${single};ASEQ(2)=${single};`;
   expect((await reviews(source, 'FCRN-BILATERAL-RF'))[0]?.message).toContain('H435R');
   const combination = `CH3(1)\nASEQ(1)=${editEu(rf,342,{428:'L',434:'S'})};`;
-  expect(await reviews(combination, 'RF-FCRN-NEIGHBOR')).toHaveLength(1);
+  expect(await reviews(combination, 'RF-FCRN-NEIGHBOR')).toMatchObject([{severity:'warning',chains:[1]}]);
   expect(await reviews(combination, 'FCRN-STACK')).toHaveLength(0);
 });
 

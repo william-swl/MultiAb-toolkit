@@ -6,8 +6,8 @@ import {
   inferredDomainSubclass, LIGHT_REFERENCES, setDomainMetadata, assembleChains, disulfideEditWarnings, getDomainLightType, getDomainSubclass, getJunctionEdit, applyJunctionEdit, rebaseJunctionStructure, describeDomainMutations, declaredDisulfidesForDomain, visibleAbmlComments, MOD_TERM_LABELS,
   collectSpecificityAntigens, setSpecificityAntigen, createAbmlDomain, deleteAbmlDomain, insertAbmlDomains, setDomainAseq, supportsDomainSpecificity,
   automaticFabExchanges, crossMabDetails, describeCrossMabBond, disulfideKey, editAbmlDisulfide, exchangeEvidence, exchangeCrossMabArm, restoreFabBoundary, fabCrossoverTopology, layoutAbml, newAbmlComment, residueDisulfideDetails,
-  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, inspectFormatSlots, formatValency, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
-  MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
+  bindDomainAnnotations, bindDomainAnnotationsSync, carryForwardDomainAnnotations, classificationReviewGroups, resolveClassificationReview, domainAnnotationRequest, extractDomainMetadata, extractDomainSequences, parseAbml, retainDomainAnnotations, retainDomainSequences, numberAbmlForEditing, renderAbmlDomainIcon, renderAbmlLegend, renderAbmlDiagram, renderAbmlSvg, serializeMinimalAbml, serializeStructureAbml, formatSlotProfile, formatValency, summarizeAbml, updateAbmlDomainGroup, updateAbmlDomains, validatedStructureAnnotations, withDomainMetadata,
+  portableSource,MAX_MOLECULE_NAME_LENGTH, normalizeMoleculeName, clearNonIggSubclasses, findNonIggConstantDomains,
 } from '@multiab/core';
 import type { AbmlComment, AbmlDomain, AbmlDomainType, AbmlLibraryEntry, AbmlMolecule, ClassificationReviewGroup, CrossMabDetails, DiagramNode, DomainAddress, DomainAnnotation, HumanLightType, SpecificityAntigen, StructureAnnotations } from '@multiab/core';
 import { appendLibraryProject, assess, assessDraft, attachAutomaticNumbering, keepsImportedSequence, libraryProject, loadHistory, matchesNumberingTarget, pinLayout, reconcileSequenceBonds, reconcileFcEdit, record, recordNumberingResult, retainSourceMetadata, sequenceProvenance, splitAbmlSequences, STORAGE_KEY, travel } from './editor-state';
@@ -79,6 +79,7 @@ interface EditorProps extends LanguagePreference {
   resetEpoch?:number;
   initial?: EditorSnapshot | undefined;
   onSnapshot?: (s:EditorSnapshot)=>void;
+  onCollect?:(s:EditorSnapshot)=>void;
   onAdd?: (s:EditorSnapshot)=>void;
   onImport: (file:File)=>void;
   onExport: ()=>void;
@@ -104,7 +105,7 @@ function editable(target: EventTarget | null) {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
+export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,onExport,batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
   const [history, setHistory] = useState<History>(() => batch?.history ?? (initial ? {past:[],present:initial,future:[]} : loadHistory()));
   const { text, validText, pins, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, specificityDisplay = 'code' } = history.present;
   const [nameDraft, setNameDraft] = useState<string>();
@@ -358,7 +359,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
       element.toggleAttribute('data-chain-highlight', chains.has(element.getAttribute('data-chain') ?? ''));
     }
   }, [hoveredChains, svg]);
-  const addReason = !summary.domainCount ? t('bdNoCanvas') : hasErrors ? t('bdFix') : inspectFormatSlots(displayModel).valid ? ''
+  const addReason = !summary.domainCount ? t('bdNoCanvas') : hasErrors ? t('bdFix') : formatSlotProfile(displayModel).valid ? ''
     : displayModel.chains.some(chain=>chain.domains.some(d=>['VH','VL','VHH'].includes(d.type) && d.specificity && d.id===undefined))
       ? t('bdNoIds') : t('bdMissing');
   const canEdit = !hasErrors;
@@ -611,10 +612,12 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
       || split.sequences !== (project?.sequences ?? (typing ? latestSnapshot.current.sequences : undefined));
     const baseSequences = hasExplicitSequences ? split.sequences : latestSnapshot.current.sequences;
     const previousMolecule = parseAbml(latestSnapshot.current.validText).molecule;
+    const extracted=split.abml!==value&&!!parseAbml(value).molecule.sequences.length;
     const previewParsed = parseAbml(split.abml);
     const previewSequences = hasExplicitSequences ? baseSequences : retainDomainSequences(previewParsed.molecule, baseSequences, previousMolecule);
     const result = assess(split.abml, previewSequences);
     const valid = !result.diagnostics.some(({ severity }) => severity === 'error');
+    if(valid&&extracted)notify(t('iaExtract'),'success');
     if (typing && valid && !resetConfirmed.current && latestSnapshot.current.provenance?.backendAnnotation
       && !keepsImportedSequence(assess(latestSnapshot.current.validText, latestSnapshot.current.sequences).molecule, result.molecule)) {
       // The edit no longer resembles the imported molecule, so its sequences and numbering would be cleared.
@@ -648,7 +651,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
       const isValid = !assessed.diagnostics.some(({ severity }) => severity === 'error');
       const unrelated = isValid && typing && Boolean(prior.present.provenance?.backendAnnotation)
         && !keepsImportedSequence(assess(prior.present.validText, prior.present.sequences).molecule, assessed.molecule);
-      const nextSequences = isValid ? (unrelated ? undefined : retainedSequences) : prior.present.sequences;
+      const nextSequences = isValid ? (unrelated&&!extracted ? undefined : retainedSequences) : prior.present.sequences;
       const metadata = isValid ? (unrelated ? undefined : nextMetadata) : prior.present.domainMetadata;
       const next = isValid ? validatedStructureAnnotations(assessed.molecule, annotationInput === undefined && !unrelated ? prior.present.annotations : annotationInput ?? undefined)
         : prior.present.annotations;
@@ -669,7 +672,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
         ...(name ? { moleculeName: name } : {}),
         ...(mode ? { specificityDisplay: mode } : {}),
         ...(next ? { annotations: next } : {}), ...(domains?.length ? { domainAnnotations: domains } : {}),
-        ...(source ? { provenance: source } : {}) }, merge, unrelated || (isValid && !typing && actionLabel === 'historySource' && hasExplicitSequences) ? 'historyLoad' : actionLabel);
+        ...(source ? { provenance: source } : {}) }, merge&&!extracted, unrelated || (isValid && !typing && actionLabel === 'historySource' && hasExplicitSequences) ? 'historyLoad' : actionLabel);
     });
   }
 
@@ -1284,7 +1287,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
   async function copyAbml(): Promise<void> {
     const copiedProject = history.present;
     try {
-      await navigator.clipboard.writeText(miniSource ?? text);
+      await navigator.clipboard.writeText(miniSource ?? portableSource(text));
       const containsProjectData = Boolean(sequences?.length || annotations || domainMetadata || domainAnnotations?.length || moleculeName || specificityDisplay === 'antigen' || hasPins);
       const detail = miniSource !== undefined && (containsProjectData || displayModel.chains.some(chain =>
         chain.domains.some(domain => domain.commentGroups.length))) ? t('miniCopyDetail')
@@ -1429,6 +1432,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
         <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${historyHint('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
         <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${historyHint('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
       </div>
+      {onCollect&&<button type="button" disabled={hasErrors||!summary.domainCount} onClick={()=>onCollect(history.present)}>{t('iaSave')}</button>}
       {onAdd && <span className="bd-trigger" tabIndex={addReason?0:undefined} aria-label={addReason||undefined} data-hint={addReason||undefined}><button type="button" disabled={!!addReason} onClick={()=>onAdd(history.present)}>{t('bdAdd')}</button></span>}
       {batch && <button type="button" className="primary" onClick={() => batch.onBack()}>{t('batchBack')}</button>}
     </>, toolbar)}
@@ -1527,7 +1531,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
                 commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
               }}/>
               <IconButton className="icon-button source-copy" icon="copy" label={t(miniSource !== undefined ? 'copyMiniAbml' : 'copyAbml')}
-                disabled={!displayedSource.trim()} onClick={() => void copyAbml()}/>
+                disabled={!displayedSource.trim()||hasErrors} onClick={() => void copyAbml()}/>
             </div>
           </div>
           </div>

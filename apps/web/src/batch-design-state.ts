@@ -1,6 +1,6 @@
 import {
   commonLightConflict,
-  inspectFormatSlots,
+  formatSlotProfile,
   parseAbml,
   readBatchTable,
   swapFormatSpecificities,
@@ -17,7 +17,10 @@ export interface Format extends EditorProject {
   origin: 'library' | 'editor';
 }
 export interface Unit extends DesignUnit {
-  failure?: { code: import('./sequence-request').RequestCode | 'annotationStopped' | 'annotationError' | 'timeout' | 'unreachable'; params?: Record<string, string | number> };
+  failure?: {
+    code: import('./sequence-request').RequestCode | 'annotationStopped' | 'annotationError' | 'timeout' | 'unreachable';
+    params?: Record<string, string | number>;
+  };
   id: string;
   name: string;
   group: string;
@@ -35,19 +38,31 @@ export interface Design {
 }
 export const designKey = 'multiab.batch-design.v1';
 export const emptyDesign = (): Design => ({ formats: [], units: [], antigens: {}, bindings: {}, defaultLambda: 'IGLC2' });
-export const info = (f: Format) => inspectFormatSlots(parseAbml(f.abml).molecule);
-export const pairs = (s: string[]) => s.flatMap((a, i) => s.slice(i + 1).map(b => [a, b] as const));
+export const info = (f: Format) => {
+  const parsed = parseAbml(f.abml);
+  const profile = formatSlotProfile(parsed.molecule);
+  return { ...profile, valid: profile.valid && !parsed.diagnostics.some((x) => x.severity === 'error') };
+};
+export const pairs = (s: string[]) => s.flatMap((a, i) => s.slice(i + 1).map((b) => [a, b] as const));
 export const swap = (f: Format, a: string, b: string, id = String(crypto.randomUUID())): Format => {
   const { slotMap, ...base } = f;
-  const entries = info(f).slots.map(({ code }) => {
-    const current = slotMap?.[code] ?? code;
-    return [code, current === a ? b : current === b ? a : current] as const;
-  }).filter(([from, to]) => from !== to);
-  return { ...base, id, abml: swapFormatSpecificities(f.abml, a, b),
-    ...(entries.length ? { slotMap: Object.fromEntries(entries) } : {}) };
+  const entries = info(f)
+    .slots.map(({ code }) => {
+      const current = slotMap?.[code] ?? code;
+      return [code, current === a ? b : current === b ? a : current] as const;
+    })
+    .filter(([from, to]) => from !== to);
+  return {
+    ...base,
+    id,
+    abml: swapFormatSpecificities(f.abml, a, b),
+    ...(entries.length ? { slotMap: Object.fromEntries(entries) } : {}),
+  };
 };
 export function formatName(f: Format) {
-  const mapping = Object.entries(f.slotMap ?? {}).sort().map(([from, to]) => from + '-' + to);
+  const mapping = Object.entries(f.slotMap ?? {})
+    .sort()
+    .map(([from, to]) => from + '-' + to);
   return [f.moleculeName || f.origin, ...mapping].join('_');
 }
 export function uniqueId(used: Set<string>, base: string) {
@@ -66,26 +81,26 @@ export function formatKey(f: Format) {
   );
 }
 export function compatible(formats: Format[]) {
-  const signatures = formats.map(f => {
+  const signatures = formats.map((f) => {
     const s = info(f);
-    return s.valid ? [s.slots.length, s.slots.some(x => x.kind === 'vhh')].join() : '';
+    return s.valid ? s.signature : '';
   });
-  return signatures.every(x => x && x === signatures[0]);
+  return signatures.every((x) => x && x === signatures[0]);
 }
 export function withFormats(d: Design, formats: Format[]): Design {
   if (!compatible(formats)) throw Error('formatMismatch');
-  const slots = formats.flatMap(f => info(f).slots);
-  const codes = new Set(slots.map(s => s.code));
+  const slots = formats.flatMap((f) => info(f).slots);
+  const codes = new Set(slots.map((s) => s.code));
   return {
     ...d,
     formats,
     bindings: Object.fromEntries(
       Object.entries(d.bindings).filter(([k, id]) =>
-        slots.some(s => s.code === k && s.kind === (d.units.find(u => u.id === id)?.vl ? 'fv' : 'vhh'))
+        slots.some((s) => s.code === k && s.kind === (d.units.find((u) => u.id === id)?.vl ? 'fv' : 'vhh'))
       )
     ),
     antigens: Object.fromEntries(
-      [...codes].map(k => [k, d.antigens[k] ?? slots.find(s => s.code === k && s.antigen)?.antigen ?? ''])
+      [...codes].map((k) => [k, d.antigens[k] ?? slots.find((s) => s.code === k && s.antigen)?.antigen ?? ''])
     ),
   };
 }
@@ -135,11 +150,11 @@ export function preview(u: Unit, fr = !!u.fr) {
   return substituteFormatSpecificities({ abml: u.vl ? 'VH.a(1:2)|VL.a(2:1)' : 'VHH.a(1)' }, { a: { ...u, fr } });
 }
 export function conflictingSlots(f: Format, d: Design) {
-  return parseAbml(f.abml).molecule.chains.flatMap(chain =>
-    chain.domains.flatMap(domain => {
+  return parseAbml(f.abml).molecule.chains.flatMap((chain) =>
+    chain.domains.flatMap((domain) => {
       if (domain.type !== 'VL' || !domain.specificity || domain.specificity.length < 2) return [];
       const codes = [...domain.specificity];
-      return commonLightConflict(codes.map(code => d.units.find(u => u.id === d.bindings[code])!)) ? codes : [];
+      return commonLightConflict(codes.map((code) => d.units.find((u) => u.id === d.bindings[code])!)) ? codes : [];
     })
   );
 }
@@ -147,13 +162,13 @@ export function generate(d: Design, source?: string): BatchDisplayRow[] {
   if (!compatible(d.formats)) throw Error('formatMismatch');
   const assignments: Record<string, Unit> = {};
   for (const code of Object.keys(withFormats(d, d.formats).antigens)) {
-    const u = d.units.find(x => x.id === d.bindings[code]);
+    const u = d.units.find((x) => x.id === d.bindings[code]);
     if (!u || u.state !== 'ready') throw Error('notAssigned');
     assignments[code] = u;
   }
   const used = new Set<string>();
   return d.formats.map((f, index) => {
-    const id = uniqueId(used, [...Object.values(assignments).map(x => x.name), formatName(f)].join('-'));
+    const id = uniqueId(used, [...Object.values(assignments).map((x) => x.name), formatName(f)].join('-'));
     const base = {
       index,
       id,
@@ -177,7 +192,7 @@ export function generate(d: Design, source?: string): BatchDisplayRow[] {
         original: abml,
         status: 'pass' as const,
         designWarnings: warnings,
-        changes: changes.map(c => '.' + c.slot + ' CL #' + c.domainId + ' ' + c.fromGene + ' → ' + c.toGene),
+        changes: changes.map((c) => '.' + c.slot + ' CL #' + c.domainId + ' ' + c.fromGene + ' → ' + c.toGene),
       };
     } catch (e) {
       const reason = (e as Error).message;
@@ -188,16 +203,24 @@ export function generate(d: Design, source?: string): BatchDisplayRow[] {
 }
 
 export function undoDesign(before: Design, after: Design, current: Design): Design | undefined {
-  const inputs = (d: Design) => JSON.stringify(d.units.map(u =>
-    [u.id, u.rawH, u.rawL, u.name, u.group, u.notes, u.clOverride, u.fr]));
-  if (after.formats !== current.formats || after.antigens !== current.antigens ||
-      after.bindings !== current.bindings || inputs(after) !== inputs(current)) return;
-  const latest = new Map(current.units.map(u => [u.id, u]));
-  return { ...before, units: before.units.map(u => {
-    const annotated = latest.get(u.id);
-    if (!annotated) return u;
-    if (annotated.fr === u.fr) return annotated;
-    const { fr, ...rest } = annotated;
-    return u.fr === undefined ? rest : { ...rest, fr: u.fr };
-  }) };
+  const inputs = (d: Design) =>
+    JSON.stringify(d.units.map((u) => [u.id, u.rawH, u.rawL, u.name, u.group, u.notes, u.clOverride, u.fr]));
+  if (
+    after.formats !== current.formats ||
+    after.antigens !== current.antigens ||
+    after.bindings !== current.bindings ||
+    inputs(after) !== inputs(current)
+  )
+    return;
+  const latest = new Map(current.units.map((u) => [u.id, u]));
+  return {
+    ...before,
+    units: before.units.map((u) => {
+      const annotated = latest.get(u.id);
+      if (!annotated) return u;
+      if (annotated.fr === u.fr) return annotated;
+      const { fr, ...rest } = annotated;
+      return u.fr === undefined ? rest : { ...rest, fr: u.fr };
+    }),
+  };
 }

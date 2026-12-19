@@ -19,7 +19,7 @@ Get to know the layout, the Library, the Gallery, shortcuts and exports. For a c
 The editor has a top bar, three collapsible and resizable panes, and bottom drawers (only one open at a time):
 
 - **Top Bar**:
-  - Switch between **Editor** (single molecule) and **Batch Design** or **Batch Parse**; switching keeps the editor's canvas, zoom and content.
+  - Switch between **Editor** (single molecule) and **Assemble** or **Collection**; switching keeps the editor's canvas, zoom and content.
   - Provides **Undo / Redo**, **Import session / Export session** (`<name>-session.json`, default `multiab-session.json`), and an **EN / 中文** language switch (English by default; your choice is remembered).
 - **Left Pane**:
   - **Chains**: Physical chain outline with domain chips and one-click whole-chain sequence copy; below it sits the **AbML editor** with **Standard** (editable, preserves IDs & annotations) and **Mini** (read-only, sequential IDs, omits bracket annotations & inline sequences) views.

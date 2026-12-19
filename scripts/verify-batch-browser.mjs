@@ -68,9 +68,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   let sessionCount = 0;
   async function rowSession() {
     const session = JSON.parse((await download(await sessionDownload(directory, until))).toString());
-    assert.equal(session.version, 2);
+    assert.equal(session.version, 3);
     await rename(join(directory, await sessionDownload(directory, until)),join(directory, 'v2-'+(++sessionCount)+'.json'));
-    const row = session.parseGroups[0].rows[0];
+    const row = session.groups.filter(g=>g.origin==='parsed')[0].rows[0];
     return {...row, abml:row.source};
   }
   const download = async (name) => {
@@ -145,7 +145,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Undo');
   assert.equal(await evaluate("document.querySelector('.editor-app textarea[aria-label=\"AbML source\"]').value"), original);
 
-  await click('Batch Parse');
+  await click('Collection');
   assert.equal(await evaluate(`window.sharedTopBar === ${topBar}`), true);
   await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view[inert]')).visibility === 'hidden'"), 'inactive editor fades out');
   const inactiveViewport = await geometry();
@@ -153,7 +153,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Editor');
   await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view[data-active=true]')).transform === 'none'"), 'editor transition completes');
   assert.deepEqual(await geometry(), viewport);
-  await click('Batch Parse');
+  await click('Collection');
   assert.equal(await unloadPrevented(), false, 'Opening an empty Batch does not add an unload guard');
   await evaluate("window.testBatchWorker.dispatchEvent(new MessageEvent('message', { data: { kind: 'fastaRows', mode: 'replace', rows: [] } }))");
   await until(() => evaluate(`(() => {
@@ -173,7 +173,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await unloadPrevented(), true);
   await click('Editor');
   assert.equal(await unloadPrevented(), true, 'Loaded Batch work remains protected while Editor is visible');
-  await click('Batch Parse');
+  await click('Collection');
   assert.equal(await unloadPrevented(), true, 'Returning to Batch keeps its unload guard');
   assert.match(await status(), /Rendered 3 \/ 3 rows/);
   await click('Render rows');
@@ -201,13 +201,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.ok(lightPdfContrast >= 4.5, `Light row PDF button contrast: ${lightPdfContrast.toFixed(2)}`);
   assert.match(await evaluate("document.querySelector('.batch-thumb button').dataset.hint"), /Exports render on light paper/);
   const sequenceToggle = "document.querySelector('.batch-results .check input[type=checkbox]')";
-  const exportLabel = sequenceToggle + ".closest('label')";
-  assert.equal(await evaluate(sequenceToggle + '.checked'), false);
-  assert.match(await evaluate(exportLabel + '.textContent'), /CSV and AbML ZIP/);
-  for (const width of [960, 640, 320]) {
-    await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    assert.ok(await evaluate(exportLabel + '.getBoundingClientRect().right <= innerWidth'));
-  }
+  assert.equal(await evaluate('!!'+sequenceToggle),false);
   for (const width of [960, 640]) {
     await request('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.equal(await evaluate("document.querySelector('.batch-table').getBoundingClientRect().right <= innerWidth"), true, `Batch table fits at ${width}px`);
@@ -329,7 +323,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(async () => (await status())?.includes('Rendered 3 / 3 rows'), 'edited row saved');
   await click('Editor');
   assert.equal(await unloadPrevented(), true, 'Saved Batch row edits remain protected while Editor is visible');
-  await click('Batch Parse');
+  await click('Collection');
   await click('中文样本甲');
   assert.equal(await evaluate("document.querySelector('.workspace-view[data-active=true] > .editor-app [aria-label=\"AbML source\"]').value"), 'VHH.c(1)');
   await click('Back to Batch');
@@ -356,19 +350,6 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     ['1-中文样本甲.abml', 'VHH.c(1)'],
     ['3-中文样本丙.abml', 'VHH.b(1)[NOTE:demo, label]'],
   ]);
-  await evaluate(sequenceToggle + '.focus()');
-  for (const type of ['keyDown', 'keyUp']) {
-    await request('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  }
-  await until(() => evaluate(sequenceToggle + '.checked'), 'Space enables sequence exports');
-  await rename(join(directory, 'multiab-results.csv'), join(directory, 'portable.csv'));
-  await rename(abmlArchive, join(directory, 'portable.zip'));
-  await click('Results CSV');
-  assert.match((await download('multiab-results.csv')).toString(), /ASEQ\(1\)=FGHI/);
-  await click('AbML ZIP');
-  await download('multiab-abml.zip');
-  assert.match(execFileSync('unzip', ['-p', abmlArchive], { encoding: 'utf8' }), /ASEQ\(1\)=FGHI/);
-  await evaluate(sequenceToggle + '.click()');
   assert.equal(await evaluate("document.body.innerText.includes('SVG ZIP')"), false);
   const thumbnail = index => evaluate(`fetch(document.querySelectorAll('.batch-thumb img')[${index}].src).then(r=>r.text())`);
   await click('PNG ZIP');
@@ -376,7 +357,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.match(execFileSync('unzip', ['-t', join(directory, 'multiab-png.zip')], { encoding: 'utf8' }), /No errors detected/);
   const entries = execFileSync('python3', ['-c', 'import json, sys, zipfile; print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))',
     join(directory, 'multiab-png.zip')], { encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(entries), ['1-中文样本甲.png', '3-中文样本丙.png']);
+  assert.deepEqual(JSON.parse(entries), ['1-中文样本甲.png', '3-中文样本丙.png','abml-manifest.csv']);
   const firstPng = execFileSync('unzip', ['-p', join(directory, 'multiab-png.zip'), '1-*.png']);
   assert.equal(firstPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   const lastSvg = await thumbnail(1);
@@ -677,10 +658,10 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await setRowSource('VHH(1)\nASEQ(1)=FGHI;');
     await setName('.batch-row-view .toolbar-name-input', 'Latest construct');
     await evaluate(`${currentName}.blur()`);
-    assert.equal(await evaluate("document.querySelector('nav [aria-current=page]').textContent"),'Batch Parse');
+    assert.equal(await evaluate("document.querySelector('nav [aria-current=page]').textContent"),'Collection');
     await click('Editor');
     assert.equal(await evaluate("document.querySelector('nav [aria-current=page]').textContent"),'Editor');
-    await click('Batch Parse');
+    await click('Collection');
     await click('IgG-half');
     assert.equal(await evaluate("document.querySelector('.topbar [aria-label=Undo]').disabled"), true, 'another row has its own empty history');
     await click('Back to Batch');
@@ -779,9 +760,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     await request('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
-    assert.match(await evaluate(exportLabel + '.textContent'), /CSV 和 AbML ZIP/);
     assert.doesNotMatch(await evaluate("document.querySelector('.batch-results').innerText"), /SVG/);
-    assert.ok(await evaluate(exportLabel + '.getBoundingClientRect().right <= innerWidth'));
     assert.equal(await evaluate("[...document.querySelectorAll('.batch-results button')].some(button => button.textContent === 'AbML 压缩包' && !button.disabled)"), true);
     assert.equal(await evaluate(`(() => {
       const header = document.querySelector('.topbar');
@@ -881,7 +860,7 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.batch-run');await count('.bd-group',i);
  }
  await click('nav.sliding-segmented button:nth-of-type(2)');
- assert.equal(await e("document.querySelector('nav [aria-current=page]').textContent"),'Batch Design');
+ assert.equal(await e("document.querySelector('nav [aria-current=page]').textContent"),'Assemble');
  assert.ok(await e("document.querySelector('.bd-generate').parentElement.dataset.reason"));
  await click('.bd-panel:nth-child(2) .bd-bar button:last-child');
  await e(`(()=>{const el=document.querySelector('.bd-modal [name=name]');el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'unsaved');el.dispatchEvent(new Event('input',{bubbles:true}))})()`);
@@ -891,7 +870,7 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.bd-modal footer button');
  await click('.confirm-dialog[open] .danger');
  await count('.bd-modal',0);
- await click('.bd-panel .bd-bar button:last-child');await click('.bd-modal input');await click('.bd-modal .primary');
+ await click('.bd-panel .bd-bar button:last-child');await e("[...document.querySelectorAll('.bd-modal .bd-card')].find(x=>x.innerText.includes('KiH')).querySelector('input').click()");await click('.bd-modal .primary');
  await click('.bd-swap');await click('.bd-swap');await count('.bd-panel article',2);
  await e(`window.fetch=async(_,opts)=>{const {text}=JSON.parse(opts.body);const [,h,,l]=text.split('\\n');return Response.json({molecules:[{id:'unit',pending:[],specificity_note:'',abml:'VH.a(1:2)|VL.a(2:1)',domain_sequences:{1:h,2:l},domain_metadata:{2:{lightType:'kappa'}}}]})}`);
  await click('.bd-panel:nth-child(2) .bd-bar button');
@@ -913,32 +892,32 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.bd-generate');await count('.bd-group',3);
  const design='.workspace-view[data-active=true]>.batch-workspace .batch-thumb img';
  await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'generated diagrams');
- const s=await session(1);assert.equal(s.parseGroups.length,2);assert.equal(s.designGroups[0].rows.length,2);
- assert.equal(s.designGroups[0].rows[0].svg,undefined);
+ const s=await session(1);assert.equal(s.groups.filter(g=>g.origin==='parsed').length,2);assert.equal(s.groups.filter(g=>g.origin==='assembled')[0].rows.length,2);
+ assert.equal(s.groups.filter(g=>g.origin==='assembled')[0].rows[0].svg,undefined);
  await restore(s);
  await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'hydrated design');
  const exportGroup='.workspace-view[data-active=true] > .batch-workspace .bd-group .bd-export';
  await click(exportGroup+' summary');
- await click(exportGroup+' button:nth-of-type(1)');
+ await click(exportGroup+' button:nth-of-type(2)');
  if(await e('!!document.querySelector(".confirm-dialog[open]")'))await click('.confirm-dialog[open] :is(.primary,.danger)');
  await until(()=>readFile(directory+'/multiab-fasta.zip').catch(()=>false),'restored FASTA');
  await restore(s.editor);
- const v=await session(2);assert.equal(v.parseGroups.length,2);assert.equal(v.designGroups.length,1);
+ const v=await session(2);assert.equal(v.groups.filter(g=>g.origin==='parsed').length,2);assert.equal(v.groups.filter(g=>g.origin==='assembled').length,1);
  await click(parse);
  await click('.results-bar .bd-export summary');
- await click('.results-bar .bd-export button:nth-of-type(5)');
+ await click('.results-bar .bd-export button:nth-of-type(6)');
  const all=await until(()=>readFile(directory+'/multiab-results.csv','utf8').catch(()=>false),'all batches CSV');
  assert.equal(all.match(/same/g)?.length,2);
  const clear='.batch-results .results-bar .row>button:last-child';
  await click(clear);await click('.confirm-dialog[open] footer button');await count('.bd-group',3);
- await click(clear);await click('.confirm-dialog[open] .danger');await count('.bd-group',1);
- const after=await session(3);assert.equal(after.parseGroups.length,0);await restore(after);await count('.bd-group',1);
+ await click(clear);await click('.confirm-dialog[open] .danger');await count('.bd-group',0);
+ const after=await session(3);assert.equal(after.groups.filter(g=>g.origin==='parsed').length,0);await restore(after);await count('.bd-group',0);
  await click('nav.sliding-segmented button:nth-of-type(2)');
  await click('.topbar [aria-label="Switch to Chinese"]');
  await request('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
  await until(()=>e("document.body.innerText.includes('特异性结构域')"),'Chinese design');
  assert.equal(await e("document.querySelector('.bd-grid').scrollWidth<=innerWidth"),true);
- console.log('Global session v2, isolated v1 import, design and parse batches passed.');
+ console.log('Global session v3, isolated v1 import, design and parse batches passed.');
  }catch(error){console.log((await e('document.body.innerText')).slice(-1200));throw error}
 });
 
@@ -991,7 +970,7 @@ await withBrowser(async ({request, evaluate, until, base}) => {
       });
     }
   };true`);
-  await click('Batch Parse');
+  await click('Collection');
   const upload = async data => {
     await until(() => evaluate(`(() => {
       const f=document.querySelector('.batch-main input[aria-label="Table file"]');
@@ -1007,7 +986,7 @@ await withBrowser(async ({request, evaluate, until, base}) => {
   await upload('ID,Chain,Sequence\nC,H,DDD');
   await until(()=>evaluate('window.jobs?.length===2'),'second run');
   await click('Editor');
-  await click('Batch Parse');
+  await click('Collection');
   await evaluate("document.querySelectorAll('.bd-group .bd-bar button[aria-expanded]')[1].click()");
   await click('Retry annotation');
   await until(()=>evaluate('window.jobs?.length===3'),'resume');
@@ -1016,4 +995,45 @@ await withBrowser(async ({request, evaluate, until, base}) => {
   await evaluate("window.oldWorker=window.qaWorker; window.qaWorker.dispatchEvent(new ErrorEvent('error'))");
   await click('Restart batch worker');
   await until(()=>evaluate("window.oldWorker!==window.qaWorker && !document.querySelector('.batch-main .alert')"),'worker recovered');
+});
+
+await withBrowser(async ({request,evaluate,until,base,directory})=>{
+  await request('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:directory});
+  await request('Page.navigate',{url:base.href});
+  await until(()=>evaluate('!!document.querySelector("textarea.source")'),'editor');
+  await evaluate(`(()=>{
+    const field=document.querySelector("textarea.source");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'VHH.a(1)[NOTE:target=x]\\nASEQ(1)=ACDE;');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  const click=label=>until(()=>evaluate(`(()=>{
+    const el=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled&&b.offsetWidth);
+    if(!el)return false;
+    el.click();return true;
+  })()`),label);
+  await click('Save to Collection');
+  await click('Save to Collection');
+  await click('Collection');
+  await until(()=>evaluate("document.querySelectorAll('.batch-thumb img').length===2"),'independent editor snapshots');
+  await evaluate("document.querySelector('.bd-group .bd-export summary').click()");
+  await click('Complete archive');
+  const path=join(directory,'multiab-bundle.zip');
+  await until(async()=>{
+    await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')?.click()");
+    return readFile(path).catch(()=>false);
+  },'complete archive');
+  execFileSync('python3',['-c',`
+import csv, io, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    rows=list(csv.DictReader(io.StringIO(z.read('abml-manifest.csv').decode('utf-8-sig'))))
+    assert len(rows)==2 and rows[0]['ID']!=rows[1]['ID']
+    assert 'ACDE' in z.read('chains.csv').decode()
+    assert 'ASEQ(' not in z.read('results.csv').decode()
+    for i,row in enumerate(rows,1):
+        key=str(i)+'-'+row['ID']
+        assert row['AbML']==z.read('abml/'+key+'.abml').decode()=='VHH.a(1)[NOTE:target=x]'
+        assert b'ACDE' in z.read('fasta/'+key+'.fasta')
+        assert z.read('reports/'+key+'.pdf').startswith(b'%PDF')
+`,path]);
+  console.log('Editor snapshots and complete archive passed.');
 });

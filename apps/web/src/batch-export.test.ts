@@ -22,5 +22,14 @@ test('an aborted export never starts a worker or download', async () => {
   const { sequenceImportText } = await import('./sequence-import-language');
   const signal = AbortSignal.abort();
   await expect(hydrate([], signal)).rejects.toMatchObject({ name: 'AbortError' });
-  await expect(exportRows('batchResultsCsv', [], false, sequenceImportText('zh'), () => {}, signal)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(exportRows('batchResultsCsv', [], sequenceImportText('zh'), () => {}, signal)).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+test('manifest strips inline records and internal notes and never echoes invalid drafts',async()=>{
+ const {batchManifest}=await import('@multiab/core');
+ const base={id:'m',index:0,source:'VH(1)[NOTE:tag=x;@MultiAb:test]\nASEQ(1)=AC;',original:'',status:'pass' as const,messages:[],warnings:[]};
+ const csv=batchManifest([base,{...base,id:'bad',status:'error'}]);
+ expect(csv).toContain('VH(1)[NOTE:tag=x]');
+ expect(csv).toContain('"bad","error",""');
+ expect(csv).not.toMatch(/ASEQ|@MultiAb/);
 });

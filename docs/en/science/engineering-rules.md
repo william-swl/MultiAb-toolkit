@@ -245,3 +245,7 @@ The table uses Google Patents bibliographic data and event histories checked on 
 - Unlabelled dsFv review requires a unique reciprocal pair with both cysteines in one Kabat signature. Review isolated H100 or L50 separately. Explicit designs still report missing endpoints. CH1 alone cannot establish a C220 bond. Hinge C226/C229 connectivity depends on chain stoichiometry. Review WT IgG4 S228 independently of drawn bonds.
 - Report LS or N434A with RF once per chain. Bilateral H435R alone does not establish complete RF. Without sequences, check declared presets and platforms on the same Fc only. [Schlothauer et al.](https://pubmed.ncbi.nlm.nih.gov/27578889/) report combinations containing P329G, which cannot establish the effect of P329G alone.
 - Regression cases are in `test_disulfides.py`, `test_scfv_boundary.py`, `test_recognize.py`, `engineering-review.test.ts` and `fc-engineering.test.ts`.
+
+### RF combinations and IgG4 evidence
+
+RF with N434S/A on one chain raises one RF-FCRN-NEIGHBOR warning. RF alone does not trigger that warning. Bilateral H435R is checked independently. [Namisaki 2020](https://doi.org/10.1371/journal.pone.0229027) studied acid-induced aggregation and CH3 stability in IgG4. R409K alone cannot establish a dual-mutation cFAE pair. See `engineering-review.test.ts`.

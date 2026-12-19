@@ -31,7 +31,8 @@ test('appends all chain records, partners and owned bonds with fresh IDs and unc
   const { molecule, idMap, firstAdded } = appendAbmlMolecule(base, addition);
   expect(firstAdded).toEqual({ chain: 2, index: 0 });
   expect([...idMap]).toEqual([[1, 8], [2, 9], [3, 10]]);
-  expect(serializeAbml(molecule)).toBe('VHH.a(1)|VH.b(2:7)|CH3(8:9){1}|CH3(9:8){1}|VH.a(10)\nASEQ(8)=AC;\nDSEQ(9)=TGCTGC;\nASEQ(9)=CC;');
+  expect(serializeAbml(molecule)).toBe('VHH.a(1)|VH.b(2:7)|CH3(8:9){1}|CH3(9:8){1}|VH.a(10)');
+  expect(molecule.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 8, 'AC'], ['DSEQ', 9, 'TGCTGC'], ['ASEQ', 9, 'CC']]);
   expect(molecule.chains[2]?.domains[0]?.metadata?.kihDisulfideOwned).toBe(9);
   const empty = appendAbmlMolecule({ chains: [], sequences: [] }, addition);
   expect(empty.molecule).toBe(addition);
@@ -331,14 +332,16 @@ test('batch ASEQ replaces sequences in place, allocates only target IDs, and pre
   const { molecule } = parseAbml('VH(2:6){1}[LENGTH:3,NOTE:Manual]-L-X|CH3(6:2){1}[NOTE:Keep this]\nASEQ(2)=ACD; ASEQ(6)=DEF;');
   const result = setDomainAseq(molecule, [{ chain: 0, index: 0 }, { chain: 0, index: 1 }, { chain: 1, index: 0 }, { chain: 0, index: 1 }], 'g s');
   expect(result.domainIds).toEqual([2, 7, 6]);
-  expect(serializeAbml(result.molecule)).toBe('VH(2:6){1}[LENGTH:2,NOTE:Manual]-L(7)[LENGTH:2]-X|CH3(6:2){1}[NOTE:Keep this]\nASEQ(2)=GS;\nASEQ(6)=GS;\nASEQ(7)=GS;');
+  expect(serializeAbml(result.molecule)).toBe('VH(2:6){1}[LENGTH:2,NOTE:Manual]-L(7)[LENGTH:2]-X|CH3(6:2){1}[NOTE:Keep this]');
+  expect(result.molecule.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 2, 'GS'], ['ASEQ', 6, 'GS'], ['ASEQ', 7, 'GS']]);
   expect(molecule.sequences.map(({ value }) => value)).toEqual(['ACD', 'DEF']);
 });
 
 test('a direct sequence edit removes stale managed flags', () => {
   const molecule = projectFixture('CH2!(1)[NOTE:N297A]|VH(2)\nASEQ(1)=AST; ASEQ(2)=AST;', { 1: { presets: { N297A: true } } });
   const edited = setDomainAseq(molecule, [{ chain: 0, index: 0 }, { chain: 1, index: 0 }], 'NST').molecule;
-  expect(serializeAbml(edited)).toBe('CH2(1)|VH(2)\nASEQ(1)=NST;\nASEQ(2)=NST;');
+  expect(serializeAbml(edited)).toBe('CH2(1)|VH(2)');
+  expect(edited.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 1, 'NST'], ['ASEQ', 2, 'NST']]);
 });
 
 test('editing a CH3 tail clears K447del when the verified adjacent glycine changes', () => {
@@ -358,7 +361,8 @@ test('editing a CH3 tail clears K447del when the verified adjacent glycine chang
 test('changing domain type removes incompatible records and reciprocal bonds', () => {
   const { molecule } = parseAbml('VH.a(1:2){1}[ANTI:A][LENGTH:3]|VL.a(2:1){1}\nASEQ(1)=ACD; ASEQ(2)=GCG;');
   const edited = setAbmlDomainType(molecule, { chain: 0, index: 0 }, 'CH3');
-  expect(serializeAbml(edited)).toBe('CH3(1)|VL.a(2)\nASEQ(2)=GCG;');
+  expect(serializeAbml(edited)).toBe('CH3(1)|VL.a(2)');
+  expect(edited.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 2, 'GCG']]);
 });
 
 test('resaving an unchanged explicit sequence preserves its edit baseline', () => {
@@ -420,7 +424,8 @@ test('identical full sequences still group for export with incompatible edit add
 test('batch removal uses original addresses and preserves shared records and unrelated disulfides', () => {
   const { molecule } = parseAbml("VH'1(1)-L(2)-VH'2(1)|X(3:2,4){1,2}|X(4:3){2}\nASEQ(1)=AC; ASEQ(2)=GS;");
   const firstRemoval = deleteAbmlDomains(molecule, [{ chain: 0, index: 0 }, { chain: 0, index: 1 }]);
-  expect(serializeAbml(firstRemoval)).toBe("VH'2(1)|X(3:4){2}|X(4:3){2}\nASEQ(1)=AC;");
+  expect(serializeAbml(firstRemoval)).toBe("VH'2(1)|X(3:4){2}|X(4:3){2}");
+  expect(firstRemoval.sequences.map(r=>[r.kind,r.id,r.value])).toEqual([['ASEQ', 1, 'AC']]);
   expect(serializeAbml(deleteAbmlDomains(firstRemoval, [{ chain: 0, index: 0 }, { chain: 1, index: 0 }]))).toBe('X(4)');
 });
 

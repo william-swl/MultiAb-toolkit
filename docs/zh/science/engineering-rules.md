@@ -245,3 +245,7 @@ SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 Ig
 - 无标签 dsFv 需唯一互配且同组 Kabat 两端均为 Cys。单侧 H100 或 L50 未找到配对时提示复核。显式标注的设计仍检查缺失端点。仅有 CH1 不能证明 C220 已配对。铰链 C226/C229 的真实配对还取决于链拷贝数，WT IgG4 S228 风险独立于键图显示。
 - 同一条链的 LS 或 N434A 与 RF 组合只报告一次。双侧 H435R 单点不代表完整 RF。无序列时仅核查预设声明及相同 Fc 上的配对平台。LALAPG 和 P329G 的组合证据见 [Schlothauer 等](https://pubmed.ncbi.nlm.nih.gov/27578889/)，不将组合结果外推至单点。
 - 回归用例见 `test_disulfides.py`、`test_scfv_boundary.py`、`test_recognize.py`、`engineering-review.test.ts` 和 `fc-engineering.test.ts`。
+
+### RF 组合与 IgG4 证据
+
+同链 RF 与 N434S/A 的组合触发一次 RF-FCRN-NEIGHBOR 警告。RF 单用不触发邻位警告，双侧 H435R 另行检查。[Namisaki 2020](https://doi.org/10.1371/journal.pone.0229027) 研究 IgG4 酸诱导聚集与 CH3 稳定性。单点 R409K 不能证明 cFAE 双突变配对。回归见 `engineering-review.test.ts`。

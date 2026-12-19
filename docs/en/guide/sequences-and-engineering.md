@@ -91,9 +91,9 @@ In **Modification → Fab / CrossMab**, eligible conventional or crossed arms su
 - **VH / VHH review**: confirm / switch buttons appear only for domains whose classification is uncertain. Copies with the same sequence, type and trigger can be confirmed or switched together; the sequence and numbering stay the same, and pairings that no longer apply are cleaned up.
 - **Engineering review**: collects Protein A/L, asymmetric FcRn, effector conflicts (e.g., ADCC enhancement vs. silencing, HexaBody vs. low CDC), unilateral IgG4 `S228P`, and CH4 disulfide checks. Each note is either a **Warning** or **Info**, and none of them blocks anything. The basis for each rule is in [Antibody Engineering Rules](/science/engineering-rules).
 
-## Batch Design light-chain references
+## Assemble light-chain references
 
-κ uses IGKC. New λ selections default to IGLC2. UniProt references include IGLC1 (P0CG04), IGLC2 (P0DOY2), IGLC3 (P0DOY3) and IGLC7 (A0M8Q6). Loading a project preserves existing sequences. Correct overrides that conflict with the detected type. CL follows the adjacent VL, the inner VL for DVD-Ig, or the paired variable domain for CrossMab. scFv and VHH do not create an extra CL. CL_MUTATION_RESET flags a custom CL replaced by a reference. Review the VL–CH1 elbow after a type change. See [Batch Design](./batch-and-cli.md) and `packages/core/src/batch-design.test.ts`.
+κ uses IGKC. New λ selections default to IGLC2. UniProt references include IGLC1 (P0CG04), IGLC2 (P0DOY2), IGLC3 (P0DOY3) and IGLC7 (A0M8Q6). Loading a project preserves existing sequences. Correct overrides that conflict with the detected type. CL follows the adjacent VL, the inner VL for DVD-Ig, or the paired variable domain for CrossMab. scFv and VHH do not create an extra CL. CL_MUTATION_RESET flags a custom CL replaced by a reference. Review the VL–CH1 elbow after a type change. See [Assemble](./batch-and-cli.md) and `packages/core/src/batch-design.test.ts`.
 
 ## Reviewing changes
 
@@ -101,6 +101,6 @@ Replacing input with an example or FASTA and closing with unsaved input require 
 
 In either chain view, Tab enters a domain sequence. Use the arrow keys or click a residue to inspect its position and source. Select the tooltip text to copy it. Template chains require confirmation before copying. Use Ctrl/⌘ + Enter to apply an edit. In Modification, hover to preview, then click or use Enter or Space to open scope choices. Flipping preview chains changes the proposed assignment. Swapping applied chains edits the structure. A length change shows the differing interval after trimming the shared prefix and suffix. ∅ marks an empty side.
 
-New scFv modules default to 20 aa for LH and 15 aa for HL. Saved projects and intermodule linkers retain their sequences. Batch Design relocates C214 to the final κ or penultimate λ residue on CL replacement. Review crossed elbows and pairing before export. See `abml-library.test.ts` and `batch-design.test.ts`.
+New scFv modules default to 20 aa for LH and 15 aa for HL. Saved projects and intermodule linkers retain their sequences. Assemble relocates C214 to the final κ or penultimate λ residue on CL replacement. Review crossed elbows and pairing before export. See `abml-library.test.ts` and `batch-design.test.ts`.
 
 With no selection, upper-hinge actions list affected chains and skip protected Fab arms. Selecting an arm limits the default action to that arm. Batch replacement preserves recorded junction insertions and the target constant-domain prefix. Review ambiguous custom prefixes and bond endpoints before proceeding. See `editor-state.test.ts`, `crossmab.test.ts` and `batch-design.test.ts`.

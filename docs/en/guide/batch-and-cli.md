@@ -2,7 +2,13 @@
 
 Process many molecules at once: import and export in the browser, produce PDFs from scripts with the command line, and save or share projects as session files.
 
-## Batch Parse
+**Save to Collection** stores an independent snapshot with a unique ID. **Send to Assemble** adds a template. Check the bound units for each card in the assembly preview. Generation opens a new group. Filter Collection by assembled, parsed or editor origin.
+
+Search for fv, vhh, nanobody or mixed. The first selected format establishes the slot requirements. Deselect it to recalculate compatibility. Clear **Compatible only** to inspect mismatches. Swap preserves the original and is disabled for conflicting slots.
+
+Valid legacy ASEQ and DSEQ records are stored separately. Copied and exported AbML excludes sequences and internal tags. A final AbML bookmark opens the structure in sequence PDFs. FASTA and PNG archives include `abml-manifest.csv`. Failed rows retain their status with an empty structure. The complete archive `multiab-bundle.zip` also contains results.csv, chains.csv, abml/, fasta/ and reports/. Save a session to resume editing.
+
+## Collection
 
 <AnnotatedShot
   src="/screenshots/en/batch-workbench.png"
@@ -15,7 +21,7 @@ Process many molecules at once: import and export in the browser, produce PDFs f
   ]"
 />
 
-Switch to **Batch Parse** in the top bar to process multiple molecules at once from two input sources:
+Switch to **Collection** in the top bar to process multiple molecules at once from two input sources:
 
 ### 1. Tabular Import (CSV / TSV / XLSX)
 - **AbML Tables**: Drop a CSV, TSV, or XLSX file (first worksheet), map the **ID** and **AbML** columns, and click **Render rows**.
@@ -29,17 +35,17 @@ Switch to **Batch Parse** in the top bar to process multiple molecules at once f
 ### Row Inspection & Statuses
 - **Error**: AbML parsing, validation or rendering failed (the original text and diagnostics are kept, and other rows are not affected).
 - **Warning**: validation warnings, engineering review notes worth attention, import warnings, damaged numbering records or VH / VHH calls awaiting confirmation. The status bar shows the first 2 and can expand to show all.
-- Click a molecule name to edit that row in the **Editor** (with its own undo history); when you return to Batch, row status and all exports are updated.
+- Click a molecule name to edit that row in the **Editor** (with its own undo history); when you return to Collection, row status and all exports are updated.
 
 
-Each run creates a new batch at the top and collapses earlier ones. Rename a batch in its header. Editing a row only updates its source batch. With multiple batches, export the entire workspace together. Files use distinct names even when row names repeat. **Clear all** asks before removing parse batches and their drafts.
+Each run creates a new batch at the top and collapses earlier ones. Rename a batch in its header. Editing a row only updates its source batch. With multiple batches, export all batches matching the current source filter. Files use distinct names even when row names repeat. **Clear all** asks before removing batches and drafts from every source, including hidden batches.
 
-## Batch Design
+## Assemble
 
-1. Select Library formats or use **Add to Batch Design** in Editor. Match the specificity count and VHH presence across formats. All listed cards participate. Drag or press Alt + arrows to reorder. Hover or focus for **＋ Swap**, which adds a copy after the source. One slot has no swap, two swap directly, and larger formats offer n(n−1)/2 pairs. Swapping .a with .c leaves .b untouched. Existing versions are highlighted. Duplicate cleanup keeps the first matching structure and mapping, ignoring names and origins while preserving engineering differences.
+1. Select Library formats or use **Send to Assemble** in Editor. Match every slot by code and type. For example, .a Fv + .b VHH cannot share assignments with .a VHH + .b Fv. Repeated physical copies count once. All listed cards participate. Drag or press Alt + arrows to reorder. Hover or focus for **＋ Swap**, which adds a copy after the source. One slot has no swap, two swap directly, and larger formats offer n(n−1)/2 pairs. Swapping .a with .c leaves .b untouched. Existing versions are highlighted. Duplicate cleanup keeps the first matching structure and mapping, ignoring names and origins while preserving engineering differences.
 2. In **Specificity domains**, add a unit or download the CSV template. Use `group,name,vh_or_vhh,vl,cl_override,notes` in that order. Rows are grouped by group. Empty VL initially indicates VHH. Up to two requests use the configured annotation service concurrently. Check trimmed lengths and VH/VHH reviews. Retry failed requests when online. Save a copy before editing to keep WT. Expand Mutations to apply H44C/L100C to supported pairs with Kabat evidence. Bulk application skips pending, unsupported and already edited units.
 3. Set antigen names and drag a sequence name to each slot or click to bind. VHH requires a compatible slot. Swapped copies use the new slot to write ANTI. Shared VL.ab serves both .a and .b. If their VL sequences differ, or identical VLs specify IGLC2 and IGLC7, choose one source for both VL and CL copies or skip shared-light formats.
-4. **Generate batch** creates at most one result per card. Check CL changes, warnings and gray skipped rows. Changing inputs leaves earlier batches intact.
+4. **Generate to Collection** creates at most one result per card. Check CL changes, warnings and gray skipped rows. Changing inputs leaves earlier batches intact.
 
 
 ### Fixing blocked actions
@@ -55,11 +61,11 @@ Use **Undo** immediately after deleting a card or unit, removing duplicates or c
 | Export | Contents |
 | --- | --- |
 | **FASTA ZIP** | One file per valid molecule, with unique chains or all physical chains |
-| **Results CSV** | Per-row status, canonical AbML, diagnostics, engineering notices, and active import reviews; defaults to portable AbML (tick **Include sequences in CSV and AbML ZIP** to add sequences) |
+| **Results CSV** | Per-row status, canonical AbML, diagnostics, engineering notices, and active import reviews with structure-only AbML |
 | **Batch summary PDF** | Clickable overview table linking to per-row schematic details (omits verbose warning text for clean layout) |
 | **Per-molecule PDF ZIP** | One `<molecule>.pdf` per row with schematic and assembled chain sequences (shows single-line notice only for parse errors or pending VH/VHH review) |
 | **PNG ZIP** | A PNG diagram per molecule, with the same antigen-name / code display and Fc tags as the editor |
-| **AbML ZIP** | Individual `.abml` files per row (optionally including inline sequences) |
+| **AbML ZIP** | Individual `.abml` files per row without sequences |
 
 ## Standalone CLI Batch PDF (`multiab`)
 
@@ -92,7 +98,7 @@ CHROMIUM_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
 
 ## Global sessions
 
-**Export session** saves `multiab-session.json` (MultiAb session v2) with the active view, independent Editor project, design inputs and both batch histories. The limit is 32 MB. Check raw sequences before sharing. Review the scope before importing. Cancel leaves data intact. A v1 file replaces only the independent Editor project. A v2 file replaces all workspaces. SVGs, running jobs and undo stacks are excluded. Diagrams are rebuilt on demand. Plain AbML text can still be dropped on the canvas.
+**Export session** saves `multiab-session.json` (MultiAb session v3) with the active view, independent Editor project, design inputs and the collection, grouped by source. The limit is 32 MB. Check raw sequences before sharing. Review the scope before importing. Cancel leaves data intact. A v1 file replaces only the independent Editor project. A v2 or v3 file replaces all workspaces. Older design batches precede parsed batches on v2 import. SVGs, running jobs and undo stacks are excluded. Diagrams are rebuilt on demand. Plain AbML text can still be dropped on the canvas.
 
 ## Resuming a batch
 

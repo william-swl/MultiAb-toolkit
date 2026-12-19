@@ -218,7 +218,7 @@ async function captureLocale(chrome, url, locale) {
     await savePng('sequence-drawer.png');
 
     // 3. Switch to Batch and render 4 real molecules
-    await clickButtonByText(locale === 'zh' ? /^(批量解析|Batch Parse)$/ : /^Batch Parse$/);
+    await clickButtonByText(locale === 'zh' ? /^(合集|Collection)$/ : /^Collection$/);
     await until(
       () => evaluate('Boolean(document.querySelector(\'input[type="file"][accept*=".csv"]\'))'),
       'batch mount',
@@ -245,6 +245,7 @@ async function captureLocale(chrome, url, locale) {
     );
     await new Promise((r) => setTimeout(r, 350));
     await dismissToasts();
+    await evaluate("document.querySelector('.ia-collection').scrollIntoView({block:'start',behavior:'instant'})");
     await savePng('batch-workbench.png');
   });
 }

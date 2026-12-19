@@ -262,6 +262,9 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   const current = await pdfStreams(PDFs[0]!.pdf);
   const invalid = await pdfStreams(PDFs[1]!.pdf);
   expect(current.raw).toContain('/Title (Renamed)');
+  expect(current.streams.join('\n')).toContain('(AbML) Tj');
+  expect(current.streams.join('\n')).not.toContain('ASEQ');
+  expect(invalid.streams.join('\n')).not.toContain('(AbML) Tj');
   expect(current.streams.join('\n')).toContain('(FGHI) Tj');
   expect(current.streams.join('\n').match(warningTriangle)).toHaveLength(2);
   expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
@@ -290,7 +293,7 @@ test('only a verified CrossMab transfer explains the matching hinge gaps in both
   const prepared = annotateCrossMabArm(source, 2, 'EPKSC', 'Reviewed sample');
   const annotations = { version: 1 as const, arms: [prepared.arm] };
   const detail = crossMabDetails(prepared.molecule, annotations)[0]!;
-  const molecule = abml(exchangeCrossMabArm(serializeAbml(prepared.molecule), detail));
+  const molecule = {...abml(exchangeCrossMabArm(serializeAbml(prepared.molecule), detail)), sequences:prepared.molecule.sequences};
   const chain = assembleChains(molecule)[0]!;
   const evidence: BackendEuNumbering = {
     scheme: 'EU', reference: 'P01857', reference_sha256: '', aseq_sha256: '', unnumbered: 0, residues: [], substitutions: [],
@@ -325,4 +328,15 @@ test.each(['VH', 'VHH', 'kappa', 'lambda'] as const)('projects static IMGT regio
   expect(regions.map((region, i) => region?.startsWith('CDR') ? sequence[i] : '').join('')).toBe(sequence.replace(/[^X]/g, ''));
   expect(projectResidues(sample, 'Kabat')[0]!.regions).toEqual([]);
   expect(projectResidues(chain(sequence.slice(1)), 'IMGT')[0]!.regions).toEqual([]);
+});
+
+test('long portable AbML survives pagination as selectable text',async()=>{
+  const abml='VHH[NOTE:'+('ABCD'.repeat(4500))+']';
+  const {streams,raw}=await pdfStreams(await chainSequencePdf({formatCaption:'Test',cdrScheme:'IMGT',chains:[],legend:[],abml}));
+  expect(raw).toMatch(/\/Title <FEFF00410062004D004C>/i);
+  expect(streams.length).toBeGreaterThan(2);
+  const lines=[...streams.join('\n').matchAll(/\(([ABCD]+)\) Tj/g)];
+  expect(lines.length).toBeGreaterThan(100);
+  const reconstructed=[...streams.join('\n').matchAll(/\(((?:VHH\[NOTE:)?[ABCD]+\]?)\) Tj/g)].map(m=>m[1]).join('');
+  expect(reconstructed).toBe(abml);
 });

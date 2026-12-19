@@ -194,7 +194,7 @@ test('tracks EU dependencies through edits, deletion and ID remap', async () => 
 test('retains manual NOTE in project AbML without using it and exports only portable AbML', () => {
   const source = 'VH(2:3)[NOTE:Keep this][NOTE:@MultiAb:variableNumbering=v1:Kabat:Old:GCXT:1 44 G]|VL(3:2)\nASEQ(2)=GCXT;\nDSEQ(3)=GCA;';
   const model = mol(source);
-  expect(serializeAbml(model)).toBe(source);
+  expect(serializeAbml(model)).toBe(source.split('\n')[0]);
   expect(assembleChains(model)[0]?.segments[0]?.variableNumbering).toBeUndefined();
   expect(assembleChains(model)[0]?.segments[0]?.numbering?.warnings).toEqual([]);
   expect(serializePortableAbml(model)).toBe('VH(2:3)[NOTE:Keep this]|VL(3:2)');

@@ -1,11 +1,12 @@
 import { inspectDomainAnnotations, readDomainSequences, readDomainMetadata, readStructureAnnotations } from '@multiab/core';
-import { MAX_SESSION_BYTES, readEditorSession, serializeEditorSession } from './editor-state';
+import { splitAbmlSequences, MAX_SESSION_BYTES, readEditorSession, serializeEditorSession } from './editor-state';
 import type { EditorSnapshot } from './editor-state';
 import { emptyDesign, compatible, info, genes } from './batch-design-state';
 import type { Design } from './batch-design-state';
 import type { BatchDisplayRow } from './batch-worker';
 import type { WorkspaceMode } from './ui';
 export interface Group {
+  origin: 'assembled' | 'parsed' | 'editor';
   id: string;
   name: string;
   created: string;
@@ -15,18 +16,15 @@ export interface Group {
 export interface Workspace {
   activeView: WorkspaceMode;
   design: Design;
-  parseGroups: Group[];
-  designGroups: Group[];
+  groups: Group[];
+  activeGroup?: string | undefined;
   autoPair: boolean;
-  includeSequences: boolean;
 }
 export const emptyWorkspace = (): Workspace => ({
   activeView: 'editor',
   design: emptyDesign(),
-  parseGroups: [],
-  designGroups: [],
+  groups: [],
   autoPair: true,
-  includeSequences: false,
 });
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error('sessionInvalid');
@@ -34,14 +32,14 @@ function check(ok: unknown): asserts ok {
 function unique(items: { id: string }[]) {
   check(
     Array.isArray(items) &&
-      items.every(x => typeof x.id === 'string' && x.id) &&
-      new Set(items.map(x => x.id)).size === items.length
+      items.every((x) => typeof x.id === 'string' && x.id) &&
+      new Set(items.map((x) => x.id)).size === items.length
   );
 }
 function object(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-const texts = (a: unknown) => Array.isArray(a) && a.every(v => typeof v === 'string');
+const texts = (a: unknown) => Array.isArray(a) && a.every((v) => typeof v === 'string');
 export function validateDesign(d: Design) {
   check(object(d.bindings) && object(d.antigens));
   unique(d.formats);
@@ -55,20 +53,24 @@ export function validateDesign(d: Design) {
     );
     if (f.slotMap !== undefined) {
       check(object(f.slotMap));
-      const codes = info(f).slots.map(s => s.code);
-      const mapped = codes.map(code => f.slotMap?.[code] ?? code);
-      check(Object.keys(f.slotMap).every(code => codes.includes(code)) &&
-        mapped.every(code => codes.includes(code)) && new Set(mapped).size === codes.length);
+      const codes = info(f).slots.map((s) => s.code);
+      const mapped = codes.map((code) => f.slotMap?.[code] ?? code);
+      check(
+        Object.keys(f.slotMap).every((code) => codes.includes(code)) &&
+          mapped.every((code) => codes.includes(code)) &&
+          new Set(mapped).size === codes.length
+      );
     }
-    readEditorSession(JSON.stringify({ ...f, format: 'MultiAb session', version: 1 }));
+    const opened = readEditorSession(JSON.stringify({ ...f, format: 'MultiAb session', version: 1 }));
+    Object.assign(f, { abml: opened.validText, ...(opened.sequences ? { sequences: opened.sequences } : {}) });
   }
-  const codes = d.formats.flatMap(f => info(f).slots.map(s => s.code));
+  const codes = d.formats.flatMap((f) => info(f).slots.map((s) => s.code));
   for (const u of d.units) {
     check((!u.lightType || ['kappa', 'lambda'].includes(u.lightType)) && (u.fr === undefined || typeof u.fr === 'boolean'));
     for (const evidence of [u.heavy, u.light])
       if (evidence !== undefined) check(inspectDomainAnnotations([evidence])?.records.length === 1);
     check(
-      [u.name, u.group, u.vh, u.vl, u.rawH, u.rawL, u.notes].every(x => typeof x === 'string') &&
+      [u.name, u.group, u.vh, u.vl, u.rawH, u.rawL, u.notes].every((x) => typeof x === 'string') &&
         u.name &&
         u.vh &&
         ['ready', 'pending', 'failed', 'review'].includes(u.state) &&
@@ -79,7 +81,9 @@ export function validateDesign(d: Design) {
     check(
       codes.includes(code) &&
         d.units.some(
-          u => u.id === id && d.formats.some(f => info(f).slots.some(s => s.code === code && s.kind === (u.vl ? 'fv' : 'vhh')))
+          (u) =>
+            u.id === id &&
+            d.formats.some((f) => info(f).slots.some((s) => s.code === code && s.kind === (u.vl ? 'fv' : 'vhh')))
         )
     );
   for (const [code, value] of Object.entries(d.antigens)) check(codes.includes(code) && typeof value === 'string');
@@ -87,45 +91,53 @@ export function validateDesign(d: Design) {
 }
 export function writeSession(snapshot: EditorSnapshot, state: Workspace) {
   const content = JSON.stringify(
-    { format: 'MultiAb session', version: 2, editor: JSON.parse(serializeEditorSession(snapshot)), ...state },
-    (k, v) => (['svg', 'fullAbml', 'normalized', 'summary', 'annotationEndpoint', 'actionLabel'].includes(k) ? undefined : v)
+    { format: 'MultiAb session', version: 3, editor: JSON.parse(serializeEditorSession(snapshot)), ...state },
+    (k, v) => (['svg', 'normalized', 'summary', 'annotationEndpoint', 'actionLabel'].includes(k) ? undefined : v)
   );
   if (new Blob([content]).size > MAX_SESSION_BYTES) throw Error('sessionLimit');
   return content;
 }
 export function readSession(content: string): { editor: EditorSnapshot; workspace?: Workspace } {
   if (new Blob([content]).size > MAX_SESSION_BYTES) throw Error('sessionLimit');
-  const input = JSON.parse(content, (k, v) => (['svg', '__proto__', 'constructor', 'prototype'].includes(k) ? undefined : v));
-  if (input.version !== 2) return { editor: readEditorSession(content) };
-  check(input.version === 2 && input.format === 'MultiAb session');
+  const input = JSON.parse(content, (k, v) =>
+    ['svg', 'fullAbml', '__proto__', 'constructor', 'prototype'].includes(k) ? undefined : v
+  );
+  if (input.version !== 2 && input.version !== 3) return { editor: readEditorSession(content) };
+  check(input.format === 'MultiAb session');
   const editor =
     input.editor?.abml === '' && input.editor.version === 1 && input.editor.format === 'MultiAb session'
       ? { text: input.editor.draft ?? '', validText: '', pins: {} }
       : readEditorSession(JSON.stringify(input.editor));
   check(typeof editor.text === 'string');
+  if (input.version === 2) {
+    input.groups = [
+      ...(input.designGroups ?? []).map((g: Group) => ({ ...g, origin: 'assembled' })),
+      ...(input.parseGroups ?? []).map((g: Group) => ({ ...g, origin: 'parsed' })),
+    ];
+    if (input.activeView === 'batch-design') input.activeView = 'assemble';
+    if (input.activeView === 'batch-parse') input.activeView = 'collection';
+  }
   const state = emptyWorkspace();
+  if (input.activeGroup !== undefined) state.activeGroup = input.activeGroup;
   for (const key of Object.keys(state) as (keyof Workspace)[])
     if (Object.hasOwn(input, key)) Object.assign(state, { [key]: input[key] });
-  check(
-    ['editor', 'batch-parse', 'batch-design'].includes(state.activeView) &&
-      typeof state.autoPair === 'boolean' &&
-      typeof state.includeSequences === 'boolean'
-  );
+  check(['editor', 'collection', 'assemble'].includes(state.activeView) && typeof state.autoPair === 'boolean');
   validateDesign(state.design);
   for (const u of state.design.units) if (u.state === 'pending') u.state = 'failed';
-  check(Array.isArray(state.parseGroups) && Array.isArray(state.designGroups));
-  const groups = [...state.parseGroups, ...state.designGroups];
+  const groups = state.groups;
   unique(groups);
+  check(state.activeGroup === undefined || groups.some((g) => g.id === state.activeGroup));
   for (const g of groups) {
-    check([g.name, g.filename, g.created].every(x => typeof x === 'string') && Array.isArray(g.rows));
+    check(['assembled', 'parsed', 'editor'].includes(g.origin));
+    check([g.name, g.filename, g.created].every((x) => typeof x === 'string') && Array.isArray(g.rows));
     g.rows.forEach((r, i) => {
       check(
         r.index === i &&
-          [r.id, r.original, r.source].every(x => typeof x === 'string') &&
+          [r.id, r.original, r.source].every((x) => typeof x === 'string') &&
           ['pass', 'warning', 'error', 'unfinished'].includes(r.status)
       );
       check(
-        [r.messages, r.warnings, r.statusReasons].every(a => Array.isArray(a) && a.every(x => typeof x === 'string')) &&
+        [r.messages, r.warnings, r.statusReasons].every((a) => Array.isArray(a) && a.every((x) => typeof x === 'string')) &&
           Array.isArray(r.classificationReviews)
       );
       check(r.sequences === undefined || (Array.isArray(r.sequences) && readDomainSequences(r.sequences)));
@@ -139,11 +151,12 @@ export function readSession(content: string): { editor: EditorSnapshot; workspac
       check(r.designWarnings === undefined || texts(r.designWarnings));
       check(
         r.diagnostics === undefined ||
-          (Array.isArray(r.diagnostics) && r.diagnostics.every(x => typeof x.code === 'string' && typeof x.message === 'string'))
+          (Array.isArray(r.diagnostics) &&
+            r.diagnostics.every((x) => typeof x.code === 'string' && typeof x.message === 'string'))
       );
       check(
         r.classificationReviews.every(
-          x =>
+          (x) =>
             Array.isArray(x.domainIds) &&
             x.domainIds.every(Number.isSafeInteger) &&
             ['VH', 'VHH'].includes(x.current) &&
@@ -157,8 +170,11 @@ export function readSession(content: string): { editor: EditorSnapshot; workspac
             Array.isArray(r.sequenceNotes.numbering))
       );
       delete r.annotationEndpoint;
-      if (r.status === 'pass' || r.status === 'warning')
-        readEditorSession(JSON.stringify({ ...r, abml: r.source, version: 1, format: 'MultiAb session' }));
+      if (r.status === 'pass' || r.status === 'warning') {
+        const opened = readEditorSession(JSON.stringify({ ...r, abml: r.source, version: 1, format: 'MultiAb session' }));
+        Object.assign(r, { source: opened.validText, ...(opened.sequences ? { sequences: opened.sequences } : {}) });
+      }
+      r.original = splitAbmlSequences(r.original).abml;
     });
   }
   return { editor, workspace: state };

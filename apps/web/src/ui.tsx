@@ -162,7 +162,7 @@ export interface ToastNotification {
   message: string | ((language: SequenceImportLanguage) => string);
   tone: 'info' | 'success' | 'warning' | 'error';
   action?: () => void;
-  actionLabel?: 'undo' | 'exportSession';
+  actionLabel?: 'undo' | 'exportSession' | 'bdParse';
 }
 
 export function Toast({ message, tone, action, actionLabel = 'undo', language, onDismiss }: ToastNotification & {
@@ -431,7 +431,7 @@ export function ResizeHandle({ label, orientation, value, min, max, defaultValue
     onPointerDown={startDrag} onDoubleClick={() => onChange(clamp(defaultValue))} onKeyDown={onKeyDown}/>;
 }
 
-export type WorkspaceMode = 'editor' | 'batch-design' | 'batch-parse';
+export type WorkspaceMode = 'editor' | 'assemble' | 'collection';
 
 interface TopBarProps {
   mode: WorkspaceMode;
@@ -489,7 +489,7 @@ export function TopBar({ mode, language, onLanguageChange, onMode, actionsRef, s
       </div>
     </div>
     <SegmentedControl label={t('workspace')} value={mode} onChange={onMode} navigation
-      options={[{ value: 'editor', label: t('editor') }, { value:'batch-design',label:t('bdDesign') },{value:'batch-parse',label:t('bdParse')}]}/>
+      options={[{ value: 'editor', label: t('iaEditor') }, { value:'assemble',label:t('bdDesign') },{value:'collection',label:t('bdParse')}]}/>
     <div className="topbar-actions">
       <div className="workspace-actions" ref={actionsRef}/>{sessions}
       <button type="button" aria-label={t('switchLanguage')} data-hint={t('switchLanguage')} onClick={() => onLanguageChange(language === 'en' ? 'zh' : 'en')}><Icon name="language"/>{language === 'en' ? 'EN' : '中文'}</button>
