@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { readSession, writeSession, emptyWorkspace } from './app-session';
+import { removeGroup, readSession, writeSession, emptyWorkspace } from './app-session';
 import { serializeEditorSession } from './editor-state';
 const snapshot = { text: 'VHH.a(1)', validText: 'VHH.a(1)', pins: {} };
 test('global and editor-only session scope', () => {
@@ -80,4 +80,16 @@ test('old inline batch data is split immediately before a v3 re-export', () => {
   });
   expect(state.activeView).toBe('assemble');
   expect(writeSession(snapshot, state)).not.toMatch(/ASEQ\(|includeSequences/);
+});
+
+test('deletion uses the latest active ID independently of the expanded card', () => {
+  const groups = ['a', 'b'].map(id => ({ id, name: id, origin: 'parsed' as const, filename: '', created: '', rows: [] }));
+  const state = { ...emptyWorkspace(), groups, activeGroup: 'b' };
+  for (const [id, active, remaining] of [['a', 'b', ['b']], ['b', undefined, ['a']], [undefined, undefined, []]] as const) {
+    const next = removeGroup(state, id);
+    const restored = readSession(writeSession(snapshot, next)).workspace!;
+    expect(restored.groups.map(g => g.id)).toEqual(remaining);
+    expect(restored.activeGroup).toBe(active);
+  }
+  expect(() => readSession(writeSession(snapshot, { ...state, activeGroup: 'missing' }))).toThrow();
 });

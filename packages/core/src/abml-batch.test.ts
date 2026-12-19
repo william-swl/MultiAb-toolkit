@@ -59,7 +59,7 @@ describe('batch import and reports', () => {
     const report = batchReportHtml(result);
     expect(report).toContain('href="#row-2"');
     expect(report).toContain('<section id="row-2" class="detail"><h1>&lt;one&gt;</h1>');
-    expect(report).not.toContain('Original AbML\nBROKEN');
+    expect(report).toContain('Original AbML\nBROKEN');
     expect(report).toContain('<img alt="Structure diagram" src="data:image/svg+xml;charset=utf-8,%3Csvg');
     expect(report).not.toContain('<svg');
     expect(report).toContain('Content-Security-Policy');
@@ -170,4 +170,28 @@ describe('batch export with inline sequences', () => {
     expect(batchReportHtml([row!])).not.toContain('ASEQ(1)=');
     expect(batchResultsCsv([row!])).not.toContain('ASEQ(1)');
   });
+});
+
+it('only diagnostic reports retain invalid topology, separated from the corrected structure', async () => {
+  const { batchReportSource } = await import('./abml-batch.js');
+  for (const tail of ['ASEQ(1)=ACDE;', '\ndseq(2)=AC\nGT;', 'a S e Q (1)=ACDE', '\nASEQ(1=ACDE', '[NOTE:@MultiAb:secret]']) {
+    const original = 'BROKEN<bad>[NOTE:x=y]' + tail;
+    const row = { ...rows('ID,AbML\nm,VHH.a(1)')[0]!, original };
+    const text = batchReportSource(row);
+    expect(text).toContain('BROKEN<bad>[NOTE:x=y]');
+    expect(text).toContain('\n\nEdited AbML\nVHH.a(1)');
+    expect(text).not.toMatch(/ACDE|GT;|secret|@MultiAb/i);
+    expect(batchReportHtml([row])).toContain('BROKEN&lt;bad&gt;');
+    expect(batchResultsCsv([row])).not.toContain('BROKEN');
+  }
+});
+
+it('manifest honors empty normalization and excluded rows before falling back to parsing', async () => {
+  const { batchManifest } = await import('./abml-batch.js');
+  const base = rows('ID,AbML\nm,VHH.a(1)')[0]!;
+  const cached = { ...base, get source(): string { throw Error('unexpected parse'); } };
+  const csv = batchManifest([cached, {...base, id:'empty', normalized:''},
+    {...base,id:'skip',skipped:true}, {...base,id:'bad',status:'error'}, {...base,id:'pending',status:'unfinished'}]);
+  expect(csv).toContain('"m","pass","VHH.a(1)"');
+  expect(csv.match(/,""\r\n/g)).toHaveLength(4);
 });

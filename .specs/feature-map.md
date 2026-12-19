@@ -5,6 +5,8 @@
 
 ## 编辑、组装和合集
 
+- 删除后 v3 会话往返见 `app-session.test.ts`。报告错误源码、序列隐藏和清单缓存见 `abml-batch.test.ts`。归档拒绝空选择、混合批次逐分子省略未解析序列见 `batch-export.test.ts` 和 `verify-batch-browser.mjs`。
+
 - [确认原型](prototype/post-b345cda-ia-abml-vhh.html)与[合集指南](../docs/zh/guide/batch-and-cli.md)对应 `main.tsx`、`batch-design.tsx`、`batch.tsx`。槽位、互换与 v1–v3 会话见 `batch-design-state.test.ts`、`app-session.test.ts`。
 - 纯构型导出、失败行清单与分页由 `abml.test.ts`、`batch-export.test.ts`、`verify-chain-downloads.mjs` 和 `verify-batch-browser.mjs` 验证。RF 联合提示见 `engineering-review.test.ts`。
 

@@ -33,3 +33,12 @@ test('manifest strips inline records and internal notes and never echoes invalid
  expect(csv).toContain('"bad","error",""');
  expect(csv).not.toMatch(/ASEQ|@MultiAb/);
 });
+
+test('bundle rejects empty, failed and skipped selections before generating files', async () => {
+  const { exportRows } = await import('./batch-export');
+  const { sequenceImportText } = await import('./sequence-import-language');
+  const t = sequenceImportText('en');
+  const row = {id:'m',index:0,source:'VH(1)',original:'VH(1)',messages:[],warnings:[],classificationReviews:[],statusReasons:[]};
+  for (const rows of [[], [{...row,status:'error' as const}], [{...row,status:'pass' as const,skipped:true}]])
+    await expect(exportRows('batchBundleZip', rows, t, () => {})).rejects.toThrow(t('batchNoDiagram'));
+});

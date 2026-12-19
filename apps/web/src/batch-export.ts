@@ -63,7 +63,6 @@ export async function hydrate(rows: BatchDisplayRow[], signal?: AbortSignal): Pr
 export async function exportRows(
   kind: ExportKind,
   rows: BatchDisplayRow[],
-
   t: ReturnType<typeof sequenceImportText>,
   progress: (n: number) => void,
   signal?: AbortSignal
@@ -101,7 +100,7 @@ export async function exportRows(
   const files: { name: string; data: Blob }[] = [];
   let chainCsv = '\ufeffID,Chain,Sequence\r\n';
   if (bundle) {
-    files.push({ name: 'results.csv', data: new Blob([batchResultsCsv(rows)]) });
+    if (!rows.some(row => row.normalized)) throw Error(t('batchNoDiagram'));
     for (const f of batchAbmlFiles(rows)) files.push({ name: 'abml/' + f.name, data: new Blob([f.text]) });
   }
   for (const r of rows) {
@@ -121,6 +120,16 @@ export async function exportRows(
     else {
       const m = withDomainMetadata(withDomainSequences(parseAbml(r.source).molecule, r.sequences), r.domainMetadata);
       const chains = assembleChains(m, bindDomainAnnotationsSync(m, r.domainAnnotations));
+      if (bundle && chains.some(chain => !chain.sequence)) {
+        const message = t('batchIncompleteChains');
+        r.diagnostics = [
+          ...r.messages.map((text, i) => r.diagnostics?.[i] ?? { code: '', message: text }),
+          { code: 'INCOMPLETE-CHAINS', message },
+        ];
+        r.messages = [...r.messages, message];
+        progress(r.index + 1);
+        continue;
+      }
       if (bundle)
         chains.forEach((c, i) => {
           chainCsv += chainCsvRow([r.id, i + 1, c.sequence]);
@@ -133,6 +142,9 @@ export async function exportRows(
   }
   if (!files.length) throw Error(t('batchNoDiagram'));
   files.push({ name: 'abml-manifest.csv', data: new Blob([batchManifest(rows)]) });
-  if (bundle) files.push({ name: 'chains.csv', data: new Blob([chainCsv]) });
+  if (bundle) {
+    files.push({ name: 'results.csv', data: new Blob([batchResultsCsv(rows)]) });
+    files.push({ name: 'chains.csv', data: new Blob([chainCsv]) });
+  }
   save(await storeZip(files, signal), bundle ? 'multiab-bundle.zip' : png ? 'multiab-png.zip' : 'multiab-fasta.zip');
 }

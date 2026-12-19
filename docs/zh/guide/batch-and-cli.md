@@ -8,6 +8,14 @@
 
 旧 AbML 的 ASEQ 和 DSEQ 输入验证通过后独立保存。复制、结果表及 PDF 的 AbML 均去掉序列与内部标记。序列 PDF 末尾有 AbML 书签。FASTA 和 PNG 压缩包附带 `abml-manifest.csv`，失败行保留状态，构型为空。完整归档包 `multiab-bundle.zip` 还包含 results.csv、chains.csv、abml/、fasta/ 和 reports/。需要继续编辑时请保存会话。
 
+### 删除与导出边界
+
+删除活动批次或清空合集时，会话同步清除活动批次 ID。删除其他批次保留原选择。取消删除不改变会话。
+
+总览 PDF 和 CLI 的 HTML 报告会保留错误构型供定位。例如 `BROKEN` 后接旧序列记录时只显示 `BROKEN`。从无法安全分离的序列或内部标记开始，后续内容会隐藏。修正后的构型另起一段。清单保留每行 ID 和状态，跳过、错误和未完成行的 AbML 留空。
+
+完整归档按分子导出序列。若任一链无法完整组装，该分子的所有链都从 chains.csv 和 FASTA 中省略，results.csv 标记 `INCOMPLETE-CHAINS`。仍保留有效构型与报告，其他分子照常导出。没有有效分子时不能创建完整归档。单独导出 FASTA 时仍要求所选有效分子的链全部可组装。
+
 ## 合集
 
 <AnnotatedShot

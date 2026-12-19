@@ -8,6 +8,14 @@ Search for fv, vhh, nanobody or mixed. The first selected format establishes the
 
 Valid legacy ASEQ and DSEQ records are stored separately. Copied and exported AbML excludes sequences and internal tags. A final AbML bookmark opens the structure in sequence PDFs. FASTA and PNG archives include `abml-manifest.csv`. Failed rows retain their status with an empty structure. The complete archive `multiab-bundle.zip` also contains results.csv, chains.csv, abml/, fasta/ and reports/. Save a session to resume editing.
 
+### Deletion and export behavior
+
+Deleting the active batch or clearing the collection clears the active batch ID in the session. Removing another batch preserves the selection. Cancelling leaves the session unchanged.
+
+The summary PDF and CLI HTML report retain invalid topology for troubleshooting. For example, a legacy sequence record after `BROKEN` leaves only `BROKEN` visible. Ambiguous sequence or internal metadata tails are hidden. A corrected structure appears in a separate paragraph. The manifest retains IDs and statuses, with blank AbML for skipped, failed and unfinished rows.
+
+The complete archive exports sequences for whole molecules. If any chain is unresolved, all chains of that molecule are omitted from chains.csv and FASTA. Look for `INCOMPLETE-CHAINS` in results.csv. Valid structures and reports remain available. Other molecules export normally. The archive requires at least one valid molecule. Separate FASTA downloads still require every chain of each selected valid molecule to be resolvable.
+
 ## Collection
 
 <AnnotatedShot

@@ -1,5 +1,4 @@
-import {portableSource} from '@multiab/core';
-import { batchSummaryFields } from '@multiab/core';
+import { batchReportSource, batchSummaryFields } from '@multiab/core';
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
 
@@ -102,13 +101,11 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
       const { chainCount, domainCount, valency, disulfideCount } = row.summary;
       y = text(`Chains ${chainCount}   Domains ${domainCount}   Valency ${valency ?? 'Unresolved'}   Disulfides ${disulfideCount}`, margin, y, 9) + 12;
     }
-    const original=portableSource(row.original);
-    const edited=portableSource(row.source);
-    const source = [...(original?['Original AbML',original]:[]),...(edited&&edited!==original?['Edited AbML',edited]:[])];
+    const source = batchReportSource(row);
     const extra = row.summary ? batchSummaryFields(row.summary)
       .filter(([name]) => name !== 'Common-light copy review' && name !== 'Conflicting disulfide pairs')
       .map(([name, value]) => `${name} ${value === '' ? '-' : value}`).join('   ') : '';
-    const content = [extra, source.join('\n')].filter(Boolean).join('\n\n');
+    const content = [extra, source].filter(Boolean).join('\n\n');
     await preparePdfFont(doc, content);
     const lines = wrap(content, 8, width, 'courier');
     for (let line = 0; line < lines.length;) {

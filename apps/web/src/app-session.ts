@@ -26,6 +26,14 @@ export const emptyWorkspace = (): Workspace => ({
   groups: [],
   autoPair: true,
 });
+export function removeGroup(state: Workspace, id?: string): Workspace {
+  return {
+    ...state,
+    groups: id ? state.groups.filter(group => group.id !== id) : [],
+    activeGroup: !id || state.activeGroup === id ? undefined : state.activeGroup,
+  };
+}
+
 function check(ok: unknown): asserts ok {
   if (!ok) throw Error('sessionInvalid');
 }

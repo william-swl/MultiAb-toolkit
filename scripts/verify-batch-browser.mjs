@@ -388,6 +388,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
   assert.match(rawPdf, /\/ToUnicode/);
   const reportPages = pdfStreams(pdf).map(([, stream]) => stream);
   const content = reportPages.join('\n');
+  assert.ok(content.includes(retiredAbml), 'invalid original topology retained');
+  assert.doesNotMatch(content, /ASEQ|DSEQ|QNGTNGTP/);
   assert.doesNotMatch(content, /Engineering information|Potential N-linked glycosylation|Errors and warnings|Unsupported domain type: VG/);
   if (process.env.MULTIAB_TEST_PDF) await writeFile(process.env.MULTIAB_TEST_PDF, pdf);
   await rename(join(directory, 'multiab-batch.pdf'), join(directory, 'mixed.pdf'));
@@ -910,6 +912,28 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  assert.equal(all.match(/same/g)?.length,2);
  const clear='.batch-results .results-bar .row>button:last-child';
  await click(clear);await click('.confirm-dialog[open] footer button');await count('.bd-group',3);
+ await e(`(()=>{
+   const filter=document.querySelector('.batch-results>.bd-bar select');
+   filter.value='parsed';
+   filter.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`);
+ await count('.bd-group',2);
+ await click('.bd-group[data-selected=false]>.bd-bar>button:last-child');
+ await click('.confirm-dialog[open] .danger');
+ await count('.bd-group',1);
+ const remaining=await session(4);
+ assert.equal(remaining.activeGroup,remaining.groups.find(g=>g.origin==='parsed').id);
+ await restore(remaining);
+ await count('.bd-group',2);
+ await click('.bd-group[data-selected=true] button[aria-expanded]');
+ await count('.bd-group[data-selected=true]',0);
+ await click('.bd-group>.bd-bar>button:last-child');
+ await click('.confirm-dialog[open] .danger');
+ await count('.bd-group',1);
+ const collapsed=await session(5);
+ assert.equal(collapsed.activeGroup,undefined);
+ await restore(collapsed);
+ await count('.bd-group',1);
  await click(clear);await click('.confirm-dialog[open] .danger');await count('.bd-group',0);
  const after=await session(3);assert.equal(after.groups.filter(g=>g.origin==='parsed').length,0);await restore(after);await count('.bd-group',0);
  await click('nav.sliding-segmented button:nth-of-type(2)');
@@ -1013,8 +1037,14 @@ await withBrowser(async ({request,evaluate,until,base,directory})=>{
   })()`),label);
   await click('Save to Collection');
   await click('Save to Collection');
+  await evaluate(`(()=>{
+    const field=document.querySelector("textarea.source");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'VHH.a(1)|X(2)\\nASEQ(1)=ACDE;');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  await click('Save to Collection');
   await click('Collection');
-  await until(()=>evaluate("document.querySelectorAll('.batch-thumb img').length===2"),'independent editor snapshots');
+  await until(()=>evaluate("document.querySelectorAll('.batch-thumb img').length===3"),'independent editor snapshots');
   await evaluate("document.querySelector('.bd-group .bd-export summary').click()");
   await click('Complete archive');
   const path=join(directory,'multiab-bundle.zip');
@@ -1026,10 +1056,20 @@ await withBrowser(async ({request,evaluate,until,base,directory})=>{
 import csv, io, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     rows=list(csv.DictReader(io.StringIO(z.read('abml-manifest.csv').decode('utf-8-sig'))))
-    assert len(rows)==2 and rows[0]['ID']!=rows[1]['ID']
+    assert len(rows)==3 and len({r['ID'] for r in rows})==3
+    results=list(csv.DictReader(io.StringIO(z.read('results.csv').decode('utf-8-sig'))))
+    assert [r['Normalized AbML'] for r in results]==[r['AbML'] for r in rows]
+    assert 'INCOMPLETE-CHAINS' in results[2]['Diagnostic Codes']
+    assert rows[2]['AbML']=='VHH.a(1)|X(2)'
+    incomplete='3-'+rows[2]['ID']
+    assert 'fasta/'+incomplete+'.fasta' not in z.namelist()
+    assert z.read('abml/'+incomplete+'.abml').decode()==rows[2]['AbML']
+    assert z.read('reports/'+incomplete+'.pdf').startswith(b'%PDF')
+    chains=list(csv.DictReader(io.StringIO(z.read('chains.csv').decode('utf-8-sig'))))
+    assert [r['ID'] for r in chains]==[r['ID'] for r in rows[:2]]
     assert 'ACDE' in z.read('chains.csv').decode()
     assert 'ASEQ(' not in z.read('results.csv').decode()
-    for i,row in enumerate(rows,1):
+    for i,row in enumerate(rows[:2],1):
         key=str(i)+'-'+row['ID']
         assert row['AbML']==z.read('abml/'+key+'.abml').decode()=='VHH.a(1)[NOTE:target=x]'
         assert b'ACDE' in z.read('fasta/'+key+'.fasta')

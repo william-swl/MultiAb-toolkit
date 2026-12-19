@@ -1,6 +1,6 @@
 import { AbmlCopy } from './abml-copy';
 import { DiagramImage } from './structure-preview';
-import type { Group, Workspace } from './app-session';
+import { removeGroup, type Group, type Workspace } from './app-session';
 import { exportKinds, exportRows, flattenRows, hydrate } from './batch-export';
 import type { ExportKind } from './batch-export';
 
@@ -209,7 +209,7 @@ export function CollectionView({
   const [selected, setSelected] = useState<string | null | undefined>();
   useEffect(() => {
     if (state.activeGroup && state.activeGroup !== selected) {
-      select(state.activeGroup);
+      showGroup(state.activeGroup);
     }
   }, [state.activeGroup]);
   const current =
@@ -249,13 +249,16 @@ export function CollectionView({
     if (current) change(current.id, (g) => ({ ...g, rows: fn(g.rows) }));
   }
   function select(id: string | null) {
+    showGroup(id);
+    update((s) => ({ ...s, activeGroup: id ?? undefined }));
+  }
+  function showGroup(id: string | null) {
     setError('');
     local.filter = filter;
     local.page = page;
     const next = store(id ?? '');
     if (id && sourceFilter && groups.find((g) => g.id === id)?.origin !== sourceFilter) setSourceFilter('');
     setSelected(id);
-    update((s) => ({ ...s, activeGroup: id ?? undefined }));
     setPage(next.page);
     setFilter(next.filter);
     setRename(undefined);
@@ -268,7 +271,7 @@ export function CollectionView({
     for (const r of items) if (r.status === 'unfinished' && files?.has(r.id)) store(id).files.set(r.id, files.get(r.id)!);
     update((s) => ({ ...s, activeView: 'collection', activeGroup: id, [key]: [g, ...s[key]] }));
     setSourceFilter('');
-    select(id);
+    showGroup(id);
   }
   async function remove(id?: string) {
     if (
@@ -280,7 +283,7 @@ export function CollectionView({
       }))
     )
       return;
-    if (!id || id === current?.id) select(null);
+    if (!id || id === current?.id) showGroup(null);
     if (id) {
       stores.current.delete(id);
       restored.current.delete(id);
@@ -288,7 +291,7 @@ export function CollectionView({
       stores.current.clear();
       restored.current.clear();
     }
-    update((s) => ({ ...s, [key]: id ? s[key].filter((g) => g.id !== id) : [] }));
+    update((s) => removeGroup(s, id));
   }
   const latestLanguage = useRef(language);
   useLayoutEffect(() => {

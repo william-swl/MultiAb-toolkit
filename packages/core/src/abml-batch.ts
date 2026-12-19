@@ -154,8 +154,31 @@ export function portableSource(source:string) {
   return serializePortableAbml(molecule);
 }
 
-export function batchManifest(rows:readonly BatchResult[]){
-  return '\ufeffID,Status,AbML\r\n'+rows.map(r=>[r.id,r.status,['pass','warning'].includes(r.status)?portableSource(r.source):''].map(csv).join(',')).join('\r\n')+'\r\n';
+// Legacy sequences follow topology and may share its line or span several lines.
+// On malformed input keep only the unambiguous prefix, never a partial record.
+function diagnosticSource(source: string): string {
+  const portable = portableSource(source);
+  if (portable) return portable;
+  const boundary = source.search(/[AD]\s*S\s*E\s*Q|@\s*MultiAb\s*:/i);
+  let prefix = boundary === -1 ? source : source.slice(0, boundary);
+  if (boundary !== -1 && prefix.lastIndexOf('[') > prefix.lastIndexOf(']')) {
+    prefix = prefix.slice(0, prefix.lastIndexOf('['));
+  }
+  return prefix.trim();
+}
+
+export function batchReportSource(row: Pick<BatchInput, 'original' | 'source'>): string {
+  const original = diagnosticSource(row.original);
+  const edited = row.source === row.original ? original : diagnosticSource(row.source);
+  return [original && 'Original AbML\n' + original, edited && edited !== original && 'Edited AbML\n' + edited]
+    .filter(Boolean).join('\n\n');
+}
+
+export function batchManifest(rows: readonly (BatchResult & { skipped?: boolean })[]): string {
+  return '\ufeffID,Status,AbML\r\n' + rows.map(row => {
+    const eligible = !row.skipped && (row.status === 'pass' || row.status === 'warning');
+    return chainCsvRow([row.id, row.status, eligible ? row.normalized ?? portableSource(row.source) : '']);
+  }).join('');
 }
 export function chainCsvRow(fields:readonly unknown[]){return fields.map(csv).join(',')+'\r\n'}
 function csv(value: unknown, column: number): string {
