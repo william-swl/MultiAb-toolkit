@@ -59,7 +59,7 @@ export function DiagramImage({ svg, alt, className }: { svg: string; alt: string
         .catch(() => {
           if (active) img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
         });
-    });
+    }, { rootMargin: '200px' });
     observer.observe(img);
     return () => {
       active = false;

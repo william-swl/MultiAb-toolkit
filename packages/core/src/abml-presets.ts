@@ -85,6 +85,8 @@ const chargeRolePresets = ['DDKK-pos-D', 'DDKK-pos-E', 'DDKK-neg-K', 'DDKK-neg-R
 const cfaeRolePresets = ['cFAE-F405L', 'cFAE-K409R', 'cFAE-R409K', 'cFAE-F405L-R409K'];
 
 const exclusive = [
+  ...['N297A', 'N297G', 'N297Q', 'SELF'].flatMap(id =>
+    ['DE', 'DLE', 'GAALIE', 'GASDALIE', 'SELF', 'LPLIL-CH2'].map(other => [id, other])),
   ['LS', 'N434A'], ['IgG4-R409K', 'DDKK-neg-R', 'DDKK-neg-K'],
   ['ZW1-A','ZW1-B'], ['EW-RVT-A','EW-RVT-B'], ['K447del','GKdel'],
   ['FES','FEA','LALA','LALAPG','FALA','L235E','LALAPA','LALAGA','AEASS','FALA-P329G','L235E-P329G'],

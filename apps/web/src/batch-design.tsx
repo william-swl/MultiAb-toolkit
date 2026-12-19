@@ -16,12 +16,13 @@ import { useConfirmDialog } from './ui';
 import type { ToastNotification } from './ui';
 import { useWorkbenchText } from './sequence-import-language';
 import { libraryProject } from './editor-state';
+import { loadAnnotationEndpoint, MAX_RESIDUES } from './sequence-request';
 import { scheduleAnnotations } from './batch-design-annotate';
 import {
   editUnit,
   conflictingSlots,
   formatKey,
-  formatName,
+  formatName, uniqueId,
   generate,
   genes,
   info,
@@ -68,11 +69,13 @@ const Picture = memo(function Picture({ f }: { f: Format }) {
   return <DiagramImage alt="" svg={svg} />;
 });
 function Modal({
+  dirty,
   title,
   close,
   children,
   actions,
 }: {
+  dirty?: boolean;
   actions?: ReactNode;
   title: string;
   close: () => void;
@@ -89,7 +92,7 @@ function Modal({
   const backdrop = useRef(false);
   async function dismiss() {
     if (
-      values() === baseline.current ||
+      (!dirty && values() === baseline.current) ||
       (await confirm({ title: t('bdDiscard'), body: <p>{t('bdDirty')}</p>, danger: true }))
     )
       close();
@@ -214,12 +217,44 @@ function Sequences({ u }: { u: Unit }) {
   );
 }
 interface Props {
+  restored?: boolean;
   value: Design;
   update: (fn: (d: Design) => Design) => void;
   add: (rows: BatchDisplayRow[]) => void;
   notify: (toast?: ToastNotification) => void;
 }
-export function AssembleView({ value: d, update, add, notify }: Props) {
+function dragTarget(kind: 'format' | 'unit', drop: (id: string) => void) {
+  const type = 'application/' + kind;
+  return {
+    onDragOver(e: React.DragEvent<HTMLElement>) {
+      if (!e.dataTransfer.types.includes(type)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = kind === 'unit' ? 'copy' : 'move';
+      e.currentTarget.dataset.dropping = 'true';
+    },
+    onDragLeave(e: React.DragEvent<HTMLElement>) { delete e.currentTarget.dataset.dropping; },
+    onDrop(e: React.DragEvent<HTMLElement>) {
+      delete e.currentTarget.dataset.dropping;
+      if (!e.dataTransfer.types.includes(type)) return;
+      e.preventDefault();
+      const id = e.dataTransfer.getData(type);
+      if (id) drop(id);
+    },
+  };
+}
+
+export function AssembleView({ value: d, update, add, notify, restored }: Props) {
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const verifyService = useRef(restored || d.units.some(u => u.failure?.code === 'bdInterrupted'));
+  async function retry(id?: string) {
+    if (verifyService.current && !await confirm({ title: t('retryAnnotation'), body: t('bdService', { url: loadAnnotationEndpoint() }) })) return;
+    verifyService.current = false;
+    update(s => ({ ...s, units: s.units.map(u => {
+      if (u.state !== 'failed' || (id && u.id !== id)) return u;
+      const { failure, ...unit } = u;
+      return { ...unit, state: 'pending' };
+    }) }));
+  }
   const t = useWorkbenchText();
   const { formats, units } = d;
   const latestDesign = useRef(d);
@@ -437,6 +472,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
   const swapped = formats.find((f) => f.id === swapId);
   return (
     <div className="app batch-app">
+      {confirmDialog}
       <main className="batch-main">
         <div className="bd-grid">
           <section className="batch-step bd-panel">
@@ -480,14 +516,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                       }
                     }}
                     onDragStart={(e) => e.dataTransfer.setData('application/format', f.id)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      move(
-                        formats.findIndex((x) => x.id === e.dataTransfer.getData('application/format')),
-                        i
-                      );
-                    }}
+                    {...dragTarget('format', id => { const from = formats.findIndex(x => x.id === id); if (from >= 0) move(from, i); })}
                   >
                     <button
                       className="bd-remove"
@@ -564,11 +593,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                   )}
                   <button
                     className="bd-drop"
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      bind(code, e.dataTransfer.getData('application/unit'));
-                    }}
+                    {...dragTarget('unit', id => { if (units.some(u => u.id === id)) bind(code, id); })}
                     onClick={() => {
                       setTarget(code);
                       open('bind');
@@ -613,12 +638,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
             )}
             {units.some((u) => u.state === 'failed') && (
               <button
-                onClick={() =>
-                  update((s) => ({
-                    ...s,
-                    units: s.units.map((u) => (u.state === 'failed' ? { ...u, state: 'pending' } : u)),
-                  }))
-                }
+                onClick={() => void retry()}
               >
                 {t('bdRetry')}
               </button>
@@ -649,13 +669,13 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                         }}
                       >
                         <summary>
-                          <b
-                            title={t('bdDrag')}
+                          <button type="button" className="unit-handle" aria-label={t('bdDrag') + ' ' + u.name}
+                            title={t('bdDrag')} onClick={e => { e.preventDefault(); e.stopPropagation(); }}
                             draggable
                             onDragStart={(e) => e.dataTransfer.setData('application/unit', u.id)}
                           >
-                            {u.name}
-                          </b>
+                            ⠿
+                          </button> <b>{u.name}</b>
                           　{u.vl ? 'Fv' : <mark>VHH</mark>}　
                           {u.lightType === 'lambda' ? 'λ' : u.lightType === 'kappa' ? 'κ' : ''} {u.clOverride}{' '}
                           {u.fr ? 'FR' : ''} ·{' '}
@@ -685,7 +705,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                                 {t('bdEdit')}
                               </button>
                               {u.state === 'failed' && (
-                                <button onClick={() => replace(u, { ...u, state: 'pending' })}>
+                                <button onClick={() => void retry(u.id)}>
                                   {t('retryAnnotation')}
                                 </button>
                               )}
@@ -703,7 +723,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                                   {t('bdConfirm')} {u.vl ? 'VH' : 'VHH'}
                                 </button>
                               )}
-                              <button onClick={() => addUnits([{ ...u, id: crypto.randomUUID(), name: u.name + ' (2)' }])}>
+                              <button onClick={() => addUnits([{ ...u, id: crypto.randomUUID(), name: uniqueId(new Set(units.map(item => item.name)), u.name) }])}>
                                 {t('bdCopy')}
                               </button>
                               <button
@@ -783,6 +803,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
         {modal && (
           <Modal
             key={modal}
+            dirty={modal === 'library' ? !!selected.length : modal === 'csv' && !!csv.length}
             actions={
               <>
                 {modal === 'library' && (
@@ -852,6 +873,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
             )}
             {modal === 'library' && (
               <>
+                {!!selected.length && <div className="bd-bar">{selected.map(f => <button key={f.id} onClick={() => setSelected(selected.filter(x => x !== f))}>{formatName(f)} ×</button>)}</div>}
                 <div className="bd-bar ia-filters">
                   {['IgG1', 'IgG4'].map((x) => (
                     <button key={x} aria-pressed={subclass === x} onClick={() => setSubclass(x)}>
@@ -891,7 +913,7 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                       {choicesByGroup
                         .filter((x) => x.group === group)
                         .map(({ f }) => (
-                          <div key={f.id} className="bd-card" title={mismatch(f)} tabIndex={0}>
+                          <div key={f.id} className="bd-card" title={mismatch(f)}>
                             <AbmlCopy source={f.abml} />
                             <label>
                               <small className="ia-tag">{info(f).composition}</small>
@@ -987,11 +1009,12 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                     setCsv([]);
                     if (file)
                       try {
-                        if (file.size > 10_000_000) throw Error();
+                        if (file.size > 10_000_000) return setWarning(t('bdFileLarge'));
                         const text = await file.text();
-                        if (request === csvRequest.current) setCsv(parseUnits(text));
+                        if (request !== csvRequest.current) return;
+                        try { setCsv(parseUnits(text)); } catch { setWarning(t('bdHeaders')); }
                       } catch {
-                        setWarning(t('bdInvalid'));
+                        if (request === csvRequest.current) setWarning(t('bdReadError'));
                       }
                   }}
                 />
@@ -1047,12 +1070,17 @@ export function AssembleView({ value: d, update, add, notify }: Props) {
                   } catch (error) {
                     const field = (error as Error).message;
                     setInvalidField(field);
+                    const form = e.currentTarget;
+                    requestAnimationFrame(() => {
+                      form.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+                      form.closest('dialog')?.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
+                    });
                     setWarning(
                       field === 'name'
                         ? t('bdRequiredName')
                         : field === 'cl_override'
                           ? t('bdGeneInvalid')
-                          : t('requestResidues', { label: field === 'vl' ? 'VL' : 'VH / VHH', limit: 2500 })
+                          : t('requestResidues', { label: field === 'vl' ? 'VL' : 'VH / VHH', limit: MAX_RESIDUES })
                     );
                   }
                 }}

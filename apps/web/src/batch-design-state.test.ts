@@ -81,3 +81,8 @@ test('shared slots reject reversed mixed formats and incomplete arms', () => {
   expect(compatible([f,{...f,abml:'VHH.a(1)|VHH.b(2)'}])).toBe(false);
   expect(compatible([{...f, abml:'VH.a(1)'}])).toBe(false);
 });
+
+test('manual and CSV units enforce the displayed residue limit', () => {
+  expect(() => newUnit(['','test','A'.repeat(2501)])).toThrow('vh_or_vhh');
+  expect(() => newUnit(['','test','AAA','G'.repeat(2501)])).toThrow('vl');
+});

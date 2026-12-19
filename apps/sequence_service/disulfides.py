@@ -395,6 +395,20 @@ def scfab_domain_pairs(domains: list[Region]) -> list[tuple[int, int, int, int]]
     return pairs
 
 
+def _fv_endpoint(name: str, domain: Region, position: int, numbering: dict[int, Region],
+                 occupied: set[tuple[str, int]], regions: dict[str, Region],
+                 sequences: dict[str, str], final: dict[int, str]) -> Region | None:
+    domain_id = domain['id']
+    matches = [residue for residue in numbering.get(domain_id, {}).get('residues', ())
+               if residue['position'] == position and not residue['insertion']]
+    if len(matches) != 1 or matches[0]['observed'] != 'C':
+        return None
+    chain_position = domain['start'] + matches[0]['domain_position'] - 1
+    if (name, chain_position) in occupied:
+        return None
+    return _endpoint(Site(name, domain_id, chain_position), regions, sequences, final)
+
+
 def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], final: dict[int, str],
                              partners: dict[int, list[int]], annotations: list[Region], existing: list[Region],
                              pending: list[str] | None = None) -> list[Region]:
@@ -406,17 +420,7 @@ def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], fi
     domains = {domain['id']: (name, domain) for name, chain in regions.items()
                for domain in chain['domains'] if 'split' not in domain}
 
-    def endpoint(name: str, domain: Region, position: int) -> Region | None:
-        domain_id = domain['id']
-        matches = [residue for residue in numbering.get(domain_id, {}).get('residues', ())
-                   if residue['position'] == position and not residue['insertion']]
-        if len(matches) != 1 or matches[0]['observed'] != 'C':
-            return None
-        chain_position = domain['start'] + matches[0]['domain_position'] - 1
-        if (name, chain_position) in occupied:
-            return None
-        return _endpoint(Site(name, domain_id, chain_position), regions, sequences, final)
-
+    notices = pending if pending is not None else []
     result = []
     for vh_id, (vh_name, vh) in domains.items():
         peers = partners.get(vh_id, ())
@@ -428,18 +432,23 @@ def fv_engineered_disulfides(chains: list[Region], sequences: dict[str, str], fi
             continue
         topology = 'intrachain' if vh_name == vl_name else 'interchain'
         for heavy_position, light_position in ((44, 100), (105, 43), (100, 50)):
-            left = endpoint(vh_name, vh, heavy_position)
-            right = endpoint(vl_name, vl, light_position)
-            if left and right and partners.get(vl_id) != [vh_id] and pending is not None:
-                pending.append(f'{vh_name} / {vl_name}: shared VL dsFv cysteines require review.')
-            if left and right and partners.get(vl_id) == [vh_id]:
-                result.append({
-                    'left': left,
-                    'right': right,
-                    'evidence': 'predicted',
-                    'source': f'Paired {topology} Fv · Kabat VH{heavy_position}C / VL{light_position}C',
-                })
-                occupied.update((site['chain'], site['chainPosition']) for site in (left, right))
+            left = _fv_endpoint(vh_name, vh, heavy_position, numbering, occupied, regions, sequences, final)
+            right = _fv_endpoint(vl_name, vl, light_position, numbering, occupied, regions, sequences, final)
+            if not left or not right:
+                continue
+            if partners.get(vl_id) != [vh_id]:
+                notices.append(f'{vh_name} / {vl_name}: shared VL dsFv cysteines require review.')
+                continue
+            if heavy_position == 100:
+                notices.append(f'{vh_name} / {vl_name}: Kabat VH100C / VL50C is a CDR-adjacent candidate only.')
+                continue
+            result.append({
+                'left': left,
+                'right': right,
+                'evidence': 'predicted',
+                'source': f'Paired {topology} Fv · Kabat VH{heavy_position}C / VL{light_position}C',
+            })
+            occupied.update((site['chain'], site['chainPosition']) for site in (left, right))
     return result
 
 
@@ -469,9 +478,13 @@ def cysteine_findings(sequences: dict[int, str], records: list[dict], bonds: lis
                          for site in m['residues'] if site['position'] in (23, 104) and not site['insertion'])
         if (kind in constants or kind in {'VH', 'VL', 'VHH'}) and len(conserved) != 2:
             continue
-        if kind == 'H':
-            occupied.update((domain, r['domain_position']) for r in eu.get('residues', ())
-                            if r['eu'] in (226, 229) and r['reference'] == 'C')
+        if kind == 'VHH':
+            extra = [i for i, aa in enumerate(sequence, 1) if aa == 'C' and i not in conserved and (domain, i) not in occupied]
+            positions = {r['domain_position']: r['position'] for m in record['variable_numbering']
+                         if m['scheme'] == 'IMGT' for r in m['residues']}
+            if len(extra) == 2 and 27 <= positions.get(extra[0], 0) <= 55 and 105 <= positions.get(extra[1], 0) <= 117:
+                yield domain, extra[0], 'VHH-INTRADOMAIN-CANDIDATE'
+                occupied.update((domain, i) for i in extra)
         for pos, residue in enumerate(sequence, 1):
             if pos in conserved and residue != 'C':
                 yield domain, pos, 'MISSING-INTRACHAIN-CYS'

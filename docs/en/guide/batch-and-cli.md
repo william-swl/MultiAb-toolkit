@@ -16,6 +16,16 @@ The summary PDF and CLI HTML report retain invalid topology for troubleshooting.
 
 The complete archive exports sequences for whole molecules. If any chain is unresolved, all chains of that molecule are omitted from chains.csv and FASTA. Look for `INCOMPLETE-CHAINS` in results.csv. Valid structures and reports remain available. Other molecules export normally. The archive requires at least one valid molecule. Separate FASTA downloads still require every chain of each selected valid molecule to be resolvable.
 
+## Saving, retrying and exporting
+
+Collection clears on refresh. Export a session from its header first. When an Editor name matches, saving a copy is the default. Updating the original requires a second confirmation and preserves group order. Sessions omit service URLs. Interrupted Assemble jobs reopen as failed. The first retry shows the current service address. Cancelling sends no sequences.
+
+Drag a unit by its handle to assign it, or drag a format card to reorder it. Selected formats remain visible across subclasses. Manual and CSV inputs allow 2,500 residues per sequence. Review the elbow for custom VH–CL junctions and lambda. Assembly stops if a custom prefix cannot be preserved safely.
+
+Import one table or multiple FASTA files at a time. For tables containing both AbML and sequence columns, select sequence mode to switch. Interrupted symmetric pairing keeps the original chains and can be retried on the current page. Press Enter to save a group name or Escape to cancel. Use the page selector to jump to a row range.
+
+Batch downloads include the UTC date. Cancelling prevents download. A complete bundle reports how many molecules had sequences omitted. See `results.csv` for details. PNG backgrounds remain transparent. Tests include `app-session.test.ts`, `batch-sequences.test.ts` and `verify-batch-browser.mjs`.
+
 ## Collection
 
 <AnnotatedShot

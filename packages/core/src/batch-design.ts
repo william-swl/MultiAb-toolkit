@@ -184,6 +184,7 @@ export function substituteFormatSpecificities(
       const sequence = custom ? value : inserted ? value!.slice(0, -inserted.sequence.length) + target.sequence
         : edit ? span.added + target.sequence.slice(span.removed)
         : previous?.type === 'VH' && target.gene === 'IGKC' ? target.sequence.replace(/^RT/, 'AS') : target.sequence;
+      if (previous?.type === 'VH' && (target.gene !== 'IGKC' || custom || inserted || edit)) warnings.push('CHECK_ELBOW');
       replacements.set(id, sequence);
       const before = value
         ? [LIGHT_REFERENCES.kappa, ...LAMBDA_CONSTANT_REFERENCES].find(x => x.sequence === value || (previous?.type === 'VH' && x.sequence.replace(/^RT/, 'AS') === value))

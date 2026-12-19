@@ -338,7 +338,7 @@ export function disulfideEditWarnings(molecule: AbmlMolecule, chains: readonly C
     warnings.push('The current sequences do not show enough available cysteines on both domains.');
   }
   const types = [left.domain.type, right.domain.type];
-  const ordinaryMixedPairs = new Set(['CH1|CL', 'CH1|H', 'CL|H', 'H|J', 'CH3|J', 'CH4|J', 'CHS|J', 'CH4|CHS', 'VH|VL', 'VHH|VHH']);
+  const ordinaryMixedPairs = new Set(['CH1|CL', 'CH1|H', 'CL|H', 'CHS|J', 'CH4|CHS', 'VH|VL', 'VHH|VHH']);
   const crossRegion = types[0] !== types[1] && !ordinaryMixedPairs.has([...types].sort().join('|'));
   if (types.every(type => type === 'CH2') || types.some(type => type === 'L' || type === 'C') || crossRegion) {
     warnings.push(`Review the unusual ${types.join('–')} disulfide.`);

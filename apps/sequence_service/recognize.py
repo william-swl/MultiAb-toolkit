@@ -586,6 +586,8 @@ def gap_kind(sequence: str, left: Hit | ReferenceSplitPart | SimpleNamespace | N
             return 'H', ('P01859', sequence, 0, 0)
         if hinge := _match_igg_hinge(sequence):
             return 'H', hinge
+        if left.kind == 'CL' and right.profile == 'P01861_CH2' and sequence in {'PCPSCPA', 'PCPPCPA'}:
+            return 'H', ('P01861', IGHG_HINGES[1][1], 6, 0)
     if (left.kind == right.kind == 'VHH' and left.high_confidence and right.high_confidence
             and 3 <= len(sequence) <= 8 and not set(sequence) - {'A'}):
         return 'L', None
@@ -1045,15 +1047,16 @@ def _crossed_upper_hinge(witness: HingeMatch | None, short: FabPreview, ch1_inde
     return terminal_upper_hinge(chain.sequence, hits[ch1_index], bounds[ch1_index][1], witness, references)
 
 
-def _igg4_whole_fab_swap(witness: HingeMatch | None, short: FabPreview, ch1_index: int,
+def _intact_crossed_seam(witness: HingeMatch | None, short: FabPreview, ch1_index: int,
                          references: dict[str, str]) -> bool:
-    if not witness or witness[0] != 'P01861' or witness[2:] != (0, 0):
+    if not witness or witness[0] not in {'P01859', 'P01860', 'P01861'} or witness[2:] != (0, 0):
         return False
     chain, hits, bounds = short
     ch1 = hits[ch1_index]
-    reference = references.get('P01861_CH1')
+    profile = f'{witness[0]}_CH1'
+    reference = references.get(profile)
     end = bounds[ch1_index][1]
-    return bool(reference and ch1.profile == 'P01861_CH1' and end == ch1.end == len(chain.sequence)
+    return bool(reference and ch1.profile == profile and end == ch1.end == len(chain.sequence)
                 and ch1.model_span and ch1.model_span[1] == len(reference)
                 and chain.sequence[end - 11:end] == reference[-11:])
 
@@ -1092,7 +1095,7 @@ def _crossed_module_pair(prepared: list[PreparedChain], pending: list[str],
             for ch1_name, ch1_index in short_arms:
                 short = by_name[ch1_name]
                 upper = _crossed_upper_hinge(witness, short, ch1_index, references)
-                if upper or _igg4_whole_fab_swap(witness, short, ch1_index, references):
+                if upper or _intact_crossed_seam(witness, short, ch1_index, references):
                     swaps.append((ch1_name, ch1_index, upper, cl_name))
     if len(swaps) > 1:
         pending.append('Crossed Fab pairing requires review: multiple complementary module assignments remain possible.')
@@ -2105,7 +2108,7 @@ def _vhh_hallmark(numbering: dict) -> Literal['strict', 'contextual'] | None:
         return 'contextual'
     if len(matched) >= 3:
         return 'strict'
-    if all(sites[position] in AMINO_ACIDS for position in hallmarks) and ({42, 50} <= matched or sites.get(118) == 'R'):
+    if all(sites[position] in AMINO_ACIDS for position in hallmarks) and ({42, 50} <= matched or matched and sites.get(118) == 'R'):
         return 'contextual'
     return None
 
@@ -2170,7 +2173,10 @@ def _hallmark_hits(molecules: list[dict], trace: dict, numbering: dict[tuple[str
                     (after, after.get('start', 0) - domain['end']), (before, domain['start'] - before.get('end', 0))))
                 fusion = _vhh_fusion_context(domains, index, partners)
                 standalone = all(d is domain or d.get('candidate', {}).get('evidence') == 'signal_peptide' for d in domains)
-                if not constant and alpaca_evidence(evidence):
+                alpaca_r118 = (evidence.get('germline') or {}).get('hmm_species') == 'alpaca' and any(
+                    site['position'] == 118 and not site['insertion'] and site['observed'] == 'R'
+                    for m in evidence.get('variable_numbering', ()) if m['scheme'] == 'IMGT' for site in m['residues'])
+                if not constant and (alpaca_evidence(evidence) or alpaca_r118 and (standalone or fusion)):
                     hits[key] = 'strict' if support == 'strict' else 'alpaca'
                     continue
                 if constant and (support or alpaca_evidence(evidence)):
@@ -2199,8 +2205,6 @@ def _publish_vhh_classifications(molecule: dict, classifications: dict[tuple[str
             if rule is None or domain['type'] != current:
                 continue
             record = records.get(domain['id'])
-            if rule == 'alpaca':
-                continue
             if rule != 'strict' and record is not None:
                 record['classification_review'] = {'current': current, 'alternate': 'VH' if current == 'VHH' else 'VHH',
                                                    'rule': rule}

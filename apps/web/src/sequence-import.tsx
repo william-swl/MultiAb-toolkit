@@ -159,7 +159,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
       const timeout = error instanceof DOMException && error.name === 'TimeoutError';
       const detail = timeout ? t('timeout') : error instanceof TypeError ? t('unreachable')
         : error instanceof Error ? error.message : t('annotationError');
-      if (serviceSettings.current && (timeout || error instanceof SyntaxError || error instanceof TypeError ||
+      if (serviceSettings.current && (timeout || error instanceof SyntaxError || error instanceof SequenceRequestError && error.code === 'unreachable' ||
         /^(?:(?:the )?sequence service|use a local HTTP address)/i.test(detail))) {
         serviceSettings.current.open = true;
       }
@@ -210,17 +210,20 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
             <Icon name="upload" size={22}/>
             <span><strong>{t('dropFasta')}</strong><small>{t('uploadHint')}</small></span>
           </label>
-          <ol className="sequence-chains" aria-label={t('moleculeChains')}>{chains.map(({ key, name, sequence }, index) => <li key={key}>
+          <ol className="sequence-chains" aria-label={t('moleculeChains')}>{chains.map(({ key, name, sequence }, index) => {
+            const duplicate = chains.some(c => c.key !== key && c.name.trim() === name.trim());
+            const invalid = !!sequence.trim() && (!/^[A-Z]+[*]?$/i.test(sequence.replace(/\s/g, '')) || sequence.replace(/\s/g, '').replace(/\*$/, '').length > MAX_RESIDUES);
+            return <li key={key}>
             <div className="sequence-chain-heading">
-              <label className="field stacked">{t('chainName', { number: index + 1 })}<input value={name} maxLength={200} onChange={(event) => {
+              <label className="field stacked">{t('chainName', { number: index + 1 })}<input aria-invalid={duplicate} aria-describedby={duplicate ? `name-${key}` : undefined} value={name} maxLength={200} onChange={(event) => {
                 const next = event.currentTarget.value;
-                setChains(chains.map((chain, row) => row === index ? { ...chain, automatic: false, name: next } : chain));
+                updateChains(chains.map((chain, row) => row === index ? { ...chain, automatic: false, name: next } : chain));
               }}/></label>
               <button type="button" aria-label={t('removeChain', { number: index + 1 })} disabled={chains.length === 1}
                 data-hint={chains.length === 1 ? t('keepChain') : t('removeHint', { number: index + 1 })}
                 onClick={() => updateChains(chains.filter((chain) => chain.key !== key))}>{t('remove')}</button>
             </div>
-            <label className="field stacked">{t('sequence')}<textarea onPaste={async event => {
+            <label className="field stacked">{t('sequence')}<textarea aria-invalid={invalid} aria-describedby={invalid ? `seq-${key}` : undefined} onPaste={async event => {
               const text = event.clipboardData.getData('text');
               if (!/^\s*>/m.test(text)) return;
               event.preventDefault();
@@ -236,10 +239,10 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
               updateChains(chains.map((chain, row) => row === index ? { ...chain, sequence: next } : chain));
             }}/></label>
             <small>{sequence.replace(/\s/g, '').replace(/\*$/, '').length} aa</small>
-            {chains.some(c => c.key !== key && c.name.trim() === name.trim()) && <p className="field-error">{t('requestDuplicate', { label: name })}</p>}
-            {sequence.trim() && (!/^[A-Z]+[*]?$/i.test(sequence.replace(/\s/g, '')) || sequence.replace(/\s/g, '').replace(/\*$/, '').length > MAX_RESIDUES) &&
-              <p className="field-error">{t('requestResidues', { label: name, limit: MAX_RESIDUES })}</p>}
-          </li>)}</ol>
+            {duplicate && <p role="alert" id={`name-${key}`} className="field-error">{t('requestDuplicate', { label: name })}</p>}
+            {invalid &&
+              <p role="alert" id={`seq-${key}`} className="field-error">{t('requestResidues', { label: name, limit: MAX_RESIDUES })}</p>}
+          </li>; })}</ol>
           <button type="button" disabled={chains.length >= MAX_SEQUENCE_CHAINS}
             data-hint={chains.length >= MAX_SEQUENCE_CHAINS ? t('limit', { number: MAX_SEQUENCE_CHAINS }) : t('addHint')} onClick={addChain}>{t('addChain')}</button>
           <details className="sequence-service-settings" ref={serviceSettings}>
@@ -273,7 +276,7 @@ export function SequenceImport({ initialEndpoint, onClose, onLoad, onEndpointCon
       <footer className="row wrap end">
         {busy && <span role="status">{request.current ? t('annotationElapsed', { seconds: elapsed }) : t('readElapsed')}</span>}
         {busy && request.current ? <button type="button" onClick={stop}>{t('stopAnnotation')}</button>
-          : <button type="button" data-hint={t('cancelHint')} onClick={() => void closeImport()}>{t('cancel')}</button>}
+          : <button type="button" disabled={busy} data-hint={t('cancelHint')} onClick={() => void closeImport()}>{t('cancel')}</button>}
         <button type="submit" className={result ? undefined : 'primary'} disabled={busy}
           data-hint={t('annotateHint')}>{t(busy ? 'working' : 'annotate')}</button>
         {result && <button type="button" disabled={busy} className="primary" data-hint={t('loadHint')} onClick={() => {

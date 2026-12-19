@@ -37,11 +37,18 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
     let element = diagrams.get(key);
     if (!element) {
       element = parser.parseFromString(svg, 'image/svg+xml').documentElement as unknown as SVGElement;
-      await preparePdfSvg(doc, element);
-      if (diagrams.size < 128) diagrams.set(key, element);
+
     }
     const intrinsicWidth = Number(element.getAttribute('width'));
     const intrinsicHeight = Number(element.getAttribute('height'));
+    if (element.localName !== 'svg' || ![intrinsicWidth, intrinsicHeight].every(n => Number.isFinite(n) && n > 0)) {
+      text('Invalid diagram', x, y + h / 2, 8, w);
+      return;
+    }
+    if (!diagrams.has(key)) {
+      await preparePdfSvg(doc, element);
+      if (diagrams.size < 128) diagrams.set(key, element);
+    }
     const scale = Math.min(w / intrinsicWidth, h / intrinsicHeight);
     const fittedWidth = intrinsicWidth * scale;
     const fittedHeight = intrinsicHeight * scale;
@@ -69,7 +76,7 @@ export async function batchPdf(rows: readonly BatchDisplayRow[], progress: (coun
       doc.roundedRect(x, y, 127, 102, 4, 4);
       text(title, x + 5, y + 12, 8, 117);
       if (row.svg) await diagram(row.svg, x + 4, y + 26, 119, 61);
-      else text('Render failed', x + 5, y + 52, 8, 117);
+      else text(row.skipped ? 'Skipped' : row.status === 'unfinished' ? 'Unfinished' : row.status === 'error' ? 'Parse failed' : 'No diagram', x + 5, y + 52, 8, 117);
       text(row.status, x + 5, y + 95, 8, 117);
       link(row.index, x, y, 127, 102);
     }

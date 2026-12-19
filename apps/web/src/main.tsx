@@ -119,8 +119,9 @@ function Workbench({
     setToast((current) => (current?.action ? undefined : current));
   }
   function onExport() {
+    if (!snapshot.current) return;
     try {
-      const content = writeSession(snapshot.current!, state);
+      const content = writeSession(snapshot.current, state);
       const filename = moleculeFilename(snapshot.current?.moleculeName, 'multiab', '-session.json');
       downloadBlob(new Blob([content], { type: 'application/json' }), filename);
       notify({ tone: 'success', message: t('sessionExported', { filename }) });
@@ -176,7 +177,7 @@ function Workbench({
       });
     }
   }
-  function onCollect(snapshot: EditorSnapshot) {
+  async function onCollect(snapshot: EditorSnapshot) {
     const { text, validText, ...project } = structuredClone(snapshot);
     const previous = state.groups.find((g) => g.origin === 'editor');
     const group = previous ?? {
@@ -187,11 +188,19 @@ function Workbench({
       created: new Date().toISOString(),
       rows: [],
     };
-    const id = uniqueId(new Set(group.rows.map((r) => r.id)), project.moleculeName || 'Molecule');
+    const name = project.moleculeName || 'Molecule';
+    const existing = group.rows.find(r => r.id === name);
+    let overwrite = false;
+    if (existing) {
+      if (!await confirm({ title: t('iaDuplicate', { name }), confirmLabel: t('iaSaveCopy'),
+        body: t('iaChooseCopy'), alternative: { label: t('iaUpdate') + '…', choose: () => { overwrite = true; } } })) return;
+      if (overwrite && !await confirm({ title: t('iaUpdate'), body: t('iaOverwrite', { name }), confirmLabel: t('iaUpdate'), danger: true })) return;
+    }
+    const id = overwrite ? name : uniqueId(new Set(group.rows.map((r) => r.id)), name);
     const row = {
       ...project,
       id,
-      index: group.rows.length,
+      index: overwrite ? existing!.index : group.rows.length,
       source: validText,
       original: validText,
       status: 'pass' as const,
@@ -200,12 +209,13 @@ function Workbench({
       classificationReviews: [],
       statusReasons: [],
     };
-    const updated = { ...group, rows: [...group.rows, row] };
-    setState((s) => ({ ...s, groups: [updated, ...s.groups.filter((g) => g.id !== group.id)] }));
+    setState(s => ({ ...s, groups: previous ? s.groups.map(g => g.id !== group.id ? g : {
+      ...g, rows: overwrite ? g.rows.map(r => r.id === id ? row : r) : [...g.rows, row]
+    }) : [{ ...group, rows: [row] }, ...s.groups] }));
     notify({
       tone: 'success',
       message: t('iaSaved'),
-      actionLabel: 'bdParse',
+      actionLabel: 'iaVisit',
       action: () => {
         setState((s) => ({ ...s, activeView: 'collection', activeGroup: group.id }));
         setBatchEditing(false);
@@ -292,21 +302,27 @@ function Workbench({
             <div key={epoch + mode} className="workspace-view" data-active={view === mode} inert={view !== mode}>
               {mode === 'assemble' ? (
                 <AssembleView
+                  restored={epoch > 0}
                   value={state.design}
                   update={(fn) => update((s) => ({ ...s, design: fn(s.design) }))}
                   notify={notify}
                   add={(rows) => {
                     const id = crypto.randomUUID();
-                    const name = t('bdDesign') + ' ' + (state.groups.filter((g) => g.origin === 'assembled').length + 1);
-                    update((s) => ({
-                      ...s,
-                      activeView: 'collection',
-                      activeGroup: id,
-                      groups: [
-                        { id, name, filename: name, created: new Date().toISOString(), origin: 'assembled', rows },
-                        ...s.groups,
-                      ],
-                    }));
+                    update((s) => {
+                      const used = new Set(s.groups.map(g => g.name));
+                      let index = 1;
+                      while (used.has(t('bdDesign') + ' ' + index)) index++;
+                      const name = t('bdDesign') + ' ' + index;
+                      return {
+                        ...s,
+                        activeView: 'collection',
+                        activeGroup: id,
+                        groups: [
+                          { id, name, filename: name, created: new Date().toISOString(), origin: 'assembled', rows },
+                          ...s.groups,
+                        ],
+                      };
+                    });
                   }}
                 />
               ) : (

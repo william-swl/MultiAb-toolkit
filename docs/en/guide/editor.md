@@ -2,6 +2,10 @@
 
 Get to know the layout, the Library, the Gallery, shortcuts and exports. For a complete task from start to finish, read the [workflow](/guide/workflow-and-faq) first.
 
+## Protecting sequence drafts
+
+Clear, load, undo and redo ask before discarding sequence drawer edits. Cancel to keep the draft. Arrow keys move domains only in the canvas and chain list. Renaming an import chain requires fresh annotation. Reset Library filters in one click or search Gallery by target, format or modification. See `verify-editor-browser.mjs` and `verify-editor-import-browser.mjs`.
+
 ## Workspace Layout
 
 <AnnotatedShot

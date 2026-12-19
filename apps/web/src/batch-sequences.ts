@@ -1,7 +1,7 @@
-import { sequenceImportText } from './sequence-import-language';
+import { sequenceImportText, type SequenceImportLanguage } from './sequence-import-language';
 import { MAX_BATCH_ROWS, normalizeMoleculeName } from '@multiab/core';
 import type { BatchTable } from '@multiab/core';
-import { annotateSequenceCsv, duplicateSymmetricChains, FASTA_FILE_PATTERN, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
+import { SequenceRequestError, annotateSequenceCsv, duplicateSymmetricChains, FASTA_FILE_PATTERN, inspectSymmetricFcCandidate, MAX_SEQUENCE_CHAINS, readFasta } from './sequence-request';
 import { assess } from './editor-state';
 import type { SequenceChain, SequenceMolecule } from './sequence-request';
 
@@ -14,6 +14,10 @@ export function sequenceBatchColumns(table: BatchTable, abmlColumn: number): num
   return required.map((name) => names.indexOf(name));
 }
 
+export function needsRetry(row: { status: string; sequenceNotes?: { warnings: readonly { code: string }[] } }) {
+  return row.status === 'unfinished' || !!row.sequenceNotes?.warnings.some(w => w.code === 'auto-pair-aborted');
+}
+
 export type BatchUploadMode = 'replace' | 'append';
 export interface BatchSequenceInput { id: string; chains: SequenceChain[] }
 export interface BatchFastaMolecule extends SequenceMolecule { autoPaired?: true; unfinished?: true }
@@ -22,15 +26,15 @@ const csvField = (value: string): string => `"${value.replaceAll('"', '""')}"`;
 const CSV_HEADER = 'ID,Chain,Sequence';
 const MAX_BATCH_CHARACTERS = 400_000;
 
-function sequenceGroups(table: BatchTable, columns: readonly number[]): Map<string, SequenceChain[]> {
+function sequenceGroups(table: BatchTable, columns: readonly number[], language: SequenceImportLanguage): Map<string, SequenceChain[]> {
   const groups = new Map<string, SequenceChain[]>();
   for (const [index, row] of table.rows.entries()) {
     const [id, name, sequence] = columns.map((column) => row[column]?.trim() ?? '');
-    if (!id || !name || !sequence) throw new Error(`Data row ${index + 1} needs an ID, Chain and Sequence.`);
+    if (!id || !name || !sequence) throw new Error(sequenceImportText(language)('iaMissingRow', { row: index + 1 }));
     const chains = groups.get(id) ?? [];
     chains.push({ name, sequence });
     groups.set(id, chains);
-    if (chains.length > MAX_SEQUENCE_CHAINS) throw new Error(`“${id}” has more than ${MAX_SEQUENCE_CHAINS} chains.`);
+    if (chains.length > MAX_SEQUENCE_CHAINS) throw new Error(sequenceImportText(language)('iaTooManyChains', { id, limit: MAX_SEQUENCE_CHAINS }));
   }
   return groups;
 }
@@ -53,10 +57,10 @@ export function batchFastaNames(files: readonly File[], existingNames: readonly 
   });
 }
 
-export async function readBatchFasta(files: readonly File[], existingNames: readonly string[], mode: BatchUploadMode): Promise<BatchSequenceInput[]> {
-  if (!files.length || files.some(file => !FASTA_FILE_PATTERN.test(file.name))) throw new Error('Choose only .fa, .faa, .fasta or .fas files.');
+export async function readBatchFasta(files: readonly File[], existingNames: readonly string[], mode: BatchUploadMode, language: SequenceImportLanguage = 'en'): Promise<BatchSequenceInput[]> {
+  if (!files.length || files.some(file => !FASTA_FILE_PATTERN.test(file.name))) throw new Error(sequenceImportText(language)('iaFastaOnly'));
   if (files.length + (mode === 'append' ? existingNames.length : 0) > MAX_BATCH_ROWS) {
-    throw new Error(`A batch can contain at most ${MAX_BATCH_ROWS} molecules.`);
+    throw new Error(sequenceImportText(language)('iaMaxBatch', { limit: MAX_BATCH_ROWS }));
   }
   const inputs: BatchSequenceInput[] = [];
   const names = batchFastaNames(files, existingNames, mode);
@@ -65,16 +69,16 @@ export async function readBatchFasta(files: readonly File[], existingNames: read
     try {
       inputs.push({ id, chains: await readFasta(file) });
     } catch (error) {
-      throw new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`${file.name}: ${error instanceof SequenceRequestError ? sequenceImportText(language)(error.code, error.params) : sequenceImportText(language)('uploadError')}`);
     }
   }
   return inputs;
 }
 
 export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], endpoint: string, autoPair: boolean,
-  progress: (done: number, total: number, pairing?: boolean) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  progress: (done: number, total: number, pairing?: boolean) => void, signal?: AbortSignal, language: SequenceImportLanguage = 'en'): Promise<BatchFastaMolecule[]> {
   const groups = new Map(inputs.map(({ id, chains }) => [id, chains]));
-  const initial = await annotateGroups(groups, endpoint, progress, signal);
+  const initial = await annotateGroups(groups, endpoint, progress, signal, language);
   if (!autoPair) return initial;
 
   const candidates = new Map<string, SequenceChain[]>();
@@ -89,30 +93,30 @@ export async function annotateBatchFasta(inputs: readonly BatchSequenceInput[], 
   if (!candidates.size) return initial;
 
   progress(initial.length, initial.length + candidates.size, true);
-  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size, true), signal);
+  const assembled = await annotateGroups(candidates, endpoint, done => progress(initial.length + done, initial.length + candidates.size, true), signal, language);
   const replacements = new Map(assembled.map(result => [result.id, result]));
   return initial.map(result => {
     const replacement = replacements.get(result.id);
     if (!replacement) return result;
     if (replacement.unfinished) return { ...result, warnings: [...result.warnings ?? [],
-      { code: 'auto-pair-aborted', message: sequenceImportText('en')('pairAborted') }] };
+      { code: 'auto-pair-aborted', message: sequenceImportText(language)('pairAborted') }] };
     const { molecule, diagnostics } = assess(replacement.abml, replacement.sequences);
     const expected = candidates.get(result.id)!.length;
     if (molecule.chains.length !== expected || diagnostics.some(({ severity }) => severity === 'error')) {
       // Keep the original single-chain result so one failed pairing does not discard the whole batch.
-      return { ...result, warnings: [...result.warnings ?? [], { code: 'auto-pair-failed', message: `“${result.id}” did not return a valid ${expected}-chain structure after symmetric Fc pairing. The original chains are kept.` }] };
+      return { ...result, warnings: [...result.warnings ?? [], { code: 'auto-pair-failed', message: sequenceImportText(language)('iaPairFailed', { id: result.id, expected }) }] };
     }
     return { ...replacement, autoPaired: true };
   });
 }
 
 export async function annotateBatchSequences(table: BatchTable, columns: readonly number[], endpoint: string,
-  progress: (done: number, total: number, pairing?: boolean) => void, autoPair = false, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
-  return annotateBatchFasta(Array.from(sequenceGroups(table, columns), ([id, chains]) => ({ id, chains })), endpoint, autoPair, progress, signal);
+  progress: (done: number, total: number, pairing?: boolean) => void, autoPair = false, signal?: AbortSignal, language: SequenceImportLanguage = 'en'): Promise<BatchFastaMolecule[]> {
+  return annotateBatchFasta(Array.from(sequenceGroups(table, columns, language), ([id, chains]) => ({ id, chains })), endpoint, autoPair, progress, signal, language);
 }
 
 async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain[]>, endpoint: string,
-  progress: (done: number, total: number, pairing?: boolean) => void, signal?: AbortSignal): Promise<BatchFastaMolecule[]> {
+  progress: (done: number, total: number, pairing?: boolean) => void, signal?: AbortSignal, language: SequenceImportLanguage = 'en'): Promise<BatchFastaMolecule[]> {
   const result: BatchFastaMolecule[] = [];
   let ids: string[] = [];
   let lines: string[] = [];
@@ -129,7 +133,7 @@ async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain
     }
     if (signal?.aborted) return;
     if (response.length !== ids.length || response.some((molecule, index) => molecule.id !== ids[index])) {
-      throw new Error('The sequence service did not return the requested molecule IDs in order.');
+      throw new Error(sequenceImportText(language)('iaOrder'));
     }
     result.push(...response);
     progress(result.length, groups.size);
@@ -142,7 +146,7 @@ async function annotateGroups(groups: ReadonlyMap<string, readonly SequenceChain
     if (signal?.aborted) break;
     const chainLines = chains.map(({ name, sequence }) => [id, name, sequence].map(csvField).join(','));
     const size = chainLines.reduce((count, line) => count + Array.from(line).length + 2, 0);
-    if (CSV_HEADER.length + size > MAX_BATCH_CHARACTERS) throw new Error(`“${id}” exceeds ${MAX_BATCH_CHARACTERS.toLocaleString('en-US')} CSV characters.`);
+    if (CSV_HEADER.length + size > MAX_BATCH_CHARACTERS) throw new Error(sequenceImportText(language)('iaCsvSize', { id, limit: MAX_BATCH_CHARACTERS.toLocaleString(language) }));
     if (lines.length + chainLines.length > MAX_SEQUENCE_CHAINS || characters + size > MAX_BATCH_CHARACTERS) await submit();
     ids.push(id);
     lines.push(...chainLines);

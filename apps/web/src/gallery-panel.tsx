@@ -6,7 +6,7 @@ import type { EditorProject } from './editor-state';
 import { GALLERY } from './gallery';
 import { StructurePreview } from './structure-preview';
 
-import { IconButton } from './ui';
+import { IconButton, Icon } from './ui';
 import type { GalleryEntry } from './gallery';
 
 interface Props {
@@ -17,9 +17,13 @@ export function GalleryPanel(props: Props) {
   const t = useWorkbenchText();
   const [query, setQuery] = useState('');
   const search = query.trim().toLowerCase();
-  const matches = GALLERY.filter(e => [e.name,...e.antigens.flat()].join(' ').toLowerCase().includes(search));
+  const matches = GALLERY.filter(e => {
+    const copy = galleryTextKeys[e.name as keyof typeof galleryTextKeys];
+    return [e.name, ...e.antigens.flat(), e.target, e.format, ...e.modifications,
+      ...(copy ? [copy.target, copy.format, ...copy.modifications].map(key => t(key)) : [])].join(' ').toLowerCase().includes(search);
+  });
   return <div className="gallery-panel">
-    <input type="search" aria-label={t('antibodies')} placeholder={t('gallerySearch')} value={query} onChange={e => setQuery(e.target.value)}/>
+    <label className="search-field"><Icon name="search"/><input type="search" aria-label={t('antibodies')} placeholder={t('gallerySearch')} value={query} onChange={e => setQuery(e.target.value)}/></label>
     {!matches.length && <p role="status">{t('libraryEmpty',{query})}</p>}
     <div className="library-grid">{matches.map(entry => <GalleryCard {...props} key={entry.name} entry={entry}/>)}</div>
   </div>;

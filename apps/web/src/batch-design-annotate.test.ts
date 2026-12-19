@@ -91,3 +91,10 @@ test('metadata-only edits reuse an in-flight request but a different sequence ab
   run({...initial,rawH:'CC',vh:'CC'});
   expect(controller.signal.aborted).toBe(true);
 });
+
+test('a sequence mismatch is distinct from a connection failure', () => {
+  expect(() => trimUnit(
+    { id: 'x', group: 'g', name: 'n', vh: 'AAA', vl: '', rawH: 'AAA', rawL: '', notes: '', state: 'pending' },
+    { abml: 'VHH.a(1)', pending: [], id: 'x', specificity_note: '', sequences: [{ id: 1, kind: 'ASEQ', value: 'DDD' }] }
+  )).toThrow(/domains do not match/);
+});

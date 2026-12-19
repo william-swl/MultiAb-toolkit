@@ -47,7 +47,8 @@ export interface SequenceReport {
   readonly cdrScheme: 'IMGT' | 'Kabat';
 }
 
-export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
+export async function chainSequencePdf(report: SequenceReport, signal?: AbortSignal): Promise<Blob> {
+  signal?.throwIfAborted();
   // Three decimals preserve 8-bit RGB channels in both text and vector fills.
   const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
   doc.setProperties({ title: report.moleculeName || 'MultiAb chain sequences' });
@@ -75,6 +76,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     y = 67;
   }
   function space(height: number): void {
+    signal?.throwIfAborted();
     if (y + height > bottom) page(true);
   }
   function paragraph(text: string, size = 9, bold = false, color = ink, templateWarning = false): void {
@@ -168,13 +170,13 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   const firstLine = doc.splitTextToSize(caption, width - doc.getTextWidth('...'))[0] as string;
   paragraph(firstLine.length < caption.length ? firstLine + '...' : caption, 10, false, muted);
   if (report.formatSvg) {
-    y += 16;
     const element = new DOMParser().parseFromString(report.formatSvg, 'image/svg+xml').documentElement as unknown as SVGElement;
     const svgWidth = Number(element.getAttribute('width')), svgHeight = Number(element.getAttribute('height'));
     if (element.localName !== 'svg' || !svgWidth || !svgHeight) throw new Error('Could not render the Format diagram.');
     await preparePdfSvg(doc, element);
     const scale = Math.min(width / svgWidth, (bottom - margin) * 0.30 / svgHeight, 1);
     space(svgHeight * scale + 16);
+    y += 16;
     const diagramWidth = svgWidth * scale;
     await doc.svg(element, { x: margin + (width - diagramWidth) / 2, y, width: diagramWidth, height: svgHeight * scale });
     y += svgHeight * scale + 20;
@@ -241,7 +243,7 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
   for (const { label, color } of MUTATION_CATEGORIES) {
     doc.setFont('helvetica', 'normal').setFontSize(9);
     const slot = doc.getTextWidth(label) + 25;
-    if (x + slot > right) { x = margin; y += 15; space(15); }
+    if (x + slot > right) { x = margin; if (y + 30 > bottom) page(true); else y += 15; }
     doc.setFillColor(color).rect(x, y + 1, 7, 7, 'F');
     doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(ink);
     doc.text(label, x + 11, y, { baseline: 'top' });
@@ -264,5 +266,6 @@ export async function chainSequencePdf(report: SequenceReport): Promise<Blob> {
     }
   }
   addPdfOutline(doc, bookmarks);
+  signal?.throwIfAborted();
   return doc.output('blob');
 }

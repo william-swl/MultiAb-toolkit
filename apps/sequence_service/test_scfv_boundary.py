@@ -63,3 +63,16 @@ class InternalLinkerTests(unittest.TestCase):
                 self.assertEqual([d['type'] for d in domains], [left, 'L', right])
                 self.assertEqual(seq[domains[1]['start'] - 1:domains[1]['end']], gap)
                 self.assertEqual('(1:3)' in result['abml'], len(gap) >= 12)
+
+class JunctionEvidenceTests(unittest.TestCase):
+    def test_prefix_and_polar_gap(self) -> None:
+        from .scfv_boundary import scfv_linker
+        self.assertTrue(scfv_linker('RTVGGGGS', 'VL'))
+        self.assertTrue(scfv_linker('GNRHSNRH', 'VH'))
+        self.assertFalse(scfv_linker('GNRHWWLL', 'VH'))
+
+    def test_unoccupied_hinge(self) -> None:
+        from .disulfides import cysteine_findings
+        record = dict(domain_id=1, domain_type='H', eu=dict(residues=[
+            dict(domain_position=1, eu=226, reference='C')]))
+        self.assertEqual(list(cysteine_findings({1:'C'}, [record], [])), [(1,1,'UNPAIRED-FREE-CYS')])

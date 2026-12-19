@@ -1287,3 +1287,12 @@ test('transparent format sketch omits surface and label space', () => {
   expect(draw('a').match(/viewBox="[^"]+"/)?.[0]).toEqual(draw('LongTarget').match(/viewBox="[^"]+"/)?.[0]);
   expect(renderAbmlSvg(parseAbml('VH').molecule)).toMatch(/<\/defs>\s*<rect/);
 });
+
+test.each(['IgG2','IgG3','IgG4'] as const)('reviews non-IgG1 Fab declarations without assigning C220 to %s', subclass => {
+  const model = (s: string) => withDomainMetadata(parseAbml(s).molecule, {2:{subclass}});
+  const ch1 = model('VH(1)-CH1(2:5){1}|VL(4)-CL(5:2){1}');
+  expect(fabTruncationWarnings(ch1,0)).toEqual([]);
+  expect(fabSubclassBondWarnings(ch1,0)).toEqual([]);
+  const hinge = model('VH(1)-CH1(2:5)-H(3:5){1}|VL(4)-CL(5:2,3){0,1}');
+  expect(fabSubclassBondWarnings(hinge,0)).toHaveLength(1);
+});

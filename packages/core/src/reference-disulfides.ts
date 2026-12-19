@@ -12,7 +12,7 @@ interface Fab {
   readonly ch1: Site;
   readonly hinge: Site | undefined;
   readonly cl: Site;
-  readonly subclass: HumanSubclass;
+  readonly subclass: HumanSubclass | 'IgG2' | 'IgG3';
 }
 
 function conventionalFabs(molecule: AbmlMolecule): Fab[] {
@@ -31,7 +31,8 @@ function conventionalFabs(molecule: AbmlMolecule): Fab[] {
   const fabs: Fab[] = [];
   for (const { domains } of molecule.chains) for (const [index, domain] of domains.entries()) {
     if (domain.type !== 'CH1' || domains[index - 1]?.type !== 'VH') continue;
-    const subclass = getDomainSubclass(domain);
+    const raw = domain.metadata?.subclass;
+    const subclass = raw === 'IgG2' || raw === 'IgG3' ? raw : getDomainSubclass(domain);
     const ch1 = site(domain.id);
     if (!subclass || !ch1) continue;
     const lightPartners = domain.partners.map(site).filter((peer): peer is Site => peer?.domain.type === 'CL');
@@ -64,7 +65,7 @@ export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): st
   const domains = molecule.chains[chain]?.domains;
   if (!domains) return [];
   return conventionalFabs(molecule).flatMap(({ ch1, hinge, subclass, cl }) => {
-    if (ch1.chain !== chain || subclass === 'IgG4') return [];
+    if (ch1.chain !== chain || (subclass !== 'IgG1' && subclass !== 'IgG1(REM)')) return [];
     const ref = HEAVY_REFERENCES[subclass];
     const ch1Records = molecule.sequences.filter(({ id }) => id === ch1.domain.id);
     const exactCh1 = ch1Records.length === 1 && ch1Records[0]?.kind === 'ASEQ' && ch1Records[0].value.toUpperCase() === ref.CH1.sequence;
@@ -87,7 +88,7 @@ export function fabTruncationWarnings(molecule: AbmlMolecule, chain: number): st
 export function fabSubclassBondWarnings(molecule: AbmlMolecule, chain: number): string[] {
   return conventionalFabs(molecule).flatMap(({ ch1, cl, hinge, subclass }) => {
     if (ch1.chain !== chain) return [];
-    const alternate = subclass === 'IgG4' ? hinge?.domain.id : ch1.domain.id;
+    const alternate = ['IgG1', 'IgG1(REM)'].includes(subclass) ? ch1.domain.id : hinge?.domain.id;
     if (alternate === undefined) return [];
     return declaredWith(molecule, cl.domain.id).has(alternate)
       ? [`Kept the declared Fab disulfide on chain ${chain + 1}. Its heavy endpoint differs from the conventional ${subclass} reference; review the bond.`] : [];

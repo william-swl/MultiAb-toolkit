@@ -499,7 +499,7 @@ function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state:
     const site = target.domain.type === (eu === 434 ? 'CH3' : 'CH2') ? target : adjacent && targetAt(molecule, adjacent);
     return site && editSite(molecule, site, eu, euByDomain) === aa;
   })) stack.push(['DHS', []]);
-  if (stack.length > 1 && !(stack.length === 2 && stack.some(([key]) => key === 'RF')
+  if (stack.filter(([name]) => name !== 'IHH-AAA').length > 1 && !(stack.length === 2 && stack.some(([key]) => key === 'RF')
       && stack.some(([key]) => key === 'LS' || key === 'N434A')) && stack.some(([, roles]) => roles.some(key => key === id))
       && !(stack.length === 2 && stack.every(([key]) => key === 'YTE' || key === 'LS'))) {
     warnings.push(`Chain ${chain + 1} combines ${stack.map(([name]) => name).join(' + ')}. Review the net effect on FcRn binding.`);
@@ -514,7 +514,7 @@ function fcRnWarnings(molecule: AbmlMolecule, target: Target, id: string, state:
     warnings.push(`Review overlapping CH3 pairing designs (${platforms.join(' + ')}).`);
   }
   const ihh = id.startsWith('IHH-AAA-');
-  if (ihh && (has('CH2', 'YTE') || has('CH3', 'LS') || has('CH3', 'N434A')
+  if (ihh && (stack.some(([name]) => name === 'DHS') || has('CH2', 'YTE') || has('CH3', 'LS') || has('CH3', 'N434A')
       || has('CH2', 'QL-CH2') && has('CH3', 'QL-CH3')) ||
     (id === 'YTE' || id === 'LS' || id === 'N434A' || id.startsWith('QL-')) && (has('CH2', 'IHH-AAA-CH2') || has('CH3', 'IHH-AAA-CH3'))) {
     warnings.push(`Chain ${chain + 1}: A half-life extension design is combined with IHH-AAA. Their opposing effects on FcRn binding make the net effect on half-life uncertain.`);
@@ -557,8 +557,8 @@ function fcEditWarnings(molecule: AbmlMolecule, target: Target, id: string, stat
   const { chain } = target.address;
   const prefix = `Chain ${chain + 1}:`;
   const warnings: string[] = [];
-  if (id === 'RF' || id === 'LS' || id === 'N434A') {
-    const site434 = id === 'RF' ? editSite(molecule, target, 434, euByDomain) : id === 'LS' ? 'S' : 'A';
+  if (target.domain.type === 'CH3') {
+    const site434 = id === 'LS' ? 'S' : id === 'N434A' ? 'A' : editSite(molecule, target, 434, euByDomain);
     const rf = id === 'RF' || editSite(molecule, target, 435, euByDomain) === 'R' && editSite(molecule, target, 436, euByDomain) === 'F';
     if (rf && (site434 === 'S' || site434 === 'A')) warnings.push(`${prefix} N434${site434} and RF are on the same chain. Verify their combined effect on FcRn binding.`);
     const peer = partnerTarget(molecule, target, 'CH3');

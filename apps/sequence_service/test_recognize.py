@@ -200,14 +200,15 @@ class SequenceAnnotationTests(unittest.TestCase):
         linker = 'EAAAK' * 3
         cases = (
             ('humanized', 'FARVW', ('VH',), '', ('VHH',)),
-            ('glew_like', 'GLEWR', ('VH',), '', ('VHH',)),
-            ('tandem', 'FARVW', ('VH', 'VH'), linker, ('VHH', 'L', 'VHH')),
+            ('glew_like', 'GLEWR', ('VH',), '', ('VH',)),
+            ('fr2_supported', 'FLEWR', ('VH',), '', ('VHH',)),
+            ('tandem', 'FARVW', ('VH', 'VH'), linker, ('VHH', 'L', 'VH')),
             ('unknown_spacer', 'FARVW', ('VH', 'VH'), 'WVY' * 5, ('VH', 'X', 'VH')),
             ('long_linker', 'FARVW', ('VH', 'VH'), 'EAAAK' * 9, ('VH', 'L', 'VH')),
             ('scfv', 'GLEWR', ('VH', 'VL'), linker, ('VH', 'L', 'VL')),
             ('ch1', 'FARVW', ('VH', 'CH1'), '', ('VH', 'CH1')),
             ('cl', 'GLEWR', ('VH', 'CL'), '', ('VH', 'CL')),
-            ('fc', 'GLEWR', ('VH', 'CH2', 'CH3'), '', ('VHH', 'CH2', 'CH3')),
+            ('fc', 'GLEWR', ('VH', 'CH2', 'CH3'), '', ('VH', 'CH2', 'CH3')),
             ('ordinary', 'GLEWW', ('VH',), '', ('VH',)),
             ('missing_fr2_position', 'FRVW', ('VH',), '', ('VH',)),
             ('inserted_118', 'GLEWR', ('VH',), '', ('VH',)),

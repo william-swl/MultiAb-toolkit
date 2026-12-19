@@ -1,9 +1,11 @@
 import { Icon } from './ui';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { portableSource } from '@multiab/core';
 import { useWorkbenchText } from './sequence-import-language';
 export function AbmlCopy({ source }: { source: string }) {
   const t = useWorkbenchText();
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const [feedback, set] = useState('');
   return (
     <button
@@ -18,17 +20,21 @@ export function AbmlCopy({ source }: { source: string }) {
       onClick={async (e) => {
         e.stopPropagation();
         e.preventDefault();
+        const button = e.currentTarget;
         try {
           await navigator.clipboard.writeText(portableSource(source));
+          if (!button.isConnected) return;
           set(t('iaCopy'));
         } catch {
+          if (!button.isConnected) return;
           set(t('iaBlocked'));
           window.prompt(t('iaFallback'), portableSource(source));
         }
-        setTimeout(() => set(''), 1800);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => set(''), 1800);
       }}
     >
-      {feedback || <Icon name="copy"/>}
+      <span aria-live="polite">{feedback || <Icon name="copy"/>}</span>
     </button>
   );
 }

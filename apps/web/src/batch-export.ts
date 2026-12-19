@@ -72,10 +72,13 @@ export async function exportRows(
     ...r,
     normalized: !r.skipped && ['pass', 'warning'].includes(r.status) ? portableSource(r.source) : '',
   }));
+  let omitted = 0;
   function save(blob: Blob, filename: string) {
     signal?.throwIfAborted();
     progress(rows.length);
-    downloadBlob(blob, filename);
+    signal?.throwIfAborted();
+    downloadBlob(blob, filename.replace(/(\.[^.]+)$/, `-${new Date().toISOString().slice(0, 10)}$1`));
+    return omitted;
   }
   progress(0);
   switch (kind) {
@@ -109,7 +112,7 @@ export async function exportRows(
     if (bundle)
       files.push({
         name: 'reports/' + batchArchiveFilename(r, 'abml').replace(/\.abml$/, '.pdf'),
-        data: await batchRowSequencePdf(r, t),
+        data: await batchRowSequencePdf(r, t, signal),
       });
     if (!r.svg || !r.normalized) {
       progress(r.index + 1);
@@ -121,6 +124,7 @@ export async function exportRows(
       const m = withDomainMetadata(withDomainSequences(parseAbml(r.source).molecule, r.sequences), r.domainMetadata);
       const chains = assembleChains(m, bindDomainAnnotationsSync(m, r.domainAnnotations));
       if (bundle && chains.some(chain => !chain.sequence)) {
+        omitted++;
         const message = t('batchIncompleteChains');
         r.diagnostics = [
           ...r.messages.map((text, i) => r.diagnostics?.[i] ?? { code: '', message: text }),
@@ -146,5 +150,5 @@ export async function exportRows(
     files.push({ name: 'results.csv', data: new Blob([batchResultsCsv(rows)]) });
     files.push({ name: 'chains.csv', data: new Blob([chainCsv]) });
   }
-  save(await storeZip(files, signal), bundle ? 'multiab-bundle.zip' : png ? 'multiab-png.zip' : 'multiab-fasta.zip');
+  return save(await storeZip(files, signal), bundle ? 'multiab-bundle.zip' : png ? 'multiab-png.zip' : 'multiab-fasta.zip');
 }

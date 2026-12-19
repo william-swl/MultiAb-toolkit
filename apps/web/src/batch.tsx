@@ -15,7 +15,7 @@ import { record } from './editor-state';
 import type { EditorSnapshot, History } from './editor-state';
 import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
 import { batchPdfCaution, batchRowPdfFilename, batchRowSequencePdf } from './chain-sequence-report';
-import { batchFastaNames, DuplicateFastaName, sequenceBatchColumns } from './batch-sequences';
+import { needsRetry, batchFastaNames, DuplicateFastaName, sequenceBatchColumns } from './batch-sequences';
 
 import { batchReviewNote, sequenceImportText } from './sequence-import-language';
 import type { HistoryAction, LanguagePreference } from './sequence-import-language';
@@ -267,8 +267,8 @@ export function CollectionView({
     const id = crypto.randomUUID();
     const name = files ? [...files.values()].map((file) => file.name).join(', ') : filename;
     const g: Group = { origin: 'parsed', id, name, filename: name, created: new Date().toISOString(), rows: items };
-    if (input && items.some((r) => r.status === 'unfinished')) store(id).input = input;
-    for (const r of items) if (r.status === 'unfinished' && files?.has(r.id)) store(id).files.set(r.id, files.get(r.id)!);
+    if (input && items.some(needsRetry)) store(id).input = input;
+    for (const r of items) if (needsRetry(r) && files?.has(r.id)) store(id).files.set(r.id, files.get(r.id)!);
     update((s) => ({ ...s, activeView: 'collection', activeGroup: id, [key]: [g, ...s[key]] }));
     setSourceFilter('');
     showGroup(id);
@@ -317,7 +317,7 @@ export function CollectionView({
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<{ row: BatchDisplayRow; start: History }>();
   const [rename, setRename] = useState<{ index: number; name: string }>();
-  const [dropping, setDropping] = useState<'table' | 'fasta'>();
+  const [dropping, setDropping] = useState<'table' | 'fasta' | 'header' | 'empty'>();
   const [workerFailed, setWorkerFailed] = useState(false);
   const t = sequenceImportText(language);
 
@@ -370,10 +370,10 @@ export function CollectionView({
             updateTarget((prior) =>
               prior.map((row) => {
                 const next = updates.get(row.id);
-                return row.status === 'unfinished' && next ? { ...next, index: row.index } : row;
+                return needsRetry(row) && next ? { ...next, index: row.index } : row;
               })
             );
-            if (!data.rows.some((r) => r.status === 'unfinished')) delete store(pending.retryId).input;
+            if (!data.rows.some(needsRetry)) delete store(pending.retryId).input;
           } else latest.current.add(data.rows, undefined, pending?.input);
           break;
         case 'fastaRows': {
@@ -383,9 +383,9 @@ export function CollectionView({
             latest.current.add(data.rows, pending?.files);
           } else {
             updateTarget((prior) => prior.map((row) => data.rows.find((x) => x.index === row.index) ?? row));
-            for (const r of data.rows) if (r.status !== 'unfinished') target.files.delete(r.id);
+            for (const r of data.rows) if (!needsRetry(r)) target.files.delete(r.id);
           }
-          if (!data.rows.some((row) => row.status === 'unfinished')) {
+          if (!data.rows.some(needsRetry)) {
             notify({ message: (language) => sequenceImportText(language)('batchFastaDone'), tone: 'success' });
           }
           break;
@@ -464,6 +464,7 @@ export function CollectionView({
   const importInput = useRef<HTMLInputElement>(null);
   function importFiles(files: File[]) {
     if (unavailable || !files.length) return;
+    if (files.length > 1 && files.some(f => TABLE_PATTERN.test(f.name))) return showError(t('iaOneTable'));
     if (files.length === 1 && TABLE_PATTERN.test(files[0]!.name)) loadTable(files[0]!);
     else loadFasta(files);
   }
@@ -479,7 +480,7 @@ export function CollectionView({
     run(
       'batchReading',
       {
-        kind: 'read',
+        kind: 'read', language,
         file,
         separator: /\.tsv$|\.tab$/i.test(file.name) || file.type === 'text/tab-separated-values' ? '\t' : ',',
       },
@@ -508,28 +509,27 @@ export function CollectionView({
     }
   }
 
-  function onDrop(event: DragEvent<HTMLLabelElement>, kind: 'table' | 'fasta') {
+  function onDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setDropping(undefined);
     if (busy || workerFailed) return;
     const files = [...event.dataTransfer.files];
-    if (kind === 'fasta') loadFasta(files);
-    else if (files[0]) loadTable(files[0]);
+    importFiles(files);
   }
 
-  function dropzoneHandlers(kind: 'table' | 'fasta') {
+  function dropzoneHandlers(kind: 'table' | 'fasta' | 'header' | 'empty') {
     return {
-      onDragOver(event: DragEvent<HTMLLabelElement>) {
+      onDragOver(event: DragEvent<HTMLElement>) {
         if (!event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = busy || workerFailed ? 'none' : 'copy';
         if (!busy && !workerFailed) setDropping(kind);
       },
-      onDragLeave(event: DragEvent<HTMLLabelElement>) {
+      onDragLeave(event: DragEvent<HTMLElement>) {
         if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
           setDropping(undefined);
       },
-      onDrop: (event: DragEvent<HTMLLabelElement>) => onDrop(event, kind),
+      onDrop,
     };
   }
 
@@ -599,10 +599,13 @@ export function CollectionView({
       setPdfRowName(undefined);
     }
   }
+  const [exportState, setExportState] = useState<'idle' | 'running' | 'aborting'>('idle');
   const exporting = useRef<AbortController | null>(null);
   useEffect(() => () => exporting.current?.abort(), []);
   async function download(kind: ExportKind, list: Group[]) {
     const controller = new AbortController();
+    if (exporting.current) return;
+    setExportState('running');
     exporting.current = controller;
     const source = flattenRows(list.map((g) => g.rows));
     setProgress({ done: 0, total: source.length });
@@ -626,11 +629,13 @@ export function CollectionView({
         }))
       )
         return;
-      await exportRows(kind, items, t, (done) => setProgress({ done, total: items.length }), controller.signal);
+      const omitted = await exportRows(kind, items, t, (done) => setProgress({ done, total: items.length }), controller.signal);
+      if (omitted) notify({ tone: 'warning', message: t('iaSkipped', { count: omitted }) });
     } catch (e) {
       if (!controller.signal.aborted) showError((e as Error).message);
     } finally {
       exporting.current = null;
+      setExportState('idle');
       setBusy(undefined);
       setProgress(undefined);
     }
@@ -644,7 +649,7 @@ export function CollectionView({
     pass: rows.filter((r) => r.status === 'pass'),
     warning: rows.filter((r) => r.status === 'warning'),
     error: rows.filter((r) => r.status === 'error'),
-    unfinished: rows.filter((r) => r.status === 'unfinished'),
+    unfinished: rows.filter(needsRetry),
   };
   useEffect(() => {
     if (!busy && filter !== 'all' && !views[filter].length) {
@@ -656,10 +661,12 @@ export function CollectionView({
     counts = { unfinished: views.unfinished.length };
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const activePage = Math.min(page, pageCount - 1);
+  useEffect(() => { rootRef.current?.querySelector('.batch-table')?.scrollTo(0, 0); }, [activePage, current?.id]);
   useEffect(() => {
     if (page !== activePage) setPage(activePage);
   }, [page, activePage]);
 
+  const retryPair = rows.some(r => r.status !== 'unfinished' && needsRetry(r));
   const sequenceColumns = table && sequenceBatchColumns(table, mapping.abml);
   const validMapping = mapping.id >= 0 && mapping.abml >= 0 && mapping.id !== mapping.abml;
   const unavailable = !!busy || workerFailed;
@@ -684,6 +691,7 @@ export function CollectionView({
           {confirmDialog}
           <main className="batch-main">
             <header className="ia-collection">
+              <small>{t('iaLocalOnly')} <button onClick={onExport}>{t('exportSession')}</button></small>
               <h2>
                 {t('bdParse')} · {groups.length}
               </h2>
@@ -691,11 +699,7 @@ export function CollectionView({
               <button
                 className="primary"
                 disabled={unavailable}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  importFiles([...e.dataTransfer.files]);
-                }}
+                data-dropping={dropping === 'header' || undefined} {...dropzoneHandlers('header')}
                 onClick={() => importInput.current?.click()}
               >
                 ＋ {t('iaImport')}
@@ -709,11 +713,7 @@ export function CollectionView({
                 </button>
                 <button
                   disabled={unavailable}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    importFiles([...e.dataTransfer.files]);
-                  }}
+                  data-dropping={dropping === 'empty' || undefined} {...dropzoneHandlers('empty')}
                   onClick={() => importInput.current?.click()}
                 >
                   <strong>{t('iaImport')}</strong>
@@ -870,7 +870,7 @@ export function CollectionView({
                                 setMapping({ ...mapping, [field]: Number(event.target.value) });
                               }}
                             >
-                              <option value={-1}>{t('batchChooseColumn')}</option>
+                              <option value={-1}>{field === 'abml' && table && sequenceBatchColumns(table, -1) ? t('sequence') : t('batchChooseColumn')}</option>
                               {table?.headers.map((header, index) => (
                                 <option key={index} value={index}>
                                   {header || t('batchColumn', { number: index + 1 })}
@@ -924,12 +924,15 @@ export function CollectionView({
                     )}
                   </p>
                 </div>
-                {exporting.current && <button onClick={() => exporting.current?.abort()}>{t('abortDownload')}</button>}
+                {exportState !== 'idle' && <button disabled={exportState === 'aborting'} onClick={() => {
+                  setExportState('aborting');
+                  exporting.current?.abort();
+                }}>{t(exportState === 'aborting' ? 'iaAborting' : 'abortDownload')}</button>}
                 {!busy && counts.unfinished > 0 && local.input && current && (
                   <button
                     onClick={() => {
                       const input = local.input!;
-                      const ids = new Set(rows.filter((r) => r.status === 'unfinished').map((r) => r.id));
+                      const ids = new Set(rows.filter(needsRetry).map((r) => r.id));
                       const table = {
                         ...input.table,
                         rows: input.table.rows.filter((row) => ids.has(row[input.columns[0]!]!.trim())),
@@ -941,7 +944,7 @@ export function CollectionView({
                       );
                     }}
                   >
-                    {t('retryAnnotation')}
+                    {t(retryPair ? 'iaRetryPair' : 'retryAnnotation')}
                   </button>
                 )}
                 {!busy && counts.unfinished > 0 && fastaFiles.current.size > 0 && (
@@ -955,7 +958,7 @@ export function CollectionView({
                           files: [...fastaFiles.current.values()],
                           mode: 'append',
                           retry: true,
-                          autoPair,
+                          autoPair: retryPair || autoPair,
                           endpoint: sequenceEndpoint.trim(),
                           language,
                         },
@@ -963,7 +966,7 @@ export function CollectionView({
                       )
                     }
                   >
-                    {t('retryAnnotation')}
+                    {t(retryPair ? 'iaRetryPair' : 'retryAnnotation')}
                   </button>
                 )}
                 {busy === 'batchAnnotating' && (
@@ -1008,7 +1011,7 @@ export function CollectionView({
               )}
               {!groups.length && <div className="results-empty">{t('batchEmpty')}</div>}
               <div className="bd-bar">
-                {groups.length > 0 && !visibleGroups.length && <small>{t('iaNoGroups')}</small>}
+                {groups.length > 0 && !visibleGroups.length && <small>{t('iaNoGroups')} <button onClick={() => setSourceFilter('')}>{t('iaShowAll')}</button></small>}
                 <label>
                   {t('iaSource')}{' '}
                   <select
@@ -1041,10 +1044,16 @@ export function CollectionView({
                     </button>
                     <input
                       aria-label={t('batchRename')}
-                      value={g.name}
-                      onChange={(e) => {
-                        const name = e.target.value;
-                        change(g.id, (x) => ({ ...x, name }));
+                      defaultValue={g.name}
+                      maxLength={120}
+                      onKeyDown={e => {
+                        if (e.key === 'Escape') e.currentTarget.value = g.name;
+                        if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      onBlur={e => {
+                        const name = e.currentTarget.value.trim() || g.name || t(label[g.origin]);
+                        e.currentTarget.value = name;
+                        if (name !== g.name) change(g.id, x => ({ ...x, name }));
                       }}
                     />
                     <small>{new Date(g.created).toLocaleString(language)}</small>
@@ -1278,7 +1287,10 @@ export function CollectionView({
                         <button type="button" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>
                           {t('batchPrevious')}
                         </button>
-                        <span>{t('batchPage', { page: activePage + 1, total: pageCount })}</span>
+                        <span>{t('iaRange', { start: activePage * PAGE_SIZE + 1, end: Math.min(visible.length, (activePage + 1) * PAGE_SIZE), total: visible.length })}</span>
+                        <select aria-label={t('batchPages')} value={activePage} onChange={e => setPage(Number(e.target.value))}>
+                          {Array.from({ length: pageCount }, (_, i) => <option value={i} key={i}>{t('batchPage', { page: i + 1, total: pageCount })}</option>)}
+                        </select>
                         <button type="button" disabled={activePage + 1 >= pageCount} onClick={() => setPage(activePage + 1)}>
                           {t('batchNext')}
                         </button>

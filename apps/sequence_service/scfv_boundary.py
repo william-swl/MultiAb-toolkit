@@ -14,7 +14,7 @@ def is_terminal_kappa_linker(
     sequence: str, start: int, domains: Sequence[Mapping[str, object]], pairs: Sequence[tuple[int, int]],
 ) -> bool:
     """Recognize an isolated Vκ–Cκ junction R only after a paired scFv VL."""
-    if sequence[start:] not in ('R', 'RT', 'RTVA') or not domains:
+    if sequence[start:] not in ('R', 'RT', 'RTV', 'RTVA') or not domains:
         return False
     vl = domains[-1]
     if (vl.get('type'), vl.get('profile'), vl.get('confidence'), vl.get('end')) != (
@@ -37,7 +37,7 @@ def scfv_linker(sequence: str, left: str) -> bool:
     """Test the internal gap without altering physical residue boundaries."""
     if 4 <= len(sequence) <= 100 and set(sequence) == {'G', 'S'}:
         return True
-    prefixes = ('RTVA', 'RT', 'R') if left == 'VL' else ('ASTK',)
+    prefixes = ('RTVA', 'RTV', 'RT', 'R') if left == 'VL' else ('ASTK',)
     for prefix in (*prefixes, 'TV', 'AS', 'SS', ''):
         if not sequence.startswith(prefix):
             continue
@@ -46,5 +46,5 @@ def scfv_linker(sequence: str, left: str) -> bool:
                 return True
     n = len(sequence)
     return (5 <= n <= 35 and len(set(sequence)) >= 3 and set(sequence) <= set('ACDEFGHIKLMNPQRSTVWY')
-            and sum(c in 'GSTAPEKQD' for c in sequence) >= .85 * n
+            and sum(c in 'GSTAPEKQDRNH' for c in sequence) >= .85 * n
             and sum(c in 'FWYILVM' for c in sequence) <= .1 * n)

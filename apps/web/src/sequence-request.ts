@@ -3,7 +3,7 @@ import { ABML_PRESETS, aseqSha256, bindDomainAnnotationsSync, fcPresetCategory, 
   inspectDomainAnnotations, matchesFcPresetSubstitutions, readDomainAnnotations, readDomainMetadata, readDomainSequences, readStructureAnnotations } from '@multiab/core';
 import type { AbmlMolecule, DomainAnnotation, DomainAnnotationRequest, DomainNumberingIssue, DomainMetadataMap, DomainSequence, StructureAnnotations } from '@multiab/core';
 
-export type RequestCode = 'requestEndpoint' | 'requestSize' | 'requestHeader' | 'requestMax' | 'requestHeaderStart' | 'requestEmpty' | 'requestCount' | 'requestName' | 'requestDuplicate' | 'requestMissing' | 'requestResidues' | 'requestCopies' | 'requestHttp' | 'requestList' | 'requestMolecule' | 'requestMetadata' | 'requestSingle' | 'requestDomain' | 'requestHash' | 'requestContext';
+export type RequestCode = 'unreachable' | 'bdTrimMismatch' | 'requestEndpoint' | 'requestSize' | 'requestHeader' | 'requestMax' | 'requestHeaderStart' | 'requestEmpty' | 'requestCount' | 'requestName' | 'requestDuplicate' | 'requestMissing' | 'requestResidues' | 'requestCopies' | 'requestHttp' | 'requestList' | 'requestMolecule' | 'requestMetadata' | 'requestSingle' | 'requestDomain' | 'requestHash' | 'requestContext';
 export class SequenceRequestError extends Error {
   constructor(readonly code: RequestCode, readonly params: Record<string, string | number> = {}) {
     super(sequenceImportText('en')(code, params));
@@ -175,10 +175,18 @@ async function postAnnotation(input: { text: string; format: 'fasta' | 'csv' } |
   // Full-chain imports can spend up to 60 seconds scanning and 30 more in ANARCI.
   const timeout = AbortSignal.timeout(input.format === 'domain' ? 75_000 : 105_000);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const send = () => fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
-    signal: requestSignal, body: JSON.stringify(input),
-  });
+  const send = async () => {
+    try {
+      return await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', redirect: 'error',
+        signal: requestSignal, body: JSON.stringify(input),
+      });
+    } catch (error) {
+      requestSignal.throwIfAborted();
+      if (error instanceof TypeError) throw new SequenceRequestError('unreachable');
+      throw error;
+    }
+  };
   let response = await send();
   for (let attempt = 0; input.format === 'domain' && response.status === 503 && attempt < 2; attempt++) {
     const header = response.headers.get('Retry-After');

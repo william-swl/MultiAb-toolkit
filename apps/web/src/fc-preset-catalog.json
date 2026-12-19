@@ -788,7 +788,7 @@
       "row": 22,
       "review": "P1",
       "templates": "IgG1 / IgG1(REM)",
-      "notes": "Promotes Fc assembly on an antigen-bearing surface and can enhance C1q recruitment and CDC.",
+      "notes": "Promotes Fc assembly on an antigen-bearing surface and can enhance C1q recruitment and CDC. Combining E430G and E345R requires review of solution assembly and complement activity.",
       "literature": "Diebolder et al., Science 2014;\nde Jong et al., PLoS Biol 2016",
       "clinical": "GEN1029, GEN3009, GEN1055",
       "clinicalSource": "Genmab GEN1029 (DR5), GEN3009 (CD37), GEN1055",
@@ -799,7 +799,7 @@
         "WO2014108198"
       ],
       "patentSource": "Genmab WO2013004842 / WO2014108198，预计 2032–2034 年到期。",
-      "notesZh": "促进抗原结合表面的 Fc 组装，可增加 C1q 招募与 CDC。",
+      "notesZh": "促进抗原结合表面的 Fc 组装，可增加 C1q 招募与 CDC。与 E345R 合用时需复核溶液组装和补体活性。",
       "expiry": "2032–2034",
       "example": {
         "name": "GEN3009",
@@ -868,7 +868,7 @@
       "row": 26,
       "review": "P2",
       "templates": "IgG1 / IgG1(REM)",
-      "notes": "Can favor Fc assembly on antigen-bearing surfaces. Assess complement activity and solution behavior.",
+      "notes": "Can favor Fc assembly on antigen-bearing surfaces. Assess complement activity and solution behavior, especially with E430G.",
       "literature": "Diebolder et al., Science 2014",
       "clinical": "Research and early translational programs",
       "clinicalSource": "学术与早期转化管线为主（临床多优先选 E430G）",
@@ -878,7 +878,7 @@
         "WO2013004842"
       ],
       "patentSource": "同 Genmab WO2013004842 (预计 2032–2033 年到期)。",
-      "notesZh": "可促进抗原结合表面的 Fc 组装。需评估补体活性和溶液行为。",
+      "notesZh": "可促进抗原结合表面的 Fc 组装。需评估补体活性和溶液行为，尤其是与 E430G 合用时。",
       "expiry": "2032–2033"
     },
     "EW-RVT": {

@@ -159,7 +159,7 @@ LPLIL（F243L/R292P/Y300L/V305I/P396L）归入 FcγR 结合与 ADCC 增强组。
 - `S267E/L328F`（`SELF`）与静音设计并存时，报 `SELF-EFFECTOR-CONFLICT`。
 
 ### HexaBody 与 C1q / CDC
-`E430G` / `E345R` 与 C1q 降低位点（`K322A`、`P329G`，或 IgG1 上的 `P331S`）或 IgG4 背景并存时，报 `HEXABODY-CDC-CONFLICT`。注意 IgG4 参考序列本身就是 `S331`。
+`E430G` / `E345R` 与 C1q 降低位点（`K322A`、`P329A/G`，或 IgG1 上的 `P331S`）或 IgG4 背景并存时，报 `HEXABODY-CDC-CONFLICT`。注意 IgG4 参考序列本身就是 `S331`。
 
 ### N297 糖链图元
 通过可靠的 EU 297 映射读取 CH2 实际的连续三联体（`N-X-S/T`，排除 `X=P`，如 `NPT`；保留 `NGTP`）：野生型显示 1 个糖链图标；`N297A/D/Q` 与 `T299A` 自动隐藏为 0；显式的 `!` 修饰符优先。
@@ -198,8 +198,8 @@ Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录�
 | 规则层级 | 触发条件 | 判定结果 | 是否要求人工复核 |
 | --- | --- | --- | --- |
 | **确定 VHH** | 命中 VHH HMM profile，或满足严格 IMGT 证据（42/49/50/52 四个 FR2 位点至少命中 3 处） | `VHH` | 否（保留检测置信度） |
-| **羊驼胚系支持** | 不紧邻 `CH1`/`CL` 且满足上下文条件，全链导入中 `hmm_species` 与 `v_species` 均为 `alpaca`（编辑器单域刷新需 HMM、V、J 三项均为 `alpaca` 才自动清除复核标记） | `VHH` | 视触发路径而定 |
-| **`contextual`** | 独立单域或已识别单域融合中，4 个 FR2 位点均无插入码且同时命中 `42` 和 `50`（如 NbALFA PDB `6I2G`：`Y42/R49/R50/M52/W118`），或无插入码的 IMGT `118` 位为 `R`（如 Ozoralizumab），或S118 同时有 alpaca HMM 命中支持 | `VHH`（暂定） | **是**（附 `classification_review`） |
+| **羊驼证据** | 全链导入时，HMM 与 V 胚系均匹配羊驼，或独立及融合单域具有羊驼 HMM 与无插入码的 R118。相邻 CH1 或 CL 另行判断。 | VHH 候选 | 需复核。编辑器单域刷新时，HMM、V、J 三项均匹配羊驼的 VH 也需复核。 |
+| **`contextual`** | 独立或融合单域的 FR2 同时命中 42 和 50，或 R118 至少伴随一个 FR2 特征。S118 需有羊驼 HMM 支持。 | VHH 候选 | 需复核 |
 | **`topology`** | 较弱或无 hallmark，但通过已识别的 3–40 aa 接头连接至 Fab/Fc，或可变域直接位于已识别 Fc 铰链之前 | `VH`（待复核） | **是** |
 | **`constant_junction`** | 与相邻 `CH1` 或 `CL` 间隔 ≤3 aa，同时满足严格/宽松 IMGT 证据或 HMM+V 均为 alpaca | 保留 `VH` | **是** |
 
@@ -210,7 +210,7 @@ Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录�
 3. **CH3 尾段保护与末端接头**：参考支持的 CH3 尾段（`SLSPGK` / `SLSLGK`）在下游接头前受保护；类似 Ivonescimab 重链 C 端 scFv 后的κ 接头（`R`、`RT` 或 `RTVA`）在 VL 唯一配对且 FR4 末端匹配时会独立保留为 `L`，不影响模块数与布局。
 
 **真实分子对照**
-NbALFA（`contextual`）、Ozoralizumab（IMGT `R118`）、Caplacizumab（严格位点）、Envafolimab（VHH-Fc + `C220S`）、Sonelokimab（三段串联 VHH）。评测结果见[识别基准与已知局限](/zh/science/benchmarks)。
+NbALFA（羊驼证据复核）、Ozoralizumab（IMGT `R118`）、Caplacizumab（严格位点）、Envafolimab（VHH-Fc + `C220S`）、Sonelokimab（三段串联 VHH）。评测结果见[识别基准与已知局限](/zh/science/benchmarks)。
 
 ## 7. 工程目录复核记录 {#catalog-evidence}
 
@@ -237,7 +237,7 @@ SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 Ig
 
 ### 序列审查的证据边界
 
-- VH/VL 间先识别标准接头和克隆侧翼（VL 后 R、RT、RTVA，VH 后 ASTK）。双向均接受同时含 G 和 S 且仅含这两种残基的 4–100 aa 接头。同链自动配对另要求至少 12 aa。其他候选长 5–35 aa，至少三种残基，GSTAPEKQD 占比 ≥85%，FWYILVM ≤10%。边界划分保留全部残基。见 `test_scfv_boundary.py`、`test_recognize.py`。
+- VH/VL 间先识别标准接头和克隆侧翼（VL 后 R、RT、RTV、RTVA，VH 后 ASTK）。双向均接受同时含 G 和 S 且仅含这两种残基的 4–100 aa 接头。同链自动配对另要求至少 12 aa。其他候选长 5–35 aa，至少三种残基，GSTAPEKQDRNH 占比 ≥85%，FWYILVM ≤10%。边界划分保留全部残基。见 `test_scfv_boundary.py`、`test_recognize.py`。
 - 逐链检查可变域 IMGT 23/104、恒定区参考 Cys 和已记录端点。保留 IgG4 S228 时提示交换风险，无 CL 的 IgG1 C220 提示复核。缺号、掩码和未解释 Cys 不能证明游离巯基。CH3 仅在唯一互补 C354/C349 时预测成键。无标签 VH/VL 也核查 [Kabat 44/100、105/43、100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37)。见 `test_disulfides.py`、`engineering-review.test.ts`。
 - 同链检查 FcRn 组合与 E345R/E430G，同一 Fc 检查双侧 RF 与配对平台叠加。IgG1 cFAE 需两臂 EU 405/409 分别为 L/K 和 F/R。重叠位点以实际残基为准，不能据此量化半衰期。见 `fc-preset-rules.test.ts`、`fc-engineering.test.ts`。目录证据见 [Hale 等](https://pubmed.ncbi.nlm.nih.gov/39279104/) 和 [Namisaki 等](https://pubmed.ncbi.nlm.nih.gov/32182240/)，逐条关联见 `scripts/catalog-citations.json`。
 - 相邻 CH2 和 CH3 同时具备 EU L309D/Q311H/N434S 才将 [DHS](https://pubmed.ncbi.nlm.nih.gov/31695028/) 纳入组合审查。[SEED](https://pubmed.ncbi.nlm.nih.gov/20299542/) 涉及 IgG/IgA 片段交换，仅对明确标注 `[MOD:OTHER,NOTE:SEED]` 的 CH3 检查平台冲突，不从单个替换推断。二者均不新增编辑预设。
@@ -249,3 +249,9 @@ SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 Ig
 ### RF 组合与 IgG4 证据
 
 同链 RF 与 N434S/A 的组合触发一次 RF-FCRN-NEIGHBOR 警告。RF 单用不触发邻位警告，双侧 H435R 另行检查。[Namisaki 2020](https://doi.org/10.1371/journal.pone.0229027) 研究 IgG4 酸诱导聚集与 CH3 稳定性。单点 R409K 不能证明 cFAE 双突变配对。回归见 `engineering-review.test.ts`。
+
+### 配对证据与冲突判定
+
+- IgG1 和 IgG1(REM) 检查上铰链 C220。IgG4 转移 ESKYG 或 ESKYGP 需短链 CH1 末端与长链剩余铰链互补，仍检查 CH1 C131。IgG2/3 仅复核声明和完整接缝，保留原序列，不推定工程键。IgG3 的天然 R435 可触发 Protein A 提示，不标为 RF。见 `test_crossmab.py` 和 `abml-render.test.ts`。
+- C226、C229 逐位检查对侧 Cys 或已有键。VHH 在 IMGT 27–55 和 105–117 各有一个未占用的额外 Cys，且无其他额外 Cys 时，仅提示一个候选域内键。这是保守筛选规则。Kabat VH100–VL50 只列为邻近 CDR 的实验候选。候选不写入已确认键。J 链与 CHS 的连接按常规处理，连接 H、CH3 或 CH4 时提示复核。见 `test_disulfides.py` 和 `engineering-review.test.ts`。
+- 同域 N297A/G/Q 与 DE、DLE、GAALIE、GASDALIE、SELF、LPLIL-CH2 互斥。SELF 与上述激活型增强互斥，另复核序列中的 G236R/L328R。E345R 与 E430G 可共存，需复核溶液组装与补体活性。按真实位点检查 DHS 与 IHH-AAA、RF 与 N434S/A。见 `effector-conflicts.test.ts` 与 `fc-engineering.test.ts`。

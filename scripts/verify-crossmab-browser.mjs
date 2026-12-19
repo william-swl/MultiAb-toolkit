@@ -277,7 +277,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await until(() => evaluate(`fetch(document.querySelector('.batch-thumb img').src).then(r=>r.text()).then(svg=>svg.includes('data-bond-count="2"'))`), 'batch thumbnail kept both hinge lines');
   await evaluate("document.querySelector('.bd-group .bd-export').open=true");
   await click('Batch summary PDF');
-  const pdf = await download('multiab-batch.pdf');
+  const pdf = await download(`multiab-batch-${new Date().toISOString().slice(0,10)}.pdf`);
   if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   // One overview and one linked molecular detail page.

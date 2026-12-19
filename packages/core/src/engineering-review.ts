@@ -12,7 +12,6 @@ import { reviewDsFv } from './dsfv-review.js';
 import { fcHingeGuardrails, findFcUnits } from './fc-engineering.js';
 import { hasFcPresetEdit } from './fc-sequence.js';
 import { adjacentFcSite, declaresSeed, dhsSites, fcMechanisms, pairingPlatforms, fcRules, newFcPairs } from './fc-preset-rules.js';
-import { HEAVY_REFERENCES } from './sequence-references.js';
 import { isNonIggConstant, isImportOnly } from './sequence-metadata.js';
 
 export interface EngineeringReview {
@@ -126,7 +125,7 @@ function proteinAReview(ch3: readonly LocatedSegment[], scopes: readonly Located
   }
   for (const location of ch3) {
     const { chain, segment } = location;
-    const site = segment.eu?.residues.find(site => site.eu === 435 && site.reference === 'H' && 'RAQE'.includes(site.observed) && site.observed);
+    const site = segment.eu?.residues.find(site => site.eu === 435 && site.reference === 'H' && /^[RAQE]$/.test(site.observed));
     if (!rf.includes(location) && !ihh.includes(location) && !segment.eu?.evidence?.alternate_reference && site) {
       cautions.push({ code: 'PROTEIN-A', chains: [chain], sourceUrl: referenceUrls.proteinA,
         message: text('reviewProteinAH435', "Chain {{0}} has Fc EU H435{{1}} ({{2}}). Protein A binding by this Fc chain may be reduced.", chain, site.observed, evidence(segment, text)) });
@@ -272,12 +271,12 @@ function isIgG4(segment: ChainSequenceSegment): boolean {
   const accession = segment.eu?.reference.accession;
   return ['P01861', 'P01861-1'].includes(accession ?? '') && !segment.eu?.evidence?.alternate_reference
     || getDomainSubclass(segment.domain) === 'IgG4'
-    || segment.domain.type === 'H' && segment.sequence != null && [HEAVY_REFERENCES.IgG4.H.sequence, 'ESKYGPPCPPCPA'].includes(segment.sequence);
+    || segment.domain.type === 'H' && segment.sequence != null && /ESKYGPPCP[PS]CPA/.test(segment.sequence);
 }
 
 function hinge228(segment: ChainSequenceSegment): string | undefined {
   return euResidue(segment, 228)
-    ?? (['ESKYGPPCPSCPA', 'ESKYGPPCPPCPA'].includes(segment.sequence ?? '') ? segment.sequence?.[9] : undefined);
+    ?? /ESKYGPPCP([SP])CPA/.exec(segment.sequence ?? '')?.[1];
 }
 
 function hingeReview(hinges: readonly LocatedSegment[], ch3: readonly LocatedSegment[], units: ReturnType<typeof findFcUnits>, text: EngineeringReviewText): EngineeringReview[] {
@@ -337,7 +336,7 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
     const dhs = dhsSites.every(([eu, aa]) => local.some(({ segment }) =>
       segment.domain.type === (eu === 434 ? 'CH3' : 'CH2') && !segment.eu?.evidence?.alternate_reference && euResidue(segment, eu) === aa));
     if (dhs) stack.push('DHS');
-    if (stack.length > 1 && !(stack.length === 2 && stack.includes('RF') && (stack.includes('LS') || stack.includes('N434A')))) reviews.push({ code: 'FCRN-STACK', severity: 'warning', chains: [chain],
+    if (stack.filter(name => name !== 'IHH-AAA').length > 1 && !(stack.length === 2 && stack.includes('RF') && (stack.includes('LS') || stack.includes('N434A')))) reviews.push({ code: 'FCRN-STACK', severity: 'warning', chains: [chain],
       message: text('reviewFcStack', 'Chain {{0}} combines {{1}}. Review the net effect on FcRn binding.', chain, stack.join(' + ')) });
     if (fcMechanisms.hexabody.every(active)) reviews.push({ code: 'HEXABODY-STACK', severity: 'warning', chains: [chain],
       message: text('reviewHexStack', 'Chain {{0}} combines E345R and E430G. Review solution assembly and complement activation.', chain) });
@@ -350,6 +349,7 @@ function fcRnReview(sites: readonly LocatedSegment[], ihh: readonly LocatedSegme
     if (!complete) reviews.push({ code: 'FCRN-DESIGN', chains: [chain], sourceUrl: referenceUrls.IHH,
       message: text('reviewFcrnInterface', "Chain {{0}} FcRn interface substitutions {{1}}. These sites may reduce FcRn binding. Verify the net effect in the assembled molecule.", chain, names.join('/')) });
     const designs = fcRnSignatures(local, chain);
+    if (dhs) designs.push('DHS');
     if (designs.length) {
       reviews.push({ code: 'FCRN-CONFLICT', chains: [chain], sourceUrl: referenceUrls.IHH,
         message: text('reviewFcrnConflict', "Chain {{0}} combines {{2}} with {{1}}. Verify the net effect on FcRn binding and half-life.", chain, complete ? 'IHH-AAA' : names.join('/'), designs.join('/')) });
@@ -475,7 +475,7 @@ function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], 
     const p329 = euResidue(segment, 329) ?? '';
     const missingGlycanSite = fcN297Site(segment)?.present === false;
     const sigma = lowerHinge && !igg4 && matches(segment, { 237: 'A', 238: 'S', 268: 'A', 330: 'S', 331: 'S' });
-    const cdcSites = [[322, 'K', 'A'], [329, 'P', 'G'], [331, 'P', 'S']] as const;
+    const cdcSites = [[322, 'K', 'A'], [329, 'P', 'G'], [329, 'P', 'A'], [331, 'P', 'S']] as const;
     const numbering = segment.eu;
     const suppressed = numbering && !numbering.evidence?.alternate_reference ? cdcSites.flatMap(([eu, from, to]) => {
       const site = numbering.residues.find(residue => residue.eu === eu);
@@ -526,8 +526,8 @@ function effectorReview(molecule: AbmlMolecule, ch2: readonly LocatedSegment[], 
     ...(igg4.length ? [text('reviewEffectorIgg4', "IgG4 Fc on {{0}}", chainList(igg4, text))] : [])];
   if (hexa.length && hexaConflicts.length) cdc.push({ code: 'HEXABODY-CDC-CONFLICT', chains: chainNumbers([...hexa, ...silenced, ...igg4, ...c1q.flatMap(item => item.chains.map(chain => ({ chain })))]),
     message: text('reviewHexaConflict', "HexaBody on {{0}} enhances C1q-mediated hexamerization and conflicts with {{1}}. Review the complement goal for this construct.", chainList(hexa, text), hexaConflicts.join(', ')) });
-  if (self.length && silenced.length) cdc.push({ code: 'SELF-EFFECTOR-CONFLICT', chains: chainNumbers([...self, ...silenced]),
-    message: text('reviewSelfConflict', "SELF (S267E/L328F) on {{0}} enhances FcγR binding and conflicts with {{1}}. Review the effector goal for this construct.", chainList(self, text), silenced.map(site => site.description).join(', ')) });
+  if (self.length && (silenced.length || enhanced.length)) cdc.push({ code: 'SELF-EFFECTOR-CONFLICT', chains: chainNumbers([...self, ...silenced, ...adcc]),
+    message: text('reviewSelfConflict', "SELF (S267E/L328F) on {{0}} enhances FcγR binding and conflicts with {{1}}. Review the effector goal for this construct.", chainList(self, text), [...silenced.map(site => site.description), ...enhanced].join(', ')) });
   if (findings.length && (goal || enhanced.length)) cdc.push({ code: 'EFFECTOR-CONFLICT', chains: chainNumbers([...silenced, ...igg4, ...adcc]),
     message: text('reviewEffectorConflict', "{{0}} conflicts with {{1}}. Review the effector goal for this construct.", enhanced.length ? enhanced.join(', ') : goal, findings.join(', ')) });
   return [...fcRnReview(fc, ihh, goal || (adcc.length ? 'ENHANCEFCGR' : ''), text), ...cdc];
@@ -586,7 +586,7 @@ function crossMabReview(molecule: AbmlMolecule, annotations: StructureAnnotation
   return notes;
 }
 
-function cysteineReview(paired: Set<string>, sites: readonly LocatedSegment[], bonds: ReturnType<typeof residueDisulfideDetails>,
+function cysteineReview(paired: Set<string>, units: ReturnType<typeof findFcUnits>, sites: readonly LocatedSegment[], bonds: ReturnType<typeof residueDisulfideDetails>,
   text: EngineeringReviewText): EngineeringReview[] {
   const occupied = new Set(bonds.flatMap(({ leftChain, leftPosition, rightChain, rightPosition }) =>
     [`${leftChain + 1}:${leftPosition}`, `${rightChain + 1}:${rightPosition}`]));
@@ -626,14 +626,30 @@ function cysteineReview(paired: Set<string>, sites: readonly LocatedSegment[], b
     const prior = sites.filter(s => s.chain === chain && s.segment.domainIndex < segment.domainIndex);
     if (prior.some(s => s.segment.length === null)) continue;
     const offset = prior.reduce((sum, s) => sum + s.segment.length!, 0);
+    if (domain.type === 'VHH' && conserved.length === 2) {
+      const extra = [...sequence].flatMap((aa, i) => aa === 'C' && !conserved.includes(i + 1) && !bound(offset + i + 1) ? [i + 1] : []);
+      const imgt = variable?.maps.find(m => m.scheme === 'IMGT');
+      const [a, b] = extra.map(pos => imgt?.residues.find(r => r.domainPosition === pos)?.position ?? 0);
+      if (extra.length === 2 && a && b && a >= 27 && a <= 55 && b >= 105 && b <= 117) {
+        findings.push({ code: 'VHH-INTRADOMAIN-CANDIDATE', chains: [chain], severity: 'info',
+          message: text('reviewVhhPair', 'Chain {{0}} VHH residues {{1}} and {{2}} may form an intradomain disulfide. Verify connectivity.', chain, ...extra) });
+        continue;
+      }
+    }
     for (let i = 0; i < sequence.length; i++) {
       if (sequence[i] !== 'C' || conserved.includes(i + 1) || bound(offset + i + 1)
           || paired.has(`${chain}:${segment.domainIndex}:${i + 1}`)) continue;
       if (variable && conserved.length < 2 && !variable.maps.some(m => m.residues.some(r => r.domainPosition === i + 1))) continue;
       const ref = eu?.residues.find(r => r.domainPosition === i + 1);
-      if (domain.type === 'H' && ref && [220, 226, 229].includes(ref.eu ?? 0)) continue;
+      if (domain.type === 'H' && ref?.eu === 220) continue;
+      const hinge = domain.type === 'H' && (ref?.eu === 226 || ref?.eu === 229);
+      if (hinge && sites.some(s => s.chain !== chain && s.segment.domain.type === 'H'
+          && !s.segment.eu?.evidence?.alternate_reference
+          && (domain.partners.includes(s.segment.domain.id!) || s.segment.domain.partners.includes(domain.id!)
+            || units.some(unit => unit.chains.includes(chain - 1) && unit.chains.includes(s.chain - 1)))
+          && euResidue(s.segment, ref.eu!) === 'C')) continue;
       // A generated reference alone provides no evidence for the occupancy of native interchain sites.
-      if (ref?.reference === 'C' && segment.origin === 'reference' && !domain.metadata?.fcEdits?.length
+      if (!hinge && ref?.reference === 'C' && segment.origin === 'reference' && !domain.metadata?.fcEdits?.length
           && !sites.some(s => s.segment.domain.type === 'H' && s.segment.domain.metadata?.fcEdits?.some(e =>
             e.preset === 'C220S' || e.preset === 'H-upper-del'))) continue;
       const position = offset + i + 1;
@@ -716,7 +732,7 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
   const fvReviews = reviewDsFv(chains, text, pairedCys);
   const findings: EngineeringReview[] = [...proteinAReview(ch3, scopes, byKind('VH'), byKind('VHH'), ihh, text), ...byKind('VL').map(site => proteinLReview(site, text)),
     ...kiHReview(scopes, ch3, bonds, text), ...fcDesignReview(fcJunctions, ch3, text), ...hingeGuardrails, ...hingeReview(byKind('H'), ch3, units, text), ...fcRnAsymmetryReview(pairedModules, text),
-    ...functional, ...cysteineReview(pairedCys, sites, bonds, text), ...hybrids, ...crossMabReview(molecule, annotations, scopes, text),
+    ...functional, ...cysteineReview(pairedCys, units, sites, bonds, text), ...hybrids, ...crossMabReview(molecule, annotations, scopes, text),
     ...presetStartResidueReview(sites, text)];
   for (const scope of scopes) {
     const platforms = new Set(scope.flatMap(({ segment }) => {
@@ -743,6 +759,11 @@ export function reviewAntibodyEngineering(molecule: AbmlMolecule, annotations?: 
     const variable = chain.segments.filter(({ domain }) => domain.split === undefined && ['VH', 'VHH'].includes(domain.type))
       .map(segment => ({ chain: number, segment }));
     scoped.push(...vh3Review(variable, text));
+    if (chain.segments.some(({ domain, eu }) => domain.type === 'CH3' && /^P01860(?:-1)?$/.test(eu?.reference.accession ?? '')
+        && !eu?.evidence?.alternate_reference && eu?.residues.some(r => r.eu === 435 && r.reference === 'R' && r.observed === 'R'))) {
+      scoped.push({ code: 'PROTEIN-A', chains: [number], sourceUrl: referenceUrls.proteinA,
+        message: text('reviewNative435', 'Chain {{0}} carries native R435. Protein A binding may be reduced.', number) });
+    }
     if (!excludedIds.has(number)) scoped.push(...reviewConstantDomains(chain, text));
   }
   for (const chain of excludedIds) scoped.push({ code: 'OUT-OF-SCOPE', chains: [chain],

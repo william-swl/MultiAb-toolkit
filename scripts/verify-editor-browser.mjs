@@ -1089,7 +1089,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-card')].map(card => card.dataset.libraryId)"), ['fab2-igg1']);
   await insert(search, 'no such format');
   assert.match(await evaluate("document.querySelector('.library-panel [role=status]')?.textContent"), /No format matches/);
-  await insert(search, '');
+  await click('.library-panel [role=status] button');
+  assert.equal(await evaluate("document.querySelector('.library-search input').value"), '');
   const crossCard = '[data-library-id="igg1-kih-crossmab-2-1"]';
   const thumb = await evaluate(`fetch(document.querySelector('${crossCard} img').src).then(r=>r.text())`);
   assert.equal(new Set([...thumb.matchAll(/data-node="c(\d+)d/g)].map(match => match[1])).size, 5);
@@ -2061,7 +2062,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert('.gallery-panel input[type=search]', 'Dupilumab');
   await until(() => evaluate('document.querySelectorAll(".gallery-pick").length === 1'), 'one matching card');
   await button('Library');
-  await evaluate("window.beforeGallery = window.fetch; window.galleryAttempts = []; window.fetch = url => { window.galleryAttempts.push(String(url)); return Promise.reject(new TypeError('Offline')); }");
+  await evaluate("window.beforeGallery = window.fetch; window.galleryAttempts = []; window.fetch = url => { if (String(url).endsWith('.woff2')) return window.beforeGallery(url); window.galleryAttempts.push(String(url)); return Promise.reject(new TypeError('Offline')); }");
   await button('Gallery');
   await insert('.gallery-panel input[type=search]', 'CVL006');
   await until(() => evaluate("document.querySelector('.gallery-pick')?.textContent.includes('CVL006')"), 'CVL006 card');
@@ -2458,14 +2459,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     };
   })()`);
   await insert(source, 'VH(91)', true);
-  await until(() => evaluate("document.querySelector('.bottom-panel-tools [role=alert]')?.textContent.includes('Session JSON')"), 'save failure warning');
+  await until(() => evaluate("document.querySelector('.bottom-panels > [role=alert]')?.textContent.includes('Session JSON')"), 'save failure warning');
   const protectedDraft = () => evaluate("!window.dispatchEvent(new Event('beforeunload', {cancelable:true}))");
   assert.equal(await protectedDraft(), true);
   await insert(source, 'VH(92)', true);
-  assert.equal(await evaluate("document.querySelectorAll('.bottom-panel-tools [role=alert]').length"), 1);
+  assert.equal(await evaluate("document.querySelectorAll('.bottom-panels > [role=alert]').length"), 1);
   await evaluate('window.restoreSave()');
   await insert(source, 'VH(93)', true);
-  await until(() => evaluate("!document.querySelector('.bottom-panel-tools [role=alert]') && localStorage.getItem('multiab.editor.v1').includes('VH(93)')"), 'autosave recovery');
+  await until(() => evaluate("!document.querySelector('.bottom-panels > [role=alert]') && localStorage.getItem('multiab.editor.v1').includes('VH(93)')"), 'autosave recovery');
   assert.equal(await protectedDraft(), false);
 
   console.log('Workbench ergonomics passed: default chain space, four drag handles, keyboard sizing, mutually exclusive drawers, panel size persistence, and sticky Library search.');

@@ -153,3 +153,8 @@ it('keeps completed chunks and marks remaining IDs in order when stopped', async
   expect(stopped[0]).toMatchObject({ id: 'first', unfinished: true });
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('uses the requested language for file and table validation', async () => {
+  await expect(readBatchFasta([new File([], 'bad.tsv')], [], 'replace', 'zh')).rejects.toThrow('请选择');
+  await expect(annotateBatchSequences({headers,rows:[['id','','AC']]},columns,endpoint,()=>{},false,undefined,'zh')).rejects.toThrow('第 1 行');
+});

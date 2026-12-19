@@ -63,6 +63,7 @@ export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringRe
     const candidates = vh && vl ? signatures.map(([h, l]) => [checkSite(vh, h, text), checkSite(vl, l, text)]) : [];
     const matches = candidates.filter((row, index) => {
       if (!vh || !vl || !row.every(endpoint => endpoint.cysteine)) return false;
+      if (index === 2) return true;
       for (const [i, side] of [vh, vl].entries()) {
         const site = side.segment.variableNumbering?.maps.find(m => m.scheme === 'Kabat')?.residues
           .find(r => r.position === signatures[index]![i] && !r.insertion);
@@ -82,7 +83,7 @@ export function reviewDsFv(chains: readonly ChainSequence[], text: EngineeringRe
     reviewed.add(vh);
     reviewed.add(vl);
     const endpoints = [...new Set([...(managed ? [candidates[0]!] : []), ...matches])].flat();
-    const status = endpoints.every(endpoint => endpoint.cysteine) ? text('reviewDsFvCysPresent', 'Both specified cysteines are present.') : text('reviewDsFvCysUnverified', 'The specified cysteine pair is not verified.');
+    const status = matches.includes(candidates[2]!) ? text('reviewCdrCandidate', 'VH100C / VL50C is a CDR-adjacent candidate only.') : endpoints.every(endpoint => endpoint.cysteine) ? text('reviewDsFvCysPresent', 'Both specified cysteines are present.') : text('reviewDsFvCysUnverified', 'The specified cysteine pair is not verified.');
     const h = vh.segment.domain;
     const l = vl.segment.domain;
     const declared = (h.disulfides[h.partners.indexOf(l.id!)] ?? 0) > 0 || (l.disulfides[l.partners.indexOf(h.id!)] ?? 0) > 0;

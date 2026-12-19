@@ -144,7 +144,7 @@ function isVariable(value: unknown): value is BackendVariableNumbering {
 function isClassificationReview(value: unknown, type: unknown): value is ClassificationReview {
   return record(value) && (type === 'VH' || type === 'VHH') && value.current === type
     && value.alternate === (type === 'VH' ? 'VHH' : 'VH')
-    && (type === 'VH' ? value.rule === 'constant_junction' || value.rule === 'alpaca' || value.rule === 'topology' : value.rule === 'contextual' || value.rule === 'topology');
+    && (type === 'VH' ? value.rule === 'constant_junction' || value.rule === 'alpaca' || value.rule === 'topology' : value.rule === 'contextual' || value.rule === 'alpaca' || value.rule === 'topology');
 }
 
 function isGermline(value: unknown): value is GermlineEvidence {

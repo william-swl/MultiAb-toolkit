@@ -1,6 +1,6 @@
 import { HintButton } from './ui';
 import { useWorkbenchText } from './sequence-import-language';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { canEditJunction, getJunctionEdit } from '@multiab/core';
 import type { AbmlMolecule, ChainSequence as Chain, ChainSequenceSegment as Segment } from '@multiab/core';
 import './chain-sequence-panel.css';
@@ -14,6 +14,7 @@ export function JunctionControls({ chain, constant, neighbor, linker, selectedIn
 }) {
   const t = useWorkbenchText();
   const current = getJunctionEdit(constant.domain);
+  const errorId = useId();
   const [kind, setKind] = useState<JunctionValue['kind']>(current?.kind ?? 'substitute');
   const [residue, setResidue] = useState(current && current.kind !== 'delete' ? current.residue : '');
   const [count, setCount] = useState<1 | 2>(current?.kind === 'delete' ? current.count : 1);
@@ -51,9 +52,9 @@ export function JunctionControls({ chain, constant, neighbor, linker, selectedIn
       onChange={event => setCount(event.target.value === '2' ? 2 : 1)}><option>1</option><option>2</option></select></label>
       : <label>{t('junctionResidue')}<input value={residue} autoCapitalize="characters" autoComplete="off" spellCheck={false} disabled={disabled || !allowed}
         placeholder={t('junctionExample', { value: kind === 'insert' ? 'G' : 'AS' })}
-        maxLength={2} aria-invalid={!!residue && !valid} onChange={e => setResidue(e.target.value.toUpperCase())} /></label>}</div>
+        maxLength={2} aria-invalid={!!residue && !valid} aria-describedby={residue && !valid ? errorId : undefined} onChange={e => setResidue(e.target.value.toUpperCase())} /></label>}</div>
     {allowed && valid && <output>{prefix} → {preview || '∅'}</output>}
-    {allowed && residue && !valid && <p className="cs-warning">{t('junctionResidueValidation')}</p>}
+    {allowed && residue && !valid && <p className="cs-warning" id={errorId} role="alert">{t('junctionResidueValidation')}</p>}
     {kind !== 'delete' && residue.includes('C') && <p className="cs-warning">{t('junctionCysWarning')}</p>}
     {kind !== 'delete' && residue.includes('P') && <p className="cs-warning">{t('junctionProWarning')}</p>}
     {reason === t('sameJunction') && <p className="hint">{reason}</p>}

@@ -87,7 +87,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     input.files = files.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  const waitForAlert = (message) => until(() => evaluate(`document.querySelector('dialog [role=alert]')?.textContent.includes(${quote(message)})`), message);
+  const waitForAlert = (message) => until(() => evaluate(`[...document.querySelectorAll('dialog [role=alert]')].some(el => el.textContent.includes(${quote(message)}))`), message);
   const waitForPreview = () => until(() => evaluate(`document.querySelector('dialog .structure-preview')?.naturalWidth > 0`), 'annotation diagram');
   const storedNumbering = () => evaluate(`JSON.parse(localStorage.getItem('multiab.editor.v1')).domainAnnotations`);
   const canvasMutations = selector => evaluate(`document.querySelector(${quote(`.diagram [data-node="${selector}"]`)})?.dataset.domainMutations ?? ''`);
@@ -324,7 +324,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       assert.equal(copies.length, 2);
       for (const copy of copies) {
         assert.deepEqual(['hmm_species', 'v_species', 'j_species'].map(k => copy.germline[k]), ['alpaca', 'alpaca', 'alpaca']);
-        assert.equal(copy.classification_review, undefined);
+        assert.deepEqual(copy.classification_review, { current: 'VHH', alternate: 'VH', rule: 'alpaca' });
       }
     }
     if (name === 'Ivonescimab') {

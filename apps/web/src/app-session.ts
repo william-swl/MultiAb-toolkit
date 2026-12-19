@@ -95,6 +95,11 @@ export function validateDesign(d: Design) {
         )
     );
   for (const [code, value] of Object.entries(d.antigens)) check(codes.includes(code) && typeof value === 'string');
+  for (const unit of d.units) {
+    if (unit.state !== 'pending') continue;
+    unit.state = 'failed';
+    unit.failure = { code: 'bdInterrupted' };
+  }
   return d;
 }
 export function writeSession(snapshot: EditorSnapshot, state: Workspace) {
@@ -131,7 +136,6 @@ export function readSession(content: string): { editor: EditorSnapshot; workspac
     if (Object.hasOwn(input, key)) Object.assign(state, { [key]: input[key] });
   check(['editor', 'collection', 'assemble'].includes(state.activeView) && typeof state.autoPair === 'boolean');
   validateDesign(state.design);
-  for (const u of state.design.units) if (u.state === 'pending') u.state = 'failed';
   const groups = state.groups;
   unique(groups);
   check(state.activeGroup === undefined || groups.some((g) => g.id === state.activeGroup));

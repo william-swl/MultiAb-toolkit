@@ -218,7 +218,7 @@ function SequenceEdit({ segment, label, count, onConfirm, onCancel, dirty }:
       value={custom ?? generated} onChange={event => setCustom(event.target.value)} spellCheck={false} />}
     <div className="cs-edit-footer">
       <p aria-live="polite">{length} aa{issue && <> · <span className="cs-edit-error">{issue}</span></>}</p>
-      <div className="cs-domain-actions"><button type="button" className="primary" disabled={!!issue} data-hint="Ctrl/⌘ + Enter" onClick={confirm}>{t('confirm')}</button>
+      <div className="cs-domain-actions"><button type="button" className="primary" disabled={!!issue} data-hint={/Mac/.test(navigator.platform) ? '⌘ + Enter' : 'Ctrl + Enter'} onClick={confirm}>{t('confirm')}</button>
         <button type="button" onClick={cancel}>{t('cancel')}</button></div>
     </div>
   </div>;
@@ -256,15 +256,18 @@ export function ChainSequencePanel({ dirty, baselineSequences, molecule, molecul
     if (!hover) return;
     const dismiss = () => { pinned.current = false; setHover(null); };
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); dismiss(); } };
-    window.addEventListener('scroll', dismiss, true);
+    const scroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(hover.anchor)) dismiss();
+    };
+    window.addEventListener('scroll', scroll, true);
     window.addEventListener('resize', dismiss);
     window.addEventListener('keydown', escape, true);
     return () => {
-      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('scroll', scroll, true);
       window.removeEventListener('resize', dismiss);
       window.removeEventListener('keydown', escape, true);
     };
-  }, [hover !== null]);
+  }, [hover?.anchor]);
   const hoveredSegment = hover ? chains[hover.chain]?.segments[hover.domain] : undefined;
   const hoveredProjection = hover ? projections[hover.chain]?.[hover.domain] : undefined;
   function onMouseOver(event: MouseEvent<HTMLElement>): void {
@@ -288,7 +291,7 @@ export function ChainSequencePanel({ dirty, baselineSequences, molecule, molecul
   const draftDirty = dirty ?? localDirty;
   async function mayDiscard() {
     return !draftDirty.current || !onConfirm || await onConfirm({
-      title: t('discardEdit'), body: t('discardEdit'), danger: true, confirmLabel: t('confirm'),
+      title: t('discardEdit'), body: t('discardBody'), danger: true, confirmLabel: t('confirm'),
     });
   }
   const [action, setAction] = useState<PanelAction>();

@@ -239,7 +239,7 @@ class GermlineAnnotation(BaseModel):
 class ClassificationReview(BaseModel):
     current: Literal['VH', 'VHH']
     alternate: Literal['VH', 'VHH']
-    rule: Literal['contextual', 'topology', 'constant_junction']
+    rule: Literal['contextual', 'topology', 'constant_junction', 'alpaca']
 
 
 class RecognitionWarning(BaseModel):

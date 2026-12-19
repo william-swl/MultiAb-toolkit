@@ -159,7 +159,7 @@ LPLIL (F243L/R292P/Y300L/V305I/P396L) — FcγR / ADCC.
 - `S267E/L328F` (`SELF`) combined with a silencing design reports `SELF-EFFECTOR-CONFLICT`.
 
 ### HexaBody and C1q / CDC
-`E430G` or `E345R` combined with a C1q-reducing site (`K322A`, `P329G`, or `P331S` on IgG1) or with an IgG4 background triggers `HEXABODY-CDC-CONFLICT`. Note that the IgG4 reference natively carries `S331`.
+`E430G` or `E345R` combined with a C1q-reducing site (`K322A`, `P329A/G`, or `P331S` on IgG1) or with an IgG4 background triggers `HEXABODY-CDC-CONFLICT`. Note that the IgG4 reference natively carries `S331`.
 
 ### N297 glycan glyph
 The verified EU 297 triplet (`N-X-S/T`, excluding `X=P` such as `NPT`, keeping `NGTP`) is read from the CH2: wild type draws 1 glycan, `N297A/D/Q` and `T299A` hide it (0), and an explicit `!` always hides it.
@@ -198,8 +198,8 @@ For a high-confidence, complete `VH` candidate with no resolved VL partner, the 
 | Rule tier | Trigger | Call | Review required |
 | --- | --- | --- | --- |
 | **Definite VHH** | Hits a VHH HMM profile, or meets strict IMGT evidence (at least 3 of the 4 FR2 positions 42/49/50/52) | `VHH` | No (confidence kept) |
-| **Alpaca germline support** | Not adjacent to `CH1`/`CL`, context satisfied, and `hmm_species` and `v_species` both `alpaca` in full-chain import (the editor's single-domain refresh needs HMM, V and J all `alpaca` before clearing the review flag) | `VHH` | Depends on trigger path |
-| **`contextual`** | Standalone or recognized single-domain fusion, with all 4 FR2 sites free of insertion codes and both `42` and `50` hit (e.g. NbALFA PDB `6I2G`: `Y42/R49/R50/M52/W118`), or IMGT `118` is `R` without an insertion code (e.g. Ozoralizumab), or S118 with an alpaca HMM match | `VHH` (provisional) | **Yes** (with `classification_review`) |
+| **Alpaca evidence** | Full-chain import finds alpaca HMM and V germline evidence, or an alpaca HMM plus uninserted R118 in a standalone or fused single domain. Adjacent CH1 and CL are assessed separately. | Candidate VHH | Review required. Single-domain refresh also flags VH when HMM, V and J all match alpaca. |
+| **`contextual`** | Standalone or fused single domain with both FR2 positions 42 and 50 matched, or R118 plus at least one FR2 match. S118 requires alpaca HMM support. | Candidate VHH | Review required |
 | **`topology`** | Weak or no hallmarks, but linked to a Fab/Fc through a recognized 3–40 aa linker, or sitting directly before a recognized Fc hinge | `VH` (review) | **Yes** |
 | **`constant_junction`** | Within ≤3 aa of an adjacent `CH1` or `CL` with strict/relaxed IMGT evidence or HMM+V both alpaca | Keeps `VH` | **Yes** |
 
@@ -210,7 +210,7 @@ For a high-confidence, complete `VH` candidate with no resolved VL partner, the 
 3. **CH3 tail protection and terminal linkers**: reference-supported CH3 tails (`SLSPGK` / `SLSLGK`) are protected ahead of a downstream linker; a trailing kappa junction (`R`, `RT` or `RTVA`) after a uniquely paired VL with a verified FR4 end, as after the C-terminal scFv of the Ivonescimab heavy chain, is kept as its own `L` without affecting module count or layout.
 
 **Real molecules**
-NbALFA (`contextual`), Ozoralizumab (IMGT `R118`), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + `C220S`), Sonelokimab (three tandem VHHs). Evaluation results are in [Benchmarks & Known Limitations](/science/benchmarks).
+NbALFA (alpaca review), Ozoralizumab (IMGT `R118`), Caplacizumab (strict hallmarks), Envafolimab (VHH-Fc + `C220S`), Sonelokimab (three tandem VHHs). Evaluation results are in [Benchmarks & Known Limitations](/science/benchmarks).
 
 ## 7. Engineering catalog evidence {#catalog-evidence}
 
@@ -237,7 +237,7 @@ The table uses Google Patents bibliographic data and event histories checked on 
 
 ### Evidence limits in sequence review
 
-- Between VH and VL, check known linkers and cloning flanks first (R, RT or RTVA after VL, ASTK after VH). In either orientation, accept 4–100 residues consisting of both G and S only. Automatic intrachain pairing separately requires at least 12 residues. Other candidates require 5–35 residues, at least three distinct letters, ≥85% GSTAPEKQD and ≤10% FWYILVM. Segmentation preserves every residue. See `test_scfv_boundary.py` and `test_recognize.py`.
+- Between VH and VL, check known linkers and cloning flanks first (R, RT, RTV or RTVA after VL, ASTK after VH). In either orientation, accept 4–100 residues consisting of both G and S only. Automatic intrachain pairing separately requires at least 12 residues. Other candidates require 5–35 residues, at least three distinct letters, ≥85% GSTAPEKQDRNH and ≤10% FWYILVM. Segmentation preserves every residue. See `test_scfv_boundary.py` and `test_recognize.py`.
 - Check IMGT 23/104, constant reference cysteines and recorded endpoints per physical chain. Flag IgG4 S228 for exchange risk and IgG1 C220 without CL for review. Missing coordinates, masks and unexplained cysteines cannot establish free thiols. Predict a CH3 bridge only for unique complementary C354/C349 sites. Check paired VH/VL even without labels at [Kabat 44/100, 105/43 and 100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37). See `test_disulfides.py` and `engineering-review.test.ts`.
 - Check FcRn combinations and E345R/E430G per chain, bilateral RF and pairing platforms per Fc. IgG1 cFAE requires EU 405/409 L/K opposite F/R. Read shared positions from actual residues. These signatures cannot quantify half-life. See `fc-preset-rules.test.ts`, `fc-engineering.test.ts`, [Hale et al.](https://pubmed.ncbi.nlm.nih.gov/39279104/), [Namisaki et al.](https://pubmed.ncbi.nlm.nih.gov/32182240/) and `scripts/catalog-citations.json`.
 - Review [DHS](https://pubmed.ncbi.nlm.nih.gov/31695028/) only with EU L309D/Q311H/N434S across adjacent CH2 and CH3. A CH3 modification explicitly annotated `[MOD:OTHER,NOTE:SEED]` triggers a platform check. [SEED](https://pubmed.ncbi.nlm.nih.gov/20299542/) uses exchanged IgG/IgA segments and cannot be assigned from an isolated substitution. Neither rule adds an editable preset.
@@ -249,3 +249,9 @@ The table uses Google Patents bibliographic data and event histories checked on 
 ### RF combinations and IgG4 evidence
 
 RF with N434S/A on one chain raises one RF-FCRN-NEIGHBOR warning. RF alone does not trigger that warning. Bilateral H435R is checked independently. [Namisaki 2020](https://doi.org/10.1371/journal.pone.0229027) studied acid-induced aggregation and CH3 stability in IgG4. R409K alone cannot establish a dual-mutation cFAE pair. See `engineering-review.test.ts`.
+
+### Pairing evidence and conflict checks
+
+- Check upper-hinge C220 for IgG1 and IgG1(REM). An IgG4 ESKYG or ESKYGP transfer requires a complementary CH1 terminus and remaining hinge. Its Fab site stays at CH1 C131. IgG2/3 declarations and intact seams are reviewed without inferring engineered bonds. Native IgG3 R435 can prompt Protein A review without an RF assignment. See `test_crossmab.py` and `abml-render.test.ts`.
+- Check C226 and C229 individually for a complementary cysteine or a recorded bond. A conservative VHH screen reports one candidate intradomain bond when exactly two additional unoccupied cysteines map to IMGT 27–55 and 105–117, one in each interval. Kabat VH100–VL50 remains an experimental CDR-adjacent candidate. Candidates never establish connectivity. CHS–J is conventional. Review H, CH3 or CH4 linked to J. See `test_disulfides.py` and `engineering-review.test.ts`.
+- On one domain, N297A/G/Q excludes DE, DLE, GAALIE, GASDALIE, SELF and LPLIL-CH2. SELF excludes the activating designs in this list. Review G236R/L328R from actual sequence evidence. E345R and E430G may coexist with a warning about solution assembly and complement activity. Check DHS with IHH-AAA and RF with N434S/A from the actual residues. See `effector-conflicts.test.ts` and `fc-engineering.test.ts`.

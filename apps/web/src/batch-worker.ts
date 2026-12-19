@@ -22,7 +22,8 @@ import {
 import type { AbmlMolecule, BatchInput, BatchMapping, BatchResult, BatchTable, ClassificationReviewGroup } from '@multiab/core';
 import { pinLayout, sequenceProvenance, splitAbmlSequences } from './editor-state';
 import type { EditorProject, EditorSnapshot } from './editor-state';
-import { annotateBatchFasta, annotateBatchSequences, DuplicateFastaName, readBatchFasta } from './batch-sequences';
+import { SequenceRequestError } from './sequence-request';
+import { needsRetry, annotateBatchFasta, annotateBatchSequences, DuplicateFastaName, readBatchFasta } from './batch-sequences';
 import type { BatchFastaMolecule, BatchUploadMode } from './batch-sequences';
 import { domainNumberingMessages, sequenceImportText } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
@@ -49,7 +50,7 @@ export interface BatchDisplayRow extends BatchResult, EditorProject {
 export type BatchRequest =
   | { kind: 'stop' }
   | { kind: 'hydrate' | 'select'; rows: BatchDisplayRow[] }
-  | { kind: 'read'; file: File; separator: ',' | '\t' }
+  | { kind: 'read'; language: SequenceImportLanguage; file: File; separator: ',' | '\t' }
   | { kind: 'render'; table: BatchTable; mapping: BatchMapping }
   | {
       kind: 'annotate';
@@ -261,7 +262,7 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
           : mergeDesign(await renderProjectRow(row, row, row.pins, row.sequenceNotes), row)
       );
     } else if (data.kind === 'read') {
-      if (data.file.size > MAX_BATCH_BYTES) throw new Error('Choose a table file no larger than 10 MB.');
+      if (data.file.size > MAX_BATCH_BYTES) throw new Error(sequenceImportText(data.language)('batchTableLimit'));
       let table: BatchTable;
       if (/\.xlsx$/i.test(data.file.name)) {
         const { readSheet } = await import('read-excel-file/web-worker');
@@ -297,22 +298,22 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
         data.endpoint,
         (done, total, pairing = false) => reply({ kind: 'annotating', done, total, pairing }),
         data.autoPair,
-        signal
+        signal, data.language
       );
       await renderRows(molecules, (molecule, index) => renderAnnotatedRow(molecule, index, data.endpoint, data.language));
     } else if (data.kind === 'fasta') {
-      const retry = new Map(rendered.filter(row => data.retry && row.status === 'unfinished').map(row => [row.id, row.index]));
+      const retry = new Map(rendered.filter(row => data.retry && needsRetry(row)).map(row => [row.id, row.index]));
       const inputs = await readBatchFasta(
         data.files,
         rendered.filter(row => !retry.has(row.id)).map(row => row.id),
-        data.mode
+        data.mode, data.language
       );
       const molecules = await annotateBatchFasta(
         inputs,
         data.endpoint,
         data.autoPair,
         (done, total, pairing = false) => reply({ kind: 'annotating', done, total, pairing }),
-        signal
+        signal, data.language
       );
       const start = data.mode === 'append' ? rendered.length : 0;
       const rows: BatchDisplayRow[] = [];
@@ -384,8 +385,8 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
         ? t('batchFastaDuplicate', { name: error.moleculeName })
         : sequenceRequest && error instanceof DOMException && error.name === 'TimeoutError'
           ? t('timeout')
-          : sequenceRequest && error instanceof TypeError
-            ? t('unreachable')
+          : error instanceof SequenceRequestError
+            ? t(error.code, error.params)
             : error instanceof Error
               ? error.message
               : t('batchRunError');

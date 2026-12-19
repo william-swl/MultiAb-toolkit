@@ -5,6 +5,9 @@
 
 ## 编辑、组装和合集
 
+- [工作台原型](prototype/post-1598aae.html)对应编辑草稿、组装恢复、合集归档。见 [编辑指南](../docs/zh/guide/editor.md)、[批量指南](../docs/zh/guide/batch-and-cli.md) 与 `verify-editor-browser.mjs`、`verify-batch-browser.mjs`、`app-session.test.ts`。
+- [配对与工程审查](../docs/zh/science/engineering-rules.md)对应 `engineering-review.ts`、`disulfides.py`、`recognize.py`，由 `engineering-review.test.ts`、`effector-conflicts.test.ts`、`test_crossmab.py`、`test_disulfides.py` 验证。
+
 - 删除后 v3 会话往返见 `app-session.test.ts`。报告错误源码、序列隐藏和清单缓存见 `abml-batch.test.ts`。归档拒绝空选择、混合批次逐分子省略未解析序列见 `batch-export.test.ts` 和 `verify-batch-browser.mjs`。
 
 - [确认原型](prototype/post-b345cda-ia-abml-vhh.html)与[合集指南](../docs/zh/guide/batch-and-cli.md)对应 `main.tsx`、`batch-design.tsx`、`batch.tsx`。槽位、互换与 v1–v3 会话见 `batch-design-state.test.ts`、`app-session.test.ts`。

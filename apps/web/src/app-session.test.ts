@@ -93,3 +93,10 @@ test('deletion uses the latest active ID independently of the expanded card', ()
   }
   expect(() => readSession(writeSession(snapshot, { ...state, activeGroup: 'missing' }))).toThrow();
 });
+
+test('interrupted work has an explicit reason and no endpoint', () => {
+  const state = emptyWorkspace();
+  state.design.units.push({ id:'1', group:'', name:'A', rawH:'AAA', rawL:'', vh:'AAA', vl:'', notes:'', state:'pending' });
+  const restored = readSession(writeSession(snapshot,state)).workspace!;
+  expect(restored.design.units[0]).toMatchObject({state:'failed',failure:{code:'bdInterrupted'}});
+});

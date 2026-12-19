@@ -8,6 +8,7 @@ import {
   substituteFormatSpecificities,
 } from '@multiab/core';
 import type { DesignUnit, LightConstantGene } from '@multiab/core';
+import { MAX_RESIDUES } from './sequence-request';
 import type { EditorProject } from './editor-state';
 import type { BatchDisplayRow } from './batch-worker';
 export interface Format extends EditorProject {
@@ -18,7 +19,7 @@ export interface Format extends EditorProject {
 }
 export interface Unit extends DesignUnit {
   failure?: {
-    code: import('./sequence-request').RequestCode | 'annotationStopped' | 'annotationError' | 'timeout' | 'unreachable';
+    code: import('./sequence-request').RequestCode | 'bdInterrupted' | 'annotationStopped' | 'annotationError' | 'timeout';
     params?: Record<string, string | number>;
   };
   id: string;
@@ -111,8 +112,8 @@ export function newUnit([group = '', name = '', rawH = '', rawL = '', gene = '',
   const vh = clean(rawH),
     vl = clean(rawL);
   if (!name.trim()) throw Error('name');
-  if (!/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/.test(vh)) throw Error('vh_or_vhh');
-  if (!/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]*$/.test(vl)) throw Error('vl');
+  if (vh.length > MAX_RESIDUES || !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]+$/.test(vh)) throw Error('vh_or_vhh');
+  if (vl.length > MAX_RESIDUES || !/^[ACDEFGHIKLMNPQRSTVWYBXZJUO]*$/.test(vl)) throw Error('vl');
   if (gene && (!vl || !genes.includes(gene as LightConstantGene))) throw Error('cl_override');
   return {
     id: crypto.randomUUID(),

@@ -85,18 +85,19 @@ export function LibraryPanel({ active, language, onPick }: {
         const text = searchText([profileKeywords(e.abml),title, /scFv|BiTE/.test(title) ? title.includes('VL–VH') ? 'lh' : 'hl' : '', e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
         return matchesComposition(e.abml,filter)&&words.every(word => text.includes(word));
       });
-      const entry = matches.find(e => e.id === versions[title]) ?? matches[0];
+      const entry = matches.length ? entries.find(e => e.id === versions[title]) ?? matches[0] : undefined;
       if (entry) result.set(group, [...result.get(group) ?? [], {title,entry,entries}]);
     }
     return [...result];
   }, [query, versions,filter]);
 
   return <div className="library-panel" lang={language}>
-    <label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
+    <div className="library-filters"><label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
       type="search" placeholder={t('libraryPlaceholder', { count: libraryFormats.length })}
       value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
-    <select aria-label={t('iaType')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="">{t('batchAll')}</option><option value="fv">{t('iaFv')}</option><option value="vhh">{t('iaVhh')}</option></select>
-    {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })}</p>}
+    <select aria-label={t('iaType')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="">{t('batchAll')}</option><option value="fv">{t('iaFv')}</option><option value="vhh">{t('iaVhh')}</option></select></div>
+    {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })} {filter && t(filter === 'fv' ? 'iaFv' : 'iaVhh')}
+      <button type="button" onClick={() => { setQuery(''); setFilter(''); }}>{t('resetFilters')}</button></p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
       <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{entries.length}</span></div>
       {group === 'blocks' && <p className="library-group-hint">{t('libraryBlocksHint')}</p>}
@@ -115,7 +116,6 @@ export function LibraryPanel({ active, language, onPick }: {
           {variants.map(v => <button key={v.id} type="button" aria-pressed={entry.id === v.id}
             onClick={() => {
               setVersions(values => ({...values, [name]: v.id}));
-              if (/igg[14]/i.test(query)) setQuery(query.replace(/igg[14]/gi, '').trim());
             }}>{v.stabilized ? 'IgG4 (S228P)' : v.subclass}</button>)}
         </div>}</div>;
       })}</div>

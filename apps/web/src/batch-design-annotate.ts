@@ -9,7 +9,7 @@ export function trimUnit(u: Unit, m: SequenceMolecule): Unit {
     const found = domains.filter(d => types.includes(d.type));
     const id = found[0]?.id;
     const value = m.sequences?.find(s => s.id === id && s.kind === 'ASEQ')?.value;
-    if (found.length !== 1 || !id || !value || !raw.includes(value)) throw Error('invalidUnit');
+    if (found.length !== 1 || !id || !value || !raw.includes(value)) throw new SequenceRequestError('bdTrimMismatch');
     return { id, value, evidence: m.domainAnnotations?.find(a => a.domain_id === id) };
   }
   const h = read(['VH', 'VHH'], u.rawH),
@@ -63,6 +63,6 @@ export function scheduleAnnotations(
     }
     request(unit, controller.signal).then(finish, error => finish({ ...unit, state: 'failed',
       failure: error instanceof SequenceRequestError ? { code: error.code, params: error.params }
-        : { code: error instanceof TypeError ? 'unreachable' : error?.name === 'TimeoutError' ? 'timeout' : 'annotationError' } }));
+        : { code: error?.name === 'TimeoutError' ? 'timeout' : 'annotationError' } }));
   }
 }

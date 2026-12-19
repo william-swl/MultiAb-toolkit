@@ -65,9 +65,18 @@ class FcEvidenceTests(unittest.TestCase):
             records = [{'domain_id': i, 'variable_numbering': [{'scheme': 'Kabat', 'residues': [
                 {'position': position, 'domain_position': 1, 'observed': 'C', 'insertion': insertion}]}]}
                        for i, position in enumerate([100, 50], 1)]
+            pending = []
             bonds = fv_engineered_disulfides(chains, {'h': 'C', 'l': 'C'}, {1: 'C', 2: 'C'},
-                                               {1: [2], 2: [1]}, records, [])
-            self.assertEqual(len(bonds), expected)
+                                               {1: [2], 2: [1]}, records, [], pending)
+            self.assertEqual(bonds, [])
+            self.assertEqual(len(pending), expected)
+
+    def test_vhh_candidate_requires_two_extra_unoccupied_sites(self) -> None:
+        from .disulfides import cysteine_findings
+        record = {'domain_id': 1, 'domain_type': 'VHH', 'variable_numbering': [{'scheme': 'IMGT', 'residues': [
+            {'domain_position': i, 'position': p, 'insertion': ''} for i, p in enumerate([23, 42, 104, 111], 1)]}]}
+        self.assertEqual(list(cysteine_findings({1: 'CCCC'}, [record], [])), [(1, 2, 'VHH-INTRADOMAIN-CANDIDATE')])
+        self.assertEqual(list(cysteine_findings({1: 'CCCA'}, [record], [])), [(1, 2, 'UNPAIRED-FREE-CYS')])
 
     def test_unmapped_and_conserved_sites(self) -> None:
         from .disulfides import cysteine_findings

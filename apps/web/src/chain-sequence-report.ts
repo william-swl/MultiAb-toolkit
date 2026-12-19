@@ -308,13 +308,13 @@ export function batchPdfCaution(row: BatchDisplayRow): boolean {
     .some(chain => chain.isTemplate || Boolean(ambiguousResidues(chain.sequence)));
 }
 
-export async function batchRowSequencePdf(row: BatchDisplayRow, t = sequenceImportText('en')): Promise<Blob> {
+export async function batchRowSequencePdf(row: BatchDisplayRow, t = sequenceImportText('en'), signal?: AbortSignal): Promise<Blob> {
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
   const status = !row.svg ? row.statusReasons[0] ?? row.warnings[0]
     : row.classificationReviews.length ? t('vhhReviewTitle') : undefined;
   return chainSequencePdf(buildChainSequenceReport({
     ...batchRowPdfStructure(row), status: status?.split(/\r?\n/)[0], moleculeName: row.moleculeName ?? row.id, annotations: row.annotations,
-  }));
+  }), signal);
 }
 
 export function batchRowPdfFilename(row: Pick<BatchDisplayRow, 'id' | 'moleculeName'>): string {
@@ -329,7 +329,7 @@ export async function batchSequencePdfZip(rows: readonly BatchDisplayRow[], prog
   const files = [];
   for (const [index, row] of rows.entries()) {
     signal?.throwIfAborted();
-    const data = await batchRowSequencePdf(row, t);
+    const data = await batchRowSequencePdf(row, t, signal);
     const name = names[index]!;
     files.push({ name: counts.get(nameKey(name)) === 1 ? name : `row-${row.index + 1}/${name}`, data });
     progress(index + 1);

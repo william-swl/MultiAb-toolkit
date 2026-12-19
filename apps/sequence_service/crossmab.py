@@ -17,7 +17,7 @@ class UpperHinge(NamedTuple):
 
 # UniProt CH1 termini; a profile hit alone can stop short of mature CH1.
 _IGG1_CH1_TAIL = 'KPSNTKVDKKV'
-_UPPER_HINGES = {'P01857': 'EPKSCD'}
+_UPPER_HINGES = {'P01857': 'EPKSCD', 'P01861': 'ESKYGP'}
 # IgG1(REM) shares the IgG1 hinge reference.
 _HINGE_ACCESSIONS = {'Y14737': 'P01857'}
 
@@ -45,6 +45,8 @@ def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple
     reference = references.get(ch1.profile)
     if reference and ch1.model_span and ch1.model_span[1] != len(reference):
         return None
+    if accession != 'P01857' and (not reference or tail != upper[:len(tail)]):
+        return None
     terminal_reference = reference[-11:] if reference else _IGG1_CH1_TAIL
     query = sequence[max(ch1.start, end - len(terminal_reference)):end]
     if len(query) != 11 or len(terminal_reference) != 11 or query[-1] != 'V' or terminal_reference[-1] != 'V':
@@ -56,7 +58,7 @@ def terminal_upper_hinge(sequence: str, ch1: Hit, end: int, partner_hinge: tuple
         for eu, residues in differences
     ):
         return None
-    position = HINGE_POSITIONS[accession][4]
+    position = HINGE_POSITIONS[accession][4] if accession == 'P01857' else None
     return UpperHinge(tail, accession, position)
 
 

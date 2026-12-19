@@ -28,6 +28,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
   function close() { pinned.current = false; focusFirst.current = false; keep(); setAnchor(undefined); setIndex(0); }
   useLayoutEffect(close, [confirmMutation]);
   function leave() {
+    if (pinned.current) return;
     keep();
     if (popup.current?.contains(document.activeElement)) return;
     timeout.current = window.setTimeout(() => {
@@ -87,7 +88,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
   }, [anchor, multi, unavailable]);
   return <>
     <HintButton {...props} data-hint-suppress={unavailable ? undefined : ''} disabled={unavailable} hint={unavailable ? hint : undefined}
-      aria-haspopup={multi ? 'dialog' : undefined} aria-controls={multi && anchor ? id : undefined}
+      aria-describedby={!multi && anchor ? id : undefined} aria-haspopup={multi ? 'dialog' : undefined} aria-controls={multi && anchor ? id : undefined}
       aria-expanded={multi ? !!anchor : undefined} data-scopes={multi || undefined}
       onMouseEnter={e => open(e.currentTarget)} onMouseLeave={leave} onFocus={e => { if (!multi) open(e.currentTarget); }}
       onClick={e => {

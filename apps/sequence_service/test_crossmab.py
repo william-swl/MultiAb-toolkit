@@ -229,6 +229,28 @@ class CrossMabReferenceTests(unittest.TestCase):
                     self.assertEqual(result['fab_pair_candidates'], [])
                 self.assert_residue_coverage(chains, result)
 
+    def test_igg4_transfer_never_assigns_a_c220_endpoint(self) -> None:
+        from .crossmab import terminal_upper_hinge
+        tail = 'KPSNTKVDKRV'
+        hit = Hit('CH1', 0, len(tail), 50, 1e-20, 'P01861_CH1', .95, model_span=(0, len(tail)))
+        for prefix in ('ESKYG', 'ESKYGP'):
+            witness = ('P01861', 'ESKYGPPCPSCPA', len(prefix), 0)
+            upper = terminal_upper_hinge(tail + prefix, hit, len(tail), witness, {hit.profile: tail})
+            self.assertIsNotNone(upper)
+            self.assertEqual((upper.sequence, upper.eu), (prefix, None))
+
+    def test_non_igg1_seam_requires_matching_complete_local_reference(self) -> None:
+        from .recognize import _intact_crossed_seam
+        from types import SimpleNamespace
+        for accession in ('P01859', 'P01860', 'P01861'):
+            reference = 'KPSNTKVDKRV'
+            hit = Hit('CH1', 0, 11, 50, 1e-20, accession + '_CH1', .95, model_span=(0, 11))
+            short = (SimpleNamespace(sequence=reference), [hit], [(0, 11)])
+            refs = {hit.profile: reference}
+            self.assertTrue(_intact_crossed_seam((accession, '', 0, 0), short, 0, refs))
+            self.assertFalse(_intact_crossed_seam(('P01857', '', 0, 0), short, 0, refs))
+            self.assertFalse(_intact_crossed_seam((accession, '', 5, 0), short, 0, refs))
+
     def test_igg4_whole_fab_swap_requires_an_intact_hinge_and_terminal_ch1(self) -> None:
         chains, scans = reference_request()
         short, long = chains[1], chains[3]
@@ -241,7 +263,8 @@ class CrossMabReferenceTests(unittest.TestCase):
         ch3 = long.sequence[357:]
         scans[1] = [Hit('VH', 0, len(vh), 50, 1e-20, 'human_H', .95),
                     Hit('CH1', len(vh), len(vh + ch1), 50, 1e-20, 'P01861_CH1', .95, model_span=(0, len(ch1)))]
-        for long_hinge, short_tail, expected in ((hinge, '', True), (hinge[5:], '', False), (hinge, 'AAAA', False)):
+        for long_hinge, short_tail, expected in ((hinge, '', True), (hinge[5:], '', False), (hinge, 'AAAA', False),
+                                                 (hinge[5:], hinge[:5], True), (hinge[6:], hinge[:6], True)):
             with self.subTest(hinge=long_hinge, terminal_tail=short_tail):
                 chains[1] = replace(short, sequence=vh + ch1 + short_tail)
                 chains[3] = replace(long, sequence=vl + cl + long_hinge + ch2 + ch3)
@@ -256,7 +279,8 @@ class CrossMabReferenceTests(unittest.TestCase):
                 result, = annotate(chains, scans, {'P01861_CH1': ch1})
                 swaps = [pair for pair in result['fab_pair_candidates'] if pair['evidence'] == 'crossed_fab_swap_modules']
                 self.assertEqual(len(swaps), int(expected))
-                self.assertEqual(result.get('structure_annotations', {}).get('arms', []), [])
+                arms = result.get('structure_annotations', {}).get('arms', [])
+                self.assertEqual([arm['upper'] for arm in arms], [short_tail] if short_tail and expected else [])
                 if expected:
                     self.assertEqual((swaps[0]['heavy'], swaps[0]['light']), (long.name, short.name))
                     endpoint = frozenset(((short.name, len(vh) + 14), (long.name, len(vl + cl))))

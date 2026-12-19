@@ -340,3 +340,7 @@ test('long portable AbML survives pagination as selectable text',async()=>{
   const reconstructed=[...streams.join('\n').matchAll(/\(((?:VHH\[NOTE:)?[ABCD]+\]?)\) Tj/g)].map(m=>m[1]).join('');
   expect(reconstructed).toBe(abml);
 });
+
+test('a cancelled sequence report stops before rendering', async () => {
+  await expect(chainSequencePdf({ formatCaption:'Test', cdrScheme:'IMGT', chains:[], legend:[] }, AbortSignal.abort())).rejects.toMatchObject({name:'AbortError'});
+});

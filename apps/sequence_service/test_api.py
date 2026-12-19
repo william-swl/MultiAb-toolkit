@@ -774,7 +774,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         self.assertEqual((len(vh), vh[109]), (120, 'W'))
         mutant = vh[:109] + 'R' + vh[110:]  # IMGT W118R in the conventional VH.
         strict = public_sequence('independent-full-chain-v2', 'envafolimab', 'VHH-Fc')
-        cases = (('conventional', vh, 'VH', None), ('W118R', mutant, 'VHH', 'contextual'),
+        cases = (('conventional', vh, 'VH', None), ('W118R', mutant, 'VH', None),
                  ('strict', strict, 'VHH', 'strict'))
         with mock.patch.object(api, 'local_scanner', return_value=self.scanner()):
             for name, sequence, kind, rule in cases:
@@ -864,7 +864,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                         sites = {site['position']: site['observed'] for site in imgt['residues'] if not site['insertion']}
                         self.assertEqual(''.join(sites[pos] for pos in (42, 49, 50, 52, 118)), signature)
 
-    def test_public_nbalfa_alpaca_overrides_contextual_review(self) -> None:
+    def test_public_nbalfa_alpaca_requires_review(self) -> None:
         fasta = (ACCEPTANCE / '6i2g-nbalfa-chain-a.fasta').read_text(encoding='ascii')
         deposited, = recognize.read_chains(fasta, 'fasta')
         self.assertEqual(sha256(deposited.sequence.encode('ascii')).hexdigest(),
@@ -891,7 +891,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(''.join(asequences[d['id']] for d in chain['domains']), sequence)
                 record, = [r for r in molecule['domain_annotations'] if 'variable_numbering' in r]
                 self.assertEqual(record['domain_type'], expected[-1][0])
-                self.assertNotIn('classification_review', record)
+                self.assertEqual(record['classification_review']['rule'], 'alpaca')
                 self.assertTrue(recognize.alpaca_evidence(record))
                 self.assertEqual(asequences[record['domain_id']], domain_sequence)
                 self.assertRegex(molecule['abml'].splitlines()[0], rf'\b{expected[-1][0]}\.[a-z]+\({record["domain_id"]}\)')
@@ -914,8 +914,8 @@ class DefaultLibraryTests(EvidenceAssertions):
         pair, = molecule['fab_pair_candidates']
         self.assertEqual((pair['heavy'], pair['light']), ('HC', 'LC'))
         self.assertNotIn('VHH', molecule['abml'])
-        self.assertEqual(molecule['warnings'], [])
-        self.assertEqual(molecule['pending'], [])
+        self.assertEqual([w['code'] for w in molecule['warnings']], ['UNPAIRED-FREE-CYS'] * 2)
+        self.assertEqual(molecule['pending'], [f'UNPAIRED-FREE-CYS · domain 3 · residue {p}' for p in (11, 14)])
 
     # docs/antibody-engineering-qa.md#vhvhh-分类与复核
     def test_light_chain_fusion_has_fab_disulfide_and_numbered_review(self) -> None:
@@ -936,7 +936,7 @@ class DefaultLibraryTests(EvidenceAssertions):
                 self.assertEqual(sum({types[bond[side]['domainId']] for side in ('left', 'right')} == {'H', 'CL'}
                                      for bond in bonds), copies)
                 self.assertEqual(len(re.findall(r'CH1\(\d+:\d+\)', molecule['abml'])), copies)
-                self.assertEqual({w['code'] for w in molecule['warnings']}, {'vhh_classification'})
+                self.assertEqual({w['code'] for w in molecule['warnings']}, {'vhh_classification', 'UNPAIRED-FREE-CYS'} if copies == 1 else {'vhh_classification'})
                 for bond in bonds:
                     if types[bond['right']['domainId']] == 'CL':
                         self.assertEqual(bond['right']['chainPosition'], len(fusion) + 15 + len(light))
@@ -1002,7 +1002,7 @@ class DefaultLibraryTests(EvidenceAssertions):
         ch3, = [record['eu'] for record in molecule['domain_annotations'] if record['domain_type'] == 'CH3']
         self.assertEqual((ch3['reference'], ch3['reference_version']), ('P01857', 'G1m17,nG1m1 / IGHG1*03'))
         self.assertEqual(ch3['substitutions'], [])
-        self.assertEqual(molecule['pending'], ['UNPAIRED-FREE-CYS · domain 1 · residue 5'])
+        self.assertEqual(molecule['pending'], [f'UNPAIRED-FREE-CYS · domain 1 · residue {p}' for p in (5, 11, 14)])
 
     def test_faricimab_import_recognizes_ihh_aaa_and_ch3_terminal_lysine(self) -> None:
         name = 'faricimab'

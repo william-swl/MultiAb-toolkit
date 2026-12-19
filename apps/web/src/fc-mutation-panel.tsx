@@ -417,7 +417,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       : entry.parts ? ['applyCombination', 'removeChainMutation', 'revertChain', 'completeCombination'] as const
       : ['apply', 'remove', 'revert', 'applyRemaining'] as const;
     const label = plan?.affectedChains?.length
-      ? t(state === 'all' ? (plan.imported ? 'revert' : 'remove') : 'apply') + ' · ' + plan.affectedChains.map(n => 'Chain ' + n).join(', ')
+      ? t(state === 'all' ? (plan.imported ? 'revert' : 'remove') : 'apply') + ' · ' + plan.affectedChains.map(n => t('chainNumber', { number: n })).join(', ')
       : plan?.retained?.length ? t('removeAddition') : t(actions[state === 'all' ? plan?.imported ? 2 : 1 : state === 'partial' ? 3 : 0]);
     const unpaired = paired && plan?.standaloneChains.map(chain => t('unpairedChain', { number: chain + 1 })).join(' ');
     const remaining = plan?.remaining?.map(({ chain, index }) => {
@@ -457,7 +457,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
 
         </div>)}
         {remaining && <small>{label} · {remaining}</small>}
-        {inlineReason && <small data-blocked={reason?.includes('EU 435') || undefined}>{inlineReason}</small>}
+        {inlineReason && <small data-blocked={!!reason || undefined}>{inlineReason}</small>}
         {!reason && plan?.overrideNote && <small>{override}</small>}
         {unpaired && <small>{unpaired}</small>}
       </div>
@@ -509,7 +509,7 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
           appliedDomain={id} confirmMutation={confirmMutation}/>)}</ul>
         : <p className="hint">{t('noAppliedMutations')}</p>}
     </Panel>}
-    {!!units.length && <label><input type="checkbox" checked={showIncompatible} onChange={e => setShowIncompatible(e.target.checked)}/>{t('incompatiblePresets')}</label>}
+    {!!units.length && <label className="panel-section incompatible-toggle"><input type="checkbox" checked={showIncompatible} onChange={e => setShowIncompatible(e.target.checked)}/>{t('incompatiblePresets')}</label>}
     {hingeGuardrails.length > 0 && <Panel title="IgG4 · S228P">
       <div className="fc-guardrail">
         {!!eligible.length && <p>{t('fcHingeMissingP228', { 0: eligible.join(', ') })}</p>}

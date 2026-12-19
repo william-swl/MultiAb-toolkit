@@ -72,6 +72,7 @@ export interface ConfirmRequest {
   title: string;
   body: ReactNode;
   confirmLabel?: string;
+  alternative?: { label: string; choose: () => void };
   danger?: boolean;
 }
 
@@ -117,7 +118,8 @@ export function useConfirmDialog(): {
     const dialog = dialogRef.current;
     if (!pending || !dialog) return;
     dialog.showModal();
-    cancelRef.current?.focus();
+    if (pending.request.alternative) dialog.querySelector<HTMLButtonElement>('button.primary')?.focus();
+    else cancelRef.current?.focus();
     return () => {
       if (dialog.open) {
         dialog.close();
@@ -143,6 +145,10 @@ export function useConfirmDialog(): {
     <div className="confirm-dialog-body" id={bodyId}>{pending.request.body}</div>
     <footer className="row wrap end">
       <button type="button" ref={cancelRef} onClick={() => finish(false)}>{t('cancel')}</button>
+      {pending.request.alternative && <button type="button" onClick={() => {
+        pending.request.alternative?.choose();
+        finish(true);
+      }}>{pending.request.alternative.label}</button>}
       <button type="button" className={pending.request.danger ? 'danger' : 'primary'} onClick={() => finish(true)}>
         {pending.request.confirmLabel ?? t('confirm')}
       </button>
@@ -162,7 +168,7 @@ export interface ToastNotification {
   message: string | ((language: SequenceImportLanguage) => string);
   tone: 'info' | 'success' | 'warning' | 'error';
   action?: () => void;
-  actionLabel?: 'undo' | 'exportSession' | 'bdParse';
+  actionLabel?: 'undo' | 'exportSession' | 'iaVisit';
 }
 
 export function Toast({ message, tone, action, actionLabel = 'undo', language, onDismiss }: ToastNotification & {

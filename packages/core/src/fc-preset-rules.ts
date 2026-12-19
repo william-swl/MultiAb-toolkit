@@ -171,7 +171,7 @@ export const fcMechanisms = {
     'EW-RVT': newFcPairs[1],
     cFAE: ['cFAE-F405L', 'cFAE-K409R', 'cFAE-F405L-R409K'],
   },
-  fcrn: { YTE: ['YTE'], LS: ['LS'], N434A: ['N434A'], QL: ['QL-CH2','QL-CH3'], RF: ['RF'] },
+  fcrn: { 'IHH-AAA': ['IHH-AAA-CH2', 'IHH-AAA-CH3'], YTE: ['YTE'], LS: ['LS'], N434A: ['N434A'], QL: ['QL-CH2','QL-CH3'], RF: ['RF'] },
   hexabody: ['HEXABODY-E345R', 'HEXABODY-E430G'],
 } as const;
 

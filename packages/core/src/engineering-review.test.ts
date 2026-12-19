@@ -71,7 +71,7 @@ test('distinguishes single-site H435R from native IgG3 during Protein A review',
   const eu = record!.eu!;
   const nativeMapping: DomainAnnotation = { ...record!, eu: { ...eu, reference: 'P01860',
     residues: eu.residues.map(site => ({ ...site, reference: site.observed })), substitutions: [] } };
-  expect(await reviews(native, 'PROTEIN-A', [nativeMapping])).toEqual([]);
+  expect((await reviews(native, 'PROTEIN-A', [nativeMapping]))[0]?.message).toContain('native R435');
   expect(await reviews(native, 'OUT-OF-SCOPE', [nativeMapping])).toHaveLength(1);
   expect(await reviews(native, 'RF-PROTEIN-A', [nativeMapping])).toEqual([]);
 });
@@ -598,4 +598,27 @@ test('compares declared platforms only across paired CH3 domains', () => {
   expect(conflicts(source)).toHaveLength(1);
   expect(conflicts(source.replace('EW-RVT-A', 'ZW1-B'))).toEqual([]);
   expect(conflicts(source.replace(':2', '').replace(':1', ''))).toEqual([]);
+});
+
+test('only a complementary hinge accounts for both interchain sites', async () => {
+  expect(await reviews('H(1)', 'UNPAIRED-FREE-CYS', undefined, refs([1], 'IgG1'))).toHaveLength(2);
+  expect(await reviews('H(1)|H(2)', 'UNPAIRED-FREE-CYS', undefined, refs([1,2], 'IgG1'))).toHaveLength(4);
+  expect(await reviews('H(1:2){2}|H(2:1){2}', 'UNPAIRED-FREE-CYS', undefined, refs([1,2], 'IgG1'))).toHaveLength(0);
+});
+
+test('an extra VHH pair is one candidate, not two free thiols', async () => {
+  const record: DomainAnnotation = { domain_id: 1, domain_type: 'VHH', variable_numbering: [{ scheme: 'IMGT',
+    source: 'ANARCI', source_version: 'fixture', aseq_sha256: hash('CCCC'), unnumbered: 0,
+    residues: [23, 42, 104, 111].map((position, i) => ({ position, domain_position: i+1, insertion: '', observed: 'C' })) }] };
+  const source = 'VHH(1)\nASEQ(1)=CCCC;';
+  expect(await reviews(source, 'VHH-INTRADOMAIN-CANDIDATE', [record])).toHaveLength(1);
+  expect(await reviews(source, 'UNPAIRED-FREE-CYS', [record])).toHaveLength(0);
+});
+
+test('Fc conflicts include P329A with E430G and DHS with IHH', async () => {
+  const { CH2, CH3 } = HEAVY_REFERENCES.IgG1;
+  const source = (a: Record<number,string>, b: Record<number,string>) =>
+    `CH2(1)-CH3(2)\nASEQ(1)=${editEu(CH2.sequence,232,a)};ASEQ(2)=${editEu(CH3.sequence,342,b)};`;
+  expect(await reviews(source({329:'A'},{430:'G'}),'HEXABODY-CDC-CONFLICT')).toHaveLength(1);
+  expect((await reviews(source({253:'A',309:'D',310:'A',311:'H'},{434:'S',435:'A'}),'FCRN-CONFLICT'))[0]?.message).toContain('DHS');
 });
