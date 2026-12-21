@@ -103,6 +103,17 @@ function Workbench({
     }
   }, [state.design]);
   const [saveFailed, setSaveFailed] = useState(false);
+  const sessionMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event instanceof MouseEvent && sessionMenu.current?.contains(event.target as Node)) return;
+      if (sessionMenu.current) sessionMenu.current.open = false;
+    };
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); };
+  }, []);
   const protect = saveFailed || !!state.groups.length;
   useEffect(() => {
     if (!protect) return;
@@ -222,7 +233,7 @@ function Workbench({
         onMode={onMode}
         actionsRef={setToolbar}
         sessions={
-          <details className="session-menu">
+          <details className="session-menu" ref={sessionMenu}>
             <summary>{t('session')}</summary>
             <div className="session-menu-panel">
               <input
@@ -236,8 +247,8 @@ function Workbench({
                   if (file) void onImport(file);
                 }}
               />
-              <button type="button" onClick={() => input.current?.click()}>{t('importSession')}</button>
-              <button type="button" onClick={onExport}>{t('exportSession')}</button>
+              <button type="button" onClick={() => { sessionMenu.current!.open = false; input.current?.click(); }}>{t('importSession')}</button>
+              <button type="button" onClick={() => { sessionMenu.current!.open = false; onExport(); }}>{t('exportSession')}</button>
             </div>
           </details>
         }

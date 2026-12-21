@@ -455,15 +455,13 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
               .replaceAll('–', '-')
               .includes(query.trim().toLowerCase().replaceAll('–', '-'))
           );
-          const entry = variants.find((e) => e.subclass === subclass) ?? variants[0];
-          const f = library.find((x) => x.id === entry?.id);
-          return f &&
-            entry &&
-            (!size || codes(f).length === size) &&
-            matchesComposition(f.abml, kind) &&
-            (!only || !mismatch(f))
-            ? [{ f, group: entry.group }]
-            : [];
+          const candidates = subclass ? variants.filter((e) => e.subclass === subclass) : variants;
+          return candidates.flatMap(entry => {
+            const f = library.find((x) => x.id === entry.id);
+            return f && (!size || codes(f).length === size) && matchesComposition(f.abml, kind) && (!only || !mismatch(f))
+              ? [{ f, group: entry.group }]
+              : [];
+          });
         });
   const validRows = csv.filter((r) => r.unit).length;
   const counts = t('bdCounts', { valid: validRows, skip: csv.length - validRows });

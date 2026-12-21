@@ -846,12 +846,13 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  };
  const count=async(selector,n)=>until(()=>e(`document.querySelectorAll(${JSON.stringify(selector)}).length===${n}`),selector+' × '+n);
  const session=async n=>{
- await click('.session-actions button:last-child');
+ await click('.session-menu > summary');
+ await click('.session-menu-panel button:last-child');
  const file=directory+'/'+await sessionDownload(directory, until);
  const json=await until(()=>readFile(file,'utf8').catch(()=>false),'global session');
  await rename(file,file+n);return JSON.parse(json);
  };
- const restore=async s=>{await upload('.session-actions input','session.json',JSON.stringify(s));await click('.confirm-dialog[open] :is(.primary,.danger)')};
+ const restore=async s=>{await upload('.session-menu input','session.json',JSON.stringify(s));await click('.confirm-dialog[open] :is(.primary,.danger)')};
  const parse='nav.sliding-segmented button:nth-of-type(3)';
 
  try{

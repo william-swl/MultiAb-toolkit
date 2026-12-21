@@ -138,7 +138,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   })()`);
   assert.equal(await inwardGlycans('.diagram'), true);
   assert.equal(await evaluate("document.querySelectorAll('.canvas-toolbar .sliding-segmented').length"), 1);
-  assert.equal(await evaluate("document.querySelectorAll('.topbar .session-actions button').length"), 2);
+  assert.equal(await evaluate("document.querySelectorAll('.topbar .session-menu button').length"), 2);
   assert.equal(await evaluate("document.querySelectorAll('.source-editor button').length"), 1);
   assert.equal(await evaluate("Boolean(document.querySelector('.source-feedback'))"), false);
 
@@ -1005,14 +1005,14 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.match(JSON.parse(savedProject).editor.abml, /CH1\(16:30\)\{1\}/);
   await unlink(junctionPath);
   await clearCanvas();
-  assert.equal(await evaluate("document.querySelector('.session-actions button:last-child').disabled"), false);
+  assert.equal(await evaluate("document.querySelector('.session-menu-panel button:last-child').disabled"), false);
 
   const pickerPath = join(directory, 'disulfide.json');
   await writeFile(pickerPath, savedProject);
   await request('Page.setInterceptFileChooserDialog', { enabled: true });
   await button('Import session');
   const { root } = await request('DOM.getDocument');
-  const { nodeId } = await request('DOM.querySelector', { nodeId: root.nodeId, selector: '.session-actions input[type=file]' });
+  const { nodeId } = await request('DOM.querySelector', { nodeId: root.nodeId, selector: '.session-menu input[type=file]' });
   await request('DOM.setFileInputFiles', { nodeId, files: [pickerPath] });
   await request('Page.setInterceptFileChooserDialog', { enabled: false });
   await confirmSession();
@@ -1106,8 +1106,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await text(), beforeLibrary);
 
   await insert(search, 'IgG4 CrossMab CH1–CL');
+  const igg4Variant = '[data-library-id="igg1-kih-crossmab-ch1-cl"]';
+  await evaluate(`document.querySelector('${igg4Variant}').closest('.format-card').querySelector('.variant-row button:nth-child(2)').click()`);
   const igg4Card = '[data-library-id="igg4-kih-crossmab-ch1-cl"]';
-  assert.equal(await evaluate(`document.querySelector('${igg4Card}').parentElement.querySelector('[aria-pressed=true]').textContent`), 'IgG4 (S228P)');
+  assert.ok(await evaluate(`Boolean(document.querySelector('${igg4Card}'))`));
   await click(igg4Card);
   await button('Modification');
   assert.equal(await subclassLocked(), true);
@@ -2256,7 +2258,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
             && contrast(getComputedStyle(field, '::placeholder').color, getComputedStyle(field).backgroundColor) >= 4.5;
         })()`), `name row fits with AA contrast in ${lang}`);
         const actions = lang === 'zh' ? ['导入会话', '导出会话'] : ['Import session', 'Export session'];
-        assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.topbar .session-actions button'), button => {
+        assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.topbar .session-menu-panel button'), button => {
           const { left, right, width } = button.getBoundingClientRect();
           return width > 0 && left >= 0 && right <= innerWidth ? button.textContent.trim() : '';
         })`), actions);

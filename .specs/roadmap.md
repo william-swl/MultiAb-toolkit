@@ -707,3 +707,7 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - Library 筛选统一为 `V-type` 与 `Specificity slots` 两个下拉控件，移除含义不清的 `Compatible only` 复选框。
 
 - Library 与 Assemble 已统一 Subclass、V-type、Specificity slots 筛选顺序和 Any 默认状态。
+
+- Library 与 Assemble 的亚型、V-type、槽位筛选已严格按过滤结果展示，Session 菜单样式与移动端选择器已统一。
+
+- Session 菜单已支持操作后、外部点击和 Esc 自动收起。构建与单元测试通过，桌面浏览器验收仍受当前环境下载和 Editor 断言失败影响。

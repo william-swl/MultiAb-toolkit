@@ -92,8 +92,8 @@ export function LibraryPanel({ active, language, onPick }: {
         const text = searchText([profileKeywords(e.abml),title, /scFv|BiTE/.test(title) ? title.includes('VL–VH') ? 'lh' : 'hl' : '', e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
         return (!subclass || e.subclass === subclass) && matchesComposition(e.abml,filter) && (!slots || specificitySlotCount(e.abml) === Number(slots)) && words.every(word => text.includes(word));
       });
-      const entry = matches.length ? entries.find(e => e.id === versions[title]) ?? matches[0] : undefined;
-      if (entry) result.set(group, [...result.get(group) ?? [], {title,entry,entries}]);
+      const entry = matches.length ? matches.find(e => e.id === versions[title]) ?? matches[0] : undefined;
+      if (entry) result.set(group, [...result.get(group) ?? [], {title,entry,entries: matches}]);
     }
     return [...result];
   }, [query, versions, filter, slots, subclass]);
