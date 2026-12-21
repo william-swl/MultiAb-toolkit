@@ -1,7 +1,6 @@
 import {
   MAX_BATCH_BYTES,
   batchInputs,
-  batchResultsCsv,
   batchTableFromSheet,
   bindDomainAnnotations,
   classificationReviewGroups,
@@ -71,15 +70,13 @@ export type BatchRequest =
     }
   | { kind: 'rename'; index: number; name: string }
   | { kind: 'reclassifyVhh'; index: number; domainId: number; action: 'keep' | 'switch' }
-  | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject)
-  | { kind: 'export'; format: 'csv' };
+  | ({ kind: 'edit'; row: BatchInput; pins: EditorSnapshot['pins'] } & EditorProject);
 export type BatchReply =
   | { kind: 'table'; table: BatchTable; mapping: BatchMapping }
   | { kind: 'annotating'; pairing: boolean; done: number; total: number }
   | { kind: 'rows'; rows: BatchDisplayRow[] }
   | { kind: 'fastaRows'; mode: BatchUploadMode; rows: BatchDisplayRow[] }
   | { kind: 'edited'; row: BatchDisplayRow }
-  | { kind: 'exported'; format: 'csv'; content: string }
   | { kind: 'done' }
   | { kind: 'error'; message: string };
 
@@ -369,12 +366,6 @@ async function handleRequest(data: Exclude<BatchRequest, { kind: 'stop' }>, sign
       );
       rendered[row.index] = row;
       reply({ kind: 'edited', row });
-    } else if (data.kind === 'export') {
-      reply({
-        kind: 'exported',
-        format: data.format,
-        content: batchResultsCsv(rendered),
-      });
     }
     reply({ kind: 'done' });
   } catch (error) {

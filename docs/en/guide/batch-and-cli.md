@@ -2,19 +2,19 @@
 
 Process many molecules at once: import and export in the browser, produce PDFs from scripts with the command line, and save or share projects as session files.
 
-**Save to Collection** stores an independent snapshot with a unique ID. **Send to Assemble** adds a template. Check the bound units for each card in the assembly preview. Generation opens a new group. Filter Collection by assembled, parsed or editor origin.
+**Send to Assemble** adds a template. Check the bound units for each card in the assembly preview. Generation opens a new group. Filter Collection by **Assemble** or **Parsed** source; **Editor** appears only when a restored older session contains such batches.
 
 Search for fv, vhh, nanobody or mixed. The first selected format establishes the slot requirements. Deselect it to recalculate compatibility. Formats whose slots do not match stay visible but are greyed out, cannot be selected and state the mismatch. Swap preserves the original and is disabled for conflicting slots.
 
-Valid legacy ASEQ and DSEQ records are stored separately. Copied and exported AbML excludes sequences and internal tags. A final AbML bookmark opens the structure in sequence PDFs. FASTA and PNG archives include `abml-manifest.csv`. Failed rows retain their status with an empty structure. The complete archive `multiab-bundle.zip` also contains results.csv, chains.csv, abml/, fasta/ and reports/. Save a session to resume editing.
+Valid legacy ASEQ and DSEQ records are stored separately. Exported AbML excludes sequences and internal tags. A final AbML bookmark opens the structure in sequence PDFs. The FASTA archive includes `abml-manifest.csv`; failed rows retain their status with an empty structure. Save a session to resume editing.
 
 ### Deletion and export behavior
 
 Deleting the active batch or clearing the collection clears the active batch ID in the session. Removing another batch preserves the selection. Cancelling leaves the session unchanged.
 
-The summary PDF and CLI HTML report retain invalid topology for troubleshooting. For example, a legacy sequence record after `BROKEN` leaves only `BROKEN` visible. Ambiguous sequence or internal metadata tails are hidden. A corrected structure appears in a separate paragraph. The manifest retains IDs and statuses, with blank AbML for skipped, failed and unfinished rows.
+The CLI HTML report retains invalid topology for troubleshooting. For example, a legacy sequence record after `BROKEN` leaves only `BROKEN` visible. Ambiguous sequence or internal metadata tails are hidden. A corrected structure appears in a separate paragraph. The manifest retains IDs and statuses, with blank AbML for skipped, failed and unfinished rows.
 
-The complete archive exports sequences for whole molecules. If any chain is unresolved, all chains of that molecule are omitted from chains.csv and FASTA. Look for `INCOMPLETE-CHAINS` in results.csv. Valid structures and reports remain available. Other molecules export normally. The archive requires at least one valid molecule. Separate FASTA downloads still require every chain of each selected valid molecule to be resolvable.
+FASTA exports whole molecules only. If any chain of a molecule has unresolved segments, that molecule is skipped and a notice reports how many were skipped; other molecules export normally. The export requires at least one valid molecule.
 
 ## Saving, retrying and exporting
 
@@ -24,7 +24,7 @@ Drag a unit by its handle to assign it, or drag a format card to reorder it. Sel
 
 Import one table or multiple FASTA files at a time. For tables containing both AbML and sequence columns, select sequence mode to switch. Interrupted symmetric pairing keeps the original chains and can be retried on the current page. Press Enter to save a group name or Escape to cancel. Use the page selector to jump to a row range.
 
-Batch downloads include the UTC date. Cancelling prevents download. A complete bundle reports how many molecules had sequences omitted. See `results.csv` for details. PNG backgrounds remain transparent. Tests include `app-session.test.ts`, `batch-sequences.test.ts` and `verify-batch-browser.mjs`.
+Download filenames carry the local date, and every file inside ZIP and Excel exports carries the local export time. Cancelling prevents download. Tests include `app-session.test.ts`, `batch-sequences.test.ts` and `verify-batch-browser.mjs`.
 
 ## Collection
 
@@ -35,7 +35,7 @@ Batch downloads include the UTC date. Cancelling prevents download. A complete b
   :pins="[
     { n: 1, x: 24, y: 22, label: 'Multi-FASTA upload: new batch per upload, with optional symmetric Fc auto-pairing' },
     { n: 2, x: 72, y: 22, label: 'Table import (CSV / TSV / XLSX): choose the ID and AbML / sequence columns' },
-    { n: 3, x: 50, y: 55, label: 'Row previews and exports: per-molecule PDFs, summary PDF, results CSV, AbML files and PNG diagrams' }
+    { n: 3, x: 50, y: 55, label: 'Row previews and exports: per-molecule PDFs, sequence PDF ZIP, FASTA and Summary Excel' }
   ]"
 />
 
@@ -72,18 +72,15 @@ Hover or focus a disabled Add or Generate control to see the first issue. Check 
 
 CSV preview lists the row, invalid field and reason. Re-select the same file after correcting it. Only valid rows are imported. Changing a name, group, note or CL override preserves trimmed sequences, numbering and FR edits. Whitespace and case do not count as sequence changes. A changed sequence requires fresh annotation. Closing an unsaved edit asks for confirmation.
 
-Use **Undo** immediately after deleting a card or unit, removing duplicates or changing FR in bulk. Later edits, workspace changes and session loads invalidate that undo. Removing all FR edits leaves generated batches intact. A shared-light conflict lists affected formats and the source gene for each choice. Skipping applies to conflicting rows in this run only. In Export use Up and Down to skip disabled actions and Escape to close. The status identifies CSV, PDF or ZIP.
+Use **Undo** immediately after deleting a card or unit, removing duplicates or changing FR in bulk. Later edits, workspace changes and session loads invalidate that undo. Removing all FR edits leaves generated batches intact. A shared-light conflict lists affected formats and the source gene for each choice. Skipping applies to conflicting rows in this run only. **Export ▾** closes after choosing an item, clicking outside or pressing Escape; Up and Down skip disabled actions. The status identifies PDF, ZIP or Excel. When batches exist but none is open, the status shows the batch and molecule count. Row status filters use the same **Passed** label as the row badge. To copy a row's AbML, open it in Editor.
 
 ### Batch Exports
 
 | Export | Contents |
 | --- | --- |
-| **FASTA ZIP** | One file per valid molecule, with unique chains or all physical chains |
-| **Results CSV** | Per-row status, canonical AbML, diagnostics, engineering notices, and active import reviews with structure-only AbML |
-| **Batch summary PDF** | Clickable overview table linking to per-row schematic details (omits verbose warning text for clean layout) |
-| **Per-molecule PDF ZIP** | One `<molecule>.pdf` per row with schematic and assembled chain sequences (shows single-line notice only for parse errors or pending VH/VHH review) |
-| **PNG ZIP** | A PNG diagram per molecule, with the same antigen-name / code display and Fc tags as the editor |
-| **AbML ZIP** | Individual `.abml` files per row without sequences |
+| **FASTA · unique chains** | One `.fasta` of unique chains per valid molecule plus `abml-manifest.csv`; molecules with unresolved chain segments are skipped |
+| **Sequence PDFs (ZIP)** | One `<molecule>.pdf` per row with schematic and assembled chain sequences (shows single-line notice only for parse errors or pending VH/VHH review) |
+| **Summary Excel (.xlsx)** | Sheet *Summary*, one row per molecule: ID, Sketch (structure image, centred), Status, AbML, Chains, Domains, Valency, Disulfides, Diagnostic Codes, Domain parts, Resolved binding sites, Specificity valency, Binding targets, Conflicting disulfide pairs. The header row is frozen and text is never read as a formula |
 
 ## Standalone CLI Batch PDF (`multiab`)
 

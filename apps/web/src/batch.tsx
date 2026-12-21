@@ -1,4 +1,3 @@
-import { AbmlCopy } from './abml-copy';
 import { DiagramImage } from './structure-preview';
 import { removeGroup, type Group, type Workspace } from './app-session';
 import { exportKinds, exportRows, flattenRows, hydrate } from './batch-export';
@@ -47,7 +46,7 @@ type BatchTask =
   | 'batchSaving'
   | 'batchPreparingPdf'
   | 'batchPreparingZip'
-  | 'batchPreparingCsv';
+  | 'batchPreparingXlsx';
 type TableInput = Extract<BatchRequest, { kind: 'annotate' }>;
 type PendingJob = {
   groupId?: string | undefined;
@@ -166,8 +165,8 @@ function ExportDropdown({
         {exportKinds.map((k) => (
           <button
             key={k}
-            title={!valid && !['batchResultsCsv', 'batchSummaryPdf', 'batchAllPdfs'].includes(k) ? t('bdNoRows') : undefined}
-            disabled={disabled || (!valid && !['batchResultsCsv', 'batchSummaryPdf', 'batchAllPdfs'].includes(k))}
+            title={!valid && k === 'bdUnique' ? t('bdNoRows') : undefined}
+            disabled={disabled || (!valid && k === 'bdUnique')}
             onClick={() => {
               close();
               run(k);
@@ -204,7 +203,9 @@ export function CollectionView({
   const groups = state[key];
   const [sourceFilter, setSourceFilter] = useState('');
   const visibleGroups = groups.filter((g) => !sourceFilter || g.origin === sourceFilter);
-  const label = { assembled: 'bdGenerated', parsed: 'bdParsed', editor: 'editor' } as const;
+  const label = { assembled: 'bdDesign', parsed: 'bdParsed', editor: 'editor' } as const;
+  // Editor-origin batches only come from older sessions; offer that source only when one is present.
+  const sources = (Object.keys(label) as (keyof typeof label)[]).filter((origin) => origin !== 'editor' || groups.some((g) => g.origin === 'editor'));
   const [selected, setSelected] = useState<string | null | undefined>();
   useEffect(() => {
     if (state.activeGroup && state.activeGroup !== selected) {
@@ -389,9 +390,6 @@ export function CollectionView({
             if (prior) target.drafts.set(index, record(prior, openHistory(data.row).present, false, pending.reviewAction));
           }
           updateTarget((prior) => prior.map((row) => (row.index === data.row.index ? data.row : row)));
-          break;
-        case 'exported':
-          downloadBlob(new Blob([data.content], { type: 'text/csv;charset=utf-8' }), 'multiab-results.csv');
           break;
         case 'error':
           setError(data.message);
@@ -600,18 +598,12 @@ export function CollectionView({
     exporting.current = controller;
     const source = flattenRows(list.map((g) => g.rows));
     setProgress({ done: 0, total: source.length });
-    setBusy(
-      kind === 'batchResultsCsv'
-        ? 'batchPreparingCsv'
-        : kind === 'batchSummaryPdf'
-          ? 'batchPreparingPdf'
-          : 'batchPreparingZip'
-    );
+    setBusy(kind === 'batchSummaryXlsx' ? 'batchPreparingXlsx' : 'batchPreparingZip');
     try {
       const items = await hydrate(source, controller.signal);
       const count = items.filter(batchPdfCaution).length;
       if (
-        ['batchBundleZip', 'batchAllPdfs', 'bdUnique', 'bdAllChains'].includes(kind) &&
+        kind !== 'batchSummaryXlsx' &&
         count &&
         !(await confirm({
           title: t(kind === 'batchAllPdfs' ? 'pdfCautionTitle' : 'fastaCautionTitle'),
@@ -621,7 +613,7 @@ export function CollectionView({
       )
         return;
       const omitted = await exportRows(kind, items, t, (done) => setProgress({ done, total: items.length }), controller.signal);
-      if (omitted) notify({ tone: 'warning', message: t('iaSkipped', { count: omitted }) });
+      if (omitted) notify({ tone: 'warning', message: t('batchFastaOmitted', { count: omitted }) });
     } catch (e) {
       if (!controller.signal.aborted) showError((e as Error).message);
     } finally {
@@ -665,6 +657,10 @@ export function CollectionView({
     ? 'batchWorkerUnavailable'
     : (busy ??
       (counts.unfinished ? 'annotationStopped' : complete ? 'batchRendered' : filename ? 'batchImported' : 'batchWaiting'));
+  // With batches from Assemble or a restored session there is input, so summarize it instead of "No input loaded".
+  const collectionSummary = statusKey === 'batchWaiting' && groups.length
+    ? t('batchGroups', { count: groups.length }) + ' · ' + t('batchMolecules', { count: groups.reduce((total, g) => total + g.rows.length, 0) })
+    : '';
   const resultCount =
     sequenceColumns || hasFastaRows
       ? t('batchMolecules', { count: rows.length })
@@ -865,7 +861,7 @@ export function CollectionView({
                       t('batchDownloadingRowPdf', { filename: pdfRowName })
                     ) : (
                       <>
-                        {t(statusKey)}
+                        {collectionSummary || t(statusKey)}
                         {resultCount ? ` ${resultCount}` : ''}
                         {progress?.pairing && t('pairPhase')}
                         {progress ? ` (${t('batchProgress', { done: progress.done, total: progress.total })})` : ''}
@@ -973,9 +969,9 @@ export function CollectionView({
                     }}
                   >
                     <option value="">{t('batchAll')}</option>
-                    {Object.entries(label).map(([value, key]) => (
+                    {sources.map((value) => (
                       <option key={value} value={value}>
-                        {t(key)}
+                        {t(label[value])}
                       </option>
                     ))}
                   </select>
@@ -1036,9 +1032,7 @@ export function CollectionView({
                           >
                             {t(
                               v === 'ready'
-                                ? g.origin === 'assembled'
-                                  ? 'bdGenerated'
-                                  : 'bdParsed'
+                                ? 'batchPass'
                                 : v === 'review'
                                   ? 'bdReview'
                                   : v === 'skipped'
@@ -1128,13 +1122,6 @@ export function CollectionView({
                                         >
                                           {row.id}
                                         </button>
-                                        <AbmlCopy
-                                          source={
-                                            !unavailable && !row.skipped && ['pass', 'warning'].includes(row.status)
-                                              ? row.source
-                                              : ''
-                                          }
-                                        />
                                         <button
                                           type="button"
                                           className="batch-edit"

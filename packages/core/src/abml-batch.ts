@@ -180,10 +180,10 @@ export function batchManifest(rows: readonly (BatchResult & { skipped?: boolean 
     return chainCsvRow([row.id, row.status, eligible ? row.normalized ?? portableSource(row.source) : '']);
   }).join('');
 }
-export function chainCsvRow(fields:readonly unknown[]){return fields.map(csv).join(',')+'\r\n'}
-function csv(value: unknown, column: number): string {
+function chainCsvRow(fields: readonly unknown[]): string { return fields.map((field) => csv(field)).join(',') + '\r\n'; }
+function csv(value: unknown): string {
   let text = String(value ?? '');
-  if ((column !== 7 && /^[\t\r\n]/.test(text)) || /^\s*[=+@-]/.test(text)) text = `'${text}`;
+  if (/^[\t\r\n]/.test(text) || /^\s*[=+@-]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -203,26 +203,25 @@ export function batchSummaryFields(summary?: BatchResult['summary']): readonly (
 }
 
 
-export function batchResultsCsv(rows: readonly BatchResult[]): string {
-  const headers = ['ID', 'Status', 'Normalized AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes', 'Diagnostics'];
-  headers.push(...batchSummaryFields().map(([name]) => name));
-  return '﻿' + [headers.join(','), ...rows.map((row) => {
+/** Summary Excel columns, in order; the web export inserts a Sketch image column after ID. */
+export const BATCH_SUMMARY_HEADERS = ['ID', 'Status', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes',
+  'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs'] as const;
+export type BatchSummaryCell = string | number | undefined;
+const SUMMARY_EXTRA = new Set<string>(BATCH_SUMMARY_HEADERS.slice(8));
+
+/** One row per result: status code, portable AbML and diagnostic codes aligned with messages (uncoded messages leave a blank line). */
+export function batchSummaryTable(rows: readonly BatchResult[]): BatchSummaryCell[][] {
+  return rows.map((row) => {
     const summary = row.summary;
-    const entries = row.messages.map((message, i) => row.diagnostics?.[i] ?? { code: '', message });
-    return [row.id, row.status, row.normalized, summary?.chainCount, summary?.domainCount, summary?.valency,
-      summary?.disulfideCount, entries.map(item => item.code).join('\n'),
-      entries.map(item => item.message.replace(/[\r\n]+/g, ' ')).join('\n'), ...batchSummaryFields(summary).map(([, value]) => value)].map(csv).join(',');
-  })].join('\r\n') + '\r\n';
+    const codes = row.messages.map((_, i) => row.diagnostics?.[i]?.code ?? '').join('\n');
+    const extra = batchSummaryFields(summary).filter(([name]) => SUMMARY_EXTRA.has(name)).map(([, value]) => value);
+    return [row.id, row.status, row.normalized ?? undefined, summary?.chainCount, summary?.domainCount, summary?.valency ?? undefined,
+      summary?.disulfideCount, codes, ...extra];
+  });
 }
 
-export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'index'>, format: 'abml' | 'png'): string {
+export function batchArchiveFilename({ id, index }: Pick<BatchInput, 'id' | 'index'>, format: 'fasta'): string {
   const safeId = id.replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80);
   return `${index + 1}-${safeId}.${format}`;
 }
 
-export function batchAbmlFiles(rows: readonly Pick<BatchResult, 'id' | 'index' | 'normalized' | 'status'>[]): readonly { name: string; text: string }[] {
-  return rows.flatMap(row => {
-    const text = row.normalized;
-    return row.status !== 'error' && text?.trim() ? [{ name: batchArchiveFilename(row, 'abml'), text }] : [];
-  });
-}

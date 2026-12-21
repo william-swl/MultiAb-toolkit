@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sessionDownload, withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
+import { readSheet } from 'read-excel-file/node';
 
 const endpoint = loopbackEndpoint(process.env.MULTIAB_CROSSMAB_URL ?? 'http://localhost:8274/v1/annotate');
 const truth = await readFile(new URL('../apps/sequence_service/acceptance/patent-holdout-truth.csv', import.meta.url), 'utf8');
@@ -276,13 +277,14 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await click('Back to Batch');
   await until(() => evaluate(`fetch(document.querySelector('.batch-thumb img').src).then(r=>r.text()).then(svg=>svg.includes('data-bond-count="2"'))`), 'batch thumbnail kept both hinge lines');
   await evaluate("document.querySelector('.bd-group .bd-export').open=true");
-  await click('Batch summary PDF');
-  const pdf = await download(`multiab-batch-${new Date().toISOString().slice(0,10)}.pdf`);
-  if (process.env.MULTIAB_CROSSMAB_PDF) await writeFile(process.env.MULTIAB_CROSSMAB_PDF, pdf);
-  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
-  // One overview and one linked molecular detail page.
-  const pdfText = pdf.toString('latin1');
-  assert.equal([...pdfText.matchAll(/\/Type\s*\/Page\b/g)].length, 2);
-  assert.match(pdfText, /\/Subtype\s*\/Link\b/);
-  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and two-page linked PDF.');
+  await click('Summary Excel (.xlsx)');
+  const today = new Date();
+  const name = `multiab-summary-${[today.getFullYear(), today.getMonth() + 1, today.getDate()].map(n => String(n).padStart(2, '0')).join('-')}.xlsx`;
+  const workbook = await download(name);
+  if (process.env.MULTIAB_CROSSMAB_XLSX) await writeFile(process.env.MULTIAB_CROSSMAB_XLSX, workbook);
+  const [headers, row] = await readSheet(join(directory, name), 'Summary');
+  assert.deepEqual([row[headers.indexOf('ID')], row[headers.indexOf('Status')]], ['CrossMab', 'Passed']);
+  assert.equal(row[headers.indexOf('Chains')], 4);
+  assert.ok(workbook.includes(Buffer.from('xl/media/')), 'CrossMab sketch embedded');
+  console.log('CrossMab browser acceptance passed: real FASTA annotation, domain tracks and selected-domain Cys evidence, one-arm exchange, undo/redo, reload, session reopen, 375 px layout, batch thumbnail and Summary Excel.');
 });

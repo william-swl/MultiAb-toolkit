@@ -10,7 +10,17 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-export async function storeZip(files: readonly { name: string; data: Blob }[], signal?: AbortSignal, progress?: (done: number) => void): Promise<Blob> {
+/** MS-DOS time and date in local time; DOS dates cannot go before 1980-01-01. */
+export function dosTimestamp(now: Date): { time: number; date: number } {
+  if (now.getFullYear() < 1980) return { time: 0, date: (1 << 5) | 1 };
+  return {
+    time: (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1),
+    date: ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(),
+  };
+}
+
+export async function storeZip(files: readonly { name: string; data: Blob }[], signal?: AbortSignal, progress?: (done: number) => void, now: Date = new Date()): Promise<Blob> {
+  const { time, date } = dosTimestamp(now);
   const maxSize = 0xffffffff;
   if (files.length > 0xffff) throw new Error('ZIP supports at most 65,535 entries.');
   const contents: BlobPart[] = [];
@@ -32,7 +42,8 @@ export async function storeZip(files: readonly { name: string; data: Blob }[], s
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);
     local.setUint16(6, 0x800, true);
-    local.setUint16(12, 33, true);
+    local.setUint16(10, time, true);
+    local.setUint16(12, date, true);
     local.setUint32(14, crc, true);
     local.setUint32(18, size, true);
     local.setUint32(22, size, true);

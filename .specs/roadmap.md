@@ -707,3 +707,11 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - Editor → Library 与 Assemble → Library 共用 `LibraryFilterBar`、`libraryCards()`、`LibraryGroupHead` 与 `LibraryVariantSwitch`：一个构型一张卡，亚型在卡上切换；筛选只有搜索（按词、全部命中）＋ 结合域 / 特异性数两个带标签下拉框，默认任意，条件取交集。不设亚型筛选，以免滤掉无 Fc 的构型。Assemble 每张卡最多选一个版本，切换亚型时选中项原位替换。[已确认原型](prototype/library-filter-unify.html)
 - 特异性数取 `formatSlotProfile().slots`，修正 Common-light KiH 曾被计为 3 的问题；有筛选时显示结果数与重置，无结果时两处同样提示并可重置。Assemble 不再有“仅显示兼容构型”复选框：与基准构型槽位签名不同的构型始终显示，置灰、禁止勾选并注明不匹配的槽位。
 - Session 菜单支持操作后、外部点击和 Esc 自动收起。
+
+## 导出时间戳、批量导出精简与 Collection 命名
+
+- ZIP 条目时间：`storeZip` 按本地导出时刻写 DOS 时间与日期（中央目录随本地头同步），修复所有导出包内文件显示 1980-01-01；下载文件名改用本地日期。
+- 批量导出只保留 **FASTA · unique chains**、**Sequence PDFs (ZIP)**、**Summary Excel (.xlsx)**；删除 Complete archive、FASTA 全部链、Batch summary PDF、Results CSV、AbML ZIP、PNG ZIP 及 `batch-pdf.ts`、worker 中无调用方的 CSV 导出。FASTA 跳过含未解析链片段的分子并提示数量。
+- Summary Excel 用 write-excel-file 4.1.21（按需加载，约 55 KB），core `batchSummaryTable()` 定义 13 列，网页插入居中 Sketch 图；首行冻结，字符串不作公式。[已确认原型](prototype/collection-export-and-source.html)
+- Collection：来源 Assemble / Parsed（Editor 仅旧会话），就绪筛选叫 Passed，移除表格复制 AbML（`abml-copy.tsx`），无展开批次时状态行显示批次与分子数。`Export ▾` 与 Session 菜单同样式。
+- 浏览器验收顺带修复前几轮遗留的过时检查：Session 菜单中的 Export session、已删除的 Batch 服务地址输入框、已移除的 Editor「Save to Collection」流程；`verify-batch-browser.mjs` 全程通过。

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { FRAMEWORK_REFERENCES, annotateCrossMabArm, crossMabDetails, exchangeCrossMabArm, applyFcPreset, assembleChains, parseAbml, serializeAbml, withDomainMetadata } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
-import { batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, hingeDifference, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
+import { batchRowPdfFilename, batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, hingeDifference, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
 import type { BatchDisplayRow } from './batch-worker';
 import { chainSequencePdf } from './chain-sequence-pdf';
 import { moleculeFilename } from './export';
@@ -343,4 +343,10 @@ test('long portable AbML survives pagination as selectable text',async()=>{
 
 test('a cancelled sequence report stops before rendering', async () => {
   await expect(chainSequencePdf({ formatCaption:'Test', cdrScheme:'IMGT', chains:[], legend:[] }, AbortSignal.abort())).rejects.toMatchObject({name:'AbortError'});
+});
+
+test('names batch sequence PDFs after the current molecule, preserving Unicode and safe file names', () => {
+  expect(batchRowPdfFilename({ id: 'Original', moleculeName: '候选 A/B' })).toBe('候选 A-B.pdf');
+  expect(batchRowPdfFilename({ id: 'Latest' })).toBe('Latest.pdf');
+  expect(batchRowPdfFilename({ id: 'CON' })).toBe('_CON.pdf');
 });

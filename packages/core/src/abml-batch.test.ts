@@ -1,21 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BATCH_ROWS, batchAbmlFiles, batchInputs, batchTableFromSheet, batchReportHtml, batchResultsCsv, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
+import { BATCH_SUMMARY_HEADERS, MAX_BATCH_ROWS, batchArchiveFilename, batchInputs, batchSummaryTable, batchTableFromSheet, batchReportHtml, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
+import type { BatchResult } from './index.js';
 
 const rows = (source: string) => {
   const table = readBatchTable(source, ',');
   return batchInputs(table, inferBatchMapping(table)).map((row) => renderBatchRow(row));
 };
+const summary = (results: readonly BatchResult[]) => {
+  const data = batchSummaryTable(results);
+  return (name: (typeof BATCH_SUMMARY_HEADERS)[number], index = 0) => data[index]?.[BATCH_SUMMARY_HEADERS.indexOf(name)];
+};
 
 describe('batch import and reports', () => {
   // docs/feature-map.md#批量预览及导出
-  it('exports normalized AbML with safe filenames and stable row numbers across duplicate IDs and errors', () => {
+  it('builds safe archive filenames with stable row numbers across duplicate IDs and errors', () => {
     const longId = 'x'.repeat(90);
     const results = rows(`ID,AbML\n中文/alpha:1,VHH.a(1)\nfailed,VG\n中文/alpha:1,CH5[MOD:test]\n${longId},VH\nempty,\n`);
     expect(results.map(({ status }) => status)).toEqual(['pass', 'error', 'warning', 'pass', 'error']);
-    expect(batchAbmlFiles(results)).toEqual([
-      { name: '1-中文-alpha-1.abml', text: 'VHH.a(1)' },
-      { name: '3-中文-alpha-1.abml', text: 'CH5[MOD:test]' },
-      { name: `4-${longId.slice(0, 80)}.abml`, text: 'VH' },
+    expect(results.map(row => batchArchiveFilename(row, 'fasta'))).toEqual([
+      '1-中文-alpha-1.fasta', '2-failed.fasta', '3-中文-alpha-1.fasta', `4-${longId.slice(0, 80)}.fasta`, '5-empty.fasta',
     ]);
   });
 
@@ -31,10 +34,9 @@ describe('batch import and reports', () => {
     const row = rows('ID,AbML\na,VHH')[0]!;
     const messages = ['free, "note"', 'Cys 3', 'Cys 7', 'last'];
     const diagnostics = messages.map((message, i) => ({ code: i === 1 || i === 2 ? 'CYS' : '', message }));
-    const table = readBatchTable(batchResultsCsv([{ ...row, messages, diagnostics }, { ...row, messages: [], diagnostics: [] }]), ',');
-    expect(table.rows[0]?.[table.headers.indexOf('Diagnostic Codes')]?.split('\n')).toEqual(['', 'CYS', 'CYS', '']);
-    expect(table.rows[0]?.[table.headers.indexOf('Diagnostics')]?.split('\n')).toEqual(messages);
-    expect(table.rows[1]?.slice(7, 9)).toEqual(['', '']);
+    const value = summary([{ ...row, messages, diagnostics }, { ...row, messages: [], diagnostics: [] }]);
+    expect(String(value('Diagnostic Codes')).split('\n')).toEqual(['', 'CYS', 'CYS', '']);
+    expect(value('Diagnostic Codes', 1)).toBe('');
   });
 
   it('shares worksheet normalization and bounds batch rows', () => {
@@ -55,7 +57,7 @@ describe('batch import and reports', () => {
   it('keeps duplicate IDs, failed and blank records, and guards spreadsheet and HTML contexts', () => {
     const result = rows('ID,AbML\n<one>,VHH.a(1)\n<one>,BROKEN\n=SUM(1),\n');
     expect(result.map(({ status }) => status)).toEqual(['pass', 'error', 'error']);
-    expect(batchResultsCsv(result)).toContain('"\'=SUM(1)","error"');
+    expect(batchSummaryTable(result)[2]?.slice(0, 2)).toEqual(['=SUM(1)', 'error']);
     const report = batchReportHtml(result);
     expect(report).toContain('href="#row-2"');
     expect(report).toContain('<section id="row-2" class="detail"><h1>&lt;one&gt;</h1>');
@@ -99,9 +101,7 @@ describe('batch import and reports', () => {
     expect(result[0]?.warnings).toEqual([]);
     expect(result[1]?.warnings).toEqual(['Unknown MOD value: TEST']);
     expect(result[2]?.warnings).toHaveLength(1);
-    const report = readBatchTable(batchResultsCsv(result), ',');
-    expect(report.rows[0]?.[report.headers.indexOf('Diagnostic Codes')]).toBe('extension\nextension');
-    expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).not.toContain('extension: CLASS');
+    expect(summary(result)('Diagnostic Codes')).toBe('extension\nextension');
     expect(result[2]?.summary).toBeUndefined();
   });
 
@@ -117,14 +117,12 @@ describe('batch import and reports', () => {
     expect(summary).not.toContain('extension: CH5');
   });
 
-  it('exports inferred common-light sites with a separate copy review', () => {
+  it('summarizes common-light molecules and keeps the copy review in the HTML report only', () => {
     const result = rows('ID,AbML\nShared,"VH.a(1:3)|VH.b(2:3)|VL(3:1,2)"');
-    const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
-    const value = (name: string) => data[0]?.[headers.indexOf(name)];
-    expect(value('Chains')).toBe('3');
-    expect(value('Valency')).toBe('2');
-    expect(value('Inferred binding sites')).toBe('2');
-    expect(value('Common-light copy review')).toBe('VL 3 referenced by VH 1, 2; confirm physical copies');
+    const value = summary(result);
+    expect(value('Chains')).toBe(3);
+    expect(value('Valency')).toBe(2);
+    expect(BATCH_SUMMARY_HEADERS).not.toContain('Common-light copy review');
     expect(batchReportHtml(result)).toContain('Common-light copy review VL 3 referenced by VH 1, 2; confirm physical copies');
   });
 
@@ -133,25 +131,22 @@ describe('batch import and reports', () => {
     expect(result.map(({ status }) => status)).toEqual(['warning', 'warning', 'pass', 'warning']);
     expect(result[0]?.original).toBe("VHH'1.a(1)");
     expect(result[1]?.original).toBe("VHH'1.a(1)-L-VHH'3.a(1)");
-    const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
-    for (const column of ['Valency', 'Resolved binding sites']) {
-      expect(data.map(row => row[headers.indexOf(column)])).toEqual(['0', '0', '1', '1']);
+    const value = summary(result);
+    for (const column of ['Valency', 'Resolved binding sites'] as const) {
+      expect([0, 1, 2, 3].map(index => value(column, index))).toEqual([0, 0, 1, 1]);
     }
-    expect(data.map(row => row[headers.indexOf('Unresolved variable domains')])).toEqual(['1', '1', '0', '1']);
   });
 
   it('exports additional summary values and leaves the failed-row fields empty', () => {
     const result = rows('ID,AbML\nOne,"VHH.a(1)[ANTI:<target>,MOD:test]"\nTwo,BROKEN\n');
     expect(result[0]?.status).toBe('warning');
-    const { headers, rows: data } = readBatchTable(batchResultsCsv(result), ',');
-    const value = (name: string, index = 0) => data[index]?.[headers.indexOf(name)];
-    expect(value('Domain parts')).toBe('1');
-    expect(value('Resolved binding sites')).toBe('1');
+    const value = summary(result);
+    expect(value('Domain parts')).toBe(1);
+    expect(value('Resolved binding sites')).toBe(1);
     expect(value('Specificity valency')).toBe('a=1');
     expect(value('Binding targets')).toBe('<target>');
-    expect(value('Modified domain parts')).toBe('1');
-    expect(value('Modified domain parts', 1)).toBe('');
-    expect(headers.filter((name) => /Payload sites|ADC|Template reference disulfides/.test(name))).toEqual([]);
+    expect(value('Domain parts', 1)).toBeUndefined();
+    expect(BATCH_SUMMARY_HEADERS.filter((name) => /Diagnostics$|Inferred|Common-light|Modified|Unresolved|Payload sites|ADC|Template reference disulfides/.test(name))).toEqual([]);
     const report = batchReportHtml(result);
     expect(report).toContain('Binding targets &lt;target&gt;');
     expect(report).not.toMatch(/Payload sites|ADC|Template reference disulfides/);
@@ -160,15 +155,15 @@ describe('batch import and reports', () => {
 
 describe('batch export with inline sequences', () => {
   const [row] = rows('ID,AbML\nmol,"CH1(1)\nASEQ(1)=ASTKGPSVFPLA;"\n');
-  it('excludes DSEQ from CSV and AbML files', () => {
+  it('excludes DSEQ from the summary AbML', () => {
     const [dna] = rows('ID,AbML\nmol,"VH(1)\nDSEQ(1)=ATG;"\n');
-    expect(batchAbmlFiles([dna!])[0]?.text).toBe('VH(1)');
-    expect(batchResultsCsv([dna!])).not.toContain('DSEQ');
+    expect(summary([dna!])('AbML')).toBe('VH(1)');
+    expect(JSON.stringify(batchSummaryTable([dna!]))).not.toContain('DSEQ');
   });
   it('excludes ASEQ', () => {
-    expect(batchAbmlFiles([row!])[0]?.text).toBe('CH1(1)');
+    expect(summary([row!])('AbML')).toBe('CH1(1)');
     expect(batchReportHtml([row!])).not.toContain('ASEQ(1)=');
-    expect(batchResultsCsv([row!])).not.toContain('ASEQ(1)');
+    expect(JSON.stringify(batchSummaryTable([row!]))).not.toContain('ASEQ(1)');
   });
 });
 
@@ -182,7 +177,7 @@ it('only diagnostic reports retain invalid topology, separated from the correcte
     expect(text).toContain('\n\nEdited AbML\nVHH.a(1)');
     expect(text).not.toMatch(/ACDE|GT;|secret|@MultiAb/i);
     expect(batchReportHtml([row])).toContain('BROKEN&lt;bad&gt;');
-    expect(batchResultsCsv([row])).not.toContain('BROKEN');
+    expect(JSON.stringify(batchSummaryTable([row]))).not.toContain('BROKEN');
   }
 });
 

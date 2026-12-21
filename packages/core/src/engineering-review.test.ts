@@ -1,7 +1,7 @@
 import { projectFixture } from './project-fixture.js';
 import { expect, test } from 'vitest';
 import { createHash } from 'node:crypto';
-import { groupEngineeringReviews, assembleChains, batchReportHtml, LIGHT_REFERENCES, batchResultsCsv, bindDomainAnnotations, exportChainsFasta, HEAVY_REFERENCES, parseAbml, readBatchTable, renderAbmlSvg, renderBatchRow, reviewAntibodyEngineering, validateAbml, serializeAbml } from '@multiab/core';
+import { groupEngineeringReviews, assembleChains, batchReportHtml, LIGHT_REFERENCES, batchSummaryTable, bindDomainAnnotations, exportChainsFasta, HEAVY_REFERENCES, parseAbml, renderAbmlSvg, renderBatchRow, reviewAntibodyEngineering, validateAbml, serializeAbml } from '@multiab/core';
 import type { BackendEuNumbering, DomainAnnotation, DomainMetadataMap, HumanSubclass, StructureAnnotations } from '@multiab/core';
 
 const refs = (ids: readonly number[], subclass: HumanSubclass): DomainMetadataMap =>
@@ -212,8 +212,7 @@ test('omits sequence motif findings from Batch and PDF', () => {
   const result = renderBatchRow({ id: 'review', index: 0, source, original: source });
   expect(result.status).toBe('pass');
   expect(result.messages).toEqual([]);
-  const report = readBatchTable(batchResultsCsv([result]), ',');
-  expect(report.rows[0]?.[report.headers.indexOf('Diagnostics')]).not.toContain('NGT 2-4');
+  expect(JSON.stringify(batchSummaryTable([result]))).not.toContain('NGT');
   expect(batchReportHtml([result])).not.toContain('NGT 2-4');
 });
 

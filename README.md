@@ -27,7 +27,7 @@ just start   # 日常启动
 
 ### 从模板出图
 
-打开 **Library**，从 34 个离线条目中选择一个完整构型，或用 **Building Blocks** 追加元件。**Gallery** 提供 9 个有来源的参考示例。拖动结构域调整布局，在 **Info** 编辑抗原名称。按 `F` 适配画布，按 `?` 查看快捷键。复制 PNG 图像到幻灯片，或下载链序列 PDF。批量构型图可下载为 PNG ZIP。
+打开 **Library**，从 34 个离线条目中选择一个完整构型，或用 **Building Blocks** 追加元件。**Gallery** 提供 9 个有来源的参考示例。拖动结构域调整布局，在 **Info** 编辑抗原名称。按 `F` 适配画布，按 `?` 查看快捷键。复制 PNG 图像到幻灯片，或下载链序列 PDF。批量结果可导出为嵌入构型图的汇总 Excel。
 
 ### 从序列复核构型
 
@@ -35,7 +35,7 @@ just start   # 日常启动
 
 ### 批量生成报告
 
-在 **Batch** 拖入 CSV、TSV 或 XLSX，选择 ID 与 AbML 列后点 **Render rows**。点分子名检查单行，错误行保留原文和诊断。也可导入多个 FASTA 文件。批量导出支持结果 CSV、图片 ZIP 和 PDF。
+在 **Batch** 拖入 CSV、TSV 或 XLSX，选择 ID 与 AbML 列后点 **Render rows**。点分子名检查单行，错误行保留原文和诊断。也可导入多个 FASTA 文件。批量导出支持 FASTA、序列 PDF 压缩包和汇总 Excel。
 
 ## 命令行批量 PDF
 

@@ -1,0 +1,111 @@
+<!-- 状态：已确认 — Collection 导出精简、Summary Excel、来源 / 状态命名与汇总状态 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collection export & source (待确认)</title>
+<style>
+:root{font:14px/1.45 system-ui,sans-serif;color:#0f172a;background:#e9eef5;--line:#d6dfeb;--surface:#f8fafd;--el:#fff;--field:#f1f5fa;--accent:#2563eb;--muted:#4b5a6e;--ok:#166534;--ok-soft:#dcfce7;--warn:#854500;--warn-soft:#fff2cd}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:grid;grid-template-columns:minmax(0,1fr);gap:28px;max-width:1100px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0}h3{font-size:13px;margin:0 0 8px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);margin:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar .grow{margin-right:auto}
+button,select,input,summary{font:inherit;color:inherit}
+.btn,select,summary{height:30px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--el)}
+input{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);width:220px}
+.status{color:var(--muted);font-size:13px;margin:2px 0 0}
+.group{border:1px solid var(--line);border-radius:12px;background:var(--el);padding:10px;display:grid;gap:10px}
+.group small{color:var(--muted)}
+.menu{position:relative}
+.menu summary{display:inline-flex;align-items:center;gap:6px;list-style:none;cursor:pointer;font-weight:550}
+.menu-panel{position:absolute;right:0;top:36px;z-index:2;display:grid;gap:2px;min-width:220px;padding:5px;background:var(--el);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #64748b33}
+.menu-panel button{border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:6px;font-weight:500}
+.menu-panel button:hover,.menu-panel button:focus-visible{background:#edf2f8}
+.seg{display:inline-flex;gap:2px;background:var(--field);border-radius:8px;padding:2px}
+.seg button{border:0;background:none;border-radius:6px;padding:4px 10px;font-size:13px}
+.seg button[aria-pressed=true]{background:var(--el);box-shadow:0 1px 3px #94a3b855;font-weight:600}
+.seg .count{color:var(--muted);font-size:12px;margin-left:3px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:650}
+.sk{width:84px;height:44px;border-radius:6px;background:repeating-linear-gradient(45deg,#eef3f9,#eef3f9 6px,#f7f9fc 6px,#f7f9fc 12px)}
+.badge{display:inline-block;padding:2px 7px;border-radius:6px;font-size:12px;font-weight:600}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}.badge.warn{background:var(--warn-soft);color:var(--warn)}
+code{font:12px/1.4 ui-monospace,monospace;color:#1e293b}
+.removed{color:#991b1b;text-decoration:line-through}
+.callout{font-size:12px;color:var(--muted);border-left:3px solid var(--accent);padding-left:8px}
+.xlsx{overflow:auto;border:1px solid #c9d3df;background:#fff}
+.xlsx table{font:12px Calibri,Arial,sans-serif;min-width:1300px}
+.xlsx th{background:#eef1f5;color:#0f172a;border:1px solid #c9d3df;white-space:nowrap}
+.xlsx td{border:1px solid #dde3ea;white-space:nowrap}
+.xlsx .rn{background:#eef1f5;color:#64748b;text-align:center;width:28px}
+.xlsx .sk{width:120px;height:64px;margin:auto}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px}
+.cols ul{margin:4px 0 0;padding-left:18px}
+</style></head><body>
+<h1>Collection — export menu, Summary Excel, source / status naming</h1>
+<p class="note">要点：Export ▾ 只有 3 项，菜单样式与 Session 菜单一致（无边框、左对齐、悬停底色），点选项 / 点外部 / Esc 收起。表格去掉复制 AbML。来源叫 Assemble / Parsed（与顶栏一致），状态筛选的“通过”统一叫 Passed（与行内徽章一致）。已有批次时状态行显示汇总，不再显示 “No input loaded”。</p>
+
+<div><h3>Collection · EN · export menu open</h3>
+<div class="panel">
+ <div class="bar">
+  <div class="grow"><h2>Collection</h2><p class="status" role="status">2 batches · 24 molecules</p></div>
+  <label>Source <select><option>All</option><option>Assemble</option><option>Parsed</option></select></label>
+ </div>
+ <div class="group">
+  <div class="bar">
+   <button class="btn">▾ Assemble · 12</button>
+   <input value="Assemble 2026-12-21">
+   <small class="grow">12/21/2026, 2:05:11 PM</small>
+   <details class="menu" open><summary>Export ▾</summary>
+    <div class="menu-panel"><button>FASTA · unique chains</button><button>Sequence PDFs (ZIP)</button><button>Summary Excel (.xlsx)</button></div>
+   </details>
+   <button class="btn" aria-label="Delete">×</button>
+  </div>
+  <div class="seg" role="group" aria-label="Filter rows">
+   <button aria-pressed="true">All<span class="count">12</span></button><button>Passed<span class="count">10</span></button><button>Warning<span class="count">2</span></button><button>Skipped<span class="count">0</span></button>
+  </div>
+  <table>
+   <thead><tr><th>Row</th><th>Name</th><th>Sketch</th><th>Status</th><th>AbML</th><th></th></tr></thead>
+   <tbody>
+    <tr><td>1</td><td>KiH CrossMab · A×B</td><td><div class="sk"></div></td><td><span class="badge ok">✓ Passed</span></td><td><code>VH.a(1:2)-CH1-H-CH2-CH3|VL.a(2:1)-CL|…</code></td><td><button class="btn">PDF</button></td></tr>
+    <tr><td>2</td><td>IgG–VHH · A×C</td><td><div class="sk"></div></td><td><span class="badge warn">! Warning</span></td><td><code>VH.a(1:2)-CH1-H-CH2-CH3-VHH.c|…</code></td><td><button class="btn">PDF</button></td></tr>
+   </tbody>
+  </table>
+  <p class="callout">AbML 列不再有 Copy 按钮；需要复制时在 Editor 打开该行。</p>
+ </div>
+ <div class="group">
+  <div class="bar"><button class="btn">▸ Parsed · 12</button><input value="antibodies.xlsx"><small class="grow">12/21/2026, 1:40:02 PM</small><details class="menu"><summary>Export ▾</summary></details><button class="btn">×</button></div>
+ </div>
+</div></div>
+
+<div><h3>Collection · 中文 · 已解析批次展开（含更多状态）</h3>
+<div class="panel" lang="zh">
+ <div class="bar">
+  <div class="grow"><h2>合集</h2><p class="status" role="status">2 个批次 · 24 个分子</p></div>
+  <label>来源 <select><option>全部</option><option>组装</option><option>已解析</option></select></label>
+ </div>
+ <div class="group">
+  <div class="bar"><button class="btn">▾ 已解析 · 12</button><input value="antibodies.xlsx"><small class="grow">2026/12/21 13:40:02</small>
+   <details class="menu" open><summary>导出 ▾</summary><div class="menu-panel"><button>FASTA · 唯一链</button><button>序列 PDF（ZIP）</button><button>汇总 Excel（.xlsx）</button></div></details><button class="btn">×</button></div>
+  <div class="seg"><button aria-pressed="true">全部<span class="count">12</span></button><button>通过<span class="count">8</span></button><button>待复核<span class="count">1</span></button><button>警告<span class="count">2</span></button><button>错误<span class="count">1</span></button><button>未完成<span class="count">0</span></button><button>超出范围<span class="count">0</span></button></div>
+ </div>
+</div></div>
+
+<div><h3>Empty Collection（无批次时仍显示原提示）</h3>
+<div class="panel"><div class="bar"><div class="grow"><h2>Collection</h2><p class="status">No input loaded</p></div></div><div class="group"><small>Add molecules from Assemble or import a table / FASTA.</small></div></div></div>
+
+<div><h3>Summary Excel (.xlsx) · sheet “Summary”</h3>
+<div class="xlsx"><table>
+ <thead><tr><th class="rn"></th><th>ID</th><th>Sketch</th><th>Status</th><th>AbML</th><th>Chains</th><th>Domains</th><th>Valency</th><th>Disulfides</th><th>Diagnostic Codes</th><th>Domain parts</th><th>Resolved binding sites</th><th>Specificity valency</th><th>Binding targets</th><th>Conflicting disulfide pairs</th></tr></thead>
+ <tbody>
+  <tr><td class="rn">2</td><td>KiH CrossMab · A×B</td><td><div class="sk"></div></td><td>Passed</td><td>VH.a(1:2)-CH1-H-CH2-CH3|…</td><td>4</td><td>16</td><td>2</td><td>6</td><td></td><td>…</td><td>a, b</td><td>a:1, b:1</td><td>A, B</td><td></td></tr>
+  <tr><td class="rn">3</td><td>IgG–VHH · A×C</td><td><div class="sk"></div></td><td>Warning</td><td>VH.a(1:2)-CH1-H-CH2-CH3-VHH.c|…</td><td>4</td><td>18</td><td>4</td><td>4</td><td>W_COMMON_LIGHT</td><td>…</td><td>a, c</td><td>a:2, c:2</td><td>A, C</td><td></td></tr>
+ </tbody>
+</table></div>
+<div class="cols">
+ <div><strong>规则</strong><ul><li>首行冻结、表头加粗；ID 与 AbML 列加宽并换行。</li><li>Sketch 为构型 PNG，按单元格居中，行高随图片高度，不裁切。</li><li>Status 写 Passed / Warning / Error 等文字（与界面一致）。</li><li>文件名 <code>multiab-summary-YYYY-MM-DD.xlsx</code>（本地日期），包内文件时间为导出时刻。</li></ul></div>
+ <div><strong>移除列</strong><ul><li class="removed">Diagnostics</li><li class="removed">Inferred binding sites</li><li class="removed">Common-light copy review</li><li class="removed">Modified domain parts</li><li class="removed">Unresolved variable domains</li></ul><p class="note">表头 <code>Normalized AbML</code> 改为 <code>AbML</code>。</p></div>
+</div>
+</div>
+</body></html>

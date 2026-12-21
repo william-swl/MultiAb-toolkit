@@ -1,10 +1,11 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import type { BatchReply, BatchRequest } from './batch-worker';
+import { portableSource } from '@multiab/core';
+import type { BatchDisplayRow, BatchReply, BatchRequest } from './batch-worker';
 
 afterEach(() => vi.unstubAllGlobals());
 
 // docs/stage-5-status.md#batch-状态与导出
-test('exports actionable sequence reviews and drops routine notes from row status and CSV', async () => {
+test('keeps actionable sequence reviews and drops routine notes from edited row status', async () => {
   const worker = new EventTarget();
   const replies: BatchReply[] = [];
   vi.stubGlobal('self', Object.assign(worker, { postMessage: (reply: BatchReply) => replies.push(reply) }));
@@ -33,19 +34,19 @@ test('exports actionable sequence reviews and drops routine notes from row statu
   expect(reply?.rows.map(r => r.status)).toEqual(['pass', 'warning', 'warning', 'error']);
   const numberingMessages = ['部分域编号不可用。域记录损坏（ID 7）。', '部分域编号不可用。域记录冲突（ID 8）。', '部分域编号不可用。第 5 条记录损坏。'];
   expect(reply?.rows[2]?.domainAnnotations).toEqual([{ domain_id: 1, domain_type: 'VHH' }]);
+  const editedRows: BatchDisplayRow[] = [];
   for (const row of reply!.rows) {
     await send({ kind: 'edit', row, pins: {}, domainAnnotations: row.domainAnnotations, annotations: row.annotations });
     const edited = replies.find(r => r.kind === 'edited')?.row;
+    if (edited) editedRows.push(edited);
     expect(edited?.status).toBe(row.status);
     expect(edited?.messages.join('\n')).not.toMatch(/Specificity unconfirmed|Stoichiometry|Tentative Fab pairing|EU substitutions/);
     if (row.id === 'damaged') expect(edited?.messages).toEqual(expect.arrayContaining(numberingMessages));
   }
-  await send({ kind: 'export', format: 'csv' });
-  const csv = replies.find(r => r.kind === 'exported')?.content;
-  for (const row of reply!.rows) expect(csv).toContain(`"${row.id}","${row.status}"`);
-  expect(csv).toContain('Check pairing');
-  expect(csv).not.toMatch(/Specificity unconfirmed|Stoichiometry|Tentative Fab pairing|EU substitutions/);
-  for (const message of numberingMessages) expect(csv).toContain(message);
+  expect(editedRows.map(row => [row.id, row.status])).toEqual(reply!.rows.map(row => [row.id, row.status]));
+  const messages = editedRows.flatMap(row => row.messages).join('\n');
+  expect(messages).toContain('Check pairing');
+  for (const message of numberingMessages) expect(messages).toContain(message);
   const editedInput = { ...reply!.rows[1]!, source: 'VHH.b(1)' };
   await send({ kind: 'edit', row: editedInput, pins: {} });
   const edited = replies.find(r => r.kind === 'edited')?.row;
@@ -111,10 +112,8 @@ test('clears resolved VH/VHH warnings from current Batch diagnostics and CSV', a
   await send({ kind: 'reclassifyVhh', index: 0, domainId: 3, action: 'keep' });
   const kept = replies.find(reply => reply.kind === 'edited')!.row;
   expect(kept).toMatchObject({ status: 'pass', source: switched.source, classificationReviews: [], statusReasons: [] });
-  await send({ kind: 'export', format: 'csv' });
-  const csv = replies.find(reply => reply.kind === 'exported')!.content;
-  expect(csv).toContain('"Review","pass"');
-  for (const note of [...pending, 'Review VH/VHH classification']) expect(csv).not.toContain(note);
+  expect(kept.id).toBe('Review');
+  for (const note of [...pending, 'Review VH/VHH classification']) expect(kept.messages.join('\n')).not.toContain(note);
   await send({ kind: 'edit', row: initial, pins: {}, sequences: initial.sequences, domainAnnotations: initial.domainAnnotations });
   expect(replies.find(reply => reply.kind === 'edited')?.row).toMatchObject({ status: 'warning' });
 });
@@ -170,12 +169,8 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   expect(replies.find(reply => reply.kind === 'fastaRows')?.rows[0]).toMatchObject({ id: 'Next', index: 1, summary: { chainCount: 1 } });
 
   await send({ ...input, files: [new File(['Invalid'], 'broken.fa')] }, 'error');
-  await send({ kind: 'export', format: 'csv' });
-  const csv = replies.find(reply => reply.kind === 'exported')?.content;
-  expect(csv).toContain('"Batch","pass","X(1)"');
-  expect(csv).not.toContain('ASEQ(');
-  expect(csv).toContain('"Next"');
-  expect(csv).not.toContain('"Renamed"');
+  expect(edited).toMatchObject({ id: 'Batch', status: 'pass' });
+  expect(portableSource(edited!.source)).toBe('X(1)');
 });
 
 // .specs/feature-map.md#特异性抗原标注和导出
@@ -250,17 +245,9 @@ test('stops an in-flight FASTA job, exports unfinished status and retries in pla
   await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
   expect(signal?.aborted).toBe(true);
   expect(replies.find(r => r.kind === 'fastaRows')?.rows).toMatchObject([{ index: 0, id: 'sample', status: 'unfinished' }]);
-  const exported = async () => {
-    replies.length = 0;
-    send({ kind: 'export', format: 'csv' });
-    await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
-    return replies.find(r => r.kind === 'exported')?.content;
-  };
-  expect(await exported()).toContain('"sample","unfinished"');
   vi.stubGlobal('fetch', async () => Response.json({ molecules: [{ id: 'sample', abml: 'X(1)', pending: [], specificity_note: '' }] }));
   replies.length = 0;
   send({ ...fasta, mode: 'append', retry: true });
   await vi.waitFor(() => expect(replies.at(-1)?.kind).toBe('done'));
-  expect(await exported()).toContain('"sample","pass"');
-  expect(await exported()).not.toContain('"unfinished"');
+  expect(replies.find(r => r.kind === 'fastaRows')?.rows).toMatchObject([{ index: 0, id: 'sample', status: 'pass' }]);
 });

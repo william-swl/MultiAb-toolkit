@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { flattenRows } from './batch-export';
 import { batchArchiveFilename } from '@multiab/core';
 test('same name across batches has distinct filenames', () => {
@@ -14,7 +14,7 @@ test('same name across batches has distinct filenames', () => {
     statusReasons: [],
   };
   expect(flattenRows([[row], [row]]).map(r => r.id)).toEqual(['same', 'same-2']);
-  expect(new Set(flattenRows([[row], [row]]).map(r => batchArchiveFilename(r, 'png'))).size).toBe(2);
+  expect(new Set(flattenRows([[row], [row]]).map(r => batchArchiveFilename(r, 'fasta'))).size).toBe(2);
 });
 
 test('an aborted export never starts a worker or download', async () => {
@@ -22,7 +22,8 @@ test('an aborted export never starts a worker or download', async () => {
   const { sequenceImportText } = await import('./sequence-import-language');
   const signal = AbortSignal.abort();
   await expect(hydrate([], signal)).rejects.toMatchObject({ name: 'AbortError' });
-  await expect(exportRows('batchResultsCsv', [], sequenceImportText('zh'), () => {}, signal)).rejects.toMatchObject({ name: 'AbortError' });
+  for (const kind of ['bdUnique', 'batchAllPdfs', 'batchSummaryXlsx'] as const)
+    await expect(exportRows(kind, [], sequenceImportText('zh'), () => {}, signal)).rejects.toMatchObject({ name: 'AbortError' });
 });
 
 test('manifest strips inline records and internal notes and never echoes invalid drafts',async()=>{
@@ -34,11 +35,37 @@ test('manifest strips inline records and internal notes and never echoes invalid
  expect(csv).not.toMatch(/ASEQ|@MultiAb/);
 });
 
-test('bundle rejects empty, failed and skipped selections before generating files', async () => {
+test('FASTA export rejects empty, failed and skipped selections before generating files', async () => {
   const { exportRows } = await import('./batch-export');
   const { sequenceImportText } = await import('./sequence-import-language');
   const t = sequenceImportText('en');
   const row = {id:'m',index:0,source:'VH(1)',original:'VH(1)',messages:[],warnings:[],classificationReviews:[],statusReasons:[]};
   for (const rows of [[], [{...row,status:'error' as const}], [{...row,status:'pass' as const,skipped:true}]])
-    await expect(exportRows('batchBundleZip', rows, t, () => {})).rejects.toThrow(t('batchNoDiagram'));
+    await expect(exportRows('bdUnique', rows, t, () => {})).rejects.toThrow(t('batchNoDiagram'));
+});
+
+test('export filenames use the local calendar date', async () => {
+  const { localDate } = await import('./batch-export');
+  expect(localDate(new Date(2026, 0, 2, 23, 59))).toBe('2026-01-02');
+  expect(localDate(new Date(2026, 11, 31, 0, 1))).toBe('2026-12-31');
+});
+
+test('FASTA export skips molecules with unresolved chain segments and stamps the archive with local time', async () => {
+  const saved: { blob: Blob; name: string }[] = [];
+  vi.doMock('./export', () => ({ downloadBlob: (blob: Blob, name: string) => saved.push({ blob, name }) }));
+  vi.resetModules();
+  const { exportRows } = await import('./batch-export');
+  const { sequenceImportText } = await import('./sequence-import-language');
+  const base = { index: 0, status: 'pass' as const, messages: [], warnings: [], classificationReviews: [], statusReasons: [], svg: '<svg/>' };
+  const rows = [
+    { ...base, id: 'whole', source: 'VHH.a(1)', original: 'VHH.a(1)', sequences: [{ kind: 'ASEQ' as const, id: 1, value: 'ACDE' }] },
+    { ...base, index: 1, id: 'gap', source: 'VHH.a(1)|X(2)', original: 'VHH.a(1)|X(2)', sequences: [{ kind: 'ASEQ' as const, id: 1, value: 'ACDE' }] },
+  ];
+  const now = new Date(2026, 11, 21, 9, 30);
+  expect(await exportRows('bdUnique', rows, sequenceImportText('en'), () => {}, undefined, now)).toBe(1);
+  expect(saved.map(({ name }) => name)).toEqual(['multiab-fasta-2026-12-21.zip']);
+  const text = new TextDecoder().decode(await saved[0]!.blob.arrayBuffer());
+  expect(text).toContain('1-whole.fasta');
+  expect(text).not.toContain('2-gap.fasta');
+  vi.doUnmock('./export');
 });
