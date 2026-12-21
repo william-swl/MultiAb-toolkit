@@ -206,11 +206,11 @@ async function captureLocale(chrome, url, locale) {
     // 2. Open Sequences drawer AND expand Engineering review panel
     await clickButtonByText(locale === 'zh' ? /^(序列|Sequences)/ : /^Sequences/);
     await until(
-      () => evaluate('Boolean(document.querySelector(".cs-legend:not(.cs-sequence-legend)"))'),
+      () => evaluate('Boolean(document.querySelector(".chain-sequence-panel .cs-legend"))'),
       'sequence drawer mount',
     );
     await evaluate(`(() => {
-      const review = document.querySelector('.cs-legend:not(.cs-sequence-legend)');
+      const review = document.querySelector('.chain-sequence-panel .cs-legend');
       if (review && !review.open) review.open = true;
     })()`);
     await new Promise((r) => setTimeout(r, 350));

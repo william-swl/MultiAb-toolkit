@@ -233,10 +233,9 @@ export function ChainSequencePanel({ dirty, baselineSequences, molecule, molecul
   const euByDomain = useMemo(() => bindings && new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])), [bindings]);
   const domainDetails = useMemo(() => chains.map(chain => chain.segments.map(segment => domainHintDetails(t, molecule, chain.chainIndex,
     segment, euByDomain))), [t, chains, molecule, euByDomain]);
-  const engineeringReview = useMemo(() => groupEngineeringReviews(reviewAntibodyEngineering(molecule, annotations, chains, engineeringReviewText(t))), [molecule, annotations, chains, t]);
-  const warnings = engineeringReview.filter(item => item.severity === 'warning');
-  const information = engineeringReview.filter(item => item.severity !== 'warning');
-  function reviewList(items: typeof engineeringReview) {
+  const warnings = useMemo(() => groupEngineeringReviews(reviewAntibodyEngineering(molecule, annotations, chains, engineeringReviewText(t)))
+    .filter(item => item.severity === 'warning'), [molecule, annotations, chains, t]);
+  function reviewList(items: typeof warnings) {
     return <ul>{items.map(({ code, message, sourceUrl }, index) => <li key={code + index}>
       <strong>{reviewCategory(t, code)}</strong> · {message}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">{t('source')}</a></>}
     </li>)}</ul>;
@@ -479,18 +478,13 @@ export function ChainSequencePanel({ dirty, baselineSequences, molecule, molecul
     {!!unresolved.length && <p className="cs-warning">{t('exportUnresolved', { domains: unresolved.join('; ') })}</p>}
     {unique && groups.some(group => !group.aligned) && <p className="cs-warning">{t('uniqueBoundariesDiffer')}</p>}
     {truncationWarnings.map(message => <p className="cs-warning" key={message}>{evidenceText(t, message)}</p>)}
-    {!!engineeringReview.length && <details className="cs-legend" open={warnings.length > 0}>
-      <summary>{t('engineeringReview', { count: engineeringReview.length })}</summary>
-      {!!warnings.length && <div className="cs-warning">{!!information.length && <b>{t('reviewWarnings')} ({warnings.length})</b>}{reviewList(warnings)}</div>}
-      {!!information.length && <div>{!!warnings.length && <b>{t('reviewInfo')} ({information.length})</b>}{reviewList(information)}</div>}
+    {!!warnings.length && <details className="cs-legend" open>
+      <summary><Icon name="expand" size={14}/>{t('engineeringReview', { count: warnings.length })}</summary>
+      <div className="cs-warning">{reviewList(warnings)}</div>
     </details>}
     {error && <p className="cs-warning" role="alert">{error}</p>}
     {unique ? groups.map((group, index) => renderChain(group.representative, group.chains, group.aligned, group, index))
       : chains.map(chain => renderChain(chain, [chain], true))}
     {hover && hoveredSegment && hoveredProjection && <ResidueTooltip hover={hover} segment={hoveredSegment} projection={hoveredProjection} />}
-    <details className="cs-legend cs-sequence-legend">
-      <summary>{t('sequenceEvidenceLegend')}</summary>
-      <p>{t('templateEvidence')}</p><p>{t('unknownResidue')}</p>
-    </details>
   </section>;
 }

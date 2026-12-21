@@ -1,0 +1,169 @@
+<!-- 状态：已确认 — Editor / Collection 信息精简（Sequence evidence、Engineering notes、Mod 跳转按钮）、Mod 分组默认折叠、图标按钮与 SVG 下拉箭头统一 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editor / Collection cleanup & icons (已确认)</title>
+<style>
+:root{font:14px/1.45 system-ui,sans-serif;color:#0f172a;background:#e9eef5;--ink:#0f172a;--line:#d6dfeb;--line-strong:#b6c4d6;--surface:#f8fafd;--el:#fff;--field:#f1f5fa;--hover:#edf2f8;--accent:#2563eb;--accent-soft:rgb(37 99 235/.1);--muted:#4b5a6e;--warning:#9a5b00;--warning-soft:#fef2d6;--ok:#166534;--ok-soft:#dcfce7;--shadow:0 8px 24px #64748b33}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:grid;gap:28px;max-width:1120px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0}h3{font-size:13px;margin:0 0 8px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);margin:0;max-width:880px}
+.row{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px}
+.narrow{width:360px}
+button,summary{font:inherit;color:inherit}
+.btn,.dd{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--el);font-weight:550;cursor:pointer}
+.small{height:26px;padding:0 7px;font-size:11.5px;font-weight:500;gap:4px}
+.icon{flex:none;transition:transform .15s ease}
+.dd[aria-expanded=true] .icon{transform:rotate(180deg)}
+.fold .icon{transform:rotate(-90deg)}.fold[aria-expanded=true] .icon{transform:none}
+.fold{border:0;background:none;padding:0 4px;font-weight:600}
+.menu{position:relative;display:inline-block}
+.menu-panel{position:absolute;left:0;top:36px;z-index:2;display:grid;gap:2px;min-width:200px;padding:6px;background:var(--el);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}
+.menu-panel button{border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:6px;font-weight:500}
+.menu-panel button:hover{background:var(--hover)}
+.demo{display:grid;gap:8px;min-height:210px;align-content:start;justify-items:start}
+.demo small,.cap{font-size:12px;color:var(--muted)}
+.icon-button{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;position:relative}
+.icon-button:hover{color:var(--ink);background:var(--hover);border-color:var(--line)}
+.icon-button[data-hint]:hover::after{content:attr(data-hint);position:absolute;top:34px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#0f172a;color:#fff;font-size:12px;padding:3px 7px;border-radius:6px;z-index:3}
+details.group{border:1px solid var(--line);border-radius:8px;background:var(--el);padding:8px 10px}
+details.group>summary{cursor:pointer;font-size:12.5px;font-weight:700;list-style:none;display:flex;align-items:center;gap:6px}
+details.group>summary::-webkit-details-marker{display:none}
+details.group>summary .icon{transform:rotate(-90deg)}details.group[open]>summary .icon{transform:none}
+.applied li{list-style:none;display:grid;gap:6px;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+.applied ul{margin:0;padding:0;display:grid;gap:6px}
+.head{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.badge{padding:1px 6px;border-radius:5px;font-weight:650;font-size:12px;background:color-mix(in srgb,var(--accent) 15%,var(--surface))}
+.tags{display:flex;flex-wrap:wrap;gap:4px}
+.fc-chain-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;background:var(--field);color:var(--muted);font-size:11.5px;font-weight:600}
+.old{opacity:.55}.old .tag-btn{height:26px;padding:0 7px;font-size:11.5px;border:1px solid var(--line);border-radius:7px;background:var(--el)}
+.strike{color:#991b1b;text-decoration:line-through}
+.alert{font-size:12.5px;color:var(--warning);background:var(--warning-soft);border-radius:8px;padding:7px 9px}
+.legend{border:1px solid var(--line);border-radius:8px;background:var(--el);padding:8px 10px;font-size:12.5px}
+.legend>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px}.legend>summary::-webkit-details-marker{display:none}.legend>summary .icon{transform:rotate(-90deg)}.legend[open]>summary .icon{transform:none}.legend .alert{margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:13px;background:var(--el)}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:650}
+.sk{width:84px;height:44px;border-radius:6px;background:repeating-linear-gradient(45deg,#eef3f9,#eef3f9 6px,#f7f9fc 6px,#f7f9fc 12px)}
+.st{display:inline-block;padding:2px 7px;border-radius:6px;font-size:12px;font-weight:600}
+.st.ok{background:var(--ok-soft);color:var(--ok)}.st.warn{background:var(--warning-soft);color:var(--warning)}
+.actions{display:flex;gap:2px;justify-content:flex-end}
+code{font:12px/1.4 ui-monospace,monospace}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.grow{margin-right:auto}
+.err{font-size:12.5px;display:grid;gap:6px}
+.err div{border-left:3px solid var(--warning);padding:4px 8px;background:var(--el)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="expand" viewBox="0 0 24 24"><path d="m5 10 7 7 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zm10-14 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<h1>Editor / Collection — 信息精简、图标按钮与统一下拉箭头</h1>
+<p class="note">要点：所有下拉与折叠箭头使用同一个 SVG 图标（<code>Icon expand</code>，14 px）。下拉按钮展开时箭头旋转 180°；折叠分组收起时箭头旋转 −90°（指向右侧），展开后复位。Modification 的分组默认全部收起；已应用 Mod 的链归属改为静态标签，不可点击跳转。Sequences 面板只列警告，删除 “Sequence evidence” 与 “Engineering notes”。Collection 表头改为 Sketch，Rename 与 PDF 改为图标按钮，悬停时显示提示。</p>
+
+<section><h3>1 · 统一下拉箭头（收起 / 展开）</h3>
+<div class="row">
+ <div class="panel demo"><small>Session（顶栏）</small>
+  <span class="btn dd" aria-expanded="false">Session <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span>
+  <div class="menu"><span class="btn dd" aria-expanded="true">Session <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span>
+   <div class="menu-panel"><button>Import session…</button><button>Export session</button></div></div>
+ </div>
+ <div class="panel demo" style="min-width:250px"><small>Collection · Export</small>
+  <span class="btn dd" aria-expanded="false">Export <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span>
+  <div class="menu"><span class="btn dd" aria-expanded="true">Export <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span>
+   <div class="menu-panel"><button>FASTA · unique chains</button><button>Sequence PDFs (ZIP)</button><button>Summary Excel (.xlsx)</button></div></div>
+ </div>
+ <div class="panel demo" style="min-width:230px"><small>Modification · 范围按钮（Remove / Apply）</small>
+  <span class="btn dd small" aria-expanded="false">Remove <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span>
+  <div class="menu"><span class="btn dd small" aria-expanded="true">Apply <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span>
+   <div class="menu-panel"><button>Chain 1 only</button><button>Chain 2 only</button><button>Both heavy chains</button></div></div>
+ </div>
+ <div class="panel demo"><small>Collection · 分组折叠</small>
+  <button class="fold" aria-expanded="false"><svg class="icon" width="14" height="14"><use href="#expand"/></svg> Parsed · 12</button>
+  <button class="fold" aria-expanded="true"><svg class="icon" width="14" height="14"><use href="#expand"/></svg> Assemble · 12</button>
+  <small>中文：<b>已解析 · 12</b> / <b>组装 · 12</b></small>
+ </div>
+</div></section>
+
+<section><h3>2 · Editor → Modification（EN · 刚打开，全部收起）与已应用 Mod 的静态归属标签</h3>
+<div class="row">
+ <div class="panel narrow">
+  <div class="applied"><b style="font-size:12.5px">Applied (3)</b><ul>
+   <li><div class="head"><b>KiH (T366W / T366S·L368A·Y407V)</b></div>
+    <div class="tags"><span class="fc-chain-tag">Chain 1 · Knob</span><span class="fc-chain-tag">Chain 2 · Hole</span></div>
+    <div><span class="btn dd small">Remove <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span></div></li>
+   <li><div class="head"><b>LALA-PG</b></div>
+    <div class="tags"><span class="fc-chain-tag">Chain 1 · CH2</span><span class="fc-chain-tag">Chain 2 · CH2</span></div>
+    <div><span class="btn dd small">Remove <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span></div></li>
+   <li><div class="head"><b>K447del</b><span class="badge">Imported</span></div>
+    <div class="tags"><span class="fc-chain-tag">Chain 1 · CH3</span></div>
+    <div><span class="btn dd small">Revert <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span></div></li>
+  </ul></div>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>Disulfide</summary></details>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>FcRn</summary></details>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>Effector function</summary></details>
+  <details class="group" open><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>Knobs-into-holes</summary><p class="cap" style="margin:8px 0 0">（用户手动展开；切换结构域后保持展开）</p></details>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>CrossMab</summary></details>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>Other</summary></details>
+ </div>
+ <div class="panel narrow" lang="zh">
+  <small class="cap">中文 · 已应用</small>
+  <div class="applied"><ul>
+   <li><div class="head"><b>KiH (T366W / T366S·L368A·Y407V)</b></div>
+    <div class="tags"><span class="fc-chain-tag">链 1 · Knob</span><span class="fc-chain-tag">链 2 · Hole</span></div></li>
+  </ul></div>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>二硫键</summary></details>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>FcRn</summary></details>
+  <details class="group"><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg>效应功能</summary></details>
+  <small class="cap" style="margin-top:8px">移除前（对比）：</small>
+  <div class="tags old"><button class="tag-btn">Chain 1 · Knob</button><button class="tag-btn">Chain 2 · Hole</button><span class="cap">← 可点击跳转的按钮，改为上方静态标签</span></div>
+ </div>
+</div></section>
+
+<section><h3>3 · 末端缺失类 Mod 的失败原因（Apply 后出现的提示）</h3>
+<div class="panel err">
+ <div><code>K447del</code> · EU K447 is absent or not verified at the end of the supplied CH3 sequence <span class="cap">（不变）</span></div>
+ <div><code>GKdel</code> · EU G446/K447 are absent or not verified at the end of the supplied CH3 sequence<br><span lang="zh">所提供 CH3 序列末端缺少 EU G446/K447，或无法核实。</span></div>
+ <div><code>H-upper-del</code> · EU E216–C220 are absent or not verified at the start of the supplied hinge sequence<br><span lang="zh">所提供铰链序列起始处缺少 EU E216–C220，或无法核实。</span></div>
+ <div class="cap">其他预设保持现有提示：Backend EU numbering does not verify all reference residues for {preset}</div>
+</div></section>
+
+<section><h3>4 · Editor → Sequences 面板底部</h3>
+<div class="row">
+ <div class="panel narrow">
+  <details class="legend" open><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg><b style="display:inline">Engineering review (1)</b></summary>
+   <div class="alert">Chain 1 IgG4 hinge (CPSC). S228 present: Fab-arm exchange risk.</div></details>
+  <p class="cap" style="margin:0">↑ 只列警告，计数＝警告数；没有警告时整块不显示。</p>
+  <p class="cap strike" style="margin:0">Engineering notes (2)</p>
+  <p class="cap strike" style="margin:0">▸ Sequence evidence</p>
+ </div>
+ <div class="panel narrow" lang="zh">
+  <details class="legend" open><summary><svg class="icon" width="14" height="14"><use href="#expand"/></svg><b style="display:inline">工程审查（1）</b></summary>
+   <div class="alert">链 1 IgG4 铰链（CPSC）。存在 S228，有 Fab 臂交换风险。</div></details>
+  <p class="cap strike" style="margin:0">工程说明（2）</p>
+  <p class="cap strike" style="margin:0">▸ 序列证据</p>
+ </div>
+</div></section>
+
+<section><h3>5 · Collection 表格（EN / 中文）</h3>
+<div class="panel">
+ <div class="bar"><button class="fold" aria-expanded="true"><svg class="icon" width="14" height="14"><use href="#expand"/></svg> Assemble · 12</button><span class="grow"></span>
+  <span class="btn dd">Export <svg class="icon" width="14" height="14"><use href="#expand"/></svg></span></div>
+ <table>
+  <thead><tr><th>Row</th><th>Name</th><th>Sketch</th><th>Status</th><th>AbML</th><th></th></tr></thead>
+  <tbody>
+   <tr><td>1</td><td>KiH CrossMab · A×B</td><td><div class="sk"></div></td><td><span class="st ok">✓ Passed</span></td><td><code>VH.a(1:2)-CH1-H-CH2-CH3|…</code></td>
+    <td><div class="actions"><button class="icon-button" aria-label="Rename KiH CrossMab · A×B" data-hint="Rename"><svg width="16" height="16"><use href="#edit"/></svg></button><button class="icon-button" aria-label="PDF" data-hint="Download PDF"><svg width="16" height="16"><use href="#download"/></svg></button></div></td></tr>
+   <tr><td>2</td><td>IgG–VHH · A×C</td><td><div class="sk"></div></td><td><span class="st warn">! Warning</span><br><small class="cap">W_COMMON_LIGHT</small></td><td><code>VH.a(1:2)-CH1-H-CH2-CH3-VHH.c|…</code></td>
+    <td><div class="actions"><button class="icon-button" aria-label="Rename" data-hint="Rename"><svg width="16" height="16"><use href="#edit"/></svg></button><button class="icon-button" aria-label="PDF" data-hint="Download PDF"><svg width="16" height="16"><use href="#download"/></svg></button></div></td></tr>
+  </tbody>
+ </table>
+ <p class="cap" style="margin:0">Status 列下方不再显示 <span class="strike">▸ Engineering notes (n)</span> 折叠块；警告与诊断代码保持不变。图标按钮保留 aria-label，悬停时显示提示。</p>
+ <table lang="zh">
+  <thead><tr><th>行</th><th>名称</th><th>示意图</th><th>状态</th><th>AbML</th><th></th></tr></thead>
+  <tbody><tr><td>1</td><td>KiH CrossMab · A×B</td><td><div class="sk"></div></td><td><span class="st ok">✓ 通过</span></td><td><code>VH.a(1:2)-CH1-H-CH2-CH3|…</code></td>
+   <td><div class="actions"><button class="icon-button" aria-label="重命名" data-hint="重命名"><svg width="16" height="16"><use href="#edit"/></svg></button><button class="icon-button" aria-label="PDF" data-hint="下载 PDF"><svg width="16" height="16"><use href="#download"/></svg></button></div></td></tr></tbody>
+ </table>
+</div></section>
+</body></html>

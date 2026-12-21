@@ -15,7 +15,6 @@ type MutationDisclosureSection = MutationCategory | 'crossmab';
 export type MutationDisclosureOverrides = Partial<Record<MutationDisclosureSection, boolean>>;
 
 interface FcMutationPanelProps {
-  onLocate: (address: DomainAddress) => void;
   molecule: AbmlMolecule;
   selection: DomainAddress | undefined;
   euByDomain: ReadonlyMap<number, BackendEuNumbering> | undefined;
@@ -160,7 +159,7 @@ function AppliedMutation({ sites, props, confirmMutation }: {
   sites: AppliedSite[]; props: FcMutationPanelProps; confirmMutation: ConfirmMutation;
 }): ReactElement {
   const t = useWorkbenchText();
-  const { molecule, euByDomain, annotations, canEdit, onEdit, onLocate } = props;
+  const { molecule, euByDomain, annotations, canEdit, onEdit } = props;
   const { entry } = sites[0]!.mutation;
   const chainName = (chain: number) => t('chainNumber', { number: chain + 1 });
   const domain = ({ chain, index }: DomainAddress) => molecule.chains[chain]!.domains[index]!;
@@ -207,7 +206,7 @@ function AppliedMutation({ sites, props, confirmMutation }: {
       const local = site.mutation.local!;
       const role = entry.id.startsWith('KiH') && site.kih ? t(site.kih === 'KIH-knob' ? 'knobRole' : 'holeRole')
         : entry.presets.length > 1 ? local : group.map(item => domain(item.address).type).join('+');
-      return <span key={chain}><button type="button" onClick={() => onLocate(site.address)}>{chainName(chain)} · {role}</button>
+      return <span key={chain}><span className="fc-chain-tag">{chainName(chain)} · {role}</span>
         {mixed && (site.mutation.mixedParts ? group.map(item => <small key={item.address.index}>{domain(item.address).type} {badge(item)}</small>) : badge(site))}
         {group.some(({ address, mutation }) => mutation.localState === 'annotation' && !entry.annotationOnly && mutation.removeReason &&
           molecule.sequences.some(record => record.kind === 'ASEQ' && record.id === domain(address).id)) &&
@@ -223,8 +222,8 @@ function AppliedMutation({ sites, props, confirmMutation }: {
   </li>;
 }
 
-type FrProps = Pick<FcMutationPanelProps, 'onLocate' | 'molecule' | 'annotations' | 'bindings' | 'canEdit' | 'onFrEdit'>;
-function FrMutation({ onLocate, unit, appliedDomain, molecule, annotations, bindings, canEdit, onFrEdit, confirmMutation }: FrProps & {
+type FrProps = Pick<FcMutationPanelProps, 'molecule' | 'annotations' | 'bindings' | 'canEdit' | 'onFrEdit'>;
+function FrMutation({ unit, appliedDomain, molecule, annotations, bindings, canEdit, onFrEdit, confirmMutation }: FrProps & {
   unit: FvUnit; appliedDomain?: number; confirmMutation: ConfirmMutation;
 }): ReactElement {
   const t = useWorkbenchText();
@@ -288,9 +287,9 @@ function FrMutation({ onLocate, unit, appliedDomain, molecule, annotations, bind
     <div className="preset-info">
       <div className="preset-head"><b className="preset-name">{FR_PRESET_NAME}</b><PresetDetails siteDetail={detail}/>
         {appliedDomain === undefined ? <small>VH {unit.vh.id} · VL {unit.vl.id}</small>
-          : frRoles.map(role => <button key={role} type="button" onClick={() => onLocate(unit[role])}>
+          : frRoles.map(role => <span key={role} className="fc-chain-tag">
             {t('chainNumber', { number: unit[role].chain + 1 })} · {role.toUpperCase()} {unit[role].id}
-          </button>)}
+          </span>)}
         {hasImported ? <ImportedBadge/> : appliedDomain !== undefined && <small className="fc-badge">{t('addedMutation')}</small>}{partial && <small className="fc-partial">{t('partial')}</small>}
       </div>
       {state.reason && <small>{evidenceText(t, state.reason)}</small>}
@@ -352,7 +351,6 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     return site ? [{ unit, id: site.id }] : [];
   });
   const selectedFc = selectedDomain?.type === 'H' || selectedDomain?.type === 'CH2' || selectedDomain?.type === 'CH3';
-  const selectedFabConstant = selectedDomain?.type === 'CH1' || selectedDomain?.type === 'CL';
   const hasAppliedFc = selection && selectedFc && selectedDomain.split === undefined;
   const applied = useMemo(() => molecule.chains.flatMap(({ domains }, chain) => domains.flatMap((domain, index) => {
     if (!['CH2', 'CH3', 'H'].includes(domain.type) || domain.split !== undefined) return [];
@@ -381,8 +379,6 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     const plan = canEdit ? planFcMutationAction(molecule, entry.id, selection, euByDomain, annotations, flips[entry.id]) : undefined;
     return [{ entry, mismatch, plan }];
   })])), [molecule, selection, euByDomain, annotations, canEdit, flips, units, showIncompatible]);
-  const selectedCh2 = selectedDomain?.type === 'CH2';
-  const selectedCh3 = selectedDomain?.type === 'CH3';
   const hingeGuardrails = fcHingeGuardrails(molecule, euByDomain).filter(({ chain, hinge }) =>
     !selection || selection.chain === chain && selection.index === hinge?.index);
   let stabilized = molecule;
@@ -480,17 +476,9 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       </div>
     </li>;
   };
-  const disclosureDefaults: Record<MutationDisclosureSection, boolean> = {
-    disulfide: selectedVariable || selectedDomain?.type === 'H' || selectedCh3 || selectedFabConstant,
-    fcrn: selectedCh2 || selectedCh3,
-    effector: selectedCh2,
-    kih: selectedCh3 || !selectedDomain,
-    crossmab: selectedFabConstant,
-    other: selectedCh3 || selectedFabConstant && junctionAvailable,
-  };
 
   function disclosure(section: MutationDisclosureSection) {
-    const open = disclosureOverrides[section] ?? disclosureDefaults[section];
+    const open = disclosureOverrides[section] ?? false;
     return {
       open,
       onToggle: (event: React.SyntheticEvent<HTMLDetailsElement>) => {
@@ -521,9 +509,9 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
       </div>
     </Panel>}
     {MUTATION_CATEGORIES.map(({ id }) => <div className="fc-group-slot" key={id}>
-      {id === 'other' && crossMab && <details {...disclosure('crossmab')} className="panel-section fc-mutation-group"><summary>CrossMab</summary>{crossMab}</details>}
+      {id === 'other' && crossMab && <details {...disclosure('crossmab')} className="panel-section fc-mutation-group"><summary><Icon name="expand" size={14}/>CrossMab</summary>{crossMab}</details>}
       {(id === 'disulfide' && (!!disulfide || !!visibleFv.length || !selection && (!!chains.length || !!annotations?.disulfides?.length)) || (id === 'other' && junctionAvailable) || !!plans.get(id)?.length) && <details {...disclosure(id)} className="panel-section fc-mutation-group" data-category={id} style={mutationColor(id)}>
-        <summary>{mutationCategoryText(t, id)}</summary>
+        <summary><Icon name="expand" size={14}/>{mutationCategoryText(t, id)}</summary>
         {id === 'disulfide' && (!selection || selectedVariable) && <ul className="preset-list">
           {visibleFv.length ? visibleFv.map(unit => <FrMutation key={`${unit.vh.id}:${unit.vl.id}`} {...props} unit={unit} confirmMutation={confirmMutation}/>)
             : <li className="preset fc-catalog-preset"><div className="preset-info">

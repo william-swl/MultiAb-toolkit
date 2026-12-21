@@ -715,3 +715,11 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - Summary Excel 用 write-excel-file 4.1.21（按需加载，约 55 KB），core `batchSummaryTable()` 定义 13 列，网页插入居中 Sketch 图；首行冻结，字符串不作公式。[已确认原型](prototype/collection-export-and-source.html)
 - Collection：来源 Assemble / Parsed（Editor 仅旧会话），就绪筛选叫 Passed，移除表格复制 AbML（`abml-copy.tsx`），无展开批次时状态行显示批次与分子数。`Export ▾` 与 Session 菜单同样式。
 - 浏览器验收顺带修复前几轮遗留的过时检查：Session 菜单中的 Export session、已删除的 Batch 服务地址输入框、已移除的 Editor「Save to Collection」流程；`verify-batch-browser.mjs` 全程通过。
+
+## Editor / Collection 信息精简与下拉箭头统一
+
+- Sequences 面板删除 “Sequence evidence”；工程审查只列警告级条目，计数为警告数，无警告时不显示。Sequences 与 Collection 均不再显示 “Engineering notes”，同时删除仅供其显示的 `BatchResult.information`；info 级审查（如 dsFv 成键核对、S228P、YTE）仍由 core 计算并写入 Batch 诊断。[已确认原型](prototype/editor-collection-cleanup-and-icons.html)
+- 末端删除预设失败时写明缺失位点：`K447del` → EU K447，`GKdel` → EU G446/K447（CH3 末端），`H-upper-del` → EU E216–C220（铰链起始）；其他预设保留通用提示。中英文案经 `evidenceText` 翻译。
+- Modification 各分组打开时均收起，用户的展开 / 收起在切换结构域后保持。已应用 Mod（含 dsFv）的链归属改为静态标签，删除 `onLocate` 跳转。
+- Collection 行内 Rename / PDF 改为铅笔与下载图标按钮（保留 aria-label 与悬停提示），表头 Structure 改为 Sketch / 示意图。
+- Session、Export、Mod 范围按钮、Collection 分组、Mod 分组与工程审查标题统一使用 `Icon expand`：下拉展开旋转 180°，折叠时旋转 −90°，遵循减少动态效果设置。

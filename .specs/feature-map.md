@@ -101,9 +101,9 @@
 
 - **Batch → Load a table** 支持 CSV、TSV 和 XLSX 的 AbML 列映射，以及 **ID、Chain、Sequence** 表。**Load FASTA files** 支持同时选择或拖入多个 `.fa`、`.faa`、`.fasta` 或 `.fas`。每个文件对应一个分子，每条记录对应一个物理链副本。名称取自文件名去掉扩展名，并使用 Editor 的名称规范。比较时归一化 Unicode 并忽略大小写。同一批文件重名会整批拒绝，Append 还会与列表中当前分子名称比较。默认 **Replace**，**Append** 保留已有行、名称、编号证据和独立历史。文件读取或整批注释失败时，原有结果可继续使用。[输入和 Worker 测试](../apps/web/src/batch-sequences.test.ts) · [导入原子性测试](../apps/web/src/batch-worker.test.ts)
 - FASTA 卡片在 **Advanced settings** 下提供序列服务地址，离开字段时保存有效地址。**Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
-- 点击分子名或构型缩略图可编辑任意行。**Rename** 支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
-- 每行的 **PDF** 及 **Sequence PDFs (ZIP)** 中的逐分子报告均使用 `<分子名>.pdf`。若表格或后续改名使安全文件名冲突，ZIP 将这些 PDF 放入各自的 `row-行号/` 目录。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，解析失败或 VH/VHH 待确认的行保留一行状态或原因。列表筛选只影响当前查看范围。[导出文件名原型](../.specs/prototype/ui-polish-and-help-legend.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
-- 批量 **Export ▾** 只有三项：**FASTA · unique chains**、**Sequence PDFs (ZIP)**、**Summary Excel (.xlsx)**，样式与 Session 菜单一致，选择、点外部或 Esc 收起。FASTA 压缩包每个有效分子一个唯一链 `.fasta`（按原始行号和分子名命名，例如 `3-样本甲.fasta`，非法字符合并为连字符，名称截到 80 字符），附 `abml-manifest.csv`；含未解析链片段的分子跳过并提示数量。没有通过行时禁用 FASTA。下载文件名带本地日期，ZIP 与 Excel 包内文件时间为本地导出时刻（不再是 1980-01-01）。[FASTA 与时间戳测试](../apps/web/src/batch-export.test.ts) · [ZIP 时间测试](../apps/web/src/zip.test.ts) · [浏览器下载验收](../scripts/verify-batch-browser.mjs)
+- 点击分子名或构型缩略图可编辑任意行。行内铅笔图标支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
+- 每行的下载图标（序列 PDF）及 **Sequence PDFs (ZIP)** 中的逐分子报告均使用 `<分子名>.pdf`。若表格或后续改名使安全文件名冲突，ZIP 将这些 PDF 放入各自的 `row-行号/` 目录。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，解析失败或 VH/VHH 待确认的行保留一行状态或原因。列表筛选只影响当前查看范围。[导出文件名原型](../.specs/prototype/ui-polish-and-help-legend.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
+- 批量 **Export** 只有三项：**FASTA · unique chains**、**Sequence PDFs (ZIP)**、**Summary Excel (.xlsx)**，样式与 Session 菜单一致，选择、点外部或 Esc 收起。FASTA 压缩包每个有效分子一个唯一链 `.fasta`（按原始行号和分子名命名，例如 `3-样本甲.fasta`，非法字符合并为连字符，名称截到 80 字符），附 `abml-manifest.csv`；含未解析链片段的分子跳过并提示数量。没有通过行时禁用 FASTA。下载文件名带本地日期，ZIP 与 Excel 包内文件时间为本地导出时刻（不再是 1980-01-01）。[FASTA 与时间戳测试](../apps/web/src/batch-export.test.ts) · [ZIP 时间测试](../apps/web/src/zip.test.ts) · [浏览器下载验收](../scripts/verify-batch-browser.mjs)
 - **Summary Excel (.xlsx)** 用 write-excel-file 生成工作表 *Summary*：ID、Sketch（构型 PNG，按 160×96 px 框等比缩放、居中，不放大）、Status（Passed / Warning / Error / Unfinished / Skipped）、AbML、Chains、Domains、Valency、Disulfides、Diagnostic Codes、Domain parts、Resolved binding sites、Specificity valency、Binding targets、Conflicting disulfide pairs。首行冻结，字符串一律按文本写入，`=SUM(1)` 等不会成为公式。不含 Diagnostics、Inferred binding sites、Common-light copy review、Modified domain parts、Unresolved variable domains；这些仍在 CLI 报告中。[汇总表规则](../packages/core/src/abml-batch.test.ts) · [Excel 版式与读回测试](../apps/web/src/batch-xlsx.test.ts) · [原型](prototype/collection-export-and-source.html)
 - Collection 来源叫 **Assemble / Parsed**（中文 组装 / 已解析），与顶栏一致；**Editor** 只在恢复的旧会话含该来源时出现。行状态筛选的就绪项叫 **Passed / 通过**，与行内徽章一致。表格不再提供复制 AbML。已有批次但都未展开时，状态行显示「n batches · m molecules」，不再显示 “No input loaded”。[浏览器验收](../scripts/verify-batch-browser.mjs) · [原型](prototype/collection-export-and-source.html)
 
@@ -150,7 +150,7 @@
 
 ## Editor 二硫键预设
 
-- 选中 VH 或 VL 时默认展开 Disulfide，显示对应 Fv。未选时列出全部 Fv。组末的 **Connect to** 默认显示 **Another domain**，选择另一未拆分域后可以声明或移除拓扑键，H–H 还可改键数。切换目标时清空计数草稿。手工声明不等于已证实成键。
+- Modification 各分组（Disulfide、FcRn、Effector、KiH、CrossMab、Other）打开时均收起，手动展开或收起后在切换结构域时保持。已应用 Mod 只以静态标签显示所属链与角色，不再提供跳转。选中 VH 或 VL 时 Disulfide 显示对应 Fv。未选时列出全部 Fv。组末的 **Connect to** 默认显示 **Another domain**，选择另一未拆分域后可以声明或移除拓扑键，H–H 还可改键数。切换目标时清空计数草稿。手工声明不等于已证实成键。
 - VH–VL 并入二硫键蓝色。FcRn、效应功能、异源二聚化与其他类别保持原色。分组标题、预设、已应用行、序列及 PDF 使用[同一分类表](../packages/core/src/mutation-categories.ts)。FR/CDR 编号区域仍保留。[原型](../.specs/prototype/modification-and-recognition.html) · [浏览器测试](../scripts/verify-editor-browser.mjs) · [导出验证](../scripts/verify-chain-downloads.mjs)
 
 - 入口：**Editor → Modification → Disulfide**。对互相配对且不与其他域竞争的 VH–VL 使用 `VH (H44C)-VL (L100C)`。选中任一端可在 **Applied mutations** 移除单侧或成对移除。导入序列需要当前 ASEQ 与后端精确 Kabat 坐标匹配。
@@ -172,7 +172,7 @@
 
 - 入口：**Editor → Sequences → Engineering review**，以及带 ASEQ 或显式参考注释的 **Batch** 诊断与 CSV、HTML、PDF 报告。
 - 验证命令：`engineering-review`。浏览器运行 `scripts/verify-chain-downloads.mjs` 和 `scripts/verify-batch-browser.mjs`，检查面板、FASTA 和下载报告。
-- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链和已验证位点解读。Protein L 提示轻链类型及家族证据的限制。dsFv 预设只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
+- 什么结果算通过：提示列出物理链和可定位的位点。RF 结合另一条 Fc 链和已验证位点解读。Protein L 提示轻链类型及家族证据的限制。dsFv 预设只核查精确 Kabat 位点；工程预设的提议键不代表已经证实的连接。提示保留在 Batch 诊断中，行的通过状态仍由 AbML 校验决定。Sequences 面板只列警告级审查，计数为警告数，无警告时不显示；Sequences 与 Collection 均不再显示 Engineering notes，参考说明仍写入 Batch 诊断。证据与输入格式见[工程问答](antibody-engineering-qa.md#如何使用工程提示)。
 
 ## 可变域与恒定域交界编辑
 

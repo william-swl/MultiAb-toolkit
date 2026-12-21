@@ -9,6 +9,7 @@ const PATHS = {
   download: 'M12 4v12m-5-5 5 5 5-5M4 20h16',
   expand: 'm5 10 7 7 7-7',
   collapse: 'm5 14 7-7 7 7',
+  edit: 'M4 20h4L19 9l-4-4L4 16v4zm10-14 4 4',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   reset: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7',

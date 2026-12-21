@@ -1764,7 +1764,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
               </Panel>}</>}
             </div>
             <div role="tabpanel" id={`${panelId}-modification-panel`} aria-labelledby={`${panelId}-modification-tab`} hidden={inspectorTab !== 'modification'}>
-              {inspectorTab === 'modification' && <FcMutationPanel onLocate={({ chain, index }) => select(`c${chain}d${index}`)} molecule={displayModel} selection={active} euByDomain={euByDomain}
+              {inspectorTab === 'modification' && <FcMutationPanel molecule={displayModel} selection={active} euByDomain={euByDomain}
                 annotations={annotations} bindings={bindings} onFrEdit={(next, structure) => {
                   commitText(serializeStructureAbml(next), true, false, structure ?? null, 'carry', { sequences: extractDomainSequences(next), domainMetadata: extractDomainMetadata(next) }, 'historyFr');
                   const previous = new Map(current.molecule.sequences.filter(record => record.kind === 'ASEQ').map(record => [record.id, record.value]));

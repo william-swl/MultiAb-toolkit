@@ -453,7 +453,7 @@ test.each(['IgG1', 'IgG1(REM)'] as const)(
     expect(applyFcPreset(clipped, 0, 0, 'H-upper-del', false, unnamed.eu)).toBe(clipped);
     for (const evidence of [unnamed.eu, noDeletions.eu]) {
       expect(() => applyFcPreset(clipped, 0, 0, 'H-upper-del', true, evidence))
-        .toThrow(/does not verify all reference residues/);
+        .toThrow('EU E216–C220 are absent or not verified at the start of the supplied hinge sequence');
     }
   });
 
@@ -470,4 +470,12 @@ test('carries verified GKdel coordinates through controlled supplied edits and r
   expect(binding.eu?.deletions.map(({ name }) => name)).toEqual(['G446del', 'K447del']);
   expect(edited.sequences.map(({ value }) => value)).toEqual([reference.sequence.slice(0, start), 'GGGGS', 'QVQL']);
   expect(serializeAbml(applyFcPreset(edited, 0, 0, 'GKdel', false, binding.eu))).toBe(serializeAbml(original));
+});
+
+test('names the missing CH3 tail when GKdel cannot verify EU G446/K447', async () => {
+  const reference = HEAVY_REFERENCES.IgG1.CH3;
+  const clipped = mol(`CH3(1)\nASEQ(1)=${reference.sequence.slice(0, -2)};`);
+  const { eu } = await fixture(clipped, 1, reference, contiguousSites(reference.sequence, 342).slice(-5, -2));
+  expect(() => applyFcPreset(clipped, 0, 0, 'GKdel', true, eu))
+    .toThrow('EU G446/K447 are absent or not verified at the end of the supplied CH3 sequence');
 });

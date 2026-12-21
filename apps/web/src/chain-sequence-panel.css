@@ -89,8 +89,6 @@
   padding: 7px 10px; margin-bottom: 8px; font-size: 12px;
 }
 .cs-legend { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); line-height: 1.55; }
-.cs-sequence-legend { padding-top: 6px; }
-.cs-sequence-legend > summary { cursor: pointer; }
 .cs-domain-actions, .cs-edit-fields, .cs-edit-footer {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
 }

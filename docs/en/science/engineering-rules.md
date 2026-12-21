@@ -78,7 +78,7 @@ In the Faricimab Ang-2 arm of public patent `WO2025128706A1` (SEQ ID NO 1 & 3), 
 An IgG1 chain with no light-chain partner (the scFv arm of a `VHH-Fc`, `Fc` or `Fab-scFv-Fc`) may have an unpaired `C220` if it keeps `EPKSC`. The workbench offers two presets, only for `IgG1 / IgG1(REM)`:
 
 - `C220S`: replaces `EU C220` with Ser (as in Envafolimab `EPKSSDKTHTCPPCPA` and Zanidatamab chain B).
-- `H-upper-del`: deletes `EU 216–220` (`EPKSC`).
+- `H-upper-del`: deletes `EU 216–220` (`EPKSC`). If the supplied hinge already lacks these residues, or the numbering cannot verify them, the edit is refused with “EU E216–C220 are absent or not verified at the start of the supplied hinge sequence”.
 
 The workbench blocks edits that would orphan CL C214 by removing its Fab bond (`UNPAIRED-CL-C214`). Select the arm without CL separately. Removing a historical edit restores the bond only with a valid record and endpoints.
 
@@ -176,6 +176,8 @@ A conventional IgG heavy chain ends at CH3, and its terminal `K447` is often rem
 | Inside a fusion chain | Notes the site is internal to the chain |
 | Measured absence | The supplied sequence has no `K447` at its C terminus |
 | Recorded deletion | From the `K447del` / `GKdel` presets |
+
+Applying a deletion preset to a sequence that already lacks the residues names what is missing: `K447del` reports that EU K447 is absent or not verified at the end of the supplied CH3 sequence, and `GKdel` reports the same for EU G446/K447. Other presets keep the general message that backend EU numbering does not verify all reference residues. Tests: `packages/core/src/fc-sequence.test.ts`.
 
 **Real molecules**
 Dupilumab (Gallery) uses the lysine-clipped heavy-chain reference and records it as `K447del`. In Ivonescimab the heavy chain continues after CH3 into a linker and an scFv, so `K447` is internal rather than at the chain end.

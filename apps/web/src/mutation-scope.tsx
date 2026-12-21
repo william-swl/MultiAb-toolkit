@@ -1,6 +1,6 @@
 import { useWorkbenchText } from './sequence-import-language';
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { HintButton } from './ui';
+import { HintButton, Icon } from './ui';
 
 export type EditOption = {
   label: string;
@@ -10,7 +10,7 @@ export type EditOption = {
 };
 export type ConfirmMutation = (option: EditOption) => void;
 
-export function ScopeButton({ options, confirmMutation, fields, hint, disabled, ...props }: ComponentProps<typeof HintButton> & {
+export function ScopeButton({ options, confirmMutation, fields, hint, disabled, children, ...props }: ComponentProps<typeof HintButton> & {
   options: EditOption[]; confirmMutation: ConfirmMutation; fields?: ReactNode;
 }) {
   const t = useWorkbenchText();
@@ -98,7 +98,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
         open(e.currentTarget);
         if (popup.current) popup.current.querySelector<HTMLElement>('select, button')?.focus();
         else focusFirst.current = true;
-      }}/>
+      }}>{children}{multi && <Icon name="expand" size={14}/>}</HintButton>
     {anchor && !unavailable && active && <div id={id} role={multi ? "dialog" : "tooltip"} aria-label={anchor.getAttribute("aria-label") || anchor.textContent || t('previewAnnotation')} className="mutation-scope" data-hint-suppress="" popover="manual" ref={popup} data-preview-only={!multi || undefined}
       onMouseEnter={keep} onMouseLeave={leave} onFocus={keep}
       onKeyDown={event => {

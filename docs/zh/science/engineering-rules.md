@@ -78,7 +78,7 @@ Faricimab 的 Ang-2 短链：上铰链 `EPKSC` 转移到链尾，末端半胱氨
 `VHH-Fc`、`Fc`、`Fab-scFv-Fc` 的 scFv 臂等没有轻链伙伴的 IgG1 链，如果保留 `EPKSC`，应检查可能未配对的 `C220`。工作台提供两个仅对 `IgG1 / IgG1(REM)` 开放的预设：
 
 - `C220S`：把 `EU C220` 换成 Ser（如 Envafolimab 的 `EPKSSDKTHTCPPCPA`、Zanidatamab B 链）。
-- `H-upper-del`：删除 `EU 216–220`（`EPKSC`）。
+- `H-upper-del`：删除 `EU 216–220`（`EPKSC`）。若所提供的铰链已缺少这些残基，或编号无法核实，则拒绝编辑并提示「输入铰链序列的起始处缺少 EU E216–C220，或这些位点尚待验证」。
 
 对所选臂应用预设若会移除 Fab 配对并孤立 CL C214，工作台以 `UNPAIRED-CL-C214` 阻止操作。可单独选择无 CL 的臂。旧项目移除预设时仅在原记录及端点仍有效时恢复原键。
 
@@ -176,6 +176,8 @@ LPLIL（F243L/R292P/Y300L/V305I/P396L）归入 FcγR 结合与 ADCC 增强组。
 | 融合链内部 | 提示该位点位于链内部 |
 | 实测缺失 | 说明所给序列的 C 端没有 `K447` |
 | 已记录的删除 | 来自 `K447del` / `GKdel` 预设 |
+
+对已缺少相应残基的序列应用删除预设时，提示会写明缺失位点：`K447del` 提示 CH3 末端缺少 EU K447 或尚待验证，`GKdel` 提示 CH3 末端缺少 EU G446/K447 或尚待验证。其他预设仍提示后端 EU 编号未能核实全部参考残基。测试：`packages/core/src/fc-sequence.test.ts`。
 
 **真实分子对照**
 Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录为 `K447del`；Ivonescimab 的重链在 CH3 之后还接着接头和 scFv，`K447` 位于链内部，而不是链末端。

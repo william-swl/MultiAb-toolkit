@@ -235,23 +235,30 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const disulfideGroup = `${mutationGroups}[data-category=disulfide]`;
   assert.match(await evaluate(`document.querySelector(${JSON.stringify(disulfideGroup)}).textContent`), /Select a domain to edit its disulfide/);
   const openMutationGroups = () => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(`${mutationGroups}[open] > summary`)}), item => item.textContent.trim())`);
-  assert.deepEqual(await openMutationGroups(), ['KiH / Heterodimerization']);
-  for (const [domain, sections] of [
-    ['1VH', ['Disulfide']],
-    ['3H', ['Disulfide']],
-    ['2CH1', ['Disulfide', 'CrossMab', 'Others']],
-    ['4CH2', ['FcRn', 'Effector function']],
-    ['5CH3', ['Disulfide', 'FcRn', 'KiH / Heterodimerization', 'Others']],
-  ]) {
+  // Every group starts collapsed; a group the user opens stays open while the selection changes.
+  assert.deepEqual(await openMutationGroups(), []);
+  for (const domain of ['1VH', '3H', '2CH1', '4CH2', '5CH3']) {
     await button(domain);
-    assert.deepEqual(await openMutationGroups(), sections, domain);
+    assert.deepEqual(await openMutationGroups(), [], domain);
   }
+  const toggleGroup = category => evaluate(`document.querySelector(${JSON.stringify(`${mutationGroups}[data-category=${category}] > summary`)}).click()`);
+  await toggleGroup('fcrn');
+  await until(async () => (await openMutationGroups()).join() === 'FcRn', 'FcRn opened by the user');
+  await button('4CH2');
+  assert.deepEqual(await openMutationGroups(), ['FcRn'], 'manual FcRn state survives a domain switch');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(`${mutationGroups}[data-category=effector] > summary .icon`)})).transform !== 'none'`), true,
+    'collapsed group arrow points right');
+  await button('5CH3');
+  for (const category of ['disulfide', 'kih', 'other']) await toggleGroup(category);
+  await until(async () => (await openMutationGroups()).length === 4, 'CH3 groups opened for the scroll check');
   const inspectHead = () => evaluate("document.querySelector('.selection-head').getBoundingClientRect().top");
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const headTop = await inspectHead();
   await evaluate("document.querySelector('.inspector-body').scrollTop = 300");
   assert.ok(await evaluate("document.querySelector('.inspector-body').scrollTop > 0"));
   await until(async () => Math.abs((await inspectHead()) - headTop) <= 1, 'sticky inspector heading stays in place');
+  for (const category of ['disulfide', 'fcrn', 'kih', 'other']) await toggleGroup(category);
+  await until(async () => (await openMutationGroups()).length === 0, 'groups collapsed again');
   await key('Escape');
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   const selection = () => evaluate("document.querySelector('.chain-list .domain-chip[aria-pressed=true]')?.textContent ?? null");
@@ -419,6 +426,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await button('4CH2');
   await hoverHint('.chain-list [data-mutated="true"][aria-pressed="true"]', 'L234A / L235A / P329G (EU)');
   await hoverHint('.applied-mutations [data-mutation="YTE"] .fc-details-button', 'Chain 1 · CH2 · M252Y / S254T / T256E');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.applied-mutations [data-mutation="YTE"] .fc-chain-tag')].map(tag => [tag.tagName, tag.textContent])`),
+    [['SPAN', 'Chain 1 · CH2'], ['SPAN', 'Chain 3 · CH2']], 'applied chain ownership is a static label');
   await evaluate("document.querySelector('.fc-mutation-group[data-category=other]:not([open]) > summary')?.click()");
   await button('Fit diagram');
   await hoverHint('.diagram [data-node="c0d3"] [data-glyph="constant"]', 'M252Y / S254T / T256E (EU)', false);
@@ -1626,6 +1635,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await frBonds(), 1);
   await button('1VH');
   assert.match(await evaluate("document.querySelector('.applied-mutations [data-mutation=dsfv] .fc-details-button').dataset.hint"), /H44C.*Kabat/s);
+  assert.equal(await evaluate("[...document.querySelectorAll('.applied-mutations [data-mutation=dsfv] .preset-head button')].every(button => button.classList.contains('fc-details-button'))"), true,
+    'dsFv endpoints are static labels');
   await button('Undo');
   assert.equal(await text(), scfv);
   assert.equal(await frBonds(), 0);
@@ -1742,8 +1753,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     })()`);
     const [red, green, blue, alpha] = channels;
     assert.ok(red > green && green > blue && alpha > 0 && alpha < 255, `CDR background is translucent amber: ${channels}`);
-    const legendSelector = '.chain-sequence-panel .cs-sequence-legend';
-    assert.equal(await evaluate(`document.querySelector('${legendSelector} > summary').textContent`), 'Sequence evidence');
+    assert.equal(await evaluate("document.querySelector('.chain-sequence-panel').textContent.includes('Sequence evidence')"), false);
     assert.match(legend, /CDR \(amber\)/);
     assert.doesNotMatch(legend, /FR \(neutral\)/);
   };
@@ -2294,7 +2304,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
       await evaluate("document.querySelector('.sequence-drawer-scroll').scrollTop = 0");
       const sequencesOnly = await responsiveLayout();
       assert.ok(sequencesOnly.drawer >= 180 && sequencesOnly.viewport >= 180 && sequencesOnly.overflow <= 1, JSON.stringify(sequencesOnly));
-      assert.equal(await evaluate("document.querySelector('.cs-sequence-legend').open"), false);
       await panel('Add domains', true);
       const open = await responsiveLayout();
       assert.equal(open.drawer, 0);

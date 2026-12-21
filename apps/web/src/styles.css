@@ -877,7 +877,6 @@ dialog.help-dialog::backdrop { background: rgb(15 23 42 / .36); backdrop-filter:
 .session-menu { position: relative; }
 .session-menu > summary { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 11px; border:1px solid var(--line); border-radius:8px; background:var(--surface-elevated); box-shadow:var(--highlight-edge),var(--shadow-xs); font-weight:550; list-style:none; cursor:pointer; }
 .session-menu > summary:hover { border-color:var(--line-strong); background:var(--hover); }
-.session-menu > summary::after { content:"▾"; font-size:11px; }
 .session-menu > summary::-webkit-details-marker { display: none; }
 .session-menu-panel { position: absolute; z-index: 8; top: calc(100% + 6px); right: 0; display: grid; gap: 4px; min-width: 170px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-elevated); box-shadow: var(--shadow); }
 .session-menu-panel button { width:100%; justify-content:flex-start; text-align:left; border:0; background:transparent; box-shadow:none; font-weight:500; }
@@ -1144,17 +1143,8 @@ button.fc-details-button, button.fc-details-button:hover { box-shadow: none; dis
 .batch-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 50%, var(--hover)); }
 .batch-table .numeric { color: var(--muted); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 .batch-table .batch-edit { height: 26px; padding-inline: 8px; font-size: 12px; }
-.batch-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.batch-table .batch-download-pdf {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-.batch-table .batch-download-pdf:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-elevated));
-}
+.batch-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.batch-row-actions .icon-button { width: 26px; height: 26px; border-radius: 7px; }
 .batch-thumb button {
   display: block; width: 100%; height: auto; padding: 3px;
   background: var(--field);
@@ -1328,7 +1318,6 @@ button.fc-details-button, button.fc-details-button:hover { box-shadow: none; dis
 .specificity-line > div { flex: 1; min-width: 90px; }
 .specificity-line .antigen-code { font-size: 0; gap: 0; }
 
-button[data-scopes]::after { content: ' ▾'; }
 .mutation-scope {
   position: fixed;
   inset: auto;
@@ -1406,8 +1395,17 @@ button[data-scopes]::after { content: ' ▾'; }
 .bd-modal textarea { font:13px var(--mono); min-height:75px; resize:vertical; }
 .bd-group { padding:12px 0; }
 .bd-export { position:relative; }
-.bd-export summary { list-style:none; display:inline-flex; align-items:center; height:30px; border:1px solid var(--line); border-radius:8px; background:var(--surface-elevated); box-shadow:var(--highlight-edge),var(--shadow-xs); padding:0 11px; font-weight:550; }
+.bd-export summary { list-style:none; display:inline-flex; align-items:center; gap:6px; height:30px; border:1px solid var(--line); border-radius:8px; background:var(--surface-elevated); box-shadow:var(--highlight-edge),var(--shadow-xs); padding:0 11px; font-weight:550; }
 .bd-export summary::-webkit-details-marker { display:none; }
+/* Dropdown and disclosure arrows share Icon expand: open menus point up, collapsed groups point right. */
+.session-menu > summary .icon, .bd-export summary .icon, button[data-scopes] .icon, .bd-group-toggle .icon { flex: none; transition: transform .15s ease; }
+.session-menu[open] > summary .icon, .bd-export[open] summary .icon, button[data-scopes][aria-expanded='true'] .icon { transform: rotate(180deg); }
+.bd-group-toggle[aria-expanded='false'] .icon { transform: rotate(-90deg); }
+button[data-scopes] { gap: 4px; }
+.fc-mutation-group > summary, .chain-sequence-panel .cs-legend > summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; }
+.fc-mutation-group > summary::-webkit-details-marker, .chain-sequence-panel .cs-legend > summary::-webkit-details-marker { display: none; }
+.fc-mutation-group > summary .icon, .chain-sequence-panel .cs-legend > summary .icon { flex: none; transition: transform .15s ease; }
+.fc-mutation-group:not([open]) > summary .icon, .chain-sequence-panel .cs-legend:not([open]) > summary .icon { transform: rotate(-90deg); }
 .bd-export>div { display:grid; position:absolute; z-index:5; right:0; top:calc(100% + 6px); background:var(--surface-elevated); box-shadow:var(--shadow); padding:6px; gap:4px; min-width:210px; }
 .bd-export>div button { width:100%; justify-content:flex-start; text-align:left; border:0; background:transparent; box-shadow:none; font-weight:500; }
 .bd-export>div button:hover:not(:disabled) { background:var(--hover); }

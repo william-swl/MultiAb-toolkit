@@ -159,7 +159,6 @@ export function readSession(content: string): { editor: EditorSnapshot; workspac
       check(r.draftBase === undefined || typeof r.draftBase === 'string');
       check(r.moleculeName === undefined || typeof r.moleculeName === 'string');
       check(r.changes === undefined || texts(r.changes));
-      check(r.information === undefined || texts(r.information));
       check(r.designWarnings === undefined || texts(r.designWarnings));
       check(
         r.diagnostics === undefined ||

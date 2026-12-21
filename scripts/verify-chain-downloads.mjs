@@ -384,8 +384,10 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await evaluate("document.querySelectorAll('.cs-numbering').length"), 0);
   const templateReview = await evaluate(`${engineering}?.textContent ?? ''`);
   assert.equal(await evaluate(`${engineering}.querySelectorAll('details').length`), 0);
-  assert.match(templateReview, /EU P228/);
-  assert.match(templateReview, /YTE/);
+  // Only warning-level review items are listed; informational notes (S228P, YTE) are no longer shown.
+  assert.match(templateReview, /^Engineering review \(2\)/);
+  assert.match(templateReview, /additional cysteine without a mapped bond/);
+  assert.doesNotMatch(templateReview, /Engineering notes|EU P228|YTE/);
   const deletion = preset('K447del');
   await wait(`document.querySelector('${deletion}')?.disabled === false`);
   await evaluate(`document.querySelector('${deletion}').click()`);
@@ -591,8 +593,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.deepEqual(await requests(), [importRequest]);
 
   await input(sourceField, numberedAbml.replace('VH(1:2)', 'VH*(1:2)[MOD:DISULFIDE,NOTE:DSFV-H44C]'));
-  const reviewVerified = `/Both specified cysteines are present\\..*Connectivity is unconfirmed\\./i.test(${engineering}?.textContent ?? '')`;
-  await wait(reviewVerified);
+  // dsFv review notes are informational and no longer shown in Sequences; engineering-review.test.ts covers their text.
+  await waitLabels(heavySite, heavyLabels);
   assert.deepEqual(await requests(), [importRequest]);
   await click(vh);
   await click('Info');
@@ -603,7 +605,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await waitLabels(lightSite, lightLabels);
   };
   await replaceHeavy('CA');
-  await wait(`${engineering}?.textContent.includes('The specified cysteine pair is not verified.')`);
   assert.deepEqual(await requests(), [importRequest]);
   await evaluate('window.numberingService.hold = true');
   await click('Numbering unavailable · Retry');
@@ -622,14 +623,12 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('Numbering unavailable · Retry');
   await waitLabels(heavySite, /A VH\(1\) · Domain 2 · Chain 1, residue 4.*Kabat 44AIMGT —/);
   await waitLabels(lightSite, lightLabels);
-  await wait(reviewVerified);
   assert.deepEqual(await requests(), [importRequest, refreshRequest, refreshRequest]);
   await click('Undo');
   await wait(staleHeavy);
   await waitLabels(lightSite, lightLabels);
   await click('Undo');
   await waitLabels(heavySite, heavyLabels);
-  await wait(reviewVerified);
   await unlink(join(directory, 'multiab-chains.pdf'));
   await unlink(join(directory, 'multiab-chains.fasta'));
   await click('Download PDF');
@@ -679,7 +678,6 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await confirmSession();
   await waitLabels(heavySite, heavyLabels);
   await waitLabels(lightSite, lightLabels);
-  await wait(reviewVerified);
   await unlink(projectPath);
   await click('Export session');
   const reopenedProject = await until(() => readFile(projectPath, 'utf8'), 'reopened session export');
@@ -794,5 +792,5 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     await wait(`${ch1}.querySelector('.cs-sequence code')?.textContent === ${JSON.stringify(sequence)}`);
     assert.equal(await evaluate(`${button('Download FASTA')}.disabled`), true);
   }
-  console.log('Sequence browser acceptance passed: chain views, clipboard, migrated reference selectors, Fc edits, Kabat/IMGT and constant numbering hover, dsFv review, session reopening, FASTA and PDF.');
+  console.log('Sequence browser acceptance passed: chain views, clipboard, migrated reference selectors, Fc edits, Kabat/IMGT and constant numbering hover, dsFv numbering evidence, session reopening, FASTA and PDF.');
 });

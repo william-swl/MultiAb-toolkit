@@ -56,7 +56,7 @@ Switch to **Collection** in the top bar to process multiple molecules at once fr
 - Click a molecule name to edit that row in the **Editor** (with its own undo history); when you return to Collection, row status and all exports are updated.
 
 
-Each run creates a new batch at the top and collapses earlier ones. Rename a batch in its header. Editing a row only updates its source batch. With multiple batches, export all batches matching the current source filter. Files use distinct names even when row names repeat. **Clear all** asks before removing batches and drafts from every source, including hidden batches.
+Each run creates a new batch at the top and collapses earlier ones. Rename a batch in its header. Each row has a pencil icon to rename the molecule and a download icon for its sequence PDF. Editing a row only updates its source batch. With multiple batches, export all batches matching the current source filter. Files use distinct names even when row names repeat. **Clear all** asks before removing batches and drafts from every source, including hidden batches.
 
 ## Assemble
 
@@ -72,7 +72,7 @@ Hover or focus a disabled Add or Generate control to see the first issue. Check 
 
 CSV preview lists the row, invalid field and reason. Re-select the same file after correcting it. Only valid rows are imported. Changing a name, group, note or CL override preserves trimmed sequences, numbering and FR edits. Whitespace and case do not count as sequence changes. A changed sequence requires fresh annotation. Closing an unsaved edit asks for confirmation.
 
-Use **Undo** immediately after deleting a card or unit, removing duplicates or changing FR in bulk. Later edits, workspace changes and session loads invalidate that undo. Removing all FR edits leaves generated batches intact. A shared-light conflict lists affected formats and the source gene for each choice. Skipping applies to conflicting rows in this run only. **Export ▾** closes after choosing an item, clicking outside or pressing Escape; Up and Down skip disabled actions. The status identifies PDF, ZIP or Excel. When batches exist but none is open, the status shows the batch and molecule count. Row status filters use the same **Passed** label as the row badge. To copy a row's AbML, open it in Editor.
+Use **Undo** immediately after deleting a card or unit, removing duplicates or changing FR in bulk. Later edits, workspace changes and session loads invalidate that undo. Removing all FR edits leaves generated batches intact. A shared-light conflict lists affected formats and the source gene for each choice. Skipping applies to conflicting rows in this run only. **Export** closes after choosing an item, clicking outside or pressing Escape; Up and Down skip disabled actions. The status identifies PDF, ZIP or Excel. When batches exist but none is open, the status shows the batch and molecule count. Row status filters use the same **Passed** label as the row badge. To copy a row's AbML, open it in Editor.
 
 ### Batch Exports
 

@@ -409,6 +409,13 @@ function replaceEdit(m: AbmlMolecule, chain: number, index: number, d: AbmlDomai
   return replace(m, chain, index, sized, supplied ? edited : undefined);
 }
 
+/** Terminal deletions fail when the supplied sequence already lacks, or cannot verify, the residues they remove. */
+const MISSING_TERMINUS: Readonly<Record<string, string>> = {
+  K447del: 'EU K447 is absent or not verified at the end of the supplied CH3 sequence',
+  GKdel: 'EU G446/K447 are absent or not verified at the end of the supplied CH3 sequence',
+  'H-upper-del': 'EU E216–C220 are absent or not verified at the start of the supplied hinge sequence',
+};
+
 /** Immutable one-domain transaction. Supplied ASEQ edits require an already bound backend map. */
 export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: number, presetId: string, enabled: boolean,
   eu?: BackendEuNumbering, replaceImportedId?: string, onOverride?: (notes: readonly string[]) => void): AbmlMolecule {
@@ -480,7 +487,7 @@ export function applyFcPreset(m: AbmlMolecule, chainIndex: number, domainIndex: 
   }
 
   const coords = resolve(r, false);
-  if (!coords) throw Error(r.id === 'K447del' ? 'EU K447 is absent or not verified at the end of the supplied CH3 sequence' : `Backend EU numbering does not verify all reference residues for ${r.id}`);
+  if (!coords) throw Error(MISSING_TERMINUS[r.id] ?? `Backend EU numbering does not verify all reference residues for ${r.id}`);
   // Work from the original verified coordinates throughout the transaction. Rival substitutions
   // do not shift positions, so they can be reset locally without reusing a map against edited ASEQ.
   const conflicts = (other: Rule): boolean => other.id !== r.id && other.kind === r.kind && (

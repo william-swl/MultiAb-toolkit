@@ -221,6 +221,23 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   })()`);
   const lightPdfContrast = await rowPdfContrast();
   assert.ok(lightPdfContrast >= 4.5, `Light row PDF button contrast: ${lightPdfContrast.toFixed(2)}`);
+  const rowChrome = await evaluate(`(() => {
+    const row = document.querySelector('.batch-table tbody tr');
+    const actions = [...row.querySelectorAll('.batch-row-actions .icon-button')];
+    return {
+      headers: [...document.querySelectorAll('.batch-table thead th')].map(th => th.textContent.trim()),
+      actions: actions.map(button => [button.getAttribute('aria-label'), button.dataset.hint, button.textContent.trim(), !!button.querySelector('svg')]),
+      notes: document.querySelector('.batch-results').textContent.includes('Engineering notes'),
+      arrows: [...document.querySelectorAll('.bd-export summary, .bd-group-toggle')].map(el => !!el.querySelector('svg.icon') && !/[▾▸]/.test(el.textContent)),
+    };
+  })()`);
+  assert.ok(rowChrome.headers.includes('Sketch') && !rowChrome.headers.includes('Structure'), JSON.stringify(rowChrome.headers));
+  assert.deepEqual(rowChrome.actions, [
+    ['Rename English one', 'Rename', '', true],
+    ['Download sequence PDF for row 1: English one', 'Download PDF', '', true],
+  ]);
+  assert.equal(rowChrome.notes, false, 'Collection rows have no Engineering notes');
+  assert.ok(rowChrome.arrows.length >= 2 && rowChrome.arrows.every(Boolean), `Export and group toggles use the SVG arrow: ${JSON.stringify(rowChrome.arrows)}`);
   assert.match(await evaluate("document.querySelector('.batch-thumb button').dataset.hint"), /Exports render on light paper/);
   const sequenceToggle = "document.querySelector('.batch-results .check input[type=checkbox]')";
   assert.equal(await evaluate('!!'+sequenceToggle),false);

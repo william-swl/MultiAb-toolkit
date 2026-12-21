@@ -5,7 +5,7 @@ import { AssembleView } from './batch-design';
 import { Editor } from './editor';
 import { loadSequenceImportLanguage, rememberSequenceImportLanguage, WorkbenchLanguage } from './sequence-import-language';
 import type { SequenceImportLanguage } from './sequence-import-language';
-import { Toast, TopBar } from './ui';
+import { Icon, Toast, TopBar } from './ui';
 import type { ToastNotification, WorkspaceMode } from './ui';
 import './styles.css';
 import { useConfirmDialog } from './ui';
@@ -234,7 +234,7 @@ function Workbench({
         actionsRef={setToolbar}
         sessions={
           <details className="session-menu" ref={sessionMenu}>
-            <summary>{t('session')}</summary>
+            <summary>{t('session')}<Icon name="expand" size={14} /></summary>
             <div className="session-menu-panel">
               <input
                 hidden

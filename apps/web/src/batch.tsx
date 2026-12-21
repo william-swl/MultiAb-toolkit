@@ -25,7 +25,7 @@ import {
 } from './sequence-request';
 import { downloadBlob } from './export';
 
-import { useConfirmDialog, ButtonHints, Icon } from './ui';
+import { useConfirmDialog, ButtonHints, Icon, IconButton } from './ui';
 import type { IconName, ToastNotification } from './ui';
 
 const PAGE_SIZE = 20;
@@ -159,7 +159,8 @@ function ExportDropdown({
           if (disabled) e.preventDefault();
         }}
       >
-        {t(all ? 'bdExportAll' : 'bdExport')} ▾
+        {t(all ? 'bdExportAll' : 'bdExport')}
+        <Icon name="expand" size={14} />
       </summary>
       <div>
         {exportKinds.map((k) => (
@@ -981,11 +982,12 @@ export function CollectionView({
                 <div key={g.id} className="bd-group" data-selected={g === current}>
                   <div className="bd-bar">
                     <button
+                      className="bd-group-toggle"
                       disabled={unavailable}
                       aria-expanded={current === g}
                       onClick={() => select(g === current ? null : g.id)}
                     >
-                      {current === g ? '▾' : '▸'} {t(label[g.origin])} · {g.rows.length}
+                      <Icon name="expand" size={14} /> {t(label[g.origin])} · {g.rows.length}
                     </button>
                     <input
                       aria-label={t('batchRename')}
@@ -1053,7 +1055,7 @@ export function CollectionView({
                             <tr>
                               <th scope="col">{t('batchRow')}</th>
                               <th scope="col">{t('moleculeName')}</th>
-                              <th scope="col">{t('batchStructure')}</th>
+                              <th scope="col">{t('batchSketch')}</th>
                               <th scope="col">{t('batchStatus')}</th>
                             </tr>
                           </thead>
@@ -1122,24 +1124,21 @@ export function CollectionView({
                                         >
                                           {row.id}
                                         </button>
-                                        <button
-                                          type="button"
-                                          className="batch-edit"
+                                        <IconButton
+                                          icon="edit"
                                           disabled={!canEditRows}
-                                          aria-label={t('batchRenameRow', { name: row.id })}
+                                          label={t('batchRenameRow', { name: row.id })}
+                                          data-hint={t('batchRename')}
                                           onClick={() => setRename({ index: row.index, name: row.id })}
-                                        >
-                                          {t('batchRename')}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="batch-edit batch-download-pdf"
+                                        />
+                                        <IconButton
+                                          icon="download"
+                                          className="icon-button batch-download-pdf"
                                           disabled={!canEditRows}
-                                          aria-label={t('batchDownloadRowPdf', { number: row.index + 1, name: row.id })}
+                                          label={t('batchDownloadRowPdf', { number: row.index + 1, name: row.id })}
+                                          data-hint={t('downloadPdf')}
                                           onClick={() => void downloadPdf(row)}
-                                        >
-                                          {t('batchRowPdf')}
-                                        </button>
+                                        />
                                       </div>
                                     )}
                                   </th>
@@ -1190,18 +1189,6 @@ export function CollectionView({
                                       {row.changes?.map((c) => (
                                         <small key={c}>{c}</small>
                                       ))}
-                                      {!!row.information?.length && (
-                                        <details className="status-reason-more">
-                                          <summary>
-                                            {t('reviewInfo')} ({row.information.length})
-                                          </summary>
-                                          <ul>
-                                            {row.information.map((note) => (
-                                              <li key={note}>{batchReviewNote(t, note, row.diagnostics)}</li>
-                                            ))}
-                                          </ul>
-                                        </details>
-                                      )}
                                       {row.classificationReviews.map((group) => (
                                         <VhhReview
                                           key={group.domainIds[0]}
