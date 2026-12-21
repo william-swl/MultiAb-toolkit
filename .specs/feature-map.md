@@ -45,7 +45,7 @@
 
 ## Library 固定参考序列
 
-- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 42 个条目。按构型合为 24 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索匹配两种语言的分组名、构型名和亚型。默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
+- **Editor → Library** 分为常规构型、1+1、2+1、1+1+1、2+2 和常用元件，共 42 个条目。按构型合为 24 张卡。分段按钮预览完整模板，点卡片加载当前版本。搜索亚类同步过滤预览和加载项。选中 IgG4 条目即可使用适用的 IgG4 预设，参考亚类按整链证据锁定。搜索按词匹配两种语言的分组名、构型名和亚型，所有词都需命中。搜索下方有**结合域 / 特异性数**两个下拉框，默认任意，与搜索取交集；亚型不做筛选，仅亚型不同的版本合为一张卡并在卡上切换，无 Fc 的构型始终保留。特异性数按构型的特异性槽位计数（Common-light KiH 为 2）。Assemble 的 Library 弹窗使用同一筛选栏、分组和卡片（不含常用元件，共 19 张卡）；复选框勾选卡上当前版本，每张卡最多选一个版本，切换亚型时选中项随之替换；与基准构型（已添加的首个构型，否则为首个勾选项）槽位签名不同的构型始终显示，但置灰、不可勾选并注明不匹配的槽位。[筛选回归](../apps/web/src/library-panel.test.ts) · [筛选原型](prototype/library-filter-unify.html)默认画布为有注释的 IgG1，并使用构型名称。点击 **Building Blocks / 常用元件** 将元件追加到画布，保留原布局、分子名和双方的特异性标记，并为追加的域重新编号，随之重映射序列、配对、二硫键及编号证据。空画布直接载入元件，无效 AbML 会提示修复。点击完整构型或从 Gallery 打开分子会替换整图并填入相应名称，均可通过通知中的 **Undo** 还原。[Library 原型](../.specs/prototype/workbench-info-and-catalogs.html) · [追加回归](../apps/web/src/editor-state.test.ts) · [浏览器验收](../scripts/verify-editor-browser.mjs)
 - **IgG1 KiH CrossMab (2+1)** 使用五条链。两条重链、三条短链组成两个常规 Fab 和一个交叉 Fab。F(ab′)₂ 的两个重链位于内侧，短交界接头在同一 Fab 的两行之间绘制。原有 Fc 支架在追加独立元件时保持位置。[参考序列和布局规则](antibody-engineering-qa.md#library-固定参考序列)
 - 打开带 IgA、IgM、IgE 域级元数据的会话 JSON 时，编辑器提供双语提醒和可撤销的清除操作。序列和其他备注保留。
 - CI 的 `sequence-test` 使用真实默认模型逐条复算 Library 快照；`test` 核对 42 条构型的 FASTA、端点、编号及无重叠渲染，`fc-workflow` 检查加载、搜索、参考锁定、IgG4 预设和清除标签后恢复。 [界面原型](../.specs/prototype/workbench-info-and-catalogs.html) · [规则与测试](antibody-engineering-qa.md#library-固定参考序列)
@@ -242,7 +242,7 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 ## Phase 7 操作与验收
 
 - [构型图测试](../packages/core/src/abml-render.test.ts)覆盖 42 个模板。画布、SVG、PNG 和 PDF 共享 18 号 `Chain x`。按首域旋转后的外框定位，发生碰撞时先横移再上移，计入 viewBox 和外部标注避障。接头长度按供给序列、声明长度、未知的顺序显示。域提示保留手工备注，键端证据在连线上查看。
-- [双语原型](../.specs/prototype/phase7.html)与[编辑器验收](../scripts/verify-editor-browser.mjs)覆盖突变详情、关闭按钮、专利说明分行和适用 Fc 亚类。已应用项按链和域列位点。纯预览允许指针穿过，含候选项的菜单在选择框聚焦期间保持打开。Library 空搜索推荐 IgG1、CrossMab、VHH–Fc 和 Fab。
+- [双语原型](../.specs/prototype/phase7.html)与[编辑器验收](../scripts/verify-editor-browser.mjs)覆盖突变详情、关闭按钮、专利说明分行和适用 Fc 亚类。已应用项按链和域列位点。纯预览允许指针穿过，含候选项的菜单在选择框聚焦期间保持打开。Library 无结果时提示并提供重置筛选。
 - [序列报告测试](../apps/web/src/chain-sequence-pdf.test.ts)和[批量导出验收](../scripts/verify-batch-browser.mjs)核对精简后的正文、书签、失败状态、中文分类提示、CSV 诊断及总览链接。三行混合样例生成一页总览和三页详情。
 
 ## Phase 6 操作与验收

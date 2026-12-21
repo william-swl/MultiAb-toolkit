@@ -1,5 +1,6 @@
 import { DiagramImage } from './structure-preview';
 import { useMemo, useState } from 'react';
+import type { JSX } from 'react';
 import { formatSlotProfile, ABML_LIBRARY, parseAbml, renderAbmlSvg, withDomainMetadata, withDomainSequences } from '@multiab/core';
 import type { AbmlLibraryEntry, LibraryGroup } from '@multiab/core';
 import { sequenceImportResources, sequenceImportText } from './sequence-import-language';
@@ -60,72 +61,117 @@ export const libraryFormats = ([
   ["scFv (VL–VH)", "scfv-lh"]
  ] as const).map(([title,...ids]) => ({ title, entries: ids.map(id => ABML_LIBRARY.find(entry => entry.id === id)!) }));
 
-function specificitySlotCount(abml: string) {
-  const molecule = parseAbml(abml).molecule;
-  return new Set(molecule.chains.flatMap(chain => chain.domains.map(domain => domain.specificity).filter(Boolean))).size;
+export type LibraryDomain = '' | 'fv' | 'vhh';
+export interface LibraryFilter { query: string; domain: LibraryDomain; specificities: string }
+export const emptyLibraryFilter: LibraryFilter = { query: '', domain: '', specificities: '' };
+/** One card per format; variants differ only by subclass and are switched on the card. */
+export interface LibraryCard { title: string; group: LibraryGroup; variants: AbmlLibraryEntry[] }
+type LibraryText = ReturnType<typeof sequenceImportText>;
+
+export function hasLibraryFilter({ query, domain, specificities }: LibraryFilter): boolean {
+  return !!(query.trim() || domain || specificities);
 }
 
-export function matchesComposition(abml:string,filter:string){
-  const profile=formatSlotProfile(parseAbml(abml).molecule);
-  return !filter || (filter==='fv'?profile.fvCount>0&&!profile.vhhCount:profile.vhhCount>0);
+/** One rule for Editor Library and Assemble: every search word AND each non-Any dropdown must match. */
+export function matchesLibraryFilter(entry: AbmlLibraryEntry, title: string, filter: LibraryFilter): boolean {
+  const molecule = parseAbml(entry.abml).molecule;
+  const { fvCount, vhhCount, composition, slots } = formatSlotProfile(molecule);
+  if (filter.domain === 'fv' && (!fvCount || vhhCount)) return false;
+  if (filter.domain === 'vhh' && !vhhCount) return false;
+  if (filter.specificities && slots.length !== Number(filter.specificities)) return false;
+  const words = searchText(filter.query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const groupNames = Object.values(sequenceImportResources).map(({ translation }) => translation[groupLabels[entry.group]]);
+  const order = /scFv|BiTE/.test(title) ? title.includes('VL–VH') ? 'lh' : 'hl' : '';
+  const keywords = [composition, vhhCount ? 'nanobody 纳米抗体' : '', vhhCount && fvCount ? 'mixed 混合' : ''];
+  const text = searchText([...keywords, title, order, entry.title, entry.id, entry.subclass, entry.stabilized ? 'S228P' : '', ...groupNames].join(' '));
+  return words.every(word => text.includes(word));
 }
-export function profileKeywords(abml:string){
-  const {fvCount,vhhCount,composition}=formatSlotProfile(parseAbml(abml).molecule);
-  return [composition,vhhCount?'nanobody 纳米抗体':'',vhhCount&&fvCount?'mixed 混合':''].join(' ');
+
+/** Cards grouped in Library order; a card keeps only the variants that match, and drops out when none do. */
+export function libraryCards(filter: LibraryFilter, { blocks = true }: { blocks?: boolean } = {}): [LibraryGroup, LibraryCard[]][] {
+  const result = new Map<LibraryGroup, LibraryCard[]>();
+  for (const { title, entries } of libraryFormats) {
+    const group = entries[0]!.group;
+    const variants = blocks || group !== 'blocks' ? entries.filter(e => matchesLibraryFilter(e, title, filter)) : [];
+    if (variants.length) result.set(group, [...result.get(group) ?? [], { title, group, variants }]);
+  }
+  return [...result];
 }
+
+export function shownVariant(card: LibraryCard, versions: Record<string, string>): AbmlLibraryEntry {
+  return card.variants.find(e => e.id === versions[card.title]) ?? card.variants[0]!;
+}
+
+export function LibraryGroupHead({ group, count, t }: { group: LibraryGroup; count: number; t: LibraryText }): JSX.Element {
+  return <>
+    <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{count}</span></div>
+    {group === 'blocks' && <p className="library-group-hint">{t('libraryBlocksHint')}</p>}
+  </>;
+}
+
+export function LibraryVariantSwitch({ card, shown, onSwitch }: {
+  card: LibraryCard; shown: AbmlLibraryEntry; onSwitch: (entry: AbmlLibraryEntry) => void;
+}): JSX.Element | null {
+  if (card.variants.length < 2) return null;
+  return <div className="variant-row" role="group" aria-label={card.title}>
+    {card.variants.map(v => <button key={v.id} type="button" aria-pressed={shown.id === v.id}
+      onClick={() => onSwitch(v)}>{v.stabilized ? 'IgG4 (S228P)' : v.subclass}</button>)}
+  </div>;
+}
+
+export function LibraryFilterBar({ filter, onChange, t, count }: {
+  filter: LibraryFilter; onChange: (filter: LibraryFilter) => void; t: LibraryText; count: number;
+}): JSX.Element {
+  const set = (patch: Partial<LibraryFilter>) => onChange({ ...filter, ...patch });
+  const facet = (label: string, value: string, options: [string, string][], patch: (value: string) => Partial<LibraryFilter>) =>
+    <label className="library-facet"><span>{label}</span>
+      <select value={value} onChange={event => set(patch(event.currentTarget.value))}>
+        <option value="">{t('filterAny')}</option>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select></label>;
+  return <div className="library-filters">
+    <label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
+      type="search" placeholder={t('libraryPlaceholder', { count: libraryFormats.length })}
+      value={filter.query} onChange={event => set({ query: event.currentTarget.value })}/></label>
+    <div className="library-facets">
+      {facet(t('libraryBindingDomain'), filter.domain, [['fv', t('iaFv')], ['vhh', t('iaVhh')]], domain => ({ domain: domain as LibraryDomain }))}
+      {facet(t('librarySpecificities'), filter.specificities, ['1', '2', '3'].map(n => [n, n]), specificities => ({ specificities }))}
+    </div>
+    {hasLibraryFilter(filter) && count > 0 && <p className="library-filter-foot">
+      <span role="status">{t('libraryResults', { count })}</span>
+      <button type="button" onClick={() => onChange(emptyLibraryFilter)}>{t('resetFilters')}</button></p>}
+    {count === 0 && <p className="library-empty" role="status">{t('libraryEmpty')}
+      <button type="button" onClick={() => onChange(emptyLibraryFilter)}>{t('resetFilters')}</button></p>}
+  </div>;
+}
+
 export function LibraryPanel({ active, language, onPick }: {
   active: boolean; language: SequenceImportLanguage; onPick: (entry: AbmlLibraryEntry) => void;
-}) {
+}): JSX.Element {
   const [versions, setVersions] = useState<Record<string,string>>({});
-  const [filter,setFilter]=useState('');
-  const [subclass, setSubclass] = useState('');
-  const [slots, setSlots] = useState('');
-  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState(emptyLibraryFilter);
   const t = sequenceImportText(language);
-  const groups = useMemo(() => {
-    const words = searchText(query).split(/\s+/).filter(Boolean);
-    const result = new Map<LibraryGroup, { title: string; entry: AbmlLibraryEntry; entries: AbmlLibraryEntry[] }[]>();
-    for (const {title, entries} of libraryFormats) {
-      const group = entries[0]!.group;
-      const names = Object.values(sequenceImportResources).map(({translation}) => translation[groupLabels[group]]);
-      const matches = entries.filter(e => {
-        const text = searchText([profileKeywords(e.abml),title, /scFv|BiTE/.test(title) ? title.includes('VL–VH') ? 'lh' : 'hl' : '', e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
-        return (!subclass || e.subclass === subclass) && matchesComposition(e.abml,filter) && (!slots || specificitySlotCount(e.abml) === Number(slots)) && words.every(word => text.includes(word));
-      });
-      const entry = matches.length ? matches.find(e => e.id === versions[title]) ?? matches[0] : undefined;
-      if (entry) result.set(group, [...result.get(group) ?? [], {title,entry,entries: matches}]);
-    }
-    return [...result];
-  }, [query, versions, filter, slots, subclass]);
+  const groups = useMemo(() => libraryCards(filter), [filter]);
+  const count = groups.reduce((total, [, cards]) => total + cards.length, 0);
 
   return <div className="library-panel" lang={language}>
-    <div className="library-filters"><div className="library-subclass-filter" role="group" aria-label={t('librarySubclass')}><button type="button" aria-pressed={!subclass} onClick={() => setSubclass('')}>{t('filterAny')}</button>{['IgG1', 'IgG4'].map(x => <button type="button" key={x} aria-pressed={subclass === x} onClick={() => setSubclass(x)}>{x}</button>)}</div><label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
-      type="search" placeholder={t('libraryPlaceholder', { count: libraryFormats.length })}
-      value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
-    <select aria-label={t('libraryVType')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="">{t('filterAny')}</option><option value="fv">{t('iaFv')}</option><option value="vhh">{t('iaVhh')}</option></select>
-    <select aria-label={t('librarySpecificitySlots')} value={slots} onChange={e=>setSlots(e.target.value)}><option value="">{t('filterAny')}</option>{[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
-    {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })} {filter && t(filter === 'fv' ? 'iaFv' : 'iaVhh')}
-      <button type="button" onClick={() => { setQuery(''); setFilter(''); setSlots(''); setSubclass(''); }}>{t('resetFilters')}</button></p>}
-    {groups.map(([group, entries]) => <section key={group} className="library-group">
-      <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{entries.length}</span></div>
-      {group === 'blocks' && <p className="library-group-hint">{t('libraryBlocksHint')}</p>}
-      <div className="library-grid">{entries.map(({entry,title: name, entries: variants}) => {
+    <LibraryFilterBar filter={filter} onChange={setFilter} t={t} count={count}/>
+    {groups.map(([group, cards]) => <section key={group} className="library-group">
+      <LibraryGroupHead group={group} count={cards.length} t={t}/>
+      <div className="library-grid">{cards.map(card => {
+        const entry = shownVariant(card, versions);
         const title = [entry.title, entry.subclass].filter(Boolean).join(' · ');
         const action = t(group === 'blocks' ? 'libraryAddAction' : 'libraryReplaceAction', { title });
-        return <div className="format-card" key={name}><button type="button" data-library-id={entry.id}
+        return <div className="format-card" key={card.title}><button type="button" data-library-id={entry.id}
           className="library-card" aria-label={action} onClick={() => onPick(entry)}>
           <small className="ia-tag">{formatSlotProfile(parseAbml(entry.abml).molecule).composition}</small>{active && <DiagramImage svg={thumbnail(entry)} alt=""/>}
           {group === 'blocks' && <span className="library-add-mark" aria-hidden="true">+</span>}
           <span className="library-card-foot">
-            <span className="library-card-name"> {name}</span>
+            <span className="library-card-name"> {card.title}</span>
           </span>
         </button>
-        {variants.length > 1 && <div className="variant-row" role="group" aria-label={name}>
-          {variants.map(v => <button key={v.id} type="button" aria-pressed={entry.id === v.id}
-            onClick={() => {
-              setVersions(values => ({...values, [name]: v.id}));
-            }}>{v.stabilized ? 'IgG4 (S228P)' : v.subclass}</button>)}
-        </div>}</div>;
+        <LibraryVariantSwitch card={card} shown={entry} onSwitch={v => setVersions(values => ({ ...values, [card.title]: v.id }))}/>
+        </div>;
       })}</div>
     </section>)}
   </div>;

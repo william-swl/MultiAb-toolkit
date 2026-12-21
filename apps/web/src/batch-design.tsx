@@ -1,4 +1,5 @@
-import { matchesComposition, profileKeywords, libraryFormats } from './library-panel';
+import { emptyLibraryFilter, libraryCards, LibraryFilterBar, LibraryGroupHead, LibraryVariantSwitch, shownVariant } from './library-panel';
+import type { LibraryCard } from './library-panel';
 import { DiagramImage } from './structure-preview';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -262,11 +263,8 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
   const [modal, setModal] = useState('');
   const [warning, setWarning] = useState('');
   const [selected, setSelected] = useState<Format[]>([]);
-  const [subclass, setSubclass] = useState('');
-  const [size, setSize] = useState(0);
-  const [only, setOnly] = useState(true);
-  const [query, setQuery] = useState('');
-  const [kind, setKind] = useState('');
+  const [filter, setFilter] = useState(emptyLibraryFilter);
+  const [versions, setVersions] = useState<Record<string, string>>({});
   const base = formats[0] ?? selected[0];
   const mismatch = (f: Format) =>
     base && info(f).signature !== info(base).signature
@@ -444,25 +442,15 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
     modal === 'common' && !reason
       ? formats.map((f) => ({ f, codes: conflictingSlots(f, d) })).filter((x) => x.codes.length)
       : [];
-  const choicesByGroup =
-    modal !== 'library'
-      ? []
-      : libraryFormats.filter(({ entries }) => entries[0]?.group !== 'blocks').flatMap(({ title, entries }) => {
-          const variants = entries.filter((e) =>
-            [title, e.title, e.id, e.subclass, profileKeywords(e.abml)]
-              .join(' ')
-              .toLowerCase()
-              .replaceAll('–', '-')
-              .includes(query.trim().toLowerCase().replaceAll('–', '-'))
-          );
-          const candidates = subclass ? variants.filter((e) => e.subclass === subclass) : variants;
-          return candidates.flatMap(entry => {
-            const f = library.find((x) => x.id === entry.id);
-            return f && (!size || codes(f).length === size) && matchesComposition(f.abml, kind) && (!only || !mismatch(f))
-              ? [{ f, group: entry.group }]
-              : [];
-          });
-        });
+  const cardGroups = modal === 'library' ? libraryCards(filter, { blocks: false }) : [];
+  const cardCount = cardGroups.reduce((total, [, cards]) => total + cards.length, 0);
+  const libraryFormat = (id: string) => library.find((x) => x.id === id);
+  // A card holds at most one selected variant; switching the subclass moves the selection with it.
+  function switchVariant(card: LibraryCard, id: string) {
+    setVersions((values) => ({ ...values, [card.title]: id }));
+    const next = libraryFormat(id);
+    if (next) setSelected((list) => list.map((f) => (card.variants.some((v) => v.id === f.id) ? next : f)));
+  }
   const validRows = csv.filter((r) => r.unit).length;
   const counts = t('bdCounts', { valid: validRows, skip: csv.length - validRows });
   const unique = formats.filter((_, i) => keys.indexOf(keys[i]!) === i);
@@ -482,10 +470,8 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
               </button>
               <button
                 onClick={() => {
-                  setSize(0);
-                  setOnly(true);
-                  setQuery('');
-                  setKind('');
+                  setFilter(emptyLibraryFilter);
+                  setVersions({});
                   setSelected([]);
                   open('library');
                 }}
@@ -871,63 +857,37 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
             {modal === 'library' && (
               <>
                 {!!selected.length && <div className="bd-bar">{selected.map(f => <button key={f.id} onClick={() => setSelected(selected.filter(x => x !== f))}>{formatName(f)} ×</button>)}</div>}
-                <div className="bd-bar ia-filters">
-                  {['', 'IgG1', 'IgG4'].map((x) => (
-                    <button key={x} aria-pressed={subclass === x} onClick={() => setSubclass(x)}>
-                      {x || t('filterAny')}
-                    </button>
-                  ))}
-                  <input
-                    type="search"
-                    placeholder={t('librarySearch')} aria-label={t('librarySearch')}
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                  <select aria-label={t('iaType')} value={kind} onChange={(e) => setKind(e.target.value)}>
-                    <option value="">{t('filterAny')}</option>
-                    <option value="fv">{t('iaFv')}</option>
-                    <option value="vhh">{t('iaVhh')}</option>
-                  </select>
-                  <label>
-                    <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />
-                    {t('iaCompatible')}{base && ' · '+info(base).signature}
-                  </label>
-                  <label>
-                    {t('bdSlots')}{' '}
-                    <select value={size} onChange={(e) => setSize(+e.target.value)}>
-                      <option value={0}>{t('filterAny')}</option>
-                      {[...new Set(library.map((f) => codes(f).length))].sort().map((n) => (
-                        <option key={n}>{n}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                {!choicesByGroup.length && <p>{t('libraryEmpty', { query })}</p>}
-                {[...new Set(choicesByGroup.map((x) => x.group))].map((group) => (
-                  <section key={group}>
-                    <h3>{group === 'core' ? t('libraryCore') : group === 'blocks' ? t('libraryBlocks') : group}</h3>
+                <LibraryFilterBar filter={filter} onChange={setFilter} t={t} count={cardCount} />
+                {cardGroups.map(([group, cards]) => (
+                  <section key={group} className="library-group">
+                    <LibraryGroupHead group={group} count={cards.length} t={t} />
                     <div className="bd-cards">
-                      {choicesByGroup
-                        .filter((x) => x.group === group)
-                        .map(({ f }) => (
-                          <div key={f.id} className="bd-card" title={mismatch(f)}>
-
+                      {cards.map((card) => {
+                        const entry = shownVariant(card, versions);
+                        const f = libraryFormat(entry.id);
+                        if (!f) return null;
+                        const reason = mismatch(f);
+                        return (
+                          <div key={card.title} className="bd-card" data-incompatible={!!reason || undefined} title={reason}>
                             <label>
                               <small className="ia-tag">{info(f).composition}</small>
                               <input
                                 type="checkbox"
-                                disabled={!!mismatch(f)}
+                                aria-label={formatName(f)}
+                                disabled={!!reason}
                                 checked={selected.includes(f)}
                                 onChange={() =>
                                   setSelected(selected.includes(f) ? selected.filter((x) => x !== f) : [...selected, f])
                                 }
                               />
                               <Picture f={f} />
-                              {f.moleculeName}
+                              <span className="bd-card-name">{card.title}</span>
                             </label>
-                            {mismatch(f) && <small className="bd-alert">{mismatch(f)}</small>}
+                            <LibraryVariantSwitch card={card} shown={entry} onSwitch={(v) => switchVariant(card, v.id)} />
+                            {reason && <small className="bd-alert">{reason}</small>}
                           </div>
-                        ))}
+                        );
+                      })}
                     </div>
                   </section>
                 ))}

@@ -84,7 +84,11 @@ Click a card below to see and copy its AbML 1.3 code:
 
 <TopologyShowcase />
 
-The Library has **42 entries in 6 groups** (24 cards, some cards switch between IgG1 and IgG4). Each entry ships with its framework sequence, numbering and disulfide information, so loading one **needs no network and does not rerun annotation**:
+The Library has **42 entries in 6 groups** (24 cards, some cards switch between IgG1 and IgG4). Each entry ships with its framework sequence, numbering and disulfide information, so loading one **needs no network and does not rerun annotation**.
+
+To narrow the list, type words in the search box (every word must match a format name, group or subclass), then pick **Binding domain** (Fv only / With VHH) and **Specificities** (1–3) from the dropdowns below it. Versions that differ only by subclass share one card; switch IgG1 / IgG4 (S228P) at the bottom of the card. All conditions combine; **Reset filters** clears them. The Library dialog in Assemble uses the same filters and cards (without building blocks); each card selects at most one version, and switching the subclass swaps the selection; formats that do not match the slots of the first format are greyed out with the reason.
+
+The table below lists every entry:
 
 | Group | Included Formats | Notes |
 | --- | --- | --- |

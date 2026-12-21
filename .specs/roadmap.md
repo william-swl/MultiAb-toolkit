@@ -702,12 +702,8 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 
 - 顶部 Import session 与 Export session 合并为 Session 菜单，点击后显示导入和导出操作，并保持中英文文案同步。
 
-## Library 筛选简化
+## Library 筛选
 
-- Library 筛选统一为 `V-type` 与 `Specificity slots` 两个下拉控件，移除含义不清的 `Compatible only` 复选框。
-
-- Library 与 Assemble 已统一 Subclass、V-type、Specificity slots 筛选顺序和 Any 默认状态。
-
-- Library 与 Assemble 的亚型、V-type、槽位筛选已严格按过滤结果展示，Session 菜单样式与移动端选择器已统一。
-
-- Session 菜单已支持操作后、外部点击和 Esc 自动收起。构建与单元测试通过，桌面浏览器验收仍受当前环境下载和 Editor 断言失败影响。
+- Editor → Library 与 Assemble → Library 共用 `LibraryFilterBar`、`libraryCards()`、`LibraryGroupHead` 与 `LibraryVariantSwitch`：一个构型一张卡，亚型在卡上切换；筛选只有搜索（按词、全部命中）＋ 结合域 / 特异性数两个带标签下拉框，默认任意，条件取交集。不设亚型筛选，以免滤掉无 Fc 的构型。Assemble 每张卡最多选一个版本，切换亚型时选中项原位替换。[已确认原型](prototype/library-filter-unify.html)
+- 特异性数取 `formatSlotProfile().slots`，修正 Common-light KiH 曾被计为 3 的问题；有筛选时显示结果数与重置，无结果时两处同样提示并可重置。Assemble 不再有“仅显示兼容构型”复选框：与基准构型槽位签名不同的构型始终显示，置灰、禁止勾选并注明不匹配的槽位。
+- Session 菜单支持操作后、外部点击和 Esc 自动收起。

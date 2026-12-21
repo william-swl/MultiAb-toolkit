@@ -4,7 +4,7 @@ Process many molecules at once: import and export in the browser, produce PDFs f
 
 **Save to Collection** stores an independent snapshot with a unique ID. **Send to Assemble** adds a template. Check the bound units for each card in the assembly preview. Generation opens a new group. Filter Collection by assembled, parsed or editor origin.
 
-Search for fv, vhh, nanobody or mixed. The first selected format establishes the slot requirements. Deselect it to recalculate compatibility. Clear **Compatible only** to inspect mismatches. Swap preserves the original and is disabled for conflicting slots.
+Search for fv, vhh, nanobody or mixed. The first selected format establishes the slot requirements. Deselect it to recalculate compatibility. Formats whose slots do not match stay visible but are greyed out, cannot be selected and state the mismatch. Swap preserves the original and is disabled for conflicting slots.
 
 Valid legacy ASEQ and DSEQ records are stored separately. Copied and exported AbML excludes sequences and internal tags. A final AbML bookmark opens the structure in sequence PDFs. FASTA and PNG archives include `abml-manifest.csv`. Failed rows retain their status with an empty structure. The complete archive `multiab-bundle.zip` also contains results.csv, chains.csv, abml/, fasta/ and reports/. Save a session to resume editing.
 

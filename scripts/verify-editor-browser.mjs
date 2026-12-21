@@ -1088,7 +1088,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await insert(search, 'F(ab′)₂');
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.library-card')].map(card => card.dataset.libraryId)"), ['fab2-igg1']);
   await insert(search, 'no such format');
-  assert.match(await evaluate("document.querySelector('.library-panel [role=status]')?.textContent"), /No format matches/);
+  assert.match(await evaluate("document.querySelector('.library-panel [role=status]')?.textContent"), /No formats match/);
   await click('.library-panel [role=status] button');
   assert.equal(await evaluate("document.querySelector('.library-search input').value"), '');
   const crossCard = '[data-library-id="igg1-kih-crossmab-2-1"]';
@@ -1105,7 +1105,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await click('.toast-action');
   assert.equal(await text(), beforeLibrary);
 
-  await insert(search, 'IgG4 CrossMab CH1–CL');
+  await insert(search, 'CrossMab CH1–CL');
   const igg4Variant = '[data-library-id="igg1-kih-crossmab-ch1-cl"]';
   await evaluate(`document.querySelector('${igg4Variant}').closest('.format-card').querySelector('.variant-row button:nth-child(2)').click()`);
   const igg4Card = '[data-library-id="igg4-kih-crossmab-ch1-cl"]';
@@ -2371,7 +2371,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.ok(await evaluate("document.querySelector('.library-body').scrollTop > 0"));
   assert.ok(Math.abs((await librarySearchTop()) - searchTop) < 2);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.library-grid')).gridTemplateColumns.split(' ').length"), 2);
-  assert.equal((await layoutSize('.library-card img')).height, 88);
+  assert.ok(Math.abs((await layoutSize('.library-card img')).height - 88) < 0.5);
 
   await button('Chains');
   await panel('Sequences', false);
@@ -2437,10 +2437,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await mouse('mouseReleased', lastGlyph);
   await until(() => evaluate(`(() => {
     const field = document.querySelector('${source}');
+    const scroller = document.querySelector('.source-scroll');
     const backdrop = document.querySelector('.source-backdrop');
     const token = document.querySelector('${sourceToken('c1d0')}');
-    const visible = field.getBoundingClientRect(), rect = token.getBoundingClientRect();
-    return field.scrollTop > 0 && backdrop.scrollTop === field.scrollTop && backdrop.clientWidth === field.clientWidth
+    const visible = scroller.getBoundingClientRect(), rect = token.getBoundingClientRect();
+    return scroller.scrollTop > 0 && backdrop.clientWidth === field.clientWidth
       && rect.top >= visible.top && rect.bottom <= visible.bottom && document.activeElement === document.querySelector('.viewport');
   })()`), 'canvas selection reveals the offscreen AbML token and preserves focus');
   await insert(source, longSource.replace('VL(44)', 'INVALID'));

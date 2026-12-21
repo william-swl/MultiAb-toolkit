@@ -1,0 +1,77 @@
+<!-- 状态：已确认 — Library 显示统一：卡片内切换亚型，去掉亚型筛选（Editor + Assemble）；每张卡最多选一个版本 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Library unify (待确认)</title>
+<style>
+:root{font:14px/1.4 system-ui,sans-serif;color:#0f172a;background:#e9eef5;--line:#d6dfeb;--surface:#fff;--field:#f1f5fa;--accent:#2563eb;--muted:#4b5a6e}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:grid;gap:28px}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 8px;color:var(--muted)}
+.row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;width:340px}
+.panel.wide{width:760px}
+.search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--muted);background:var(--field)}
+.facets{display:grid;gap:6px;margin-top:8px}
+.wide .facets{grid-template-columns:repeat(2,200px);gap:8px}
+.facet{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:8px;font-size:12px;font-weight:650;color:var(--muted)}
+.wide .facet{grid-template-columns:1fr;gap:3px}
+.facet select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);font:inherit;font-size:13px;font-weight:400;color:#0f172a}
+.foot{display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--muted)}.foot button{border:0;background:none;color:var(--accent);font:inherit;padding:0}
+.group{display:flex;justify-content:space-between;margin:14px 0 7px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.wide .grid{grid-template-columns:repeat(3,1fr)}
+.card{position:relative;border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:6px;background:#fff}
+.card.on{border-color:var(--accent);box-shadow:0 0 0 2px #2563eb22}
+.card .tag{justify-self:start;font-size:11px;padding:2px 6px;border-radius:5px;background:#d9f4ee;color:#14564b}
+.card .pic{height:70px;border-radius:6px;background:repeating-linear-gradient(45deg,#eef3f9,#eef3f9 6px,#f7f9fc 6px,#f7f9fc 12px)}
+.card .name{text-align:center;font-weight:650;font-size:13px}
+.card input{position:absolute;top:8px;right:8px}
+.variants{display:flex;background:var(--field);border-radius:8px;padding:2px}
+.variants button{flex:1;border:0;background:none;border-radius:6px;padding:5px;font:inherit;font-size:12px;font-weight:600;color:#0f172a}
+.variants button[aria-pressed=true]{background:#1d4ed8;color:#fff}
+.card.off{background:var(--field);color:var(--muted)}.card.off .pic,.card.off .tag{filter:grayscale(1);opacity:.5}
+.card.off small{color:#854500;background:#fff2cd;border-radius:5px;padding:3px 6px;font-size:11px}
+.chips{display:flex;gap:6px;margin-bottom:10px}.chips span{border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:12px}
+.note{font-size:13px;color:var(--muted);max-width:820px;margin:0}
+</style></head><body>
+<h1>Library — one display rule for Editor and Assemble</h1>
+<p class="note">规则：同一构型只占一张卡，仅亚型不同的版本在卡片底部切换（IgG1 / IgG4 (S228P)），没有 Fc 的构型照常显示且不带切换。去掉亚型筛选，只保留 搜索 + 结合域 + 特异性数。搜索仍可匹配“IgG4”等文字，此时卡片只保留命中的版本。分组标题、计数（按卡片数）、空态与重置两处一致。Assemble 卡片右上角复选框勾选<strong>当前显示的版本</strong>，每张卡最多选一个版本，切换亚型时选中项随之替换；与基准构型槽位不匹配的卡片置灰、不可勾选并注明原因。</p>
+
+<div class="row">
+<div><h2>Editor · default (EN, narrow)</h2>
+<div class="panel">
+ <div class="search">⌕ Search 24 formats</div>
+ <div class="facets"><label class="facet"><span>Binding domain</span><select><option>Any</option><option>Fv only</option><option>With VHH</option></select></label><label class="facet"><span>Specificities</span><select><option>Any</option><option>1</option><option>2</option><option>3</option></select></label></div>
+ <div class="group"><span>Core formats</span><span>2</span></div>
+ <div class="grid">
+  <div class="card"><span class="tag">Fv</span><div class="pic"></div><div class="name">IgG</div><div class="variants"><button aria-pressed="true">IgG1</button><button>IgG4 (S228P)</button></div></div>
+  <div class="card"><span class="tag">VHH</span><div class="pic"></div><div class="name">VHH–Fc</div><div class="variants"><button aria-pressed="true">IgG1</button><button>IgG4 (S228P)</button></div></div>
+ </div>
+ <div class="group"><span>1+1 formats</span><span>9</span></div>
+ <div class="grid">
+  <div class="card"><span class="tag">Fv</span><div class="pic"></div><div class="name">BiTE (VH–VL / VH–VL)</div></div>
+  <div class="card"><span class="tag">VHH</span><div class="pic"></div><div class="name">Tandem VHH (1+1)</div></div>
+ </div>
+</div></div>
+
+<div><h2>Editor · active filter (中文)</h2>
+<div class="panel" lang="zh">
+ <div class="search">⌕ 搜索 24 个构型</div>
+ <div class="facets"><label class="facet"><span>结合域</span><select><option>任意</option><option>纯 Fv</option><option selected>含 VHH</option></select></label><label class="facet"><span>特异性数</span><select><option>任意</option><option>1</option><option>2</option><option>3</option></select></label></div>
+ <div class="foot"><span>5 个结果</span><button>重置筛选</button></div>
+ <div class="group"><span>常规构型</span><span>1</span></div>
+ <div class="grid"><div class="card"><span class="tag">VHH</span><div class="pic"></div><div class="name">VHH–Fc</div><div class="variants"><button>IgG1</button><button aria-pressed="true">IgG4 (S228P)</button></div></div></div>
+</div></div>
+</div>
+
+<div><h2>Assemble · Library dialog (EN, wide) — base format is 2× Fv</h2>
+<div class="panel wide">
+ <div class="chips"><span>IgG1 KiH CrossMab (Fab) ×</span></div>
+ <div class="search">⌕ Search 24 formats</div>
+ <div class="facets"><label class="facet"><span>Binding domain</span><select><option>Any</option></select></label><label class="facet"><span>Specificities</span><select><option>Any</option></select></label></div>
+ <div class="group"><span>1+1 formats</span><span>9</span></div>
+ <div class="grid">
+  <div class="card on"><input type="checkbox" checked><span class="tag">Fv</span><div class="pic"></div><div class="name">KiH CrossMab (Fab)</div><div class="variants"><button aria-pressed="true">IgG1</button><button>IgG4 (S228P)</button></div></div>
+  <div class="card"><input type="checkbox"><span class="tag">Fv</span><div class="pic"></div><div class="name">BiTE (VH–VL / VH–VL)</div></div>
+  <div class="card off"><input type="checkbox" disabled><span class="tag">VHH</span><div class="pic"></div><div class="name">Tandem VHH (1+1)</div><small>Slot mismatch · .a Fv · .b Fv → .a VHH · .b VHH</small></div>
+ </div>
+</div></div>
+</body></html>
