@@ -60,6 +60,11 @@ export const libraryFormats = ([
   ["scFv (VL–VH)", "scfv-lh"]
  ] as const).map(([title,...ids]) => ({ title, entries: ids.map(id => ABML_LIBRARY.find(entry => entry.id === id)!) }));
 
+function specificitySlotCount(abml: string) {
+  const molecule = parseAbml(abml).molecule;
+  return new Set(molecule.chains.flatMap(chain => chain.domains.map(domain => domain.specificity).filter(Boolean))).size;
+}
+
 export function matchesComposition(abml:string,filter:string){
   const profile=formatSlotProfile(parseAbml(abml).molecule);
   return !filter || (filter==='fv'?profile.fvCount>0&&!profile.vhhCount:profile.vhhCount>0);
@@ -73,6 +78,8 @@ export function LibraryPanel({ active, language, onPick }: {
 }) {
   const [versions, setVersions] = useState<Record<string,string>>({});
   const [filter,setFilter]=useState('');
+  const [subclass, setSubclass] = useState('');
+  const [slots, setSlots] = useState('');
   const [query, setQuery] = useState('');
   const t = sequenceImportText(language);
   const groups = useMemo(() => {
@@ -83,21 +90,22 @@ export function LibraryPanel({ active, language, onPick }: {
       const names = Object.values(sequenceImportResources).map(({translation}) => translation[groupLabels[group]]);
       const matches = entries.filter(e => {
         const text = searchText([profileKeywords(e.abml),title, /scFv|BiTE/.test(title) ? title.includes('VL–VH') ? 'lh' : 'hl' : '', e.title, e.id, e.subclass, e.stabilized ? 'S228P' : '', ...names].join(' '));
-        return matchesComposition(e.abml,filter)&&words.every(word => text.includes(word));
+        return (!subclass || e.subclass === subclass) && matchesComposition(e.abml,filter) && (!slots || specificitySlotCount(e.abml) === Number(slots)) && words.every(word => text.includes(word));
       });
       const entry = matches.length ? entries.find(e => e.id === versions[title]) ?? matches[0] : undefined;
       if (entry) result.set(group, [...result.get(group) ?? [], {title,entry,entries}]);
     }
     return [...result];
-  }, [query, versions,filter]);
+  }, [query, versions, filter, slots, subclass]);
 
   return <div className="library-panel" lang={language}>
-    <div className="library-filters"><label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
+    <div className="library-filters"><div className="library-subclass-filter" role="group" aria-label={t('librarySubclass')}><button type="button" aria-pressed={!subclass} onClick={() => setSubclass('')}>{t('filterAny')}</button>{['IgG1', 'IgG4'].map(x => <button type="button" key={x} aria-pressed={subclass === x} onClick={() => setSubclass(x)}>{x}</button>)}</div><label className="search-field library-search"><Icon name="search"/><input aria-label={t('librarySearch')}
       type="search" placeholder={t('libraryPlaceholder', { count: libraryFormats.length })}
       value={query} onChange={event => setQuery(event.currentTarget.value)}/></label>
-    <select aria-label={t('iaType')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="">{t('batchAll')}</option><option value="fv">{t('iaFv')}</option><option value="vhh">{t('iaVhh')}</option></select></div>
+    <select aria-label={t('libraryVType')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="">{t('filterAny')}</option><option value="fv">{t('iaFv')}</option><option value="vhh">{t('iaVhh')}</option></select>
+    <select aria-label={t('librarySpecificitySlots')} value={slots} onChange={e=>setSlots(e.target.value)}><option value="">{t('filterAny')}</option>{[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
     {groups.length === 0 && <p className="hint" role="status">{t('libraryEmpty', { query })} {filter && t(filter === 'fv' ? 'iaFv' : 'iaVhh')}
-      <button type="button" onClick={() => { setQuery(''); setFilter(''); }}>{t('resetFilters')}</button></p>}
+      <button type="button" onClick={() => { setQuery(''); setFilter(''); setSlots(''); setSubclass(''); }}>{t('resetFilters')}</button></p>}
     {groups.map(([group, entries]) => <section key={group} className="library-group">
       <div className="library-group-head"><h3>{t(groupLabels[group])}</h3><span className="library-group-count">{entries.length}</span></div>
       {group === 'blocks' && <p className="library-group-hint">{t('libraryBlocksHint')}</p>}

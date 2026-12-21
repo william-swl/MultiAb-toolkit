@@ -79,7 +79,6 @@ interface EditorProps extends LanguagePreference {
   resetEpoch?:number;
   initial?: EditorSnapshot | undefined;
   onSnapshot?: (s:EditorSnapshot)=>void;
-  onCollect?:(s:EditorSnapshot)=>void;
   onAdd?: (s:EditorSnapshot)=>void;
   onImport: (file:File)=>void;
   onExport: ()=>void;
@@ -105,7 +104,7 @@ function editable(target: EventTarget | null) {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,onExport,batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
+export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,batch, active: workspaceActive, toolbar, notify: publishToast, language }: EditorProps): ReactElement {
   const [history, setHistory] = useState<History>(() => batch?.history ?? (initial ? {past:[],present:initial,future:[]} : loadHistory()));
   const { text, validText, pins, sequences, annotations, domainAnnotations, domainMetadata, moleculeName, specificityDisplay = 'code' } = history.present;
   const [nameDraft, setNameDraft] = useState<string>();
@@ -129,7 +128,6 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
   const [layout, setLayout] = useState(loadLayout);
   const [resizing, setResizing] = useState<LayoutSize>();
   const panelId = useId();
-  const [libraryOpened, setLibraryOpened] = useState(false);
   const [tab, setTab] = useState<SourceTab>('source');
   const [mini, setMini] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
@@ -387,43 +385,10 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
     }
   }, [canEdit, highlightedDomains, selected, svg]);
 
-  function syncSourceScroll(): void {
-    const field = sourceRef.current;
-    const backdrop = backdropRef.current;
-    if (!field || !backdrop) return;
-    backdrop.scrollTop = field.scrollTop;
-    backdrop.scrollLeft = field.scrollLeft;
-  }
-
-  useLayoutEffect(() => {
-    const field = sourceRef.current;
-    const backdrop = backdropRef.current;
-    if (!field || !backdrop) return;
-    function alignSource() {
-      if (!field || !backdrop) return;
-      // Match the textarea's text area, excluding any visible scrollbars.
-      backdrop.style.width = `${field.clientWidth}px`;
-      backdrop.style.height = `${field.clientHeight}px`;
-      syncSourceScroll();
-    }
-    alignSource();
-    const observer = new ResizeObserver(alignSource);
-    observer.observe(field);
-    return () => observer.disconnect();
-  }, [displayedSource, sourceVisible]);
-
   function revealSourceDomain(key: string | undefined): void {
-    const field = sourceRef.current;
-    const backdrop = backdropRef.current;
-    if (!key || !field?.clientHeight || !backdrop) return;
-    syncSourceScroll();
-    const token = backdrop.querySelector(`[data-source-domain="${key}"]`);
-    const visible = backdrop.getBoundingClientRect();
-    const rects = Array.from(token?.getClientRects() ?? []);
-    const first = rects[0];
-    if (!first || rects.some(rect => rect.top >= visible.top && rect.bottom <= visible.bottom)) return;
-    field.scrollTop += first.top < visible.top ? first.top - visible.top : first.bottom - visible.bottom;
-    syncSourceScroll();
+    if (!key) return;
+    const token = sourceRef.current?.parentElement?.querySelector('[data-source-domain="' + key + '"]');
+    token?.scrollIntoView({ block: 'nearest' });
   }
 
   useLayoutEffect(() => {
@@ -444,7 +409,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
         break;
       }
     }
-    setHoveredDomain(key);
+    if (key !== undefined) setHoveredDomain(key);
   }
 
   function selectSource(field: HTMLTextAreaElement, locateCaret: boolean): void {
@@ -1115,7 +1080,6 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
   }
 
   function openTab(next: SourceTab) {
-    if (next === 'library') setLibraryOpened(true);
     setTab(next);
   }
 
@@ -1439,7 +1403,6 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
         <IconButton icon="undo" label={t('undo')} data-hint={history.past.length ? `${historyHint('undo')} (${MOD} Z)` : undefined} disabled={!history.past.length} onClick={() => undo('undo')}/>
         <IconButton icon="redo" label={t('redo')} data-hint={history.future.length ? `${historyHint('redo')} (${MAC ? '⌘ ⇧ Z' : 'Ctrl Y'})` : undefined} disabled={!history.future.length} onClick={() => undo('redo')}/>
       </div>
-      {onCollect&&<button type="button" disabled={hasErrors||!summary.domainCount} onClick={()=>onCollect(history.present)}>{t('iaSave')}</button>}
       {onAdd && <HintButton type="button" hint={addReason || undefined} disabled={!!addReason} onClick={()=>onAdd(history.present)}>{t('bdAdd')}</HintButton>}
       {batch && <button type="button" className="primary" onClick={() => batch.onBack()}>{t('batchBack')}</button>}
     </>, toolbar)}
@@ -1511,6 +1474,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
                   </li>)}</ul>}
             </div>
             <div className="source-editor">
+              <div className="source-scroll">
               <div aria-hidden="true" className="source-backdrop" ref={backdropRef}>
                 {sourceParts.map(({ key, text: part }) => key === undefined ? part : <span key={key} className="source-token" data-source-domain={key}
                   data-selected={selected === key || undefined} data-highlighted={highlightedDomains.has(key) || undefined}>{part}</span>)}
@@ -1518,7 +1482,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
               </div>
               <textarea aria-label={t(miniSource !== undefined ? 'miniAbmlSource' : 'abmlSource')} className="source" ref={sourceRef} spellCheck={false}
               value={displayedSource} readOnly={miniSource !== undefined} aria-invalid={hasErrors} placeholder="VH.a(1:2)-CH1|VL.a(2:1)-CL"
-              onScroll={syncSourceScroll} onPointerMove={hoverSource} onPointerLeave={() => setHoveredDomain(undefined)}
+              onPointerMove={hoverSource} onPointerLeave={() => setHoveredDomain(undefined)}
               onPointerDown={() => { lastExternalSelection.current = undefined; }}
               onFocus={() => { lastExternalSelection.current = undefined; }}
               onSelect={event => selectSource(event.currentTarget, false)} onClick={event => selectSource(event.currentTarget, true)}
@@ -1537,17 +1501,18 @@ export function Editor({ resetEpoch,initial,onSnapshot,onCollect,onAdd,onImport,
                 setHoveredDomain(undefined);
                 commitText(event.target.value, true, inputType === 'insertText' || inputType === 'deleteContentBackward' || inputType === 'deleteContentForward');
               }}/>
+              </div>
               <IconButton className="icon-button source-copy" icon="copy" label={t(miniSource !== undefined ? 'copyMiniAbml' : 'copyAbml')}
                 disabled={!displayedSource.trim()||hasErrors} onClick={() => void copyAbml()}/>
             </div>
           </div>
           </div>
           <div className="side-body library-body" role="tabpanel" id={`${panelId}-library-panel`} aria-labelledby={`${panelId}-library-tab`} hidden={tab !== 'library'}>
-            {libraryOpened && <LibraryPanel language={language} active={tab === 'library'}
+            {tab === 'library' && <LibraryPanel language={language} active={true}
               onPick={pickLibrary}/>}
           </div>
           <div className="side-body" role="tabpanel" id={`${panelId}-gallery-panel`} aria-labelledby={`${panelId}-gallery-tab`} hidden={tab !== 'gallery'}>
-            {tab === 'gallery' && panels.source && <GalleryPanel onPick={loadText}/>}
+            {tab === 'gallery' && <GalleryPanel onPick={loadText}/>}
           </div>
         </div>
       </section>

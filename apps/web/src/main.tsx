@@ -177,51 +177,6 @@ function Workbench({
       });
     }
   }
-  async function onCollect(snapshot: EditorSnapshot) {
-    const { text, validText, ...project } = structuredClone(snapshot);
-    const previous = state.groups.find((g) => g.origin === 'editor');
-    const group = previous ?? {
-      origin: 'editor' as const,
-      id: crypto.randomUUID(),
-      filename: '',
-      name: t('editor'),
-      created: new Date().toISOString(),
-      rows: [],
-    };
-    const name = project.moleculeName || 'Molecule';
-    const existing = group.rows.find(r => r.id === name);
-    let overwrite = false;
-    if (existing) {
-      if (!await confirm({ title: t('iaDuplicate', { name }), confirmLabel: t('iaSaveCopy'),
-        body: t('iaChooseCopy'), alternative: { label: t('iaUpdate') + '…', choose: () => { overwrite = true; } } })) return;
-      if (overwrite && !await confirm({ title: t('iaUpdate'), body: t('iaOverwrite', { name }), confirmLabel: t('iaUpdate'), danger: true })) return;
-    }
-    const id = overwrite ? name : uniqueId(new Set(group.rows.map((r) => r.id)), name);
-    const row = {
-      ...project,
-      id,
-      index: overwrite ? existing!.index : group.rows.length,
-      source: validText,
-      original: validText,
-      status: 'pass' as const,
-      messages: [],
-      warnings: [],
-      classificationReviews: [],
-      statusReasons: [],
-    };
-    setState(s => ({ ...s, groups: previous ? s.groups.map(g => g.id !== group.id ? g : {
-      ...g, rows: overwrite ? g.rows.map(r => r.id === id ? row : r) : [...g.rows, row]
-    }) : [{ ...group, rows: [row] }, ...s.groups] }));
-    notify({
-      tone: 'success',
-      message: t('iaSaved'),
-      actionLabel: 'iaVisit',
-      action: () => {
-        setState((s) => ({ ...s, activeView: 'collection', activeGroup: group.id }));
-        setBatchEditing(false);
-      },
-    });
-  }
   function onAdd({ validText, text, ...project }: EditorSnapshot) {
     try {
       const first = state.design.formats[0];
@@ -267,21 +222,24 @@ function Workbench({
         onMode={onMode}
         actionsRef={setToolbar}
         sessions={
-          <div className="row session-actions">
-            <input
-              hidden
-              type="file"
-              ref={input}
-              accept=".json,application/json"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) void onImport(file);
-              }}
-            />
-            <button onClick={() => input.current?.click()}>{t('importSession')}</button>
-            <button onClick={onExport}>{t('exportSession')}</button>
-          </div>
+          <details className="session-menu">
+            <summary>{t('session')}</summary>
+            <div className="session-menu-panel">
+              <input
+                hidden
+                type="file"
+                ref={input}
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void onImport(file);
+                }}
+              />
+              <button type="button" onClick={() => input.current?.click()}>{t('importSession')}</button>
+              <button type="button" onClick={onExport}>{t('exportSession')}</button>
+            </div>
+          </details>
         }
       />
       {confirmDialog}
@@ -290,7 +248,6 @@ function Workbench({
           <Editor
             resetEpoch={epoch}
             initial={initial}
-            onCollect={onCollect}
             onSnapshot={(s) => (snapshot.current = s)}
             {...preferences}
             active={editorActive}

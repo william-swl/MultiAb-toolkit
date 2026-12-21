@@ -23,7 +23,6 @@ import {
   FASTA_FILE_PATTERN,
   FASTA_FILE_TYPES,
   loadAnnotationEndpoint,
-  rememberAnnotationEndpoint,
 } from './sequence-request';
 import { downloadBlob } from './export';
 
@@ -300,14 +299,6 @@ export function CollectionView({
 
   const [table, setTable] = useState<BatchTable>();
   const [mapping, setMapping] = useState<BatchMapping>({ id: -1, abml: -1 });
-  const [sequenceEndpoint, setSequenceEndpoint] = useState(loadAnnotationEndpoint);
-  const savedEndpoint = useRef(sequenceEndpoint);
-  useEffect(() => {
-    if (!active) return;
-    const saved = loadAnnotationEndpoint();
-    if (saved !== savedEndpoint.current) setSequenceEndpoint(saved);
-    savedEndpoint.current = saved;
-  }, [active]);
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
@@ -498,7 +489,7 @@ export function CollectionView({
       const names = batchFastaNames(files, [], 'replace');
       run(
         'batchAnnotating',
-        { kind: 'fasta', files, mode: 'replace', autoPair, endpoint: sequenceEndpoint.trim(), language },
+        { kind: 'fasta', files, mode: 'replace', autoPair, endpoint: loadAnnotationEndpoint(), language },
         { files: new Map(names.map((name, index) => [name, files[index]!])) }
       );
     } catch (error) {
@@ -691,52 +682,10 @@ export function CollectionView({
           {confirmDialog}
           <main className="batch-main">
             <header className="ia-collection">
-              <small>{t('iaLocalOnly')} <button onClick={onExport}>{t('exportSession')}</button></small>
               <h2>
                 {t('bdParse')} · {groups.length}
               </h2>
-              <button onClick={() => update((s) => ({ ...s, activeView: 'assemble' }))}>{t('iaGo')}</button>
-              <button
-                className="primary"
-                disabled={unavailable}
-                data-dropping={dropping === 'header' || undefined} {...dropzoneHandlers('header')}
-                onClick={() => importInput.current?.click()}
-              >
-                ＋ {t('iaImport')}
-              </button>
             </header>
-            {!groups.length && !table && (
-              <div className="ia-empty">
-                <button onClick={() => update((s) => ({ ...s, activeView: 'assemble' }))}>
-                  <strong>{t('iaNew')}</strong>
-                  <small>{t('iaAttach')}</small>
-                </button>
-                <button
-                  disabled={unavailable}
-                  data-dropping={dropping === 'empty' || undefined} {...dropzoneHandlers('empty')}
-                  onClick={() => importInput.current?.click()}
-                >
-                  <strong>{t('iaImport')}</strong>
-                  <small>FASTA · CSV · TSV · XLSX</small>
-                </button>
-              </div>
-            )}
-            <details className="batch-service">
-              <summary>{t('advancedSettings')}</summary>
-              <label className="field stacked">
-                {t('serviceUrl')}
-                <input
-                  type="url"
-                  value={sequenceEndpoint}
-                  disabled={unavailable}
-                  onChange={(event) => setSequenceEndpoint(event.currentTarget.value)}
-                  onBlur={(event) => {
-                    if (event.currentTarget.value !== loadAnnotationEndpoint())
-                      rememberAnnotationEndpoint(event.currentTarget.value);
-                  }}
-                />
-              </label>
-            </details>
             <section className="batch-setup" aria-label={t('batchSetup')}>
               <div className="batch-step batch-controls" data-current={step === 1 || undefined}>
                 <h2>{t('batchLoadFasta')}</h2>
@@ -842,14 +791,14 @@ export function CollectionView({
                       <button
                         type="button"
                         className="primary batch-run"
-                        disabled={!sequenceEndpoint.trim() || unavailable}
+                        disabled={!loadAnnotationEndpoint() || unavailable}
                         onClick={() => {
                           run('batchAnnotating', {
                             kind: 'annotate',
                             autoPair,
                             table,
                             columns: sequenceColumns,
-                            endpoint: sequenceEndpoint.trim(),
+                            endpoint: loadAnnotationEndpoint(),
                             language,
                           });
                         }}
@@ -939,7 +888,7 @@ export function CollectionView({
                       };
                       run(
                         'batchAnnotating',
-                        { ...input, table, autoPair: retryPair || !!input.autoPair, language, endpoint: sequenceEndpoint.trim() },
+                        { ...input, table, autoPair: retryPair || !!input.autoPair, language, endpoint: loadAnnotationEndpoint() },
                         { retryId: current.id }
                       );
                     }}
@@ -959,7 +908,7 @@ export function CollectionView({
                           mode: 'append',
                           retry: true,
                           autoPair: retryPair || autoPair,
-                          endpoint: sequenceEndpoint.trim(),
+                          endpoint: loadAnnotationEndpoint(),
                           language,
                         },
                         { files: new Map(fastaFiles.current) }

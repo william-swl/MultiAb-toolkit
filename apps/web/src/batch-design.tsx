@@ -1,4 +1,3 @@
-import { AbmlCopy } from './abml-copy';
 import { matchesComposition, profileKeywords, libraryFormats } from './library-panel';
 import { DiagramImage } from './structure-preview';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -263,7 +262,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
   const [modal, setModal] = useState('');
   const [warning, setWarning] = useState('');
   const [selected, setSelected] = useState<Format[]>([]);
-  const [subclass, setSubclass] = useState('IgG1');
+  const [subclass, setSubclass] = useState('');
   const [size, setSize] = useState(0);
   const [only, setOnly] = useState(true);
   const [query, setQuery] = useState('');
@@ -448,7 +447,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
   const choicesByGroup =
     modal !== 'library'
       ? []
-      : libraryFormats.flatMap(({ title, entries }) => {
+      : libraryFormats.filter(({ entries }) => entries[0]?.group !== 'blocks').flatMap(({ title, entries }) => {
           const variants = entries.filter((e) =>
             [title, e.title, e.id, e.subclass, profileKeywords(e.abml)]
               .join(' ')
@@ -526,7 +525,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                       ×
                     </button>
                     <div>
-                      <small className="ia-tag">{info(f).composition}</small> <AbmlCopy source={f.abml} />
+                      <small className="ia-tag">{info(f).composition}</small>
                     </div>
                     <Picture f={f} />
                     <strong>{formatName(f)}</strong>
@@ -676,7 +675,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                           >
                             ⠿
                           </button> <b>{u.name}</b>
-                          　{u.vl ? 'Fv' : <mark>VHH</mark>}　
+                          　{u.vl ? 'Fv' : <mark>VHH</mark>}
                           {u.lightType === 'lambda' ? 'λ' : u.lightType === 'kappa' ? 'κ' : ''} {u.clOverride}{' '}
                           {u.fr ? 'FR' : ''} ·{' '}
                           {t(
@@ -875,9 +874,9 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
               <>
                 {!!selected.length && <div className="bd-bar">{selected.map(f => <button key={f.id} onClick={() => setSelected(selected.filter(x => x !== f))}>{formatName(f)} ×</button>)}</div>}
                 <div className="bd-bar ia-filters">
-                  {['IgG1', 'IgG4'].map((x) => (
+                  {['', 'IgG1', 'IgG4'].map((x) => (
                     <button key={x} aria-pressed={subclass === x} onClick={() => setSubclass(x)}>
-                      {x}
+                      {x || t('filterAny')}
                     </button>
                   ))}
                   <input
@@ -887,7 +886,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                     onChange={(e) => setQuery(e.target.value)}
                   />
                   <select aria-label={t('iaType')} value={kind} onChange={(e) => setKind(e.target.value)}>
-                    <option value="">{t('batchAll')}</option>
+                    <option value="">{t('filterAny')}</option>
                     <option value="fv">{t('iaFv')}</option>
                     <option value="vhh">{t('iaVhh')}</option>
                   </select>
@@ -898,7 +897,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                   <label>
                     {t('bdSlots')}{' '}
                     <select value={size} onChange={(e) => setSize(+e.target.value)}>
-                      <option value={0}>{t('batchAll')}</option>
+                      <option value={0}>{t('filterAny')}</option>
                       {[...new Set(library.map((f) => codes(f).length))].sort().map((n) => (
                         <option key={n}>{n}</option>
                       ))}
@@ -914,7 +913,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                         .filter((x) => x.group === group)
                         .map(({ f }) => (
                           <div key={f.id} className="bd-card" title={mismatch(f)}>
-                            <AbmlCopy source={f.abml} />
+
                             <label>
                               <small className="ia-tag">{info(f).composition}</small>
                               <input

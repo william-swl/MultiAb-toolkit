@@ -817,10 +817,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 
   const endpointKey = 'multiab.annotation-endpoint.v1';
   const customEndpoint = 'http://localhost:8274/v1/alternate';
-  assert.equal(await evaluate("document.querySelector('.batch-service').open"), false);
-  await evaluate("document.querySelector('.batch-service summary').click()");
-  assert.equal(await setEndpoint(customEndpoint), true);
-  await evaluate(`document.querySelector('.batch-service input').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`);
+  assert.equal(await evaluate("document.querySelector('.batch-service') === null"), true);
+  await evaluate(`localStorage.setItem(${JSON.stringify(endpointKey)}, ${JSON.stringify(customEndpoint)})`);
   assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(endpointKey)})`), customEndpoint);
 
   await evaluate("window.testBatchWorker.dispatchEvent(new ErrorEvent('error'))");

@@ -672,3 +672,38 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - 轻量动态与图形化体验：`docs/.vitepress/theme/custom.css` 提供纯 CSS 微动效（遵循 `prefers-reduced-motion`）；`AbmlPreview.vue` 与 `TopologyShowcase.vue` 通过 `IntersectionObserver` 视口懒渲染并仅导入 `abml-parser` + `abml-validation` + `abml-svg`（绕开 4.4MB 快照文件）；`ScienceDiagram.vue` 提供 6 张双语内联矢量图解（AbML 语法解剖、IgG1/IgG4/Cκ/Cλ 二硫键端点对照、SHA-256 四态绑定、VH/VHH 决策树、CrossMab 上铰链转移边界、单端口架构数据流）；`BenchmarkBars.vue` 展示基准指标卡；`scripts/capture-docs-screenshots.mjs` 复用 `bin/chromium.mjs` 自动生成 Hero SVG 与 3 张高分屏真实界面标注图（`AnnotatedShot.vue`）。
 - 自动化校验：`packages/core/src/docs-abml.test.ts` 接入 `npm test`，检验中英文文档树 100% 对称、文档与图鉴中全部 AbML 示例零错误零警告渲染合法 SVG，以及 `docs/public/` 静态视觉资源完整性。
 - 根目录提供 `just docs` / `just docs-build` / `just docs-preview`（以及 `npm run docs:*`）；`.github/workflows/deploy-docs.yml` 在 `main` 分支 `docs/**` 变更时自动构建并部署至 GitHub Pages。
+## v0.2.0 后续前端布局收口
+
+- Editor 的 AbML 源码区使用单一滚动容器，backdrop 与 textarea 共享网格尺寸，域定位通过滚动容器完成，选中态保持透明文字并仅显示背景和内描边。
+- Collection 页头将主标题置于左侧主视觉位置，移除重复的会话导出按钮，空态操作按钮允许多行文案完整包裹。
+- Collection 删除常驻 Advanced settings 服务地址入口，所有注释和重试请求统一读取 Editor 持久化的全局 `loadAnnotationEndpoint()`。
+- 验证：`npm run typecheck`、`npm test`（1414 passed）、`npm run build` 与 `git diff --check` 已通过。浏览器验收因本地开发服务未运行而未完成。
+
+## Collection 入口收敛
+
+- Collection 空态移除页头快捷按钮、会话提示和重复入口卡片。
+- Collection 保留顶部全局导航与会话导入导出，序列操作统一从 FASTA 与表格加载区开始。
+
+## Editor 左侧面板渲染一致性
+
+- Library 与 Gallery 内容现在直接由当前标签控制渲染，不再依赖额外的懒加载状态或重复的源码面板条件，避免标签可见但内容为空。
+
+- 修复 Editor 左侧面板层级：Library 与 Gallery 已移出只对 Chains 生效的 `source-workspace` 隐藏容器，切换标签后会正常显示内容。
+
+- Editor AbML 悬停高亮在短暂未命中 token（例如两行之间）时保持上一高亮，仅在离开源码区域时清除，避免移动闪烁。
+
+## Editor 与 Assemble 入口收敛
+
+- Editor 不再提供 `Save to Collection`，Collection 只通过正式的批次导入流程建立记录。
+- Assemble 的 Formats 选择器隐藏 Building Blocks，Building Blocks 仍保留在 Editor Library 中用于向当前结构添加元件。
+- Assemble Formats 卡片移除 `Copy AbML` 操作，避免格式选择界面承担源码导出职责。
+
+## 会话操作菜单
+
+- 顶部 Import session 与 Export session 合并为 Session 菜单，点击后显示导入和导出操作，并保持中英文文案同步。
+
+## Library 筛选简化
+
+- Library 筛选统一为 `V-type` 与 `Specificity slots` 两个下拉控件，移除含义不清的 `Compatible only` 复选框。
+
+- Library 与 Assemble 已统一 Subclass、V-type、Specificity slots 筛选顺序和 Any 默认状态。
