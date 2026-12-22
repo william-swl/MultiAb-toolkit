@@ -81,11 +81,12 @@ const sfA = vhA + hlLinker + vlA;
 const sfB = vhB + hlLinker + vlB;
 const kih1 = kihArms('IgG1');
 const kih4 = kihArms('IgG4');
-const fusion = 'GGGGS'.repeat(2);
+const linker10 = 'GGGGS'.repeat(2);
+const linker15 = 'GGGGS'.repeat(3);
 
 function fusedFc(chain: string, module: string) {
   if (!chain.endsWith('GK')) throw Error('Expected a native Fc terminus at EU 446–447.');
-  return chain.slice(0, -1) + fusion + module;
+  return chain.slice(0, -1) + linker15 + module;
 }
 
 function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSubclass | null,
@@ -93,7 +94,7 @@ function entry(id: string, group: LibraryGroup, title: string, subclass: HumanSu
   const stabilized = subclass === 'IgG4' && sequences.some(sequence => sequence.includes('YGPPCPPC'));
   const notes = [
     ...stabilized ? ['S228P'] : [],
-    ...subclass && sequences.some(sequence => sequence.includes('G' + fusion)) ? ['K447del before the (G4S)2 linker'] : [],
+    ...subclass && sequences.some(sequence => sequence.includes('G' + linker15)) ? ['K447del before the (G4S)3 linker'] : [],
   ];
   const description = notes.length ? `${baseDescription}; ${notes.join('; ')}` : baseDescription;
   return { id, group, title, subclass, stabilized, description,
@@ -122,24 +123,24 @@ export const ABML_LIBRARY_SEQUENCES = [
   entry('fab-scfv-lh-fc-igg4-kih', '1+1', 'Fab–scFv (VL–VH)–Fc KiH', 'IgG4', 'Fab and scFv on opposite Fc halves', kih4.knob, lcA, kih4.scfvLh),
   entry('bite', '1+1', 'BiTE (VH–VL / VH–VL)', null, 'Two scFv modules on one chain', sfA + 'GGGGS' + sfB),
   entry('bite-lh-lh', '1+1', 'BiTE (VL–VH / VL–VH)', null, 'Two scFv modules on one chain', sfRevA + 'GGGGS' + sfRevB),
-  entry('tandem-vhh-1-1', '1+1', 'Tandem VHH (1+1)', null, 'Two VHH modules on one chain', vhhA + fusion + vhhC),
+  entry('tandem-vhh-1-1', '1+1', 'Tandem VHH (1+1)', null, 'Two VHH modules on one chain', vhhA + linker15 + vhhC),
   entry('igg1-kih-crossmab-2-1', '2+1', 'IgG1 KiH CrossMab (2+1)', 'IgG1', 'Two conventional Fabs and one crossed Fab on a KiH Fc',
-    kih1.knob, lcA, fabArm('IgG1', vhA) + fusion + kih1.cross[0], lcA, kih1.cross[1]),
+    kih1.knob, lcA, fabArm('IgG1', vhA) + linker10 + kih1.cross[0], lcA, kih1.cross[1]),
   entry('igg4-kih-crossmab-2-1', '2+1', 'IgG4 KiH CrossMab (2+1)', 'IgG4', 'Two conventional Fabs and one crossed Fab on a KiH Fc',
-    kih4.knob, lcA, fabArm('IgG4', vhA) + fusion + kih4.cross[0], lcA, kih4.cross[1]),
+    kih4.knob, lcA, fabArm('IgG4', vhA) + linker10 + kih4.cross[0], lcA, kih4.cross[1]),
   entry('igg1-scfv-kih-2-1', '2+1', 'IgG1–scFv (VH–VL) KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', fusedFc(kih1.knob, sfB), lcA, kih1.holeA, lcA),
   entry('igg1-scfv-lh-kih-2-1', '2+1', 'IgG1–scFv (VL–VH) KiH (2+1)', 'IgG1', 'Two Fab arms and one C-terminal scFv', fusedFc(kih1.knob, sfRevB), lcA, kih1.holeA, lcA),
   entry('igg4-scfv-kih-2-1', '2+1', 'IgG4–scFv (VH–VL) KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', fusedFc(kih4.knob, sfB), lcA, kih4.holeA, lcA),
   entry('igg4-scfv-lh-kih-2-1', '2+1', 'IgG4–scFv (VL–VH) KiH (2+1)', 'IgG4', 'Two Fab arms and one C-terminal scFv', fusedFc(kih4.knob, sfRevB), lcA, kih4.holeA, lcA),
-  entry('tandem-vhh-1-1-1', '1+1+1', 'Tandem VHH (1+1+1)', null, 'Three VHH modules on one chain', vhhA + fusion + vhhB + fusion + vhhC),
+  entry('tandem-vhh-1-1-1', '1+1+1', 'Tandem VHH (1+1+1)', null, 'Three VHH modules on one chain', vhhA + linker15 + vhhB + linker15 + vhhC),
   entry('igg1-scfv-2-2', '2+2', 'IgG1–scFv (VH–VL, C-term)', 'IgG1', 'Two C-terminal scFv fusions', fusedFc(hc1, sfB), lcA, fusedFc(hc1, sfB), lcA),
   entry('igg1-scfv-lh-2-2', '2+2', 'IgG1–scFv (VL–VH, C-term)', 'IgG1', 'Two C-terminal scFv fusions', fusedFc(hc1, sfRevB), lcA, fusedFc(hc1, sfRevB), lcA),
   entry('igg4-scfv-2-2', '2+2', 'IgG4–scFv (VH–VL, C-term)', 'IgG4', 'Two C-terminal scFv fusions', fusedFc(hc4, sfB), lcA, fusedFc(hc4, sfB), lcA),
   entry('igg4-scfv-lh-2-2', '2+2', 'IgG4–scFv (VL–VH, C-term)', 'IgG4', 'Two C-terminal scFv fusions', fusedFc(hc4, sfRevB), lcA, fusedFc(hc4, sfRevB), lcA),
   entry('igg1-vhh-2-2', '2+2', 'IgG1–VHH (C-term)', 'IgG1', 'Two C-terminal VHH fusions', fusedFc(hc1, vhhC), lcA, fusedFc(hc1, vhhC), lcA),
   entry('igg4-vhh-2-2', '2+2', 'IgG4–VHH (C-term)', 'IgG4', 'Two C-terminal VHH fusions', fusedFc(hc4, vhhC), lcA, fusedFc(hc4, vhhC), lcA),
-  entry('dvd-ig-igg1', '2+2', 'DVD-Ig', 'IgG1', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc1, vlB + fusion + lcA, vhB + fusion + hc1, vlB + fusion + lcA),
-  entry('dvd-ig-igg4', '2+2', 'DVD-Ig', 'IgG4', 'Tandem variable domains on both heavy and both light chains', vhB + fusion + hc4, vlB + fusion + lcA, vhB + fusion + hc4, vlB + fusion + lcA),
+  entry('dvd-ig-igg1', '2+2', 'DVD-Ig', 'IgG1', 'Tandem variable domains on both heavy and both light chains', vhB + linker10 + hc1, vlB + linker10 + lcA, vhB + linker10 + hc1, vlB + linker10 + lcA),
+  entry('dvd-ig-igg4', '2+2', 'DVD-Ig', 'IgG4', 'Tandem variable domains on both heavy and both light chains', vhB + linker10 + hc4, vlB + linker10 + lcA, vhB + linker10 + hc4, vlB + linker10 + lcA),
   entry('fab-igg1', 'blocks', 'Fab', 'IgG1', 'IgG1 Fab with upper hinge', fabArm('IgG1', vhA), lcA),
   entry('fab-igg4', 'blocks', 'Fab', 'IgG4', 'IgG4 Fab', fabArm('IgG4', vhA), lcA),
   entry('fab2-igg1', 'blocks', "F(ab')₂", 'IgG1', 'Two Fab arms retained through EU G236', fab2Arm('IgG1'), lcA, fab2Arm('IgG1'), lcA),

@@ -36,7 +36,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
     }, 200);
   }
   function open(button: HTMLButtonElement) { keep(); if (!unavailable) setAnchor(button); }
-  function run(option: EditOption) { anchor?.focus(); close(); confirmMutation(option); }
+  function run(option: EditOption) { anchor?.focus({ preventScroll: true }); close(); confirmMutation(option); }
   useLayoutEffect(() => {
     const box = popup.current;
     if (!anchor || !box) return;
@@ -52,7 +52,7 @@ export function ScopeButton({ options, confirmMutation, fields, hint, disabled, 
       if (event.key !== 'Escape') return;
       event.stopPropagation();
       event.preventDefault();
-      trigger.focus();
+      trigger.focus({ preventScroll: true });
       close();
     }
     document.addEventListener('pointerdown', outside, true);

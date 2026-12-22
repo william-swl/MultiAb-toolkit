@@ -2,7 +2,7 @@
 
 一次处理多个分子：在网页里批量导入和导出，用命令行在脚本中出 PDF，以及用会话文件保存和分享项目。
 
-**发送至组装**只添加构型模板。组装预览按绑定单元列出每张卡片。生成后自动打开新批次。合集按**组装**或**已解析**来源筛选；只有恢复的旧会话含编辑器来源的批次时才出现**编辑器**。
+**发送至组装**只添加构型模板。生成后自动打开新批次。合集按**组装**或**已解析**来源筛选；只有恢复的旧会话含编辑器来源的批次时才出现**编辑器**。
 
 构型库可以搜索 fv、vhh、nanobody 或 mixed。首选构型决定兼容范围。取消首选后重新计算。与首选槽位不匹配的构型仍会显示，但置灰、不可勾选，并注明哪个槽位不匹配。互换保留原件，类型冲突时禁止互换。
 
@@ -24,7 +24,7 @@ FASTA 按整个分子导出。若某分子任一链含未解析片段，该分�
 
 每次选一张表或多个 FASTA 文件。表格同时含 AbML 和序列列时，选择序列模式即可切换。若对称配对中断，原链仍可查看，在当前页面重试配对。批次名按 Enter 保存，Esc 取消。用页码跳到指定行段。
 
-下载文件名带本地日期，ZIP 与 Excel 包内每个文件的修改时间都是本地导出时刻。取消后不会下载。回归用例见 `app-session.test.ts`、`batch-sequences.test.ts` 和 `verify-batch-browser.mjs`。
+下载文件名带本地日期和时间（`-YYYY-MM-DD-HHmmss`，不含冒号），同一天多次导出不会重名；ZIP 与 Excel 包内每个文件的修改时间都是本地导出时刻。取消后不会下载。回归用例见 `app-session.test.ts`、`batch-sequences.test.ts` 和 `verify-batch-browser.mjs`。
 
 ## 合集
 
@@ -80,7 +80,7 @@ CSV 预览列出错误行、字段和原因，修正后可重选同名文件，�
 | --- | --- |
 | **FASTA · 唯一链** | 每个有效分子一个唯一链 `.fasta`，附 `abml-manifest.csv`；含未解析链片段的分子会被跳过 |
 | **序列 PDF（ZIP）** | 每个分子生成 `<分子名>.pdf`，列出构型与可组装逐链序列（仅解析失败或 VH/VHH 待确认时显示单行提示） |
-| **汇总 Excel（.xlsx）** | 工作表 *Summary*，每个分子一行：ID、Sketch（构型图，居中）、Status、AbML、Chains、Domains、Valency、Disulfides、Diagnostic Codes、Domain parts、Resolved binding sites、Specificity valency、Binding targets、Conflicting disulfide pairs。首行冻结，文本不会被当作公式 |
+| **汇总 Excel（.xlsx）** | 工作表 *Summary*，每个分子一行：ID、Sketch（构型图，居中）、Status、AbML、Chains、Domains、Valency、Disulfides、Diagnostic Codes、Domain parts、Resolved binding sites、Specificity valency、Binding targets、Conflicting disulfide pairs、Modifications。Sketch 为紧凑无文字的构型轮廓；Modifications 按种类去重列出已添加的修饰（如 `KiH, LALAPG, YTE`），不区分链和结构域。首行冻结，文本不会被当作公式 |
 
 ## 命令行批量 PDF（`multiab` CLI）
 

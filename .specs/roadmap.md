@@ -723,3 +723,12 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - Modification 各分组打开时均收起，用户的展开 / 收起在切换结构域后保持。已应用 Mod（含 dsFv）的链归属改为静态标签，删除 `onLocate` 跳转。
 - Collection 行内 Rename / PDF 改为铅笔与下载图标按钮（保留 aria-label 与悬停提示），表头 Structure 改为 Sketch / 示意图。
 - Session、Export、Mod 范围按钮、Collection 分组、Mod 分组与工程审查标题统一使用 `Icon expand`：下拉展开旋转 180°，折叠时旋转 −90°，遵循减少动态效果设置。
+
+## Assemble 精简、Modification 防跳变、导出时间戳、轻量 Excel 与 (G4S)3 接头
+
+- Assemble 删除底部 `Assembly preview` 区块及 `.ia-preview`、`iaPreview`。
+- Modification 面板增删预设时用 `.inspector-body` 内行位置补偿 `scrollTop`，所有 `.focus()` 改 `preventScroll`；已应用卡片淡入，`.fc-chain-tag` 为浅灰胶囊。
+- 导出文件名带本地 `-YYYY-MM-DD-HHmmss`（`localStamp`，无冒号）；Export session JSON 命名不变。
+- `DiagramRenderOptions.sketch` 去掉全部文字、chain 标签、突变标注与 callout；`renderBatchRow` 默认 sketch，Collection 缩略图与 Excel 同为纯 Sketch；Excel 框 120×72 px，PNG 最长边约 240 px（`diagramPng(svg, maxSize)`）。
+- Summary Excel 新增 `Modifications` 列：`listMoleculeModifications` 按条目名去重（KiH 的 knob/hole、dsFv 两个半胱氨酸各归并为一项），排序后 `, ` 拼接；不区分链与结构域。
+- Library：Fc C 端融合（10 个模板）与 Tandem VHH（2 个）改为 15 aa (G4S)3，说明文案同步；CrossMab 2+1 与 DVD-Ig 保持 (G4S)2（10 aa），因此这些条目不再带 K447del 说明。快照已重新生成。

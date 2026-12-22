@@ -5,15 +5,17 @@ import { diagramPng } from './export';
 import { sequenceImportText } from './sequence-import-language';
 
 /** Sketch cell box in screen pixels; images keep their aspect ratio and sit centred inside it. */
-export const SKETCH_BOX = { width: 160, height: 96, padding: 6 } as const;
+export const SKETCH_BOX = { width: 120, height: 72, padding: 6 } as const;
+/** PNGs are stored at twice the display box (longest side) to stay sharp on high-DPI screens. */
+const SKETCH_PNG_MAX = 2 * SKETCH_BOX.width;
 // Excel column width in characters ≈ (pixels − 5) / 7 for the default Calibri 11 font; 1 px = 0.75 pt.
 const SKETCH_COLUMN_PX = SKETCH_BOX.width + 2 * SKETCH_BOX.padding;
 const SKETCH_ROW_PT = (SKETCH_BOX.height + 2 * SKETCH_BOX.padding) * 0.75;
 const HEADERS = [BATCH_SUMMARY_HEADERS[0], 'Sketch', ...BATCH_SUMMARY_HEADERS.slice(1)] as const;
 const WIDTHS: Partial<Record<(typeof HEADERS)[number], number>> = {
-  ID: 28, Sketch: (SKETCH_COLUMN_PX - 5) / 7, Status: 12, AbML: 60, 'Diagnostic Codes': 24, 'Binding targets': 20,
+  ID: 28, Sketch: (SKETCH_COLUMN_PX - 5) / 7, Status: 12, AbML: 60, 'Diagnostic Codes': 24, 'Binding targets': 20, Modifications: 28,
 };
-const WRAPPED = new Set<string>(['ID', 'AbML', 'Diagnostic Codes', 'Specificity valency', 'Binding targets']);
+const WRAPPED = new Set<string>(['ID', 'AbML', 'Diagnostic Codes', 'Specificity valency', 'Binding targets', 'Modifications']);
 
 export interface Sketch { content: Blob; width: number; height: number }
 type SummaryRow = BatchResult & { skipped?: boolean };
@@ -80,7 +82,7 @@ export async function batchSummaryXlsx(
     if (index % 12 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     signal?.throwIfAborted();
     if (row.svg && row.normalized && !row.skipped) {
-      const content = await diagramPng(row.svg);
+      const content = await diagramPng(row.svg, SKETCH_PNG_MAX);
       sketches.push({ content, ...pngSize(new Uint8Array(await content.slice(0, 24).arrayBuffer())) });
     } else sketches.push(undefined);
     progress(index + 1);

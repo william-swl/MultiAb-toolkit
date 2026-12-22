@@ -1038,6 +1038,12 @@ button.fc-details-button, button.fc-details-button:hover { box-shadow: none; dis
 .crossmab-exchange { inline-size: 14.4em; max-inline-size: 100%; white-space: normal; }
 .applied-mutations li small:not(.fc-badge) { color: var(--muted); }
 .applied-mutations .preset-info { display: grid; gap: 6px; width: 100%; }
+.applied-mutations .fc-chain-tag {
+  padding: 1px 6px; border-radius: 5px; font-size: 11.5px; color: var(--muted); background: var(--field);
+}
+.applied-mutations li { animation: applied-mutation-in 200ms ease-out; }
+@keyframes applied-mutation-in { from { opacity: 0; background: var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .applied-mutations li { animation: none; } }
 .applied-mutations .row > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .applied-mutations li button:not(.fc-details-button), .fc-arm-list li button:not(.fc-details-button) { min-height: 26px; height: auto; padding: 2px 7px; font-size: 11.5px; }
 
@@ -1465,8 +1471,6 @@ button.clear-canvas { color:#a62b31; margin-left:8px; box-shadow:-6px 0 0 -5px v
 .bd-card:has(input:disabled) img {opacity:.45}
 .bd-card label {cursor:pointer;display:grid;gap:4px}
 
-.ia-preview {max-height:170px;overflow:auto}
-.ia-preview .bd-bar {padding:5px 0;border-top:1px solid var(--line)}
 
 .ia-collection {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .ia-collection h2 {margin-right:auto}

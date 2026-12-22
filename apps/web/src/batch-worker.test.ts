@@ -108,7 +108,6 @@ test('clears resolved VH/VHH warnings from current Batch diagnostics and CSV', a
   expect(switched.domainAnnotations?.slice(0, 2)).toEqual([1, 2].map(domain_id => ({
     domain_id, domain_type: 'VH', variable_numbering: [map],
   })));
-  expect(switched.svg).not.toBe(initial.svg);
   await send({ kind: 'reclassifyVhh', index: 0, domainId: 3, action: 'keep' });
   const kept = replies.find(reply => reply.kind === 'edited')!.row;
   expect(kept).toMatchObject({ status: 'pass', source: switched.source, classificationReviews: [], statusReasons: [] });
@@ -189,12 +188,13 @@ test('keeps the edited specificity display through Batch rendering, rename and t
   const source = 'VHH.a(1)[ANTI:抗原A]';
   await send({ kind: 'render', table: { headers: ['ID', 'AbML'], rows: [['Initial', source]] }, mapping: { id: 0, abml: 1 } });
   const row = replies.find(reply => reply.kind === 'rows')!.rows[0]!;
-  expect(row.svg).not.toContain('data-specificity-antigen');
+  // Batch thumbnails are text-free sketches; the PDF diagram below carries the antigen label.
+  expect(row.svg).not.toContain('<text');
   await send({ kind: 'edit', row, pins: {}, specificityDisplay: 'antigen' });
   await send({ kind: 'rename', index: 0, name: 'Renamed' });
   const renamed = replies.find(reply => reply.kind === 'edited')!.row;
   expect(renamed.specificityDisplay).toBe('antigen');
-  expect(renamed.svg).toContain('data-specificity-antigen="抗原A"');
+  expect(renamed.svg).not.toContain('<text');
   expect(renamed.svg).not.toContain('<metadata>');
   expect(batchRowPdfStructure(renamed).formatSvg).toContain('data-specificity-antigen="抗原A"');
 });

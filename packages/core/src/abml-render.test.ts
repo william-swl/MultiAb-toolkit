@@ -1280,6 +1280,16 @@ test.each(['VH-L-VL', 'VH(1:2)-L-VL(2)', 'VH(1:2,3)-L-VL(2:1)-VL(3:1)', 'VH(1:2)
   expect(layoutAbml(parseAbml(source).molecule).nodes.some(n => n.loop)).toBe(false);
 });
 
+test('sketch mode keeps geometry and drops every text label and callout', () => {
+  const molecule = parseAbml(defaultIgG + '[NOTE:callout]').molecule;
+  const full = renderAbmlSvg(molecule, { chainLabels: true, comments: true, moleculeName: 'Name' });
+  const sketch = renderAbmlSvg(molecule, { chainLabels: true, comments: true, moleculeName: 'Name', sketch: true });
+  expect(full).toMatch(/<text/);
+  expect(sketch).not.toMatch(/<text/);
+  expect(sketch.length).toBeLessThan(full.length);
+  expect(sketch).toMatch(/<path|<rect|<line/);
+});
+
 test('transparent format sketch omits surface and label space', () => {
   const draw = (name: string) => renderAbmlSvg(parseAbml('VH.' + name).molecule,
     { transparent: true, labels: false, chainLabels: false, comments: false });

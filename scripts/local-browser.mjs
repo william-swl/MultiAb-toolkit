@@ -26,3 +26,9 @@ export function pdfText(path) {
 export function sessionDownload(directory, until) {
   return until(async () => (await readdir(directory)).find(name => name.endsWith('-session.json')), 'session download');
 }
+
+/** Waits for the newest `<base>-YYYY-MM-DD-HHmmss.<extension>` export in the download directory. */
+export function exportedFile(directory, until, base, extension) {
+  const pattern = new RegExp(`^${base}-\\d{4}-\\d{2}-\\d{2}-\\d{6}\\.${extension}$`);
+  return until(async () => (await readdir(directory)).filter(name => pattern.test(name)).sort().at(-1), `${base} download`);
+}

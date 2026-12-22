@@ -2,7 +2,7 @@
 
 Process many molecules at once: import and export in the browser, produce PDFs from scripts with the command line, and save or share projects as session files.
 
-**Send to Assemble** adds a template. Check the bound units for each card in the assembly preview. Generation opens a new group. Filter Collection by **Assemble** or **Parsed** source; **Editor** appears only when a restored older session contains such batches.
+**Send to Assemble** adds a template. Generation opens a new group. Filter Collection by **Assemble** or **Parsed** source; **Editor** appears only when a restored older session contains such batches.
 
 Search for fv, vhh, nanobody or mixed. The first selected format establishes the slot requirements. Deselect it to recalculate compatibility. Formats whose slots do not match stay visible but are greyed out, cannot be selected and state the mismatch. Swap preserves the original and is disabled for conflicting slots.
 
@@ -24,7 +24,7 @@ Drag a unit by its handle to assign it, or drag a format card to reorder it. Sel
 
 Import one table or multiple FASTA files at a time. For tables containing both AbML and sequence columns, select sequence mode to switch. Interrupted symmetric pairing keeps the original chains and can be retried on the current page. Press Enter to save a group name or Escape to cancel. Use the page selector to jump to a row range.
 
-Download filenames carry the local date, and every file inside ZIP and Excel exports carries the local export time. Cancelling prevents download. Tests include `app-session.test.ts`, `batch-sequences.test.ts` and `verify-batch-browser.mjs`.
+Download filenames carry the local date and time (`-YYYY-MM-DD-HHmmss`, no colons), so repeated exports never collide, and every file inside ZIP and Excel exports carries the local export time. Cancelling prevents download. Tests include `app-session.test.ts`, `batch-sequences.test.ts` and `verify-batch-browser.mjs`.
 
 ## Collection
 
@@ -80,7 +80,7 @@ Use **Undo** immediately after deleting a card or unit, removing duplicates or c
 | --- | --- |
 | **FASTA · unique chains** | One `.fasta` of unique chains per valid molecule plus `abml-manifest.csv`; molecules with unresolved chain segments are skipped |
 | **Sequence PDFs (ZIP)** | One `<molecule>.pdf` per row with schematic and assembled chain sequences (shows single-line notice only for parse errors or pending VH/VHH review) |
-| **Summary Excel (.xlsx)** | Sheet *Summary*, one row per molecule: ID, Sketch (structure image, centred), Status, AbML, Chains, Domains, Valency, Disulfides, Diagnostic Codes, Domain parts, Resolved binding sites, Specificity valency, Binding targets, Conflicting disulfide pairs. The header row is frozen and text is never read as a formula |
+| **Summary Excel (.xlsx)** | Sheet *Summary*, one row per molecule: ID, Sketch (structure image, centred), Status, AbML, Chains, Domains, Valency, Disulfides, Diagnostic Codes, Domain parts, Resolved binding sites, Specificity valency, Binding targets, Conflicting disulfide pairs, Modifications. Sketch is a compact, text-free structure outline, and Modifications lists each distinct applied modification once (for example `KiH, LALAPG, YTE`), without chain or domain. The header row is frozen and text is never read as a formula |
 
 ## Standalone CLI Batch PDF (`multiab`)
 

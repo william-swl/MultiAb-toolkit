@@ -748,21 +748,6 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
             </div>
           </section>
         </div>
-        {!!formats.length && (
-          <section className="batch-step ia-preview">
-            <h3>{t('iaPreview')}</h3>
-            {formats.map((f) => (
-              <div key={f.id} className="bd-bar">
-                <strong>{formatName(f)}</strong>
-                <span>
-                  {info(f)
-                    .slots.map(({ code }) => '.' + code + ' ' + (units.find((u) => u.id === d.bindings[code])?.name ?? '—'))
-                    .join(' × ')}
-                </span>
-              </div>
-            ))}
-          </section>
-        )}
         <span
           className="bd-trigger"
           tabIndex={reason ? 0 : undefined}

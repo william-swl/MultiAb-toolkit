@@ -39,6 +39,8 @@ export interface DiagramRenderOptions {
   readonly domainAnnotations?: readonly DomainAnnotation[];
   readonly bindings?: ReadonlyMap<number, DomainAnnotationBinding>;
   readonly interactive?: boolean;
+  /** Geometry only: no domain text, chain headings, mutation labels or callouts. Used for compact thumbnails. */
+  readonly sketch?: boolean;
 }
 
 function xml(value: string): string {
@@ -146,11 +148,12 @@ export function renderAbmlSvg(molecule: AbmlMolecule, options: DiagramRenderOpti
 
 export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRenderOptions = {}): { svg: string; bounds: DiagramBox } {
   const bindings = options.bindings ?? bindDomainAnnotationsSync(molecule, options.domainAnnotations);
-  const callouts = options.comments === true && !options.interactive;
+  const sketch = options.sketch === true;
+  const callouts = options.comments === true && !options.interactive && !sketch;
   const layout = options.layout ?? layoutAbml(molecule, callouts, bindings);
-  const labels = options.labels ?? true;
+  const labels = !sketch && (options.labels ?? true);
   const glycan = options.glycans ?? true;
-  const name = normalizeMoleculeName(options.moleculeName);
+  const name = sketch ? '' : normalizeMoleculeName(options.moleculeName);
   const title = xml(options.title ?? (name || 'AbML domain schematic'));
   const nodes = new Map(layout.nodes.map((node) => [node.key, node]));
   const arms = new Map<number, DiagramCrossMabArm>();
@@ -442,7 +445,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
   const antigens = new Map(options.specificityDisplay === 'antigen' ? collectSpecificityAntigens(molecule)
     .map(({ specificity, antigen, inferred }) => [specificity, antigen ?? inferred]) : []);
   if (callouts) labelObstacles.push(...layout.labels);
-  if (options.chainLabels) for (const node of layout.nodes) {
+  if (options.chainLabels && !sketch) for (const node of layout.nodes) {
     if (node.index !== 0) continue;
     const label = `Chain ${node.chain + 1}`;
     const width = Math.ceil(antigenWidth(label, 18) * 1.12) + 4;

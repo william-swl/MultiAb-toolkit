@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BATCH_SUMMARY_HEADERS, MAX_BATCH_ROWS, batchArchiveFilename, batchInputs, batchSummaryTable, batchTableFromSheet, batchReportHtml, inferBatchMapping, readBatchTable, renderBatchRow } from './index.js';
 import type { BatchResult } from './index.js';
+import { ABML_LIBRARY } from './index.js';
 
 const rows = (source: string) => {
   const table = readBatchTable(source, ',');
@@ -12,6 +13,16 @@ const summary = (results: readonly BatchResult[]) => {
 };
 
 describe('batch import and reports', () => {
+  // docs/en/guide/batch-and-cli.md — Summary Excel `Modifications`
+  it('lists each distinct modification once, without chain or domain, sorted and comma-joined', () => {
+    const entry = (id: string) => ABML_LIBRARY.find((item) => item.id === id)!.abml;
+    const render = (id: string) => renderBatchRow({ index: 0, id, source: entry(id), original: entry(id) });
+    const kih = render('igg4-kih-crossmab-fab');
+    expect(kih.modifications).toBe('KiH, KiH disulfide, S228P');
+    expect(batchSummaryTable([kih])[0]![BATCH_SUMMARY_HEADERS.indexOf('Modifications')]).toBe('KiH, KiH disulfide, S228P');
+    expect(batchSummaryTable(rows('ID,AbML\nplain,VHH.a(1)\n'))[0]![BATCH_SUMMARY_HEADERS.indexOf('Modifications')]).toBe('');
+  });
+
   // docs/feature-map.md#批量预览及导出
   it('builds safe archive filenames with stable row numbers across duplicate IDs and errors', () => {
     const longId = 'x'.repeat(90);

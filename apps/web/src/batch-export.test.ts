@@ -44,10 +44,10 @@ test('FASTA export rejects empty, failed and skipped selections before generatin
     await expect(exportRows('bdUnique', rows, t, () => {})).rejects.toThrow(t('batchNoDiagram'));
 });
 
-test('export filenames use the local calendar date', async () => {
-  const { localDate } = await import('./batch-export');
-  expect(localDate(new Date(2026, 0, 2, 23, 59))).toBe('2026-01-02');
-  expect(localDate(new Date(2026, 11, 31, 0, 1))).toBe('2026-12-31');
+test('export filenames use the local date and time without colons', async () => {
+  const { localStamp } = await import('./batch-export');
+  expect(localStamp(new Date(2026, 0, 2, 23, 59, 7))).toBe('2026-01-02-235907');
+  expect(localStamp(new Date(2026, 11, 31, 0, 1))).toBe('2026-12-31-000100');
 });
 
 test('FASTA export skips molecules with unresolved chain segments and stamps the archive with local time', async () => {
@@ -61,9 +61,9 @@ test('FASTA export skips molecules with unresolved chain segments and stamps the
     { ...base, id: 'whole', source: 'VHH.a(1)', original: 'VHH.a(1)', sequences: [{ kind: 'ASEQ' as const, id: 1, value: 'ACDE' }] },
     { ...base, index: 1, id: 'gap', source: 'VHH.a(1)|X(2)', original: 'VHH.a(1)|X(2)', sequences: [{ kind: 'ASEQ' as const, id: 1, value: 'ACDE' }] },
   ];
-  const now = new Date(2026, 11, 21, 9, 30);
+  const now = new Date(2026, 11, 21, 9, 30, 5);
   expect(await exportRows('bdUnique', rows, sequenceImportText('en'), () => {}, undefined, now)).toBe(1);
-  expect(saved.map(({ name }) => name)).toEqual(['multiab-fasta-2026-12-21.zip']);
+  expect(saved.map(({ name }) => name)).toEqual(['multiab-fasta-2026-12-21-093005.zip']);
   const text = new TextDecoder().decode(await saved[0]!.blob.arrayBuffer());
   expect(text).toContain('1-whole.fasta');
   expect(text).not.toContain('2-gap.fasta');

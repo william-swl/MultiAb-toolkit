@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sessionDownload, withBrowser } from './local-browser.mjs';
+import { exportedFile, sessionDownload, withBrowser } from './local-browser.mjs';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 import { readSheet } from 'read-excel-file/node';
 
@@ -278,8 +278,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await until(() => evaluate(`fetch(document.querySelector('.batch-thumb img').src).then(r=>r.text()).then(svg=>svg.includes('data-bond-count="2"'))`), 'batch thumbnail kept both hinge lines');
   await evaluate("document.querySelector('.bd-group .bd-export').open=true");
   await click('Summary Excel (.xlsx)');
-  const today = new Date();
-  const name = `multiab-summary-${[today.getFullYear(), today.getMonth() + 1, today.getDate()].map(n => String(n).padStart(2, '0')).join('-')}.xlsx`;
+  const name = await exportedFile(directory, until, 'multiab-summary', 'xlsx');
   const workbook = await download(name);
   if (process.env.MULTIAB_CROSSMAB_XLSX) await writeFile(process.env.MULTIAB_CROSSMAB_XLSX, workbook);
   const [headers, row] = await readSheet(join(directory, name), 'Summary');

@@ -7,12 +7,11 @@ import { createServer } from 'node:http';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { pdfText, withBrowser } from './local-browser.mjs';
+import { exportedFile, pdfText, withBrowser } from './local-browser.mjs';
 import { readSheet } from 'read-excel-file/node';
 import { loopbackEndpoint } from './verify-sequence-http.mjs';
 
 const now = new Date();
-const exportDate = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 const retiredAbml = 'VH-CH1|VG-CG';
 
 // Summary Excel rows keyed by header, plus the embedded images and file dates found in the archive.
@@ -86,8 +85,9 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const row = session.groups.filter(g=>g.origin==='parsed')[0].rows[0];
     return {...row, abml:row.source};
   }
-  const summary = async (name = 'multiab-summary-' + exportDate + '.xlsx') => {
+  const summary = async () => {
     await click('Summary Excel (.xlsx)');
+    const name = await exportedFile(directory, until, 'multiab-summary', 'xlsx');
     await download(name);
     await until(() => evaluate("![...document.querySelectorAll('button')].some(b => /Cancel export|Cancelling…/.test(b.textContent))"), 'Summary Excel export finished');
     const workbook = await summaryWorkbook(join(directory, name));
@@ -364,7 +364,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const lastSvg = await thumbnail(1);
   assert.doesNotMatch(lastSvg, /<title/);
   assert.doesNotMatch(lastSvg, /NOTE: demo/);
-  assert.match(lastSvg, /font-size="18"[^>]*>Chain 1</);
+  assert.doesNotMatch(lastSvg, /<text/, 'Collection thumbnails are text-free sketches');
+  assert.equal(mixed.headers.at(-1), 'Modifications');
   await click('Download sequence PDF for row 2: 错误样本');
   const failedReport = pdfStreams(await download('错误样本.pdf')).map(([, stream]) => stream).join('\n');
   assert.doesNotMatch(failedReport, /Diagnostics/);
@@ -654,7 +655,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.doesNotMatch(singleContents.join('\n'), /Stoichiometry/);
     if (process.env.MULTIAB_TEST_ROW_PDF) await writeFile(process.env.MULTIAB_TEST_ROW_PDF, singlePdf);
     await click('Sequence PDFs (ZIP)');
-    const zip = 'multiab-chain-reports-' + exportDate + '.zip';
+    const zip = await exportedFile(directory, until, 'multiab-chain-reports', 'zip');
     await download(zip);
     const listing = execFileSync('unzip', ['-Z1', join(directory, zip)], { encoding: 'utf8' }).trim().split('\n');
     assert.deepEqual(listing, ['IgG-half.pdf', 'Latest construct.pdf']);
@@ -751,7 +752,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   const denseReport = await download('Dense.pdf');
   assert.match(denseReport.toString('latin1'), /BaseFont \/DiagramSans/);
   for (const name of ['LS', 'cFAE F405L', 'RF']) {
-    assert.ok(thumb.includes(`data-mutation-label="${name}"`), name);
+    assert.ok(!thumb.includes('data-mutation-label'), 'sketch thumbnail has no mutation text');
     assert.ok(pdfText(join(directory, 'Dense.pdf')).replace(/\s/g,'').includes(name.replace(/\s/g,'')), name);
   }
 
@@ -859,14 +860,13 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click(exportGroup+' summary');
  await click(exportGroup+' button:nth-of-type(1)');
  if(await e('!!document.querySelector(".confirm-dialog[open]")'))await click('.confirm-dialog[open] :is(.primary,.danger)');
- await until(()=>readFile(directory+'/multiab-fasta-' + exportDate + '.zip').catch(()=>false),'restored FASTA');
+ await exportedFile(directory, until, 'multiab-fasta', 'zip');
  await restore(s.editor);
  const v=await session(2);assert.equal(v.groups.filter(g=>g.origin==='parsed').length,2);assert.equal(v.groups.filter(g=>g.origin==='assembled').length,1);
  await click(parse);
  await click('.results-bar .bd-export summary');
  await click('.results-bar .bd-export button:nth-of-type(3)');
- const allPath=directory+'/multiab-summary-' + exportDate + '.xlsx';
- await until(()=>readFile(allPath).catch(()=>false),'all batches Summary Excel');
+ const allPath=directory+'/'+await exportedFile(directory, until, 'multiab-summary', 'xlsx');
  const all=await summaryWorkbook(allPath);
  assert.equal(all.rows.filter(row=>String(row.ID).startsWith('same')).length,2);
  const clear='.batch-results .results-bar .row>button:last-child';

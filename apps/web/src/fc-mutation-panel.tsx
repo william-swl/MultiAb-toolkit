@@ -316,16 +316,30 @@ export function FcMutationPanel(props: FcMutationPanelProps): ReactElement {
     const dialog = warningDialog.current;
     if (pending && dialog && !dialog.open) dialog.showModal();
   }, [pending]);
+  // Applied cards appear or vanish above the row being edited; keep that row at the same screen position.
+  const scrollAnchor = useRef<{ row: HTMLElement; top: number }>(undefined);
+  function rememberRow() {
+    const row = opener.current?.closest<HTMLElement>('.fc-catalog-preset') ?? opener.current;
+    const scroller = row?.closest<HTMLElement>('.inspector-body');
+    if (row && scroller) scrollAnchor.current = { row, top: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top };
+  }
+  useLayoutEffect(() => {
+    const anchor = scrollAnchor.current;
+    scrollAnchor.current = undefined;
+    const scroller = anchor?.row.isConnected ? anchor.row.closest<HTMLElement>('.inspector-body') : null;
+    if (!anchor || !scroller) return;
+    scroller.scrollTop += anchor.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+  }, [molecule, annotations]);
   const confirmMutation: ConfirmMutation = useCallback(option => {
     opener.current = document.activeElement as HTMLElement;
     if (option.warnings.length) setPending({ molecule, ...option });
-    else option.apply();
+    else { rememberRow(); option.apply(); }
   }, [molecule, selection?.chain, selection?.index, canEdit, euByDomain, annotations]);
   function finish(action?: () => void) {
     warningDialog.current?.close();
     setPending(undefined);
-    opener.current?.focus();
-    if (pending?.molecule === molecule && canEdit) action?.();
+    opener.current?.focus({ preventScroll: true });
+    if (pending?.molecule === molecule && canEdit && action) { rememberRow(); action(); }
   }
   const units = useMemo(() => findFcUnits(molecule), [molecule]);
   const fvUnits = useMemo(() => findFvUnits(molecule), [molecule]);

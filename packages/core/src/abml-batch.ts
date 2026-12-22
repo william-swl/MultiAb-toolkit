@@ -8,6 +8,7 @@ import { serializePortableAbml } from './abml-serializer.js';
 import { assembleChains } from './chain-sequences.js';
 import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
+import { listMoleculeModifications } from './fc-engineering.js';
 import { summarizeAbml } from './abml-summary.js';
 import { renderAbmlSvg } from './abml-svg.js';
 import { groupEngineeringReviews, formatEngineeringReview, reviewAntibodyEngineering } from './engineering-review.js';
@@ -27,6 +28,8 @@ export interface BatchResult extends BatchInput {
   normalized?: string;
 
   svg?: string;
+  /** Distinct modification names (`, `-joined), without chain or domain. */
+  modifications?: string;
   summary?: ReturnType<typeof summarizeAbml>;
 }
 
@@ -139,7 +142,8 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     diagnosticsForExport.push(...grouped.map(({ code, message, sourceUrl }) =>
       ({ code, review: true, message: sourceUrl ? message + ' ' + sourceUrl : message })));
     warnings.push(...grouped.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
-    return { ...input, diagnostics: diagnosticsForExport, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations), svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, ...options, bindings }) };
+    return { ...input, diagnostics: diagnosticsForExport, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations),
+      modifications: listMoleculeModifications(molecule, new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []))).join(', '), svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, sketch: true, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };
@@ -203,9 +207,9 @@ export function batchSummaryFields(summary?: BatchResult['summary']): readonly (
 
 /** Summary Excel columns, in order; the web export inserts a Sketch image column after ID. */
 export const BATCH_SUMMARY_HEADERS = ['ID', 'Status', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes',
-  'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs'] as const;
+  'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs', 'Modifications'] as const;
 export type BatchSummaryCell = string | number | undefined;
-const SUMMARY_EXTRA = new Set<string>(BATCH_SUMMARY_HEADERS.slice(8));
+const SUMMARY_EXTRA = new Set<string>(BATCH_SUMMARY_HEADERS.slice(8, -1));
 
 /** One row per result: status code, portable AbML and diagnostic codes aligned with messages (uncoded messages leave a blank line). */
 export function batchSummaryTable(rows: readonly BatchResult[]): BatchSummaryCell[][] {
@@ -214,7 +218,7 @@ export function batchSummaryTable(rows: readonly BatchResult[]): BatchSummaryCel
     const codes = row.messages.map((_, i) => row.diagnostics?.[i]?.code ?? '').join('\n');
     const extra = batchSummaryFields(summary).filter(([name]) => SUMMARY_EXTRA.has(name)).map(([, value]) => value);
     return [row.id, row.status, row.normalized ?? undefined, summary?.chainCount, summary?.domainCount, summary?.valency ?? undefined,
-      summary?.disulfideCount, codes, ...extra];
+      summary?.disulfideCount, codes, ...extra, row.modifications ?? ''];
   });
 }
 

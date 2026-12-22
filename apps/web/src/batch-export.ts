@@ -18,9 +18,10 @@ import { storeZip } from './zip';
 import type { sequenceImportText } from './sequence-import-language';
 export const exportKinds = ['bdUnique', 'batchAllPdfs', 'batchSummaryXlsx'] as const;
 export type ExportKind = (typeof exportKinds)[number];
-/** Local calendar date for export filenames, matching the local time stamped inside archives. */
-export function localDate(now: Date): string {
-  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+/** Local `YYYY-MM-DD-HHmmss` for export filenames (no colons, safe on Windows), matching the local time stamped inside archives. */
+export function localStamp(now: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join('-') + '-' + [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join('');
 }
 export const flattenRows = (groups: BatchDisplayRow[][]) => {
   const used = new Set<string>();
@@ -69,7 +70,7 @@ export async function exportRows(
   function save(blob: Blob, filename: string) {
     signal?.throwIfAborted();
     progress(rows.length);
-    downloadBlob(blob, filename.replace(/(\.[^.]+)$/, `-${localDate(now)}$1`));
+    downloadBlob(blob, filename.replace(/(\.[^.]+)$/, `-${localStamp(now)}$1`));
     return omitted;
   }
   progress(0);

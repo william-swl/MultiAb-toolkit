@@ -66,7 +66,7 @@ export async function diagramBlob(svg: string) {
     type: 'image/svg+xml;charset=utf-8',
   });
 }
-export async function diagramPng(svg: string): Promise<Blob> {
+export async function diagramPng(svg: string, maxSize = 4096): Promise<Blob> {
   const blob = await diagramBlob(svg);
   const url = URL.createObjectURL(blob);
   try {
@@ -74,7 +74,7 @@ export async function diagramPng(svg: string): Promise<Blob> {
     image.src = url;
     await image.decode();
     const canvas = document.createElement('canvas');
-    const scale = Math.min(2, 4096 / Math.max(image.naturalWidth, image.naturalHeight));
+    const scale = Math.min(2, maxSize / Math.max(image.naturalWidth, image.naturalHeight));
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext('2d');

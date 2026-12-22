@@ -409,6 +409,19 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     }
   };
   await assertPresetChains({ YTE: [1, 3], LALAPG: [1, 3], 'KIH-knob': [1], 'KIH-hole': [3], 'KIH-S354C': [1], 'KIH-Y349C': [3], RF: [3] });
+  // Adding a preset grows the Applied list above the row; the clicked row must stay where it was.
+  const hexa = '[data-fc-action="HexaBody (E430G)"]';
+  await click(hexa);
+  await evaluate(`document.querySelector('${hexa}').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const hexaTop = () => evaluate(`document.querySelector('${hexa}').closest('.fc-catalog-preset').getBoundingClientRect().top`);
+  const hexaBefore = await hexaTop();
+  const appliedCards = () => evaluate("document.querySelectorAll('.applied-mutations li').length");
+  const cardsBefore = await appliedCards();
+  await click(hexa);
+  await until(async () => (await appliedCards()) !== cardsBefore, 'Applied list changed');
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.ok(Math.abs(await hexaTop() - hexaBefore) <= 2, 'clicked preset row stays put while Applied mutations change');
   const hoverHint = async (targetSelector, expected, scroll = true) => {
     const element = `document.querySelector(${JSON.stringify(targetSelector)})`;
     await leavePointer();
