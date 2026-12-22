@@ -124,3 +124,22 @@ it('keeps shared plain text intact while styling KiH names and only changed resi
   expect(xml).toContain('<b/><color rgb="FF184F95"/></rPr><t>KiH disulfide</t>');
   expect(xml).toContain('<b/><color rgb="FFA6347A"/></rPr><t>W</t>');
 });
+
+it('keeps mismatched chains plain without losing other cells or rows', async () => {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const { readSheet } = await import('read-excel-file/universal');
+  const entry = ABML_LIBRARY.find(item => item.id === 'igg4-kih-crossmab-fab')!;
+  const source = entry.abml;
+  const row = { ...entry, ...renderBatchRow({ index: 0, id: 'intact', source, original: source }, entry), svg: '' };
+  const chains = row.uniqueChains!;
+  const mixed = ['SHORT', ...chains.slice(1)];
+  const all = chains.map(chain => chain + 'X');
+  const blob = await batchSummaryXlsx([row, { ...row, id: 'mixed', uniqueChains: mixed },
+    { ...row, id: 'all', uniqueChains: all }], () => {});
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const sheet = await readSheet(bytes, 'Summary');
+  expect(sheet.slice(1).map(cells => cells.slice(13))).toEqual([chains, mixed, all]);
+  const xml = strFromU8(unzipSync(bytes)['xl/worksheets/sheet1.xml']!);
+  for (const address of ['N2', 'M3', 'P3', 'M4']) expect(xml).toMatch(new RegExp('<c r="' + address + '"[^>]*t="inlineStr"'));
+  for (const address of ['N3', 'N4', 'P4']) expect(xml).toMatch(new RegExp('<c r="' + address + '"[^>]*t="s"'));
+});

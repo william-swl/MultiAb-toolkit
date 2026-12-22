@@ -316,7 +316,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       let end = freeEnd ? referenceEnd : domainAnchor(endNode, endEdge);
       if (freeStart && !freeEnd) start = [end[0] - dx, end[1] - dy];
       if (freeEnd && !freeStart) end = [start[0] + dx, start[1] + dy];
-      const loop = first === index && nodes.get(keyAt(first))?.loop;
+      const link = nodes.get(keyAt(first));
+      const scfab = link?.scfab === true;
+      const loop = first === index && (link?.loop || scfab);
       if (!loop && !freeEnd && endNode.height === 108 && ['VH', 'VHH', 'VL'].includes(endNode.domain.type)) {
         const angle = (endNode.angle ?? 0) * Math.PI / 180;
         end = [end[0] - 8 * Math.sin(angle), end[1] + 8 * Math.cos(angle)];
@@ -325,7 +327,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         const sequence = molecule.sequences.find(record => record.id === domain.id && record.kind === 'ASEQ');
         return sequence?.value.length ?? Number(domain.commentGroups.flat().find(c => c.key === 'LENGTH')?.value);
       });
-      const curve = loop ? loopCurve(start, end, startNode.angle) : linkerCurve(start, end, lengths);
+      const curve = loop ? loopCurve(start, end, startNode.angle, scfab) : linkerCurve(start, end, lengths, nodes.get(keyAt(index + 3))?.scfab);
       curve.sections.forEach((section, offset) => linkerSections.set(keyAt(first + offset), section));
       const selected = curve.sections.some((_, offset) => keyAt(first + offset) === options.selected);
       include(curve.bounds, 4);
@@ -388,7 +390,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const constantPair = cl && partner.domain.type === 'CH1' && !bondOnUpper && count === 1;
     const mappedFab = constantPair || cl && count === 1 && (partner.domain.type === 'H' || bondOnUpper && layout.scaffold === 'fc-dimer');
     const fvPair = count === 1 && ((a.domain.type === 'VH' && b.domain.type === 'VL') || (a.domain.type === 'VL' && b.domain.type === 'VH'));
-    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab || fvPair) && a.chain !== b.chain) {
+    const scfabBond = mappedFab && a.chain === b.chain && partner.domain.type === 'H'
+      && nodes.get('c' + cl.chain + 'd' + (cl.index + 1))?.scfab;
+    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab || fvPair) && (a.chain !== b.chain || scfabBond)) {
       const tracks: string[] = [];
       const lanes = count > 3 ? 1 : count;
       for (let i = 0; i < lanes; i++) {
@@ -401,11 +405,11 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
           return [center(node)[0] + direction * node.width / 2, y];
         };
         const u = anchor(a, side), v = anchor(b, -side);
-        const track = route(u, v);
+        const track = scfabBond ? [u, v] : route(u, v);
         avoidRoute(track);
         const site = evidence[i];
         const attrs = bondAttributes(count > 3 ? undefined : site);
-        const armBond = mappedFab && track.length === 2 ? fabBond(cl === a ? u : v, cl === a ? v : u, Boolean(bondOnUpper), cl.angle ?? 0) : undefined;
+        const armBond = mappedFab && !scfabBond && track.length === 2 ? fabBond(cl === a ? u : v, cl === a ? v : u, Boolean(bondOnUpper), cl.angle ?? 0) : undefined;
         tracks.push(armBond ? `<path data-bond-line="true" d="${armBond.path}" ${stroke}/>`
           : bondPaths(track, 1, stroke, ([x,y]) => include({ x, y, width: 0, height: 0 }, 5)));
         const dots = [u,v].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/>`).join('');

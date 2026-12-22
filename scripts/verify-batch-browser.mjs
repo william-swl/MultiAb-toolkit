@@ -616,7 +616,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
-    await setRowSource('VHH(1)\nASEQ(1)=FGHI;');
+    await setRowSource('VHH.a(1)[ANTI:IL17]\nASEQ(1)=FGHI;');
     await setName('.batch-row-view .toolbar-name-input', 'Latest construct');
     await evaluate(`${currentName}.blur()`);
     assert.equal(await evaluate("document.querySelector('nav [aria-current=page]').textContent"),'Collection');
@@ -632,7 +632,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.notEqual(await evaluate(`${currentName}.value`), 'Latest construct');
     await click('Redo');
     assert.equal(await evaluate(`${currentName}.value`), 'Latest construct');
-    assert.equal(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), 'VHH(1)');
+    assert.equal(await evaluate("document.querySelector('.batch-row-view textarea[aria-label=\"AbML source\"]').value"), 'VHH.a(1)[ANTI:IL17]');
     await click('Back to Batch');
 
     await evaluate("document.querySelector('.switch-control input').click()");
@@ -648,20 +648,37 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.equal(calls.length, 3, 'disabled auto-pair makes only one request for this upload');
 
     await click('Download sequence PDF for row 2: Latest construct');
+    await download('Latest construct.pdf');
+    await click('Combined sequence PDF');
+    const codeName = await exportedFile(directory, until, 'multiab-chain-reports', 'pdf');
+    await download(codeName);
+    for (const name of ['Latest construct.pdf', codeName]) {
+      assert.match(pdfText(join(directory, name)), /^\s*\.\s*a\s*$/m);
+      await rename(join(directory, name), join(directory, 'code-' + name));
+    }
+    const menu = '.bd-group:has([aria-expanded=true]) .bd-export';
+    await evaluate(`document.querySelector('${menu} summary').click()`);
+    await click('Target');
+    assert.equal(await evaluate(`document.querySelector('${menu}').open`), true);
+    assert.equal(await evaluate(`[...document.querySelectorAll('.bd-export [aria-pressed=true]')].every(b=>b.textContent==='Target')`), true);
+    await click('Download sequence PDF for row 2: Latest construct');
     const singlePdf = await download('Latest construct.pdf');
     assert.match(singlePdf.toString('latin1'), /\/Title \(Latest construct\)/);
     const singleContents = pdfStreams(singlePdf).map(([, stream]) => stream);
+    assert.match(pdfText(join(directory, 'Latest construct.pdf')), /^\s*I\s*L\s*1\s*7\s*$/m);
     assert.match(singleContents.join('\n'), /\(FGHI\) Tj/);
     assert.doesNotMatch(singleContents.join('\n'), /Stoichiometry/);
     if (process.env.MULTIAB_TEST_ROW_PDF) await writeFile(process.env.MULTIAB_TEST_ROW_PDF, singlePdf);
     await click('Combined sequence PDF');
-    const merged = await download(await exportedFile(directory, until, 'multiab-chain-reports', 'pdf'));
+    const mergedName = await exportedFile(directory, until, 'multiab-chain-reports', 'pdf');
+    const merged = await download(mergedName);
     const raw = merged.toString('latin1');
     assert.match(raw, /\/Title \(MultiAb chain reports\)/);
     const titles = [...raw.matchAll(/\/Title <FEFF([\da-f]+)>/gi)].map(([, hex]) =>
       Buffer.from(hex, 'hex').swap16().toString('utf16le'));
     assert.equal(titles.filter(title => /^\d+\. /.test(title)).length, 2);
     assert.equal(titles.filter(title => title === 'Format').length, 2);
+    assert.match(pdfText(join(directory, mergedName)), /^\s*I\s*L\s*1\s*7\s*$/m);
     assert.ok(pdfStreams(merged).some(([, stream]) => stream.includes('Latest construct')));
 
     // docs/stage-5-status.md#batch-状态与导出
@@ -707,6 +724,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     await click('Switch to Chinese');
     await until(() => evaluate("document.documentElement.lang === 'zh'"), 'Batch language saved across workspaces');
     assert.doesNotMatch(await evaluate("document.querySelector('.batch-results').innerText"), /SVG/);
+    assert.equal(await evaluate("document.querySelector('.bd-export [aria-label=\"PDF 标注\"] button:last-child')?.textContent"), '靶点');
     assert.equal(await evaluate("[...document.querySelectorAll('.batch-results button')].some(button => button.textContent === '汇总 Excel（.xlsx）' && !button.disabled)"), true);
     assert.equal(await evaluate(`(() => {
       const header = document.querySelector('.topbar');
@@ -768,7 +786,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.equal(await evaluate(`(() => {
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
-      [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
+      [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] > div > button')]
         .filter((button) => !['Combined sequence PDF', 'Summary Excel (.xlsx)'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
@@ -862,7 +880,7 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  if(toggled>=0)await e(`document.querySelectorAll('.batch-results .bd-group>.bd-bar>button[aria-expanded]')[${toggled}].click()`);
  const exportGroup='.workspace-view[data-active=true] > .batch-workspace .bd-group .bd-export';
  await click(exportGroup+' summary');
- await click(exportGroup+' button:nth-of-type(1)');
+ await click(exportGroup+' > div > button:nth-of-type(1)');
  if(await e('!!document.querySelector(".confirm-dialog[open]")'))await click('.confirm-dialog[open] :is(.primary,.danger)');
  await exportedFile(directory, until, 'multiab-fasta', 'zip');
  await restore(s.editor);

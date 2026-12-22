@@ -15,6 +15,7 @@ export interface DiagramNode extends DiagramBox {
   readonly index: number;
   readonly angle?: number;
   readonly loop?: true;
+  readonly scfab?: true;
   readonly role: ChainRole;
   readonly fcInward?: HorizontalDirection;
   readonly glycanDirection?: HorizontalDirection;
@@ -210,6 +211,7 @@ function genericRows(chains: readonly LayoutChain[], partners: Map<string, strin
       if (end > start && partners.get(keyOf(i, end))?.some(partner => ready.has(partner))) {
         floatLinkers(positions, start, end, row - 1);
       }
+      if (pairedScfabAt(domains, positions.length)) positions.push({ row }, { row: row + 1 }, { row });
       positions.push({ row });
     }
     active = active.filter(({ domains, positions }) => positions.length < domains.length);
@@ -228,6 +230,10 @@ function pairedFcRows(chain: LayoutChain, shorts: ReadonlySet<number>, partners:
     })) {
       floatLinkers(rows, index, end, row - 1);
       index = end;
+    }
+    if (pairedScfabAt(chain.domains, index)) {
+      rows.push({ row }, { row: row + 1 }, { row });
+      index += 3;
     }
     rows.push({ row });
   }
@@ -271,6 +277,18 @@ function arrangeHingeDimers(slots: number[], chains: readonly LayoutChain[], lin
 const FUSION_OFFSET = 64;
 const SCFV_SPAN = 104;
 
+const SCFAB_SPAN = 92;
+
+function pairedScfabAt(domains: readonly AbmlDomain[], i: number): boolean {
+  if (domains[i + 2]?.type !== 'L') return false;
+  function paired(j: number, types: string) {
+    const a = domains[j], b = domains[j + 3];
+    return a?.id !== undefined && b?.id !== undefined && a.id !== b.id
+      && [a.type, b.type].sort().join(':') === types && a.partners.includes(b.id) && b.partners.includes(a.id);
+  }
+  return paired(i, 'VH:VL') && paired(i + 1, 'CH1:CL');
+}
+
 function pairedScfvAt(domains: readonly AbmlDomain[], i: number): boolean {
   const a = domains[i], b = domains[i + 2];
   return a?.id !== undefined && b?.id !== undefined && domains[i + 1]?.type === 'L'
@@ -287,7 +305,11 @@ function fcTailArms(domains: readonly AbmlDomain[], fcIndex: number): readonly n
   let offset = 0;
   for (let n = 0; n < tail.length; n++) {
     const j = tail[n]!;
-    if (pairedScfvAt(domains, j)) {
+    if (pairedScfabAt(domains, j)) {
+      arms[j] = arms[j + 1] = FUSION_OFFSET;
+      offset = arms[j + 3] = arms[j + 4] = FUSION_OFFSET + SCFAB_SPAN;
+      n += 3;
+    } else if (pairedScfvAt(domains, j)) {
       arms[j] = FUSION_OFFSET;
       offset = arms[j + 2] = FUSION_OFFSET + SCFV_SPAN;
       n++;
@@ -482,7 +504,10 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     let extraWidth = 0;
     for (const { i, domains } of [...chains].sort((a, b) => slots[a.i]! - slots[b.i]!)) {
       laneCenters[i] = laneCenters[i]! + extraWidth;
-      domains.forEach((_, j) => { if (pairedScfvAt(domains, j)) extraWidth += SCFV_SPAN; });
+      domains.forEach((_, j) => {
+        if (pairedScfvAt(domains, j)) extraWidth += SCFV_SPAN;
+        if (pairedScfabAt(domains, j)) extraWidth += SCFAB_SPAN;
+      });
     }
   }
   const rows = chains.flatMap(({ domains, i, role, glycanDomain }) => domains.map(({ span: _span, commentGroups: _comments, ...domain }, j) => {
@@ -523,6 +548,8 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
     && chains[n.chain]!.domains[n.index - 1]?.type === 'VL' && chains[n.chain]!.domains[n.index + 1]?.type === 'CH1'
     && chains[n.chain]!.domains[n.index]!.commentGroups.flat().some(c => c.key === 'LENGTH' && c.value === '2')).map(n => n.chain));
   if (elbows.size && floatingGaps.get(fcRow - 3) === 22) floatingGaps.set(fcRow - 3, 15);
+  const scfabStarts = new Set(rows.filter(node => node.index > 0 && chains[node.chain]!.domains[node.index - 1]?.type === 'L'
+    && pairedScfabAt(chains[node.chain]!.domains, node.index)).map(node => node.row));
   const centers = new Map<number, number>();
   let previous: { row: number; height: number; center: number } | undefined;
   for (const row of [...occupiedRows].sort((a, b) => a - b)) {
@@ -538,6 +565,7 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
         else if (row === fcRow - 2 && !floatingGaps.has(previous.row)) spacing = 1;
         else if (row < fcRow - 2 && previous.height === LINKER_HEIGHT) spacing = 28;
       }
+      if (scfabStarts.has(row)) spacing += 40;
       center = spacing + previous.center + (previous.height + height) / 2 + gap + (row - previous.row - 1) * ROW;
     }
     centers.set(row, center);
@@ -599,6 +627,24 @@ export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = tr
   nodes.forEach((a, i) => {
     const linker = nodes[i + 1], b = nodes[i + 2];
     const domains = chains[a.chain]!.domains;
+    if (pairedScfabAt(domains, a.index)) {
+      const fcArm = useFc && a.role === 'fc';
+      const tail = fcArm && a.index > domains.findIndex(d => d.type === 'CH2');
+      if (!tail) {
+        const angle = (a.angle ?? 0) * Math.PI / 180;
+        const shift = fcArm ? -a.fcInward! * SCFAB_SPAN : SCFAB_SPAN;
+        const start = fcArm ? i - a.index : i + 3;
+        const end = fcArm ? i + 2 : i - a.index + domains.length;
+        for (let j = start; j < end; j++) {
+          const node = nodes[j]!;
+          nodes[j] = { ...node, x: node.x + shift * Math.cos(angle), y: node.y + shift * Math.sin(angle) };
+        }
+      }
+      const outer = nodes[i + 1]!, inner = nodes[i + 3]!, link = nodes[i + 2]!;
+      nodes[i + 2] = { ...link, scfab: true, x: (outer.x + inner.x + outer.width - link.width) / 2,
+        y: (outer.y + inner.y + outer.height - link.height) / 2 };
+      return;
+    }
     if (!b || !linker || !pairedScfvAt(domains, a.index)
       || partners.get(a.key)?.length !== 1 || partners.get(b.key)?.length !== 1) return;
     const fcChain = useFc && a.role === 'fc';

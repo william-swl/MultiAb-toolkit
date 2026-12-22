@@ -39,6 +39,20 @@
 
 ## 里程碑
 
+### scFab 内外侧修正（已完成）
+
+- [x] 按与 Fc 的连接方向确定内侧半臂。N 端保留靠 Hinge 的后一半，C 端改为靠 CH3 的前一半，独立 scFab 保持原排列。已验证左右单侧、双侧、反向及 CrossMab，17 个布局用例与全部 1,464 项测试通过。见[修订原型](prototype/scfab-layout-and-collection-exports.html)。
+
+### c5ff635 后续 · scFab 折叠、PDF 标注与 Excel 容错（已完成）
+
+基线 `c5ff635`，详见[已确认原型](prototype/scfab-layout-and-collection-exports.html)。沿用现有 AbML 配对关系、序列服务判定及工程审查规则。
+
+- [x] P0 · 双向配对的 scFab 折成两列，臂间距沿局部法线为 92 px。覆盖双臂、非对称、CrossMab、前置融合、C 端融合及无 Fc，核查 35 aa Linker 和直连的 CL–H 二硫键，允许两者交叉。
+- [x] P1 · Collection 单批次和全部批次菜单共享 `.a / .b` 与 Target（靶点）切换，同步控制单行与合并 PDF，缺名回退代码。
+- [x] P2 · Summary Excel 的序列与富文本不一致时，仅该格保留原始纯文本，其余格照常着色，工作簿可完整读回。
+
+本地验证通过 1,460 项测试、类型检查、应用与文档构建、浏览器回归和 hook 8/8。双臂 KiH 使用等价拓扑样例，未取得原始 AbML。四张 SVG 共采样 2,007 个连接肽路径点，未检出域内穿越。已核查单行与合并 PDF 两种标注及 XLSX 混合异常格读回。
+
 ### 0787c8d 后续 · Collection 导出、Swap 命名与 Target 术语（已完成）
 
 以 `0787c8d` 为基线，详见[已确认双语原型](prototype/collection-exports-and-targets.html)。本轮不改 AbML 语法、链组装或科学判定规则。

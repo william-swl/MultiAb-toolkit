@@ -7,7 +7,7 @@ import { useWorkbenchText } from './sequence-import-language';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { MAX_BATCH_BYTES, MAX_MOLECULE_NAME_LENGTH, inferBatchMapping, normalizeMoleculeName } from '@multiab/core';
-import type { BatchMapping, BatchResult, BatchTable } from '@multiab/core';
+import type { BatchMapping, BatchResult, BatchTable, SpecificityDisplay } from '@multiab/core';
 import { Editor } from './editor';
 import { VhhReview } from './vhh-review';
 import { record } from './editor-state';
@@ -25,7 +25,7 @@ import {
 } from './sequence-request';
 import { downloadBlob } from './export';
 
-import { useConfirmDialog, ButtonHints, Icon, IconButton } from './ui';
+import { useConfirmDialog, ButtonHints, Icon, IconButton, SegmentedControl } from './ui';
 import type { IconName, ToastNotification } from './ui';
 
 const PAGE_SIZE = 20;
@@ -90,6 +90,7 @@ function openHistory(row: BatchDisplayRow): History {
 }
 
 function ExportDropdown({
+  display, onDisplay,
   disabled,
   all,
   run,
@@ -98,6 +99,8 @@ function ExportDropdown({
   disabled: boolean;
   all: boolean;
   valid: boolean;
+  display: SpecificityDisplay;
+  onDisplay: (value: SpecificityDisplay) => void;
   run: (kind: ExportKind) => void;
 }) {
   const t = useWorkbenchText();
@@ -163,6 +166,10 @@ function ExportDropdown({
         <Icon name="expand" size={14} />
       </summary>
       <div>
+        <small>{t('pdfLabels')}</small>
+        <SegmentedControl<SpecificityDisplay> compact disabled={disabled} label={t('pdfLabels')}
+          value={display} onChange={onDisplay}
+          options={[{ value: 'code', label: '.a / .b' }, { value: 'antigen', label: t('pdfTarget') }]} />
         {exportKinds.map((k) => (
           <button
             key={k}
@@ -581,7 +588,7 @@ export function CollectionView({
     setBusy('batchPreparingPdf');
     setPdfRowName(batchRowPdfFilename(row));
     try {
-      downloadBlob(await batchRowSequencePdf(row, t), batchRowPdfFilename(row));
+      downloadBlob(await batchRowSequencePdf(row, t, undefined, pdfSpecificityDisplay), batchRowPdfFilename(row));
     } catch {
       showError(t('batchExportError'));
     } finally {
@@ -589,6 +596,7 @@ export function CollectionView({
       setPdfRowName(undefined);
     }
   }
+  const [pdfSpecificityDisplay, setPdfSpecificityDisplay] = useState<SpecificityDisplay>('code');
   const [exportState, setExportState] = useState<'idle' | 'running' | 'aborting'>('idle');
   const exporting = useRef<AbortController | null>(null);
   useEffect(() => () => exporting.current?.abort(), []);
@@ -613,7 +621,7 @@ export function CollectionView({
         }))
       )
         return;
-      const omitted = await exportRows(kind, items, t, (done) => setProgress({ done, total: items.length }), controller.signal);
+      const omitted = await exportRows(kind, items, t, (done) => setProgress({ done, total: items.length }), controller.signal, undefined, pdfSpecificityDisplay);
       if (omitted) notify({ tone: 'warning', message: t('batchFastaOmitted', { count: omitted }) });
     } catch (e) {
       if (!controller.signal.aborted) showError((e as Error).message);
@@ -924,6 +932,7 @@ export function CollectionView({
                 <div className="row wrap">
                   {visibleGroups.length > 1 && (
                     <ExportDropdown
+                      display={pdfSpecificityDisplay} onDisplay={setPdfSpecificityDisplay}
                       all
                       valid={visibleGroups.some((g) =>
                         g.rows.some((r) => !r.skipped && ['pass', 'warning'].includes(r.status))
@@ -1006,6 +1015,7 @@ export function CollectionView({
                     />
                     <small>{new Date(g.created).toLocaleString(language)}</small>
                     <ExportDropdown
+                      display={pdfSpecificityDisplay} onDisplay={setPdfSpecificityDisplay}
                       all={false}
                       valid={g.rows.some((r) => !r.skipped && ['pass', 'warning'].includes(r.status))}
                       disabled={unavailable || !g.rows.length}

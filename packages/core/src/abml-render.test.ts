@@ -1306,3 +1306,10 @@ test.each(['IgG2','IgG3','IgG4'] as const)('reviews non-IgG1 Fab declarations wi
   const hinge = model('VH(1)-CH1(2:5)-H(3:5){1}|VL(4)-CL(5:2,3){0,1}');
   expect(fabSubclassBondWarnings(hinge,0)).toHaveLength(1);
 });
+
+test('routes the 35 aa scFab linker between columns and draws a straight CL–H bond', () => {
+  const source = 'VL.a(1:4)-CL(2:5,6){0,1}-L(3)[LENGTH:35]-VH.a(4:1)-CH1(5:2)-H(6:2,16){1,2}-CH2(7)-CH3>(8:18)|H(16:6){2}-CH2(17)-CH3@(18:8)';
+  const svg = renderAbmlSvg(parseAbml(source).molecule, { interactive: true });
+  expect(svg).toMatch(/data-linker="c0d1:c0d3"[^>]*d="M[^"]+C[^"]+L[^"]+C[^"]+"[^>]*data-linker-loop="true"/);
+  expect(svg).toMatch(/data-interaction="c0d1:c0d5"[^>]*><line data-bond-line="true"/);
+});

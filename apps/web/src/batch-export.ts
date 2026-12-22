@@ -1,4 +1,5 @@
 import {
+  type SpecificityDisplay,
   batchManifest,
   portableSource,
   batchArchiveFilename,
@@ -58,7 +59,8 @@ export async function exportRows(
   t: ReturnType<typeof sequenceImportText>,
   progress: (n: number) => void,
   signal?: AbortSignal,
-  now: Date = new Date()
+  now: Date = new Date(),
+  specificityDisplay?: SpecificityDisplay,
 ): Promise<number> {
   signal?.throwIfAborted();
   rows = rows.map((r) => ({
@@ -74,7 +76,7 @@ export async function exportRows(
     return omitted;
   }
   progress(0);
-  if (kind === 'batchAllPdfs') return save(await batchSequencePdf(rows, progress, t, signal), 'multiab-chain-reports.pdf');
+  if (kind === 'batchAllPdfs') return save(await batchSequencePdf(rows, progress, t, signal, specificityDisplay), 'multiab-chain-reports.pdf');
   if (kind === 'batchSummaryXlsx')
     return save(await (await import('./batch-xlsx')).batchSummaryXlsx(rows, progress, signal, now), 'multiab-summary.xlsx');
   const files: { name: string; data: Blob }[] = [];

@@ -60,13 +60,16 @@ interface LinkerCurve {
   readonly bounds: DiagramBox;
 }
 
-export function loopCurve(start: DiagramPoint, end: DiagramPoint, angle = 0): LinkerCurve {
+export function loopCurve(start: DiagramPoint, end: DiagramPoint, angle = 0, scfab = false): LinkerCurve {
   const rad = angle * Math.PI / 180;
   const dx = Math.cos(rad), dy = Math.sin(rad);
   const half = ((end[0] - start[0]) * dx + (end[1] - start[1]) * dy) / 2;
   const point = ([x,y]: DiagramPoint, across: number, along: number) =>
     [x + dx * across - dy * along, y + dy * across + dx * along];
-  const points = angle
+  const points = scfab
+    ? [start, point(start, 0, 26), point(start, half, 26), point(start, half, 0),
+      point(end, -half, 0), point(end, -half, -30), point(end, 0, -30), point(end, 0, 8)]
+    : angle
     ? [start, point(start, 0, 50), point(start, half, 46), point(start, half, 2),
       point(end, -half, -2), point(end, -half, -51), point(end, 0, -43), point(end, 0, 8)]
     : [start, point(start, 0, 39), point(start, half, 37), point(start, half, 0),
@@ -78,7 +81,13 @@ export function loopCurve(start: DiagramPoint, end: DiagramPoint, angle = 0): Li
 }
 
 // The approved wave alternates quadratic controls normal to the C-to-N axis.
-export function linkerCurve(start: DiagramPoint, end: DiagramPoint, lengths: readonly (number | undefined)[] = [undefined]): LinkerCurve {
+export function linkerCurve(start: DiagramPoint, end: DiagramPoint, lengths: readonly (number | undefined)[] = [undefined], entersScfab = false): LinkerCurve {
+  if (entersScfab && lengths.length === 1) {
+    const [x,y] = start, [u,v] = end;
+    const path = 'M' + start.join(' ') + ' C' + [x, y + 20, u, y, u, v].join(' ');
+    return { path, sections: [path], bounds: { x: Math.min(x,u), y: Math.min(y,v),
+      width: Math.abs(u-x), height: Math.max(y+20,v)-Math.min(y,v) } };
+  }
   const dx = end[0] - start[0], dy = end[1] - start[1];
   const count = lengths.length;
   const distance = Math.hypot(dx, dy);

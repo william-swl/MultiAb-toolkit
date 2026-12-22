@@ -142,7 +142,7 @@ async function styleSummary(blob: Blob, rows: readonly SummaryRow[], now: Date) 
       const runs = chain.segments.flatMap((segment, i) => segment.origin === 'unknown'
         ? [{ text: segment.sequence ?? '' }] : pdfRuns(segment, projections[i]!));
       if (!runs.some(run => run.category)) return;
-      if (runs.map(run => run.text).join('') !== row.uniqueChains?.[column]) throw Error('Summary chain mismatch');
+      if (runs.map(run => run.text).join('') !== row.uniqueChains?.[column]) return;
       styles.set(getCellAddress(index + 1, HEADERS.length + column), richText(runs));
     });
   });

@@ -1413,8 +1413,9 @@ button[data-scopes] { gap: 4px; }
 .fc-mutation-group > summary .icon, .chain-sequence-panel .cs-legend > summary .icon { flex: none; transition: transform .15s ease; }
 .fc-mutation-group:not([open]) > summary .icon, .chain-sequence-panel .cs-legend:not([open]) > summary .icon { transform: rotate(-90deg); }
 .bd-export>div { display:grid; position:absolute; z-index:5; right:0; top:calc(100% + 6px); background:var(--surface-elevated); box-shadow:var(--shadow); padding:6px; gap:4px; min-width:210px; }
-.bd-export>div button { width:100%; justify-content:flex-start; text-align:left; border:0; background:transparent; box-shadow:none; font-weight:500; }
-.bd-export>div button:hover:not(:disabled) { background:var(--hover); }
+.bd-export>div>small { color:var(--muted); padding:2px 6px; }
+.bd-export>div>button { width:100%; justify-content:flex-start; text-align:left; border:0; background:transparent; box-shadow:none; font-weight:500; }
+.bd-export>div>button:hover:not(:disabled) { background:var(--hover); }
 .bd-group .filters { flex-wrap:wrap; }
 .bd-skipped :is(td,th,.status-pill) { color:var(--muted); background:var(--field); }
 .session-actions { flex-shrink:0; }

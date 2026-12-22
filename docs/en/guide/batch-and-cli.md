@@ -85,6 +85,10 @@ Every download filename carries a local timestamp (`-YYYY-MM-DD-HHmmss`, no colo
 
 **Excel colors** follow the Editor mutation categories. Bold colored text identifies modification names and the affected residues of each representative chain. A deletion has no residue to color. CDR membership alone adds no styling. For example, KiH is magenta and KiH disulfide is blue. Sketch rows allow roughly 32 residues or 42 warning characters per line at 16 points per line, capped at 405 points. Use the formula bar for longer text.
 
+**PDF labels** defaults to `.a / .b`. Select **Target** in either export menu to show names in both single-row and combined PDF diagrams. Unnamed targets retain their codes. This choice stays in the current Collection view and leaves saved rows unchanged.
+
+If the colored sequence fragments do not reproduce the exported chain exactly, Summary keeps the original sequence as plain text in that cell. Other chains and modification names retain their formatting.
+
 ## Global Sessions (`v3`)
 
 Collection and Editor state clears on page reload—save your work anytime from the top-bar **Session** menu:

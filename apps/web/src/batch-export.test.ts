@@ -93,3 +93,26 @@ test('downloads one timestamped PDF and discards a cancelled batch', async () =>
     vi.doUnmock('./export');
   }
 });
+
+test('passes the Collection label selection to the combined PDF renderer', async () => {
+  const render = vi.fn(async () => new Blob());
+  vi.doMock('./chain-sequence-report', () => ({ batchSequencePdf: render }));
+  vi.doMock('./export', () => ({ downloadBlob: vi.fn() }));
+  vi.resetModules();
+  try {
+    const { exportRows } = await import('./batch-export');
+    const { sequenceImportText } = await import('./sequence-import-language');
+    const row = { id: 'one', index: 0, source: 'VHH.a(1)', original: 'VHH.a(1)', status: 'pass' as const,
+      messages: [], warnings: [], classificationReviews: [], statusReasons: [] };
+    const t = sequenceImportText('en');
+    const signal = new AbortController().signal;
+    for (const mode of ['code', 'antigen'] as const) {
+      await exportRows('batchAllPdfs', [row], t, () => {}, signal, new Date(2026, 11, 22), mode);
+      expect(render).toHaveBeenLastCalledWith(expect.any(Array), expect.any(Function), t, signal, mode);
+    }
+  } finally {
+    vi.doUnmock('./chain-sequence-report');
+    vi.doUnmock('./export');
+    vi.resetModules();
+  }
+});

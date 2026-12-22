@@ -291,13 +291,13 @@ export function buildChainSequenceReport({ molecule, moleculeName, formatSvg, an
   };
 }
 
-export function batchRowPdfStructure(row: BatchDisplayRow) {
+export function batchRowPdfStructure(row: BatchDisplayRow, specificityDisplay?: SpecificityDisplay) {
   if (!row.svg) return {};
   const molecule = withDomainMetadata(withDomainSequences(parseAbml(row.source).molecule, row.sequences), row.domainMetadata);
   const bindings = bindDomainAnnotationsSync(molecule, row.domainAnnotations);
   const automatic = layoutAbml(molecule, false, bindings);
   const layout = row.pins && Object.keys(row.pins).length ? pinLayout(automatic, row.pins) : automatic;
-  return { molecule, bindings, formatSvg: sequenceReportDiagram(molecule, layout, automatic, row.annotations, bindings, row.specificityDisplay) };
+  return { molecule, bindings, formatSvg: sequenceReportDiagram(molecule, layout, automatic, row.annotations, bindings, specificityDisplay ?? row.specificityDisplay) };
 }
 
 export function batchPdfCaution(row: BatchDisplayRow): boolean {
@@ -307,16 +307,16 @@ export function batchPdfCaution(row: BatchDisplayRow): boolean {
     .some(chain => chain.isTemplate || Boolean(ambiguousResidues(chain.sequence)));
 }
 
-export async function batchRowSequencePdf(row: BatchDisplayRow, t = sequenceImportText('en'), signal?: AbortSignal): Promise<Blob> {
+export async function batchRowSequencePdf(row: BatchDisplayRow, t = sequenceImportText('en'), signal?: AbortSignal, specificityDisplay?: SpecificityDisplay): Promise<Blob> {
   const { chainSequencePdf } = await import('./chain-sequence-pdf');
-  return chainSequencePdf(rowReport(row, t), signal);
+  return chainSequencePdf(rowReport(row, t, specificityDisplay), signal);
 }
 
-function rowReport(row: BatchDisplayRow, t: ReturnType<typeof sequenceImportText>) {
+function rowReport(row: BatchDisplayRow, t: ReturnType<typeof sequenceImportText>, specificityDisplay?: SpecificityDisplay) {
   const status = !row.svg ? row.statusReasons[0] ?? row.warnings[0]
     : row.classificationReviews.length ? t('vhhReviewTitle') : undefined;
   return buildChainSequenceReport({
-    ...batchRowPdfStructure(row), status: status?.split(/\r?\n/)[0], moleculeName: row.moleculeName ?? row.id, annotations: row.annotations,
+    ...batchRowPdfStructure(row, specificityDisplay), status: status?.split(/\r?\n/)[0], moleculeName: row.moleculeName ?? row.id, annotations: row.annotations,
   });
 }
 
@@ -324,7 +324,7 @@ export function batchRowPdfFilename(row: Pick<BatchDisplayRow, 'id' | 'moleculeN
   return moleculeFilename(row.moleculeName ?? row.id, 'molecule', '.pdf');
 }
 
-export async function batchSequencePdf(rows: readonly BatchDisplayRow[], progress: (done: number) => void, t = sequenceImportText('en'), signal?: AbortSignal): Promise<Blob> {
+export async function batchSequencePdf(rows: readonly BatchDisplayRow[], progress: (done: number) => void, t = sequenceImportText('en'), signal?: AbortSignal, specificityDisplay?: SpecificityDisplay): Promise<Blob> {
   const { combinedSequencePdf } = await import('./chain-sequence-pdf');
-  return combinedSequencePdf(rows.map(row => ({ id: row.id, report: () => rowReport(row, t) })), progress, signal);
+  return combinedSequencePdf(rows.map(row => ({ id: row.id, report: () => rowReport(row, t, specificityDisplay) })), progress, signal);
 }

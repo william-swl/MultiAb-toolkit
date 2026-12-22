@@ -45,6 +45,10 @@ Deselect any domain to view **Summary**. **Valency** counts resolved binding sit
 - When only one specificity is present or a label is missing, the total count is shown.
 - An inferred common light chain uses the **Inferred valency** heading; ambiguous pairing displays **Unresolved**.
 
+### Single-chain Fab layout
+
+A continuous V–C–L–V–C segment folds into two columns when VH and VL reference each other and CH1 and CL do the same. Additional partners are allowed. The Fc-connected half stays inside. For N-terminal fusions this is the second half beside the hinge. For C-terminal fusions this is the first half after CH3, so CH3–L–VL–CL–L–VH–CH1 has VL–CL inside and VH–CH1 outside. Standalone scFab retains its original order. Column axes are 92 diagram units apart, measured perpendicular to the arm. The linker runs between columns. A declared CL–hinge disulfide connects directly and may cross the linker. The same pairing rule applies to swapped constant domains, C-terminal fusions and isolated scFab. Layout does not infer bonds from linker length.
+
 ### Draft Protection & Editing Guardrails
 
 - **Unsaved sequence drafts**: clearing the canvas, loading a new structure, undoing or redoing asks for confirmation before discarding unsaved edits in the Sequences drawer; cancel to keep your draft.
