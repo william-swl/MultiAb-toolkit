@@ -43,18 +43,18 @@ just start   # 启动工作台
 <AnnotatedShot
   src="/screenshots/zh/editor-overview.png"
   alt="MultiAb Toolkit 编辑器界面（以 Faricimab 为例）"
-  caption="编辑器界面：左侧链大纲与 AbML 源码，中间画布，右侧信息与修饰"
+  caption="编辑器界面：左侧链大纲与 AbML 源码，中间画布与构型草图，右侧信息与修饰"
   :pins="[
-    { n: 1, x: 11, y: 26, label: '左侧：链大纲与 AbML 源码；模板库和参考抗体在顶部标签页' },
-    { n: 2, x: 48, y: 42, label: '中间画布：点击结构域选中，拖动可调整位置' },
-    { n: 3, x: 87, y: 26, label: '右侧：信息（抗原名等）和修饰（Fc 突变、CrossMab 交换）' },
-    { n: 4, x: 24, y: 97, label: '底部：序列抽屉和添加结构域' }
+    { n: 1, x: 10, y: 28, label: '左侧：链大纲与 AbML 源码；构型库和参考抗体在顶部标签页' },
+    { n: 2, x: 48, y: 42, label: '中间画布：点击结构域选中，拖动可调整位置；右下角为构型草图' },
+    { n: 3, x: 87, y: 30, label: '右侧：信息（汇总、抗原名等）和修饰（Fc 突变、CrossMab 交换）' },
+    { n: 4, x: 28, y: 97, label: '底部：序列抽屉和添加结构域' }
   ]"
 />
 
 1. 在左侧点开 **参考抗体** 标签页，选择 **Faricimab**（一个 CrossMab 双抗），画布会立即显示它的构型。
-2. 点击画布顶栏的图片图标（**复制构型图**），可直接复制到剪贴板，用于实验记录或文档。
-3. 点击底部 **序列** 打开序列抽屉，查看每条链的序列和编号，点击 **下载 PDF** 获得逐链序列 PDF。
+2. 点击画布顶栏的 **复制构型图** 获取带标注 PNG，或点击右下角 **构型草图** 预览（或顶栏图标）复制无文字的透明 PNG。
+3. 点击底部 **序列** 打开序列抽屉，查看每条链的序列、CDR 底色与编号，点击 **下载 PDF** 获得逐链序列 PDF。
 
 这就是最短的完整流程。要导入你自己的序列，请看[典型工作流](/zh/guide/workflow-and-faq)。
 
@@ -89,11 +89,11 @@ just start   # 启动工作台
   code="VH.a(1:6)-CH1(2:7)-H(3:7,10){1,2}[LENGTH:16]-CH2(4)-CH3>*(5:12){1}[NOTE:KIH-knob][MOD:DISULFIDE,NOTE:KIH-S354C]|VL.a(6:1)-CL(7:2,3){0,1}|VH.b(8:13)-CL(9:15){1}-H(10:3){2}[LENGTH:11]-CH2(11)-CH3@*(12:5){1}[NOTE:KIH-hole][MOD:DISULFIDE,NOTE:KIH-Y349C]|VL.b(13:8)-L(14)[LENGTH:2]-CH1(15:9){1}"
 />
 
-日常使用时你几乎不用手写 AbML：从模板或序列载入后用画布和修饰面板编辑即可。需要精确语法时看 [AbML 语法速查](/zh/abml/grammar)。
+日常使用时你几乎不用手写 AbML：从构型库或序列载入后用画布和修饰面板编辑即可。需要精确语法时看 [AbML 语法速查](/zh/abml/grammar)。
 
 ## 下一步
 
 - 手里有一对双抗序列？→ [典型工作流与常见问题](/zh/guide/workflow-and-faq)
 - 熟悉界面与快捷键 → [编辑器与工作台](/zh/guide/editor)
 - Fc 突变、CrossMab 交换与审查 → [序列导入与工程编辑](/zh/guide/sequences-and-engineering)
-- 一次处理很多分子 → [批量工作台与命令行](/zh/guide/batch-and-cli)
+- 一次处理很多分子 → [组装、合集、CLI 与会话](/zh/guide/batch-and-cli)

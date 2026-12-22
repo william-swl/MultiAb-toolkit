@@ -43,18 +43,18 @@ If `hmmscan` is not found or the port is taken, see the [FAQ](/guide/workflow-an
 <AnnotatedShot
   src="/screenshots/en/editor-overview.png"
   alt="MultiAb Toolkit editor (Faricimab as the example)"
-  caption="The editor: chain outline and AbML source on the left, canvas in the middle, Info and Modification on the right"
+  caption="The editor: chain outline and AbML source on the left, canvas with format sketch in the middle, Info and Modification on the right"
   :pins="[
-    { n: 1, x: 11, y: 26, label: 'Left: chain outline and AbML source; Library and Gallery are the tabs at the top' },
-    { n: 2, x: 48, y: 42, label: 'Center canvas: click a domain to select it, drag to reposition' },
-    { n: 3, x: 87, y: 26, label: 'Right: Info (antigen names etc.) and Modification (Fc mutations, CrossMab swaps)' },
-    { n: 4, x: 24, y: 97, label: 'Bottom: Sequences drawer and Add domains' }
+    { n: 1, x: 10, y: 28, label: 'Left: chain outline and AbML source; Library and Gallery are the tabs at the top' },
+    { n: 2, x: 48, y: 42, label: 'Center canvas: click a domain to select it, drag to reposition; floating Format sketch at bottom right' },
+    { n: 3, x: 87, y: 30, label: 'Right: Info (summary, antigen names) and Modification (Fc mutations, CrossMab swaps)' },
+    { n: 4, x: 28, y: 97, label: 'Bottom: Sequences drawer and Add domains' }
   ]"
 />
 
 1. Open the **Gallery** tab on the left and pick **Faricimab** (a CrossMab bispecific). Its topology appears on the canvas immediately.
-2. Click the image icon in the canvas toolbar (**Copy diagram image**) to copy the schematic to the clipboard for lab notes or documents.
-3. Click **Sequences** at the bottom to open the sequence drawer, look at each chain's sequence and numbering, and click **Download PDF** for a per-chain sequence PDF.
+2. Click **Copy diagram image** in the canvas toolbar for a labeled PNG schematic, or click the bottom-right **Format sketch** preview (or its toolbar icon) to copy a transparent, label-free PNG.
+3. Click **Sequences** at the bottom to open the sequence drawer, inspect each chain's sequence, CDR shading and numbering, and click **Download PDF** for a per-chain sequence PDF.
 
 That is the shortest complete loop. To import your own sequences, see the [workflow](/guide/workflow-and-faq).
 
@@ -96,4 +96,4 @@ In daily use you will rarely type AbML by hand: load from a template or sequence
 - Have a pair of bispecific sequences? → [Workflow & FAQ](/guide/workflow-and-faq)
 - Learn the interface and shortcuts → [Editor & Workbench](/guide/editor)
 - Fc mutations, CrossMab swaps and review → [Sequences & Engineering](/guide/sequences-and-engineering)
-- Many molecules at once → [Batch Workbench & CLI](/guide/batch-and-cli)
+- Many molecules at once → [Assemble, Collection, CLI & Sessions](/guide/batch-and-cli)

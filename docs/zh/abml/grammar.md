@@ -103,7 +103,9 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - `MOD` 保留词遵循原规范 §14.2，包括 `DISULFIDE`、`REMDISULFIDE`/`REMDISULPHIDE`、`NOFCGR`、`NOPROTEINA`、`ENHANCEADCC`、`ENHANCEFCGR`、`ENHANCEFCGR2B`、`ENHANCECDC`、`REDUCEFCRN`、`OTHER` 等；退役词 `CONJUGATION` 触发 `unknown-mod-term` 警告。
 - 同组注释中 `NOTE` 必须位于最后，其内部逗号保留为正文；同组出现多条 `NOTE` 时序列化为独立方括号组。
 
-#### 4. 二硫键声明与冲突判定
+#### 4. 二硫键声明、Fc 冲突与仅结构序列化
 - 已列出的伙伴若省略 `{…}`，默认该伙伴计数为 `0`。
 - 两端对同一域对声明不一致时（如 `H(3:7,10){1,2}` 与 `CL(7:2,3)` 对 3–7 分别为 1 和 0），语义校验报告 `conflicting-disulfides`，摘要标记冲突；单向引用报告 `one-way-pair`。
 - 摘要对同一域对取「一致声明计数」与「残基结构证据数」的较大值（避免重复相加）；冲突时优先由残基结构证据提供计数。
+- 配对的 `CH3:CH3` 若声明了不同的异源二聚化平台（含 `[MOD:OTHER,NOTE:SEED]`）会触发 `fc-platform-conflict` 警告；同一 `CH2`/`CH3` 上声明互斥 Fc 预设会触发 `fc-preset-conflict` 警告。
+- 导出的 AbML 始终为**仅结构文本**：`serializeAbml` 不写出 `ASEQ`/`DSEQ` 序列尾段，便携导出（`serializePortableAbml`、批量清单与汇总 Excel）还会进一步剥离内部 `@MultiAb:*` 注释标签。

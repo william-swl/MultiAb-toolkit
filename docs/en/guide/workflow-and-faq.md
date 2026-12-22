@@ -44,9 +44,9 @@ When everything looks right, click **Load into Editor**.
 
 ### 4. Add KiH and LALAPG
 
-1. In the **Modification** tab on the right, find **KiH** and choose the two heavy chains that will carry knob and hole. Before applying you can expand the per-chain residue preview, and use **Swap** to exchange knob and hole.
-2. Select the CH2 of both heavy chains and pick **LALAPG** in the **Effector function** category.
-3. The workbench asks for confirmation before actions such as breaking an existing disulfide. If you slip, `Cmd/Ctrl + Z` undoes the whole operation.
+1. In the **Modification** tab on the right, expand **KiH / Heterodimerization**, choose **KiH**, and assign knob and hole to the two heavy chains. Before applying you can expand the per-chain residue preview, and use **Swap applied chains** afterwards if you need to exchange knob and hole.
+2. Expand **Effector function** and apply **LALAPG** to the CH2 of both heavy chains.
+3. The workbench asks for confirmation before actions such as breaking an existing disulfide or overwriting non-reference residues. If you slip, `Cmd/Ctrl + Z` undoes the whole operation.
 
 ### 5. Name the antigens
 
@@ -54,7 +54,7 @@ In **Info → Specificity & Antigens** on the right, type an antigen name for `.
 
 ### 6. Check the engineering review
 
-Click **Sequences** at the bottom to open the sequence drawer and expand **Engineering review**. It collects notes on Protein A / Protein L binding, FcRn, effector function and pairing, each with a source. They are advisory and never block export; judge them against your design goals.
+Click **Sequences** at the bottom to open the sequence drawer. Whenever warning-level items exist (such as asymmetric effector/FcRn designs, conflicting platforms, unpaired cysteines, or unstabilized IgG4 S228), an **Engineering review** block appears at the top with source links. When there are no warnings, the block stays hidden to keep the drawer uncluttered. Reviews are advisory and never block export; judge them against your design goals.
 
 A green dot and **Modified** on a domain button in the sequence drawer means that domain has changed since it was loaded, which helps you check what you edited.
 
@@ -62,10 +62,11 @@ A green dot and **Modified** on a domain button in the sequence drawer means tha
 
 | Goal | How |
 | --- | --- |
-| Schematic (PNG) | Click **Copy diagram image** in the canvas toolbar to copy it to the clipboard |
+| Labeled schematic (PNG) | Click **Copy diagram image** in the canvas toolbar to copy it to the clipboard |
+| Clean format sketch (transparent PNG) | Click the bottom-right **Format sketch** preview or **Copy format sketch** in the canvas toolbar |
 | Per-chain PDF | **Download PDF** in the sequence drawer (diagram, full-length and per-domain sequences, CDR and mutation marks) |
 | Sequence file | **Download FASTA** in the sequence drawer |
-| Save progress | **Export session** in the top bar gives a `<name>-session.json` (default `multiab-session.json`); restore it later with **Import session** |
+| Save progress | Open the **Session** menu in the top bar and click **Export session** (`<name>-session.json`, default `multiab-session.json`, v3 global session); restore it later via **Session → Import session** |
 
 ## FAQ
 

@@ -23,19 +23,19 @@ just start   # 日常启动
 
 `just dev` 同时启动 Vite 和支持热重载的序列服务。打开 [开发页面](http://127.0.0.1:5173/)，用 `just dev-check` 检查两端。分开调试可运行 `just web` 和 `just api`。切换模式前停止原服务。只编辑 AbML 时可单独使用 `npm ci` 和 `npm run dev`。[本地启动与架构](docs/zh/dev/setup-and-architecture.md)
 
-## 使用编辑器
+## 使用工作台
 
-### 从模板出图
+### 从构型库或参考抗体出图
 
-打开 **Library**，从 34 个离线条目中选择一个完整构型，或用 **Building Blocks** 追加元件。**Gallery** 提供 9 个有来源的参考示例。拖动结构域调整布局，在 **Info** 编辑抗原名称。按 `F` 适配画布，按 `?` 查看快捷键。复制 PNG 图像到幻灯片，或下载链序列 PDF。批量结果可导出为嵌入构型图的汇总 Excel。
+在 **编辑** 页打开 **构型库**，从 42 个离线条目（24 张构型卡，卡内切换 IgG1 / IgG4）中选择完整构型，或用 **常用元件** 追加结构域。**参考抗体** 提供 9 个带公开来源的临床与研究分子。拖动结构域调整布局，在 **信息** 编辑抗原名称。按 `F` 适应画布，按 `?` 查看快捷键与图例。可一键复制带标注 PNG 构型图或无文字的透明 **构型草图**，或在底部 **序列** 抽屉导出 FASTA 与逐链序列 PDF。
 
-### 从序列复核构型
+### 从序列复核与工程编辑
 
-在 **Start from sequences** 中粘贴多链 FASTA，点 **Annotate sequences**。核对链数、未识别片段与待确认项后点 **Load into Editor**。在 **Modification** 预览突变范围，在 **Sequences** 对照编号、模板来源及工程提示。用 **Export session** 保存可继续编辑的项目。[序列与工程指南](docs/zh/guide/sequences-and-engineering.md)
+在画布顶栏点击 **从序列开始**，粘贴多链 FASTA 并点 **注释序列**。核对链数、未识别片段与待确认项后点 **载入编辑器**。在右侧 **修饰** 面板按分组应用 Fc 突变或 CrossMab 交换并预览逐链残基变化；在 **序列** 抽屉核对编号、CDR 着色与警告级工程审查。通过顶栏 **会话 → 导出会话** 保存包含全工作区状态的 v3 会话文件。
 
-### 批量生成报告
+### 组装与合集批量处理
 
-在 **Batch** 拖入 CSV、TSV 或 XLSX，选择 ID 与 AbML 列后点 **Render rows**。点分子名检查单行，错误行保留原文和诊断。也可导入多个 FASTA 文件。批量导出支持 FASTA、序列 PDF 压缩包和汇总 Excel。
+在 **组装** 页选择槽位兼容的构型并绑定特异性结合单元，可一键 **组装至合集** 生成多个候选分子。在 **合集** 页拖入多个 FASTA 文件或 CSV / TSV / XLSX 表格，渲染示意图并按来源或状态筛选；点分子名或示意图可进编辑器微调，每行提供重命名与单分子 PDF 图标。批量导出支持 **FASTA · 唯一链**、**序列 PDF（ZIP）** 和嵌入构型草图与 Modifications 列的 **汇总 Excel（.xlsx）**。[组装、合集与 CLI 指南](docs/zh/guide/batch-and-cli.md)
 
 ## 命令行批量 PDF
 
@@ -61,7 +61,7 @@ npm run multiab -- render input.csv -o out.pdf
 | 任务 | 入口 |
 |---|---|
 | 5 分钟端到端入门与本地启动 | [快速上手](docs/zh/quickstart.md)（[EN](docs/en/quickstart.md)） |
-| 编辑器界面、Library / Gallery、序列抽屉与批量/CLI | [编辑器指南](docs/zh/guide/editor.md) · [序列与工程](docs/zh/guide/sequences-and-engineering.md) · [批量与 CLI](docs/zh/guide/batch-and-cli.md) |
+| 编辑器界面、构型库 / 参考抗体、序列抽屉与组装/合集/CLI | [编辑器指南](docs/zh/guide/editor.md) · [序列与工程](docs/zh/guide/sequences-and-engineering.md) · [组装、合集与 CLI](docs/zh/guide/batch-and-cli.md) |
 | 编写 AbML 1.3、修饰符与二硫键校验 | [AbML 1.3 语法规范](docs/zh/abml/grammar.md) |
 | 核对参考序列、编号绑定、CrossMab/Fc 规则与基准 | [参考与编号](docs/zh/science/references-and-numbering.md) · [工程规则](docs/zh/science/engineering-rules.md) · [基准与局限](docs/zh/science/benchmarks.md) |
 | 配置序列服务、HTTP API、测试与文档站 | [开发与架构](docs/zh/dev/setup-and-architecture.md) · [序列服务 API](docs/zh/dev/sequence-api.md) |

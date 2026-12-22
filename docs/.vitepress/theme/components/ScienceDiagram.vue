@@ -415,10 +415,10 @@ const isZh = computed(() => lang.value.startsWith('zh'))
       <text x="131" y="113" text-anchor="middle" fill="#1d4ed8" font-size="11.5" font-weight="700">packages/core (Pure TS)</text>
       <text x="131" y="129" text-anchor="middle" fill="#475569" font-size="10.5">AbML · SVG · Fc/CrossMab · SHA-256</text>
       <text x="131" y="160" text-anchor="middle" fill="#334155" font-size="11">
-        {{ isZh ? '• Editor / Batch Web Worker' : '• Editor / Batch Web Worker' }}
+        {{ isZh ? '• 编辑 / 组装 / 合集 + Worker' : '• Editor / Assemble / Collection + Worker' }}
       </text>
-      <text x="131" y="178" text-anchor="middle" fill="#334155" font-size="11">
-        {{ isZh ? '• PNG / FASTA / PDF / 会话 JSON' : '• PNG / FASTA / PDF / Session JSON' }}
+      <text x="131" y="178" text-anchor="middle" fill="#334155" font-size="10.5">
+        {{ isZh ? '• PNG / FASTA / PDF / Excel / 会话 v3' : '• PNG / FASTA / PDF / Excel / Session v3' }}
       </text>
 
       <!-- Arrow Web <-> FastAPI -->
@@ -448,7 +448,7 @@ const isZh = computed(() => lang.value.startsWith('zh'))
       <rect x="600" y="56" width="196" height="72" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5" />
       <text x="698" y="82" text-anchor="middle" fill="#92400e" font-size="12.5" font-weight="700">HMMER 3.4 + reference/default</text>
       <text x="698" y="104" text-anchor="middle" fill="#b45309" font-size="10.5">
-        {{ isZh ? '23 模型库 + EU/Kabat 参考包' : '23 HMM profiles + EU/Kabat bundle' }}
+        {{ isZh ? '20 个 HMM profile + EU/Kabat 参考包' : '20 HMM profiles + EU/Kabat bundle' }}
       </text>
 
       <rect x="600" y="138" width="196" height="66" rx="8" fill="#faf5ff" stroke="#9333ea" stroke-width="1.5" />

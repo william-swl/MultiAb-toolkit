@@ -72,7 +72,7 @@ export default defineConfig({
               { text: 'Workflow & FAQ', link: '/guide/workflow-and-faq' },
               { text: 'Editor & Workbench', link: '/guide/editor' },
               { text: 'Sequences & Engineering', link: '/guide/sequences-and-engineering' },
-              { text: 'Batch Workbench, CLI & Session JSON', link: '/guide/batch-and-cli' },
+              { text: 'Assemble, Collection, CLI & Sessions', link: '/guide/batch-and-cli' },
             ],
           },
           {
@@ -129,7 +129,7 @@ export default defineConfig({
               { text: '典型工作流与常见问题', link: '/zh/guide/workflow-and-faq' },
               { text: '编辑器与工作台', link: '/zh/guide/editor' },
               { text: '序列导入与工程编辑', link: '/zh/guide/sequences-and-engineering' },
-              { text: '批量工作台、CLI 与会话 JSON', link: '/zh/guide/batch-and-cli' },
+              { text: '组装、合集、CLI 与会话', link: '/zh/guide/batch-and-cli' },
             ],
           },
           {

@@ -9,10 +9,10 @@ For anyone developing, maintaining or deploying the project locally: repository 
 ```text
 MultiAb-toolkit/
 ├── packages/core/             # Pure TypeScript (zero React/DOM deps): AbML parser/validator/serializer, layout, SVG renderer, Fc/CrossMab rules
-├── apps/web/                  # React 19 + Vite 8 web editor, Library/Gallery, Sequence Drawer & Batch Workbench
+├── apps/web/                  # React 19 + Vite 8 workbench: Editor, Assemble, Collection, Library/Gallery & Sequences Drawer
 ├── apps/sequence_service/     # Python FastAPI + HMMER 3.4 + ANARCI local sequence annotation service
 ├── bin/                       # Standalone multiab CLI (headless Chromium batch PDF export)
-├── reference/default/         # Bundled 23-model HMM database & EU reference package (~2.2 MB in Git)
+├── reference/default/         # Bundled 20-profile HMM database & EU reference package (~2.2 MB in Git)
 ├── docs/                      # Isolated VitePress bilingual documentation site (EN `/` + ZH `/zh/`)
 ├── scripts/                   # Build, snapshot generation, and real browser acceptance scripts
 └── .specs/                    # Roadmap, UI prototypes, and internal verification index (feature-map.md)
@@ -79,7 +79,7 @@ just docs-build       # VitePress static build & dead-link check
    .venv/bin/python scripts/generate-gallery-snapshots.py
    .venv/bin/python scripts/generate-gallery-snapshots.py --check
    ```
-   To refresh the UI screenshots run `node scripts/capture-docs-screenshots.mjs` (after `npm run build`); it regenerates both the English and Chinese sets.
+   To refresh the hero SVG and all 6 EN + 6 ZH UI screenshots, run `node scripts/capture-docs-screenshots.mjs` (after `npm run build`).
 2. **Mock HTTP Integration Server**: Run a temporary FastAPI server backed by synthetic HMM fixtures without real models:
    ```bash
    .venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001
@@ -113,7 +113,7 @@ const svg = renderAbmlSvg(molecule, {
 })
 ```
 
-`renderAbmlSvg` and `renderAbmlDiagram` now omit static comment boxes by default. Set `comments: true` to include them in a static figure. Interactive SVG always carries visible notes in hover attributes, even with `comments: false`. This option no longer suppresses interactive notes. Review annotations before sharing an interactive SVG.
+`renderAbmlSvg` and `renderAbmlDiagram` omit static comment boxes by default (`comments: true` re-enables them for static figures; interactive hover attributes always keep visible notes). Pass `sketch: true` for geometry-only outlines without text, chain headers, mutation labels or callouts (used by Collection thumbnails and Summary Excel), and `transparent: true` to omit the background rectangle and tighten the viewBox. For structure-only exports, `serializeAbml` omits `ASEQ`/`DSEQ`, `serializePortableAbml` additionally strips internal `@MultiAb:*` tokens, and `serializeMinimalAbml` produces compact sequential topology.
 
 > [!NOTE]
 > Every diagnostic `span` is a half-open range `{ start, end }` in JavaScript string indices, so it can be passed straight to `abmlText.slice(start, end)`.
@@ -128,9 +128,9 @@ The sketch renders the committed layout with transparent background, glycans and
 
 ## Batch and session verification
 
-The core assembles [batch designs](../guide/batch-and-cli.md). Web histories are scoped by workspace, batch ID and row index. Design inputs persist in `multiab.batch-design.v1`. Restoring v2 recreates batch workers and rebuilds diagrams on expansion or export.
+The core assembles [Assemble & Collection](/guide/batch-and-cli) designs via `formatSlotProfile`, `substituteFormatSpecificities`, `batchSummaryTable` and `listMoleculeModifications`. Web histories are scoped by workspace, batch ID and row index. Assemble inputs persist in `multiab.batch-design.v1`. Global **v3** sessions store the active view, Editor project, Assemble inputs and unified source groups (migrating v2 and v1 files automatically), recreating batch workers and rebuilding diagrams on expansion or export.
 
-- `packages/core/src/batch-design.test.ts`
+- `packages/core/src/batch-design.test.ts`, `abml-batch.test.ts`
 - `apps/web/src/batch-design-state.test.ts`, `batch-design-annotate.test.ts`
 - `apps/web/src/app-session.test.ts`, `batch-worker.test.ts`, `batch-export.test.ts`
 - `scripts/verify-batch-browser.mjs`, `scripts/verify-editor-browser.mjs`

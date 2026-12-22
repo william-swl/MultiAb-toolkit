@@ -17,8 +17,8 @@ const METRICS: Metric[] = [
     labelZh: '独立全链评测队列',
     ratio: '61 / 61',
     pct: 100,
-    note: '32 / 32 molecules · 23-model antibody reference library',
-    noteZh: '32 / 32 个分子 · 23 模型抗体参考库',
+    note: '32 / 32 molecules · 20-profile antibody reference library',
+    noteZh: '32 / 32 个分子 · 20 个 HMM profile 抗体参考库',
   },
   {
     label: 'Exact Annotated Domain Boundaries',
@@ -45,12 +45,12 @@ const METRICS: Metric[] = [
     noteZh: '7 套公开基准队列域顺序与配对全部一致',
   },
   {
-    label: 'Offline Library Templates (CI)',
-    labelZh: '内置模板库一致性校验（CI）',
-    ratio: '34 / 34',
+    label: 'Offline Library Formats (CI)',
+    labelZh: '内置构型库一致性校验（CI）',
+    ratio: '42 / 42',
     pct: 100,
-    note: 'Recomputed via local annotation pipeline',
-    noteZh: '经本地注释流水线逐字段核对一致',
+    note: '42 entries (24 cards) recomputed via local annotation pipeline',
+    noteZh: '42 个条目（24 张卡）经本地注释流水线逐字段核对一致',
   },
   {
     label: 'Real Light Chains (Cκ / Cλ1–3,7)',

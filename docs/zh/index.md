@@ -21,16 +21,16 @@ hero:
 
 features:
   - title: 画布与源码双向编辑
-    details: 42 个内置构型模板和 9 个带公开来源的参考抗体；画布与 AbML 源码双向同步，支持导出 PNG 构型图与逐链序列 PDF。
+    details: 42 个内置构型（24 张卡）和 9 个带公开来源的参考抗体；画布与 AbML 源码双向同步，支持复制完整构型图或无文字构型草图，并导出逐链序列 PDF。
     link: /zh/guide/editor
   - title: 序列导入与自动编号
     details: 粘贴或上传多链 FASTA，自动识别结构域、配对与二硫键，给出 EU / Kabat / IMGT 编号；序列在本机处理，不上传外网。
     link: /zh/guide/sequences-and-engineering
   - title: Fc / CrossMab 工程与审查
-    details: 一键应用 KiH、LALAPG、YTE 等 Fc 突变和 CrossMab 交换，并给出 Protein A、FcRn、效应功能等工程审查提示（只提示，不拦截）。
+    details: 一键应用 KiH、LALAPG、YTE 等 Fc 突变和 CrossMab 交换；序列抽屉高亮警告级审查，批量诊断保留全量工程规则提示（只提示，不拦截）。
     link: /zh/science/engineering-rules
-  - title: 批量出图与命令行
-    details: 导入 CSV / XLSX 或多个 FASTA，批量导出构型图 PNG、逐分子 PDF、汇总 PDF；也可用命令行在脚本中调用。
+  - title: 组装、合集与命令行
+    details: 在组装页将结合单元批量装入兼容构型，或在合集页解析 CSV / XLSX 与多 FASTA；支持导出唯一链 FASTA、序列 PDF（ZIP）与汇总 Excel（.xlsx），亦可用 CLI 批量生成 PDF。
     link: /zh/guide/batch-and-cli
 ---
 

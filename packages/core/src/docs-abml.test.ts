@@ -126,8 +126,17 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
       for (const asset of shots) {
         expect(asset.startsWith(`/screenshots/${locale}/`), `${locale} docs use ${asset}`).toBe(true);
       }
-      for (const name of ['editor-overview', 'sequence-drawer', 'batch-workbench']) {
+      for (const name of [
+        'editor-overview',
+        'editor-library',
+        'modification-panel',
+        'sequence-drawer',
+        'assemble-workbench',
+        'batch-workbench',
+      ]) {
+        const asset = `/screenshots/${locale}/${name}.png`;
         expect(existsSync(join(DOCS_PUBLIC, 'screenshots', locale, `${name}.png`)), `${locale}/${name}.png`).toBe(true);
+        expect(shots.has(asset), `${locale} docs do not reference ${asset}`).toBe(true);
       }
       expect(existsSync(join(dir, 'guide/workflow-and-faq.md'))).toBe(true);
     }
@@ -141,10 +150,16 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
       [/SVG ZIP/, 'SVG export was removed'],
       [/TL;DR/, 'mechanical TL;DR boilerplate'],
       [/\bPPT\b|汇报|幻灯片|\bslides?\b|PowerPoint|presentation-ready/i, 'reporting / slide positioning was dropped'],
-      [/观测替换|一基闭区间|压制后的|序列面板|工程发现|工程说明/, 'inconsistent Chinese terminology'],
+      [/观测替换|一基闭区间|压制后的|序列面板|工程发现|工程说明|模板库|示例库/, 'inconsistent Chinese terminology'],
+      [/34 \/ 34|34 个离线条目/, 'stale library count (now 42 entries / 24 cards)'],
+      [/23-model|23 模型|23 HMM profiles/, 'stale reference profile count (now 20 HMM profiles)'],
+      [/Save to Collection|保存至合集/, 'Save to Collection was removed from Editor'],
+      [/\*\*Sequence evidence\*\*|\*\*序列证据\*\*|Engineering notes/, 'Sequence evidence / Engineering notes UI sections were removed'],
+      [/summary PDF|汇总 PDF|PNG ZIP/i, 'retired batch export format'],
     ];
     const components = join(ROOT, 'docs/.vitepress/theme/components');
     const files = [
+      join(ROOT, 'README.md'),
       ...walkMarkdown(DOCS_EN).map(f => join(DOCS_EN, f)),
       ...walkMarkdown(DOCS_ZH).map(f => join(DOCS_ZH, f)),
       join(components, 'ScienceDiagram.vue'),

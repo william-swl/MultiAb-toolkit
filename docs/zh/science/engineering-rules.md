@@ -3,7 +3,7 @@
 本页按抗体工程中常见的实际问题，说明 MultiAb Toolkit 的处理逻辑。每个主题先讲**为什么容易出错**，再讲**工作台怎么处理**，最后用**真实分子**对照。操作步骤见[序列导入与工程编辑](/zh/guide/sequences-and-engineering)；参考序列来源与编号绑定见[参考序列与编号体系](/zh/science/references-and-numbering)。
 
 > [!IMPORTANT]
-> **科学边界声明**：构型图中的二硫键、糖链与突变标记仅表示输入声明或序列/参考推断。具体成键、糖型占有率、结合亲和力、ADCC/CDC 与层析纯化表现均需实验验证。预设详情中的临床实例与专利公开号仅作检索溯源，**不构成 FTO（自由实施）法律意见**。
+> **科学边界与界面展示**：构型图中的二硫键、糖链与突变标记仅表示输入声明或序列/参考推断，具体成键、糖型占有率、结合亲和力、ADCC/CDC 与层析纯化表现均需实验验证。在编辑器底部 **序列抽屉** 中，工程审查**只展示警告级条目**（无警告时自动隐藏）；核心引擎与合集诊断（`Diagnostic Codes`）同时保留警告级与信息级规则。预设详情中的临床实例与专利公开号仅作检索溯源，**不构成 FTO（自由实施）法律意见**。
 
 **按问题找章节**
 
@@ -177,7 +177,7 @@ LPLIL（F243L/R292P/Y300L/V305I/P396L）归入 FcγR 结合与 ADCC 增强组。
 | 实测缺失 | 说明所给序列的 C 端没有 `K447` |
 | 已记录的删除 | 来自 `K447del` / `GKdel` 预设 |
 
-对已缺少相应残基的序列应用删除预设时，提示会写明缺失位点：`K447del` 提示 CH3 末端缺少 EU K447 或尚待验证，`GKdel` 提示 CH3 末端缺少 EU G446/K447 或尚待验证。其他预设仍提示后端 EU 编号未能核实全部参考残基。测试：`packages/core/src/fc-sequence.test.ts`。
+对已缺少相应残基的序列应用删除预设时，提示会写明缺失位点：`K447del` 提示 CH3 末端缺少 EU `K447` 或尚待验证，`GKdel` 提示 CH3 末端缺少 EU `G446/K447` 或尚待验证，`H-upper-del` 提示铰链起始缺少 EU `E216–C220` 或尚待验证。其他预设仍提示后端 EU 编号未能核实全部参考残基。测试：`packages/core/src/fc-sequence.test.ts`。
 
 **真实分子对照**
 Dupilumab（Gallery）采用 C 端赖氨酸已切除的参考重链，并记录为 `K447del`；Ivonescimab 的重链在 CH3 之后还接着接头和 scFv，`K447` 位于链内部，而不是链末端。
@@ -239,21 +239,13 @@ SELF、HEXABODY-E430G 和 HEXABODY-E345R 的新应用与序列识别只支持 Ig
 
 ### 序列审查的证据边界
 
-- VH/VL 间先识别标准接头和克隆侧翼（VL 后 R、RT、RTV、RTVA，VH 后 ASTK）。双向均接受同时含 G 和 S 且仅含这两种残基的 4–100 aa 接头。同链自动配对另要求至少 12 aa。其他候选长 5–35 aa，至少三种残基，GSTAPEKQDRNH 占比 ≥85%，FWYILVM ≤10%。边界划分保留全部残基。见 `test_scfv_boundary.py`、`test_recognize.py`。
-- 逐链检查可变域 IMGT 23/104、恒定区参考 Cys 和已记录端点。保留 IgG4 S228 时提示交换风险，无 CL 的 IgG1 C220 提示复核。缺号、掩码和未解释 Cys 不能证明游离巯基。CH3 仅在唯一互补 C354/C349 时预测成键。无标签 VH/VL 也核查 [Kabat 44/100、105/43、100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37)。见 `test_disulfides.py`、`engineering-review.test.ts`。
-- 同链检查 FcRn 组合与 E345R/E430G，同一 Fc 检查双侧 RF 与配对平台叠加。IgG1 cFAE 需两臂 EU 405/409 分别为 L/K 和 F/R。重叠位点以实际残基为准，不能据此量化半衰期。见 `fc-preset-rules.test.ts`、`fc-engineering.test.ts`。目录证据见 [Hale 等](https://pubmed.ncbi.nlm.nih.gov/39279104/) 和 [Namisaki 等](https://pubmed.ncbi.nlm.nih.gov/32182240/)，逐条关联见 `scripts/catalog-citations.json`。
-- 相邻 CH2 和 CH3 同时具备 EU L309D/Q311H/N434S 才将 [DHS](https://pubmed.ncbi.nlm.nih.gov/31695028/) 纳入组合审查。[SEED](https://pubmed.ncbi.nlm.nih.gov/20299542/) 涉及 IgG/IgA 片段交换，仅对明确标注 `[MOD:OTHER,NOTE:SEED]` 的 CH3 检查平台冲突，不从单个替换推断。二者均不新增编辑预设。
+- **scFv 接头与侧翼**：`VH`/`VL` 之间先识别标准接头与克隆侧翼（`VL` 后 `R`/`RT`/`RTV`/`RTVA`，`VH` 后 `ASTK`）；双向均接受同时含 G 和 S 且仅含这两种残基的 4–100 aa 接头，同链自动配对另要求 ≥12 aa。其他柔性候选需长 5–35 aa、含 ≥3 种残基、`GSTAPEKQDRNH` ≥85% 且 `FWYILVM` ≤10%，切分保留全部残基。
+- **FcRn、RF 与效应证据**：同链核查 FcRn 组合与 `E345R`/`E430G`，同一 Fc 核查双侧 `RF`（或 `H435R`）、IgG1 cFAE（两臂 EU `405/409` 为 `L/K` 对 `F/R`）及 CH3 异源二聚化平台叠加。同链 `RF` 与 `LS` 或 `N434A` 组合只触发一次 `RF-FCRN-NEIGHBOR` 警告（单用 `RF` 不触发；双侧 `H435R` 另行检查且不代表完整 `RF`）。仅当相邻 `CH2` 与 `CH3` 同时具备 `EU L309D/Q311H/N434S` 时将 `DHS`（[Lee 等](https://pubmed.ncbi.nlm.nih.gov/31695028/)）纳入组合审查；`SEED`（[Davis 等](https://pubmed.ncbi.nlm.nih.gov/20299542/)）仅在明确标注 `[MOD:OTHER,NOTE:SEED]` 时检查平台冲突（二者均不新增编辑预设）。无序列时仅核查同一 Fc 上的声明预设与平台。 [Namisaki 2020](https://doi.org/10.1371/journal.pone.0229027)（[PubMed](https://pubmed.ncbi.nlm.nih.gov/32182240/)）研究了 IgG4 酸诱导聚集与 CH3 稳定性（单点 `R409K` 不能证明 cFAE 双突变配对）；[Hale 等](https://pubmed.ncbi.nlm.nih.gov/39279104/) 与 `scripts/catalog-citations.json` 记录目录文献关联。[Schlothauer 等](https://pubmed.ncbi.nlm.nih.gov/27578889/) 报道含 `P329G`（包括 `LALAPG`）的组合证据，不可外推至单点。上述特征不能用于量化半衰期。
 
-- 无标签 dsFv 需唯一互配且同组 Kabat 两端均为 Cys。单侧 H100 或 L50 未找到配对时提示复核。显式标注的设计仍检查缺失端点。仅有 CH1 不能证明 C220 已配对。铰链 C226/C229 的真实配对还取决于链拷贝数，WT IgG4 S228 风险独立于键图显示。
-- 同一条链的 LS 或 N434A 与 RF 组合只报告一次。双侧 H435R 单点不代表完整 RF。无序列时仅核查预设声明及相同 Fc 上的配对平台。LALAPG 和 P329G 的组合证据见 [Schlothauer 等](https://pubmed.ncbi.nlm.nih.gov/27578889/)，不将组合结果外推至单点。
-- 回归用例见 `test_disulfides.py`、`test_scfv_boundary.py`、`test_recognize.py`、`engineering-review.test.ts` 和 `fc-engineering.test.ts`。
+### 配对、二硫键与冲突判定
 
-### RF 组合与 IgG4 证据
+- **半胱氨酸与 CrossMab**：逐链核查可变域 `IMGT 23/104`、恒定区参考 Cys、铰链 `C226`/`C229` 各自的对侧 Cys 或已记录键、`IgG4 S228` 交换风险（独立于键图显示）以及无 `CL` 的 `IgG1 C220`（仅有 `CH1` 不能证明 `C220` 已配对）。IgG4 转移 `ESKYG`/`ESKYGP` 需短链 CH1 末端与长链剩余铰链互补，Fab 键位仍保持在 `CH1 C131`。`IgG3` 的天然 `R435` 可触发 Protein A 提示但不标为 `RF`。`CHS–J` 按常规处理，连接 `H`、`CH3` 或 `CH4` 时提示复核。缺号、掩码或未解释 Cys 不能证明存在游离巯基。
+- **dsFv 与 VHH 候选**：`CH3` 仅在唯一互补 `C354`/`C349` 时预测成键。无标签互配 `VH/VL` 也会核查 [Kabat 44/100、105/43 与 100/50](https://patentimages.storage.googleapis.com/ba/bb/7c/d548a83574d635/US20210102001A1.pdf#page=37)（需唯一互配且同组两端均为 Cys；`VH100–VL50` 仍属邻近 CDR 的实验候选，单侧 `H100`/`L50` 单独提示；显式设计仍检查缺失端点）。保守 VHH 筛选仅在 `IMGT 27–55` 与 `105–117` 各有一个额外未占用 Cys 且无其他额外 Cys 时提示一个候选域内键。候选结果不写入已确认键。
+- **单域效应功能互斥**：同域 `N297A/G/Q` 与 `DE`、`DLE`、`GAALIE`、`GASDALIE`、`SELF`、`LPLIL-CH2` 互斥；`SELF` 与上述激活型增强互斥，并按实测序列复核 `G236R/L328R`。`E345R` 与 `E430G` 可共存，但会提醒复核溶液组装与补体活性。
 
-同链 RF 与 N434S/A 的组合触发一次 RF-FCRN-NEIGHBOR 警告。RF 单用不触发邻位警告，双侧 H435R 另行检查。[Namisaki 2020](https://doi.org/10.1371/journal.pone.0229027) 研究 IgG4 酸诱导聚集与 CH3 稳定性。单点 R409K 不能证明 cFAE 双突变配对。回归见 `engineering-review.test.ts`。
-
-### 配对证据与冲突判定
-
-- IgG1 和 IgG1(REM) 检查上铰链 C220。IgG4 转移 ESKYG 或 ESKYGP 需短链 CH1 末端与长链剩余铰链互补，仍检查 CH1 C131。IgG2/3 仅复核声明和完整接缝，保留原序列，不推定工程键。IgG3 的天然 R435 可触发 Protein A 提示，不标为 RF。见 `test_crossmab.py` 和 `abml-render.test.ts`。
-- C226、C229 逐位检查对侧 Cys 或已有键。VHH 在 IMGT 27–55 和 105–117 各有一个未占用的额外 Cys，且无其他额外 Cys 时，仅提示一个候选域内键。这是保守筛选规则。Kabat VH100–VL50 只列为邻近 CDR 的实验候选。候选不写入已确认键。J 链与 CHS 的连接按常规处理，连接 H、CH3 或 CH4 时提示复核。见 `test_disulfides.py` 和 `engineering-review.test.ts`。
-- 同域 N297A/G/Q 与 DE、DLE、GAALIE、GASDALIE、SELF、LPLIL-CH2 互斥。SELF 与上述激活型增强互斥，另复核序列中的 G236R/L328R。E345R 与 E430G 可共存，需复核溶液组装与补体活性。按真实位点检查 DHS 与 IHH-AAA、RF 与 N434S/A。见 `effector-conflicts.test.ts` 与 `fc-engineering.test.ts`。
+> 回归用例：`apps/sequence_service/test_scfv_boundary.py`、`test_recognize.py`、`test_disulfides.py`、`test_crossmab.py`，以及 `packages/core/src/engineering-review.test.ts`、`fc-preset-rules.test.ts`、`fc-engineering.test.ts`、`effector-conflicts.test.ts`、`abml-render.test.ts`。

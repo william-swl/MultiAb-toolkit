@@ -732,3 +732,9 @@ export MULTIAB_EU_REFERENCE="$model_dir/eu-references.json"
 - `DiagramRenderOptions.sketch` 去掉全部文字、chain 标签、突变标注与 callout；`renderBatchRow` 默认 sketch，Collection 缩略图与 Excel 同为纯 Sketch；Excel 框 120×72 px，PNG 最长边约 240 px（`diagramPng(svg, maxSize)`）。
 - Summary Excel 新增 `Modifications` 列：`listMoleculeModifications` 按条目名去重（KiH 的 knob/hole、dsFv 两个半胱氨酸各归并为一项），排序后 `, ` 拼接；不区分链与结构域。
 - Library：Fc C 端融合（10 个模板）与 Tandem VHH（2 个）改为 15 aa (G4S)3，说明文案同步；CrossMab 2+1 与 DVD-Ig 保持 (G4S)2（10 aa），因此这些条目不再带 K447del 说明。快照已重新生成。
+
+## 文档站 v0.2.0 全量对齐与双语截图扩展
+
+- 按既定文档规格全量对齐 `v0.2.0`（`bfe058b`）实现：更新 `docs/{en,zh}/` 全部 12 组镜像页面、`README.md`、`docs/.vitepress/config.mts`、`BenchmarkBars.vue` 与 `ScienceDiagram.vue`；清除近 16 个提交累积的补丁式追加段落与用户指南中的单测文件名，统一中文界面术语（`构型库`、`参考抗体`、`编辑 / 组装 / 合集`、`会话`、`构型草图`），修正构型库条目数（42 条目 / 24 卡）、默认参考库（20 个 HMM profile）、修饰面板（6 个默认折叠分组 / 46 个 Fc 目录条目 + `dsFv` + `CrossMab`）、序列抽屉仅警告级工程审查、组装/合集精简导出（FASTA · 唯一链、序列 PDF ZIP、15 列汇总 Excel）与全局 v3 会话说明。
+- 截图脚本 `scripts/capture-docs-screenshots.mjs` 扩展为自动生成 Hero SVG 及每语言 6 张高分屏实机标注图（共 12 张：`editor-overview`、`editor-library`、`modification-panel`、`sequence-drawer`、`assemble-workbench`、`batch-workbench`），均已完成目视核对与 pin 坐标同步。
+- `packages/core/src/docs-abml.test.ts` 扩展防回归门禁，覆盖全部 12 张截图存在与引用、以及 `README.md` 与文档站中的过时数字（`34 / 34`、`23 模型`）、下线功能与不统一中文术语；`npm run typecheck`、`npm test`（1438 passed）、`npm run build`、`npm run docs:build` 与 `git diff --check` 全部通过。

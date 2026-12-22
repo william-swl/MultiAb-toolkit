@@ -9,10 +9,10 @@
 ```text
 MultiAb-toolkit/
 ├── packages/core/             # 纯 TypeScript 核心包（零 React/DOM 依赖）：AbML 解析/校验/序列化、布局、SVG 渲染、Fc/CrossMab 工程规则
-├── apps/web/                  # React 19 + Vite 8 单页编辑器、Library/Gallery、序列抽屉与 Batch 批量工作台
+├── apps/web/                  # React 19 + Vite 8 工作台：编辑、组装、合集、构型库/参考抗体与序列抽屉
 ├── apps/sequence_service/     # Python FastAPI + HMMER 3.4 + ANARCI 本地序列注释服务
 ├── bin/                       # 独立命令行工具 multiab（基于无头 Chromium 的批量 PDF 导出）
-├── reference/default/         # 随 Git 分发的默认 23 模型 HMM 库与 EU 参考包（约 2.2 MB）
+├── reference/default/         # 随 Git 分发的默认 20 profile HMM 库与 EU 参考包（约 2.2 MB）
 ├── docs/                      # 独立依赖的 VitePress 双语文档站（默认英文 / + 中文 /zh/）
 ├── scripts/                   # 构建、快照生成与真实浏览器端到端验收脚本
 └── .specs/                    # 路线图、UI 原型与内部功能验收地图（feature-map.md）
@@ -79,7 +79,7 @@ just docs-build       # VitePress 构建与死链校验
    .venv/bin/python scripts/generate-gallery-snapshots.py
    .venv/bin/python scripts/generate-gallery-snapshots.py --check
    ```
-   更新界面截图用 `node scripts/capture-docs-screenshots.mjs`（需先 `npm run build`），会重新生成中英文两套图。
+   更新 Hero SVG 以及中英文各 6 张界面截图，可在 `npm run build` 后运行 `node scripts/capture-docs-screenshots.mjs`。
 2. **Mock HTTP 联调**：不需要真实模型时，可用内置合成夹具启动临时 FastAPI 联调服务：
    ```bash
    .venv/bin/python -m apps.sequence_service.mock_acceptance --serve 8001
@@ -113,7 +113,7 @@ const svg = renderAbmlSvg(molecule, {
 })
 ```
 
-`renderAbmlSvg` 和 `renderAbmlDiagram` 现在默认省略静态批注框。需要显示时，在静态图选项中设置 `comments: true`。交互 SVG 的悬停属性始终包含可见备注，即使设置 `comments: false` 也不再隐藏这些信息。分享交互 SVG 前请检查备注内容。
+`renderAbmlSvg` 与 `renderAbmlDiagram` 默认省略静态批注框（传 `comments: true` 可在静态图中恢复；交互 SVG 的悬停属性始终保留可见备注）。传入 `sketch: true` 可输出不含文字、链号、突变标注与批注的纯构型草图（用于合集缩略图与汇总 Excel），传入 `transparent: true` 则移除背景矩形并收紧视口。对于仅结构序列化，`serializeAbml` 省略 `ASEQ`/`DSEQ`，`serializePortableAbml` 额外剥离内部 `@MultiAb:*` 标签，`serializeMinimalAbml` 输出紧凑顺序拓扑。
 
 > [!NOTE]
 > 每条诊断的 `span` 是相对于原文的半开区间 `{ start, end }`（按 JavaScript 字符串下标计），可直接传给 `abmlText.slice(start, end)` 做高亮定位。
@@ -126,14 +126,14 @@ const svg = renderAbmlSvg(molecule, {
 
 草图使用已提交的布局、透明背景与糖基，关闭文字、链号和批注。悬停控件位于 SVG 外。几何测试见 `packages/core/src/abml-render.test.ts`，拖拽同步时机、PNG 透明度与两个复制入口的一致性见 `scripts/verify-editor-browser.mjs`。
 
-## 批次和会话验收
+## 批次与会话验收
 
-[批量工作区](../guide/batch-and-cli.md)的槽位拼装由核心层执行。Web 层按工作区、批次 ID 和行索引隔离历史。设计输入保存在 `multiab.batch-design.v1`。v2 恢复时重建批次 worker，展开或导出时重绘。
+[组装与合集](/zh/guide/batch-and-cli)的槽位拼装、汇总表与修饰汇总由核心层 `formatSlotProfile`、`substituteFormatSpecificities`、`batchSummaryTable` 与 `listMoleculeModifications` 实现。Web 层按工作区、批次 ID 和行索引隔离撤销历史；组装输入持久化在 `multiab.batch-design.v1`。全局 **v3** 会话保存当前视图、编辑器项目、组装输入与统一来源分组（自动兼容迁移 v2 与 v1），并在展开或导出时重建批次 worker 与构型图。
 
-- `packages/core/src/batch-design.test.ts`
-- `apps/web/src/batch-design-state.test.ts`, `batch-design-annotate.test.ts`
-- `apps/web/src/app-session.test.ts`, `batch-worker.test.ts`, `batch-export.test.ts`
-- `scripts/verify-batch-browser.mjs`, `scripts/verify-editor-browser.mjs`
+- `packages/core/src/batch-design.test.ts`、`abml-batch.test.ts`
+- `apps/web/src/batch-design-state.test.ts`、`batch-design-annotate.test.ts`
+- `apps/web/src/app-session.test.ts`、`batch-worker.test.ts`、`batch-export.test.ts`
+- `scripts/verify-batch-browser.mjs`、`scripts/verify-editor-browser.mjs`
 
 ## 构型字体与离线导出
 

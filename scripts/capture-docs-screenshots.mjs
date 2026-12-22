@@ -6,7 +6,7 @@ import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withChromium } from '../bin/chromium.mjs';
 import {
-  bindDomainAnnotationsSync, parseAbml, readDomainAnnotations, readDomainMetadata,
+  ABML_LIBRARY, bindDomainAnnotationsSync, parseAbml, readDomainAnnotations, readDomainMetadata,
   readDomainSequences, readStructureAnnotations, renderAbmlSvg, withDomainMetadata, withDomainSequences,
 } from '../packages/core/dist/index.js';
 
@@ -95,9 +95,70 @@ function startStaticServer() {
   });
 }
 
+async function buildAssembleDemo() {
+  const gallery = JSON.parse(await readFile(join(ROOT, 'apps/web/src/gallery-snapshots.json'), 'utf8'));
+  const fari = gallery.Faricimab;
+  if (!fari?.abml) throw new Error('Missing Faricimab Gallery snapshot');
+  const parsed = parseAbml(fari.abml);
+  const seqMap = new Map((readDomainSequences(fari.sequences) ?? []).map((s) => [s.id, s.value]));
+  const annMap = new Map((readDomainAnnotations(fari.domainAnnotations) ?? []).map((a) => [a.domainId, a]));
+  const domainFor = (spec, type) => parsed.molecule.chains
+    .flatMap((c) => c.domains)
+    .find((d) => d.type === type && d.specificity === spec && d.id !== undefined);
+  const makeUnit = (id, group, name, spec, lightType, notes) => {
+    const vh = domainFor(spec, 'VH');
+    const vl = domainFor(spec, 'VL');
+    if (!vh || !vl) throw new Error(`Missing ${spec} VH/VL in Faricimab`);
+    const rawH = seqMap.get(vh.id);
+    const rawL = seqMap.get(vl.id);
+    if (!rawH || !rawL) throw new Error(`Missing ${spec} sequences in Faricimab`);
+    return {
+      id,
+      group,
+      name,
+      notes,
+      rawH,
+      rawL,
+      vh: rawH,
+      vl: rawL,
+      lightType,
+      heavy: annMap.get(vh.id),
+      light: annMap.get(vl.id),
+      state: 'ready',
+    };
+  };
+  const makeFormat = (entryId) => {
+    const e = ABML_LIBRARY.find((item) => item.id === entryId);
+    if (!e) throw new Error(`Missing Library entry ${entryId}`);
+    const metadata = { ...e.domainMetadata };
+    for (const { domains } of parseAbml(e.abml).molecule.chains) {
+      for (const { id, type } of domains) if (type === 'CL' && id !== undefined) metadata[id] = { ...metadata[id], libraryCL: true };
+    }
+    return {
+      id: `demo-${e.id}`,
+      abml: e.abml,
+      origin: 'library',
+      moleculeName: e.title,
+      ...(e.sequences?.length ? { sequences: e.sequences } : {}),
+      annotations: e.annotations,
+      domainAnnotations: e.domainAnnotations,
+      domainMetadata: Object.keys(metadata).length ? metadata : undefined,
+    };
+  };
+  const unitA = makeUnit('demo-unit-vegf', 'VEGF-A', 'Anti-VEGF-A (Fv)', 'a', 'kappa', 'Faricimab Fab arm');
+  const unitB = makeUnit('demo-unit-ang2', 'Ang-2', 'Anti-Ang-2 (Fv)', 'b', 'lambda', 'Faricimab CrossMab arm');
+  return {
+    formats: [makeFormat('igg1-kih-crossmab-ch1-cl'), makeFormat('fab-scfv-fc-igg1-kih')],
+    units: [unitA, unitB],
+    antigens: { a: 'VEGF-A', b: 'Ang-2' },
+    bindings: { a: unitA.id, b: unitB.id },
+    defaultLambda: 'IGLC2',
+  };
+}
+
 const { version } = JSON.parse(await readFile(join(ROOT, 'apps/web/package.json'), 'utf8'));
 
-async function captureLocale(chrome, url, locale) {
+async function captureLocale(chrome, url, locale, assembleDemo) {
   const outDir = join(SHOTS_DIR, locale);
   await mkdir(outDir, { recursive: true });
 
@@ -164,6 +225,12 @@ async function captureLocale(chrome, url, locale) {
       () => evaluate('Boolean(document.querySelector(\'[role="tab"]\'))'),
       'editor mount',
     );
+    await evaluate(`localStorage.setItem('multiab.batch-design.v1', ${JSON.stringify(JSON.stringify(assembleDemo))})`);
+    await request('Page.reload', { ignoreCache: false });
+    await until(
+      () => evaluate('Boolean(document.querySelector(\'[role="tab"]\'))'),
+      'editor remount with assemble demo',
+    );
     await waitFrame();
 
     // Switch to requested locale if needed
@@ -178,7 +245,7 @@ async function captureLocale(chrome, url, locale) {
       await waitFrame();
     }
 
-    // 1. Load Faricimab from Gallery
+    // 1. Load Faricimab from Gallery -> Editor overview
     await clickButtonByText(locale === 'zh' ? /^参考抗体$/ : /^Gallery$/);
     await until(
       () =>
@@ -203,10 +270,37 @@ async function captureLocale(chrome, url, locale) {
     await dismissToasts();
     await savePng('editor-overview.png');
 
-    // 2. Open Sequences drawer AND expand Engineering review panel
+    // 2. Library tab in Editor (unified format cards + filters)
+    await clickButtonByText(locale === 'zh' ? /^构型库$/ : /^Library$/);
+    await until(
+      () => evaluate('document.querySelectorAll(".library-card, .library-grid button").length >= 4'),
+      'library cards mount',
+    );
+    await new Promise((r) => setTimeout(r, 350));
+    await dismissToasts();
+    await savePng('editor-library.png');
+
+    // 3. Modification panel on the right (Applied mutations + expanded Effector function group)
+    await clickButtonByText(locale === 'zh' ? /^(链|Chains)$/ : /^Chains$/);
+    await clickButtonByText(locale === 'zh' ? /^修饰$/ : /^Modification$/);
+    await until(
+      () => evaluate('Boolean(document.querySelector(".fc-mutation-group"))'),
+      'modification panel mount',
+    );
+    await evaluate(`(() => {
+      const target = document.querySelector('.fc-mutation-group[data-category="effector"] > summary')
+        ?? document.querySelector('.fc-mutation-group > summary');
+      if (target && !target.parentElement?.open) target.click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 350));
+    await dismissToasts();
+    await savePng('modification-panel.png');
+
+    // 4. Open Sequences drawer (per-domain CDR shading & colored mutations; expand warning review if present)
+    await clickButtonByText(locale === 'zh' ? /^信息$/ : /^Info$/);
     await clickButtonByText(locale === 'zh' ? /^(序列|Sequences)/ : /^Sequences/);
     await until(
-      () => evaluate('Boolean(document.querySelector(".chain-sequence-panel .cs-legend"))'),
+      () => evaluate('Boolean(document.querySelector(".chain-sequence-panel .cs-sequence"))'),
       'sequence drawer mount',
     );
     await evaluate(`(() => {
@@ -217,7 +311,17 @@ async function captureLocale(chrome, url, locale) {
     await dismissToasts();
     await savePng('sequence-drawer.png');
 
-    // 3. Switch to Batch and render 4 real molecules
+    // 5. Switch to Assemble workspace (pre-seeded formats + ready units bound to slots)
+    await clickButtonByText(locale === 'zh' ? /^组装$/ : /^Assemble$/);
+    await until(
+      () => evaluate('document.querySelectorAll(".bd-card, .bd-format-card, .bd-unit").length >= 2'),
+      'assemble workbench mount',
+    );
+    await new Promise((r) => setTimeout(r, 400));
+    await dismissToasts();
+    await savePng('assemble-workbench.png');
+
+    // 6. Switch to Collection and render 4 real molecules
     await clickButtonByText(locale === 'zh' ? /^(合集|Collection)$/ : /^Collection$/);
     await until(
       () => evaluate('Boolean(document.querySelector(\'input[type="file"][accept*=".csv"]\'))'),
@@ -256,11 +360,12 @@ for (const old of ['editor-overview.png', 'sequence-drawer.png', 'batch-workbenc
 }
 
 await generateHeroSvg();
+const assembleDemo = await buildAssembleDemo();
 const { server, url } = await startStaticServer();
 const chrome = findChrome();
 try {
-  await captureLocale(chrome, url, 'en');
-  await captureLocale(chrome, url, 'zh');
+  await captureLocale(chrome, url, 'en', assembleDemo);
+  await captureLocale(chrome, url, 'zh', assembleDemo);
 } finally {
   server.close();
 }

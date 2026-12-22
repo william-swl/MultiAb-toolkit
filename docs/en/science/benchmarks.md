@@ -4,10 +4,10 @@ This page describes how well the default reference library recognises public pat
 
 ## Bundled Reference Library Coverage
 
-Distributed offline in `reference/default/` (~2.2 MB in Git: `reference.hmm`, `profiles.json`, `eu-references.json`, and `model-manifest.json`):
-- **Heavy Constant**: `IgG1`, `IgG1(REM)` (multi-site matched to `Y14737` via the bundled P01857 EU package), `IgG4`, `IgG2` (recognition), `IgG3` (recognition), and `IgM CH1–CH4`.
-- **Light Constant**: Five dedicated CL HMM profiles—`Cκ` (`P01834`), `Cλ1` (`P0CG04`), `Cλ2` (`P0DOY2`), `Cλ3` (`P0DOY3`), and `Cλ7` (`A0M8Q6` v3).
-- **Variable & Single-Domain**: `VH`, `VL` (κ/λ), and `VHH`, paired with pinned **ANARCI** and **HMMER 3.4** for Kabat/IMGT numbering and germline alignment.
+Distributed offline in `reference/default/` (~2.2 MB in Git: `reference.hmm` with its 4 `hmmpress` indices, `profiles.json`, `eu-references.json`, and `model-manifest.json`), containing **20 HMMER 3.4 profiles** (3 variable + 17 constant):
+- **Heavy Constant (12 profiles)**: `IgG1` (`P01857`), `IgG1(REM)` (multi-site matched to `Y14737` via the bundled `P01857` EU package), `IgG4` (`P01861`), `IgG2` (`P01859`, recognition), and `IgG3` (`P01860`, recognition) across `CH1`, `CH2`, and `CH3`.
+- **Light Constant (5 profiles)**: `Cκ` (`P01834`), `Cλ1` (`P0CG04`), `Cλ2` (`P0DOY2`), `Cλ3` (`P0DOY3`), and `Cλ7` (`A0M8Q6` v3).
+- **Variable & Single-Domain (3 profiles)**: `human_H`, `human_K`, and `human_L` (extracted from pinned **ANARCI 2026.2.13.2**) for `VH`, `VL` (κ/λ), and `VHH` recognition, paired with ANARCI and **HMMER 3.4** for Kabat/IMGT numbering and germline alignment.
 
 ## Key Benchmark Results
 

@@ -90,14 +90,11 @@ Library 的 42 套离线构型采用公开结构（RCSB PDB / 专利）的可变
 
 调整画布固定点、增删普通配对线、修改抗原名或普通备注均不改变序列指纹，因此**状态保持 `valid`，也不会产生任何网络请求**。
 
-### IgG4 下铰链
+## 歧义比对、VL 编号重试与 CVL006 参考
 
-对 P01861 CH2，编号服务将 `PPVAGPS` 与 `PEFLGGPS` 对齐，按惯例把缺口放在 EU 236，报告 E233P、F234V、L235A 和 G236del。此约定无法确定实际删除的是两个连续 G 中的哪一个。仅当高置信命中前七位内存在唯一符合锚点的起点时才回补起始片段。见 `test_eu_numbering.py` 的 `test_clipped_igg4_pva`。
+- **IgG4 下铰链（`PVA-ΔG236`）**：对 `P01861` CH2，编号服务结合参考与侧翼校验（配完整 `GG` 对照）将 `PPVAGPS` 与 `PEFLGGPS` 对齐，按惯例将缺口置于 `EU 236`（报告 `E233P`、`F234V`、`L235A` 与 `G236del`）。此惯例不断定物理缺失的是哪一个连续 G；截短的高置信命中仅在起始 7 个残基内存在唯一锚点时回补起始片段。
+- **歧义坐标与重复区缺失**：仅所有最优比对一致的位点允许用于编辑（`eu.ambiguities` 标记歧义位置）。`VV→V`、`GGG→GG` 按惯例在重复区末端展示缺失，而 `VV→W` 报告一次替换加一次待核实缺失。
+- **VL 半胱氨酸位移重试**：若全物种 ANARCI 搜索在 `VL` 的 `IMGT 24/105` 同时出现 Cys 且 `23/104` 均无 Cys，服务会用 `human/mouse` HMM 重试，仅当 Kabat 与 IMGT 均成功且 `IMGT 23/104` 均为 Cys 时采纳新结果，否则保留初版供复核。比对模型选择本身不能证明物种来源。
+- **CVL006 参考序列**：[专利表 4 与序列表](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34)在 CH1 存在差异（表中印为 `W`，正式 SEQ ID 13 第 191–192 位为 `VV`）；参考抗体库采用正式 SEQ ID 13 配 SEQ ID 14（452/335 aa 各两份，构建体对照见[补图 S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx)）。
 
-## CVL006 与歧义编号
-
-[专利表 4 与序列表](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34)在 CH1 有差异。表中为 W，采用正式 SEQ ID 13 第 191–192 位 VV，配合 SEQ ID 14，链长 452/335 aa，各两份。构建体对照见[补图 S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx)。
-
-仅所有最优比对一致的位置可用于编辑。VV→V 与 GGG→GG 按惯例在重复区末端展示缺失。VV→W 显示一次替换和一次缺失，位置仍待核实。IgG4 下铰链结合参考及侧翼检查缺口，保留双 G 对照。见 `test_eu_numbering.py`。
-
-全物种搜索若在 VL 的 IMGT 24/105 同时见 Cys 且 23/104 均未见 Cys，则另用 human/mouse HMM 比对。仅在 Kabat 与 IMGT 都可用且 IMGT 23/104 均为 Cys 时采用新比对，否则保留初始结果供复核。此规则选择比对模型，不能证明物种来源。Dupilumab、Bimekizumab 和 Glofitamab 的六个 VL 由 `gallery.test.ts` 和 `test_disulfides.py` 逐域核查。
+> 回归测试：`apps/sequence_service/test_eu_numbering.py`、`apps/sequence_service/test_disulfides.py` 与 `apps/web/src/gallery.test.ts`（逐域核查 Dupilumab、Bimekizumab 与 Glofitamab 的六个 VL）。

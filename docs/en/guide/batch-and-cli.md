@@ -1,90 +1,98 @@
-# Batch Workbench, CLI & Session JSON
+# Assemble, Collection, CLI & Sessions
 
-Process many molecules at once: import and export in the browser, produce PDFs from scripts with the command line, and save or share projects as session files.
+Build candidate libraries in **Assemble**, parse and review multi-batch results in **Collection**, export unique-chain FASTA, Sequence PDFs and Summary Excel workbooks, save global **v3 sessions**, or run the standalone **CLI** in scripts.
 
-**Send to Assemble** adds a template. Generation opens a new group. Filter Collection by **Assemble** or **Parsed** source; **Editor** appears only when a restored older session contains such batches.
+## Assemble
 
-Search for fv, vhh, nanobody or mixed. The first selected format establishes the slot requirements. Deselect it to recalculate compatibility. Formats whose slots do not match stay visible but are greyed out, cannot be selected and state the mismatch. Swap preserves the original and is disabled for conflicting slots.
+<AnnotatedShot
+  src="/screenshots/en/assemble-workbench.png"
+  alt="Assemble workspace with compatible formats, bound specificity units and Generate to Collection"
+  caption="Assemble workspace: pair compatible Library/Editor formats with annotated binding units and generate into Collection"
+  :pins="[
+    { n: 1, x: 24, y: 32, label: '01 Formats: slot-compatible formats, drag or Alt+Arrow reorder, and Swap copies' },
+    { n: 2, x: 72, y: 24, label: '02 Specificity domains: antigen names, bound units, H44C/L100C FR toggle and CSV import' },
+    { n: 3, x: 50, y: 60, label: 'Generate to Collection creates a new Assembled batch in one click' }
+  ]"
+/>
 
-Valid legacy ASEQ and DSEQ records are stored separately. Exported AbML excludes sequences and internal tags. A final AbML bookmark opens the structure in sequence PDFs. The FASTA archive includes `abml-manifest.csv`; failed rows retain their status with an empty structure. Save a session to resume editing.
+Use **Assemble** to combine a set of binding units (Fv or VHH) across one or more compatible antibody formats:
 
-### Deletion and export behavior
+### 1. Select Compatible Formats (`01 Formats`)
+- Click **+ Library** to pick from the offline Library (same unified cards and **Binding domain / Specificities** filters as Editor, excluding Building Blocks), or send a custom structure from the Editor top bar via **Send to Assemble**.
+- **Slot profile compatibility**: the first selected format sets the required slot signature (code + domain type, e.g., `.a Fv · .b Fv` or `.a Fv · .b VHH`; repeated physical copies count once). Formats with a different signature stay visible in the Library modal but are greyed out, disabled and labeled with the mismatch. Deselecting the base format recalculates compatibility.
+- **Reorder, Swap & Deduplicate**: drag format cards or press `Alt + Arrow` keys to reorder. Hover or focus a card and click **＋ Swap** to append a specificity-swapped copy (2-slot formats swap directly; larger formats offer all `n(n−1)/2` pairs, e.g., swapping `.a` with `.c` leaves `.b` untouched). Swapped names append the final mapping (such as `_a-b_b-a`), and returning to the original order drops the suffix. **Remove duplicates** keeps the first matching structure and mapping while preserving engineering differences.
+- To compare opposite scFv orientations (such as `VH–VL` vs. `VL–VH`) in one run, add both format cards.
 
-Deleting the active batch or clearing the collection clears the active batch ID in the session. Removing another batch preserves the selection. Cancelling leaves the session unchanged.
+### 2. Add & Bind Specificity Domains (`02 Specificity domains`)
+- Click **+ New unit** for manual entry or **Import** to upload a CSV (downloadable template header: `group,name,vh_or_vhh,vl,cl_override,notes`; max 10 MB; up to `2,500` residues per sequence). Leaving `vl` empty indicates a `VHH` candidate. CSV preview lists any invalid row, field and reason and imports only valid rows.
+- Units are auto-annotated via your configured local sequence service (up to 2 concurrent requests). You can stop pending annotations to keep finished units and retry failed ones later; the first retry displays the active service address.
+- Editing only `name`, `group`, `notes` or `cl_override` keeps trimmed sequences, numbering and FR edits (whitespace and case changes do not trigger re-annotation). Changing a sequence re-annotates; use **Save as copy** to preserve WT.
+- **Bulk dsFv (`H44C / L100C`)**: expand **Mutations** to apply `H44C / L100C` to individual units or all supported pairs with Kabat evidence (skipping pending, unsupported and already edited units).
+- **Bind slots & name antigens**: type antigen names (no ASCII comma or `]`) and drag a unit's handle (`⠿`) onto a slot—or click the slot—to bind or unbind. `VHH` units require a `VHH` slot.
+- **Light-chain references & shared light chains**: `CL` follows the paired light chain (`IGKC` for κ, `IGLC2` by default for λ, or an explicit `cl_override`), and assembly stops if a custom prefix cannot be preserved safely (review custom `VL–CH1` elbows and λ junctions). For common-light formats (`VL.ab`), if bound `.a` and `.b` units have differing `VL` sequences or conflicting `CL` overrides (e.g., `IGLC2` vs. `IGLC7`), a dialog lets you pick one source for both copies or skip common-light formats for this run.
 
-The CLI HTML report retains invalid topology for troubleshooting. For example, a legacy sequence record after `BROKEN` leaves only `BROKEN` visible. Ambiguous sequence or internal metadata tails are hidden. A corrected structure appears in a separate paragraph. The manifest retains IDs and statuses, with blank AbML for skipped, failed and unfinished rows.
-
-FASTA exports whole molecules only. If any chain of a molecule has unresolved segments, that molecule is skipped and a notice reports how many were skipped; other molecules export normally. The export requires at least one valid molecule.
-
-## Saving, retrying and exporting
-
-Collection clears on refresh. Export a session from its header first. When an Editor name matches, saving a copy is the default. Updating the original requires a second confirmation and preserves group order. Sessions omit service URLs. Interrupted Assemble jobs reopen as failed. The first retry shows the current service address. Cancelling sends no sequences.
-
-Drag a unit by its handle to assign it, or drag a format card to reorder it. Selected formats remain visible across subclasses. Manual and CSV inputs allow 2,500 residues per sequence. Review the elbow for custom VH–CL junctions and lambda. Assembly stops if a custom prefix cannot be preserved safely.
-
-Import one table or multiple FASTA files at a time. For tables containing both AbML and sequence columns, select sequence mode to switch. Interrupted symmetric pairing keeps the original chains and can be retried on the current page. Press Enter to save a group name or Escape to cancel. Use the page selector to jump to a row range.
-
-Download filenames carry the local date and time (`-YYYY-MM-DD-HHmmss`, no colons), so repeated exports never collide, and every file inside ZIP and Excel exports carries the local export time. Cancelling prevents download. Tests include `app-session.test.ts`, `batch-sequences.test.ts` and `verify-batch-browser.mjs`.
+### 3. Generate to Collection
+- Hover or focus a disabled **Add** or **Generate to Collection** button to see the first blocker (missing slot binding, pending annotation, invalid antigen character or CL conflict).
+- Clicking **Generate to Collection** produces one assembled molecule per format card in a new **Assemble** batch at the top of **Collection** (earlier batches remain untouched).
+- Immediately after deleting a format/unit, removing duplicates or bulk-toggling FR, **Undo** reverts the change (subsequent edits, workspace switches or session loads clear that undo).
 
 ## Collection
 
 <AnnotatedShot
   src="/screenshots/en/batch-workbench.png"
-  alt="Batch workbench with table import, rendered thumbnails and export bar"
-  caption="Batch workbench: import several FASTA files or a table, preview each molecule, export in one click"
+  alt="Collection view with multi-FASTA and table import, Sketch thumbnails, filters and Export menu"
+  caption="Collection workspace: import FASTA files or tables, review Sketch thumbnails and statuses, and export in one click"
   :pins="[
-    { n: 1, x: 24, y: 22, label: 'Multi-FASTA upload: new batch per upload, with optional symmetric Fc auto-pairing' },
-    { n: 2, x: 72, y: 22, label: 'Table import (CSV / TSV / XLSX): choose the ID and AbML / sequence columns' },
-    { n: 3, x: 50, y: 55, label: 'Row previews and exports: per-molecule PDFs, sequence PDF ZIP, FASTA and Summary Excel' }
+    { n: 1, x: 28, y: 22, label: 'Load FASTA files: one molecule per file, with optional Auto-pair symmetric Fc' },
+    { n: 2, x: 72, y: 22, label: 'Load a table (CSV / TSV / XLSX): map ID and AbML or sequence columns' },
+    { n: 3, x: 86, y: 56, label: 'Export menu (FASTA, Sequence PDFs ZIP, Summary Excel) plus Source and Passed filters' },
+    { n: 4, x: 38, y: 78, label: 'Row Sketch thumbnails, Passed/Warning badges, inline Rename (pencil) and Sequence PDF icon' }
   ]"
 />
 
-Switch to **Collection** in the top bar to process multiple molecules at once from two input sources:
+Switch to **Collection** in the top bar to parse tables or FASTA files and review all assembled and parsed batches together. Collection always uses the sequence service URL persisted in Editor (no separate endpoint field).
 
-### 1. Tabular Import (CSV / TSV / XLSX)
-- **AbML Tables**: Drop a CSV, TSV, or XLSX file (first worksheet), map the **ID** and **AbML** columns, and click **Render rows**.
-- **Sequence Tables**: Upload a table with `ID,Chain,Sequence` columns, confirm the **Sequence service URL** (the default is the service on your machine), and click **Annotate and render**. Chains are grouped by `ID` (keeping molecule order and chain order), and large tables are sent in several batches without ever splitting one molecule across batches.
-- Tables containing both AbML and sequence columns allow switching column mappings freely.
+### Input Sources
+1. **Load FASTA files**: drop or browse multiple `.fasta` / `.fa` / `.faa` / `.fas` files at once (each file is one molecule, each record is one physical chain; file stems must be unique within one upload). Toggle **Auto-pair symmetric Fc** to duplicate recognized symmetric half-molecules automatically.
+2. **Load a table (`CSV` / `TSV` / `TAB` / `XLSX`, up to 10 MB / 5,000 rows)**:
+   - **AbML table**: map the **ID** and **AbML** columns and click **Render rows**.
+   - **Sequence table**: tables with `ID, Chain, Sequence` columns automatically switch to sequence mode (if both AbML and sequence columns exist, you can switch freely). Click **Annotate and render**; chains are grouped by `ID` without ever splitting a molecule across API requests.
 
-### 2. Multi-FASTA Upload
-- Upload multiple `.fasta` / `.fa` files at once; filename stems become molecule names.
-- Within an upload, file stems must be unique. Different batches may reuse names.
+### Reviewing, Filtering & Retrying Batches
+- Each import or generation adds a new collapsible batch at the top (collapsing earlier ones). Rename a batch in its header (`Enter` saves, `Esc` cancels).
+- **Source & status filters**: filter batches by **Source** (**All**, **Assemble**, **Parsed**; **Editor** appears only when restoring a legacy session containing editor-origin batches). Within a batch, filter rows by **All**, **Passed** (matches the row badge), **Warning**, **Skipped** (Assembled), or **Pending VH/VHH**, **Error**, **Unfinished**, **Outside scope** (Parsed). Use the page selector to jump across 20-row pages. When batches exist but none is expanded, the status line summarizes total batches and molecules.
+- **Row actions**:
+  - Click a **Molecule name** or **Sketch** thumbnail to open that row in **Editor** (with its own undo stack); edits update only its source batch and refresh status and exports automatically.
+  - Click the **pencil icon** to rename a molecule inline, or the **download icon** for its single-molecule Sequence PDF. (To copy a row's AbML, open it in Editor.)
+  - Rows with uncertain VH/VHH calls can be confirmed or switched directly in place.
+- **Stop & resume**: stopping an in-progress batch keeps completed annotations; reopening the batch and clicking **Retry** submits only unfinished molecule IDs (including interleaved chain rows). Stopping automatic symmetric pairing keeps the first pass with a warning and can be retried on the current page. Retry inputs stay in memory across workspace switches until page reload or session import (excluded from session JSON).
+- **Deleting & clearing**: deleting the active batch or clicking **Clear all** clears the active batch selection in the session (deleting another batch keeps the selection). **Clear all** asks for confirmation before removing batches and drafts across all sources, including hidden ones.
 
-### Row Inspection & Statuses
-- **Error**: AbML parsing, validation or rendering failed (the original text and diagnostics are kept, and other rows are not affected).
-- **Warning**: validation warnings, engineering review notes worth attention, import warnings, damaged numbering records or VH / VHH calls awaiting confirmation. The status bar shows the first 2 and can expand to show all.
-- Click a molecule name to edit that row in the **Editor** (with its own undo history); when you return to Collection, row status and all exports are updated.
+## Batch Exports
 
+Open the **Export** menu on a batch header (or **Export all batches** when multiple batches match the current Source filter). The menu closes after choosing an item, clicking outside or pressing `Esc` (`↑` / `↓` skip disabled entries). Cancelling an in-progress export stops processing and suppresses the download.
 
-Each run creates a new batch at the top and collapses earlier ones. Rename a batch in its header. Each row has a pencil icon to rename the molecule and a download icon for its sequence PDF. Editing a row only updates its source batch. With multiple batches, export all batches matching the current source filter. Files use distinct names even when row names repeat. **Clear all** asks before removing batches and drafts from every source, including hidden batches.
+Every download filename carries a local timestamp (`-YYYY-MM-DD-HHmmss`, no colons) so repeated exports never collide, and every file inside ZIP and Excel archives is stamped with the local export time. Repeated molecule IDs receive `-2`, `-3`, etc. in export order, and ZIP entries use row numbers to disambiguate sanitized names.
 
-## Assemble
-
-1. Select Library formats or use **Send to Assemble** in Editor. Match every slot by code and type. For example, .a Fv + .b VHH cannot share assignments with .a VHH + .b Fv. Repeated physical copies count once. All listed cards participate. Drag or press Alt + arrows to reorder. Hover or focus for **＋ Swap**, which adds a copy after the source. One slot has no swap, two swap directly, and larger formats offer n(n−1)/2 pairs. Swapping .a with .c leaves .b untouched. Existing versions are highlighted. Duplicate cleanup keeps the first matching structure and mapping, ignoring names and origins while preserving engineering differences.
-2. In **Specificity domains**, add a unit or download the CSV template. Use `group,name,vh_or_vhh,vl,cl_override,notes` in that order. Rows are grouped by group. Empty VL initially indicates VHH. Up to two requests use the configured annotation service concurrently. Check trimmed lengths and VH/VHH reviews. Retry failed requests when online. Save a copy before editing to keep WT. Expand Mutations to apply H44C/L100C to supported pairs with Kabat evidence. Bulk application skips pending, unsupported and already edited units.
-3. Set antigen names and drag a sequence name to each slot or click to bind. VHH requires a compatible slot. Swapped copies use the new slot to write ANTI. Shared VL.ab serves both .a and .b. If their VL sequences differ, or identical VLs specify IGLC2 and IGLC7, choose one source for both VL and CL copies or skip shared-light formats.
-4. **Generate to Collection** creates at most one result per card. Check CL changes, warnings and gray skipped rows. Changing inputs leaves earlier batches intact.
-
-
-### Fixing blocked actions
-
-Hover or focus a disabled Add or Generate control to see the first issue. Check the structure, specificity labels, slot bindings, annotation status and CL compatibility. Antigen names cannot contain an ASCII comma or closing square bracket. Click a slot to unbind or select a ready compatible unit. Dragging uses the same checks. Arrow keys move between focused residues and show their coordinates.
-
-CSV preview lists the row, invalid field and reason. Re-select the same file after correcting it. Only valid rows are imported. Changing a name, group, note or CL override preserves trimmed sequences, numbering and FR edits. Whitespace and case do not count as sequence changes. A changed sequence requires fresh annotation. Closing an unsaved edit asks for confirmation.
-
-Use **Undo** immediately after deleting a card or unit, removing duplicates or changing FR in bulk. Later edits, workspace changes and session loads invalidate that undo. Removing all FR edits leaves generated batches intact. A shared-light conflict lists affected formats and the source gene for each choice. Skipping applies to conflicting rows in this run only. **Export** closes after choosing an item, clicking outside or pressing Escape; Up and Down skip disabled actions. The status identifies PDF, ZIP or Excel. When batches exist but none is open, the status shows the batch and molecule count. Row status filters use the same **Passed** label as the row badge. To copy a row's AbML, open it in Editor.
-
-### Batch Exports
-
-| Export | Contents |
+| Export | Filename Pattern & Contents |
 | --- | --- |
-| **FASTA · unique chains** | One `.fasta` of unique chains per valid molecule plus `abml-manifest.csv`; molecules with unresolved chain segments are skipped |
-| **Sequence PDFs (ZIP)** | One `<molecule>.pdf` per row with schematic and assembled chain sequences (shows single-line notice only for parse errors or pending VH/VHH review) |
-| **Summary Excel (.xlsx)** | Sheet *Summary*, one row per molecule: ID, Sketch (structure image, centred), Status, AbML, Chains, Domains, Valency, Disulfides, Diagnostic Codes, Domain parts, Resolved binding sites, Specificity valency, Binding targets, Conflicting disulfide pairs, Modifications. Sketch is a compact, text-free structure outline, and Modifications lists each distinct applied modification once (for example `KiH, LALAPG, YTE`), without chain or domain. The header row is frozen and text is never read as a formula |
+| **FASTA · unique chains** | `multiab-fasta-<stamp>.zip` — one `.fasta` of deduplicated chains per complete molecule plus `abml-manifest.csv` (`ID,Status,AbML`, UTF-8 BOM, formula-safe). Exports whole molecules only: any molecule with unresolved chain segments is skipped (with a notice reporting how many were skipped); at least one valid molecule is required. Failed, skipped and unfinished rows stay in the manifest with blank AbML. |
+| **Sequence PDFs (ZIP)** | `multiab-chain-reports-<stamp>.zip` — one `<molecule>.pdf` per row with diagram, full-length/per-domain sequences, CDR/mutation highlights and a final AbML bookmark (plus manifest). |
+| **Summary Excel (`.xlsx`)** | `multiab-summary-<stamp>.xlsx` — sheet *Summary* with frozen header row (strings never interpreted as formulas) and **15 columns**: `ID`, `Sketch` (centered label-free PNG thumbnail), `Status`, `AbML` (structure-only portable AbML, stripping `ASEQ`/`DSEQ` and `@MultiAb:*`), `Chains`, `Domains`, `Valency`, `Disulfides`, `Diagnostic Codes`, `Domain parts`, `Resolved binding sites`, `Specificity valency`, `Binding targets`, `Conflicting disulfide pairs`, `Modifications` (distinct applied modification names sorted and comma-joined, e.g. `KiH, LALAPG, YTE`, without chain or domain). |
+
+## Global Sessions (`v3`)
+
+Collection and Editor state clears on page reload—save your work anytime from the top-bar **Session** menu:
+- **Session → Export session** writes `<name>-session.json` (default `multiab-session.json`, **MultiAb session v3**, up to **32 MB**) containing the active view, independent Editor project, Assemble inputs (`formats`, `units`, `antigens`, `bindings`) and all Collection batches grouped by source.
+- Rendered SVGs, running jobs, retry queues, undo stacks and custom sequence service URLs are intentionally omitted; diagrams rebuild on demand when opened or exported. Interrupted Assemble unit annotations reopen as `failed` so you can retry them explicitly.
+- **Session → Import session** (or dropping a `.json` file onto the Editor canvas) shows the import scope before applying (cancelling leaves current data untouched):
+  - **v1** files replace only the independent Editor project.
+  - **v2** and **v3** files replace all workspaces (v2 design and parsed groups migrate automatically into unified v3 source groups).
+- Always check raw sequences inside session files before sharing them externally. Plain AbML text files (up to 2 MB) can still be dropped directly onto the Editor canvas.
 
 ## Standalone CLI Batch PDF (`multiab`)
 
-Render tabular batches into PDF reports with error/warning summaries in scripts or CI (implemented in [bin/multiab.mjs](https://github.com/william-swl/MultiAb-toolkit/blob/main/bin/multiab.mjs)).
+Render tabular batches into PDF reports with error/warning summaries in scripts or CI (implemented in [bin/multiab.mjs](https://github.com/william-swl/MultiAb-toolkit/blob/main/bin/multiab.mjs)):
 
 ::: code-group
 ```bash [Basic Usage]
@@ -101,22 +109,11 @@ CHROMIUM_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
 :::
 
 ### CLI Options & Behavior
-- **Input formats**: `.csv`, `.tsv`, `.tab`, `.xlsx` (reads first worksheet).
+- **Input formats**: `.csv`, `.tsv`, `.tab`, `.xlsx` (reads first worksheet; max 10 MB / 5,000 rows).
 - **Flags**:
   - `-o, --output <PATH>` (required): Output PDF path; **existing files are never overwritten**.
   - `--id-column <NAME>`: Override auto-detected ID column header.
   - `--abml-column <NAME>`: Override auto-detected AbML column header.
   - `-h, --help`: Print usage text.
-- **Browser Discovery & Timeouts**:
-  - Uses `CHROMIUM_BIN` if set; otherwise searches `PATH` and standard macOS Chrome/Chromium paths.
-  - Allocates 120-second budgets each for content load, render evaluation, and PDF printing.
-
-## Global sessions
-
-**Export session** saves `multiab-session.json` (MultiAb session v3) with the active view, independent Editor project, design inputs and the collection, grouped by source. The limit is 32 MB. Check raw sequences before sharing. Review the scope before importing. Cancel leaves data intact. A v1 file replaces only the independent Editor project. A v2 or v3 file replaces all workspaces. Older design batches precede parsed batches on v2 import. SVGs, running jobs and undo stacks are excluded. Diagrams are rebuilt on demand. Plain AbML text can still be dropped on the canvas.
-
-## Resuming a batch
-
-Stop keeps completed annotations. Reopen the same batch and retry to submit only unfinished molecule IDs, including their interleaved chain rows. Switching workspaces preserves these inputs until you reload the page or import a session. Session files exclude retry inputs. Stopping automatic pairing keeps the first pass with a warning. Cancel export stops further processing and suppresses the download.
-
-Compare opposite orientations in one batch by adding both complete formats. Swap labels describe the final mapping, for example a-b_b-a. Returning to the original order removes the suffix. Repeated IDs receive -2, -3 and so on in export order. ZIP entries use row numbers to distinguish sanitized names. Hover or focus Generate to see the first blocker. Stop pending unit annotations to retain completed units and retry failed ones. Undo preserves newer background annotations and reports a conflict after subsequent edits.
+- **Diagnostics in CLI reports**: invalid AbML rows stay in the report for troubleshooting (with legacy sequence tails or internal `@MultiAb:*` metadata stripped for readability), while row-level errors/warnings still exit `0` after writing the PDF.
+- **Browser discovery & timeouts**: uses `CHROMIUM_BIN` if set; otherwise searches `PATH` and standard Chrome/Chromium locations, with 120-second budgets each for content load, render evaluation and PDF printing.

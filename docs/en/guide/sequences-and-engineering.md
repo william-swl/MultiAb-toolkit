@@ -1,106 +1,116 @@
 # Sequences & Engineering Editing Guide
 
-Import sequences, inspect numbering, apply Fc mutations and CrossMab swaps, and understand the engineering review. For a step-by-step example, see the [workflow](/guide/workflow-and-faq).
+Import multi-chain sequences, inspect numbering and CDRs, apply Fc mutations and CrossMab swaps, and read the engineering review. For a step-by-step walkthrough, see [Workflow & FAQ](/guide/workflow-and-faq).
 
 ## Starting from Sequences
 
-1. Click **Start from sequences** in the canvas toolbar, then paste chains one by one or upload a multi-chain FASTA (each entry is one physical chain).
-2. Click **Annotate sequences**. The sequences go to the service on your own machine (default `http://127.0.0.1:8274`).
-3. Check the following in the import preview, then click **Load into Editor**:
-   - **Detected chains and domains**: domain types, start and end positions (1-based, inclusive), tentative linkers `L` and unrecognized regions `X`.
-   - **Warnings and items to review**: for example a possible signal peptide (residues are kept, never trimmed automatically), unrecognized gaps, competing pairings, IgG2 / IgG3 outside the supported range, ambiguous residues (`B/Z/J/U/O/X`) and VH / VHH calls awaiting confirmation.
-   - **Bonds and reference subclass**: conventional Fab, CrossMab crossed arms, hinge H–H, KiH disulfides and the reference subclass (`IgG1`, `IgG1(REM)`, `IgG4`, `Cκ`, `Cλ1–3,7`).
+1. Click **Start from sequences** in the canvas toolbar, then paste chains one by one or upload a multi-chain FASTA (each record is one physical chain; uploading a file also supplies the initial molecule name).
+2. Click **Annotate sequences**. Sequences go to the service on your machine (default `http://127.0.0.1:8274`). While running, the timer tracks elapsed time against the `105 s` request limit; clicking **Stop** cancels the request and returns focus to the input.
+3. Review the import preview before clicking **Load into Editor**:
+   - **Detected chains and domains**: domain types, 1-based inclusive coordinates, linkers `L` and unrecognized regions `X`.
+   - **Warnings and items to confirm**: possible signal peptides (residues are kept verbatim, never auto-trimmed), unrecognized gaps, competing pairings, IgG2 / IgG3 outside the engineering scope, ambiguous residues (`B/Z/J/U/O/X`) and VH / VHH calls awaiting confirmation.
+   - **Bonds and reference subclass**: conventional Fab, CrossMab crossed arms, hinge H–H, KiH disulfides and reference subclass (`IgG1`, `IgG1(REM)`, `IgG4`, `Cκ`, `Cλ1–3,7`).
+4. Replacing existing input with an example or FASTA—or closing the dialog with unsaved edits—asks for confirmation first. Renaming a chain inside the preview keeps the current preview intact.
 
 > [!WARNING]
-> **Privacy**: by default, sequences are only sent to `127.0.0.1:8274` on your own machine. If you change the sequence service URL, first make sure you trust whoever runs that service.
+> **Privacy**: by default, sequences are only sent to `127.0.0.1:8274` on your own machine. If you change the sequence service URL, make sure you trust whoever operates that endpoint.
 
 ## Sequence Drawer and Re-Annotation
 
 <AnnotatedShot
   src="/screenshots/en/sequence-drawer.png"
-  alt="Sequence drawer with CDR shading and Engineering review"
-  caption="Bottom Sequences drawer: Engineering review expanded and per-domain CDR shading"
+  alt="Sequence drawer with per-domain IMGT CDR shading and colored CH2 mutations"
+  caption="Bottom Sequences drawer: All chains / Unique, IMGT / Kabat numbering, CDR shading and colored Fc mutations"
   :pins="[
-    { n: 1, x: 34, y: 62, label: 'All chains / Unique and IMGT / Kabat toggles; download FASTA / PDF' },
-    { n: 2, x: 27, y: 68, label: 'Engineering review: Fc effector, FcRn, Protein A/L and structural notes' },
-    { n: 3, x: 50, y: 94, label: 'Per-domain sequences: amber CDR shading (scroll down to see colored CH2 / CH3 mutations)' }
+    { n: 1, x: 32, y: 62, label: 'All chains / Unique and IMGT / Kabat toggles; Download FASTA / Download PDF' },
+    { n: 2, x: 48, y: 74, label: 'Per-domain VH sequence with amber IMGT CDR shading and inline Edit' },
+    { n: 3, x: 48, y: 93, label: 'CH2 domain with category-colored bold mutations (LALAPG, IHH-AAA)' }
   ]"
 />
 
-Click **Sequences** at the bottom to open the drawer and inspect sequences and numbering:
-
-- **Change markers**: a domain edited after loading gets a **green dot and "Modified"** on its button in the drawer. The dot goes away if you restore the loaded state, and reopening a saved project keeps the same baseline. Engineering marks that were already present at load do not light the dot.
+Click **Sequences** at the bottom to inspect sequences, numbering and warning-level reviews:
 
 - **View Controls**:
-  - **All chains / Unique**: switch between every physical chain and chains deduplicated by full sequence (if copies in one group have different domain boundaries, the UI and FASTA header say so).
-  - **IMGT / Kabat**: switch the variable-domain numbering scheme and the amber CDR shading.
-- **Residue hover**: point at any residue to see its position in the chain and in its domain, plus its **EU / Kabat / IMGT** coordinates (with insertion codes such as Kabat `44A` or Cλ `107A`).
-- **Editing one domain and re-annotating**:
-  - You can edit a domain's sequence right in the drawer. After an edit the old numbering no longer applies (status `stale`); click **Re-annotate** under **Info → Domain** to refresh just that domain.
-  - If an edited `VH` / `VHH` differs from the imported sequence by no more than 30%, sequence and numbering are kept; beyond that you are asked to confirm a reset.
-  - **Disulfides follow the sequence**: inserting or deleting a non-Cys residue inside a domain shifts the disulfide positions accordingly; a bond is removed only when its Cys itself is replaced or deleted.
+  - **All chains / Unique**: toggle between every physical chain and chains deduplicated by full sequence (if identical copies have different domain boundaries, the UI and FASTA headers note it).
+  - **IMGT / Kabat**: switch the variable-domain numbering scheme and amber CDR shading.
+- **Change Markers**: a domain edited after loading shows a **green dot and "Modified"** on its button. Restoring the initial sequence clears the dot, and reopening a saved session keeps the same baseline; modifications already present on import do not light the dot.
+- **Residue Inspection & Keyboard Navigation**:
+  - Point at, click or arrow through any residue (`Tab` enters a domain sequence) to inspect its physical chain position, domain position and **EU / Kabat / IMGT** coordinates (including insertion codes such as Kabat `44A` or Cλ `107A`). Tooltip text can be selected and copied; copying template chains asks for confirmation first.
+- **Inline Domain Editing & Re-Annotation**:
+  - Click **Edit** on a domain to modify its residues inline (use `Ctrl/⌘ + Enter` to apply; linker `L` domains include a `(G₄S)ₙ` repeat helper).
+  - After an edit, old numbering is marked `stale`; click **Retry numbering** / **Re-annotate** under **Info → Domain** to refresh just that domain.
+  - Editing a `VH` / `VHH` by no more than 30% preserves its numbering baseline; larger changes ask before resetting.
+  - **Disulfides follow edits**: inserting or deleting non-Cys residues shifts recorded disulfide positions automatically; a bond is dropped only when its Cys is replaced or removed.
 
 ## Fc Mutation Presets & Scope Preview
 
-The **Modification** panel on the right groups Fc presets into five categories (**44 core presets + 4 supplemental**). Preset names keep the abbreviations used in the literature.
+<AnnotatedShot
+  src="/screenshots/en/modification-panel.png"
+  alt="Modification panel showing Applied mutations with static chain tags and collapsible preset groups"
+  caption="Right Modification panel: Applied mutations with static chain tags above six collapsible preset groups"
+  :pins="[
+    { n: 1, x: 87, y: 24, label: 'Applied mutations: static chain/role tags, info details, Revert and Swap applied chains' },
+    { n: 2, x: 87, y: 84, label: 'Six collapsible preset groups (collapsed by default; Effector function expanded here)' }
+  ]"
+/>
 
-### Disulfide
+The **Modification** tab organizes engineering actions into **six collapsible groups** (all groups start collapsed by default and preserve their open/closed state when you switch domains; adding or removing a preset keeps your scroll position steady). The Fc catalog covers **46 entries** alongside **dsFv** and **CrossMab**:
 
-- `S228P` (IgG4 hinge stabilization), `KiH disulfide` (S354C/Y349C), `C220S`, `H-upper-del` (IgG1 EU 216–220 `EPKSC` deletion), `VH–VL disulfide` (dsFv, Kabat VH44 / VL100)
+### 1. Disulfide
+- **Fc & Hinge**: `C220S`, `KiH disulfide` (`KIH-S354C` / `KIH-Y349C`)
+- **Fv & Manual Bonds**: `dsFv` (`VH H44C / VL L100C` under Kabat) and manual inter-domain disulfide controls
 
-### Heterodimerization
+### 2. FcRn
+- `YTE`, `LS`, `IHH-AAA` (CH2 + CH3), `QL` (`T250Q/M428L`, CH2 + CH3), `N434A`
 
-- `KiH`, `cFAE-IgG1`, `cFAE-IgG4`, `Charge pair (DD–KK)`, `Charge pair (ART-S3)`, `ZW1`, `EW-RVT`, `IgG4-R409K`
-
-### Effector function
+### 3. Effector Function
 
 | Goal | Presets |
 | --- | --- |
-| Reduce or abolish effector function (silencing) | `LALA`, `LALAPG`, `LALAPA`, `LALAGA`, `P329G`, `FALA`, `FES`, `FEA`, `DAPA`, `AEASS`, `D265A`, `N297A/Q/G`, `L235E`, `IgG4-PE`, `IgG4-PAA`, `SPLE-PG`, `PAA-PG` |
-| Enhance ADCC / ADCP (activating FcγR) | `DE`, `DLE`, `LPLIL`, `GAALIE`, `GASDALIE` |
-| Enhance inhibitory FcγRIIb | `SELF` |
-| Enhance CDC (Fc hexamerization) | `HEXABODY-E430G`, `HEXABODY-E345R` |
+| Attenuation (silencing) | `LALA`, `LALAPG`, `LALAPA`, `LALAGA`, `P329G`, `FALA`, `FES`, `FEA`, `DAPA`, `AEASS`, `D265A`, `N297A`, `N297Q`, `N297G`, `L235E`, `IgG4-PE`, `IgG4-PAA`, `SPLE-PG`, `PAA-PG` |
+| Enhancement — activating FcγR (ADCC / ADCP) | `DE`, `DLE`, `GAALIE`, `GASDALIE`, `LPLIL` *(sequence recognition only)* |
+| Enhancement — inhibitory FcγRIIb | `SELF` |
+| Enhancement — CDC (Fc hexamerization) | `HEXABODY-E430G`, `HEXABODY-E345R` |
 
-Verify the real activity of enhancing presets in your own assay. Combining them with silencing presets triggers a goal-conflict note in the [engineering review](/science/engineering-rules).
+Confirm the functional effect of enhancing presets experimentally; combining them with silencing presets triggers a goal-conflict warning in the [engineering review](/science/engineering-rules).
 
-### FcRn
+### 4. KiH / Heterodimerization
+- `KiH` (`KIH-knob` / `KIH-hole`), `cFAE` (`F405L` × `K409R` on IgG1 / IgG1(REM); `F405L-R409K` × WT on IgG4), `ZW1`, `EW-RVT`, `Charge pair (DD–KK)`, `Charge pair (ART-S3)`
 
-- `YTE`, `LS`, `QL`, `N434A`, `IHH-AAA`
+### 5. CrossMab
+- Structural Fab arm crossovers (**CH1–CL**, **VH–VL**, **Fab**, plus **CrossFab** when C-terminal to CH3) and reversion back to conventional Fab.
 
-### Purification & Terminus
+### 6. Others
+- **Hinge, Purification & Terminus**: `S228P` (IgG4 hinge stabilization), `H-upper-del` (IgG1 EU 216–220 `EPKSC` deletion), `RF` (`H435R/Y436F`), `K447del`, `GKdel` (`G446del/K447del`), `IgG4-R409K`
+- **Variable–Constant Junctions**: elbow/junction controls when a variable–constant seam is selected.
 
-- `RF` (H435R/Y436F), `K447del`, `GKdel`
+### Scope Preview, Guardrails & Terminal Deletions
 
-### Scope and Confirmation
-
-- **Where a preset applies**:
-  - A normal preset applies to the **selected domain**; symmetric presets can be applied to both chains.
-  - Combinations spanning adjacent domains (such as `IgG4-PE`, `IHH-AAA`) apply only to adjacent targets on the same chain.
-  - Heterodimeric pair presets (`KiH`, `DD–KK`, `cFAE`, etc.) apply per pair, and you can **Swap** the roles (knob / hole) of each pair before or after applying.
-- **Preview first**: expand the preview to see residue changes chain by chain (original → new residue, with EU / Kabat coordinates). With a single reference subclass, incompatible presets are hidden; with mixed subclasses each preset is labeled with the subclasses it fits; a target that fails is never skipped silently.
-- C220S and H-upper-del are blocked if they would orphan CL C214. Select the arm without CL. Confirm before overwriting non-reference residues, removing S228P on one side or breaking an engineered KiH bond. Undo restores the previous state.
+- **Applied mutations**: each active modification appears at the top of the panel with static chain/role tags, an info button (EU/Kabat sites, literature, patent records), **Revert**, and **Swap applied chains** for heterodimeric pairs.
+- **Hover preview & scope choices**: hover over a preset to preview proposed chain-by-chain residue changes (length changes show the differing interval after trimming shared prefix/suffix, with `∅` marking an empty side), then click or press `Enter` / `Space` to open scope options. Flipping preview chains adjusts the proposed assignment before applying; **Swap applied chains** edits the molecule directly.
+- **Subclass filtering**: with a single reference subclass, incompatible presets stay hidden unless **Show incompatible presets** is checked; with mixed subclasses, each preset is labeled with its supported subclasses and failing targets are never skipped silently.
+- **Upper-hinge protection**: `C220S` and `H-upper-del` are blocked if removing C220 would orphan a paired `CL C214`. With no domain selected, global upper-hinge actions skip protected Fab arms and list only affected chains; selecting an arm scopes the action to that arm.
+- **Specific missing-residue messages**: applying a terminal deletion preset to a sequence that already lacks those residues names what is missing:
+  - `K447del` → EU `K447` is absent or not verified at the end of CH3
+  - `GKdel` → EU `G446/K447` are absent or not verified at the end of CH3
+  - `H-upper-del` → EU `E216–C220` are absent or not verified at the start of the hinge
+- **Confirmation dialogs**: overwriting non-reference residues, removing `S228P` on one side of an IgG4 hinge, or breaking an engineered KiH disulfide always asks for confirmation; `Undo` restores the previous state cleanly.
 
 ## CrossMab Swaps & Reversion
 
-In **Modification → Fab / CrossMab**, eligible conventional or crossed arms support one-click switching across **CH1–CL**, **VH–VL**, and **Fab** swaps:
-- For **IgG1 / IgG1(REM)** CH1–CL swaps, the upper hinge `EPKSC` (EU 216–220) transfers with CH1 onto the short chain while the heavy chain continues from `DKTHT…`, automatically updating `LENGTH`, disulfide endpoints, and numbering refresh. **IgG4** retains its hinge on the Fc chain (Fab bond is at CH1 EU C131).
-- Reversing back to a conventional Fab moves `EPKSC` back to the hinge start and restores original session evidence whenever sequences match.
+In **Modification → CrossMab**, eligible conventional or crossed arms switch in one click between **CH1–CL**, **VH–VL**, and **Fab** crossovers:
+- For **IgG1 / IgG1(REM)** `CH1–CL` swaps, the upper hinge `EPKSC` (EU 216–220) transfers with `CH1` onto the short chain while the heavy chain continues from `DKTHT…`, updating `LENGTH`, disulfide endpoints and numbering automatically. **IgG4** keeps its hinge on the Fc chain because its Fab bond sits at CH1 EU `C131`.
+- Reverting to a conventional Fab moves `EPKSC` back to the hinge start and restores original session evidence whenever sequences match.
+
+## Light-Chain References & Linker Defaults
+
+- **CL references**: κ chains use `IGKC` (`P01834`); new λ selections default to `IGLC2` (`P0DOY2`), alongside `IGLC1` (`P0CG04`), `IGLC3` (`P0DOY3`) and `IGLC7` (`A0M8Q6`). In **Assemble**, `CL` follows the adjacent `VL` (the inner `VL` in DVD-Ig, or the paired variable domain in CrossMab), relocates `C214` to the terminal κ or penultimate λ residue on replacement, and flags custom `CL` replacement with `CL_MUTATION_RESET`. Always review crossed `VL–CH1` elbows and pairing after changing light-chain type.
+- **Standard linkers**: Library Fc C-terminal fusions and tandem VHH formats use `15 aa (G4S)3`; CrossMab 2+1 and DVD-Ig keep `10 aa (G4S)2`; new `scFv` modules default to `15 aa` (`VH–VL`) and `20 aa` (`VL–VH`). Existing saved projects and inter-module linkers keep their original sequences.
 
 ## VH / VHH Review & Engineering Review
 
-- **VH / VHH review**: confirm / switch buttons appear only for domains whose classification is uncertain. Copies with the same sequence, type and trigger can be confirmed or switched together; the sequence and numbering stay the same, and pairings that no longer apply are cleaned up.
-- **Engineering review**: collects Protein A/L, asymmetric FcRn, effector conflicts (e.g., ADCC enhancement vs. silencing, HexaBody vs. low CDC), unilateral IgG4 `S228P`, and CH4 disulfide checks. Each note is either a **Warning** or **Info**, and none of them blocks anything. The basis for each rule is in [Antibody Engineering Rules](/science/engineering-rules).
-
-## Assemble light-chain references
-
-κ uses IGKC. New λ selections default to IGLC2. UniProt references include IGLC1 (P0CG04), IGLC2 (P0DOY2), IGLC3 (P0DOY3) and IGLC7 (A0M8Q6). Loading a project preserves existing sequences. Correct overrides that conflict with the detected type. CL follows the adjacent VL, the inner VL for DVD-Ig, or the paired variable domain for CrossMab. scFv and VHH do not create an extra CL. CL_MUTATION_RESET flags a custom CL replaced by a reference. Review the VL–CH1 elbow after a type change. See [Assemble](./batch-and-cli.md) and `packages/core/src/batch-design.test.ts`.
-
-## Reviewing changes
-
-Replacing input with an example or FASTA and closing with unsaved input require confirmation. Renaming a chain keeps its preview. A file supplies the initial molecule name. Stop returns focus to the input. The timer shows elapsed time against the 105 s request limit. Matching alpaca HMM, V and J evidence suggests a VH review. Keep VH or confirm VHH. Undo restores VH without discarding the evidence.
-
-In either chain view, Tab enters a domain sequence. Use the arrow keys or click a residue to inspect its position and source. Select the tooltip text to copy it. Template chains require confirmation before copying. Use Ctrl/⌘ + Enter to apply an edit. In Modification, hover to preview, then click or use Enter or Space to open scope choices. Flipping preview chains changes the proposed assignment. Swapping applied chains edits the structure. A length change shows the differing interval after trimming the shared prefix and suffix. ∅ marks an empty side.
-
-Library Fc C-terminal fusions and tandem VHH use a 15 aa (G4S)3 linker; CrossMab 2+1 and DVD-Ig keep (G4S)2 (10 aa). New scFv modules default to 20 aa for LH and 15 aa for HL. Saved projects and intermodule linkers retain their sequences. Assemble relocates C214 to the final κ or penultimate λ residue on CL replacement. Review crossed elbows and pairing before export. See `abml-library.test.ts` and `batch-design.test.ts`.
-
-With no selection, upper-hinge actions list affected chains and skip protected Fab arms. Selecting an arm limits the default action to that arm. Batch replacement preserves recorded junction insertions and the target constant-domain prefix. Review ambiguous custom prefixes and bond endpoints before proceeding. See `editor-state.test.ts`, `crossmab.test.ts` and `batch-design.test.ts`.
+- **VH / VHH review**: confirm / switch controls appear only for variable domains with uncertain classification (including alpaca HMM + V + J evidence on single-domain refresh). Identical copies can be confirmed or switched together; sequences and numbering stay intact, invalid pairings are cleaned up, and `Undo` restores `VH` without discarding the review evidence.
+- **Engineering review**:
+  - In the **Sequences drawer**, **Engineering review** lists **warning-level items only** (such as effector/FcRn conflicts or asymmetry, unilateral or unstabilized IgG4 `S228`, CH3 platform conflicts, bilateral `RF`, unpaired cysteines, and CrossMab pairing issues) with direct source links, and stays hidden when there are 0 warnings.
+  - Informational checks (such as Protein A/L binding notes, verified `S228P` / `YTE` / `KiH disulfide`, and `dsFv` site verification) remain computed by the core engine and recorded in Collection diagnostics (`Diagnostic Codes`).
+  - Every engineering note is advisory and never blocks export. See [Antibody Engineering Rules](/science/engineering-rules) for the scientific basis of each check.

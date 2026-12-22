@@ -153,7 +153,7 @@ Refreshes EU / Kabat / IMGT numbering and germline evidence for one edited domai
 | `context` | `{ domains: SubmittedDomain[] } \| null` | Required for `H` | Ordered chain context containing the submitted domain once with matching type and ASEQ |
 | `is_chain_terminal` | `boolean \| null` | No | Whether the domain is C-terminal on its physical chain (used for terminal `K447` checks) |
 
-- **Response (`DomainAnnotationResponse`)**: `{ "domain_annotation": DomainAnnotation }`.
+- **Response (`DomainAnnotationResponse`)**: `{ "domain_annotation": DomainAnnotation }`. Constant-domain `eu` payloads include `ambiguities` when optimal alignments disagree on repeat deletions/replacements and `tail_ambiguous: true` on non-canonical CH3 tails.
 - Non-numbered domain types (`L`, `X`, `C`) return `unavailable` explanations without failing the request.
 
 ## HTTP Status Codes

@@ -21,16 +21,16 @@ hero:
 
 features:
   - title: Canvas and source, edited both ways
-    details: 42 built-in topology templates and 9 sourced reference antibodies. Canvas and AbML source stay in sync both ways; export PNG schematics and per-chain sequence PDFs.
+    details: 42 built-in topologies (24 cards) and 9 sourced reference antibodies. Canvas and AbML source stay in sync both ways; copy full diagrams or label-free format sketches, and export per-chain sequence PDFs.
     link: /guide/editor
   - title: Sequence import with automatic numbering
     details: Paste or upload multi-chain FASTA to get domains, pairing, disulfides and EU / Kabat / IMGT numbering. Sequences are processed on your machine and never leave it.
     link: /guide/sequences-and-engineering
   - title: Fc / CrossMab engineering and review
-    details: Apply KiH, LALAPG, YTE and other Fc mutations or CrossMab swaps in one click, with advisory notes on Protein A, FcRn and effector function (advice only, never blocking).
+    details: Apply KiH, LALAPG, YTE and other Fc mutations or CrossMab swaps in one click, with warning-level review in Sequences and full engineering diagnostics (advice only, never blocking).
     link: /science/engineering-rules
-  - title: Batch rendering and CLI
-    details: Import CSV / XLSX or several FASTA files and export diagram PNGs, per-molecule PDFs and a summary PDF. A command-line tool is available for scripts.
+  - title: Assemble, Collection and CLI
+    details: Combine binding units across compatible formats in Assemble, or parse CSV / XLSX and multi-FASTA batches in Collection. Export unique-chain FASTA, Sequence PDFs (ZIP) and Summary Excel (.xlsx), or batch-render PDFs via CLI.
     link: /guide/batch-and-cli
 ---
 

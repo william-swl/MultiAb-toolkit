@@ -153,7 +153,7 @@ curl -s http://127.0.0.1:8274/healthz
 | `context` | `{ domains: SubmittedDomain[] } \| null` | 铰链必填 | 有序链上下文；提交 `H` 域刷新时必须提供且须精确包含目标域一次 |
 | `is_chain_terminal` | `boolean \| null` | 否 | 目标域是否处于物理链末端（用于末端 `K447` / 截短判定） |
 
-- **返回结构（`DomainAnnotationResponse`）**：`{ "domain_annotation": DomainAnnotation }`。
+- **返回结构（`DomainAnnotationResponse`）**：`{ "domain_annotation": DomainAnnotation }`。恒定域的 `eu` 字段在最优比对存在重复区缺失/替换歧义时附带 `ambiguities`，非规范 CH3 尾段标记 `tail_ambiguous: true`。
 - 若域类型不适用编号（如 `L`、`X`、`C`），返回 `unavailable` 说明而不报错。
 
 ## HTTP 状态码速查

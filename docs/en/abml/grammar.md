@@ -103,7 +103,9 @@ comment-value   = ? text through the next comment delimiter or closing bracket ?
 - `MOD` reserved terms follow §14.2 (`DISULFIDE`, `REMDISULFIDE`/`REMDISULPHIDE`, `NOFCGR`, `NOPROTEINA`, `ENHANCEADCC`, `ENHANCEFCGR`, `ENHANCEFCGR2B`, `ENHANCECDC`, `REDUCEFCRN`, `OTHER`); retired `CONJUGATION` produces an `unknown-mod-term` warning.
 - `NOTE` must appear last inside a bracket group so internal commas remain literal text; multiple `NOTE` entries serialize into separate bracket groups.
 
-#### 4. Disulfide Declarations & Conflict Detection
+#### 4. Disulfide Declarations, Fc Conflicts & Structure-Only Serialization
 - Omitting `{…}` on a listed partner defaults its bond count to `0`.
 - Disagreement between two domains (e.g., `H(3:7,10){1,2}` vs. `CL(7:2,3)`) raises `conflicting-disulfides`; asymmetric references raise `one-way-pair`.
 - Summaries take `max(consistent declared count, residue-level structural evidence)` per pair rather than summing; when declarations conflict, structural evidence supplies the count.
+- Paired `CH3:CH3` domains declaring different heterodimerization platforms (including `[MOD:OTHER,NOTE:SEED]`) emit a `fc-platform-conflict` warning, and mutually exclusive Fc presets on a single `CH2`/`CH3` domain emit `fc-preset-conflict`.
+- Exported AbML is **structure-only**: `serializeAbml` never emits `ASEQ`/`DSEQ` sequence tails, and portable exports (`serializePortableAbml`, batch manifests, Summary Excel) additionally strip internal `@MultiAb:*` note tokens.

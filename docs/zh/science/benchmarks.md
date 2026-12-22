@@ -4,10 +4,10 @@
 
 ## 默认参考库覆盖范围
 
-随仓库分发于 `reference/default/`（约 2.2 MB，随 Git 离线可用，含 `reference.hmm`、`profiles.json`、`eu-references.json` 与 `model-manifest.json`）：
-- **重链恒定区**：`IgG1`、`IgG1(REM)`（通过固定 P01857 配套 EU 包多位点匹配 `Y14737`）、`IgG4`、`IgG2`（识别）、`IgG3`（识别）及 `IgM CH1–CH4`。
-- **轻链恒定区**：`Cκ`（`P01834`）以及 `Cλ1`（`P0CG04`）、`Cλ2`（`P0DOY2`）、`Cλ3`（`P0DOY3`）、`Cλ7`（`A0M8Q6` v3）五种 CL 模型。
-- **可变域与单域**：`VH`、`VL`（κ/λ）、`VHH`，配合固定版本 **ANARCI** 与 **HMMER 3.4** 生成 Kabat / IMGT 编号与胚系比对。
+随仓库分发于 `reference/default/`（约 2.2 MB，随 Git 离线可用，含 `reference.hmm` 及 4 个 `hmmpress` 索引、`profiles.json`、`eu-references.json` 与 `model-manifest.json`），共包含 **20 个 HMMER 3.4 profile**（3 个可变域 + 17 个恒定域）：
+- **重链恒定区（12 个 profile）**：`IgG1`（`P01857`）、`IgG1(REM)`（通过固定 `P01857` 配套 EU 包多位点匹配 `Y14737`）、`IgG4`（`P01861`）、`IgG2`（`P01859`，仅识别）与 `IgG3`（`P01860`，仅识别）的 `CH1`、`CH2`、`CH3`。
+- **轻链恒定区（5 个 profile）**：`Cκ`（`P01834`）以及 `Cλ1`（`P0CG04`）、`Cλ2`（`P0DOY2`）、`Cλ3`（`P0DOY3`）、`Cλ7`（`A0M8Q6` v3）。
+- **可变域与单域（3 个 profile）**：`human_H`、`human_K`、`human_L`（提取自固定版本 **ANARCI 2026.2.13.2**），用于 `VH`、`VL`（κ/λ）与 `VHH` 识别，并配合 ANARCI 与 **HMMER 3.4** 生成 Kabat / IMGT 编号与胚系比对。
 
 ## 核心基准验证结果
 

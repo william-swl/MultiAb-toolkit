@@ -37,7 +37,7 @@ Without requiring an extra HMM profile, the bundled EU reference recognizes `IgG
 4. Chains with `CH1 K214` and `CH3 E356K/M358` remain on `G1m17,nG1m1` and report only `E356K`; when `CH1 EU 214` evidence is absent, `CH3` falls back to the shared background recorded in `reference_version`. **A single site or missing residue never selects REM, and the tool never infers donor genotype.**
 
 ### Non-IgG Constant Domains (`IgA` / `IgM` / `IgE`)
-Chains carrying `CH4` or `CHS` are excluded from IgG Fc engineering and subclass selection. Legacy sessions tagged `IgA`, `IgM`, or `IgE` preserve their `ASEQ` with a bilingual notice and forbid IgG preset application. `CH4` domains containing fewer than two cysteines trigger an intra-domain disulfide review notice.
+Chains carrying `CH4` or `CHS` are excluded from IgG Fc engineering and subclass selection. Imported constructs or legacy sessions tagged `IgA`, `IgM`, or `IgE` preserve their `ASEQ` with a bilingual notice and forbid IgG preset application. `CH4` domains containing fewer than two cysteines trigger an intra-domain disulfide review notice.
 
 ## Light-Chain Constant References (`Cκ` / `Cλ`)
 
@@ -90,14 +90,11 @@ A domain's numbering is tied to the **sequence it was computed from**: the workb
 
 Moving layout pins, editing non-sequence notes, or updating antigen names never changes a sequence fingerprint, so the state stays `valid` and **no network request is made**.
 
-### IgG4 lower hinge
+## Ambiguous Alignments, VL Retry & CVL006 Reference
 
-For P01861 CH2, the numbering service aligns `PPVAGPS` to `PEFLGGPS` with the conventional gap at EU 236. It reports E233P, F234V, L235A and G236del. This convention does not identify which repeated G was physically deleted. A clipped high-confidence hit requires a unique anchored start within seven residues. See `test_clipped_igg4_pva` in `test_eu_numbering.py`.
+- **IgG4 lower hinge (`PVA-ΔG236`)**: for `P01861` CH2, the numbering service aligns `PPVAGPS` to `PEFLGGPS` with the conventional gap at `EU 236` (reporting `E233P`, `F234V`, `L235A` and `G236del`) using reference and flank checks alongside intact `GG` controls. This convention does not claim which physical glycine was deleted; a clipped high-confidence hit requires a unique anchored start within 7 residues.
+- **Ambiguous coordinates & repeat deletions**: site edits require agreement across optimal alignments (`eu.ambiguities` flags ambiguous positions). Repeat deletions such as `VV→V` and `GGG→GG` place the gap at the end of the repeat by convention, while `VV→W` reports one replacement plus one unresolved deletion.
+- **VL cysteine-shift retry**: if an all-species ANARCI search places conserved `VL` cysteines at `IMGT 24/105` with neither at `23/104`, the service retries with `human/mouse` HMMs and accepts the retry only when both Kabat and IMGT succeed with cysteines at `IMGT 23/104` (otherwise keeping the initial result for review). Model choice alone never establishes biological species origin.
+- **CVL006 reference sequence**: [Patent Table 4 and the sequence listing](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34) differ in CH1 (the table prints `W`, while formal SEQ ID 13 has `VV` at residues 191–192); the Gallery uses formal SEQ ID 13 paired with SEQ ID 14 (two copies each of 452/335 aa; construct context in [supplementary figure S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx)).
 
-## CVL006 and ambiguous coordinates
-
-[Patent Table 4 and the sequence listing](https://patentimages.storage.googleapis.com/8d/d0/d1/74bfd5f0b44f3d/US20230242645A1.pdf#page=34) differ in CH1. The table prints W. We use VV at residues 191–192 of formal SEQ ID 13 with SEQ ID 14, two copies each of 452/335 aa. See [supplementary figure S3A](https://pmc-oa-opendata.s3.amazonaws.com/PMC12202206.1/supplementary_figures_tbaf012.docx) for construct context.
-
-Site edits require agreement across optimal alignments. VV→V and GGG→GG display a gap at the end of the repeat by convention. VV→W shows one replacement and one unresolved deletion. IgG4 lower-hinge gap assignment uses reference and flank checks with intact GG controls. See `test_eu_numbering.py`.
-
-An all-species VL hit with cysteines at IMGT 24/105 and neither at 23/104 triggers a second human/mouse HMM search. Accept it only with both Kabat and IMGT maps and cysteines at IMGT 23/104. Otherwise retain the initial result for review. Model choice cannot establish species of origin. See `gallery.test.ts` and `test_disulfides.py` for the six VL domains of Dupilumab, Bimekizumab and Glofitamab.
+> Regression tests: `apps/sequence_service/test_eu_numbering.py`, `apps/sequence_service/test_disulfides.py`, and `apps/web/src/gallery.test.ts` (including the six VL domains of Dupilumab, Bimekizumab and Glofitamab).
