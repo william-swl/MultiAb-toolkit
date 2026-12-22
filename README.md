@@ -1,8 +1,8 @@
 # MultiAb Toolkit
 
-用 AbML 1.3 或氨基酸序列绘制抗体构型，复核结构域、编号和工程改动，再导出图片、逐链序列或批量报告。界面支持中英文。默认配置在本机处理序列，改用自定义注释地址时请先确认数据的接收方。
+[English](README.en.md) · [文档站（GitHub Pages）](https://william-swl.github.io/MultiAb-toolkit/zh/) · [5 分钟快速上手](docs/zh/quickstart.md) · [使用指南](docs/zh/guide/editor.md) · [路线图](.specs/roadmap.md)
 
-[文档站（GitHub Pages）](https://william-swl.github.io/MultiAb-toolkit/zh/) · [5 分钟快速上手](docs/zh/quickstart.md) · [使用指南](docs/zh/guide/editor.md) · [路线图](.specs/roadmap.md)
+用 AbML 1.3 或氨基酸序列绘制抗体构型，复核结构域、编号和工程改动，再导出图片、逐链序列或批量报告。界面支持中英文。默认配置在本机处理序列，改用自定义注释地址时请先确认数据的接收方。
 
 ## 本地运行
 
@@ -35,7 +35,7 @@ just start   # 日常启动
 
 ### 组装与合集批量处理
 
-在 **组装** 页选择槽位兼容的构型并绑定特异性结合单元，可一键 **组装至合集** 生成多个候选分子。在 **合集** 页拖入多个 FASTA 文件或 CSV / TSV / XLSX 表格，渲染示意图并按来源或状态筛选；点分子名或示意图可进编辑器微调，每行提供重命名与单分子 PDF 图标。批量导出支持 **FASTA · 唯一链**、**序列 PDF（ZIP）** 和嵌入构型草图与 Modifications 列的 **汇总 Excel（.xlsx）**。[组装、合集与 CLI 指南](docs/zh/guide/batch-and-cli.md)
+在 **组装** 页选择槽位兼容的构型并绑定特异性结合单元，可一键 **组装至合集** 生成多个候选分子。在 **合集** 页拖入多个 FASTA 文件或 CSV / TSV / XLSX 表格，渲染示意图并按来源或状态筛选；点分子名或示意图可进编辑器微调，每行提供重命名与单分子 PDF 图标。批量导出支持 **FASTA · 唯一链**、**序列 PDF（ZIP）** 和嵌入构型草图、`Modifications` 及动态 `Unique chain 1 … N` 列的 **汇总 Excel（.xlsx）**。[组装、合集与 CLI 指南](docs/zh/guide/batch-and-cli.md)
 
 ## 命令行批量 PDF
 

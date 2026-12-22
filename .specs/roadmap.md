@@ -39,6 +39,19 @@
 
 ## 里程碑
 
+### v0.2.1 后续 · 英文 README、Assemble 单元面板精简与 Excel Unique Chain 列（已完成）
+
+基于 `v0.2.1`（`5e0121c`），已确认原型见 [assemble-units-and-excel-chains.html](prototype/assemble-units-and-excel-chains.html)。
+
+- [x] 原型先行：生成并确认中英文双语原型 `.specs/prototype/assemble-units-and-excel-chains.html`（顶部 `Mutations` 按钮精简为 `Apply [i]` 与 `Remove`）。
+- [x] 文档：新增根目录英文 `README.en.md` 并与 `README.md` 顶部互链，纳入 `docs-abml.test.ts` 术语校验。
+- [x] Assemble `02 Specificity domains` 精简与统一：收拢 `Mutations`（`H44C / L100C`）至面板顶部一处（`Apply` 附 `info` 悬停提示「仅对支持的结合单元应用」+ `Remove`）；提升 `IMGT / Kabat` 分段切换为面板全局控制；`trimmed` 改为按需显示的轻量徽标（悬停显示 `原始 → 截断 aa`）；重做 unit 标题行（去掉 `Ready`，改用独立类型/`dsFv` 胶囊徽标与 flex `gap` 修复粘连）；移除展开后按钮栏并将 `Edit` / `Delete` 图标化置入标题行（仅失败/待复核保留条件操作）；全部 `<details>` 折叠箭头统一为 `<Icon name="expand" size={14} />`。
+- [x] Summary Excel：在 `renderBatchRow` 中复用 `assembleChains` + `groupChainSequences` 记录 `uniqueChains`（含未解析片段留空，会话 JSON 序列化时剥离并由 `hydrate` 重算），`batchSummaryXlsx` 在 `Modifications` 列后动态追加 `Unique chain 1 … N` 文本换行序列列（宽约 44 字符），补全核心与 Excel 单测并同步双语文档与实机截图。
+
+### v0.2.1 版本更新
+
+- [x] 根包、Web、Core 与根锁文件同步至 `0.2.1`（`5e0121c`），发布 GitHub Release `v0.2.1`（包含构型库卡片/筛选统一、Editor/Collection 审查精简、批量导出精简与双语文档站 12 张高分截图全量对齐）。
+
 ### v0.2.0 版本更新
 
 - [x] 根包、Web、Core 与根锁文件同步至 0.2.0。已在生产构建中验证工作台显示 `MultiAb-toolkit v0.2.0`。独立文档站版本保持不变。

@@ -105,7 +105,7 @@ export function validateDesign(d: Design) {
 export function writeSession(snapshot: EditorSnapshot, state: Workspace) {
   const content = JSON.stringify(
     { format: 'MultiAb session', version: 3, editor: JSON.parse(serializeEditorSession(snapshot)), ...state },
-    (k, v) => (['svg', 'normalized', 'summary', 'annotationEndpoint', 'actionLabel'].includes(k) ? undefined : v)
+    (k, v) => (['svg', 'normalized', 'summary', 'uniqueChains', 'annotationEndpoint', 'actionLabel'].includes(k) ? undefined : v)
   );
   if (new Blob([content]).size > MAX_SESSION_BYTES) throw Error('sessionLimit');
   return content;

@@ -160,6 +160,7 @@ describe('VitePress docs parity, AbML previews, and visual assets', () => {
     const components = join(ROOT, 'docs/.vitepress/theme/components');
     const files = [
       join(ROOT, 'README.md'),
+      join(ROOT, 'README.en.md'),
       ...walkMarkdown(DOCS_EN).map(f => join(DOCS_EN, f)),
       ...walkMarkdown(DOCS_ZH).map(f => join(DOCS_ZH, f)),
       join(components, 'ScienceDiagram.vue'),

@@ -42,23 +42,29 @@ export function fitSketch(width: number, height: number): { width: number; heigh
   return { width: w, height: h, offsetX: Math.round((SKETCH_COLUMN_PX - w) / 2), offsetY: Math.round(SKETCH_BOX.padding + (SKETCH_BOX.height - h) / 2) };
 }
 
-/** Builds the Summary sheet: one header row, then one row per molecule with an optional centred sketch. */
+const UNIQUE_CHAIN_WIDTH = 44;
+
+/** Builds the Summary sheet: one header row, then one row per molecule with an optional centred sketch and dynamic unique-chain columns. */
 export function summarySheet(rows: readonly SummaryRow[], sketches: readonly (Sketch | undefined)[]): {
   data: Row[]; options: SheetOptions<FileContent>;
 } {
   const t = sequenceImportText('en');
   const status = { pass: t('batchPass'), warning: t('batchWarning'), error: t('batchError'), unfinished: t('unfinished') };
-  const header: Row = HEADERS.map((value) => ({ value, fontWeight: 'bold', alignVertical: 'center' }));
+  const maxUniqueChains = rows.reduce((max, row) => Math.max(max, row.skipped ? 0 : row.uniqueChains?.length ?? 0), 0);
+  const chainHeaders = Array.from({ length: maxUniqueChains }, (_, index) => `Unique chain ${index + 1}`);
+  const allHeaders = [...HEADERS, ...chainHeaders];
+  const header: Row = allHeaders.map((value) => ({ value, fontWeight: 'bold', alignVertical: 'center' }));
   const images: Image[] = [];
   const data = batchSummaryTable(rows).map((values, index): Row => {
     const row = rows[index]!;
     const sketch = sketches[index];
     if (sketch) images.push({ content: sketch.content, contentType: 'image/png', dpi: 96, anchor: { row: index + 2, column: 2 },
       ...fitSketch(sketch.width, sketch.height), title: row.id });
-    const cells = [values[0], undefined, row.skipped ? t('bdSkipped') : status[row.status], ...values.slice(2)];
+    const chains = Array.from({ length: maxUniqueChains }, (_, col) => (row.skipped ? undefined : row.uniqueChains?.[col]));
+    const cells = [values[0], undefined, row.skipped ? t('bdSkipped') : status[row.status], ...values.slice(2), ...chains];
     return cells.map((value, column) => cell(value, {
       alignVertical: 'center',
-      ...(WRAPPED.has(HEADERS[column]!) ? { wrap: true } : {}),
+      ...(column >= HEADERS.length || WRAPPED.has(HEADERS[column]!) ? { wrap: true } : {}),
       ...(column === 0 && sketch ? { height: SKETCH_ROW_PT } : {}),
     }));
   });
@@ -66,7 +72,10 @@ export function summarySheet(rows: readonly SummaryRow[], sketches: readonly (Sk
     data: [header, ...data],
     options: {
       sheet: 'Summary', stickyRowsCount: 1, images,
-      columns: HEADERS.map((name) => ({ width: WIDTHS[name] ?? Math.max(10, name.length + 2) })),
+      columns: [
+        ...HEADERS.map((name) => ({ width: WIDTHS[name] ?? Math.max(10, name.length + 2) })),
+        ...chainHeaders.map(() => ({ width: UNIQUE_CHAIN_WIDTH })),
+      ],
     },
   };
 }

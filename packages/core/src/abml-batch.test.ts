@@ -201,3 +201,36 @@ it('manifest honors empty normalization and excluded rows before falling back to
   expect(csv).toContain('"m","pass","VHH.a(1)"');
   expect(csv.match(/,""\r\n/g)).toHaveLength(4);
 });
+
+it('records deduplicated uniqueChains in renderBatchRow matching groupChainSequences and omits incomplete molecules', async () => {
+  const { assembleChains, groupChainSequences } = await import('./chain-sequences.js');
+  const { parseAbml } = await import('./abml-parser.js');
+  const { withDomainSequences } = await import('./abml-model.js');
+  const iggAbml = 'VH.a(1:3)-CH1(2:4)|VL.a(3:1)-CL(4:2)|VH.a(5:7)-CH1(6:8)|VL.a(7:5)-CL(8:6)';
+  const iggSeqs = [
+    { kind: 'ASEQ' as const, id: 1, value: 'EVQLV' }, { kind: 'ASEQ' as const, id: 2, value: 'ASTKG' },
+    { kind: 'ASEQ' as const, id: 3, value: 'DIQMT' }, { kind: 'ASEQ' as const, id: 4, value: 'RTVAA' },
+    { kind: 'ASEQ' as const, id: 5, value: 'EVQLV' }, { kind: 'ASEQ' as const, id: 6, value: 'ASTKG' },
+    { kind: 'ASEQ' as const, id: 7, value: 'DIQMT' }, { kind: 'ASEQ' as const, id: 8, value: 'RTVAA' },
+  ];
+  const sym = renderBatchRow({ index: 0, id: 'IgG', source: iggAbml, original: iggAbml }, { sequences: iggSeqs });
+  const expectedSym = groupChainSequences(assembleChains(withDomainSequences(parseAbml(iggAbml).molecule, iggSeqs)))
+    .map((group) => group.representative.sequence!);
+  expect(sym.uniqueChains).toEqual(['EVQLVASTKG', 'DIQMTRTVAA']);
+  expect(sym.uniqueChains).toEqual(expectedSym);
+
+  const crossSeqs = [
+    { kind: 'ASEQ' as const, id: 1, value: 'EVQLV' }, { kind: 'ASEQ' as const, id: 2, value: 'ASTKG' },
+    { kind: 'ASEQ' as const, id: 3, value: 'DIQMT' }, { kind: 'ASEQ' as const, id: 4, value: 'RTVAA' },
+    { kind: 'ASEQ' as const, id: 5, value: 'QVQLV' }, { kind: 'ASEQ' as const, id: 6, value: 'GQPKA' },
+    { kind: 'ASEQ' as const, id: 7, value: 'SYVLT' }, { kind: 'ASEQ' as const, id: 8, value: 'SSAST' },
+  ];
+  const cross = renderBatchRow({ index: 1, id: 'CrossMab', source: iggAbml, original: iggAbml }, { sequences: crossSeqs });
+  expect(cross.uniqueChains).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
+
+  // Unresolved chain segment (e.g. X without ASEQ) leaves uniqueChains undefined without failing render.
+  const unresolvedAbml = 'VH.a(1:2)-X(3)|VL.a(2:1)';
+  const incomplete = renderBatchRow({ index: 2, id: 'Partial', source: unresolvedAbml, original: unresolvedAbml });
+  expect(incomplete.status).toBe('pass');
+  expect(incomplete.uniqueChains).toBeUndefined();
+});

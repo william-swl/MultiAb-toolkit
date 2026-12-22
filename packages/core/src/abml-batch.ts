@@ -5,7 +5,7 @@ import { withDomainSequences } from './abml-model.js';
 import type { DomainSequence } from './abml-model.js';
 import { validateAbml } from './abml-validation.js';
 import { serializePortableAbml } from './abml-serializer.js';
-import { assembleChains } from './chain-sequences.js';
+import { assembleChains, groupChainSequences } from './chain-sequences.js';
 import { bindDomainAnnotationsSync } from './domain-annotations.js';
 import type { DomainAnnotationBinding } from './domain-annotations.js';
 import { listMoleculeModifications } from './fc-engineering.js';
@@ -30,6 +30,8 @@ export interface BatchResult extends BatchInput {
   svg?: string;
   /** Distinct modification names (`, `-joined), without chain or domain. */
   modifications?: string;
+  /** Deduplicated chain sequences (matching FASTA unique chains order); omitted when any chain has unresolved segments. */
+  uniqueChains?: readonly string[];
   summary?: ReturnType<typeof summarizeAbml>;
 }
 
@@ -136,14 +138,20 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const warnings = issues.filter(({ severity }) => severity === 'warning').map(({ message }) => message);
     if (errors.length) return { ...input, status: 'error', messages, diagnostics: diagnosticsForExport, warnings: [...errors, ...warnings] };
     const bindings = boundNumbering ?? options?.bindings ?? bindDomainAnnotationsSync(molecule, options?.domainAnnotations);
-    const reviews = reviewAntibodyEngineering(molecule, options?.annotations, assembleChains(molecule, bindings));
+    const chains = assembleChains(molecule, bindings);
+    const uniqueChains = chains.length && chains.every((chain) => chain.sequence)
+      ? groupChainSequences(chains).map((group) => group.representative.sequence!)
+      : undefined;
+    const reviews = reviewAntibodyEngineering(molecule, options?.annotations, chains);
     const grouped = groupEngineeringReviews(reviews);
     messages.push(...grouped.map(formatEngineeringReview));
     diagnosticsForExport.push(...grouped.map(({ code, message, sourceUrl }) =>
       ({ code, review: true, message: sourceUrl ? message + ' ' + sourceUrl : message })));
     warnings.push(...grouped.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
     return { ...input, diagnostics: diagnosticsForExport, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations),
-      modifications: listMoleculeModifications(molecule, new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []))).join(', '), svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, sketch: true, ...options, bindings }) };
+      modifications: listMoleculeModifications(molecule, new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []))).join(', '),
+      ...(uniqueChains ? { uniqueChains } : {}),
+      svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, sketch: true, ...options, bindings }) };
   } catch (error) {
     const messages = [error instanceof Error ? error.message : 'Could not render row.'];
     return { ...input, status: 'error', messages, warnings: messages };

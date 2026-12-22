@@ -1,0 +1,381 @@
+<!-- 状态：已确认 — Assemble 02 Specificity domains 面板精简（全局 IMGT/Kabat、顶部唯一 Mutations [Apply(info)/Remove]、独立类型/dsFv/非就绪状态徽标、按需 Trimmed 徽标、标题行 Edit/Delete 图标与统一 SVG 折叠箭头）及 Summary Excel 动态 Unique chain 1…N 列 -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Assemble 02 Specificity domains &amp; Excel Unique Chains (已确认)</title>
+<style>
+:root{font:13px/1.48 system-ui,-apple-system,sans-serif;color:#0f172a;background:#e9eef5;--mono:ui-monospace,Menlo,Consolas,monospace;--ink:#0f172a;--line:#d6dfeb;--line-strong:#b6c4d6;--surface:#f8fafd;--el:#fff;--field:#f1f5fa;--hover:#edf2f8;--accent:#2563eb;--accent-soft:rgb(37 99 235/.1);--accent-strong:#1d4ed8;--muted:#4b5a6e;--ok:#0e7c4d;--ok-soft:#e2f5ec;--warning:#854500;--warning-soft:#fef2d6;--error:#b91c1c;--error-soft:#fde8e8;--teal:#14564b;--teal-soft:#d9f4ee;--violet:#6d28d9;--violet-soft:#ede9fe;--shadow:0 1px 2px rgb(15 23 42/.06),0 4px 12px rgb(15 23 42/.04)}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:grid;gap:26px;max-width:1240px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0}h3{font-size:12.5px;margin:0;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+p.note{margin:0;color:var(--muted);max-width:960px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--el);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;box-shadow:var(--shadow)}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar h2{margin-right:auto}
+button,summary{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--el);font-weight:550;cursor:pointer}
+.btn:hover{background:var(--hover);border-color:var(--line-strong)}
+.btn.small{height:26px;padding:0 9px;font-size:12px}
+.btn[data-hint]{position:relative}
+.btn[data-hint]:hover::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500;padding:3px 7px;border-radius:6px;z-index:5}
+/* Segmented IMGT / Kabat control (same visual family as Sequences drawer) */
+.seg{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--field);gap:2px}
+.seg button{height:24px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--el);color:var(--ink);box-shadow:0 1px 2px rgb(15 23 42/.08)}
+/* Slots */
+.slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.slot{display:grid;gap:6px}
+.slot label{font-size:12px;color:var(--muted);font-weight:600}
+.slot input{height:30px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.slot .drop{height:32px;border:1px dashed var(--accent);border-radius:8px;background:var(--field);font-weight:550;cursor:pointer}
+/* Unified SVG expand icon */
+.icon{flex:none;display:block;transition:transform .15s ease}
+@media(prefers-reduced-motion:reduce){.icon{transition:none}}
+details>summary{list-style:none;cursor:pointer}
+details>summary::-webkit-details-marker{display:none}
+details>summary .chev{color:var(--muted);transform:rotate(-90deg)}
+details[open]>summary .chev{transform:none}
+/* Top Mutations disclosure */
+.mut-top{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:8px 10px}
+.mut-top>summary{display:flex;align-items:center;gap:6px;font-weight:600}
+.mut-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+/* Unit list */
+.group-title{font-size:12.5px;font-weight:700;color:var(--ink);margin:4px 0 2px}
+.unit{border-top:1px solid var(--line);padding:6px 0}
+.unit>summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:3px 2px;border-radius:6px}
+.unit>summary:hover{background:var(--hover)}
+.handle{display:inline-grid;place-items:center;width:18px;height:24px;border:0;background:transparent;color:var(--muted);cursor:grab;padding:0}
+.unit-name{font-weight:650;color:var(--ink)}
+/* Capsules: domain/light type, CL override, dsFv, non-ready states, Trimmed */
+.pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:11.5px;font-weight:650;line-height:1}
+.pill.type{background:var(--field);color:#334155;border:1px solid var(--line)}
+.pill.vhh{background:var(--teal-soft);color:var(--teal)}
+.pill.cl{background:#eef2ff;color:#3730a3}
+.pill.dsfv{background:var(--violet-soft);color:var(--violet)}
+.pill.pending{background:var(--accent-soft);color:var(--accent-strong)}
+.pill.review{background:var(--warning-soft);color:var(--warning)}
+.pill.failed{background:var(--error-soft);color:var(--error)}
+.pill.trimmed{background:var(--warning-soft);color:var(--warning);cursor:help;position:relative}
+.pill.trimmed[data-hint]:hover::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500;padding:3px 7px;border-radius:6px;z-index:5}
+.unit-actions{margin-left:auto;display:inline-flex;align-items:center;gap:2px}
+.icon-btn{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;position:relative}
+.icon-btn:hover{color:var(--ink);background:var(--el);border-color:var(--line)}
+.icon-btn.danger:hover{color:var(--error);background:var(--error-soft);border-color:rgb(185 28 28/.25)}
+.icon-btn[data-hint]:hover::after{content:attr(data-hint);position:absolute;bottom:calc(100% + 5px);right:0;white-space:nowrap;background:var(--ink);color:#fff;font-size:11.5px;padding:3px 7px;border-radius:6px;z-index:5}
+/* Expanded unit body */
+.unit-body{padding:8px 0 4px 22px;display:grid;gap:8px}
+.unit-note{margin:0;color:var(--muted);font-size:12px}
+.seq-block{display:grid;gap:4px}
+.seq-head{display:flex;align-items:center;gap:6px;font-size:12.5px}
+.seq-code{font:12px/1.55 var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 8px;word-break:break-all}
+.cdr{background:#fde68a;border-radius:2px;padding:0 1px}
+.mut{color:var(--violet);font-weight:700}
+.alert-inline{font-size:12px;color:var(--error);margin:0}
+/* Excel preview */
+.excel-wrap{overflow-x:auto}
+table.excel{border-collapse:collapse;width:100%;font-size:12px;background:var(--el)}
+table.excel th,table.excel td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+table.excel th{background:var(--surface);font-weight:700;white-space:nowrap}
+table.excel td.seq{font:11.5px/1.4 var(--mono);max-width:260px;word-break:break-all;color:#1e293b}
+table.excel td.empty{color:#94a3b8;font-style:italic}
+.legend-row{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="m5 10 7 7 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zm10-14 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<header style="display:grid;gap:6px">
+  <h1>Assemble · <code>02 Specificity domains</code> 面板精简 + Summary Excel 动态 Unique chain 列（已确认）</h1>
+  <p class="note">要点：① 顶部统一放置 <code>IMGT / Kabat</code> 全局切换与唯一一处 <code>Mutations · H44C / L100C</code> 折叠区；② unit 标题行去掉 <code>Ready</code>，仅非就绪态（Pending / Review / Failed）显示状态徽标，类型与 <code>dsFv</code> 改为独立胶囊徽标（flex <code>gap</code> 消除粘连），行右端放 <code>edit</code> / <code>trash</code> 图标按钮；③ 展开后去掉重复按钮栏与单 unit <code>Mutations</code>，仅保留条件性 <code>Retry</code> / <code>Confirm VH/VHH</code> 及序列，仅当发生截断（<code>raw !== wt</code>）时显示按需 <code>Trimmed</code> 徽标；④ 所有 <code>&lt;details&gt;</code> 折叠箭头统一为 14px SVG <code>expand</code> 图标。</p>
+</header>
+
+<section class="grid">
+  <!-- EN Panel -->
+  <div class="panel">
+    <div class="bar">
+      <h2>02 &nbsp;Specificity domains</h2>
+      <div class="seg" role="group" aria-label="Variable region numbering">
+        <button type="button" aria-pressed="true">IMGT</button>
+        <button type="button" aria-pressed="false">Kabat</button>
+      </div>
+      <button type="button" class="btn">Import</button>
+      <button type="button" class="btn">+ New unit</button>
+    </div>
+
+    <div class="slots">
+      <div class="slot"><label>.a · Antigen name</label><input value="VEGF-A" readonly><button class="drop">T18Tab4699</button></div>
+      <div class="slot"><label>.b · Antigen name</label><input value="Ang-2" readonly><button class="drop">Anti-Ang-2</button></div>
+    </div>
+
+    <details class="mut-top" open>
+      <summary><svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>Mutations · H44C / L100C · 2 / 4</summary>
+      <div class="mut-actions">
+        <button type="button" class="btn small" data-hint="Applies to supported units only">Apply <svg class="icon" width="13" height="13" style="color:var(--muted)"><use href="#info"/></svg></button>
+        <button type="button" class="btn small">Remove</button>
+      </div>
+    </details>
+
+    <div>
+      <div class="group-title">VEGF-A</div>
+      <!-- Ready Fv kappa (collapsed, no "Ready" text, no crowding) -->
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="Drag to bind">⠿</button>
+          <span class="unit-name">T18Tab4699</span>
+          <span class="pill type">κ</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="Edit"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="Delete"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+
+      <!-- Ready Fv lambda + dsFv + IGLC3 + EXPANDED (with Trimmed badge on VH only) -->
+      <details class="unit" open>
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="Drag to bind">⠿</button>
+          <span class="unit-name">Anti-Ang-2</span>
+          <span class="pill type">λ</span>
+          <span class="pill cl">IGLC3</span>
+          <span class="pill dsfv">dsFv</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="Edit"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="Delete"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+        <div class="unit-body">
+          <p class="unit-note">Faricimab CrossMab arm (trimmed N-terminal leader)</p>
+          <div class="seq-block">
+            <div class="seq-head">
+              <b>VH · 123 aa</b>
+              <span class="pill trimmed" data-hint="142 → 123 aa">Trimmed</span>
+            </div>
+            <code class="seq-code">QVQLVQSGAEVKKPGASVKVSCKAS<span class="cdr">GYTFTGYY</span>MHWVRQAPGQ<span class="mut">C</span>LEWMG...</code>
+          </div>
+          <div class="seq-block">
+            <div class="seq-head"><b>VL · 108 aa</b></div>
+            <code class="seq-code">SYVLTQPPSVSVAPGQTARITCGGN<span class="cdr">NIGSKSVH</span>WYQQKPGQAPVLVVY...<span class="mut">C</span>GTKLT</code>
+          </div>
+        </div>
+      </details>
+
+      <!-- Ready VHH -->
+      <div class="group-title" style="margin-top:8px">PD-L1 &amp; Edge States</div>
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="Drag to bind">⠿</button>
+          <span class="unit-name">Nb-PD-L1</span>
+          <span class="pill vhh">VHH</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="Edit"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="Delete"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+
+      <!-- Pending -->
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="Drag to bind">⠿</button>
+          <span class="unit-name">Clone-04</span>
+          <span class="pill type">Fv</span>
+          <span class="pill pending">Annotating…</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="Edit"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="Delete"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+
+      <!-- Review (expanded shows conditional Confirm button only) -->
+      <details class="unit" open>
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="Drag to bind">⠿</button>
+          <span class="unit-name">NbALFA-candidate</span>
+          <span class="pill vhh">VHH</span>
+          <span class="pill review">Confirm VH / VHH</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="Edit"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="Delete"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+        <div class="unit-body">
+          <div class="bar"><button type="button" class="btn small">Confirm VHH</button></div>
+        </div>
+      </details>
+
+      <!-- Failed (expanded shows conditional Retry button only) -->
+      <details class="unit" open>
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="Drag to bind">⠿</button>
+          <span class="unit-name">Broken-07</span>
+          <span class="pill type">Fv</span>
+          <span class="pill failed">Failed</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="Edit"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="Delete"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+        <div class="unit-body">
+          <p class="alert-inline">Annotation request timed out.</p>
+          <div class="bar"><button type="button" class="btn small">Retry annotation</button></div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- ZH Panel -->
+  <div class="panel" lang="zh">
+    <div class="bar">
+      <h2>02 &nbsp;特异性结构域</h2>
+      <div class="seg" role="group" aria-label="可变区编号">
+        <button type="button" aria-pressed="true">IMGT</button>
+        <button type="button" aria-pressed="false">Kabat</button>
+      </div>
+      <button type="button" class="btn">导入</button>
+      <button type="button" class="btn">+ 新建结合单元</button>
+    </div>
+
+    <div class="slots">
+      <div class="slot"><label>.a · 抗原名</label><input value="VEGF-A" readonly><button class="drop">T18Tab4699</button></div>
+      <div class="slot"><label>.b · 抗原名</label><input value="Ang-2" readonly><button class="drop">Anti-Ang-2</button></div>
+    </div>
+
+    <details class="mut-top" open>
+      <summary><svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>突变 · H44C / L100C · 2 / 4</summary>
+      <div class="mut-actions">
+        <button type="button" class="btn small" data-hint="仅对支持的结合单元应用">应用 <svg class="icon" width="13" height="13" style="color:var(--muted)"><use href="#info"/></svg></button>
+        <button type="button" class="btn small">移除</button>
+      </div>
+    </details>
+
+    <div>
+      <div class="group-title">VEGF-A</div>
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="拖动以绑定">⠿</button>
+          <span class="unit-name">T18Tab4699</span>
+          <span class="pill type">κ</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="编辑"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="删除"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+
+      <details class="unit" open>
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="拖动以绑定">⠿</button>
+          <span class="unit-name">Anti-Ang-2</span>
+          <span class="pill type">λ</span>
+          <span class="pill cl">IGLC3</span>
+          <span class="pill dsfv">dsFv</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="编辑"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="删除"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+        <div class="unit-body">
+          <div class="seq-block">
+            <div class="seq-head">
+              <b>VH · 123 aa</b>
+              <span class="pill trimmed" data-hint="142 → 123 aa">已截断</span>
+            </div>
+            <code class="seq-code">QVQLVQSGAEVKKPGASVKVSCKAS<span class="cdr">GYTFTGYY</span>MHWVRQAPGQ<span class="mut">C</span>LEWMG...</code>
+          </div>
+          <div class="seq-block">
+            <div class="seq-head"><b>VL · 108 aa</b></div>
+            <code class="seq-code">SYVLTQPPSVSVAPGQTARITCGGN<span class="cdr">NIGSKSVH</span>WYQQKPGQAPVLVVY...<span class="mut">C</span>GTKLT</code>
+          </div>
+        </div>
+      </details>
+
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="拖动以绑定">⠿</button>
+          <span class="unit-name">Nb-PD-L1</span>
+          <span class="pill vhh">VHH</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="编辑"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="删除"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="拖动以绑定">⠿</button>
+          <span class="unit-name">待注释样本</span>
+          <span class="pill type">Fv</span>
+          <span class="pill pending">注释中</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="编辑"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="删除"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+
+      <details class="unit">
+        <summary>
+          <svg class="icon chev" width="14" height="14"><use href="#expand"/></svg>
+          <button type="button" class="handle" title="拖动以绑定">⠿</button>
+          <span class="unit-name">待复核单域</span>
+          <span class="pill vhh">VHH</span>
+          <span class="pill review">待确认 VH/VHH</span>
+          <span class="unit-actions">
+            <button type="button" class="icon-btn" data-hint="编辑"><svg class="icon" width="14" height="14"><use href="#edit"/></svg></button>
+            <button type="button" class="icon-btn danger" data-hint="删除"><svg class="icon" width="14" height="14"><use href="#trash"/></svg></button>
+          </span>
+        </summary>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Summary Excel (.xlsx) · 动态尾部 Unique chain 1 … N 序列列示意</h3>
+  <p class="note">在 <code>Modifications</code> 列后按本批最大唯一链数 <code>N</code> 动态追加 <code>Unique chain 1</code> … <code>Unique chain N</code>（<code>N = 0</code> 时不追加），文本格式（<code>type: String</code>）+ 自动换行（<code>wrap: true</code>），列宽约 44 字符；含未解析链片段的分子留空但不阻断导出。</p>
+  <div class="excel-wrap">
+    <table class="excel">
+      <thead>
+        <tr>
+          <th>ID</th><th>Sketch</th><th>Status</th><th>…</th><th>Modifications</th>
+          <th>Unique chain 1</th><th>Unique chain 2</th><th>Unique chain 3</th><th>Unique chain 4</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>Human_IgG1</b></td><td>[Sketch]</td><td>Passed</td><td>…</td><td></td>
+          <td class="seq">EVQLVESGGGLVQPGGSLRLSCAAS…SLSPGK</td>
+          <td class="seq">DIQMTQSPSSLSASVGDRVTITC…FNRGEC</td>
+          <td class="empty"></td><td class="empty"></td>
+        </tr>
+        <tr>
+          <td><b>Faricimab</b></td><td>[Sketch]</td><td>Passed</td><td>…</td><td>IHH-AAA, KiH, KiH disulfide, LALAPG</td>
+          <td class="seq">EVQLVESGGGLVQPGGSLRLSCAAS…SLSPGK</td>
+          <td class="seq">DIQMTQSPSSLSASVGDRVTITC…FNRGEC</td>
+          <td class="seq">QVQLVQSGAEVKKPGASVKVSCKAS…SLSPGK</td>
+          <td class="seq">SYVLTQPPSVSVAPGQTARITC…EPKSC</td>
+        </tr>
+        <tr>
+          <td><b>Topology_Only</b></td><td>[Sketch]</td><td>Passed</td><td>…</td><td>C220S</td>
+          <td class="empty" colspan="4">（含未解析链片段，留空不阻断导出）</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+</body></html>

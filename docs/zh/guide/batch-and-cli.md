@@ -25,9 +25,10 @@
 
 ### 2. 添加并绑定特异性结构域（`02 特异性结构域`）
 - 点击 **+ 新建结合单元** 手动录入，或点 **导入** 上传 CSV（可下载模板，严格列序为 `group,name,vh_or_vhh,vl,cl_override,notes`；上限 10 MB，单条序列最多 `2,500` 个残基）。`vl` 留空表示 `VHH` 候选。导入预览会标出异常行、字段与原因，并仅导入有效行。
-- 结合单元会通过本机配置的序列服务自动注释（最多 2 路并发）。可随时停止待处理的注释以保留已完成单元，并在联网/服务就绪后重试失败项；首次重试会提示当前服务地址。
-- 仅修改 `name`、`group`、`notes` 或 `cl_override` 会保留裁剪后序列、编号与 FR 突变（空白与大小写变化不视为改序列）；修改序列本体会触发重新注释，可用 **另存为副本** 保留 WT。
-- **批量 dsFv（`H44C / L100C`）**：展开 **突变** 可为单个单元或全部具备 Kabat 证据的受支持单元批量应用 `H44C / L100C`（自动跳过待注释、不支持或已编辑单元）。
+- 结合单元会通过本机配置的序列服务自动注释（最多 2 路并发）。可随时停止待处理的注释以保留已完成单元，并在服务就绪后重试失败项；首次重试会提示当前服务地址。
+- 每个结合单元的标题行显示名称、类型胶囊（`κ`、`λ`、`Fv` 或 `VHH`）、可选 `CL` 覆写与 `dsFv` 徽标、仅非就绪态才展示的状态徽标（`注释中…`、`待确认 VH/VHH`、`注释失败`），以及右侧的 **编辑**（铅笔）与 **删除**（垃圾桶）图标按钮。展开后可按面板顶部全局 **IMGT / Kabat** 切换查看域序列（仅当截去了 V 区以外残基时在长度旁显示轻量 **已截断** 徽标，悬停显示 `原始 → 截断 aa`）。
+- 仅修改 `name`、`group`、`notes` 或 `cl_override` 会保留裁剪后序列、编号与 FR 突变（空白与大小写变化不视为改序列）；修改序列本体会触发重新注释。
+- **批量 dsFv（`H44C / L100C`）**：展开顶部唯一的 **突变** 折叠区，点击 **应用**（仅对具备 Kabat 证据的受支持单元应用，自动跳过待注释、不支持或已编辑单元）或 **移除**。
 - **槽位绑定与抗原名**：填写抗原名（不含英文逗号或 `]`），拖动单元左侧手柄（`⠿`）到槽位，或直接点击槽位绑定/解绑。`VHH` 单元仅可绑定至 `VHH` 槽位。
 - **轻链参考与共轻链冲突**：`CL` 随配对轻链自动匹配（κ 用 `IGKC`，λ 默认 `IGLC2`，或按 `cl_override` 指定）；若自定义前缀无法安全保留则会停止组装（请复核自定义 `VL–CH1` 肘部与 λ 交界）。对于共轻链构型（`VL.ab`），若 `.a` 与 `.b` 的 `VL` 序列不同或指定了冲突的 `CL`（如 `IGLC2` 与 `IGLC7`），弹窗会列出受影响构型及来源基因，供你选择共轻链来源或在本次跳过共轻链构型。
 
@@ -78,7 +79,7 @@
 | --- | --- |
 | **FASTA · 唯一链** | `multiab-fasta-<时间戳>.zip` —— 每个完整分子导出一个去重唯一链 `.fasta`，附 `abml-manifest.csv`（`ID,Status,AbML`，UTF-8 BOM，防公式注入）。仅导出完整分子：若某分子存在未解析链片段则整分子跳过并提示跳过数量，至少需有一个有效分子；失败、已跳过与未完成行在清单中保留状态且 AbML 留空。 |
 | **序列 PDF（ZIP）** | `multiab-chain-reports-<时间戳>.zip` —— 每行一个 `<分子名>.pdf`，含构型图、全长与逐域序列、CDR 与突变着色及文末 AbML 书签（附清单）。 |
-| **汇总 Excel（`.xlsx`）** | `multiab-summary-<时间戳>.xlsx` —— *Summary* 工作表，首行冻结，文本永不作公式解析，共 **15 列**：`ID`、`Sketch`（居中无文字构型草图缩略图）、`Status`、`AbML`（仅结构便携 AbML，剥离 `ASEQ`/`DSEQ` 与 `@MultiAb:*`）、`Chains`、`Domains`、`Valency`、`Disulfides`、`Diagnostic Codes`、`Domain parts`、`Resolved binding sites`、`Specificity valency`、`Binding targets`、`Conflicting disulfide pairs`、`Modifications`（去重排序、逗号拼接的已应用修饰清单，如 `KiH, LALAPG, YTE`，不区分链与结构域）。 |
+| **汇总 Excel（`.xlsx`）** | `multiab-summary-<时间戳>.xlsx` —— *Summary* 工作表，首行冻结，文本永不作公式解析，含 **15 个基础列**：`ID`、`Sketch`（居中无文字构型草图缩略图）、`Status`、`AbML`（仅结构便携 AbML，剥离 `ASEQ`/`DSEQ` 与 `@MultiAb:*`）、`Chains`、`Domains`、`Valency`、`Disulfides`、`Diagnostic Codes`、`Domain parts`、`Resolved binding sites`、`Specificity valency`、`Binding targets`、`Conflicting disulfide pairs`、`Modifications`（去重排序、逗号拼接的已应用修饰清单，如 `KiH, LALAPG, YTE`，不区分链与结构域），并在尾部按本批最大唯一链数动态追加 **`Unique chain 1` … `Unique chain N`** 自动换行纯文本序列列（与 `FASTA · 唯一链` 去重与顺序一致；含未解析链片段的行留空不阻断导出）。 |
 
 ## 全局会话（`v3`）
 

@@ -12,7 +12,7 @@ import {
   withDomainMetadata,
   withDomainSequences,
 } from '@multiab/core';
-import { useConfirmDialog } from './ui';
+import { HintButton, Icon, IconButton, SegmentedControl, useConfirmDialog } from './ui';
 import type { ToastNotification } from './ui';
 import { useWorkbenchText } from './sequence-import-language';
 import { libraryProject } from './editor-state';
@@ -22,7 +22,7 @@ import {
   editUnit,
   conflictingSlots,
   formatKey,
-  formatName, uniqueId,
+  formatName,
   generate,
   genes,
   info,
@@ -142,9 +142,10 @@ function Modal({
     </>
   );
 }
-function Sequences({ u }: { u: Unit }) {
+const SCHEMES = ['IMGT', 'Kabat'] as const;
+type NumberingScheme = (typeof SCHEMES)[number];
+function Sequences({ u, scheme }: { u: Unit; scheme: NumberingScheme }) {
   const t = useWorkbenchText();
-  const [scheme, setScheme] = useState<'IMGT' | 'Kabat'>('IMGT');
   const [hint, setHint] = useState('');
   let r;
   try {
@@ -156,17 +157,13 @@ function Sequences({ u }: { u: Unit }) {
   const chains = assembleChains(m, bindDomainAnnotationsSync(m, r.domainAnnotations));
   return (
     <div className="chain-sequence-panel">
-      <div className="bd-bar">
-        <small>{t('bdTrim')}</small>
-        <select aria-label={t('bdNumber')} value={scheme} onChange={(e) => setScheme(e.target.value as typeof scheme)}>
-          <option>IMGT</option>
-          <option>Kabat</option>
-        </select>
-      </div>
       {chains.map((chain, i) => {
         const segment = chain.segments[0]!,
           projection = projectResidues(chain, scheme)[0]!;
         const wt = i ? u.vl : u.vh;
+        const raw = i ? u.rawL : u.rawH;
+        const trimmed = raw.length !== wt.length;
+        const trimHint = `${raw.length} → ${wt.length} aa`;
         function describe(target: EventTarget) {
           const index = Number((target as HTMLElement).dataset.residue);
           if (!Number.isFinite(index)) return;
@@ -194,9 +191,16 @@ function Sequences({ u }: { u: Unit }) {
               if (next instanceof HTMLElement) next.focus();
             }}
           >
-            <b>
-              {segment.domain.type} · {(i ? u.rawL : u.rawH).length} → {wt.length} aa
-            </b>
+            <div className="bd-seq-head">
+              <b>
+                {segment.domain.type} · {wt.length} aa
+              </b>
+              {trimmed && (
+                <span className="bd-pill bd-pill-trimmed" data-hint={trimHint} title={trimHint}>
+                  {t('bdTrim')}
+                </span>
+              )}
+            </div>
             <code>
               <ResidueSpans navigable chain={i} segment={segment} projection={projection} />
             </code>
@@ -275,6 +279,7 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
   const [csv, setCsv] = useState<ReturnType<typeof parseUnits>>([]);
   const [target, setTarget] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [scheme, setScheme] = useState<NumberingScheme>('IMGT');
   const [highlight, setHighlight] = useState('');
   const [swapId, setSwapId] = useState('');
   const running = useRef(new Map<Unit, AbortController>());
@@ -538,6 +543,13 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
           <section className="batch-step bd-panel">
             <div className="bd-bar">
               <h2>02　{t('bdDomains')}</h2>
+              <SegmentedControl
+                label={t('bdNumber')}
+                value={scheme}
+                onChange={setScheme}
+                compact
+                options={SCHEMES.map((value) => ({ value, label: value, hint: t('numberingSchemeHint', { scheme: value }) }))}
+              />
               <button
                 onClick={() => {
                   setCsv([]);
@@ -587,21 +599,26 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                 </div>
               ))}
             </div>
-            <details>
+            <details className="bd-disclosure bd-mut">
               <summary>
-                {t('bdMutate')} · H44C / L100C · {valid.length} / {units.length}
+                <Icon name="expand" size={14} />
+                <span>{t('bdMutate')} · H44C / L100C · {valid.length} / {units.length}</span>
               </summary>
-              <button disabled={!valid.length} onClick={applyAll}>
-                {t('bdApply')}
-              </button>
-              <button
-                disabled={!units.some((u) => u.fr)}
-                onClick={() =>
-                  reversible({ ...d, units: units.map((u) => (u.fr ? { ...u, fr: false } : u)) }, t('bdClearFr'))
-                }
-              >
-                {t('bdClearFr')}
-              </button>
+              <div className="bd-mut-actions">
+                <HintButton hint={t('bdApplyHint')} disabled={!valid.length} onClick={applyAll}>
+                  {t('bdApply')}
+                  <Icon name="info" size={14} />
+                </HintButton>
+                <button
+                  type="button"
+                  disabled={!units.some((u) => u.fr)}
+                  onClick={() =>
+                    reversible({ ...d, units: units.map((u) => (u.fr ? { ...u, fr: false } : u)) }, t('bdClearedFr'))
+                  }
+                >
+                  {t('bdClearFr')}
+                </button>
+              </div>
             </details>
             {units.some((u) => u.state === 'pending') && (
               <button
@@ -640,6 +657,8 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                     .map((u) => (
                       <details
                         key={u.id}
+                        className="bd-disclosure bd-unit"
+                        data-state={u.state}
                         onToggle={(e) => {
                           if (e.target !== e.currentTarget) return;
                           const shown = e.currentTarget.open;
@@ -651,95 +670,93 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                           });
                         }}
                       >
-                        <summary>
+                        <summary className="bd-unit-summary">
+                          <Icon name="expand" size={14} />
                           <button type="button" className="unit-handle" aria-label={t('bdDrag') + ' ' + u.name}
                             title={t('bdDrag')} onClick={e => { e.preventDefault(); e.stopPropagation(); }}
                             draggable
                             onDragStart={(e) => e.dataTransfer.setData('application/unit', u.id)}
                           >
                             ⠿
-                          </button> <b>{u.name}</b>
-                          　{u.vl ? 'Fv' : <mark>VHH</mark>}
-                          {u.lightType === 'lambda' ? 'λ' : u.lightType === 'kappa' ? 'κ' : ''} {u.clOverride}{' '}
-                          {u.fr ? 'FR' : ''} ·{' '}
-                          {t(
-                            u.state === 'pending'
-                              ? 'bdWaiting'
-                              : u.state === 'review'
-                                ? 'bdReview'
-                                : u.state === 'failed'
-                                  ? 'bdFailed'
-                                  : 'bdReady'
+                          </button>
+                          <b className="bd-unit-name">{u.name}</b>
+                          {u.vl ? (
+                            <span className="bd-pill bd-pill-type">
+                              {u.lightType === 'lambda' ? 'λ' : u.lightType === 'kappa' ? 'κ' : 'Fv'}
+                            </span>
+                          ) : (
+                            <span className="bd-pill bd-pill-vhh">VHH</span>
+                          )}
+                          {u.clOverride && <span className="bd-pill bd-pill-cl">{u.clOverride}</span>}
+                          {u.fr && <span className="bd-pill bd-pill-dsfv">dsFv</span>}
+                          {u.state !== 'ready' && (
+                            <span className={`bd-pill bd-pill-${u.state}`}>
+                              {t(u.state === 'pending' ? 'bdWaiting' : u.state === 'review' ? 'bdReview' : 'bdFailed')}
+                            </span>
                           )}
                           {u.state === 'failed' && u.failure && (
                             <span className="bd-alert">{t(u.failure.code, u.failure.params)}</span>
                           )}
                           {conflict(u) && <span className="bd-alert">{t('bdConflict')}</span>}
+                          <span className="bd-unit-actions">
+                            <IconButton
+                              icon="edit"
+                              label={t('bdEdit')}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setEdit(u);
+                                open('edit');
+                              }}
+                            />
+                            <IconButton
+                              icon="trash"
+                              className="icon-button danger"
+                              label={t('bdDelete')}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                reversible(
+                                  {
+                                    ...d,
+                                    units: units.filter((x) => x !== u),
+                                    bindings: Object.fromEntries(Object.entries(d.bindings).filter(([, v]) => v !== u.id)),
+                                  },
+                                  t('bdRemoved', { count: 1 })
+                                );
+                              }}
+                            />
+                          </span>
                         </summary>
                         {expanded.has(u.id) && (
-                          <>
-                            <div className="bd-bar">
-                              <button
-                                onClick={() => {
-                                  setEdit(u);
-                                  open('edit');
-                                }}
-                              >
-                                {t('bdEdit')}
-                              </button>
-                              {u.state === 'failed' && (
-                                <button onClick={() => void retry(u.id)}>
-                                  {t('retryAnnotation')}
-                                </button>
-                              )}
-                              {u.state === 'review' && u.heavy && (
-                                <button
-                                  onClick={() => {
-                                    const { classification_review, ...heavy } = u.heavy!;
-                                    replace(u, {
-                                      ...u,
-                                      state: 'ready',
-                                      heavy: { ...heavy, domain_type: u.vl ? 'VH' : 'VHH' },
-                                    });
-                                  }}
-                                >
-                                  {t('bdConfirm')} {u.vl ? 'VH' : 'VHH'}
-                                </button>
-                              )}
-                              <button onClick={() => addUnits([{ ...u, id: crypto.randomUUID(), name: uniqueId(new Set(units.map(item => item.name)), u.name) }])}>
-                                {t('bdCopy')}
-                              </button>
-                              <button
-                                onClick={() =>
-                                  reversible(
-                                    {
-                                      ...d,
-                                      units: units.filter((x) => x !== u),
-                                      bindings: Object.fromEntries(Object.entries(d.bindings).filter(([, v]) => v !== u.id)),
-                                    },
-                                    t('bdRemoved', { count: 1 })
-                                  )
-                                }
-                              >
-                                {t('bdDelete')}
-                              </button>
-                            </div>
-                            {u.notes && <p>{u.notes}</p>}
-                            <Sequences u={u} />
-                            <details>
-                              <summary>{t('bdMutate')}</summary>
-                              <label>
-                                <input
-                                  type="checkbox"
-                                  checked={!!u.fr}
-                                  disabled={!u.fr && !supported(u)}
-                                  onChange={() => replace(u, { ...u, fr: !u.fr })}
-                                />{' '}
-                                H44C / L100C
-                              </label>
-                              {!supported(u) && <p>{t('bdNoFr')}</p>}
-                            </details>
-                          </>
+                          <div className="bd-unit-body">
+                            {(u.state === 'failed' || (u.state === 'review' && u.heavy)) && (
+                              <div className="bd-bar">
+                                {u.state === 'failed' && (
+                                  <button type="button" onClick={() => void retry(u.id)}>
+                                    {t('retryAnnotation')}
+                                  </button>
+                                )}
+                                {u.state === 'review' && u.heavy && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const { classification_review, ...heavy } = u.heavy!;
+                                      replace(u, {
+                                        ...u,
+                                        state: 'ready',
+                                        heavy: { ...heavy, domain_type: u.vl ? 'VH' : 'VHH' },
+                                      });
+                                    }}
+                                  >
+                                    {t('bdConfirm')} {u.vl ? 'VH' : 'VHH'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {u.notes && <p className="hint">{u.notes}</p>}
+                            <Sequences u={u} scheme={scheme} />
+                          </div>
                         )}
                       </details>
                     ))}

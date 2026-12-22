@@ -26,7 +26,8 @@ it('lays out the summary columns, statuses, text cells and one centred sketch pe
   const sketch = { content: new Blob([PNG]), width: 320, height: 96 };
   const { data, options } = summarySheet(rows(), [sketch, undefined, undefined]);
   expect(data[0]!.map(value)).toEqual(['ID', 'Sketch', 'Status', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides',
-    'Diagnostic Codes', 'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs', 'Modifications']);
+    'Diagnostic Codes', 'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs', 'Modifications',
+    'Unique chain 1', 'Unique chain 2']);
   expect(data.slice(1).map(row => value(row[2]))).toEqual(['Passed', 'Error', 'Skipped']);
   expect(value(data[1]![3])).toBe('VH.a(1:2)|VL.a(2:1)');
   expect(data[2]![0]).toMatchObject({ value: '=SUM(1)', type: String });
@@ -34,7 +35,7 @@ it('lays out the summary columns, statuses, text cells and one centred sketch pe
   expect(data[2]![0]).not.toHaveProperty('height');
   expect(options).toMatchObject({ sheet: 'Summary', stickyRowsCount: 1 });
   expect(options.images).toEqual([expect.objectContaining({ anchor: { row: 2, column: 2 }, width: 120, height: 36, offsetX: 6, offsetY: 24, dpi: 96 })]);
-  expect(options.columns).toHaveLength(15);
+  expect(options.columns).toHaveLength(17);
 });
 
 it('writes a readable workbook with embedded images and current file times', async () => {
@@ -54,4 +55,52 @@ it('writes a readable workbook with embedded images and current file times', asy
     if (view.getUint32(offset, true) !== 0x04034b50) continue;
     expect(view.getUint16(offset + 12, true) >> 9).toBeGreaterThan(0);
   }
+});
+
+it('appends dynamic Unique chain 1..N columns after Modifications for mixed-chain batches', async () => {
+  const { default: writeExcelFile } = await import('write-excel-file/browser');
+  const { readSheet } = await import('read-excel-file/universal');
+  const abml = 'VH.a(1:3)-CH1(2:4)|VL.a(3:1)-CL(4:2)|VH.a(5:7)-CH1(6:8)|VL.a(7:5)-CL(8:6)';
+  const sym = renderBatchRow({ index: 0, id: 'Sym_IgG', source: abml, original: abml }, {
+    sequences: [
+      { kind: 'ASEQ', id: 1, value: 'EVQLV' }, { kind: 'ASEQ', id: 2, value: 'ASTKG' },
+      { kind: 'ASEQ', id: 3, value: 'DIQMT' }, { kind: 'ASEQ', id: 4, value: 'RTVAA' },
+      { kind: 'ASEQ', id: 5, value: 'EVQLV' }, { kind: 'ASEQ', id: 6, value: 'ASTKG' },
+      { kind: 'ASEQ', id: 7, value: 'DIQMT' }, { kind: 'ASEQ', id: 8, value: 'RTVAA' },
+    ],
+  });
+  const cross = renderBatchRow({ index: 1, id: 'CrossMab_4c', source: abml, original: abml }, {
+    sequences: [
+      { kind: 'ASEQ', id: 1, value: 'EVQLV' }, { kind: 'ASEQ', id: 2, value: 'ASTKG' },
+      { kind: 'ASEQ', id: 3, value: 'DIQMT' }, { kind: 'ASEQ', id: 4, value: 'RTVAA' },
+      { kind: 'ASEQ', id: 5, value: 'QVQLV' }, { kind: 'ASEQ', id: 6, value: 'GQPKA' },
+      { kind: 'ASEQ', id: 7, value: 'SYVLT' }, { kind: 'ASEQ', id: 8, value: 'SSAST' },
+    ],
+  });
+  const unresolvedAbml = 'VH.a(1:2)-X(3)|VL.a(2:1)';
+  const unresolved = renderBatchRow({ index: 2, id: 'No_Seq', source: unresolvedAbml, original: unresolvedAbml });
+  const skipped = { ...sym, index: 3, id: 'Skipped_IgG', skipped: true };
+  // Batch with no resolved unique chains adds zero dynamic columns.
+  expect(summarySheet([unresolved], [undefined]).data[0]!.map(value)).toHaveLength(15);
+  const batch = [sym, cross, unresolved, skipped];
+  const { data, options } = summarySheet(batch, batch.map(() => undefined));
+  expect(data[0]!.map(value).slice(14)).toEqual([
+    'Modifications', 'Unique chain 1', 'Unique chain 2', 'Unique chain 3', 'Unique chain 4',
+  ]);
+  expect(options.columns?.slice(15)).toEqual([{ width: 44 }, { width: 44 }, { width: 44 }, { width: 44 }]);
+  expect(data[1]!.slice(15)).toEqual([
+    { value: 'EVQLVASTKG', type: String, alignVertical: 'center', wrap: true },
+    { value: 'DIQMTRTVAA', type: String, alignVertical: 'center', wrap: true },
+    { alignVertical: 'center', wrap: true },
+    { alignVertical: 'center', wrap: true },
+  ]);
+  expect(data[2]!.slice(15).map(value)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
+  expect(data[3]!.slice(15).map(value)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(data[4]!.slice(15).map(value)).toEqual([undefined, undefined, undefined, undefined]);
+
+  const blob = await writeExcelFile(data, options).toBlob();
+  const sheet = await readSheet(new Uint8Array(await blob.arrayBuffer()), 'Summary');
+  expect(sheet[0]?.slice(14)).toEqual(['Modifications', 'Unique chain 1', 'Unique chain 2', 'Unique chain 3', 'Unique chain 4']);
+  expect(sheet[1]?.slice(15)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', null, null]);
+  expect(sheet[2]?.slice(15)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
 });

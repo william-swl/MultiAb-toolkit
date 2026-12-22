@@ -816,11 +816,11 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.bd-panel .bd-bar button:last-child');await e("[...document.querySelectorAll('.bd-modal .bd-card')].find(x=>x.innerText.includes('KiH')).querySelector('input').click()");await click('.bd-modal .primary');
  await click('.bd-swap');await click('.bd-swap');await count('.bd-panel article',2);
  await e(`window.fetch=async(_,opts)=>{const {text}=JSON.parse(opts.body);const [,h,,l]=text.split('\\n');return Response.json({molecules:[{id:'unit',pending:[],specificity_note:'',abml:'VH.a(1:2)|VL.a(2:1)',domain_sequences:{1:h,2:l},domain_metadata:{2:{lightType:'kappa'}}}]})}`);
- await click('.bd-panel:nth-child(2) .bd-bar button');
+ await click('.bd-panel:nth-child(2) .bd-bar > button:first-of-type');
  await upload('.bd-modal input','units.csv','group,name,vh_or_vhh,vl,cl_override,notes\nPanel A,One,GAA,GGG,,\nPanel B,Two,GTT,GAA,,\n');
  await click('.bd-modal footer .primary');await count('.bd-units summary b',2);
  assert.deepEqual(await e("[...document.querySelectorAll('.bd-units .unit-handle')].map(b=>[b.textContent.trim(),getComputedStyle(b,'::before').content])"), [['⠿','none'],['⠿','none']]);
- await until(()=>e("document.querySelector('.bd-units').innerText.split('Ready').length===3"),'annotated');
+ await until(()=>e("document.querySelectorAll('.bd-units .bd-unit[data-state=ready]').length===2"),'annotated');
  for(let i=1;i<=2;i++){await click('.bd-slots>div:nth-child('+i+') button');await click('.bd-modal .bd-body>button:nth-of-type('+i+')')}
  const firstCard=await e("document.querySelector('.bd-card').id");
  await click('.bd-card .bd-remove');await count('.bd-panel article',1);
