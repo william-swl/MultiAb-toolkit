@@ -327,7 +327,9 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         const sequence = molecule.sequences.find(record => record.id === domain.id && record.kind === 'ASEQ');
         return sequence?.value.length ?? Number(domain.commentGroups.flat().find(c => c.key === 'LENGTH')?.value);
       });
-      const curve = loop ? loopCurve(start, end, startNode.angle, scfab) : linkerCurve(start, end, lengths, nodes.get(keyAt(index + 3))?.scfab);
+      const entersScfab = !startNode.angle && !endNode.angle && Math.abs(end[0] - start[0]) > 4
+        && nodes.get(keyAt(index + 3))?.scfab;
+      const curve = loop ? loopCurve(start, end, startNode.angle, scfab) : linkerCurve(start, end, lengths, entersScfab);
       curve.sections.forEach((section, offset) => linkerSections.set(keyAt(first + offset), section));
       const selected = curve.sections.some((_, offset) => keyAt(first + offset) === options.selected);
       include(curve.bounds, 4);
@@ -390,8 +392,12 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
     const constantPair = cl && partner.domain.type === 'CH1' && !bondOnUpper && count === 1;
     const mappedFab = constantPair || cl && count === 1 && (partner.domain.type === 'H' || bondOnUpper && layout.scaffold === 'fc-dimer');
     const fvPair = count === 1 && ((a.domain.type === 'VH' && b.domain.type === 'VL') || (a.domain.type === 'VL' && b.domain.type === 'VH'));
-    const scfabBond = mappedFab && a.chain === b.chain && partner.domain.type === 'H'
-      && nodes.get('c' + cl.chain + 'd' + (cl.index + 1))?.scfab;
+    const firstIndex = Math.min(a.index, b.index);
+    const scfabBond = a.chain === b.chain && (
+      mappedFab && partner.domain.type === 'H' && nodes.get('c' + cl.chain + 'd' + (cl.index + 1))?.scfab
+      || (constantPair || fvPair) && Math.abs(a.index - b.index) === 3
+        && nodes.get('c' + a.chain + 'd' + (firstIndex + (fvPair ? 2 : 1)))?.scfab
+    );
     if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab || fvPair) && (a.chain !== b.chain || scfabBond)) {
       const tracks: string[] = [];
       const lanes = count > 3 ? 1 : count;
@@ -417,7 +423,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         let leader = '';
         if (fvPair && labels) {
           const box = middle && bondLabelBox('S–S', ...middle);
-          if (!box || labelObstacles.some(other => boxesOverlap(box, other, 2))) {
+          if (!scfabBond && (!box || labelObstacles.some(other => boxesOverlap(box, other, 2)))) {
             const leg = Math.floor((track.length - 1) / 2);
             const [x, y] = track[leg]!, [tx, ty] = track[leg + 1]!;
             const outside = placeAntigenLabel('S–S', [a, b].flatMap(node => diagramNodeBoxes(node, false)), labelObstacles);
@@ -433,7 +439,12 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
           }
         }
         const hit = options.interactive ? `<path d="${armBond?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
-        const badge = labels && middle && (count !== 3 || i === 1) ? bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, armBond?.tilt) : '';
+        let badge = '';
+        if (labels && middle && (count !== 3 || i === 1)) {
+          badge = scfabBond && fvPair
+            ? `<g transform="translate(${middle[0]} ${middle[1] - 5.2}) rotate(${a.angle ?? 0}) scale(.65)">${bondLabel('S–S', [0, 5.2])}</g>`
+            : bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, armBond?.tilt);
+        }
         bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${leader}${dots}${badge}</g>`);
       }
       svg.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}">${tracks.join('')}</g>`);

@@ -277,6 +277,23 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
   const [edit, setEdit] = useState<Unit>();
   const csvRequest = useRef(0);
   const [csv, setCsv] = useState<ReturnType<typeof parseUnits>>([]);
+  async function readCsv(files: FileList) {
+    const file = files[0];
+    if (!file) return;
+    const request = ++csvRequest.current;
+    setWarning('');
+    setCsv([]);
+    if (files.length !== 1 || !/\.csv$/i.test(file.name)) return setWarning(t('bdCsvSingle'));
+    if (file.size > 10_000_000) return setWarning(t('bdFileLarge'));
+    try {
+      const text = await file.text();
+      if (request !== csvRequest.current) return;
+      try { setCsv(parseUnits(text)); } catch { setWarning(t('bdHeaders')); }
+    } catch {
+      if (request === csvRequest.current) setWarning(t('bdReadError'));
+    }
+  }
+
   const [target, setTarget] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [scheme, setScheme] = useState<NumberingScheme>('IMGT');
@@ -957,26 +974,30 @@ export function AssembleView({ value: d, update, add, notify, restored }: Props)
                 >
                   {t('bdTemplate')}
                 </button>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={async (e) => {
-                    const request = ++csvRequest.current;
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    setWarning('');
-                    setCsv([]);
-                    if (file)
-                      try {
-                        if (file.size > 10_000_000) return setWarning(t('bdFileLarge'));
-                        const text = await file.text();
-                        if (request !== csvRequest.current) return;
-                        try { setCsv(parseUnits(text)); } catch { setWarning(t('bdHeaders')); }
-                      } catch {
-                        if (request === csvRequest.current) setWarning(t('bdReadError'));
-                      }
+                <label className="dropzone"
+                  onDragOver={e => {
+                    if (!e.dataTransfer.types.includes('Files')) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                    e.currentTarget.dataset.dropping = 'true';
                   }}
-                />
+                  onDragLeave={e => {
+                    if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))
+                      delete e.currentTarget.dataset.dropping;
+                  }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    delete e.currentTarget.dataset.dropping;
+                    void readCsv(e.dataTransfer.files);
+                  }}
+                >
+                  <input type="file" accept=".csv" onChange={e => {
+                    if (e.currentTarget.files) void readCsv(e.currentTarget.files);
+                    e.currentTarget.value = '';
+                  }} />
+                  <Icon name="upload" size={22} />
+                  <span><strong>{t('bdCsvDrop')}</strong>.csv · ≤ 10 MB</span>
+                </label>
                 {csv.map(({ unit: u, row, error }) => (
                   <small key={row}>
                     #{row} ·{' '}

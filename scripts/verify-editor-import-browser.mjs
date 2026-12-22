@@ -122,7 +122,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await until(() => evaluate(`Boolean(document.querySelector('[aria-label="AbML source"]'))`), 'editor ready');
   const original = await source();
   if (process.argv.includes('--same-origin')) {
-    await button('Start from sequences');
+    await button('From sequences');
     assert.equal(await evaluate("document.querySelector('dialog input[type=url]').value"), base.origin + '/v1/annotate');
     await upload(fasta);
     await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'FASTA records');
@@ -167,7 +167,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     })()`);
     const startPreview = async (fixture, language = 'en') => {
       await setupResponse(fixture);
-      await button(language === 'zh' ? '从序列开始' : 'Start from sequences');
+      await button(language === 'zh' ? '从序列导入' : 'From sequences');
       await upload(fixture.chains.map(([name, sequence]) => `>${name}\n${sequence}*`).join('\n'));
       await expectRows(fixture.chains.length);
       await button(language === 'zh' ? '注释序列' : 'Annotate sequences');
@@ -223,7 +223,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     await button('取消');
     await evaluate("document.querySelector('.confirm-dialog[open] .danger').click()");
     await until(() => evaluate("!document.querySelector('.sequence-dialog')"), 'Chinese import closed');
-    await button('从序列开始');
+    await button('从序列导入');
     assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
     await button('取消');
     await button('切换至 English');
@@ -376,7 +376,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     assert.equal(await source(), original);
     assert.equal(await evaluate('window.galleryCalls.length'), callsBeforeExport);
     {
-      await button('Start from sequences');
+      await button('From sequences');
       await upload(galleryRequest.text);
       await button('Annotate sequences');
       await waitForPreview();
@@ -413,7 +413,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       }
       if (name === 'Faricimab') {
         await button('Undo');
-        await button('Start from sequences');
+        await button('From sequences');
         const rows = galleryRequest.text.split(/^>/m).slice(1).map(record => record.trimEnd().split('\n'));
         for (let index = 0; index < rows.length; index++) {
           if (index > 0) await button('Add chain');
@@ -482,7 +482,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
         const clippedFasta = galleryRequest.text.split('\n').map((line, index, lines) =>
           index > 0 && lines[index - 1].endsWith('-HC') ? line.replace(/GK$/, 'G') : line).join('\n');
         assert.notEqual(clippedFasta, galleryRequest.text);
-        await button('Start from sequences');
+        await button('From sequences');
         await upload(clippedFasta);
         await button('Annotate sequences');
         await waitForPreview();
@@ -615,7 +615,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       return Response.json(fixture);
     };
   })()`);
-  await button('Start from sequences');
+  await button('From sequences');
   const paste = text => evaluate(`(() => {
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', ${quote(text)});
@@ -645,7 +645,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Cancel');
   await evaluate("document.querySelector('.confirm-dialog[open] .danger')?.click()");
   await until(() => evaluate("!document.querySelector('.sequence-import-dialog')"), "closed after stopping");
-  await button('Start from sequences');
+  await button('From sequences');
   await button('Annotate sequences');
   await waitForAlert('Enter an amino-acid sequence');
   await setField('[aria-label="Chain 1 sequence"]', 'AC1');
@@ -676,7 +676,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await button('Cancel');
   await evaluate("document.querySelector('.confirm-dialog[open] .danger')?.click()");
   await until(() => evaluate("!document.querySelector('dialog')"), 'cancelled dialog');
-  await button('Start from sequences');
+  await button('From sequences');
   await upload('﻿>Chain 1\r\nAC\r\nDE\r\n>Chain 2\r\nFGHI\r\n');
   await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'FASTA records');
   await annotateWithStationaryPointer();
@@ -690,7 +690,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await request('Emulation.clearDeviceMetricsOverride');
   console.log(`Primary button hover contrast (Annotate / Load with stationary pointer / Gallery): ${lightImport.annotate} / ${lightImport.load} / ${lightGallery}.`);
 
-  await button('Start from sequences');
+  await button('From sequences');
   await button('Use Faricimab example');
   const exampleChains = await evaluate(`Array.from(document.querySelectorAll('dialog .sequence-chains li'), row => ({
     name: row.querySelector('input').value,
@@ -725,7 +725,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   for (const language of ['en', 'zh']) {
     if (await evaluate('document.documentElement.lang') !== language) await button('Switch to Chinese');
     await evaluate("window.annotationMode = 'partial'");
-    await button(language === 'zh' ? '从序列开始' : 'Start from sequences');
+    await button(language === 'zh' ? '从序列导入' : 'From sequences');
     assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), language);
     await upload(fasta);
     await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'numbering preview FASTA records');
@@ -768,7 +768,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
       text: await readFile(join(folder, 'mock-truth.csv'), 'utf8'),
       response: JSON.parse(await readFile(join(folder, 'mock-response.json'), 'utf8')),
     });
-    await button('Start from sequences');
+    await button('From sequences');
     await setField('dialog input[type=url]', endpoint);
     await upload(fasta);
     await until(() => evaluate("document.querySelectorAll('.sequence-chains textarea').length === 2"), 'real service FASTA records');
@@ -793,7 +793,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
     const lambda7 = lambda2.slice(0, -constant7.length) + constant7;
     assert.notEqual(lambda2, lambda3);
     const annotate = async (text, chainCount) => {
-      await button('Start from sequences');
+      await button('From sequences');
       await setField('dialog input[type=url]', galleryEndpoint);
       await upload(text);
       await until(() => evaluate(`document.querySelectorAll('.sequence-chains textarea').length === ${chainCount}`), 'FASTA records');

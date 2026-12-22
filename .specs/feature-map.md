@@ -79,7 +79,7 @@
 
 ## 分子名称与单分子导出
 
-- 在 **Editor** 构型画布上方填写 **Molecule name / 分子名称**。名称可留空，最多 80 个 UTF-16 代码单元。保存时去掉首尾空白，将连续空白与控制字符折叠成空格。Enter 或失焦保存，Escape 取消本次输入。顶栏语言按钮在英文和简体中文间切换，默认英文。Editor、Batch 和导入预览使用同一偏好。语言和已保存的名称会在刷新后恢复。[界面原型](../.specs/prototype/workbench-streamline-and-antigen.html)
+- 在 **Editor** 构型画布上方填写 **Molecular name / 分子名称**。名称可留空，最多 80 个 UTF-16 代码单元。保存时去掉首尾空白，将连续空白与控制字符折叠成空格。Enter 或失焦保存，Escape 取消本次输入。顶栏语言按钮在英文和简体中文间切换，默认英文。Editor、Batch 和导入预览使用同一偏好。语言和已保存的名称会在刷新后恢复。[界面原型](../.specs/prototype/workbench-streamline-and-antigen.html)
 - 名称保存在项目快照，支持撤销和重做。编辑当前结构会保留名称。清空或载入纯 AbML 时清除名称。Library 构型与 Gallery 分子使用条目名称，打开带名称的会话 JSON 时恢复名称。Batch 行内改名和 Editor 的名称字段共用该行的历史。两处名称在返回 Batch 后同步，批量表、CSV、图片 ZIP 和两种 PDF 均使用最新名称。
 - 复制的 PNG 和批量构型图 在构型上方显示名称，长标题自动换行。会话 JSON 的 `moleculeName` 保存完整名称，例如 `moleculeName: "候选分子 07"`。链序列 PDF 在首页构型上方显示名称，并将其写入 PDF 标题。
 - 全链及唯一链 FASTA 在每条记录标题行末尾追加 ` molecule=名称`，例如 `>unique_1 copies=2 chains=1,3 TEMPLATE molecule=候选分子 07`。导出保留原有链 ID、拷贝数、模板标识和序列。命名后的图片和报告用名称生成文件名。Editor 的链序列文件带 `-chains` 后缀。文件名中的路径分隔符和系统保留字符用连字符替换，Windows 保留名加下划线前缀。空名称沿用原格式与默认文件名。
@@ -102,7 +102,8 @@
 - **Batch → Load a table** 支持 CSV、TSV 和 XLSX 的 AbML 列映射，以及 **ID、Chain、Sequence** 表。**Load FASTA files** 支持同时选择或拖入多个 `.fa`、`.faa`、`.fasta` 或 `.fas`。每个文件对应一个分子，每条记录对应一个物理链副本。名称取自文件名去掉扩展名，并使用 Editor 的名称规范。比较时归一化 Unicode 并忽略大小写。同一批文件重名会整批拒绝，Append 还会与列表中当前分子名称比较。默认 **Replace**，**Append** 保留已有行、名称、编号证据和独立历史。文件读取或整批注释失败时，原有结果可继续使用。[输入和 Worker 测试](../apps/web/src/batch-sequences.test.ts) · [导入原子性测试](../apps/web/src/batch-worker.test.ts)
 - FASTA 卡片在 **Advanced settings** 下提供序列服务地址，离开字段时保存有效地址。**Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
 - 点击分子名或构型缩略图可编辑任意行。行内铅笔图标支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
-- 已配对的 scFab 采用 92 px 双列布局。与 Fc 相连的一半在内侧，N 端为第二半臂，C 端为第一半臂。连接肽从列间穿过，CL–H 直接连接，允许交叉。见[布局测试](../packages/core/src/abml-layout.test.ts)和[路径测试](../packages/core/src/abml-render.test.ts)。
+- [工作台交互](prototype/scfab-and-workbench-polish.html) · Editor 以居中适配为 100%，F 重设基准。工具栏复制构型图，浮窗复制草图。Assemble 点击或拖入单个 CSV，Collection 导出方向键循环选择可用动作。
+- 已配对的 scFab 采用 92 px 双列布局。与 Fc 相连的一半在内侧，N 端为第二半臂，C 端为第一半臂。连接肽从列间穿过，CL–H、CL–CH1 和 VH–VL 单键直连，允许交叉。见[布局测试](../packages/core/src/abml-layout.test.ts)和[路径测试](../packages/core/src/abml-render.test.ts)。
 - 合集单行、单批次和全部批次共用 PDF 标注选项。默认显示代码，选择靶点时未命名的域仍显示代码。[标注测试](../apps/web/src/chain-sequence-report.test.ts) · [导出测试](../apps/web/src/batch-export.test.ts)
 - Summary Excel 仅在着色片段与原链序列完全相符时应用富文本，不匹配的格保留原始文本。[混合工作簿测试](../apps/web/src/batch-xlsx.test.ts)
 - 每行下载图标保留 `<分子名>.pdf`。**Combined sequence PDF** 按批次顺序合并为 `multiab-chain-reports-YYYY-MM-DD-HHmmss.pdf`，每个分子从新页开始，一级书签按序号与分子 ID 命名，子书签沿用构型、链、域与 AbML。报告使用最新保存的名称、构型、固定位置和链序列。通过行包含构型、物理链及域明细，解析失败或 VH/VHH 待确认的行保留一行状态或原因。列表筛选只影响当前查看范围。[导出文件名原型](../.specs/prototype/ui-polish-and-help-legend.html) · [逐分子报告测试](../apps/web/src/chain-sequence-pdf.test.ts)
@@ -112,9 +113,9 @@
 
 ## Editor 的抗体 Gallery 和序列导入
 
-- 入口：**Editor → Gallery** 与 **Editor → Start from sequences**。Gallery 读取预注释快照，点击卡片载入，右上角 ⓘ 打开详情。可查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。九个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
+- 入口：**Editor → Gallery** 与 **Editor → From sequences**。Gallery 读取预注释快照，点击卡片载入，右上角 ⓘ 打开详情。可查看参考抗体的靶点、链构型、已报道的修饰及来源，可将参考构型载入画布。九个序列条目按公开资料所述的物理链和链内可变域顺序匹配抗原，再按注释返回的特异性代码写入 `[ANTI:…]`。链或可变域数不匹配时跳过注入，同一个代码对应多个目标时跳过该组。预览和载入后的画布默认显示抗原名。[抗原映射单测](../apps/web/src/gallery.test.ts)在序列弹窗逐链粘贴、选择或拖入一个 FASTA，或点击 **Use Faricimab example** 填入四条参考链，注释并复核后载入一个 AbML 分子。FASTA 会替换当前链列表。弹窗头尾固定，链列表与预览在主体内滚动。**Add chain** 将焦点移到新链的序列输入。
 - 验证命令：`test`。浏览器端到端验证运行 `node scripts/verify-editor-import-browser.mjs`，需配置本地 `MULTIAB_TEST_URL`、`CHROMIUM_BIN` 和启用了完整参考模型与 EU 编号的本机 `MULTIAB_GALLERY_TEST_URL`。
-- 什么结果算通过：九个完整序列条目从 Gallery 和 Start from sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。所有键均用实线，悬浮提示区分证据。缺失预期半胱氨酸时提示复核。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
+- 什么结果算通过：九个完整序列条目从 Gallery 和 From sequences 加载后得到一致的结构拓扑及二硫键图，Gallery 额外带有来源支持的抗原注释，导出的逐链 FASTA 与公开成熟链一致。Faricimab 显示两条 Fab 键、两条铰链键及一条 CH3 键。Glofitamab 显示可唯一归属的交叉 Fab 键、两条铰链键及一条 CH3 键，其余 Fab 键因轻链副本归属不唯一而待复核。所有键均用实线，悬浮提示区分证据。缺失预期半胱氨酸时提示复核。手工输入和 FASTA 的请求一致，失败不覆盖当前构型，加载后可用一次 Undo 恢复。序列解析后即使鼠标停在原位置，导入按钮仍保持可读对比度。
 
 ## 双语工程复核
 
@@ -123,7 +124,7 @@
 
 ## 对称 Fc 序列导入
 
-- 从 **Editor → Start from sequences** 注释输入链。预览只有一个未配对的 Fc 单元、该链只含一个未拆分的 CH3、链数与输入一致、且复制后至多 128 条链时，可为对称半分子提供 **Assemble symmetric Fc**。按钮标明总链数，如 scFv-Fc 的 **1 → 2**、IgG 或 IgG-scFv 的 **2 → 4**、三链 IgG-Fab 的 **3 → 6**。已配对 Fc、两条未配对 Fc 链、单链双 Fc 和仅含 CH2 的片段均跳过复制提示。
+- 从 **Editor → From sequences** 注释输入链。预览只有一个未配对的 Fc 单元、该链只含一个未拆分的 CH3、链数与输入一致、且复制后至多 128 条链时，可为对称半分子提供 **Assemble symmetric Fc**。按钮标明总链数，如 scFv-Fc 的 **1 → 2**、IgG 或 IgG-scFv 的 **2 → 4**、三链 IgG-Fab 的 **3 → 6**。已配对 Fc、两条未配对 Fc 链、单链双 Fc 和仅含 CH2 的片段均跳过复制提示。
 - 单条 Fc 如有 KiH、cFAE、DD–KK、ART-S3 或 KiH 二硫键特征，预览提示补充互补 Fc 链。依据来自 AbML 修饰符、预设备注，或与该 CH3 的 ASEQ 指纹和编号坐标相符的 EU 预设及完整替换组合。单臂特征仅用于提示复核。LS、S228P 等对称修饰仍允许复制。[分类、证据绑定及链数边界测试](../apps/web/src/sequence-request.test.ts)
 - 用户点击后，客户端为所有输入链保留原名记录并各增一条独立命名的副本，按普通 FASTA 流程重注。服务返回预期链数后才更新链列表与预览。链数不符时显示实际和预期链数，可从原输入重试。点击 **Load into Editor** 后才更新画布，可用一次 Undo 恢复。弹窗默认英文，可切换并保存简体中文偏好。[界面及两种语言的原型](../.specs/prototype/symmetric-fc-import.html)
 - 验证命令：`symmetric-igg-import`（`node scripts/verify-fc-workflow.mjs --symmetric-igg-only`）。Chromium 使用固定响应检查 IgG、scFv-Fc、IgG-scFv、单臂 KiH、链数校验失败后重试、末尾 `*` 处理、载入和撤销，并检查窄屏下的中文文案和语言偏好持久化。[浏览器验收](../scripts/verify-editor-import-browser.mjs)
@@ -148,7 +149,7 @@
 
 ### 示例命名与可读标注
 
-- Start from sequences 的 Faricimab 示例在载入时填写名称。修改输入链、换用文件或粘贴自定义序列会清除示例标记。重试保留标记，Batch 已有名称优先。Gallery 卡片顶部为详情图标留位。[导入验收](../scripts/verify-editor-import-browser.mjs)
+- From sequences 的 Faricimab 示例在载入时填写名称。修改输入链、换用文件或粘贴自定义序列会清除示例标记。重试保留标记，Batch 已有名称优先。Gallery 卡片顶部为详情图标留位。[导入验收](../scripts/verify-editor-import-browser.mjs)
 - Fc 标签使用 18 个 SVG 单位，行高 22。左右两侧向域边缘对齐，每个突变一行，沿用分类色，不绘制引线。先检查域、糖链、键、链标题和相邻标签所占空间。两侧均放不下时，使用编号关联同图的分行清单。[图形测试](../packages/core/src/abml-render.test.ts) · [PDF 书签与序列验收](../scripts/verify-chain-downloads.mjs)
 
 ## Editor 二硫键预设
@@ -161,14 +162,14 @@
 
 ## 后端 EU、Kabat 和 IMGT 编号
 
-- 入口：**Editor → Start from sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，Info 只读显示 CH1、H、CH2、CH3 的参考亚类。摘要汇总参考值，缺失时可导入序列。域类型由选区标题显示，保留 VH/VHH 专项复核。只有来自 Library 且仍匹配模板的独立 CL 可切换 κ / λ，替换范围限选中域。
+- 入口：**Editor → From sequences** 或 **Batch → Annotate and render** 获取编号。Library 条目携带同一路径生成的快照。**Editor → Sequences** 使用全局 **IMGT / Kabat** 切换可变域 FR/CDR 区段；悬停显示可变域双编号，恒定域显示 IMGT 与 EU（Cλ 使用来源表的 Kabat 编号）。模板坐标与供给序列的后端证据分别标识。选中有 ASEQ 的域后，Info 只读显示 CH1、H、CH2、CH3 的参考亚类。摘要汇总参考值，缺失时可导入序列。域类型由选区标题显示，保留 VH/VHH 专项复核。只有来自 Library 且仍匹配模板的独立 CL 可切换 κ / λ，替换范围限选中域。
 - CH3 在验证的 EU 445 锚点之后补编 EU 446/447。在可信尾部锚点下识别 `K447del` 或 `GKdel`，Revert 恢复各自缺失的参考残基。融合链中的编辑保留下游连接肽和结构域的序列。
 - 每套编号按域 ID 和 ASEQ 的 SHA-256 绑定。布局、配对线和普通说明编辑保留证据。在左侧源码中手动修改 ASEQ 后，该域及依赖它的映射显示过期。受控 FR、Fc 与 Junction 编辑继承原本有效的坐标，随序列一起撤销和重做。Cκ 显示 IMGT 与 EU，Cλ1、Cλ2、Cλ3 和 Cλ7 显示 IMGT 与 Kabat。**Copy AbML** 用于交换构型和标准注释，**Export session** 保存可离线恢复的项目及编号证据。
 - 验证命令：`variable-numbering`、`sequence-test`、`rem-reference`。测试核对绑定、方案独立和物理链坐标。`node scripts/verify-chain-downloads.mjs` 检查刷新、迟到响应、撤销、会话 JSON 离线重开和 PDF。设置 `MULTIAB_NUMBERING_TEST_URL` 指向启用了 EU 和 ANARCI 的本机 API，再运行 `node scripts/verify-batch-browser.mjs`，可核对真实编号及保存行后的缩略图。
 
 ## IgG1(REM) 参考识别
 
-- 入口：**Editor → Start from sequences**，使用启用了配套 EU 参考包的本机注释服务。满足位点组合才选用 Y14737，输出保留原始序列和 HMM 边界。
+- 入口：**Editor → From sequences**，使用启用了配套 EU 参考包的本机注释服务。满足位点组合才选用 Y14737，输出保留原始序列和 HMM 边界。
 - 验证命令：`rem-reference`。覆盖服务端参考选择和 TypeScript 读回，不把天然参考残基当成工程编辑。真实导入在 `scripts/verify-chain-downloads.mjs` 设置 `MULTIAB_REM_URL` 后运行。
 
 ## 抗体工程提示
@@ -189,7 +190,7 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 
 批量导出的 AbML（汇总 Excel 与 FASTA 清单）不含 ASEQ 和 DSEQ；逐链 PDF 与 FASTA 使用已有序列。[导出测试](../packages/core/src/abml-batch.test.ts) · [中英文、键盘和窄屏验收](../scripts/verify-batch-browser.mjs)
 
-- 入口：**Editor → Start from sequences**，或在 **Batch** 上传 FASTA 文件、上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
+- 入口：**Editor → From sequences**，或在 **Batch** 上传 FASTA 文件、上传含 `ID`、`Chain`、`Sequence` 的表格并点击 **Annotate and render**。两者使用 `POST /v1/annotate`。本机 HMMER 识别结构域并报告 EU 替换和内部缺失、配对证据、拆分域与待复核项。支持的关系写入 AbML。
 - 验证命令：`test`、`sequence-test`、`crossmab-reference`、`rem-reference`。在 `MULTIAB_SEQUENCE_TEST_URL` 指向本机合成模型服务时，`node scripts/verify-batch-browser.mjs` 验证 CSV 分组、HTTP 错误、生成的图和 ASEQ、逐分子编辑及 CSV/PDF 导出。服务配置、冻结评估和缺口见 [阶段 5](stage-5-status.md)。
 
 - VHH 真实样本验收：`sequence-test` 直接读取仓库内的默认参考库。测试经 FASTA API 调用真实 HMMER 和 ANARCI，核对公开 VHH 样本及常规 Fab 反例；不用网络下载样本。[验收范围与来源](antibody-engineering-qa.md#vhh-真实样本验收)
@@ -198,7 +199,7 @@ Editor、Batch 和单域刷新优先使用已保存的合法服务地址。未�
 
 普通 IgG1/IgG4 的轻重链连接、重链间键数、CrossMab 交换边界及 RF/VH3 的解读，见[抗体工程问答](antibody-engineering-qa.md)。
 
-- 入口：**Editor → Start from sequences** 上传参考链，载入后选中 CH1、CL 或上铰链。检查器自动识别可交换臂，支持交换与还原。缺少唯一边界时说明原因，已有来源仍可查看。**Export session** 保存带版本的项目注释，将该 JSON 拖入画布可重开。
+- 入口：**Editor → From sequences** 上传参考链，载入后选中 CH1、CL 或上铰链。检查器自动识别可交换臂，支持交换与还原。缺少唯一边界时说明原因，已有来源仍可查看。**Export session** 保存带版本的项目注释，将该 JSON 拖入画布可重开。
 - 验证命令：`crossmab-reference`、`test`、`sequence-test`。配置启用 HMMER 的 `MULTIAB_CROSSMAB_URL` 后运行 `node scripts/verify-sequence-boundaries.mjs` 核对真实服务输出。浏览器另运行 `node scripts/verify-crossmab-browser.mjs`，并配置 `CHROMIUM_BIN` 与本地 `MULTIAB_TEST_URL`。
 - **Editor → Modification**：支持同一链上不同结构域的二硫键、编辑 H–H 键数、在 CH1/CL 端进行 1–2 aa 肘部编辑并保留仍匹配的残基级连接。导入的 dsFv 可选恢复残基；切换模板 κ/λ 时保留已托管的 Kabat 100 编辑。CrossMab 审核会提示对称交换、缺少互补 Fc 设计以及 IgG1 未转移上铰链的风险。
 - 什么结果算通过：更名、重排或变更远端残基后，局部证据和链序列仍可逐一核对。Faricimab Ang‑2 短链的 S110 与上铰链 209–213、Cibisatamab 的同类边界均可独立定位。交换仅作用于选中臂，撤销与 会话 JSON 重开恢复边界和键，批量缩略图及 PDF 沿用域级键线。CrossMab Fab 的 CH1 与配对 CL 对齐，中间的 Linker 悬浮在相邻行之间。二硫键统一使用金色实线，证据状态见详情；配对或局部证据不唯一时报告待复核。

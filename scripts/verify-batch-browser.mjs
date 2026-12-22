@@ -120,7 +120,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await until(() => evaluate("getComputedStyle(document.querySelector('.workspace-view')).transform === 'none'"), 'initial editor transition completes');
   const viewport = await geometry();
 
-  await click('Start from sequences');
+  await click('From sequences');
   const modalFrame = () => evaluate(`(() => {
     const dialog = document.querySelector('.sequence-dialog');
     return [...dialog.querySelectorAll('header, footer')].map(node => node.getBoundingClientRect().top);
@@ -656,6 +656,17 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
       assert.match(pdfText(join(directory, name)), /^\s*\.\s*a\s*$/m);
       await rename(join(directory, name), join(directory, 'code-' + name));
     }
+    await until(()=>evaluate("document.querySelector('.bd-group:has([aria-expanded=true]) .bd-export summary')?.ariaDisabled === 'false'"), 'PDF export finished');
+    assert.equal(await evaluate(`[...document.querySelectorAll('.bd-export')].filter(m=>m.offsetWidth && m.querySelector('summary').ariaDisabled==='false').every(m=>{
+      const trigger=m.querySelector('summary'), actions=m.querySelectorAll(':scope > div > button:enabled');
+      const key=k=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+      trigger.focus(); key('ArrowDown');
+      if(document.activeElement!==actions[0])throw Error('Down: '+document.activeElement.outerHTML.slice(0,200));
+      key('ArrowUp');
+      if(document.activeElement!==actions[actions.length-1])throw Error('Up: '+document.activeElement.outerHTML.slice(0,200));
+      key('Escape');
+      return !m.open && document.activeElement===trigger;
+    })`), true);
     const menu = '.bd-group:has([aria-expanded=true]) .bd-export';
     await evaluate(`document.querySelector('${menu} summary').click()`);
     await click('Target');
@@ -836,6 +847,31 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('.bd-swap');await click('.bd-swap');await count('.bd-panel article',2);
  await e(`window.fetch=async(_,opts)=>{const {text}=JSON.parse(opts.body);const [,h,,l]=text.split('\\n');return Response.json({molecules:[{id:'unit',pending:[],specificity_note:'',abml:'VH.a(1:2)|VL.a(2:1)',domain_sequences:{1:h,2:l},domain_metadata:{2:{lightType:'kappa'}}}]})}`);
  await click('.bd-panel:nth-child(2) .bd-bar > button:first-of-type');
+ assert.equal(await e(`(()=>{
+   const zone=document.querySelector('.bd-modal .dropzone'), dt=new DataTransfer();
+   dt.items.add(new File(['bad header'],'bad.csv'));
+   const send=type=>zone.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt}));
+   send('dragover');
+   if(!zone.hasAttribute('data-dropping'))return false;
+   send('dragleave');
+   if(zone.hasAttribute('data-dropping'))return false;
+   send('dragover');
+   send('drop');
+   return !zone.hasAttribute('data-dropping');
+ })()`),true);
+ await until(()=>e("document.querySelector('.bd-modal').textContent.includes('column names')"),'CSV header error after drop');
+ for (const [names,size,message] of [
+   [['units.txt'],1,'Choose one .csv'],
+   [['units.csv'],10000001,'10 MB or smaller'],
+   [['one.csv','two.csv'],1,'Choose one .csv'],
+ ]) {
+   await e(`(()=>{
+     const dt=new DataTransfer();
+     for(const name of ${JSON.stringify(names)})dt.items.add(new File([new Uint8Array(${size})],name));
+     document.querySelector('.bd-modal .dropzone').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
+   })()`);
+   await until(()=>e(`document.querySelector('.bd-modal').textContent.includes('${message}')`),message);
+ }
  await upload('.bd-modal input','units.csv','group,name,vh_or_vhh,vl,cl_override,notes\nPanel A,One,GAA,GGG,,\nPanel B,Two,GTT,GAA,,\n');
  await click('.bd-modal footer .primary');await count('.bd-units summary b',2);
  assert.deepEqual(await e("[...document.querySelectorAll('.bd-units .unit-handle')].map(b=>[b.textContent.trim(),getComputedStyle(b,'::before').content])"), [['⠿','none'],['⠿','none']]);

@@ -140,7 +140,7 @@ function ExportDropdown({
           e.preventDefault();
           const host = e.currentTarget;
           host.open = true;
-          const items = Array.from(host.querySelectorAll<HTMLButtonElement>('button:enabled'));
+          const items = Array.from(host.querySelectorAll<HTMLButtonElement>(':scope > div > button:enabled'));
           const i = items.indexOf(e.target as HTMLButtonElement);
           items[
             i < 0

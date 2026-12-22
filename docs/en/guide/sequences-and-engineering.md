@@ -4,7 +4,7 @@ Import multi-chain sequences, inspect numbering and CDRs, apply Fc mutations and
 
 ## Starting from Sequences
 
-1. Click **Start from sequences** in the canvas toolbar, then paste chains one by one or upload a multi-chain FASTA (each record is one physical chain; uploading a file also supplies the initial molecule name).
+1. Click **From sequences** in the canvas toolbar, then paste chains one by one or upload a multi-chain FASTA (each record is one physical chain; uploading a file also supplies the initial molecule name).
 2. Click **Annotate sequences**. Sequences go to the service on your machine (default `http://127.0.0.1:8274`). While running, the timer tracks elapsed time against the `105 s` request limit; clicking **Stop** cancels the request and returns focus to the input.
 3. Review the import preview before clicking **Load into Editor**:
    - **Detected chains and domains**: domain types, 1-based inclusive coordinates, linkers `L` and unrecognized regions `X`.

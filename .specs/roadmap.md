@@ -39,6 +39,19 @@
 
 ## 里程碑
 
+### 561457b 后续 · scFab 边界修复与工作台交互（已完成）
+
+[双语原型](prototype/scfab-and-workbench-polish.html) · 1,472 项测试通过。已核对实际 PDF，并通过 Editor、序列导入、Assemble 和 Collection 浏览器验收。
+
+- [x] P0 · 同一 scFab 内的 CL–CH1、VH–VL 二硫键短直连，保留 CL–H 直连。
+- [x] P0 · 旋转臂 N 端融合沿臂轴进入，垂直错位的 C 端融合保留平滑弯曲。
+- [x] P0 · Export 上下方向键仅循环聚焦可用导出动作。
+- [x] P1 · 名称标签与占位符统一为 Molecular name / 分子名称。
+- [x] P1 · 序列导入按钮和弹窗统一为 From sequences / 从序列导入。
+- [x] P1 · Editor 初载和换分子自动居中适配，以 Fit 比例定义 100%，手动缩放相对显示，Fit 和 F 恢复 100%。
+- [x] P1 · Assemble CSV 支持点击和拖放，保留模板下载、解析预览与校验。
+- [x] P1 · 工具栏只留复制 Diagram，悬浮卡继续支持复制 Sketch。
+
 ### scFab 内外侧修正（已完成）
 
 - [x] 按与 Fc 的连接方向确定内侧半臂。N 端保留靠 Hinge 的后一半，C 端改为靠 CH3 的前一半，独立 scFab 保持原排列。已验证左右单侧、双侧、反向及 CrossMab，17 个布局用例与全部 1,464 项测试通过。见[修订原型](prototype/scfab-layout-and-collection-exports.html)。

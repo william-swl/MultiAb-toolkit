@@ -27,7 +27,8 @@ The editor has a top bar, three collapsible and resizable panes, and bottom draw
   - **Library**: 42 offline topologies and building blocks organized into 24 cards.
   - **Gallery**: 9 sourced reference antibodies with published sequences and citations.
 - **Center Canvas**:
-  - Toolbar includes zoom controls, **Fit diagram (`F`)**, **Reset layout**, **Start from sequences**, **Molecule name** (up to 80 characters), **Specificity display** (`.a / .b` ↔ **Targets**), **Copy diagram image**, **Copy format sketch**, and **Clear canvas**.
+  - Opening a molecule fits and centers it at 100%. Zoom is relative to that scale. Press `F` to fit again and reset the baseline.
+  - Toolbar includes zoom controls, **Fit diagram (`F`)**, **Reset layout**, **From sequences**, **Molecular name** (up to 80 characters), **Specificity display** (`.a / .b` ↔ **Targets**), **Copy diagram image**, and **Clear canvas**.
   - Floating bottom-right **Format sketch** preview (collapsible; click to copy a transparent, label-free PNG).
   - Supports wheel/pinch zoom, dragging domains to pin coordinates (double-click a domain to release its pin), drag-and-drop import of `.json` sessions or plain AbML files (up to 2 MB), and full **Undo / Redo** layout history.
 - **Right Inspector**:
@@ -47,7 +48,7 @@ Deselect any domain to view **Summary**. **Valency** counts resolved binding sit
 
 ### Single-chain Fab layout
 
-A continuous V–C–L–V–C segment folds into two columns when VH and VL reference each other and CH1 and CL do the same. Additional partners are allowed. The Fc-connected half stays inside. For N-terminal fusions this is the second half beside the hinge. For C-terminal fusions this is the first half after CH3, so CH3–L–VL–CL–L–VH–CH1 has VL–CL inside and VH–CH1 outside. Standalone scFab retains its original order. Column axes are 92 diagram units apart, measured perpendicular to the arm. The linker runs between columns. A declared CL–hinge disulfide connects directly and may cross the linker. The same pairing rule applies to swapped constant domains, C-terminal fusions and isolated scFab. Layout does not infer bonds from linker length.
+A continuous V–C–L–V–C segment folds into two columns when VH and VL reference each other and CH1 and CL do the same. Additional partners are allowed. The Fc-connected half stays inside. For N-terminal fusions this is the second half beside the hinge. For C-terminal fusions this is the first half after CH3, so CH3–L–VL–CL–L–VH–CH1 has VL–CL inside and VH–CH1 outside. Standalone scFab retains its original order. Column axes are 92 diagram units apart, measured perpendicular to the arm. The linker runs between columns. Existing single CL–hinge, CL–CH1 and VH–VL disulfides within the module connect directly and may cross the linker. A compact S–S label fits between VH and VL. The incoming linker follows a tilted arm. For upright domains offset horizontally by more than four diagram units, it bends smoothly into the module. The same pairing rule applies to swapped constant domains, C-terminal fusions and isolated scFab. Layout does not infer bonds from linker length.
 
 ### Draft Protection & Editing Guardrails
 
@@ -125,7 +126,7 @@ The Library ships **42 entries across 6 groups (24 cards)** with precomputed fra
 | **Building Blocks** | 5 (8) | Fab, F(ab′)₂, Fc, scFv (`VH–VL` & `VL–VH`) | **Appends** to the active canvas, renumbering domain IDs, pairings and sequences without overwriting existing layout (hidden in Assemble) |
 
 > [!NOTE]
-> In Library variable domains, the three IMGT CDRs are `X` placeholders. Replace them with real sequences in the Sequences drawer, use **Start from sequences**, or bind real units in **Assemble** before exporting. An unedited Library `CL` can be switched between `IGKC` (Cκ) and `IGLC2` (Cλ2) in one click in the Info panel.
+> In Library variable domains, the three IMGT CDRs are `X` placeholders. Replace them with real sequences in the Sequences drawer, use **From sequences**, or bind real units in **Assemble** before exporting. An unedited Library `CL` can be switched between `IGKC` (Cκ) and `IGLC2` (Cλ2) in one click in the Info panel.
 
 ## Gallery (9 Sourced Reference Molecules)
 
@@ -163,7 +164,7 @@ The Gallery contains **9 published molecules** with verified sequences and prima
 
 ### Single-Molecule Exports
 - **Copy diagram image (PNG)**: copies the full labeled schematic (molecule name, chain labels, Fc mutation tags) to the clipboard.
-- **Copy format sketch (transparent PNG)**: copies a label-free transparent PNG (2× resolution, up to 4096 px on the longer side) without text, chain headers or callouts. Click the bottom-right preview or the toolbar button (works even when collapsed; narrow screens start collapsed; hover or `Tab` reveals the collapse arrow). Edits update immediately and dragging updates on release; invalid input keeps the last valid sketch but disables copying.
+- **Copy format sketch (transparent PNG)**: copies a label-free transparent PNG (2× resolution, up to 4096 px on the longer side) without text, chain headers or callouts. Click the bottom-right preview to copy. On narrow screens, expand it first. Edits update immediately and dragging updates on release; invalid input keeps the last valid sketch but disables copying.
 - **FASTA (`All chains` / `Unique`)**: headers record copy count, chain numbers, template markers and molecule name; prompts before exporting if `X` placeholders or ambiguous residues (`B/Z/J/U/O/X`) remain.
 - **Per-Chain Sequence PDF**: cover schematic + title, followed by full-length and per-domain sequences (light amber IMGT/Kabat CDR shading, category-colored bold mutations) plus per-domain presets, measured substitutions, internal deletions, junction edits and a final AbML bookmark.
 - **Global Session (`Session → Export session`)**: saves `<name>-session.json` (default `multiab-session.json`, v3) with the active view, Editor project, Assemble design inputs and Collection batches. Import from **Session → Import session** or drop onto the canvas.

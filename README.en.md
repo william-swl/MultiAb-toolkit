@@ -31,7 +31,7 @@ In **Editor**, open **Library** to pick from 42 offline entries (24 format cards
 
 ### Annotate & Review from Sequences
 
-Click **Start from sequences** in the canvas toolbar, paste multi-chain FASTA and click **Annotate sequences**. Check chains, unrecognized segments and review items, then click **Load into Editor**. Apply Fc mutations or CrossMab swaps in **Modification** with chain-by-chain residue previews, and inspect numbering, CDR shading and warning-level engineering reviews in **Sequences**. Save full-workspace v3 sessions via **Session → Export session**.
+Click **From sequences** in the canvas toolbar, paste multi-chain FASTA and click **Annotate sequences**. Check chains, unrecognized segments and review items, then click **Load into Editor**. Apply Fc mutations or CrossMab swaps in **Modification** with chain-by-chain residue previews, and inspect numbering, CDR shading and warning-level engineering reviews in **Sequences**. Save full-workspace v3 sessions via **Session → Export session**.
 
 ### Batch Processing with Assemble & Collection
 

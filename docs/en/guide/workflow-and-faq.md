@@ -24,7 +24,7 @@ EIVLTQSPGTLSLSPGERATLSC...
 
 ### 2. Import and annotate
 
-1. Click **Start from sequences** in the canvas toolbar.
+1. Click **From sequences** in the canvas toolbar.
 2. Paste the sequences or upload the FASTA file.
 3. Click **Annotate sequences**. The workbench identifies domains, infers heavy/light pairing and disulfides, and assigns EU / Kabat / IMGT numbering, all on your machine.
 
@@ -63,7 +63,7 @@ A green dot and **Modified** on a domain button in the sequence drawer means tha
 | Goal | How |
 | --- | --- |
 | Labeled schematic (PNG) | Click **Copy diagram image** in the canvas toolbar to copy it to the clipboard |
-| Clean format sketch (transparent PNG) | Click the bottom-right **Format sketch** preview or **Copy format sketch** in the canvas toolbar |
+| Clean format sketch (transparent PNG) | Click the bottom-right **Format sketch** preview |
 | Per-chain PDF | **Download PDF** in the sequence drawer (diagram, full-length and per-domain sequences, CDR and mutation marks) |
 | Sequence file | **Download FASTA** in the sequence drawer |
 | Save progress | Open the **Session** menu in the top bar and click **Export session** (`<name>-session.json`, default `multiab-session.json`, v3 global session); restore it later via **Session → Import session** |
@@ -96,7 +96,7 @@ The browser needs clipboard permission. Allow the clipboard in the site settings
 The domain's sequence was edited after import, so the earlier numbering no longer applies. Select the domain and click **Re-annotate** under **Info → Domain** to refresh just that domain.
 
 **Variable domains contain `X` after loading**
-Topologies loaded from the Library use `X` as a placeholder for the three CDRs. Replace them with real sequences in the sequence drawer, or use **Start from sequences** to import your own. If `X` remains when you export FASTA, the workbench asks you to confirm.
+Topologies loaded from the Library use `X` as a placeholder for the three CDRs. Replace them with real sequences in the sequence drawer, or use **From sequences** to import your own. If `X` remains when you export FASTA, the workbench asks you to confirm.
 
 **The pairing is not what I expected**
 First check that the FASTA has no signal peptide or extra tag, then look at the pairing evidence in the import preview. The CH1–CL crossed arm of a CrossMab is recognised as a crossed pairing, which is expected.

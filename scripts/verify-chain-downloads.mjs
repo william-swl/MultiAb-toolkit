@@ -539,7 +539,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await verifyReadOnly();
   assert.deepEqual(await requests(), []);
 
-  await click('Start from sequences');
+  await click('From sequences');
   await input('dialog input[type=url]', annotationUrl);
   await input('dialog [aria-label="Chain 1 sequence"]', 'GGCG');
   await click('Add chain');
@@ -744,7 +744,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     const sequence = 'ASTKGPSVFPLAPSSKSTSGGTAALGCLVKDYFPEPVTVSWNSGALTSGVHTFPAVLQSSGLYSLSSVVTVPSSSLGTQTYICNVNHKPSNTKVDKRV' +
       'EPKSCDKTHTCPPCPAPELLGGPSVFLFPPKPKDTLMISRTPEVTCVVVDVSHEDPEVKFNWYVDGVEVHNAKTKPREEQYNSTYRVVSVLTVLHQDWLNGKEYKCKVSNKALPAPIEKTISKAKG' +
       'QPREPQVYTLPPSREEMTKNQVSLTCLVKGFYPSDIAVEWESNGQPENNYKTTPPVLDSDGSFFLYSKLTVDKSRWQQGNVFSCSVMHEALHNHYTQKSLSLSPGK';
-    await click('Start from sequences');
+    await click('From sequences');
     await input('dialog input[type=url]', endpoint);
     await input('dialog .sequence-chains li textarea', sequence);
     await click('Annotate sequences');

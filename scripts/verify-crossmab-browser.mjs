@@ -55,7 +55,7 @@ await withBrowser(async ({ base, directory, evaluate, request, until }) => {
   await request('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: directory });
   await request('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
   await request('Page.navigate', { url: base.href });
-  await click('Start from sequences');
+  await click('From sequences');
   await upload('dialog input[type=file]', fasta, 'faricimab.fasta');
   await waitText('dialog .sequence-chains', 'Chain 4 name');
   await evaluate(`(() => {

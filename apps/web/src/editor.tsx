@@ -123,7 +123,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
   const [sourceSelectedDomains, setSourceSelectedDomains] = useState<{ tokens: readonly AbmlDomainToken[]; keys: string[] }>();
   const [selected, setSelected] = useState<string>();
   const [insertMode, setInsertMode] = useState<InsertMode>('after');
-  const [{ zoom, pan, center }, setView] = useState({ zoom: 1, pan: ZERO, center: ZERO });
+  const [{ zoom, fitZoom, pan, center }, setView] = useState({ zoom: 1, fitZoom: 1, pan: ZERO, center: ZERO });
   const [panels, setPanels] = useState(loadPanels);
   const [layout, setLayout] = useState(loadLayout);
   const [resizing, setResizing] = useState<LayoutSize>();
@@ -1042,8 +1042,9 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     pendingFit.current = false;
     manualView.current = false;
     lastFitSize.current = { x: target.clientWidth, y: target.clientHeight };
+    const fitZoom = clampZoom(Math.min(2, target.clientWidth / bounds.width, target.clientHeight / bounds.height));
     setView({ pan: ZERO, center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
-      zoom: clampZoom(Math.min(2, target.clientWidth / bounds.width, target.clientHeight / bounds.height)) });
+      zoom: fitZoom, fitZoom });
   }
 
   function setPan(next: Offset): void {
@@ -1108,7 +1109,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
     else if (key === '-' || key === '_') zoomBy(1 / 1.25);
     else if (key === '0' && !drag.current) {
       manualView.current = true;
-      setView((prior) => ({ ...prior, zoom: 1 }));
+      setView((prior) => ({ ...prior, zoom: prior.fitZoom }));
     }
   };
 
@@ -1523,7 +1524,7 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
           <div className="row">
             <div className="zoom" role="group" aria-label={t('zoom')}>
               <IconButton icon="minus" label={t('zoomOut')} onClick={() => zoomBy(1 / 1.25)}/>
-              <output aria-label={t('zoomLevel')}>{Math.round(zoom * 100)}%</output>
+              <output aria-label={t('zoomLevel')}>{Math.round(zoom / fitZoom * 100)}%</output>
               <IconButton icon="plus" label={t('zoomIn')} onClick={() => zoomBy(1.25)}/>
             </div>
             <IconButton icon="fit" label={t('fitDiagram')} data-hint={t('fitDiagramHint')} onClick={fit}/>
@@ -1556,8 +1557,6 @@ export function Editor({ resetEpoch,initial,onSnapshot,onAdd,onImport,onExport,b
               }}/>
             <span className="toolbar-divider" aria-hidden="true"/>
             <IconButton icon="image" label={t('copyDiagram')} disabled={hasErrors || !displayModel.chains.length} onClick={() => void copyImage()}/>
-            <IconButton icon="copy" label={t('copyFormatSketch')} data-hint={t('copyFormatSketchHint')}
-              disabled={hasErrors || !sketch} onClick={() => void copyImage(true)}/>
             <IconButton className="icon-button clear-canvas" icon="trash" label={t('historyClear')} disabled={!hasProjectContent}
               data-hint={t(hasProjectContent ? 'clearCanvasHint' : 'canvasEmpty')} onClick={clearCanvas}/>
           </div>

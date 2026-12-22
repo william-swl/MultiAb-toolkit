@@ -1,0 +1,171 @@
+<!-- 状态：已确认 · 561457b 后续 -->
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workbench · 已确认</title>
+<style>
+:root{font:13px/1.48 system-ui,-apple-system,sans-serif;color:#0f172a;background:#e9eef5;--mono:ui-monospace,Menlo,Consolas,monospace;--ink:#0f172a;--line:#d6dfeb;--line-strong:#b6c4d6;--surface:#f8fafd;--el:#fff;--field:#f1f5fa;--hover:#edf2f8;--accent:#2563eb;--accent-soft:rgb(37 99 235/.1);--accent-strong:#1d4ed8;--muted:#4b5a6e;--ok:#0e7c4d;--ok-soft:#e2f5ec;--warning:#854500;--warning-soft:#fef2d6;--error:#b91c1c;--error-soft:#fde8e8;--teal:#14564b;--teal-soft:#d9f4ee;--violet:#6d28d9;--violet-soft:#ede9fe;--shadow:0 1px 2px rgb(15 23 42/.06),0 4px 12px rgb(15 23 42/.04)}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:grid;gap:26px;max-width:1240px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0}h3{font-size:12.5px;margin:0;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+p.note{margin:0;color:var(--muted);max-width:960px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--el);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;box-shadow:var(--shadow)}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar h2{margin-right:auto}
+body{margin:auto;max-width:1100px;gap:16px;grid-template-columns:minmax(0,1fr);padding:clamp(10px,3vw,26px)}
+main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:16px}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{min-width:0;align-content:start}button,summary{font:inherit;font-weight:550;color:inherit;background:white;border:1px solid var(--line);padding:6px 10px;border-radius:8px;cursor:pointer}
+button:hover,summary:hover{background:var(--hover)}button:disabled{color:var(--muted);background:var(--field);cursor:default}
+[aria-pressed=true]{background:var(--accent-strong);color:white;border-color:transparent}
+[aria-pressed=true]:hover{background:#1e40af}
+svg text{font:600 19px system-ui;text-anchor:middle;fill:var(--ink)}
+svg .bond{font-size:14px;fill:#854500;paint-order:stroke;stroke:white;stroke-width:5px}
+svg .link{stroke:#7d52c6;stroke-width:5;fill:none;stroke-linecap:round}
+#canvas{position:relative;display:grid;place-items:center;height:420px;overflow:hidden;border-radius:10px;background:var(--surface)}
+#art{position:absolute;display:grid;place-items:center}
+#sketch{position:absolute;bottom:10px;right:10px;box-shadow:var(--shadow);font-size:12px}
+#sketch svg{display:block;width:68px;height:68px}#sketch text{display:none}
+input{min-width:0;max-width:100%;font:inherit;border:1px solid var(--line-strong);border-radius:7px;padding:7px}
+#drop{display:grid;place-items:center;gap:6px;min-height:116px;border:2px dashed var(--line-strong);background:var(--surface)}
+#drop.over{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-strong)}
+small{color:var(--muted);font-size:12px}output{overflow-wrap:anywhere;color:var(--ok)}
+.err{color:var(--error)}aside{display:grid;align-content:start;gap:16px;min-width:0}
+#menu{border:1px solid var(--line);padding:10px;box-shadow:var(--shadow);border-radius:10px}
+#menu>button{display:block;width:100%;border:0;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#menu>button:focus{background:var(--accent-soft);color:var(--accent-strong)}
+#actions{border-left:1px solid var(--line);padding-left:8px}
+dialog{border:1px solid var(--line);border-radius:12px}dialog::backdrop{background:#0f172a44}
+</style><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<g id="VL0"><path data-glyph="variable" d="M-35 15 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="#a5c0e6" stroke="#548cb6" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="VL1"><path data-glyph="variable" d="M-35 15 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="#ffd3b7" stroke="#c18b70" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="VH0"><path data-glyph="variable" d="M-35 15 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="#286ac3" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="VH1"><path data-glyph="variable" d="M-35 15 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="#ff914b" stroke="#b75b2d" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="CH10"><rect data-glyph="constant" x="-35" y="0" width="70" height="108" rx="13" fill="#dfebf5" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="CL0"><rect data-glyph="constant" x="-35" y="0" width="70" height="108" rx="13" fill="#dfebf5" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="VHH0"><path data-glyph="variable" d="M-35 15 c0 -14 14 -22 23 -12 c6 7 18 7 24 0 c9 -10 23 -2 23 12 v79 q0 14 -14 14 h-42 q-14 0 -14 -14Z" fill="#286ac3" stroke="#1d5392" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="CH20"><rect data-glyph="constant" x="-39" y="0" width="78" height="108" rx="13" fill="#dfebf5" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="CH30k"><path data-glyph="constant" d="M-25 0 h50 q14 0 14 14 v39 q0 5 5 5 h6 a11 11 0 0 1 0 22 h-6 q-5 0 -5 5 v25 q0 14 -14 14 h-50 q-14 0 -14 -14 v-96 q0 -14 14 -14Z" fill="#dfebf5" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="CH30h"><path transform="translate(0 0) scale(-1 1)" data-glyph="constant" d="M-25 0 h50 q14 0 14 14 v33 q0 3 -4 5 a18 18 0 0 0 0 34 q4 2 4 5 v19 q0 14 -14 14 h-50 q-14 0 -14 -14 v-96 q0 -14 14 -14Z" fill="#dfebf5" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="CH30"><rect data-glyph="constant" x="-39" y="0" width="78" height="124" rx="13" fill="#dfebf5" stroke="#455e75" stroke-width="4" stroke-linejoin="round"/></g>
+<g id="H0"><rect data-glyph="H" x="-24" y="0" width="48" height="24" rx="5" fill="#c8ece6" stroke="#387971" stroke-width="4"/></g>
+</defs></svg>
+<header class="bar"><h2>MultiAb Toolkit　/　561457b</h2><small data-zh="已确认 · 交互原型">Approved · Prototype</small><button id="lang">中文</button></header>
+<main><section class="panel">
+<div class="bar"><h2 data-zh="编辑">Editor</h2><button id="seq" data-zh="从序列导入">From sequences</button></div>
+<div class="bar"><label for="name" data-zh="分子名称">Molecular name</label><input id="name" placeholder="Molecular name"></div>
+<div id="cases" class="bar"><button>VHH–L–scFab–Fc</button><button>IgG4 scFab</button><button>Fc–scFab</button><button>scFab · dsFv</button></div>
+<div class="bar"><button id="minus" data-zh="缩小">−</button><button id="zoom">100%</button><button id="plus" data-zh="放大">+</button><button id="fit" data-zh="适应画布 (F)">Fit (F)</button>
+<div class="bar" id="actions"><button id="copy"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16l5-5 4 4 2.5-2.5 5.5 5.5M15.5 9.5h.01"/></svg></button><button id="clear" data-zh="清空">Clear</button></div></div>
+<div id="canvas"><div id="art"></div><button id="sketch"></button></div>
+<output id="feedback"></output><p class="note" id="detail"></p>
+<small data-zh="初始适应画布为 100%。点击百分比或按 F 恢复全图。复制和导出仅模拟反馈。">Initial fit is 100%. Click the percentage or press F to fit again. Copy and export actions are simulated.</small>
+</section>
+<aside><section class="panel"><h2 data-zh="组装 · 导入 CSV">Assemble · Import CSV</h2>
+<div><button id="template" data-zh="下载 CSV 模板">Download CSV template</button></div>
+<input type="file" accept=".csv" hidden id="file">
+<button id="drop"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 16V3m-6 6 6-6 6 6M3 15v5h18v-5"/></svg><span data-zh="拖入 CSV 或点击选择文件">Drop a CSV or click to choose a file</span><small>.csv · ≤ 10 MB</small></button>
+<div class="bar" id="states"><button data-zh="空闲">Idle</button><button data-zh="拖入">Drag over</button><button data-zh="已解析">Parsed</button><button data-zh="表头错误">Headers</button><button data-zh="超大">Too large</button></div>
+<output id="result" aria-live="polite"></output>
+<small data-zh="原型仅在本地预览文件名和表头。上方按钮模拟解析状态。">Local filename and header preview only. Use the buttons to simulate parsing states.</small></section>
+<section class="panel"><div class="bar"><h2 data-zh="合集">Collection</h2><button id="export" aria-expanded="true" data-zh="导出 ⌄">Export ⌄</button></div>
+<div id="menu"><div class="bar"><small data-zh="PDF 标注">PDF labels</small><button aria-pressed="true">.a / .b</button><button aria-pressed="false" data-zh="靶点">Target</button></div><hr>
+<button data-zh="FASTA · 唯一链">FASTA · unique chains</button><button data-zh="合并序列 PDF">Combined sequence PDF</button><button data-zh="汇总 Excel（.xlsx）">Summary Excel (.xlsx)</button></div>
+<small data-zh="聚焦导出后用 ↑ ↓ 循环选择动作。Tab 可进入标注切换，Esc 返回。">Focus Export and use ↑ ↓ to cycle actions. Tab reaches PDF labels. Esc returns to Export.</small></section></aside></main>
+<dialog><h2 data-zh="从序列导入">From sequences</h2><p>FASTA · CSV · TSV · XLSX</p><form method="dialog"><button data-zh="关闭">Close</button></form></dialog>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+let zh=localStorage.polish==='zh',chosen=7,relativeZoom=1,state=0;
+const tr=(a,b)=>zh?b:a;
+const path=(d,color='#455e75')=>'<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="4" stroke-linecap="round"/>';
+function domain(t,x,y,slot=0,joint=''){
+ const variable=t==='VL'||t==='VH',label=['.a','.b'][slot];
+ const color=(t==='VH'&&!slot)||t==='VHH'?'white':'#0f172a';
+ return '<g transform="translate('+x+' '+y+')"><use href="#'+t+(variable?slot:0)+joint+'"/><text style="fill:'+color+'" y="'+(variable?47:t==='H'?19:t==='CH3'?69:61)+'">'+t+'</text>'+(variable?'<text style="fill:'+color+'" y="73">'+label+'</text>':'')+'</g>'
+}
+function arm(s,fold=true,cross=0,extra=false,hinge=true){
+ const x=s*92,b=s*46,k=(chosen===3||chosen>=8)&&!hinge?Number(s<0):Number(s>0);
+ let g=path('M0 -170V-142 M'+x+' -170V-142');
+ if(hinge)g+=path('M0 -42V8');if(hinge&&chosen!==0)g+=path('M'+x+' -34 L'+(s*22)+' 10','#be7a10')+'<text class="bond" x="'+(s*41)+'" y="3">S–S</text>';
+ if(extra)g+=path('M'+x+' -307q-7 7 0 14t0 14','#7d52c6')+domain('VHH',x,-415);
+ if(fold)g+='<path class="link" d="M'+x+' -34 C'+x+' -5 '+b+' -7 '+b+' -34 V-280 C'+b+' -309 0 -309 0 -280"/>';
+ if(chosen!==7)g+=bond(b,-34,46);if(chosen===4)g+=bond(b,-226,11);
+ return g+domain(cross===2||!hinge&&chosen===10?'VH':'VL',x,-280,k)+domain(cross===1||!hinge&&chosen===10?'CH1':'CL',x,-142)+domain(cross===2||!hinge&&chosen===10?'VL':'VH',0,-280,k)+domain(cross===1||!hinge&&chosen===10?'CL':'CH1',0,-142);
+}
+function tail(s){
+ const inner=s*124,outer=s*216;
+ return path('M'+s*60+' 304 C'+s*60+' 338 '+inner+' 329 '+inner+' 370','#7d52c6')
+   +'<g transform="translate('+outer+' 650)">'+arm(-s,true,chosen===11?1:0,false,false)+'</g>';
+}
+function figure(){
+ if(chosen>=4&&chosen<=6)return '<svg viewBox="-148 -320 206 322">'+arm(-1,true,chosen-4,false,false)+'</svg>';
+ let g=path('M-60 8H60 M-60 17H60','#be7a10');
+ for(const s of [-1,1]){
+ const x=s*60,fold=chosen===0||chosen===7||chosen===1&&s===1||chosen===2&&s===-1;
+ if(chosen<8)g+='<g transform="translate('+x+' 0) rotate('+s*28+')">'+arm(s,fold,0,chosen===7&&s===-1)+'</g>';
+ g+=path('M'+x+' 12V288')+domain('H',x,0)+domain('CH2',x,48)+domain('CH3',x,180,0,chosen===3||chosen>=8?'':s===-1?'k':'h');
+ if(chosen===3||chosen>=8&&s===(chosen===9?1:-1))g+=tail(s);
+ }
+ return '<svg viewBox="'+(chosen>=8?(chosen===9?'-130 -16 410 680':'-280 -16 410 680'):chosen===7?'-400 -410 800 740':chosen===3?'-326 -315 652 972':'-326 -315 652 642')+'">'+g+'</svg>'
+}
+function bond(x,y,w){
+ return path('M'+(x-w)+' '+y+'h'+2*w,'#be7a10')+'<rect x="'+(x-11)+'" y="'+(y-7)+'" width="22" height="14" rx="3" fill="#ffdf83"/><text style="font-size:10px" x="'+x+'" y="'+(y+4)+'">S–S</text>'
+}
+const cases=[7,0,8,4];
+function draw(){
+ const art=$('#art'),sketch=$('#sketch');
+ art.innerHTML=figure();sketch.innerHTML=figure()+tr('Sketch','草图');
+ const svg=art.firstChild,v=svg.viewBox.baseVal;
+ const scale=relativeZoom*Math.min(2,($('#canvas').clientWidth-24)/v.width,396/v.height);
+ svg.setAttribute('width',v.width*scale);svg.setAttribute('height',v.height*scale);
+ $('#zoom').textContent=Math.round(relativeZoom*100)+'%';
+ all('#cases button').forEach((b,i)=>b.setAttribute('aria-pressed',chosen===cases[i]));
+ $('#detail').textContent=[tr('N-terminal linker follows the tilted arm. CL–H connects directly.','N 端连接肽沿旋转臂延伸，CL–H 直连。'),tr('IgG4 · CL–CH1 connects directly.','IgG4 · CL–CH1 直连。'),tr('CH3 enters the inner VL through a smooth bend.','CH3 平滑弯向内侧 VL。'),tr('H44C/L100C · VH–VL and CL–CH1 connect directly.','H44C/L100C · VH–VL 和 CL–CH1 均直连。')][cases.indexOf(chosen)]
+}
+function show(i){
+ state=i;$('#drop').classList.toggle('over',i===1);$('#result').className=i>2?'err':'';
+ $('#result').textContent=['',tr('Release to upload','松开上传'),'#2 · Unit A　✓　 #3 · Unit B　✓',tr('Use the column names and order in the CSV template.','请按 CSV 模板填写表头并保持列顺序。'),tr('CSV files must be 10 MB or smaller.','CSV 文件不能超过 10 MB。')][i]
+}
+function render(){
+ document.documentElement.lang=zh?'zh':'en';$('#lang').textContent=tr('中文','English');
+ all('[data-zh]').forEach(b=>{b.dataset.en??=b.textContent;b.textContent=tr(b.dataset.en,b.dataset.zh)});
+ $('#name').placeholder=tr('Molecular name','分子名称');
+ for(const [id,en,cn] of [['copy','Copy diagram image','复制构型图'],['sketch','Copy format sketch','复制构型草图']]){
+ const b=$('#'+id);b.title=tr(en,cn);b.setAttribute('aria-label',b.title);b.onclick=()=>$('#feedback').textContent='✓ '+b.title
+ }
+ $('#feedback').textContent='';show(state);draw()
+}
+$('#lang').onclick=()=>{zh=!zh;localStorage.polish=zh?'zh':'en';render()};
+all('#cases button').forEach((b,i)=>b.onclick=()=>{chosen=cases[i];relativeZoom=1;draw()});
+$('#fit').onclick=()=>{relativeZoom=1;draw()};$('#zoom').onclick=()=>{relativeZoom=1;draw()};
+$('#seq').onclick=()=>$('dialog').showModal();$('#clear').onclick=()=>$('#art').replaceChildren();
+$('#minus').onclick=()=>{relativeZoom=Math.max(.25,relativeZoom-.25);draw()};
+$('#plus').onclick=()=>{relativeZoom=Math.min(4,relativeZoom+.25);draw()};
+window.onresize=draw;
+const header='group,name,vh_or_vhh,vl,cl_override,notes';
+$('#template').onclick=()=>{const a=document.createElement('a');a.download='multiab-specificity-template.csv';a.href='data:text/csv,'+encodeURIComponent(header+'\r\n');a.click()};
+all('#states button').forEach((b,i)=>b.onclick=()=>show(i));
+async function preview(f){
+ show(0);if(!f)return;if(f.size>10000000)return show(4);
+ if(!/\.csv$/i.test(f.name)||(await f.text()).split(/\r?\n/)[0]!==header)return show(3);
+ $('#result').textContent='✓ '+f.name
+}
+const drop=$('#drop'),file=$('#file');drop.onclick=()=>file.click();file.onchange=()=>{preview(file.files[0]);file.value=''};
+drop.ondragover=e=>{e.preventDefault();show(1)};drop.ondragleave=()=>show(0);drop.ondrop=e=>{e.preventDefault();preview(e.dataTransfer.files[0])};
+const menu=$('#menu'),trigger=$('#export');
+function openMenu(open){menu.hidden=!open;trigger.setAttribute('aria-expanded',open)}
+trigger.onclick=()=>openMenu(menu.hidden);
+all('#menu .bar button').forEach(b=>b.onclick=()=>all('#menu .bar button').forEach(x=>x.setAttribute('aria-pressed',x===b)));
+all('#menu>button').forEach(b=>b.onclick=()=>{$('#feedback').textContent='✓ '+b.textContent;openMenu(false);trigger.focus()});
+document.onkeydown=e=>{
+ if($('dialog').open||e.target.tagName==='INPUT')return;
+ if(e.key.toLowerCase()==='f'&&!e.metaKey&&!e.ctrlKey)$('#fit').click();
+ if(e.target!==trigger&&!menu.contains(e.target))return;
+ if(e.key==='Escape'){openMenu(false);trigger.focus()}
+ if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+ e.preventDefault();openMenu(true);const items=all('#menu>button:enabled'),i=items.indexOf(e.target),d=e.key==='ArrowDown'?1:-1;
+ items[i<0?(d>0?0:items.length-1):(i+d+items.length)%items.length].focus()
+};
+render()
+</script></body></html>

@@ -1313,3 +1313,49 @@ test('routes the 35 aa scFab linker between columns and draws a straight CL–H 
   expect(svg).toMatch(/data-linker="c0d1:c0d3"[^>]*d="M[^"]+C[^"]+L[^"]+C[^"]+"[^>]*data-linker-loop="true"/);
   expect(svg).toMatch(/data-interaction="c0d1:c0d5"[^>]*><line data-bond-line="true"/);
 });
+
+const linkedFab = 'VL(1:4){1}-CL(2:5){1}-L(3)[LENGTH:35]-VH(4:1){1}-CH1(5:2){1}';
+test.each([
+  [linkedFab, 0],
+  [linkedFab + '-H(6:16){2}-CH2(7)-CH3(8:18)|H(16:6){2}-CH2(17)-CH3(18:8)', 0],
+  ['H(6:16){2}-CH2(7)-CH3(8:18)-L(9)-' + linkedFab + '|H(16:6){2}-CH2(17)-CH3(18:8)', 4],
+] as const)('draws straight same-module scFab bonds in %s', (source, offset) => {
+  const svg = renderAbmlSvg(parseAbml(source).molecule, { interactive: true });
+  for (const i of [offset, offset + 1]) {
+    const group = svg.split(`data-interaction="c0d${i}:c0d${i + 3}"`)[1];
+    const line = group?.match(/^[^>]*><line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/);
+    expect(line).toBeTruthy();
+    const [x, y, u, v] = line!.slice(1).map(Number);
+    expect(Math.hypot(x! - u!, y! - v!)).toBeCloseTo(i === offset ? 22 : 92);
+  }
+  const badge = svg.split(`data-bond-ends="c0d${offset} c0d${offset + 3}"`)[1]?.split('</g>')[0];
+  expect(badge).toContain('data-bond-label="S–S"');
+  expect(badge).not.toContain('stroke-width="1.5"');
+  if (offset) expect(svg.match(/data-linker="c0d2:c0d4"[^>]+/)?.[0]).toContain(' C');
+});
+
+test('uses a regular wave entering a tilted scFab', () => {
+  const source = 'VHH(9)-L(10)-' + linkedFab + '-H(6:16){2}-CH2(7)-CH3(8:18)|H(16:6){2}-CH2(17)-CH3(18:8)';
+  const svg = renderAbmlSvg(parseAbml(source).molecule, { interactive: true });
+  expect(svg.match(/data-linker="c0d0:c0d2"[^>]+/)?.[0]).toContain('Q');
+});
+
+test.each([0, 4, 5])('selects the upright scFab entry curve at %i units of offset', offset => {
+  const molecule = parseAbml('H(6:16){2}-CH2(7)-CH3(8:18)-L(9)-' + linkedFab + '|H(16:6){2}-CH2(17)-CH3(18:8)').molecule;
+  const layout = layoutAbml(molecule, false);
+  const start = domainAnchor(layout.nodes.find(n => n.key === 'c0d2')!, 'end');
+  const end = domainAnchor(layout.nodes.find(n => n.key === 'c0d4')!, 'start');
+  const nodes = layout.nodes.map(n => n.key === 'c0d2' ? { ...n, x: n.x + end[0] - start[0] + offset } : n);
+  const svg = renderAbmlSvg(molecule, { layout: { ...layout, nodes }, interactive: true });
+  expect(svg.match(/data-linker="c0d2:c0d4"[^>]+/)?.[0]).toContain(offset > 4 ? ' C' : 'Q');
+});
+
+test('keeps H44C/L100C evidence and draws no VH–VL bond without it', () => {
+  const molecule = parseAbml(linkedFab.replaceAll('{1}', '')).molecule;
+  expect(renderAbmlSvg(molecule)).not.toContain('data-interaction="c0d0:c0d3"');
+  const svg = renderAbmlSvg(molecule, { annotations: { version: 1, arms: [], disulfides: [{
+    left: { domainId: 1, position: 100, residue: 'C' }, right: { domainId: 4, position: 44, residue: 'C' },
+    evidence: 'predicted', source: 'dsFv',
+  }] } });
+  expect(svg).toMatch(/data-interaction="c0d0:c0d3" data-disulfide="predicted"[^>]*><line data-bond-line="true"/);
+});

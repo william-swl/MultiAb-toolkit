@@ -1254,11 +1254,9 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   await until(() => evaluate('window.sketchCopies.length === 1'), 'preview PNG');
   await click('.sketch-toggle');
   assert.equal(await evaluate("!!document.querySelector('.sketch-image')"), false);
-  await click('.canvas-toolbar button[aria-label="Copy format sketch"]');
-  await until(() => evaluate('window.sketchCopies.length === 2'), 'toolbar PNG');
+  assert.equal(await evaluate(`document.querySelectorAll('.canvas-toolbar button[aria-label="Copy format sketch"]').length`), 0);
   await click('.sketch-toggle');
   const copies = await evaluate('window.sketchCopies');
-  assert.deepEqual(copies[0], copies[1]);
   assert.deepEqual(copies[0].slice(0,4), await evaluate(`(() => {
     const img = document.querySelector('.sketch-image img');
     return [img.naturalWidth * 2, img.naturalHeight * 2, 0, true];
@@ -1360,13 +1358,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     if (await evaluate('document.documentElement.lang') !== value) await button(value === 'zh' ? 'Switch to Chinese' : '切换至 English');
   };
   await chooseLanguage('zh');
-  await reloadAndWait(`document.querySelector('${nameInput}')?.placeholder === '可选名称'`, 'reload restores Chinese language and the name');
+  await reloadAndWait(`document.querySelector('${nameInput}')?.placeholder === '分子名称'`, 'reload restores Chinese language and the name');
   assert.equal(await readName(), named);
-  await button('从序列开始');
+  await button('从序列导入');
   assert.equal(await evaluate("document.querySelector('.sequence-dialog').lang"), 'zh');
   await button('取消');
   await chooseLanguage('en');
-  assert.equal(await evaluate(`document.querySelector('${nameInput}').placeholder`), 'Optional name');
+  assert.equal(await evaluate(`document.querySelector('${nameInput}').placeholder`), 'Molecular name');
   await button('Export session');
   const namedPath = join(directory, await sessionDownload(directory, until));
   assert.ok(namedPath.endsWith("Run 07 -A&B--session.json"));
@@ -2042,7 +2040,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
 
   for (const viaFasta of [false, true]) {
     assert.equal(await paste(importedFc), true);
-    await button('Start from sequences');
+    await button('From sequences');
     await until(() => evaluate("Boolean(document.querySelector('dialog[open] input[type=file]'))"), 'sequence dialog opened');
     assert.equal(await evaluate("document.querySelector('.sequence-service-settings').open"), false);
     assert.ok(await evaluate("document.querySelector('.sequence-chains textarea').getBoundingClientRect().height >= 96"));
@@ -2119,8 +2117,8 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   for (const percent of [50, 100, 200]) {
     await button('Fit diagram');
     const start = await boxCenter(glyph);
-    const currentScale = await evaluate("document.querySelector('.diagram svg').getScreenCTM().a");
-    await request('Input.dispatchMouseEvent', { type: 'mouseWheel', ...start, deltaX: 0, deltaY: -Math.log(percent / 100 / currentScale) / .002 });
+    assert.equal(await zoomLevel(), 100);
+    await request('Input.dispatchMouseEvent', { type: 'mouseWheel', ...start, deltaX: 0, deltaY: -Math.log(percent / 100) / .002 });
     await until(async () => (await zoomLevel()) === percent, `zoom ${percent}%`);
     for (const [dx, dy] of [[-82, 0], [0, -65], [82, 0], [0, 65]]) {
       const before = await boxCenter(glyph);
@@ -2144,8 +2142,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     }
   }
   await button('Fit diagram');
-  assert.ok(await zoomLevel() > 100 && await zoomLevel() <= 200, 'Fit enlarges a small structure within its cap');
+  assert.equal(await zoomLevel(), 100, 'Fit defines the zoom baseline');
+  await button('Zoom in');
+  assert.equal(await zoomLevel(), 125);
   await key('0');
+  assert.equal(await zoomLevel(), 100);
   const linkerPoint = key => evaluate(`(() => {
     const path = document.querySelector('.diagram [data-node="' + ${JSON.stringify(key)} + '"] [data-linker-hit]');
     for (const fraction of [.5, .25, .75, .125, .875]) {
@@ -2165,12 +2166,13 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
     assert.deepEqual((await snapshot()).pins, {});
     assert.deepEqual(await boxCenter(glyph), stationary);
   }
+  const pinScale = await evaluate("document.querySelector('.diagram svg').getScreenCTM().a");
   const moved = { x: stationary.x - 115, y: stationary.y - 84 };
   await mouse('mousePressed', stationary);
   await mouse('mouseMoved', moved);
   await mouse('mouseReleased', moved);
   const negativePins = (await snapshot()).pins;
-  assert.ok(negativePins.c0d0.x < -100 && negativePins.c0d0.y < -70);
+  assert.ok(pointError(negativePins.c0d0, { x: -115 / pinScale, y: -84 / pinScale }) <= 2);
   const pinnedAt = await boxCenter(glyph);
   await evaluate(`document.querySelector('.viewport').addEventListener('pointerdown', event => { window.dragPointer = event.pointerId; }, { once: true })`);
   const canceledAt = { x: pinnedAt.x + 50, y: pinnedAt.y + 30 };
