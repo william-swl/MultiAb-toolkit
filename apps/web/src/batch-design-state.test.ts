@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { undoDesign, pairs, parseUnits, template, formatKey, swap } from './batch-design-state';
+import { formatName, undoDesign, pairs, parseUnits, template, formatKey, swap } from './batch-design-state';
 import { compatible, emptyDesign, generate, withFormats } from './batch-design-state';
 import { validateDesign } from './app-session';
 
@@ -35,7 +35,7 @@ test('validates VHH presence, counts and distinct mappings on restore', () => {
   d.bindings = { a: 'a', c: 'c' };
   d.antigens = { a: 'Alpha', c: 'Gamma' };
   const rows = generate(validateDesign(JSON.parse(JSON.stringify(d))));
-  expect(rows[1]?.id).toContain('a-c_c-a');
+  expect(rows[1]?.id).toContain('_swap_a-c');
   expect(rows.map(x => x.source.split('|')[0])).toEqual(['VH.a(1:2)[ANTI:Alpha]', 'VH.c(1:2)[ANTI:Gamma]']);
   d.units[0]!.vh = 'CCC';
   expect(rows[0]?.sequences?.[0]?.value).toBe('AAA');
@@ -45,6 +45,10 @@ test('different swap paths reach the same format while engineering changes stay 
   const f = { id: 'x', origin: 'library' as const, abml: 'VHH.a(1)|VHH.c(2)|VHH.f(3)' };
   const one = swap(swap(f, 'a', 'c'), 'c', 'f');
   const two = swap(swap(f, 'a', 'f'), 'a', 'c');
+  expect(formatName(one)).toBe('library_a-f_c-a_f-c');
+  expect(formatName({ ...f, slotMap: { f: 'c', b: 'a', a: 'b', c: 'f' } })).toBe('library_swap_a-b_c-f');
+  expect(formatName({ ...f, moleculeName: 'IgG1 KiH CrossMab (CH1–CL)', slotMap: { b: 'a', a: 'b' } }))
+    .toBe('IgG1 KiH CrossMab (CH1–CL)_swap_a-b');
   expect(one.slotMap).toEqual({ a: 'f', c: 'a', f: 'c' });
   expect(two.slotMap).toEqual(one.slotMap);
   expect(formatKey(one)).toEqual(formatKey(two));

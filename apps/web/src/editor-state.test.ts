@@ -359,7 +359,7 @@ test('labels recorded changes and preserves snapshots through undo and redo', ()
   expect(travel(travel(oldest, 'redo'), 'redo')).toEqual(pinned);
 });
 
-// .specs/feature-map.md#特异性抗原标注和导出
+// .specs/feature-map.md#特异性靶点和导出
 test('restores specificity display from session JSON and local storage and tracks undo', () => {
   const text = 'VHH.a[ANTI:抗原A]';
   expect(roundTrip(text, { specificityDisplay: 'antigen' }).specificityDisplay).toBe('antigen');

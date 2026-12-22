@@ -27,7 +27,7 @@ To use a custom model directory, run `MULTIAB_MODEL_DIR=/path/to/models just sta
 
 ### Design from Library or Gallery
 
-In **Editor**, open **Library** to pick from 42 offline entries (24 format cards with inline IgG1 / IgG4 switching), or append modules from **Building Blocks**. **Gallery** provides 9 sourced clinical and research reference antibodies. Drag domains to adjust layout and edit antigen names in **Info**. Press `F` to fit the canvas and `?` for shortcuts and legend. Copy a labeled PNG diagram or a label-free transparent **Format sketch**, or export FASTA and per-chain Sequence PDFs from the bottom **Sequences** drawer.
+In **Editor**, open **Library** to pick from 42 offline entries (24 format cards with inline IgG1 / IgG4 switching), or append modules from **Building Blocks**. **Gallery** provides 9 sourced clinical and research reference antibodies. Drag domains to adjust layout and edit targets in **Info**. Press `F` to fit the canvas and `?` for shortcuts and legend. Copy a labeled PNG diagram or a label-free transparent **Format sketch**, or export FASTA and per-chain Sequence PDFs from the bottom **Sequences** drawer.
 
 ### Annotate & Review from Sequences
 
@@ -35,7 +35,7 @@ Click **Start from sequences** in the canvas toolbar, paste multi-chain FASTA an
 
 ### Batch Processing with Assemble & Collection
 
-In **Assemble**, pair slot-compatible formats with annotated specificity units and click **Generate to Collection**. In **Collection**, drop multiple FASTA files or a CSV / TSV / XLSX table to render sketches and filter by source or status. Click a molecule name or sketch to refine it in Editor, or use row icons to rename or download a single-molecule PDF. Batch exports provide **FASTA · unique chains**, **Sequence PDFs (ZIP)** and **Summary Excel (.xlsx)** (with embedded sketches, `Modifications` and dynamic `Unique chain 1 … N` columns). See [Assemble, Collection & CLI](docs/en/guide/batch-and-cli.md).
+In **Assemble**, pair slot-compatible formats with annotated specificity units and click **Generate to Collection**. In **Collection**, drop multiple FASTA files or a CSV / TSV / XLSX table to render sketches and filter by source or status. Click a molecule name or sketch to refine it in Editor, or use row icons to rename or download a single-molecule PDF. Batch exports provide **FASTA · unique chains**, **Combined sequence PDF** and **Summary Excel (.xlsx)** (with embedded sketches, `Modifications` and dynamic `Unique chain 1 … N` columns). See [Assemble, Collection & CLI](docs/en/guide/batch-and-cli.md).
 
 ## Standalone CLI Batch PDF
 

@@ -599,7 +599,7 @@ export function CollectionView({
     exporting.current = controller;
     const source = flattenRows(list.map((g) => g.rows));
     setProgress({ done: 0, total: source.length });
-    setBusy(kind === 'batchSummaryXlsx' ? 'batchPreparingXlsx' : 'batchPreparingZip');
+    setBusy(kind === 'batchSummaryXlsx' ? 'batchPreparingXlsx' : kind === 'batchAllPdfs' ? 'batchPreparingPdf' : 'batchPreparingZip');
     try {
       const items = await hydrate(source, controller.signal);
       const count = items.filter(batchPdfCaution).length;

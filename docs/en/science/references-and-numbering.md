@@ -88,7 +88,7 @@ A domain's numbering is tied to the **sequence it was computed from**: the workb
 | **`unavailable`** | Backend returned a record with no usable/stale mappings (e.g., restricted runtime or non-numbered domain type) | Displays reason without fabricating coordinates |
 | **`not-annotated`** | No backend record exists (e.g., hand-authored pure topology AbML) | Displays schematic and topology-only review |
 
-Moving layout pins, editing non-sequence notes, or updating antigen names never changes a sequence fingerprint, so the state stays `valid` and **no network request is made**.
+Moving layout pins, editing non-sequence notes, or updating targets never changes a sequence fingerprint, so the state stays `valid` and **no network request is made**.
 
 ## Ambiguous Alignments, VL Retry & CVL006 Reference
 

@@ -30,7 +30,7 @@ features:
     details: 一键应用 KiH、LALAPG、YTE 等 Fc 突变和 CrossMab 交换；序列抽屉高亮警告级审查，批量诊断保留全量工程规则提示（只提示，不拦截）。
     link: /zh/science/engineering-rules
   - title: 组装、合集与命令行
-    details: 在组装页将结合单元批量装入兼容构型，或在合集页解析 CSV / XLSX 与多 FASTA；支持导出唯一链 FASTA、序列 PDF（ZIP）与汇总 Excel（.xlsx），亦可用 CLI 批量生成 PDF。
+    details: 在组装页将结合单元批量装入兼容构型，或在合集页解析 CSV / XLSX 与多 FASTA；支持导出唯一链 FASTA、合并序列 PDF 与汇总 Excel（.xlsx），亦可用 CLI 批量生成 PDF。
     link: /zh/guide/batch-and-cli
 ---
 

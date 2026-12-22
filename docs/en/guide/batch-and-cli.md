@@ -1,6 +1,6 @@
 # Assemble, Collection, CLI & Sessions
 
-Build candidate libraries in **Assemble**, parse and review multi-batch results in **Collection**, export unique-chain FASTA, Sequence PDFs and Summary Excel workbooks, save global **v3 sessions**, or run the standalone **CLI** in scripts.
+Build candidate libraries in **Assemble**, parse and review multi-batch results in **Collection**, export unique-chain FASTA, a combined sequence PDF and Summary Excel workbooks, save global **v3 sessions**, or run the standalone **CLI** in scripts.
 
 ## Assemble
 
@@ -10,7 +10,7 @@ Build candidate libraries in **Assemble**, parse and review multi-batch results 
   caption="Assemble workspace: pair compatible Library/Editor formats with annotated binding units and generate into Collection"
   :pins="[
     { n: 1, x: 24, y: 32, label: '01 Formats: slot-compatible formats, drag or Alt+Arrow reorder, and Swap copies' },
-    { n: 2, x: 72, y: 24, label: '02 Specificity domains: antigen names, bound units, H44C/L100C FR toggle and CSV import' },
+    { n: 2, x: 72, y: 24, label: '02 Specificity domains: targets, bound units, H44C/L100C FR toggle and CSV import' },
     { n: 3, x: 50, y: 60, label: 'Generate to Collection creates a new Assembled batch in one click' }
   ]"
 />
@@ -20,7 +20,7 @@ Use **Assemble** to combine a set of binding units (Fv or VHH) across one or mor
 ### 1. Select Compatible Formats (`01 Formats`)
 - Click **+ Library** to pick from the offline Library (same unified cards and **Binding domain / Specificities** filters as Editor, excluding Building Blocks), or send a custom structure from the Editor top bar via **Send to Assemble**.
 - **Slot profile compatibility**: the first selected format sets the required slot signature (code + domain type, e.g., `.a Fv · .b Fv` or `.a Fv · .b VHH`; repeated physical copies count once). Formats with a different signature stay visible in the Library modal but are greyed out, disabled and labeled with the mismatch. Deselecting the base format recalculates compatibility.
-- **Reorder, Swap & Deduplicate**: drag format cards or press `Alt + Arrow` keys to reorder. Hover or focus a card and click **＋ Swap** to append a specificity-swapped copy (2-slot formats swap directly; larger formats offer all `n(n−1)/2` pairs, e.g., swapping `.a` with `.c` leaves `.b` untouched). Swapped names append the final mapping (such as `_a-b_b-a`), and returning to the original order drops the suffix. **Remove duplicates** keeps the first matching structure and mapping while preserving engineering differences.
+- **Reorder, Swap & Deduplicate**: drag format cards or press `Alt + Arrow` keys to reorder. Hover or focus a card and click **＋ Swap** to append a specificity-swapped copy (2-slot formats swap directly; larger formats offer all `n(n−1)/2` pairs, e.g., swapping `.a` with `.c` leaves `.b` untouched). Swapped names append the final mapping (such as `_swap_a-b`), and returning to the original order drops the suffix. **Remove duplicates** keeps the first matching structure and mapping while preserving engineering differences.
 - To compare opposite scFv orientations (such as `VH–VL` vs. `VL–VH`) in one run, add both format cards.
 
 ### 2. Add & Bind Specificity Domains (`02 Specificity domains`)
@@ -29,11 +29,11 @@ Use **Assemble** to combine a set of binding units (Fv or VHH) across one or mor
 - Each unit header shows its name, type capsule (`κ`, `λ`, `Fv`, or `VHH`), optional `CL` override and `dsFv` badges, non-ready status badges only when needed (`Annotating…`, `Pending VH/VHH`, `Annotation failed`), and inline **Edit** (pencil) and **Delete** (trash) icon buttons. Expand a unit to inspect its domain sequences under the panel's global **IMGT / Kabat** toggle (a **Trimmed** badge appears only when residues outside the V domain were trimmed, showing `raw → trimmed aa` on hover).
 - Editing only `name`, `group`, `notes` or `cl_override` keeps trimmed sequences, numbering and FR edits (whitespace and case changes do not trigger re-annotation). Changing a sequence re-annotates.
 - **Bulk dsFv (`H44C / L100C`)**: expand the top **Mutations** section to **Apply** (applies to supported pairs with Kabat evidence; skips pending, unsupported and already edited units) or **Remove** FR edits across the panel.
-- **Bind slots & name antigens**: type antigen names (no ASCII comma or `]`) and drag a unit's handle (`⠿`) onto a slot—or click the slot—to bind or unbind. `VHH` units require a `VHH` slot.
+- **Bind slots & name targets**: type targets (no ASCII comma or `]`) and drag a unit's handle (`⠿`) onto a slot—or click the slot—to bind or unbind. `VHH` units require a `VHH` slot.
 - **Light-chain references & shared light chains**: `CL` follows the paired light chain (`IGKC` for κ, `IGLC2` by default for λ, or an explicit `cl_override`), and assembly stops if a custom prefix cannot be preserved safely (review custom `VL–CH1` elbows and λ junctions). For common-light formats (`VL.ab`), if bound `.a` and `.b` units have differing `VL` sequences or conflicting `CL` overrides (e.g., `IGLC2` vs. `IGLC7`), a dialog lets you pick one source for both copies or skip common-light formats for this run.
 
 ### 3. Generate to Collection
-- Hover or focus a disabled **Add** or **Generate to Collection** button to see the first blocker (missing slot binding, pending annotation, invalid antigen character or CL conflict).
+- Hover or focus a disabled **Add** or **Generate to Collection** button to see the first blocker (missing slot binding, pending annotation, invalid target character or CL conflict).
 - Clicking **Generate to Collection** produces one assembled molecule per format card in a new **Assemble** batch at the top of **Collection** (earlier batches remain untouched).
 - Immediately after deleting a format/unit, removing duplicates or bulk-toggling FR, **Undo** reverts the change (subsequent edits, workspace switches or session loads clear that undo).
 
@@ -46,7 +46,7 @@ Use **Assemble** to combine a set of binding units (Fv or VHH) across one or mor
   :pins="[
     { n: 1, x: 28, y: 22, label: 'Load FASTA files: one molecule per file, with optional Auto-pair symmetric Fc' },
     { n: 2, x: 72, y: 22, label: 'Load a table (CSV / TSV / XLSX): map ID and AbML or sequence columns' },
-    { n: 3, x: 86, y: 56, label: 'Export menu (FASTA, Sequence PDFs ZIP, Summary Excel) plus Source and Passed filters' },
+    { n: 3, x: 86, y: 56, label: 'Export menu (FASTA, Combined sequence PDF, Summary Excel) plus Source and Passed filters' },
     { n: 4, x: 38, y: 78, label: 'Row Sketch thumbnails, Passed/Warning badges, inline Rename (pencil) and Sequence PDF icon' }
   ]"
 />
@@ -78,8 +78,12 @@ Every download filename carries a local timestamp (`-YYYY-MM-DD-HHmmss`, no colo
 | Export | Filename Pattern & Contents |
 | --- | --- |
 | **FASTA · unique chains** | `multiab-fasta-<stamp>.zip` — one `.fasta` of deduplicated chains per complete molecule plus `abml-manifest.csv` (`ID,Status,AbML`, UTF-8 BOM, formula-safe). Exports whole molecules only: any molecule with unresolved chain segments is skipped (with a notice reporting how many were skipped); at least one valid molecule is required. Failed, skipped and unfinished rows stay in the manifest with blank AbML. |
-| **Sequence PDFs (ZIP)** | `multiab-chain-reports-<stamp>.zip` — one `<molecule>.pdf` per row with diagram, full-length/per-domain sequences, CDR/mutation highlights and a final AbML bookmark (plus manifest). |
-| **Summary Excel (`.xlsx`)** | `multiab-summary-<stamp>.xlsx` — sheet *Summary* with frozen header row (strings never interpreted as formulas) and **15 base columns**: `ID`, `Sketch` (centered label-free PNG thumbnail), `Status`, `AbML` (structure-only portable AbML, stripping `ASEQ`/`DSEQ` and `@MultiAb:*`), `Chains`, `Domains`, `Valency`, `Disulfides`, `Diagnostic Codes`, `Domain parts`, `Resolved binding sites`, `Specificity valency`, `Binding targets`, `Conflicting disulfide pairs`, `Modifications` (distinct applied modification names sorted and comma-joined, e.g. `KiH, LALAPG, YTE`, without chain or domain), followed dynamically by **`Unique chain 1` … `Unique chain N`** (wrapped plain-text deduplicated sequences matching `FASTA · unique chains` order; left blank for rows with unresolved chain segments). |
+| **Combined sequence PDF** | `multiab-chain-reports-<stamp>.pdf` — Each molecule starts on a new page. Expand numbered molecule IDs in the outline to jump to the diagram, individual chains, domains and AbML. PDF sequences retain CDR and mutation highlighting. |
+| **Summary Excel (`.xlsx`)** | `multiab-summary-<stamp>.xlsx` — sheet *Summary* with frozen header row (strings never interpreted as formulas) and **13 base columns**: `ID`, `Sketch` (centered label-free PNG thumbnail), `Status`, `Warning`, `AbML` (structure-only portable AbML, stripping `ASEQ`/`DSEQ` and `@MultiAb:*`), `Chains`, `Domains`, `Valency`, `Disulfides`, `Diagnostic Codes`, `Specificity valency`, `Targets`, `Modifications` (distinct applied modification names sorted and comma-joined, e.g. `KiH, LALAPG, YTE`, without chain or domain), followed dynamically by **`Unique chain 1` … `Unique chain N`** (wrapped deduplicated sequences matching `FASTA · unique chains` order; left blank for rows with unresolved chain segments). |
+
+**Warning** lists distinct warnings in order, one per line, including engineering reviews and conflicting disulfide counts. Passed rows are blank. Errors stay separate from warnings. The default sheet omits domain part counts, resolved binding site counts and the separate conflict count.
+
+**Excel colors** follow the Editor mutation categories. Bold colored text identifies modification names and the affected residues of each representative chain. A deletion has no residue to color. CDR membership alone adds no styling. For example, KiH is magenta and KiH disulfide is blue. Sketch rows allow roughly 32 residues or 42 warning characters per line at 16 points per line, capped at 405 points. Use the formula bar for longer text.
 
 ## Global Sessions (`v3`)
 

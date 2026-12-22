@@ -48,9 +48,9 @@ When everything looks right, click **Load into Editor**.
 2. Expand **Effector function** and apply **LALAPG** to the CH2 of both heavy chains.
 3. The workbench asks for confirmation before actions such as breaking an existing disulfide or overwriting non-reference residues. If you slip, `Cmd/Ctrl + Z` undoes the whole operation.
 
-### 5. Name the antigens
+### 5. Name the targets
 
-In **Info → Specificity & Antigens** on the right, type an antigen name for `.a` and `.b`. The specificity switch in the canvas toolbar toggles between `.a / .b` and antigen names.
+In **Info → Specificity & Targets** on the right, type a target for `.a` and `.b`. The specificity switch in the canvas toolbar toggles between `.a / .b` and targets.
 
 ### 6. Check the engineering review
 

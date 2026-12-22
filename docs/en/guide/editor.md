@@ -11,7 +11,7 @@ Get to know the workspace layout, the Library, the Gallery, editing guardrails, 
   :pins="[
     { n: 1, x: 10, y: 28, label: 'Left: chain outline, Library / Gallery tabs and the synchronized AbML source' },
     { n: 2, x: 48, y: 42, label: 'Center: schematic with disulfides, glycans, Fc mutation labels and floating Format sketch' },
-    { n: 3, x: 87, y: 30, label: 'Right: Info (summary, antigen names) and Modification (engineering presets)' },
+    { n: 3, x: 87, y: 30, label: 'Right: Info (summary, targets) and Modification (engineering presets)' },
     { n: 4, x: 28, y: 97, label: 'Bottom: Sequences drawer and Add domains (plus Help & Legend)' }
   ]"
 />
@@ -27,11 +27,11 @@ The editor has a top bar, three collapsible and resizable panes, and bottom draw
   - **Library**: 42 offline topologies and building blocks organized into 24 cards.
   - **Gallery**: 9 sourced reference antibodies with published sequences and citations.
 - **Center Canvas**:
-  - Toolbar includes zoom controls, **Fit diagram (`F`)**, **Reset layout**, **Start from sequences**, **Molecule name** (up to 80 characters), **Specificity display** (`.a / .b` ↔ **Antigen names**), **Copy diagram image**, **Copy format sketch**, and **Clear canvas**.
+  - Toolbar includes zoom controls, **Fit diagram (`F`)**, **Reset layout**, **Start from sequences**, **Molecule name** (up to 80 characters), **Specificity display** (`.a / .b` ↔ **Targets**), **Copy diagram image**, **Copy format sketch**, and **Clear canvas**.
   - Floating bottom-right **Format sketch** preview (collapsible; click to copy a transparent, label-free PNG).
   - Supports wheel/pinch zoom, dragging domains to pin coordinates (double-click a domain to release its pin), drag-and-drop import of `.json` sessions or plain AbML files (up to 2 MB), and full **Undo / Redo** layout history.
 - **Right Inspector**:
-  - **Info**: with nothing selected, shows **Summary** (reference subclass, chains, domains, valency, disulfides) and **Specificity & Antigens** (`[ANTI:name]`); with a domain selected, shows its type, reference subclass (read-only), IgV germline genes (`V/J` genes and species), CL `IGKC`/`IGLC2` switch (for unedited Library `CL`), specificity/antigen name, notes (shown on hover), and **Retry numbering** when needed.
+  - **Info**: with nothing selected, shows **Summary** (reference subclass, chains, domains, valency, disulfides) and **Specificity & Targets** (`[ANTI:name]`); with a domain selected, shows its type, reference subclass (read-only), IgV germline genes (`V/J` genes and species), CL `IGKC`/`IGLC2` switch (for unedited Library `CL`), specificity/target, notes (shown on hover), and **Retry numbering** when needed.
   - **Modification**: manages applied mutations (with static chain ownership tags), inter-domain disulfides, dsFv, Fc mutation presets, CrossMab swaps, and variable–constant junctions.
 - **Bottom Bar & Exclusive Drawers**:
   - **Sequences**: inspect full-length and per-domain sequences, toggle **All chains / Unique** and **IMGT / Kabat**, check warning-level **Engineering review**, edit sequences inline, and export FASTA or per-chain PDF.
@@ -71,7 +71,7 @@ The docs use the same visual language as the canvas:
 
 | Visual Element | Color Swatch | Meaning |
 | --- | --- | --- |
-| Antigen Specificity A / B | <span class="glyph-pill"><span class="glyph-swatch" style="background:#2563eb" /> `.a` Blue</span> <span class="glyph-pill"><span class="glyph-swatch" style="background:#ea580c" /> `.b` Orange</span> | Distinguishes antigen binding sites; toggleable to antigen names in the canvas toolbar |
+| Antigen Specificity A / B | <span class="glyph-pill"><span class="glyph-swatch" style="background:#2563eb" /> `.a` Blue</span> <span class="glyph-pill"><span class="glyph-swatch" style="background:#ea580c" /> `.b` Orange</span> | Distinguishes antigen binding sites; toggleable to targets in the canvas toolbar |
 | Inter-Chain Disulfide (S–S) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#d97706" /> Gold Line</span> | A declared disulfide, or one supported by the residues (Fab, hinge H–H, KiH CH3, etc.) |
 | Peptide Linker (`L`) | <span class="glyph-pill"><span class="glyph-swatch" style="background:#7c3aed" /> Purple Link</span> | An explicit or detected flexible or elbow linker; select it to inspect its length |
 | N297 Glycan Glyph | <span class="glyph-pill"><span class="glyph-swatch" style="background:#059669" /> Green Glycan</span> | CH2 glycosylation site (hidden automatically for `N297A/Q/G`, `T299A` or the `!` modifier) |
@@ -80,7 +80,7 @@ The docs use the same visual language as the canvas:
 **Reading the diagram**
 - A gold dot marks each end of a single H–CL bridge in an isolated Fab or F(ab′)₂, or a declared interchain VH–VL bridge in a dsFv. Pairing alone does not create a bond; when the gap is narrow, a leader connects the dsFv badge to its bridge.
 - Hover over a bond to read each endpoint in its own numbering scheme (for example, `CL C214 (Kabat)` paired with a heavy-chain EU coordinate, with insertion codes preserved; unmapped sites show their domain position).
-- When a long antigen name needs an external label on both VH and VL, an unambiguous reciprocal Fab pair shares one label; two arms targeting the same antigen keep one label each. Short names stay inside the domains.
+- When a long target needs an external label on both VH and VL, an unambiguous reciprocal Fab pair shares one label; two arms targeting the same antigen keep one label each. Short names stay inside the domains.
 - Hover over a domain to read its notes and extra modifications; static exports omit side comment boxes by default.
 
 ## Library (42 Offline Topologies)

@@ -1,0 +1,76 @@
+<!-- 状态：已确认 · Collection 导出、Swap 与 Target -->
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collection · 0787c8d · 已确认</title>
+<style>
+:root{font:13px/1.48 system-ui,-apple-system,sans-serif;color:#0f172a;background:#e9eef5;--mono:ui-monospace,Menlo,Consolas,monospace;--ink:#0f172a;--line:#d6dfeb;--line-strong:#b6c4d6;--surface:#f8fafd;--el:#fff;--field:#f1f5fa;--hover:#edf2f8;--accent:#2563eb;--accent-soft:rgb(37 99 235/.1);--accent-strong:#1d4ed8;--muted:#4b5a6e;--ok:#0e7c4d;--ok-soft:#e2f5ec;--warning:#854500;--warning-soft:#fef2d6;--error:#b91c1c;--error-soft:#fde8e8;--teal:#14564b;--teal-soft:#d9f4ee;--violet:#6d28d9;--violet-soft:#ede9fe;--shadow:0 1px 2px rgb(15 23 42/.06),0 4px 12px rgb(15 23 42/.04)}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:grid;gap:26px;max-width:1240px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0}h3{font-size:12.5px;margin:0;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+p.note{margin:0;color:var(--muted);max-width:960px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--el);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;box-shadow:var(--shadow)}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar h2{margin-right:auto}
+button,summary{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--el);font-weight:550;cursor:pointer}
+.btn:hover{background:var(--hover);border-color:var(--line-strong)}
+body{margin:auto;grid-template-columns:minmax(0,1fr);gap:16px;padding:clamp(10px,3vw,28px)}
+.panel,.grid>*{min-width:0} .panel{overflow-wrap:anywhere}
+button:disabled{color:var(--muted);background:var(--field);cursor:default}
+.menu{border:1px solid var(--line);padding:5px;border-radius:9px;box-shadow:var(--shadow);width:min(235px,100%)}
+.menu div{padding:7px 10px;border-radius:5px}.menu div:nth-child(2),#lang{background:var(--accent-soft);color:var(--accent-strong);font-weight:650}
+input{font:inherit;padding:7px;border-radius:6px;border:1px solid var(--line);min-width:0;width:100%;margin-top:5px}
+.err{color:var(--error)}.err input{border-color:currentColor}
+code,td:last-child,td:nth-last-child(2){font:13px/1.6 var(--mono)}
+.scroll{overflow:auto}table{border-collapse:collapse;white-space:nowrap;font-size:12px}
+td,th{padding:9px;border:1px solid var(--line);text-align:left}th{background:var(--field)}
+details{padding-left:12px}summary{cursor:pointer;font-weight:600;margin:4px 0}
+.k{color:#A6347A}.d{color:#184F95}.f{color:#B54A20}
+</style>
+<body>
+<header class="bar"><h2>MultiAb Toolkit　/　<span data-zh="合集">Collection</span></h2><span>已确认</span><button class="btn" id="lang">中文</button></header>
+<div class="grid">
+<section class="panel">
+<h3 data-zh="01　批量导出">01　Batch exports</h3>
+<div class="bar"><button class="btn" data-zh="导出 ⌄">Export ⌄</button><button class="btn" data-zh="导出全部批次 ⌄">Export all batches ⌄</button></div>
+<div class="menu"><div data-zh="FASTA · 唯一链">FASTA · unique chains</div><div data-zh="合并序列 PDF">Combined sequence PDF</div><div data-zh="汇总 Excel（.xlsx）">Summary Excel (.xlsx)</div></div>
+<code>multiab-chain-reports-2026-12-22-143025.pdf</code>
+<h3 data-zh="无可导出行 · 生成中 · 取消中 · 失败">Empty · Running · Cancelling · Failed</h3>
+<div class="bar"><button class="btn" disabled data-zh="导出 ⌄">Export ⌄</button><span data-zh="没有可导出的行。">No eligible rows to export.</span></div>
+<div class="bar">1 / 2 <button class="btn" data-zh="取消导出">Cancel export</button></div>
+<div><button disabled class="btn" data-zh="正在取消…">Cancelling…</button></div>
+<div class="err" data-zh="导出失败。">Export failed.</div>
+</section>
+<section class="panel">
+<h3 data-zh="02　PDF 书签预览">02　PDF bookmarks</h3>
+<details open><summary>1. M01</summary>
+<div>Format</div>
+<details open><summary>Chain 1</summary>Full-length sequence
+<details open><summary>Domain details</summary>VH<br>CH1<br>Hinge<br>CH2<br>CH3</details></details>
+<details><summary>Chain 2</summary>Full-length sequence<br>Domain details</details>
+Sequence guide<br>AbML</details>
+<details><summary>2. M02</summary>Format<br>Chain 1<br>Chain 2<br>Sequence guide<br>AbML</details>
+<p class="note" data-zh="每个分子另起一页。展开书签可查看链和域。">Each molecule starts on a new page. Expand bookmarks to inspect chains and domains.</p>
+</section></div>
+<section class="panel"><h3 data-zh="03　汇总 Excel · 示意数据，序列节选">03　Summary Excel · Illustrative rows and sequence excerpts</h3>
+<div class="scroll"><table><thead><tr><th>ID<th>Sketch<th>Status<th>Warning<th>AbML<th>Chains<th>Domains<th>Valency<th>Disulfides<th>Diagnostic Codes<th>Specificity valency<th>Targets<th>Modifications<th>Unique chain 1<th>Unique chain 2</tr></thead>
+<tbody><tr><td>M01<td>…<td>Warning<td>Review pairing<br>Conflicting disulfide pairs (1)<td>…<td>2<td>…<td>2<td>…<td>…<td>A=1, B=1<td>A, B<td><b class="k">KiH</b>, <b class="d">KiH disulfide</b><td>…SL<b class="k">W</b>CL…<td>…QV<b class="d">C</b>…</tr>
+<tr><td>M02<td>…<td>Passed<td><td>…<td>2<td>…<td>2<td>…<td><td>A=2<td>A<td><b class="f">LS</b><td>…S<b class="f">L</b>HEA<b class="f">S</b>…<td>…DIQMT…</tr></tbody></table></div>
+<p class="note" data-zh="左右滚动查看全部列。仅修饰名和对应残基加粗着色，CDR 不单独着色。">Scroll horizontally for all columns. Only modification names and affected residues use bold category colors. CDRs have no separate styling.</p></section>
+<section class="panel"><h3 data-zh="04　组装 · 格式与靶点">04　Assemble · Format and targets</h3>
+<strong>IgG1 KiH CrossMab (CH1–CL)_swap_a-b</strong>
+<div class="grid"><label><span data-zh="靶点名">Target</span><input readonly value="A"></label>
+<label class="err"><span data-zh="靶点名">Target</span><input readonly value="A,B" aria-invalid="true"><span data-zh="靶点名不能包含 ] 或英文逗号。">Targets cannot contain ] or a comma.</span></label></div>
+<div><strong data-zh="靶点">Targets</strong>　A, B</div></section>
+<script>
+const toggle=document.querySelector('#lang'), labels=document.querySelectorAll('[data-zh]');
+for(const el of labels) el.dataset.en=el.textContent;
+function show(lang){
+ document.documentElement.lang=lang;
+ for(const el of labels) el.textContent=el.dataset[lang];
+ toggle.textContent=lang==='en'?'中文':'English';
+}
+toggle.onclick=()=>{const lang=document.documentElement.lang==='en'?'zh':'en';show(lang);localStorage.setItem('collection-preview',lang)};
+show(localStorage.getItem('collection-preview')==='zh'?'zh':'en');
+</script></body></html>

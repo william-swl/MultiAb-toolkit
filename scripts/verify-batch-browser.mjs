@@ -24,7 +24,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 `, path], { encoding: 'utf8' }));
   return { headers, rows: rows.map(row => Object.fromEntries(headers.map((name, i) => [name, row[i]]))), ...archive };
 }
-const exportLabels = ['FASTA · unique chains', 'Sequence PDFs (ZIP)', 'Summary Excel (.xlsx)'];
+const exportLabels = ['FASTA · unique chains', 'Combined sequence PDF', 'Summary Excel (.xlsx)'];
 const csv = `编号,AbML,Alias\r\n中文样本甲,VHH.a(1),甲\r\n错误样本,${retiredAbml},乙\r\n中文样本丙,"VHH.b(1)[NOTE:demo, label]\nASEQ(1)=QNGTNGTP;",丙\r\n`;
 
 function pdfStreams(pdf) {
@@ -52,7 +52,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const expr = `Array.from(document.querySelectorAll('button')).find(button => !button.closest('[inert],.bd-export:not([open])') && button.offsetWidth && !button.disabled && (button.textContent.trim() === ${JSON.stringify(label)} || button.getAttribute('aria-label') === ${JSON.stringify(label)}))`;
     await until(() => evaluate(`(() => { const button = ${expr}; if (!button) return false; button.click(); return true; })()`), label);
     await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
-    if (/Download sequence PDF for row|Sequence PDFs \(ZIP\)|FASTA · unique chains|下载第/.test(label)) {
+    if (/Download sequence PDF for row|Combined sequence PDF|FASTA · unique chains|下载第/.test(label)) {
       await evaluate('new Promise(resolve => requestAnimationFrame(() => resolve(true)))');
       const action = await evaluate("document.querySelector('.confirm-dialog[open] :is(.primary,.danger)')?.textContent");
       if (action) {
@@ -351,8 +351,8 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   await click('Back to Batch');
   const mixed = await summary();
   assert.equal(mixed.headers[mixed.headers.indexOf('ID') + 1], 'Sketch');
-  assert.ok(mixed.headers.includes('Resolved binding sites') && mixed.headers.includes('Binding targets') && mixed.headers.includes('Diagnostic Codes'));
-  assert.ok(mixed.headers.every(name => !/^(Diagnostics|Normalized AbML|Inferred binding sites|Common-light copy review|Modified domain parts|Unresolved variable domains)$|Payload sites|Nonspecific ADC|Template reference disulfides/.test(name)));
+  assert.ok(mixed.headers[3] === 'Warning' && mixed.headers.includes('Targets') && mixed.headers.includes('Diagnostic Codes'));
+  assert.ok(mixed.headers.every(name => !/^(Domain parts|Resolved binding sites|Conflicting disulfide pairs|Diagnostics|Normalized AbML|Inferred binding sites|Common-light copy review|Modified domain parts|Unresolved variable domains)$|Payload sites|Nonspecific ADC|Template reference disulfides/.test(name)));
   const mixedRow = id => mixed.rows.find(row => row.ID === id);
   assert.equal(mixedRow('中文样本甲').AbML, 'VHH.c(1)');
   assert.equal(mixedRow('中文样本丙').AbML, 'VHH.b(1)[NOTE:demo, label]');
@@ -365,7 +365,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
   assert.doesNotMatch(lastSvg, /<title/);
   assert.doesNotMatch(lastSvg, /NOTE: demo/);
   assert.doesNotMatch(lastSvg, /<text/, 'Collection thumbnails are text-free sketches');
-  assert.equal(mixed.headers.at(-1), 'Modifications');
+  assert.deepEqual(mixed.headers.slice(12), ['Modifications', 'Unique chain 1']);
   await click('Download sequence PDF for row 2: 错误样本');
   const failedReport = pdfStreams(await download('错误样本.pdf')).map(([, stream]) => stream).join('\n');
   assert.doesNotMatch(failedReport, /Diagnostics/);
@@ -654,14 +654,15 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     assert.match(singleContents.join('\n'), /\(FGHI\) Tj/);
     assert.doesNotMatch(singleContents.join('\n'), /Stoichiometry/);
     if (process.env.MULTIAB_TEST_ROW_PDF) await writeFile(process.env.MULTIAB_TEST_ROW_PDF, singlePdf);
-    await click('Sequence PDFs (ZIP)');
-    const zip = await exportedFile(directory, until, 'multiab-chain-reports', 'zip');
-    await download(zip);
-    const listing = execFileSync('unzip', ['-Z1', join(directory, zip)], { encoding: 'utf8' }).trim().split('\n');
-    assert.deepEqual(listing, ['IgG-half.pdf', 'Latest construct.pdf']);
-    const editedPdf = execFileSync('unzip', ['-p', join(directory, zip), listing[1]]);
-    assert.match(editedPdf.toString('latin1'), /\/Title \(Latest construct\)/);
-    assert.deepEqual(pdfStreams(editedPdf).map(([, stream]) => stream), singleContents);
+    await click('Combined sequence PDF');
+    const merged = await download(await exportedFile(directory, until, 'multiab-chain-reports', 'pdf'));
+    const raw = merged.toString('latin1');
+    assert.match(raw, /\/Title \(MultiAb chain reports\)/);
+    const titles = [...raw.matchAll(/\/Title <FEFF([\da-f]+)>/gi)].map(([, hex]) =>
+      Buffer.from(hex, 'hex').swap16().toString('utf16le'));
+    assert.equal(titles.filter(title => /^\d+\. /.test(title)).length, 2);
+    assert.equal(titles.filter(title => title === 'Format').length, 2);
+    assert.ok(pdfStreams(merged).some(([, stream]) => stream.includes('Latest construct')));
 
     // docs/stage-5-status.md#batch-状态与导出
 
@@ -768,7 +769,7 @@ await withBrowser(async ({ request, evaluate, until, base, directory }) => {
     const batch = document.querySelector('.batch-main');
     return batch.querySelector('[aria-label="Table file"]').disabled &&
       [...batch.querySelectorAll('.batch-step button, .batch-table button, [aria-label="Batch exports"] button')]
-        .filter((button) => !['Sequence PDFs (ZIP)', 'Summary Excel (.xlsx)'].includes(button.textContent)).every((button) => button.disabled);
+        .filter((button) => !['Combined sequence PDF', 'Summary Excel (.xlsx)'].includes(button.textContent)).every((button) => button.disabled);
   })()`), true);
 
   console.log(`Batch browser acceptance passed. Mixed-row Summary Excel and sequence PDFs. 1,000 rows in ${elapsed} ms, maximum frame gap ${Math.round(rendering.maxGap)} ms.`);
@@ -805,7 +806,7 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await click('nav.sliding-segmented button:nth-of-type(2)');
  assert.equal(await e("document.querySelector('nav [aria-current=page]').textContent"),'Assemble');
  assert.ok(await e("document.querySelector('.bd-generate').parentElement.dataset.reason"));
- await click('.bd-panel:nth-child(2) .bd-bar button:last-child');
+ await click('.bd-panel:nth-child(2) .bd-bar > button:last-child');
  await e(`(()=>{const el=document.querySelector('.bd-modal [name=name]');el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'unsaved');el.dispatchEvent(new Event('input',{bubbles:true}))})()`);
  await click('.bd-modal footer button');
  await click('.confirm-dialog[open] footer button');
@@ -838,6 +839,9 @@ await withBrowser(async ({request,evaluate:e,until,base,directory})=>{
  await until(()=>e(`[...document.querySelectorAll('${design}')].filter(x=>x.offsetWidth).length===2`),'generated diagrams');
  const s=await session(1);assert.equal(s.groups.filter(g=>g.origin==='parsed').length,2);assert.equal(s.groups.filter(g=>g.origin==='assembled')[0].rows.length,2);
  assert.equal(s.groups.filter(g=>g.origin==='assembled')[0].rows[0].svg,undefined);
+ const assembledRows=s.groups.find(g=>g.origin==='assembled').rows;
+ assert.ok(assembledRows.every(row=>!('modificationRuns' in row)));
+ assert.ok(assembledRows.some(row=>row.id.includes('_swap_a-b')));
  const interrupted=structuredClone(s);
  interrupted.activeView='assemble';
  interrupted.design.units[0].state='pending';

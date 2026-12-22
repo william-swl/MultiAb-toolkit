@@ -47,7 +47,7 @@ If `hmmscan` is not found or the port is taken, see the [FAQ](/guide/workflow-an
   :pins="[
     { n: 1, x: 10, y: 28, label: 'Left: chain outline and AbML source; Library and Gallery are the tabs at the top' },
     { n: 2, x: 48, y: 42, label: 'Center canvas: click a domain to select it, drag to reposition; floating Format sketch at bottom right' },
-    { n: 3, x: 87, y: 30, label: 'Right: Info (summary, antigen names) and Modification (Fc mutations, CrossMab swaps)' },
+    { n: 3, x: 87, y: 30, label: 'Right: Info (summary, targets) and Modification (Fc mutations, CrossMab swaps)' },
     { n: 4, x: 28, y: 97, label: 'Bottom: Sequences drawer and Add domains' }
   ]"
 />

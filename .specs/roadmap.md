@@ -39,6 +39,18 @@
 
 ## 里程碑
 
+### 0787c8d 后续 · Collection 导出、Swap 命名与 Target 术语（已完成）
+
+以 `0787c8d` 为基线，详见[已确认双语原型](prototype/collection-exports-and-targets.html)。本轮不改 AbML 语法、链组装或科学判定规则。
+
+- [x] Collection 选中分子合并导出一个带分子、章节和链书签的 PDF，保留单分子导出。
+- [x] Summary Excel 默认 13 个基础列，移除 Domain parts、Resolved binding sites、Conflicting disulfide pairs，在 Status 后汇总 Warning，保留诊断码与动态链列。
+- [x] Excel 按类别加粗着色修饰名和链上对应残基，不给普通 CDR 残基着色。用 fflate 处理指定单元格的 OOXML 富文本，保留共享文本与构型图，行高按序列和告警估算。
+- [x] 成对互换的 Format 名称统一使用 `_swap_a-b`，同步新生成的分子 ID。
+- [x] 全站界面、校验、表头和双语文档统一使用 Target / Targets 与靶点 / 靶点名。
+
+验收通过 42 个测试文件、1,443 项测试、类型检查、应用和文档构建、Editor 与 Collection 浏览器回归及本地 hook 8/8。两分子样例共 6 页，PDFKit 检查 61 个书签的目标页和纵坐标。Mac Excel 实测修饰与序列着色，WPS 和 Numbers 未安装，尚未实测。
+
 ### v0.2.1 后续 · 英文 README、Assemble 单元面板精简与 Excel Unique Chain 列（已完成）
 
 基于 `v0.2.1`（`5e0121c`），已确认原型见 [assemble-units-and-excel-chains.html](prototype/assemble-units-and-excel-chains.html)。

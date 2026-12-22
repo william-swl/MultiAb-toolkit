@@ -23,13 +23,14 @@ export interface BatchInput { index: number; id: string; source: string; origina
 export interface BatchResult extends BatchInput {
   status: 'pass' | 'warning' | 'error' | 'unfinished';
   messages: string[];
-  diagnostics?: { code: string; message: string; review?: boolean }[];
+  diagnostics?: { code: string; message: string; review?: boolean; warning?: boolean }[];
   warnings: string[];
   normalized?: string;
 
   svg?: string;
   /** Distinct modification names (`, `-joined), without chain or domain. */
   modifications?: string;
+  modificationRuns?: ReturnType<typeof listMoleculeModifications>;
   /** Deduplicated chain sequences (matching FASTA unique chains order); omitted when any chain has unresolved segments. */
   uniqueChains?: readonly string[];
   summary?: ReturnType<typeof summarizeAbml>;
@@ -133,7 +134,7 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     const molecule = withDomainMetadata(withDomainSequences(parsed, options?.sequences), options?.domainMetadata);
     const issues = [...diagnostics, ...validateAbml(molecule)];
     const messages = issues.map(({ code, message }) => `${code}: ${message}`);
-    const diagnosticsForExport = issues.map(({ code, message }) => ({ code, message }));
+    const diagnosticsForExport = issues.map(({ code, message, severity }) => ({ code, message, ...(severity === 'warning' && { warning: true }) }));
     const errors = issues.filter(({ severity }) => severity === 'error').map(({ message }) => message);
     const warnings = issues.filter(({ severity }) => severity === 'warning').map(({ message }) => message);
     if (errors.length) return { ...input, status: 'error', messages, diagnostics: diagnosticsForExport, warnings: [...errors, ...warnings] };
@@ -148,8 +149,9 @@ export function renderBatchRow(input: BatchInput, options?: BatchRenderOptions,
     diagnosticsForExport.push(...grouped.map(({ code, message, sourceUrl }) =>
       ({ code, review: true, message: sourceUrl ? message + ' ' + sourceUrl : message })));
     warnings.push(...grouped.filter(({ severity }) => severity === 'warning').map(({ message }) => message));
+    const modificationRuns = listMoleculeModifications(molecule, new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : [])));
     return { ...input, diagnostics: diagnosticsForExport, status: warnings.length ? 'warning' : 'pass', messages, warnings, normalized: serializePortableAbml(molecule), summary: summarizeAbml(molecule, options?.annotations),
-      modifications: listMoleculeModifications(molecule, new Map([...bindings].flatMap(([id, { eu }]) => eu ? [[id, eu] as const] : []))).join(', '),
+      modifications: modificationRuns.map(([name]) => name).join(', '), modificationRuns,
       ...(uniqueChains ? { uniqueChains } : {}),
       svg: renderAbmlSvg(molecule, { title: input.id, chainLabels: true, comments: false, sketch: true, ...options, bindings }) };
   } catch (error) {
@@ -206,7 +208,7 @@ export function batchSummaryFields(summary?: BatchResult['summary']): readonly (
       `VL ${lightDomain.id} referenced by VH ${heavyDomains.map(({ id }) => id).join(', ')}; confirm physical copies`).join(' | ')],
     ['Unresolved variable domains', summary?.unresolvedVariableDomains.length],
     ['Specificity valency', summary && Object.entries(summary.specificityValency).sort(([left], [right]) => left.localeCompare(right, 'en')).map(([label, count]) => `${label}=${count}`).join(', ')],
-    ['Binding targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],
+    ['Targets', summary && [...new Set(summary.bindingSites.flatMap(({ targets }) => targets))].sort().join(', ')],
     ['Conflicting disulfide pairs', summary?.conflictingDisulfidePairs],
     ['Modified domain parts', summary?.modifiedDomains.length],
   ] as const;
@@ -214,19 +216,29 @@ export function batchSummaryFields(summary?: BatchResult['summary']): readonly (
 
 
 /** Summary Excel columns, in order; the web export inserts a Sketch image column after ID. */
-export const BATCH_SUMMARY_HEADERS = ['ID', 'Status', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes',
-  'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs', 'Modifications'] as const;
+export const BATCH_SUMMARY_HEADERS = ['ID', 'Status', 'Warning', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides', 'Diagnostic Codes',
+  'Specificity valency', 'Targets', 'Modifications'] as const;
 export type BatchSummaryCell = string | number | undefined;
-const SUMMARY_EXTRA = new Set<string>(BATCH_SUMMARY_HEADERS.slice(8, -1));
+function summaryWarning(row: BatchResult): string {
+  if (row.status === 'pass') return '';
+  const warnings = new Set(row.status === 'error'
+    ? row.diagnostics?.filter(item => item.warning).map(item => item.message)
+    : row.warnings);
+  const count = row.summary?.conflictingDisulfidePairs;
+  if (count && !row.diagnostics?.some(item => item.code === 'conflicting-disulfides')) {
+    warnings.add('Conflicting disulfide pairs (' + count + ')');
+  }
+  return [...warnings].join('\n');
+}
 
 /** One row per result: status code, portable AbML and diagnostic codes aligned with messages (uncoded messages leave a blank line). */
 export function batchSummaryTable(rows: readonly BatchResult[]): BatchSummaryCell[][] {
   return rows.map((row) => {
     const summary = row.summary;
     const codes = row.messages.map((_, i) => row.diagnostics?.[i]?.code ?? '').join('\n');
-    const extra = batchSummaryFields(summary).filter(([name]) => SUMMARY_EXTRA.has(name)).map(([, value]) => value);
-    return [row.id, row.status, row.normalized ?? undefined, summary?.chainCount, summary?.domainCount, summary?.valency ?? undefined,
-      summary?.disulfideCount, codes, ...extra, row.modifications ?? ''];
+    const fields = new Map(batchSummaryFields(summary));
+    return [row.id, row.status, summaryWarning(row), row.normalized ?? undefined, summary?.chainCount, summary?.domainCount, summary?.valency ?? undefined,
+      summary?.disulfideCount, codes, fields.get('Specificity valency'), fields.get('Targets'), row.modifications ?? ''];
   });
 }
 

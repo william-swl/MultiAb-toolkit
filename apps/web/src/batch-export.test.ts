@@ -69,3 +69,27 @@ test('FASTA export skips molecules with unresolved chain segments and stamps the
   expect(text).not.toContain('2-gap.fasta');
   vi.doUnmock('./export');
 });
+
+test('downloads one timestamped PDF and discards a cancelled batch', async () => {
+  vi.doMock('svg2pdf.js', () => ({}));
+  const save = vi.fn();
+  vi.doMock('./export', () => ({ downloadBlob: save }));
+  vi.resetModules();
+  try {
+    const { exportRows } = await import('./batch-export');
+    const { sequenceImportText } = await import('./sequence-import-language');
+    const row = { id: 'failed', source: 'BAD', original: 'BAD', index: 0, status: 'error' as const,
+      messages: [], warnings: ['Invalid'], classificationReviews: [], statusReasons: [] };
+    const t = sequenceImportText('en');
+    await exportRows('batchAllPdfs', [row], t, () => {}, undefined, new Date(2026, 11, 21, 9, 30, 5));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ type: 'application/pdf' }), 'multiab-chain-reports-2026-12-21-093005.pdf');
+    const controller = new AbortController();
+    await expect(exportRows('batchAllPdfs', [row, row], t, n => {
+      if (n === 1) controller.abort();
+    }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(save).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.doUnmock('svg2pdf.js');
+    vi.doUnmock('./export');
+  }
+});

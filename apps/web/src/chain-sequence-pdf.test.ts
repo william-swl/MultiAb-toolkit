@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { FRAMEWORK_REFERENCES, annotateCrossMabArm, crossMabDetails, exchangeCrossMabArm, applyFcPreset, assembleChains, parseAbml, serializeAbml, withDomainMetadata } from '@multiab/core';
 import type { BackendEuNumbering, ChainSequenceSegment } from '@multiab/core';
-import { batchRowPdfFilename, batchRowSequencePdf, batchSequencePdfZip, buildChainSequenceReport, hingeDifference, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
+import { batchRowPdfFilename, batchRowSequencePdf, batchSequencePdf, buildChainSequenceReport, hingeDifference, pdfDomainMutations, pdfGroupMutations, pdfRuns, projectResidues } from './chain-sequence-report';
 import type { BatchDisplayRow } from './batch-worker';
 import { chainSequencePdf } from './chain-sequence-pdf';
 import { moleculeFilename } from './export';
@@ -226,7 +226,7 @@ test('marks template headings in physical and unique reports while leaving resid
 });
 
 // .specs/feature-map.md#批量预览及导出
-test('builds chain reports from the current row and writes one PDF per row, including unresolved rows', async () => {
+test('builds chain reports from the current row and writes one bookmarked PDF, including unresolved rows', async () => {
   vi.stubGlobal('DOMParser', class {
     parseFromString() {
       return { documentElement: { localName: 'svg', getAttribute: () => '100', setAttribute: () => {}, querySelectorAll: () => [] } };
@@ -246,22 +246,15 @@ test('builds chain reports from the current row and writes one PDF per row, incl
     { id: 'Unrenderable', index: 1, source: 'BROKEN', original: 'BROKEN', status: 'error', messages: ['Informational message', 'Invalid AbML'], warnings: ['Invalid AbML'], statusReasons: ['Invalid AbML'], classificationReviews: [] },
     { id: 'UNRENDERABLE', index: 2, source: 'BAD', original: 'BAD', status: 'error', messages: ['Second report'], warnings: ['Second report'], statusReasons: ['Second report'], classificationReviews: [] },
   ];
-  const archive = await batchSequencePdfZip(rows, progress);
-  const bytes = await archive.arrayBuffer();
-  const view = new DataView(bytes);
-  const PDFs: { name: string; pdf: Blob }[] = [];
-  for (let cursor = 0; view.getUint32(cursor, true) === 0x04034b50;) {
-    const size = view.getUint32(cursor + 18, true);
-    const nameStart = cursor + 30;
-    const dataStart = nameStart + view.getUint16(cursor + 26, true);
-    const name = new TextDecoder().decode(bytes.slice(nameStart, dataStart));
-    PDFs.push({ name, pdf: new Blob([bytes.slice(dataStart, dataStart + size)]) });
-    cursor = dataStart + size;
-  }
-  expect(PDFs.map(({ name }) => name)).toEqual(['Renamed.pdf', 'row-2/Unrenderable.pdf', 'row-3/UNRENDERABLE.pdf']);
-  const current = await pdfStreams(PDFs[0]!.pdf);
-  const invalid = await pdfStreams(PDFs[1]!.pdf);
-  expect(current.raw).toContain('/Title (Renamed)');
+  const pdf = await batchSequencePdf(rows, progress);
+  expect(pdf.type).toBe('application/pdf');
+  const current = await pdfStreams(pdf);
+  const titles = [...current.raw.matchAll(/\/Title <FEFF([\da-f]+)>/gi)].map(([, hex]) =>
+    hex!.match(/.{4}/g)!.map(unit => String.fromCharCode(parseInt(unit, 16))).join(''));
+  expect(titles.filter(title => /^\d+\. /.test(title))).toEqual(['1. Renamed', '2. Unrenderable', '3. UNRENDERABLE']);
+  expect(titles).toContain('Format');
+  expect(current.raw.match(/\/Type \/Page\b/g)).toHaveLength(3);
+  const invalid = await pdfStreams(await batchRowSequencePdf(rows[1]!));
   expect(current.streams.join('\n')).toContain('(AbML) Tj');
   expect(current.streams.join('\n')).not.toContain('ASEQ');
   expect(invalid.streams.join('\n')).not.toContain('(AbML) Tj');
@@ -270,11 +263,11 @@ test('builds chain reports from the current row and writes one PDF per row, incl
   expect(current.streams.join('\n')).not.toContain('(ACDE) Tj');
   expect(current.streams.join('\n')).not.toContain('(Diagnostics) Tj');
   expect(current.streams.join('\n')).not.toContain('Informational engineering review');
-  expect((await pdfStreams(await batchRowSequencePdf(rows[0]!))).streams).toEqual(current.streams);
+  expect(current.streams.join('\n')).toContain('(Invalid AbML) Tj');
   expect(invalid.streams.join('\n')).not.toContain('(Diagnostics) Tj');
   expect(invalid.streams.join('\n')).toContain('(Invalid AbML) Tj');
   expect(invalid.streams.join('\n')).not.toContain('Informational message');
-  expect((await pdfStreams(PDFs[2]!.pdf)).streams.join('\n')).toContain('(Second report) Tj');
+  expect(current.streams.join('\n')).toContain('(Second report) Tj');
   expect(progress.mock.calls).toEqual([[1], [2], [3]]);
 });
 

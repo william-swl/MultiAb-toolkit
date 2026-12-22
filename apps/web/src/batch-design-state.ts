@@ -61,9 +61,14 @@ export const swap = (f: Format, a: string, b: string, id = String(crypto.randomU
   };
 };
 export function formatName(f: Format) {
-  const mapping = Object.entries(f.slotMap ?? {})
-    .sort()
-    .map(([from, to]) => from + '-' + to);
+  const slots = f.slotMap ?? {};
+  const pairs: string[] = [], mapping: string[] = [];
+  for (const [from, to] of Object.entries(slots).sort()) {
+    if (slots[to] === from && from !== to) {
+      if (from < to) pairs.push(from + '-' + to);
+    } else mapping.push(from + '-' + to);
+  }
+  if (pairs.length) mapping.unshift('swap_' + pairs.join('_'));
   return [f.moleculeName || f.origin, ...mapping].join('_');
 }
 export function uniqueId(used: Set<string>, base: string) {

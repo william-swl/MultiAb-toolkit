@@ -12,7 +12,7 @@ import {
 } from '@multiab/core';
 import { uniqueId } from './batch-design-state';
 import type { BatchDisplayRow } from './batch-worker';
-import { batchSequencePdfZip } from './chain-sequence-report';
+import { batchSequencePdf } from './chain-sequence-report';
 import { downloadBlob } from './export';
 import { storeZip } from './zip';
 import type { sequenceImportText } from './sequence-import-language';
@@ -74,7 +74,7 @@ export async function exportRows(
     return omitted;
   }
   progress(0);
-  if (kind === 'batchAllPdfs') return save(await batchSequencePdfZip(rows, progress, t, signal), 'multiab-chain-reports.zip');
+  if (kind === 'batchAllPdfs') return save(await batchSequencePdf(rows, progress, t, signal), 'multiab-chain-reports.pdf');
   if (kind === 'batchSummaryXlsx')
     return save(await (await import('./batch-xlsx')).batchSummaryXlsx(rows, progress, signal, now), 'multiab-summary.xlsx');
   const files: { name: string; data: Blob }[] = [];

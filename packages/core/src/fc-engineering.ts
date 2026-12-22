@@ -376,15 +376,17 @@ export function describeDomainMutations(molecule: AbmlMolecule, chain: DomainAdd
 
 /** Distinct modification names across the whole molecule, ignoring chain and domain. Presets that belong to one
  * catalog entry (KiH knob and hole, both dsFv cysteines) collapse to the entry name; the list is sorted. */
-export function listMoleculeModifications(molecule: AbmlMolecule, euByDomain?: EuByDomain): string[] {
-  const names = new Set<string>();
+export function listMoleculeModifications(molecule: AbmlMolecule, euByDomain?: EuByDomain) {
+  const names = new Map<string, MutationCategory>();
   molecule.chains.forEach((chain, c) => chain.domains.forEach((_, i) => {
     for (const { id } of describeDomainMutations(molecule, c, i, euByDomain)) {
       const entry = [...entries, legacyCharge].find(item => item.presets.includes(id) || item.parts?.some(part => part.preset === id));
-      names.add(entry?.name ?? (id.startsWith('DSFV-') ? 'dsFv' : describePreset(id).name));
+      const dsFv = id.startsWith('DSFV-');
+      const name = entry?.name ?? (dsFv ? 'dsFv' : describePreset(id).name);
+      names.set(name, dsFv ? 'disulfide' : fcPresetCategory(id) ?? 'other');
     }
   }));
-  return [...names].sort((a, b) => a.localeCompare(b, 'en'));
+  return [...names].sort(([a], [b]) => a.localeCompare(b, 'en'));
 }
 
 function appliedPreset(target: Target, entry: FcMutationEntry, state: GetState): string | undefined {

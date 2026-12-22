@@ -143,23 +143,22 @@ describe('batch import and reports', () => {
     expect(result[0]?.original).toBe("VHH'1.a(1)");
     expect(result[1]?.original).toBe("VHH'1.a(1)-L-VHH'3.a(1)");
     const value = summary(result);
-    for (const column of ['Valency', 'Resolved binding sites'] as const) {
-      expect([0, 1, 2, 3].map(index => value(column, index))).toEqual([0, 0, 1, 1]);
-    }
+    expect([0, 1, 2, 3].map(index => value('Valency', index))).toEqual([0, 0, 1, 1]);
   });
 
   it('exports additional summary values and leaves the failed-row fields empty', () => {
     const result = rows('ID,AbML\nOne,"VHH.a(1)[ANTI:<target>,MOD:test]"\nTwo,BROKEN\n');
     expect(result[0]?.status).toBe('warning');
     const value = summary(result);
-    expect(value('Domain parts')).toBe(1);
-    expect(value('Resolved binding sites')).toBe(1);
+    expect(value('Warning')).toBe(result[0]!.warnings.join('\n'));
+    expect(value('Warning', 1)).toBe('');
+    expect(summary([{ ...result[0]!, warnings: ['one', 'two', 'one'] }])('Warning')).toBe('one\ntwo');
     expect(value('Specificity valency')).toBe('a=1');
-    expect(value('Binding targets')).toBe('<target>');
-    expect(value('Domain parts', 1)).toBeUndefined();
+    expect(value('Targets')).toBe('<target>');
+    expect(value('Targets', 1)).toBeUndefined();
     expect(BATCH_SUMMARY_HEADERS.filter((name) => /Diagnostics$|Inferred|Common-light|Modified|Unresolved|Payload sites|ADC|Template reference disulfides/.test(name))).toEqual([]);
     const report = batchReportHtml(result);
-    expect(report).toContain('Binding targets &lt;target&gt;');
+    expect(report).toContain('Targets &lt;target&gt;');
     expect(report).not.toMatch(/Payload sites|ADC|Template reference disulfides/);
   });
 });
@@ -233,4 +232,16 @@ it('records deduplicated uniqueChains in renderBatchRow matching groupChainSeque
   const incomplete = renderBatchRow({ index: 2, id: 'Partial', source: unresolvedAbml, original: unresolvedAbml });
   expect(incomplete.status).toBe('pass');
   expect(incomplete.uniqueChains).toBeUndefined();
+});
+
+it('includes disulfide conflicts once and separates error diagnostics from warnings', () => {
+  const source = 'J(1:2,3){1,2}|H(2:1){1}|H(3:1){3}';
+  const row = renderBatchRow({ id: 'conflict', index: 0, source, original: source });
+  expect(row.status).toBe('warning');
+  expect(String(summary([row])('Warning')).match(/Conflicting disulfide/g)).toHaveLength(1);
+  const error = { ...row, status: 'error' as const, warnings: ['invalid', 'review'], diagnostics: [
+    { code: 'bad', message: 'invalid' }, { code: 'conflicting-disulfides', message: 'review', warning: true },
+  ] };
+  expect(summary([error])('Warning')).toBe('review');
+  expect(summary([{ ...row, status: 'pass' }])('Warning')).toBe('');
 });

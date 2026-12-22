@@ -172,7 +172,7 @@ test('commits FASTA replace and append atomically and exports the latest renamed
   expect(portableSource(edited!.source)).toBe('X(1)');
 });
 
-// .specs/feature-map.md#特异性抗原标注和导出
+// .specs/feature-map.md#特异性靶点和导出
 test('keeps the edited specificity display through Batch rendering, rename and the PDF diagram', async () => {
   vi.resetModules();
   const worker = new EventTarget();

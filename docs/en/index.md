@@ -30,7 +30,7 @@ features:
     details: Apply KiH, LALAPG, YTE and other Fc mutations or CrossMab swaps in one click, with warning-level review in Sequences and full engineering diagnostics (advice only, never blocking).
     link: /science/engineering-rules
   - title: Assemble, Collection and CLI
-    details: Combine binding units across compatible formats in Assemble, or parse CSV / XLSX and multi-FASTA batches in Collection. Export unique-chain FASTA, Sequence PDFs (ZIP) and Summary Excel (.xlsx), or batch-render PDFs via CLI.
+    details: Combine binding units across compatible formats in Assemble, or parse CSV / XLSX and multi-FASTA batches in Collection. Export unique-chain FASTA, Combined sequence PDF and Summary Excel (.xlsx), or batch-render PDFs via CLI.
     link: /guide/batch-and-cli
 ---
 

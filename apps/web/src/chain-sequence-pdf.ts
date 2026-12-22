@@ -47,12 +47,42 @@ export interface SequenceReport {
   readonly cdrScheme: 'IMGT' | 'Kabat';
 }
 
-export async function chainSequencePdf(report: SequenceReport, signal?: AbortSignal): Promise<Blob> {
-  signal?.throwIfAborted();
+function createDocument(title: string) {
   // Three decimals preserve 8-bit RGB channels in both text and vector fills.
   const doc = new jsPDF({ unit: 'pt', format: 'a4', precision: 3, compress: true, putOnlyUsedFonts: true });
-  doc.setProperties({ title: report.moleculeName || 'MultiAb chain sequences' });
+  doc.setProperties({ title });
   doc.setDisplayMode('fullwidth', 'continuous', 'UseOutlines');
+  return doc;
+}
+
+export async function chainSequencePdf(report: SequenceReport, signal?: AbortSignal): Promise<Blob> {
+  const doc = createDocument(report.moleculeName || 'MultiAb chain sequences');
+  addPdfOutline(doc, await drawReport(doc, report, signal));
+  signal?.throwIfAborted();
+  return doc.output('blob');
+}
+
+export async function combinedSequencePdf(
+  rows: readonly { id: string; report: () => SequenceReport }[], progress: (done: number) => void, signal?: AbortSignal,
+): Promise<Blob> {
+  const doc = createDocument('MultiAb chain reports');
+  const outline: PdfBookmark[] = [];
+  for (const [index, row] of rows.entries()) {
+    signal?.throwIfAborted();
+    if (index) doc.addPage();
+    const page = doc.getNumberOfPages();
+    const children = await drawReport(doc, row.report(), signal);
+    outline.push({ title: `${index + 1}. ${row.id}`, page, top: doc.internal.pageSize.getHeight(), children });
+    progress(index + 1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  signal?.throwIfAborted();
+  addPdfOutline(doc, outline);
+  return doc.output('blob');
+}
+
+async function drawReport(doc: jsPDF, report: SequenceReport, signal?: AbortSignal): Promise<PdfBookmark[]> {
+  signal?.throwIfAborted();
   await preparePdfFont(doc, [report.abml??'',report.moleculeName ?? '', report.formatCaption, ...report.legend, ...report.chains.flatMap(chain => [
     chain.name, chain.source, ...chain.notes, ...chain.domains.flatMap(domain => [
       domain.name, domain.range, domain.source ?? '', ...domain.notes, ...domain.mutations.map(({ label }) => label),
@@ -265,7 +295,5 @@ export async function chainSequencePdf(report: SequenceReport, signal?: AbortSig
       y+=13;
     }
   }
-  addPdfOutline(doc, bookmarks);
-  signal?.throwIfAborted();
-  return doc.output('blob');
+  return bookmarks;
 }

@@ -1306,11 +1306,11 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal(await readName(), '');
   await button('Redo');
   assert.equal(await readName(), named);
-  // docs/feature-map.md#特异性抗原标注和导出
+  // docs/feature-map.md#特异性靶点和导出
   const initialStructure = await text();
   await insert(source, 'VH.a(1)-X.a(2)|VHH.b(3)[ANTI:VEGF]|VL.ab(4)|VHH.c(5)');
   await key('Escape');
-  const antigenField = selector('Antigen for .a');
+  const antigenField = selector('Target for .a');
   const commitAntigen = () => evaluate(`document.querySelector(${JSON.stringify(antigenField)}).dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await insert(antigenField, 'bad,name');
@@ -1326,7 +1326,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   const toolbarWidths = () => evaluate(`[...document.querySelectorAll('.canvas-toolbar-right > *')]
     .map(el => el.getBoundingClientRect().width)`);
   const beforeLabels = await toolbarWidths();
-  await button('Antigen names');
+  await button('Targets');
   assert.deepEqual(await toolbarWidths(), beforeLabels);
   assert.equal(await evaluate(`(() => {
     const options = [...document.querySelectorAll('.canvas-toolbar-right .sliding-segmented button')];
@@ -1344,7 +1344,7 @@ await withBrowser(async ({ request, evaluate, until, directory, base }) => {
   assert.equal((await snapshot()).specificityDisplay, 'antigen');
   await button('Export session');
   const antigenPath = join(directory, await sessionDownload(directory, until));
-  const antigenSession = await until(() => readFile(antigenPath, 'utf8'), 'session with antigen names');
+  const antigenSession = await until(() => readFile(antigenPath, 'utf8'), 'session with targets');
   assert.equal(JSON.parse(antigenSession).editor.specificityDisplay, 'antigen');
   await unlink(antigenPath);
   await clearCanvas();

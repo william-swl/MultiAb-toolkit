@@ -227,7 +227,7 @@ export function collectSpecificityAntigens(molecule: AbmlMolecule): SpecificityA
 
 export function setSpecificityAntigen(molecule: AbmlMolecule, specificity: string, antigen: string): AbmlMolecule {
   const value = antigen.trim();
-  if (value.includes(']') || value.includes(',')) throw new Error('Antigen names cannot contain ] or ,.');
+  if (value.includes(']') || value.includes(',')) throw new Error('Targets cannot contain ] or a comma.');
   if (!specificity) return molecule;
   return updateAbmlDomains(molecule, domain => {
     if (domain.specificity !== specificity) return domain;

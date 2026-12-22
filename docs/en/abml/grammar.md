@@ -47,7 +47,7 @@ All examples below are taken from verified repository snapshots and continuously
 | --- | --- | --- | --- |
 | Chain separator | Newlines with `H1:` prefix | `VH.a(1:3)-CH1(2:4)\|VL.a(3:1)-CL(4:2)` | Chains are delimited by `\|`, not named prefixes |
 | Hinge keyword | `HINGE` | `H` | Canonical hinge domain type is `H` |
-| Specificity | `VH(A)` or `VH[A]` | `VH.a` (antigen name in `[ANTI:VEGF]`) | `.letters` denotes specificity; `(n)` denotes domain ID |
+| Specificity | `VH(A)` or `VH[A]` | `VH.a` (target in `[ANTI:VEGF]`) | `.letters` denotes specificity; `(n)` denotes domain ID |
 | Disulfide without partner | `VH(1){2}` | `H(3:10){2}` | `{…}` must follow a `(id:partners)` reference |
 | Partner / count mismatch | `H(3:7,10){1}` | `H(3:7,10){1,2}` | Disulfide counts must match partner count 1-to-1 |
 | Retired syntax | `[ADC]`, `CH2^`, `VA`, `CB` | Standard antibody domains + `[MOD:…]` | `[ADC]`, `^`, and TCR domains are retired errors |

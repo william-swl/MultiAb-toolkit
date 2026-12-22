@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { batchInputs, inferBatchMapping, readBatchTable, renderBatchRow } from '@multiab/core';
-import { SKETCH_BOX, fitSketch, pngSize, summarySheet } from './batch-xlsx';
+import { ABML_LIBRARY, batchInputs, inferBatchMapping, readBatchTable, renderBatchRow } from '@multiab/core';
+import { batchSummaryXlsx, SKETCH_BOX, fitSketch, pngSize, summarySheet } from './batch-xlsx';
 
 // 1×1 transparent PNG; its IHDR says width 1, height 1.
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
@@ -25,17 +25,17 @@ it('reads PNG sizes and fits sketches into the cell box without upscaling', () =
 it('lays out the summary columns, statuses, text cells and one centred sketch per drawable row', () => {
   const sketch = { content: new Blob([PNG]), width: 320, height: 96 };
   const { data, options } = summarySheet(rows(), [sketch, undefined, undefined]);
-  expect(data[0]!.map(value)).toEqual(['ID', 'Sketch', 'Status', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides',
-    'Diagnostic Codes', 'Domain parts', 'Resolved binding sites', 'Specificity valency', 'Binding targets', 'Conflicting disulfide pairs', 'Modifications',
+  expect(data[0]!.map(value)).toEqual(['ID', 'Sketch', 'Status', 'Warning', 'AbML', 'Chains', 'Domains', 'Valency', 'Disulfides',
+    'Diagnostic Codes', 'Specificity valency', 'Targets', 'Modifications',
     'Unique chain 1', 'Unique chain 2']);
   expect(data.slice(1).map(row => value(row[2]))).toEqual(['Passed', 'Error', 'Skipped']);
-  expect(value(data[1]![3])).toBe('VH.a(1:2)|VL.a(2:1)');
+  expect(value(data[1]![4])).toBe('VH.a(1:2)|VL.a(2:1)');
   expect(data[2]![0]).toMatchObject({ value: '=SUM(1)', type: String });
-  expect(data[1]![0]).toMatchObject({ height: (SKETCH_BOX.height + 2 * SKETCH_BOX.padding) * 0.75 });
+  expect(data[1]![0]).toMatchObject({ height: 64 });
   expect(data[2]![0]).not.toHaveProperty('height');
   expect(options).toMatchObject({ sheet: 'Summary', stickyRowsCount: 1 });
-  expect(options.images).toEqual([expect.objectContaining({ anchor: { row: 2, column: 2 }, width: 120, height: 36, offsetX: 6, offsetY: 24, dpi: 96 })]);
-  expect(options.columns).toHaveLength(17);
+  expect(options.images).toEqual([expect.objectContaining({ anchor: { row: 2, column: 2 }, width: 120, height: 36, offsetX: 6, offsetY: 25, dpi: 96 })]);
+  expect(options.columns).toHaveLength(15);
 });
 
 it('writes a readable workbook with embedded images and current file times', async () => {
@@ -45,7 +45,7 @@ it('writes a readable workbook with embedded images and current file times', asy
   const blob = await writeExcelFile(data, options).toBlob();
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const table = await readSheet(bytes, 'Summary');
-  expect(table[0]?.slice(0, 4)).toEqual(['ID', 'Sketch', 'Status', 'AbML']);
+  expect(table[0]?.slice(0, 5)).toEqual(['ID', 'Sketch', 'Status', 'Warning', 'AbML']);
   expect(table[2]?.[0]).toBe('=SUM(1)');
   const text = new TextDecoder('latin1').decode(bytes);
   expect(text.match(/xl\/media\/[^/\0]+\.png/g)?.length).toBeGreaterThan(0);
@@ -81,26 +81,46 @@ it('appends dynamic Unique chain 1..N columns after Modifications for mixed-chai
   const unresolved = renderBatchRow({ index: 2, id: 'No_Seq', source: unresolvedAbml, original: unresolvedAbml });
   const skipped = { ...sym, index: 3, id: 'Skipped_IgG', skipped: true };
   // Batch with no resolved unique chains adds zero dynamic columns.
-  expect(summarySheet([unresolved], [undefined]).data[0]!.map(value)).toHaveLength(15);
+  expect(summarySheet([unresolved], [undefined]).data[0]!.map(value)).toHaveLength(13);
   const batch = [sym, cross, unresolved, skipped];
   const { data, options } = summarySheet(batch, batch.map(() => undefined));
-  expect(data[0]!.map(value).slice(14)).toEqual([
+  expect(data[0]!.map(value).slice(12)).toEqual([
     'Modifications', 'Unique chain 1', 'Unique chain 2', 'Unique chain 3', 'Unique chain 4',
   ]);
-  expect(options.columns?.slice(15)).toEqual([{ width: 44 }, { width: 44 }, { width: 44 }, { width: 44 }]);
-  expect(data[1]!.slice(15)).toEqual([
+  expect(options.columns?.slice(13)).toEqual([{ width: 44 }, { width: 44 }, { width: 44 }, { width: 44 }]);
+  expect(data[1]!.slice(13)).toEqual([
     { value: 'EVQLVASTKG', type: String, alignVertical: 'center', wrap: true },
     { value: 'DIQMTRTVAA', type: String, alignVertical: 'center', wrap: true },
     { alignVertical: 'center', wrap: true },
     { alignVertical: 'center', wrap: true },
   ]);
-  expect(data[2]!.slice(15).map(value)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
-  expect(data[3]!.slice(15).map(value)).toEqual([undefined, undefined, undefined, undefined]);
-  expect(data[4]!.slice(15).map(value)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(data[2]!.slice(13).map(value)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
+  expect(data[3]!.slice(13).map(value)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(data[4]!.slice(13).map(value)).toEqual([undefined, undefined, undefined, undefined]);
 
   const blob = await writeExcelFile(data, options).toBlob();
   const sheet = await readSheet(new Uint8Array(await blob.arrayBuffer()), 'Summary');
-  expect(sheet[0]?.slice(14)).toEqual(['Modifications', 'Unique chain 1', 'Unique chain 2', 'Unique chain 3', 'Unique chain 4']);
-  expect(sheet[1]?.slice(15)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', null, null]);
-  expect(sheet[2]?.slice(15)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
+  expect(sheet[0]?.slice(12)).toEqual(['Modifications', 'Unique chain 1', 'Unique chain 2', 'Unique chain 3', 'Unique chain 4']);
+  expect(sheet[1]?.slice(13)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', null, null]);
+  expect(sheet[2]?.slice(13)).toEqual(['EVQLVASTKG', 'DIQMTRTVAA', 'QVQLVGQPKA', 'SYVLTSSAST']);
+});
+
+it('keeps shared plain text intact while styling KiH names and only changed residues', async () => {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const { readSheet } = await import('read-excel-file/universal');
+  const entry = ABML_LIBRARY.find(item => item.id === 'igg4-kih-crossmab-fab')!;
+  const source = entry.abml;
+  const row = renderBatchRow({ index: 0, id: 'KiH, KiH disulfide, S228P', source, original: source }, entry);
+  const { data, options } = summarySheet([row], [{ content: new Blob([PNG]), width: 120, height: 72 }]);
+  expect(data[1]![0]).toMatchObject({ height: 224 });
+  expect(options.images?.[0]?.offsetY).toBeGreaterThan(SKETCH_BOX.padding);
+  const blob = await batchSummaryXlsx([{ ...entry, ...row, svg: '' }], () => {});
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const sheet = await readSheet(bytes, 'Summary');
+  expect(sheet[1]![0]).toBe(row.id);
+  expect(sheet[1]!.slice(12)).toEqual([row.modifications, ...row.uniqueChains!]);
+  const xml = strFromU8(unzipSync(bytes)['xl/worksheets/sheet1.xml']!);
+  expect(xml).toContain('<b/><color rgb="FFA6347A"/></rPr><t>KiH</t>');
+  expect(xml).toContain('<b/><color rgb="FF184F95"/></rPr><t>KiH disulfide</t>');
+  expect(xml).toContain('<b/><color rgb="FFA6347A"/></rPr><t>W</t>');
 });
