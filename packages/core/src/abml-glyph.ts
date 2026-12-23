@@ -60,13 +60,16 @@ interface LinkerCurve {
   readonly bounds: DiagramBox;
 }
 
-export function loopCurve(start: DiagramPoint, end: DiagramPoint, angle = 0, scfab = false): LinkerCurve {
+export function loopCurve(start: DiagramPoint, end: DiagramPoint, angle = 0, scfab = false, outerLoop?: HorizontalDirection): LinkerCurve {
   const rad = angle * Math.PI / 180;
   const dx = Math.cos(rad), dy = Math.sin(rad);
   const half = ((end[0] - start[0]) * dx + (end[1] - start[1]) * dy) / 2;
   const point = ([x,y]: DiagramPoint, across: number, along: number) =>
     [x + dx * across - dy * along, y + dy * across + dx * along];
-  const points = scfab
+  const points = outerLoop
+    ? [start, point(start, 0, 36), point(start, outerLoop * 56, 36), point(start, outerLoop * 56, 0),
+      point(end, outerLoop * 56, 0), point(end, outerLoop * 56, -36), point(end, 0, -36), point(end, 0, 8)]
+    : scfab
     ? [start, point(start, 0, 26), point(start, half, 26), point(start, half, 0),
       point(end, -half, 0), point(end, -half, -30), point(end, 0, -30), point(end, 0, 8)]
     : angle

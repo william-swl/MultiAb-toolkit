@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { entries } from './corpus.js';
 import { expect, test } from 'vitest';
 import { parseAbml, serializeAbml, validateAbml } from '@multiab/core';
-
-const source = readFileSync(process.env.ABML_CORPUS ?? new URL('./fixtures/abydraw-supplement-2.txt', import.meta.url), 'utf8');
-const entries = [...source.matchAll(/^([^\r\n]+)\r?\n-{3,}\r?\n([\s\S]*?)(?=\r?\n[\t ]*\r?\n|(?![\s\S]))/gm)]
-  .map(([, label = '', input = '']) => [label, input.trim()] as const);
 
 const legacyDuplicates: Record<string, number> = { 'Dock and Lock': 3, 'IgG-IgG': 1 };
 const legacyModifierErrors: Record<string, number> = { 'Orthagonal IgG': 11 };

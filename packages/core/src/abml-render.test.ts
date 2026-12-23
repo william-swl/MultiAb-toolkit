@@ -1359,3 +1359,34 @@ test('keeps H44C/L100C evidence and draws no VH–VL bond without it', () => {
   }] } });
   expect(svg).toMatch(/data-interaction="c0d0:c0d3" data-disulfide="predicted"[^>]*><line data-bond-line="true"/);
 });
+
+test('paints all gold bridges above domains and below their hit targets', () => {
+  const svg = renderAbmlSvg(parseAbml(ABML_LIBRARY.find(entry => entry.id === 'igg4')!.abml).molecule,{interactive:true});
+  expect(svg.indexOf('data-interaction=')).toBeGreaterThan(svg.lastIndexOf('data-node='));
+  expect(svg.lastIndexOf('data-interaction=')).toBeLessThan(svg.indexOf('data-bond-ends='));
+});
+
+test('faces paired interfaces and rotates charges with the arm', () => {
+  const source = 'VH>+.a(1:6)-CH1@(2:7)-H(3:10){2}-CH2>(4:11)-CH3@(5:12)|VL@_.a(6:1)-CL>(7:2)|VH.b(8:13)-CH1(9:14)-H(10:3){2}-CH2@(11:4)-CH3>(12:5)|VL.b(13:8)-CL(14:9)';
+  const svg = renderAbmlSvg(parseAbml(source).molecule);
+  const node = (key: string) => svg.split('data-node="'+key+'"')[1]!.split('data-node=')[0]!;
+  for (const key of ['c0d0','c0d1','c2d3','c2d4']) expect(node(key)).toContain('scale(-1 1)');
+  for (const key of ['c1d0','c1d1','c0d3','c0d4']) expect(node(key)).not.toContain('scale(-1 1)');
+  for (const key of ['c0d0','c1d0']) expect(node(key)).toMatch(/rotate\(-28(?:(?!<\/g>)[\s\S])*data-glyph="charge"/);
+});
+
+test.each([linkedFab, ABML_LIBRARY.find(e => e.id === 'igg4')!.abml])('raises aligned CL–CH1 endpoints without shrinking the badge in %s', source => {
+  const mol = parseAbml(source).molecule;
+  const layout = layoutAbml(mol, false);
+  const svg = renderAbmlSvg(mol, { layout, interactive: true });
+  const cl = layout.nodes.find(n => n.domain.type === 'CL')!;
+  const group = svg.split('<g data-bond-ends=').slice(1).find(g => g.split('"')[1]?.split(' ').includes(cl.key))!.split('</g>')[0]!;
+  const [x,y] = domainAnchor(cl,'end');
+  const r = (cl.angle ?? 0)*Math.PI/180;
+  const dots = [...group.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="4.5"/g)];
+  expect(dots).toHaveLength(2);
+  expect(Math.min(...dots.map(d => Math.hypot(+d[1]! - x - 14*Math.sin(r), +d[2]! - y + 14*Math.cos(r))))).toBeCloseTo(0);
+  expect(group).toContain('font-size="15"');
+  expect(group).toContain('width="30" height="19"');
+  expect(group).toContain('stroke-width="24"');
+});

@@ -103,6 +103,7 @@
 - FASTA 卡片在 **Advanced settings** 下提供序列服务地址，离开字段时保存有效地址。**Auto-pair symmetric Fc** 默认开启。Worker 使用相同的[对称 Fc 判定](#对称-fc-序列导入)，只在首轮返回有效 AbML、链数与输入一致且判定为对称半分子时，为每条输入链复制一份并重注。已配对 Fc、异源二聚化特征或其它构型沿用首轮结果。复制后的 AbML 通过验证且链数准确翻倍，才把组装结果写入该行。关闭开关时沿用首轮结果。[重注、关闭开关及跳过用例](../apps/web/src/batch-sequences.test.ts)
 - 点击分子名或构型缩略图可编辑任意行。行内铅笔图标支持列表内改名。Editor 和 Batch 共用同一会话内的行状态。通过顶部 **Batch** 或 **Back to Batch** 返回时自动刷新该行的缩略图和诊断。重开后可用 Undo 和 Redo 找回该行的编辑。快照保存名称、AbML 草稿和上一份有效结构、特异性显示模式、域固定位置及注释。无效草稿显示诊断。重新运行源表格或替换批次会创建新行。[行更新与结果导出测试](../apps/web/src/batch-worker.test.ts) · [跨行编辑浏览器验收](../scripts/verify-batch-browser.mjs)
 - [工作台交互](prototype/scfab-and-workbench-polish.html) · Editor 以居中适配为 100%，F 重设基准。工具栏复制构型图，浮窗复制草图。Assemble 点击或拖入单个 CSV，Collection 导出方向键循环选择可用动作。
+- [配对与链顺序](../docs/zh/guide/editor.md#配对与链顺序) · [图 1–9 和 KiH](prototype/format-layout-render.html)覆盖界面朝向、金线层级、短链、双 scFv 分向折叠、CL–CH1 键沿中轴上移 14 px、尾部 Fab、嵌套双体和两链 KiH 排序。[布局测试](../packages/core/src/abml-layout.test.ts)覆盖 31 条具名语料和 20 个定向输入，[SVG 测试](../packages/core/src/abml-render.test.ts)检查图层与旋转。
 - 已配对的 scFab 采用 92 px 双列布局。与 Fc 相连的一半在内侧，N 端为第二半臂，C 端为第一半臂。连接肽从列间穿过，CL–H、CL–CH1 和 VH–VL 单键直连，允许交叉。见[布局测试](../packages/core/src/abml-layout.test.ts)和[路径测试](../packages/core/src/abml-render.test.ts)。
 - 合集单行、单批次和全部批次共用 PDF 标注选项。默认显示代码，选择靶点时未命名的域仍显示代码。[标注测试](../apps/web/src/chain-sequence-report.test.ts) · [导出测试](../apps/web/src/batch-export.test.ts)
 - Summary Excel 仅在着色片段与原链序列完全相符时应用富文本，不匹配的格保留原始文本。[混合工作簿测试](../apps/web/src/batch-xlsx.test.ts)
