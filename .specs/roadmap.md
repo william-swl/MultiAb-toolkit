@@ -28,9 +28,10 @@
 - [x] P0 `VH–VL` 二硫键 · 双链 Fab、`scFv`、`scFab`、`scDb` 统一为靠下（`v = height / 2 - 14`）直连金线、两端圆点与居中 `S–S` 徽标，移除外置引出线。
 - [x] P1 Sketch · 电荷徽标移入旋转分组，Sketch 与完整图一致。
 
-## 提交版本管理（待确认）
+## 提交版本管理（已完成）
 
-- [ ] [提交版本计划](plans/commit-version.md) · 默认递增 patch，单次指定 minor 时归零 patch，同步根包、Web、Core 和锁文件。
+- [x] 本地 pre-commit 钩子调用 `scripts/commit-version.mjs`，默认递增 patch，`MULTIAB_BUMP=minor` 单次递增 minor 并将 patch 归零，同步根包、Web、Core 和锁文件。
+- [x] 以 `HEAD` 为基准，重试不重复递增，仅改写暂存区与工作区的版本字段，版本不由 `HEAD` 推出时报错。9 项临时仓库测试覆盖，README 双语说明启用方式与 `--amend` 限制。
 
 ## 目标（Goal）
 

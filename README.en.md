@@ -23,6 +23,10 @@ To use a custom model directory, run `MULTIAB_MODEL_DIR=/path/to/models just sta
 
 `just dev` runs Vite and the hot-reloading sequence service in parallel. Open [the dev server](http://127.0.0.1:5173/) and verify both ends with `just dev-check`. You can also run `just web` and `just api` separately. Stop the previous mode before switching. For AbML-only editing without sequence annotation, `npm ci && npm run dev` is sufficient. See [Setup & Architecture](docs/en/dev/setup-and-architecture.md).
 
+### Version Bump on Commit
+
+The local pre-commit hook bumps the patch version by default and keeps the root, Web and Core `package.json` files and `package-lock.json` in sync. Run `MULTIAB_BUMP=minor git commit ...` for a single minor bump that resets patch to 0; the next commit returns to the default. The base is `HEAD`, so retrying a blocked commit never bumps twice, and retrying without the variable recomputes a patch bump. After cloning, enable the hook with `git config core.hooksPath .githooks`. It only runs on your machine and never tags or publishes. A version in the index or working tree that does not derive from `HEAD` stops the commit with an error, and `git commit --amend` bumps once more.
+
 ## Using the Workbench
 
 ### Design from Library or Gallery

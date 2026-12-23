@@ -23,6 +23,10 @@ just start   # 日常启动
 
 `just dev` 同时启动 Vite 和支持热重载的序列服务。打开 [开发页面](http://127.0.0.1:5173/)，用 `just dev-check` 检查两端。分开调试可运行 `just web` 和 `just api`。切换模式前停止原服务。只编辑 AbML 时可单独使用 `npm ci` 和 `npm run dev`。[本地启动与架构](docs/zh/dev/setup-and-architecture.md)
 
+### 提交时自动更新版本
+
+本地提交钩子默认把版本的 patch 加 1，同步根包、Web、Core 的 `package.json` 和 `package-lock.json`。单次需要升 minor 时执行 `MULTIAB_BUMP=minor git commit ...`，patch 归零，下一次提交恢复默认。版本以 `HEAD` 为基准，提交被拦截后重试不会重复递增，从 minor 改回默认重试也会按 patch 重算。首次克隆后执行 `git config core.hooksPath .githooks` 启用钩子。钩子只在本机生效，不打标签也不发布。工作区或暂存区的版本不是由 `HEAD` 推出时会报错并停止，`git commit --amend` 会再递增一次。
+
 ## 使用工作台
 
 ### 从构型库或参考抗体出图

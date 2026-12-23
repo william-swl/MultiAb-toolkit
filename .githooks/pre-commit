@@ -1,2 +1,3 @@
 #!/bin/sh
+node scripts/commit-version.mjs || exit 1
 exec vibe-engine check --gate commit
