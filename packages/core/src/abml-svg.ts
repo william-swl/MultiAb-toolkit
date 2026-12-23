@@ -85,8 +85,9 @@ function facingEdge(node: DiagramNode, target: DiagramNode): DiagramPoint {
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const dx = (tx - x) * cos + (ty - y) * sin;
   const dy = (ty - y) * cos - (tx - x) * sin;
-  const u = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) * node.width / 2 : 0;
-  const v = u ? 0 : Math.sign(dy) * node.height / 2;
+  const sideways = Math.abs(dx) >= Math.abs(dy);
+  const u = sideways ? Math.sign(dx) * node.width / 2 : 0;
+  const v = sideways ? node.height / 2 - 14 : Math.sign(dy) * node.height / 2;
   return [x + u * cos - v * sin, y + u * sin + v * cos];
 }
 
@@ -402,7 +403,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       || (constantPair || fvPair) && Math.abs(a.index - b.index) === 3
         && nodes.get('c' + a.chain + 'd' + (firstIndex + (fvPair ? 2 : 1)))?.scfab
     );
-    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab || fvPair) && (a.chain !== b.chain || scfabBond)) {
+    if (!(mixed && count > 2) && (hingePair && (count <= 3 || labels) || fcPair && count === 1 || mappedFab || fvPair) && (a.chain !== b.chain || scfabBond || fvPair)) {
       const tracks: string[] = [];
       const lanes = count > 3 ? 1 : count;
       for (let i = 0; i < lanes; i++) {
@@ -419,7 +420,7 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
           return [center(node)[0] + direction * node.width / 2, y];
         };
         const u = anchor(a, side), v = anchor(b, -side);
-        const track = scfabBond || aligned ? [u, v] : route(u, v);
+        const track = scfabBond || aligned || fvPair ? [u, v] : route(u, v);
         avoidRoute(track);
         const site = evidence[i];
         const attrs = bondAttributes(count > 3 ? undefined : site);
@@ -431,32 +432,17 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
           : bondPaths(track, 1, stroke, ([x,y]) => include({ x, y, width: 0, height: 0 }, 5)));
         const dots = [u,v].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.5" fill="#ffdf83" stroke="#976a21" stroke-width="1.6"/>`).join('');
         let middle: DiagramPoint | undefined = armBond?.label ?? (track.length === 2 ? [(u[0]+v[0])/2,(u[1]+v[1])/2+5.2] as const : placeBondLabel(count > 2 ? `S–S×${count}` : 'S–S', track, labelObstacles, drawingBounds));
-        let leader = '';
-        if (fvPair && labels) {
-          const box = middle && bondLabelBox('S–S', ...middle);
-          if (!scfabBond && (!box || labelObstacles.some(other => boxesOverlap(box, other, 2)))) {
-            const leg = Math.floor((track.length - 1) / 2);
-            const [x, y] = track[leg]!, [tx, ty] = track[leg + 1]!;
-            const outside = placeAntigenLabel('S–S', [a, b].flatMap(node => diagramNodeBoxes(node, false)), labelObstacles);
-            middle = [outside.x, outside.y];
-            const pointer = routeInteraction([(x + tx) / 2, (y + ty) / 2], [outside.x, outside.y - 5.2],
-              labelObstacles, drawingBounds, false);
-            leader = `<path d="${pathData(pointer)}" fill="none" stroke="${diagramColors.bond}" stroke-width="1.5"/>`;
-          }
-          if (middle) {
-            const badgeBox = bondLabelBox('S–S', ...middle);
-            include(badgeBox, 2);
-            labelObstacles.push(badgeBox);
-          }
+        if (fvPair && labels && middle) {
+          const badgeBox = bondLabelBox('S–S', ...middle);
+          include(badgeBox, 2);
+          labelObstacles.push(badgeBox);
         }
         const hit = options.interactive ? `<path d="${armBond?.path ?? pathData(track)}" fill="none" stroke="transparent" stroke-width="24" pointer-events="stroke"/>` : '';
         let badge = '';
         if (labels && middle && (count !== 3 || i === 1)) {
-          badge = scfabBond && fvPair
-            ? `<g transform="translate(${middle[0]} ${middle[1] - 5.2}) rotate(${a.angle ?? 0}) scale(.65)">${bondLabel('S–S', [0, 5.2])}</g>`
-            : bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, aligned ? a.angle : armBond?.tilt);
+          badge = bondLabel(count > 2 ? `S–S×${count}` : 'S–S', middle, aligned || fvPair ? a.angle : armBond?.tilt);
         }
-        bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${leader}${dots}${badge}</g>`);
+        bondLabels.push(`<g data-bond-ends="${from} ${to}"${attrs}>${hit}${dots}${badge}</g>`);
       }
       bondLines.push(`<g${armId} data-interaction="${xml(from)}:${xml(to)}" data-disulfide="${status}" data-bond-count="${count}">${tracks.join('')}</g>`);
       continue;
@@ -599,6 +585,12 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
         + `<rect x="${cx - upperWidth / 2}" y="${y + h}" width="${upperWidth}" height="${upperHeight}" rx="5" fill="url(#abml-aqua)" stroke="#387971" stroke-width="4"/>`);
       svg.push('</g>');
     }
+    if (section === undefined && type !== 'L' && !(type === 'H' && h === 24)) {
+      // Charge badges stay inside the rotated group so Sketch keeps them beside the pairing face.
+      const chargeX = facing || fcInward ? (mirror ? x + 12 : x + w - 12) : undefined;
+      if (modifiers.includes('+')) svg.push(glyphCharge(chargeX ?? x + 12, y + h - 12, '+'));
+      if (modifiers.includes('_')) svg.push(glyphCharge(chargeX ?? x + w - 12, y + h - 12, '_'));
+    }
     if (node.angle && section === undefined) svg.push('</g>');
     const beforeLabels = mutationKey.length;
     mutationLabels(node, rows);
@@ -622,9 +614,6 @@ export function renderAbmlDiagram(molecule: AbmlMolecule, options: DiagramRender
       const ink = glyphInk(type, slot);
       svg.push(`<text x="${tx}" y="${baseline}" text-anchor="${anchor}" font-size="${size}" font-weight="700" fill="${ink}">${xml(short)}</text>`);
       if (detail) svg.push(`<text x="${cx}" y="${kih ? y+29 : cy + (h < 60 ? 12 : variable ? 31 : 23)}" text-anchor="${anchor}" font-size="${fittedAntigen?.size ?? (h < 60 || detail.length > 5 ? 9 : variable && detail.length <= 3 ? 25 : 19)}" font-weight="${variable ? 700 : 400}"${fittedAntigen ? ` data-specificity-antigen="${xml(antigen!)}" textLength="${fittedAntigen.width}" lengthAdjust="spacingAndGlyphs"` : ''}${!fittedAntigen && detail.length > 13 ? ` textLength="${w - 10}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${ink}">${xml(detail)}</text>`);
-      const chargeX = facing || fcInward ? (mirror ? x + 12 : x + w - 12) : undefined;
-      if (modifiers.includes('+')) svg.push(glyphCharge(chargeX ?? x + 12, y + h - 12, '+'));
-      if (modifiers.includes('_')) svg.push(glyphCharge(chargeX ?? x + w - 12, y + h - 12, '_'));
       if (node.angle) svg.push('</g>');
 
       if (antigen && !fittedAntigen && !externalDone.has(node.key)) {

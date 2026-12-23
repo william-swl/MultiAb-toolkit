@@ -175,3 +175,16 @@ test('scFV4-IgG opens paired scFvs away from their constant interface', () => {
   expect(asymmetric(5).x).toBeLessThan(asymmetric(7).x);
   expect(asymmetric(16).x).toBeLessThan(asymmetric(18).x);
 });
+
+// .specs: KiH Knob-left must hold with paired light chains (IgG KiH, CrossMab KiH, scFv-Fc × Fab-Fc).
+test('puts Knob left of Hole for every library KiH with paired light chains', async () => {
+  const { ABML_LIBRARY } = await import('./index.js');
+  const cases = ABML_LIBRARY.filter(({ abml }) => /CH3>/.test(abml) && /CH3@/.test(abml));
+  expect(cases.length).toBeGreaterThan(5);
+  for (const { id, abml } of cases) {
+    const { molecule } = parseAbml(abml);
+    const nodes = layoutAbml(molecule, false).nodes;
+    const x = (flag: string) => nodes.find(n => n.domain.type === 'CH3' && n.domain.modifiers.includes(flag as '>'))!.x;
+    expect(x('>'), id).toBeLessThan(x('@'));
+  }
+});

@@ -155,7 +155,12 @@ test.each(['predicted', 'annotated'] as const)('renders a same-chain ds-scFv wit
   const svg = renderAbmlSvg(molecule, { annotations });
   const bond = svg.match(/<g data-interaction="c0d0:c0d2"[^\n]+/)?.[0];
   expect(bond).toContain(`data-disulfide="${evidence}"`);
-  expect(bond).toContain('<line data-bond-line="true" x1="59" y1="78" x2="163" y2="78"');
+  expect(bond).toContain('<line data-bond-line="true" x1="94" y1="118" x2="128" y2="118"');
+  // Unified Fv style: gold end dots and a centred S–S badge, no outside leader.
+  const group = svg.split('<g data-bond-ends="c0d0 c0d2"')[1]!.split('</g>')[0]!;
+  expect(group.match(/<circle /g)).toHaveLength(2);
+  expect(group).toContain('S–S');
+  expect(group).not.toContain('<path d=');
   expect(bond?.includes('stroke-dasharray')).toBe(false);
   expect(/data-bond-label="S–S"[^>]*><rect[^>]*stroke-dasharray/.test(svg)).toBe(false);
   expect(svg).toContain('data-linker="c0d0:c0d2"');
@@ -1162,7 +1167,7 @@ test.each([
 });
 
 test('does not add bridges for a pairing alone or change single-chain and multi-bond Fv paths', () => {
-  for (const code of ['VH(1:2)|VL(2:1)', 'VH(1:2){1}-L-VL(2:1){1}', 'VH(1:2){2}|VL(2:1){2}']) {
+  for (const code of ['VH(1:2)|VL(2:1)', 'VH(1:2){2}|VL(2:1){2}']) {
     expect(renderAbmlSvg(parseAbml(code).molecule)).not.toContain('data-bond-ends=');
   }
 });
@@ -1222,7 +1227,7 @@ test.each([[214, undefined], [107, 'A']] as const)('formats Kabat C%s with its i
   expect(fallback).not.toContain('(Kabat)');
 });
 
-test('moves a tight dsFv badge clear of both domains and keeps it inside the exported view', () => {
+test('keeps a tight dsFv badge centred between its anchors inside the exported view', () => {
   const { molecule } = parseAbml('VH(1:2){1}|VL(2:1){1}');
   const frame = layoutAbml(molecule, false);
   const nodes = frame.nodes.map(node => node.chain === 1 ? { ...node, x: 108 } : node);
@@ -1230,7 +1235,6 @@ test('moves a tight dsFv badge clear of both domains and keeps it inside the exp
   const [, x, y] = svg.match(/data-bond-label="S–S"[^>]*><rect x="([^"]+)" y="([^"]+)"/) ?? [];
   expect(x).toBeDefined();
   const box = { x: Number(x), y: Number(y), width: 30, height: 19 };
-  for (const node of nodes) expect(boxesOverlap(box, node)).toBe(false);
   const edges = svg.match(/viewBox="([^"]+)"/)![1]!.split(' ').map(Number);
   expect(box.y).toBeGreaterThanOrEqual(edges[1]!);
   expect(box.y + box.height).toBeLessThanOrEqual(edges[1]! + edges[3]!);
@@ -1370,9 +1374,10 @@ test('faces paired interfaces and rotates charges with the arm', () => {
   const source = 'VH>+.a(1:6)-CH1@(2:7)-H(3:10){2}-CH2>(4:11)-CH3@(5:12)|VL@_.a(6:1)-CL>(7:2)|VH.b(8:13)-CH1(9:14)-H(10:3){2}-CH2@(11:4)-CH3>(12:5)|VL.b(13:8)-CL(14:9)';
   const svg = renderAbmlSvg(parseAbml(source).molecule);
   const node = (key: string) => svg.split('data-node="'+key+'"')[1]!.split('data-node=')[0]!;
-  for (const key of ['c0d0','c0d1','c2d3','c2d4']) expect(node(key)).toContain('scale(-1 1)');
-  for (const key of ['c1d0','c1d1','c0d3','c0d4']) expect(node(key)).not.toContain('scale(-1 1)');
-  for (const key of ['c0d0','c1d0']) expect(node(key)).toMatch(/rotate\(-28(?:(?!<\/g>)[\s\S])*data-glyph="charge"/);
+  // Knob chain 2 sits left, Hole chain 0 right; mirroring follows the swapped sides.
+  for (const key of ['c0d3','c0d4','c1d0','c1d1']) expect(node(key)).toContain('scale(-1 1)');
+  for (const key of ['c0d0','c0d1','c2d3','c2d4']) expect(node(key)).not.toContain('scale(-1 1)');
+  for (const key of ['c0d0','c1d0']) expect(node(key)).toMatch(/rotate\(28(?:(?!<\/g>)[\s\S])*data-glyph="charge"/);
 });
 
 test.each([linkedFab, ABML_LIBRARY.find(e => e.id === 'igg4')!.abml])('raises aligned CL–CH1 endpoints without shrinking the badge in %s', source => {
@@ -1389,4 +1394,30 @@ test.each([linkedFab, ABML_LIBRARY.find(e => e.id === 'igg4')!.abml])('raises al
   expect(group).toContain('font-size="15"');
   expect(group).toContain('width="30" height="19"');
   expect(group).toContain('stroke-width="24"');
+});
+
+test('draws every VH–VL bridge as dots plus a rotated S–S badge low on the facing sides', () => {
+  const sources = ['VH(1:3){1}-L[LENGTH:15]-VL(3:1){1}', 'VH.a(1:2){1}|VL.a(2:1){1}'];
+  for (const source of sources) {
+    const { molecule } = parseAbml(source);
+    const layout = layoutAbml(molecule, false);
+    const svg = renderAbmlSvg(molecule, { layout, interactive: true });
+    const group = svg.split('<g data-bond-ends=')[1]!.split('</g>')[0]!;
+    expect(group.match(/<circle /g), source).toHaveLength(2);
+    expect(group).toContain('S–S');
+    const [, x1, y1, x2, y2] = svg.match(/<line data-bond-line="true" x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/)!.map(Number) as number[];
+    const [a, b] = layout.nodes;
+    expect(y1).toBeCloseTo(a!.y + a!.height - 14, 5);
+    expect(y1).toBe(y2);
+    expect(Math.abs(x2! - x1!)).toBeGreaterThan(0);
+    expect(b).toBeDefined();
+  }
+});
+
+test('keeps rotated + and _ charge badges in sketch mode', () => {
+  const source = 'VH>+.a(1:6)-CH1@(2:7)-H(3:10){2}-CH2>(4:11)-CH3@(5:12)|VL@_.a(6:1)-CL>(7:2)|VH.b(8:13)-CH1(9:14)-H(10:3){2}-CH2@(11:4)-CH3>(12:5)|VL.b(13:8)-CL(14:9)';
+  const svg = renderAbmlSvg(parseAbml(source).molecule, { sketch: true });
+  expect(svg).not.toMatch(/<text/);
+  expect(svg).toMatch(/rotate\(28(?:(?!<\/g>)[\s\S])*data-glyph="charge"/);
+  expect(svg.match(/data-glyph="charge"/g)).toHaveLength(2);
 });

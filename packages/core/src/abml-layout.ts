@@ -368,8 +368,11 @@ function fcTailArms(chain: LayoutChain, fcIndex: number, partners: ReadonlyMap<s
 
 export function layoutAbml(molecule: AbmlMolecule, includeComments: boolean = true,
   bindings?: ReadonlyMap<number, DomainAnnotationBinding>): DiagramLayout {
-  const constantChains = molecule.chains.filter(c => c.domains.some(d => /^(CH[1-5S]|CL)$/.test(d.type)));
-  return layoutGroup(molecule, includeComments, constantChains.length === 2, bindings);
+  const isDimer = (c: AbmlMolecule['chains'][number]) => c.domains.some(d => d.type === 'CH3' || d.type === 'CH4');
+  // Paired light chains follow their heavy chain; a detached constant chain voids the two-chain KiH reading.
+  const detached = molecule.chains.some(c => !isDimer(c) && c.domains.some(d => /^(CH[1-5S]|CL)$/.test(d.type))
+    && c.domains.every(d => d.partners.length === 0));
+  return layoutGroup(molecule, includeComments, molecule.chains.filter(isDimer).length === 2 && !detached, bindings);
 }
 
 function layoutGroup(molecule: AbmlMolecule, includeComments: boolean, allowKih: boolean,
